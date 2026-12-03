@@ -1,6 +1,6 @@
 # Decision: RAR provider
 
-Status: accepted, 2026-12-03. Issues: #5, #81, #82. Implementation: #83.
+Status: accepted, 2026-12-03. Issues: #5, #81, #82. Implementation: #83, #423.
 Evidence: [RAR provider evaluation](../verification/rars-evaluation.md).
 
 ## Context
@@ -45,6 +45,27 @@ Reading stays inside rars's resource limits (dictionary, output, header
 count), and the adapter sets them. Cancellation reaches a reading member in
 about 3 ms.
 
+rars reads RAR 7 archives with dictionaries over 4 GiB. On RAR 7.23's
+archive with a 4224 MiB dictionary it lists, tests and extracts the same
+names, sizes and SHA-256 as UnRAR 7.23 with `-md4224m`, in the same test
+time (2.3 s) and 0.8 s more for extraction (5.0 s), with the whole dictionary
+in memory, as UnRAR holds it (4,252 MiB against 4,237 MiB). RAR and UnRAR
+refuse such an archive unless `-md` or `-mdx` allows it, and the provider
+keeps the same 4 GiB default: it refuses each such entry before decoding,
+names the size and the limit, and leaves no partial output. ArcForge may
+read larger dictionaries only under all of these conditions:
+
+- The user allows it for the archive, as RAR's `-md` does, after ArcForge
+  shows the dictionary size and the memory it needs. The default stays 4 GiB.
+- The memory is there: reading needs the dictionary and about 30 MiB more,
+  so ArcForge checks available memory first and refuses clearly when it
+  does not fit, rather than swapping or being killed.
+- The work runs off the UI thread with progress and cancellation, as it
+  does now.
+- The evidence covers one size, 4224 MiB, on Linux x86-64. Larger
+  dictionaries, up to RAR's 64 GiB, are untested and need their own run
+  before ArcForge allows them.
+
 ### Writing: adopt, with RAR's levels by default
 
 ArcForge creates RAR 5 archives with rars and keeps its output as close to
@@ -74,12 +95,22 @@ drops it when it updates the archive.
   rars writes RAR 2.9 names without the Unicode name field, so Windows
   readers show them in the OEM code page. ArcForge warns about such names
   in these formats until #410 fixes RAR 2.9.
-- **The RAR 7 target** matters only for dictionaries over 4 GiB. That is
-  untested, so ArcForge does not offer it until a test covers it.
+- **The RAR 7 target is not offered.** It matters only for dictionaries
+  over 4 GiB: RAR 7.23 writes RAR 5's member format up to 4 GiB. rars
+  cannot write such an archive on a real machine. For the smallest size,
+  4224 MiB, its writer asks for 72 GiB of working memory, where official
+  RAR uses 10.2 GiB. It also declares the requested dictionary for small
+  input, which RAR fits down, so RAR and UnRAR refuse such an archive
+  without `-md`; UnRAR reads it with the switch. ArcForge could offer the
+  target once rars writes a real archive over 4 GiB within about RAR's
+  memory (2.5 times the dictionary at 4224 MiB), fits the dictionary to the
+  input as RAR does, and UnRAR 7.23 tests the result.
 
 With the RAR-like tuning, levels 1 and 2 create archives as fast as official
-RAR, and levels 3 to 5 take 1.3 to 2.2 times its wall and CPU time on a quiet
-machine. That is acceptable for adoption; the encoder work is a follow-up.
+RAR. At adoption levels 3 to 5 took 1.3 to 2.2 times its wall and CPU time
+on a quiet machine. Since #403 they take 0.73 to 1.17 times its wall time
+and 0.90 to 1.17 times its CPU time, except non-solid level 3, which uses
+1.25 to 1.36 times its CPU time.
 
 ### Editing: adopt, through ArcForge's copy
 
@@ -108,6 +139,16 @@ path for RAR 1.5 to 5 (`crates/core/src/archive/rar/rewrite.rs`). The stage is
 decoded and compared with the source before it is published; see
 [Editing RAR archives](../zip-browser.md#editing-rar-archives).
 
+rars refuses to rewrite an archive behind a self-extractor program, which
+its writer does not write again. ArcForge leaves that check in its copy
+(#423). It hands rars a view of the file that starts where the archive
+starts, so rars reads and rewrites the archive alone, and the save copies the
+program in front of the new archive byte for byte. The read-back checks the
+program bytes and that the archive starts right after them. Refusing to edit
+self-extracting archives was the alternative; keeping the program costs one
+copy and one comparison of at most 8 MiB, and the rewritten archive is
+verified the same way as any other.
+
 ### Repair: adopt
 
 rars repairs archives from their recovery records, both its own and RAR
@@ -116,13 +157,27 @@ damage exceeds the record's capacity it refuses with an error. Official RAR
 repairs archives rars made. Creating a recovery record is a writing feature
 and is not counted as repair.
 
+rars also rebuilds volume sets from recovery volumes (`.rev`), into new
+files. From RAR 5 recovery volumes it finds damaged and missing volumes by
+itself, skips a damaged recovery volume and rebuilds every volume byte for
+byte, as RAR's `rc` does, for sets from RAR 7.23 and from rars. From RAR 3
+recovery volumes (RAR 4 sets) it needs the caller to strip each recovery
+volume's 7-byte trailer, to give the recovery volume numbers and to name
+the damaged volumes, and it trusts every file it is given: a damaged volume
+or recovery volume goes into the result without an error. rars writes no
+recovery volumes. ArcForge opens no volume sets yet (#84). When it does,
+it can rebuild from RAR 5 recovery volumes under the repair rules (new
+files, a test of the result before it is published); RAR 3 recovery
+volumes need the trailer and damage checks first, and still that test.
+
 ### External `rar`: optional, versioned fallback
 
 When the user has official RAR installed, ArcForge may offer it for what
 rars refuses: editing archives with encrypted headers and quick-open data,
-editing volume sets, and RAR 7 archives with dictionaries over 4 GiB. It is
-never used silently. The capability report names the program's path and
-version, and the evaluation records the version it covers (RAR 7.23).
+editing volume sets, creating RAR 7 archives with dictionaries over 4 GiB,
+and writing recovery volumes. It is never used silently. The capability
+report names the program's path and version, and the evaluation records the
+version it covers (RAR 7.23).
 ArcForge does not bundle RAR.
 
 ### ArcForge's copy of rars
@@ -176,7 +231,18 @@ Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
   [libarchive/libarchive#3936](https://github.com/libarchive/libarchive/pull/3936)
   to a release.
 - #405: evidence for RAR 7 dictionaries over 4 GiB and for recovery volumes
-  (`.rev`).
+  (`.rev`), recorded in the evaluation. It found the conditions above for
+  reading larger dictionaries, and the rars issues listed below.
 - #406: read less of the archive to list it.
 - Not filed yet: copy untouched members' packed data when saving a non-solid
   archive, so a delete or rename does not pack every file again.
+- Not filed yet, in rars: `extract_volumes_with_links` does not check RAR 5
+  volume numbers, so a missing volume shows as a decoding error instead of
+  "volume is out of order", which `test_volumes_with_options` reports.
+- Not filed yet, in rars: `repair_rev3_volumes_to` returns success with
+  wrong volumes when it is given whole RAR 3 recovery volumes, a damaged
+  recovery volume or a damaged data volume; rars has no parser for the
+  RAR 3 recovery volume trailer that would check them.
+- Not filed yet, in rars: the writer's memory need for dictionaries over
+  4 GiB (72 GiB for 4224 MiB), a declared dictionary that does not shrink to
+  small input, and writing recovery volumes.

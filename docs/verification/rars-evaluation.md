@@ -3,7 +3,8 @@
 This is the evidence behind the [RAR provider decision](../decisions/rar-provider.md)
 (#5, #81, #82). It checks the [rars](https://github.com/bitplane/rars) crate
 against official RAR, UnRAR and libarchive: reading, writing, editing,
-repair, faults, resource limits, cancellation, random access and speed.
+repair, dictionaries over 4 GiB, recovery volumes, faults, resource limits,
+cancellation, random access and speed.
 
 The candidate is rars 0.13.2 with ArcForge's changes, built from
 [`vendor/rars`](../../vendor/rars). The [rars inventory](../reference/rars.md)
@@ -34,6 +35,21 @@ the results the machine produced.
 `--require-names 7z,bsdtar` makes it fail unless those readers give back
 the names. The section's unit tests run with `cargo test --release --locked`.
 
+Two checks generate large or damaged inputs and run apart from `run`:
+
+```sh
+RAR=/path/to/rar UNRAR=/path/to/unrar ARCFORGE_CLI=/path/to/arcforge-cli \
+  cargo run --release --locked -- dict --out target/report   # dict.json
+RAR=/path/to/rar UNRAR=/path/to/unrar RAR4=/path/to/rar-6.24 \
+  cargo run --release --locked -- rev --out target/report    # rev.json
+```
+
+`dict` needs about 13 GiB of disk and 11 GiB of memory; see
+[RAR 7 dictionaries over 4 GiB](#rar-7-dictionaries-over-4-gib). `rev` needs
+a few hundred MiB; `RAR4` names RAR 6.x, the last version that creates RAR 4
+archives. See [Recovery volumes](#recovery-volumes). Neither commits its
+inputs or archives: both are generated from fixed seeds.
+
 | Recorded run | Value |
 | --- | --- |
 | Machine | Apple M3 Pro (Mac15,6), 11 cores, 36 GiB, macOS 27.2.1, arm64 |
@@ -41,6 +57,7 @@ the names. The section's unit tests run with `cargo test --release --locked`.
 | Toolchain | Rust 1.100.1 |
 | Results | `research/rars-eval/results/summary.json` (627 results), `results/bench-macos-arm64.json` |
 | Benchmark machine | Intel Xeon E-2276G, 6 logical CPUs, 15 GiB, Ubuntu 24.04.4; RAR and UnRAR 7.23 for Linux x64; `results/bench-linux-x86_64.json`; see [Benchmarks](#benchmarks) |
+| Dictionary and recovery volume machine | Linux VM on an Apple host, 18 CPUs and 23.5 GiB; Docker `rust:1.100-bookworm` for linux/amd64 under Rosetta, Rust 1.100.1; 3 December 2026. RAR and UnRAR 7.23 for Linux x64 (`rarlinux-x64-723.tar.gz`, the SHA-256 CI pins) and RAR 6.24 for Linux x64 (`rarlinux-x64-624.tar.gz`, SHA-256 `88e22a8e84125c947637bbf28c746e338a0a63279d80f9f9d7373603875db1eb`), from rarlab.com. `results/dict-linux-x86_64.json`, `results/rev-linux-x86_64.json` |
 | CI | `.github/workflows/rars-eval.yml` on the six release targets; see [CI evidence](#ci-evidence) |
 
 ## Corpus
@@ -72,10 +89,10 @@ quick open, a recovery record and high-precision times.
 | --- | --- | --- |
 | Read RAR 1.3, 1.5, 2.0, 2.9/3.x/4.x archives | verified | 11, 5, 5 and 15 archives from real RAR versions, and 32 RAR 4 libarchive fixtures; all agree with UnRAR except one that only UnRAR cannot read |
 | Read RAR 5 archives | verified | 64 of 69 agree; the 5 exceptions are below |
-| Read RAR 7 archives with dictionaries over 4 GiB (`v70`) | untested | Needs over 4 GiB of input; no fixture |
+| Read RAR 7 archives with dictionaries over 4 GiB (`v70`) | verified, 4224 MiB | rars lists, tests and extracts RAR 7.23's archive as UnRAR does with `-md4224m`; a 4 GiB limit refuses it before decoding. See [RAR 7 dictionaries over 4 GiB](#rar-7-dictionaries-over-4-gib) |
 | Solid, PPMd, all RAR 3 and RAR 5 filters | verified | 12 solid, 3 PPMd and 9 filter archives agree |
 | Passwords and encrypted headers, RAR 3 and RAR 5 | verified | All 20 encrypted archives agree; wrong and missing passwords fail cleanly |
-| Volumes, including solid volumes | verified | 11 volume sets agree; a missing or out-of-order volume is an error |
+| Volumes, including solid volumes | verified | 11 volume sets agree; a missing or out-of-order volume is an error, though `extract_volumes_with_links` reports a RAR 5 gap only as a decoding error ([Recovery volumes](#recovery-volumes)) |
 | Symbolic links, hard links, file copies | verified | Read and resolved; one crafted link differs, below |
 | Comments, quick open, recovery records, BLAKE2, times, owners | verified | Read and compared with UnRAR's listing |
 | SFX archives | verified | 2 agree |
@@ -83,12 +100,15 @@ quick open, a recovery record and high-precision times.
 | Create RAR 5 and RAR 7, all levels, solid, volumes, passwords, encrypted headers, comments, BLAKE2, lock, quick open, recovery records | verified | 36 plans; UnRAR 7.23 reads all, matching the source tree |
 | Create RAR 1.4, 1.5, 2.0 and 2.9 | verified | 30 plans; UnRAR 7.23 reads all. Official RAR 7 no longer creates these formats |
 | Create with RAR-like levels (`CompressionTuning::RarLike`) | verified | 6 plans; UnRAR reads all |
+| Create RAR 7 archives with dictionaries over 4 GiB | unsupported in practice | rars asks for 72 GiB of working memory for 4224 MiB, where RAR uses 10.2 GiB |
 | Edit (rename, delete) archives rars made | verified | RAR 5, solid, encrypted, RAR 2.9 and RAR 2.9 encrypted |
 | Edit archives RAR 7.23 made | verified with ArcForge's fix | 10 cases edited, 1 refused as expected; stock 0.13.2 refused them |
 | Edit RAR 5 archives with encrypted headers and a quick-open record | unsupported | Refused before writing; the writer cannot add quick-open data under header encryption |
 | Edit volume sets | unsupported | #84 |
 | Repair from a recovery record | verified | rars repairs archives from rars and from RAR 7.23; official RAR repairs archives from rars |
-| Recovery volumes (`.rev`) | untested | No fixture |
+| Rebuild volumes from RAR 5 recovery volumes (`.rev`) | verified | rars rebuilds damaged and deleted volumes byte for byte, from RAR 7.23 sets and from a rars set; see [Recovery volumes](#recovery-volumes) |
+| Rebuild volumes from RAR 3 recovery volumes (RAR 4 sets) | partial | Byte for byte only when the caller strips each `.rev` trailer and names the damaged volumes; a damaged `.rev` goes unnoticed |
+| Create recovery volumes | unsupported | rars has no API for them |
 | Resource limits, cancellation, full disk | verified | 17 fault cases |
 
 ## Reading
@@ -229,13 +249,157 @@ damaged input must stay unchanged.
 In all 8 cases the input was unchanged. Creating a recovery record is not
 repair; both are checked here separately.
 
+## RAR 7 dictionaries over 4 GiB
+
+RAR 7.23 writes its v70 member format only for a dictionary over 4 GiB; up
+to 4 GiB it writes v50, and it has no switch that asks for v70. Only data
+that repeats more than 4 GiB back gains from such a dictionary. `dict`
+writes that data: `long-repeat.bin` holds 64 MiB of noise (xorshift, seed
+405), 4096 MiB of zeros and the same 64 MiB again, 4224 MiB in all, so the
+second copy starts 4160 MiB after the first. The zeros are a hole in the
+file, so it takes 128 MiB of disk. Beside it, `notes.txt` holds 64 KiB of
+generated words. RAR packs both at level 3 with a 4224 MiB dictionary, the
+smallest RAR 7 size above 4 GiB, and again with 4 GiB:
+
+| Archive | Command | Size | Member format | Wall | CPU | Peak memory |
+| --- | --- | --- | --- | --- | --- | --- |
+| `rar-4224m` | `rar a -m3 -md4224m` | 67,691,373 bytes | v70, 4224 MiB | 29.1 s | 85.9 s | 10,492 MiB |
+| `rar-4g` | `rar a -m3 -md4g` | 134,658,701 bytes | v50, 4 GiB | 26.8 s | 90.9 s | 10,050 MiB |
+
+The larger dictionary halves the archive because it reaches the first copy,
+so RAR did use it. RAR declares the archive's dictionary for `notes.txt`
+too. RAR used 2.5 times the dictionary in memory, inside its manual's
+estimate of 1.5 to 7 times.
+
+Reading `rar-4224m`, each operation in its own process:
+
+| Operation | rars | UnRAR 7.23 |
+| --- | --- | --- |
+| List | 13 ms, 6.3 MiB | 23 ms, 5.5 MiB; `lt` shows `RAR 5.0(v70) -m3 -md=4224m` |
+| Test | 2.26 s, 4,252 MiB, with no dictionary limit | Refused without a switch (exit code 2); `-md4224m`: 2.28 s, 4,237 MiB; `-mdx5g`: 2.10 s, 4,237 MiB |
+| Extract | 4.96 s, 4,257 MiB | `-md4224m`: 4.15 s, 4,237 MiB |
+| Test with a 4 GiB dictionary limit | Refused in 34 ms, 9.6 MiB | |
+
+Both extracted trees have the source's names, sizes and SHA-256, and RAR
+7.23's own `t -md4224m` passes (2.24 s, 4,238 MiB). Both readers hold the
+whole dictionary: rars peaks 28 MiB above it, UnRAR 13 MiB. UnRAR refuses
+with "5 GB dictionary exceeds 4 GB limit and needs more than 5 GB memory to
+unpack. Use -md5g or -mdx5g switches to extract anyway."; it rounds 4224
+MiB up to 5 GB, and its help does not list `-md`, which it accepts. rars
+with `with_rar50_dictionary_size_limit(4 GiB)` refuses before it allocates:
+"RAR 5 member declares a 4429185024-byte dictionary, above the configured
+limit of 4294967296 bytes" (`ResourceLimit`). On `rar-4g`, exactly 4 GiB
+passes that limit (0.82 s, 4,125 MiB).
+
+The provider reads up to `DICTIONARY_LIMIT`, 4 GiB, as RAR does by default.
+`arcforge-cli` on `rar-4224m`:
+
+| Command | Result |
+| --- | --- |
+| `info` | Exit 0; "Version: RAR 7", "Dictionary: 4224 MiB" |
+| `test` | Exit 11 in 20 ms, 9 MiB; each entry "Unsupported … the entry needs a 4224 MiB dictionary; ArcForge reads up to 4 GiB, as RAR does by default (#405)", then "Not verified: 2 of 2 entries could not be checked; 0 verified." |
+| `extract --output` | Exit 4 in 19 ms; "unsupported archive operation: the entry needs a 4224 MiB dictionary; …"; the output directory stays empty |
+
+The refusal names the size, the limit and the reason, comes before any
+decoding, and leaves no partial output. `notes.txt` is refused too, since
+its header declares the same dictionary. On `rar-4g` the CLI verifies both
+entries (4,429,250,560 bytes) in 0.84 s and 4,135 MiB.
+
+rars writing, with `Builder::new(ArchiveVersion::Rar70)`,
+`dictionary_size(4224 MiB)`, level 3 and the RAR-like tuning:
+
+- Both files: refused at once with "compression needs at least
+  77421608960 bytes of working memory for a 4429185024-byte dictionary,
+  above the configured limit of 3120562176 bytes". That is 72 GiB where RAR
+  used 10.2 GiB, more than the machine has, so raising the limit would not
+  help.
+- `notes.txt` alone: written, 13,075 bytes, with v70 and 4224 MiB declared.
+  UnRAR 7.23 refuses it without a switch, extracts it with `-md4224m`
+  matching the source, and RAR 7.23 `t -md4224m` passes. rars declares the
+  dictionary it was given. RAR fits the dictionary to the input instead:
+  `rar a -m3 -md4224m` on a 13 KB file writes `RAR 5.0(v50) -md=128k`. A
+  rars archive with a large dictionary and small files therefore needs
+  `-md` in RAR and UnRAR, where RAR's own does not.
+
+## Recovery volumes
+
+`rev` packs 6 MiB (3 MiB of noise, seed 4051, and 3 MiB of generated
+words, seed 4052) into sets of 512 KiB volumes with three recovery
+volumes:
+
+| Set | Made by | Volumes | Recovery volumes |
+| --- | --- | --- | --- |
+| RAR 5 | RAR 7.23: `rar a -m3 -v512k -rv3` | 8: 7 of 524,288 bytes and one of 36,719 | 3 of 524,411 bytes |
+| RAR 4 | RAR 6.24: `rar a -ma4 -m3 -v512k -rv3`; RAR 7 no longer creates RAR 4 | 8: 7 of 524,288 bytes and one of 38,285 | 3 of 524,288 bytes |
+| rars | rars writes the RAR 5 volumes (level 3, RAR-like, 512 KiB); RAR 7.23 `rar rv3` adds the recovery volumes | 8 | 3 |
+
+rars has no API that writes recovery volumes in either format, which is
+why RAR adds them to the rars set. UnRAR extracts the rars set as written.
+rars parses RAR 5 recovery volumes (`rar50::Rev5Volume::parse`, which
+checks each one's CRC32): "8 data and 3 recovery volumes", numbers 8 to 10.
+It has no parser for RAR 3 recovery volumes.
+
+Each scenario works on its own copy of the set:
+
+| Scenario | Damage |
+| --- | --- |
+| One deleted | `part06` deleted |
+| One damaged, one deleted | 4096 bytes inverted in the middle of `part03`; `part06` deleted |
+| And a damaged `.rev` | The same, and 64 bytes inverted in `part01.rev` |
+| Four deleted | Parts 2, 4, 6 and 8: one more than three recovery volumes can rebuild |
+
+rars rebuilds with `rar50::repair_rev5_volumes_to` into a new directory;
+"8 of 8" means every volume is byte for byte the original. UnRAR's `t` and
+`x` and RAR's `rc` run on separate copies, in place, as they work. RAR 5 set:
+
+| Scenario | rars rebuild | UnRAR `t` and `x` | RAR `rc` |
+| --- | --- | --- | --- |
+| One deleted | 8 of 8 in 29 ms | Rebuilds `part06` in place and passes, exit 0 | 8 of 8 in 72 ms |
+| One damaged, one deleted | 8 of 8 | Rebuilds both in place, keeping the damaged one as `part03.rar.bad`, but the first run still reports the checksum error and exits 3, and `x` leaves `noise.bin` out; a second run passes | 8 of 8 |
+| And a damaged `.rev` | 8 of 8: refuses `part01.rev` on its CRC32 and uses the other two | As above; `t` keeps failing on `part01.rev`, `x` passes on the second run | 8 of 8 |
+| Four deleted | Refused: "RAR 5 recovery data cannot repair this many damaged shards" | Exit 6, "Cannot find volume" | "Reconstruction impossible", but exit 0 |
+
+The rars set gives the same rars and UnRAR results. rars and UnRAR read
+every set rars rebuilt as the source tree, and the damaged copy rars
+rebuilt from stayed unchanged in every case.
+
+rars refuses every damaged set, but with two different messages.
+`test_volumes_with_options` checks the volume numbers first and reports "in
+volume 6: volume is out of order": the sixth volume given, `part07`,
+follows `part05`. `extract_volumes_with_links`, which the harness reads
+with, skips that check for RAR 5 and decodes across the gap,
+so the error is a decoding one: "codec input is truncated", "RAR 5 block
+header checksum mismatch", or, for the rars set's stored data, "stored
+split file has mismatched packed and unpacked sizes". RAR 4 sets get "in
+volume 6: volume is out of order" from both.
+
+RAR 4 set, rebuilt with `rar15_40::repair_rev3_volumes_to`. The function
+takes each recovery volume's data and number, and the number of recovery
+volumes, from the caller:
+
+| Scenario | rars, whole `.rev` files | rars, `.rev` trailers zeroed | rars, zeroed, damaged volume given as missing | RAR `rc` |
+| --- | --- | --- | --- | --- |
+| One deleted | 7 of 8: `part06` wrong in its last 7 bytes | 8 of 8 in 28 ms | | 8 of 8 in 61 ms |
+| One damaged, one deleted | 6 of 8 | 6 of 8: `part03` kept damaged, `part06` rebuilt wrong from it | 8 of 8 | 8 of 8 |
+| And a damaged `.rev` | 6 of 8 | 6 of 8 | 6 of 8: 64 wrong bytes in `part03` and `part06`, from the damaged `.rev` | 8 of 8 |
+| Four deleted | Refused: "RAR 3 recovery data cannot repair this many erasures" | Refused | | "Reconstruction impossible", exit 0 |
+
+A RAR 3 recovery volume ends in 7 bytes that are not recovery data; rars
+does not read them, and given whole it rebuilds them into the end of each
+volume. Its own test zeroes them first. It also trusts every data volume
+and recovery volume it is given, so damage in either goes into the result,
+and it returns success in every case above but the last. Each wrong result
+fails rars's checksum check on reading, and UnRAR's in all but the first
+case, where only the end-of-archive block is wrong. UnRAR and RAR handle the
+RAR 4 scenarios as they do the RAR 5 ones.
+
 ## Faults, limits and cancellation
 
 | Case | Observed |
 | --- | --- |
 | Wrong password, RAR 5 data / headers / RAR 2.9 data | `BadPassword`, before any output for RAR 5 |
 | Missing password, RAR 5 data / headers | `PasswordRequired` |
-| Missing middle volume / only the first volume | `InvalidArchive` naming volume 2 |
+| Missing middle volume / only the first volume | `InvalidArchive` naming volume 2 (`extract_volumes_to`) |
 | Archive cut at 60 percent | `InvalidArchive`: input is too short |
 | Corrupt file header / corrupt packed data | `ChecksumMismatch`; no wrong bytes |
 | 128 KiB dictionary with a 64 KiB limit | `ResourceLimit` before decoding |
@@ -280,63 +444,94 @@ the table.
 The run below was on a quiet Linux machine: Intel Xeon E-2276G, 6 logical
 CPUs, 15 GiB, Ubuntu 24.04.4 (Linux 7.0), in a Debian 12 container
 (`rust:1.100-bookworm` with Rust 1.100.1), with RAR 7.23 and UnRAR 7.23 for
-Linux x64 from rarlab.com. The load average was 1.8 when it started; the
-rest is the benchmark's own threads. Report:
+Linux x64 from rarlab.com, on 3 December 2026 with no other work on the
+machine. The copy with #403 ran twice back to back; the load average was
+0.9 when the first run started, and the rest is the benchmark's own
+threads. The table is the first of those runs. Report:
 `research/rars-eval/results/bench-linux-x86_64.json`.
 
 | Create | Tool | Wall | CPU | Size | vs RAR size | Peak memory |
 | --- | --- | --- | --- | --- | --- | --- |
-| m1 | RAR 7.23 | 0.94 s | 2.4 s | 39.84 MB | | 268 MiB |
-| m1 | rars | 0.69 s | 2.1 s | 40.19 MB | +0.9 % | 66 MiB |
-| m2 | RAR 7.23 | 2.02 s | 7.1 s | 38.34 MB | | 295 MiB |
-| m2 | rars | 1.81 s | 8.0 s | 38.44 MB | +0.3 % | 60 MiB |
-| m3 | RAR 7.23 | 2.57 s | 9.4 s | 37.53 MB | | 295 MiB |
-| m3 | rars, RAR-like | 4.52 s | 19.4 s | 37.76 MB | +0.6 % | 409 MiB |
-| m3 | rars, own ladder | 10.5 s | 55.0 s | 35.62 MB | −5.1 % | 492 MiB |
-| m4 | RAR 7.23 | 5.56 s | 22.5 s | 36.74 MB | | 569 MiB |
-| m4 | rars, RAR-like | 7.21 s | 29.0 s | 36.83 MB | +0.3 % | 436 MiB |
-| m4 | rars, own ladder | 18.7 s | 77.1 s | 35.50 MB | −3.4 % | 503 MiB |
-| m5 | RAR 7.23 | 6.45 s | 27.6 s | 36.70 MB | | 569 MiB |
-| m5 | rars, RAR-like | 10.1 s | 37.1 s | 36.79 MB | +0.2 % | 489 MiB |
-| m5 | rars, own ladder | 23.3 s | 106 s | 35.45 MB | −3.4 % | 583 MiB |
-| m3 solid | RAR 7.23 | 2.91 s | 11.6 s | 36.93 MB | | 291 MiB |
-| m3 solid | rars, RAR-like | 6.26 s | 25.3 s | 37.21 MB | +0.8 % | 467 MiB |
-| m3 solid | rars, own ladder | 15.5 s | 66.9 s | 34.99 MB | −5.3 % | 529 MiB |
+| m1 | RAR 7.23 | 0.93 s | 2.4 s | 39.84 MB | | 268 MiB |
+| m1 | rars | 0.61 s | 1.9 s | 40.19 MB | +0.9 % | 68 MiB |
+| m2 | RAR 7.23 | 1.92 s | 6.7 s | 38.34 MB | | 295 MiB |
+| m2 | rars | 1.69 s | 7.6 s | 38.44 MB | +0.3 % | 63 MiB |
+| m3 | RAR 7.23 | 2.55 s | 9.1 s | 37.53 MB | | 295 MiB |
+| m3 | rars, RAR-like | 2.39 s | 11.8 s | 37.68 MB | +0.4 % | 374 MiB |
+| m3 | rars, own ladder | 9.63 s | 51.2 s | 35.62 MB | −5.1 % | 497 MiB |
+| m4 | RAR 7.23 | 5.10 s | 20.8 s | 36.74 MB | | 569 MiB |
+| m4 | rars, RAR-like | 3.74 s | 18.8 s | 36.88 MB | +0.4 % | 406 MiB |
+| m4 | rars, own ladder | 16.7 s | 71.2 s | 35.50 MB | −3.4 % | 530 MiB |
+| m5 | RAR 7.23 | 6.03 s | 25.7 s | 36.70 MB | | 569 MiB |
+| m5 | rars, RAR-like | 6.56 s | 27.6 s | 36.68 MB | −0.1 % | 523 MiB |
+| m5 | rars, own ladder | 21.2 s | 99.0 s | 35.45 MB | −3.4 % | 577 MiB |
+| m3 solid | RAR 7.23 | 2.86 s | 10.9 s | 36.93 MB | | 291 MiB |
+| m3 solid | rars, RAR-like | 3.34 s | 12.7 s | 37.09 MB | +0.4 % | 313 MiB |
+| m3 solid | rars, own ladder | 13.8 s | 51.7 s | 34.99 MB | −5.3 % | 387 MiB |
 
 Levels 1 and 2 are the same in both tunings. With the RAR-like tuning each
-level packs within 0.9 percent of RAR's size at that level. rars is faster
-than RAR in wall time at levels 1 and 2, and uses 0.9 and 1.1 times its CPU
-time there. At levels 3 to 5 it takes 1.3 to 2.2 times RAR's wall time and
-1.3 to 2.2 times its CPU time; solid level 3 is the slowest case. It uses
-less memory than RAR except at level 3. rars's own ladder packs 3 to 5
-percent smaller than RAR at 3.4 to 5.9 times its CPU time. Stock 0.13.2 had
-only its own ladder; in its recorded run, level 3 took 8.8 times RAR's wall
-time. Closing the remaining gap needs encoder work on the match finder and a
-parallel lazy parse (#403).
+level packs within 0.9 percent of RAR's size at that level, and levels 3 to
+5 within 0.5 percent. rars is faster than RAR in wall time at levels 1 to
+4, 9 percent slower at level 5 and 17 percent slower at solid level 3. It
+uses 0.8 to 1.16 times RAR's CPU time at every level but non-solid level 3,
+where it uses 1.3 times. It uses less memory than RAR except at level 3,
+solid or not.
+rars's own ladder packs 3 to 5 percent smaller than RAR at 3.4 to 5.6 times
+its CPU time. Stock 0.13.2 had only its own ladder; in its recorded run,
+level 3 took 8.8 times RAR's wall time.
+
+#403 set a target of 1.2 times RAR's wall and CPU time for levels 3 to 5
+and solid level 3, at sizes within 1 percent of RAR's. The ratios to RAR,
+wall / CPU, before #403 (one run of the copy at the parent commit, the same
+day) and in both runs with it:
+
+| Level | Before #403 | With #403, run 1 | With #403, run 2 |
+| --- | --- | --- | --- |
+| m3 | 1.61 / 2.01 | 0.94 / 1.30 | 1.00 / 1.36 |
+| m4 | 1.30 / 1.24 | 0.73 / 0.90 | 0.78 / 0.91 |
+| m5 | 1.56 / 1.34 | 1.09 / 1.08 | 1.09 / 1.07 |
+| m3 solid | 2.18 / 2.22 | 1.17 / 1.16 | 1.17 / 1.17 |
+
+Every case but non-solid level 3 meets it. Non-solid level 3 is as fast as
+RAR in wall time but uses 1.3 times its CPU time; in two earlier runs of the
+same non-solid code it used 1.25 times, so the miss is not noise. rars
+spends that time on the 32 MiB of text: 8.0 s against RAR's 3.2 s when the
+subsets are packed one at a time, while RAR spends 2.6 s on the random data
+that rars stores almost for free. Of rars's 8.0 s, 1.5 s seed the trees of
+the jobs that run side by side, which a single thread does not need
+(6.1 s); the rest is the tree search and pricing. The 1,000 small files cost
+1.1 s against RAR's 0.4 s; on one thread they cost 0.84 s, so 0.3 s goes
+into coding them in groups of six across the threads. Official UnRAR 7.23
+tests every archive rars made in the second run without an error. The
+RAR-like archives of levels 3 to 5 and solid level 3 come out byte for byte
+the same on 1, 2 and 3 threads as on 6, and those of level 3, solid or not,
+on 4 and 5 threads too.
 
 | Read | Tool | Wall | CPU | Peak memory |
 | --- | --- | --- | --- | --- |
-| List (m3) | rars / UnRAR | 2.3 / 5.6 ms | 2 / 6 ms | 4.8 / 3.4 MiB |
-| Test (m3) | rars / UnRAR | 162 / 219 ms | 294 / 362 ms | 67 / 43 MiB |
-| Extract all (m3) | rars / UnRAR | 321 / 304 ms | 391 / 448 ms | 67 / 42 MiB |
-| Extract one file (m3) | rars / UnRAR | 3.2 / 7.1 ms | 3 / 7 ms | 6.7 / 7.7 MiB |
-| List (m3 solid) | rars / UnRAR | 2.3 / 5.1 ms | 2 / 5 ms | 4.8 / 3.4 MiB |
-| Test (m3 solid) | rars / UnRAR | 177 / 303 ms | 409 / 525 ms | 122 / 43 MiB |
-| Extract all (m3 solid) | rars / UnRAR | 232 / 325 ms | 570 / 544 ms | 131 / 43 MiB |
-| Extract one file (m3 solid) | rars / UnRAR | 123 / 177 ms | 301 / 330 ms | 116 / 41 MiB |
+| List (m3) | rars / UnRAR | 2.6 / 5.2 ms | 2 / 5 ms | 6.5 / 3.7 MiB |
+| Test (m3) | rars / UnRAR | 172 / 221 ms | 309 / 373 ms | 68 / 43 MiB |
+| Extract all (m3) | rars / UnRAR | 279 / 282 ms | 339 / 432 ms | 69 / 43 MiB |
+| Extract one file (m3) | rars / UnRAR | 2.8 / 6.7 ms | 3 / 7 ms | 8.3 / 7.6 MiB |
+| List (m3 solid) | rars / UnRAR | 2.0 / 5.4 ms | 2 / 5 ms | 6.3 / 3.8 MiB |
+| Test (m3 solid) | rars / UnRAR | 156 / 242 ms | 392 / 462 ms | 126 / 43 MiB |
+| Extract all (m3 solid) | rars / UnRAR | 218 / 303 ms | 528 / 517 ms | 129 / 42 MiB |
+| Extract one file (m3 solid) | rars / UnRAR | 145 / 172 ms | 299 / 321 ms | 120 / 41 MiB |
 
 rars is faster than UnRAR in wall time in every read operation but one:
-extracting the whole non-solid archive takes 6 percent longer. It uses more
-memory, up to 131 MiB against UnRAR's 43 MiB on the solid archive. The
-archives read here were made by RAR.
+extracting the whole non-solid archive takes about as long in both, and
+rars took up to 5 percent longer there in other runs. It uses more memory,
+up to 129 MiB against UnRAR's 42 MiB on the solid archive. The archives
+read here were made by RAR.
 
 The same benchmark ran on the Apple M3 Pro of the recorded run
 (`results/bench-macos-arm64.json`) while that machine was shared with other
 work (load average above 50 on 11 cores), so only its sizes and CPU times
-are worth comparing. rars's archives had the same sizes as on Linux. Against RAR 7.23
-for macOS, the RAR-like tuning used 0.7 times RAR's CPU time at level 1 and
-1.3 to 2.8 times at levels 2 to 5, and the own ladder 3.8 to 9.1 times. rars
-was faster than UnRAR in wall time in every read operation there.
+are worth comparing. That run predates #403. rars's archives had the same
+sizes as on Linux. Against RAR 7.23 for macOS, the RAR-like tuning used 0.7
+times RAR's CPU time at level 1 and 1.3 to 2.8 times at levels 2 to 5, and
+the own ladder 3.8 to 9.1 times. rars was faster than UnRAR in wall time in
+every read operation there.
 
 ## CI evidence
 

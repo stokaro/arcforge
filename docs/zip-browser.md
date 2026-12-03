@@ -26,11 +26,18 @@ Reinterpretation retains entry IDs, source evidence and staged edits. It rebuild
 
 **Remember for this archive** is opt-in. The workspace shows when remembered choices are active and offers Forget. Matching uses verified provider/format, metadata revision and entry count, including local-header evidence, without storing source paths, passwords or payloads. Encrypted archives remain session-only. Reading, remembering, resetting and forgetting are non-dirty operations. The [profile contract](filename-profiles.md) documents rename/copy behavior, retention, atomic storage, corrupt-store diagnostics and explicit CLI loading.
 
-The **Files** sidebar lists folders and ZIP archives. Scrolling to the end of
+The **Files** sidebar lists folders and the files whose extension belongs to
+a format ArcForge opens: ZIP, RAR and the compressed single files such as
+`.gz`, `.xz` and `.zst`. The format support records name the extensions, and
+a planned format such as 7-Zip or TAR is not listed until it opens. A ZIP
+inside another file type, such as a DOCX, is not listed either. Opening
+still goes by the file's content. Scrolling to the end of
 a partial folder listing loads more entries in the background. The listing
 is bounded to 4,096 entries per folder and may stop earlier on slow storage.
-Hover over a folder to see whether its listing is incomplete. You can open
-a ZIP directly through **Open**. On macOS, AppKit provides **Search Files**
+When a folder changes on disk or is refreshed, its rows stay in place until
+the new listing arrives.
+Hover over a folder to see whether its listing is incomplete, or how many
+archives it holds. Any other file opens through **Open**. On macOS, AppKit provides **Search Files**
 and the **Refresh Folder** button. Search Files filters the sidebar.
 The directory scan starts its time budget after the folder opens and its
 first read returns, so time spent answering a system access prompt does
@@ -147,6 +154,20 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | A known archive format that this build does not read (7-Zip, RAR, gzip, bzip2, xz, Zstandard, tar, ISO, CAB and others) | “photos.zip” is a RAR archive, which ArcForge cannot open yet. | Open in Default App, Show in Finder |
 | A ZIP whose directory cannot be used | “backup.zip” is damaged. | Scan for Entries, Show in Finder |
 | A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
+
+<a id="self-extracting-rar-archives"></a>
+A program can carry a RAR archive. A Windows, Linux or macOS program that no
+provider claims by its first bytes is searched for one in its first 8 MiB,
+the range rars searches. When an archive starts there, the file opens as a
+self-extracting RAR: it lists, previews, tests and extracts like the archive
+alone, and Info shows **Self-extracting** and **Archive starts at**. A RAR
+signature in the program's own code does not count: ArcForge tries up to 32
+signatures in order and takes the first one where an archive whose headers
+check out starts. A RAR 1.3 archive, whose headers have no checksum, counts
+only after the `RSFX` marker of RAR 1.4's self-extractor. A program without
+such an archive, or with a damaged one, is reported as a program. The search
+reads at most 8 MiB in 1 MiB pieces, counts against the open's read limit,
+and can be canceled. An archive further into the file is not found.
 
 **Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 
@@ -884,6 +905,18 @@ a RAR 1.5 to 4 link whose target is larger than 64 KiB, turns editing off,
 because the writer decodes them into memory. Save reports cancellation but not
 progress yet.
 
+A [self-extracting archive](#self-extracting-rar-archives) is edited like the
+archive alone. Save copies the program in front of it byte for byte from the
+source and writes the new archive after it. The read-back checks that the
+stage starts with the same program and that the archive starts right after
+it. Save over the file keeps its permissions; Save As writes a new file that
+only its owner can read and write, as every save does, and that its owner can
+run when the source could be run. The self-extractor finds the archive after
+its own code, so it still extracts the edited archive: RAR 5 and RAR 4 SFX
+archives made by RAR 6.24 with its macOS and Linux modules extracted
+themselves after a Delete or a Rename in place, and ones made with
+WinRAR 6.24's module passed `unrar t` (they were not run on Windows).
+
 Editing is turned off, with the reason in Info, for an encrypted archive or
 one with an encrypted comment ([#49](https://github.com/stokaro/arcforge/issues/49),
 and [#402](https://github.com/stokaro/arcforge/issues/402) for encrypted
@@ -892,8 +925,8 @@ than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a
 RAR 1.3 archive, which records no CRC32 to check the output against, an
 archive with files packed by
 RAR 7 compression, and an archive holding something rars cannot write again,
-such as an SFX module, an unknown RAR 5 service header or a link whose target
-is missing. Volume sets do not open yet
+such as an unknown RAR 5 service header or a link whose target is missing.
+Volume sets do not open yet
 ([#84](https://github.com/stokaro/arcforge/issues/84)).
 
 UnRAR 6.24 tests the archives the RAR editing tests write (`unrar t`) when
@@ -938,7 +971,7 @@ Every save writes and flushes a private staging archive in the target's director
 - A replacement is published with one atomic rename over the target. The target is never deleted first. Before the commit ArcForge refuses a target that is not a regular file, a symbolic link, a file with more than one hard link, a read-only file or a file owned by another user, and a target whose identity, length or modification time changed after planning. The ownership check runs on Linux and macOS. The replacement keeps the target's permission bits and group, and its extended attributes on Linux and macOS (including POSIX ACLs on Linux and the resource fork and Finder information on macOS). Attributes the system manages (`security.*` and `trusted.*` on Linux, `com.apple.provenance` on macOS) are left to the system. On Windows only the Mark of the Web (`Zone.Identifier` stream) is copied. Attributes or a group that cannot be kept are listed in the warnings. The creation date and macOS ACLs are not copied.
 - Every save keeps the "downloaded from the internet" mark (the macOS quarantine attribute or the Windows `Zone.Identifier` stream), so Gatekeeper and SmartScreen still check files extracted later. Save in place keeps the opened file's mark. Save As to a new name, or over another file, carries the source's mark; over another file without a source mark, that file's own mark stays. A save that fails to write the mark is refused before the commit. The exception is a destination file system that cannot store it at all (FAT or exFAT on Windows, a share without extended attributes on macOS): as Explorer does, the archive is saved without the mark and the warnings say so.
 - Save on a document opened through a symbolic link replaces the file the link names and keeps the link. The saved document then shows the file's own path.
-- The staged archive is flushed with `fsync` before the commit (`F_FULLFSYNC` on macOS, `FlushFileBuffers` on Windows). After the commit ArcForge flushes the parent directory on Linux and macOS, so the new name survives a power loss once Save reports success. A failure there is reported as a post-commit warning; the save itself succeeded. Windows offers no directory flush; there the rename's durability depends on the file system journal.
+- The staged archive is flushed with `fsync` before the commit (`F_FULLFSYNC` on macOS, `FlushFileBuffers` on Windows). A macOS file system that refuses `F_FULLFSYNC`, as SMB shares do, is flushed with a plain `fsync`, which still reaches the server. After the commit ArcForge flushes the parent directory on Linux and macOS, so the new name survives a power loss once Save reports success. A failure there is reported as a post-commit warning; the save itself succeeded. Windows offers no directory flush; there the rename's durability depends on the file system journal.
 
 A failure before the commit leaves the target unchanged and removes the staging directory. If the final rename fails, the verified archive stays in the hidden `.arcforge-save-*` directory and the error names its path. A late cancel after the commit reports success. Process termination may leave a staging directory. ArcForge does not lock the source, so these checks narrow the race with other applications but do not exclude it. On Windows the rename relies on the platform's replace semantics. ArcForge itself keeps the source open while a document is open; NTFS allows the replacement, but FAT, exFAT and some network shares refuse to replace an open file, so Save there ends with the verified output kept as above. Use Save As to a new name on those volumes. A network file system may report an error for a rename that took effect; ArcForge then checks the name and reports success when it holds the verified archive.
 
@@ -1102,7 +1135,15 @@ Unix replacement and metadata-bearing directory creation require a volume that e
 
 ArcForge creates and prepares the private stage under an opened parent that protects its directory entries. A shared destination uses the process's protected temporary directory on the same mount. The empty, prepared stage moves into place with an exclusive rename. Linux carries the destination's group policy and default ACL through staging. macOS carries the destination group and applies the destination's inherited ACL to the output. A macOS parent that grants mutation through ACL inheritance requires the same protection as a shared folder. Review checks that a protected location is available. If execution cannot preserve the destination's group or ACL, it stops before writing that staged entry. The report names any stage retained in a shared destination. [#320](https://github.com/stokaro/arcforge/issues/320)
 
-Use a fresh source cursor for the operation. Validate source identity, the full retained directory/footer and all original local evidence at start and finish; check identity/stamps and local metadata for each entry. Verify output length and CRC for each stream. Write with a 16 KiB buffer and count bytes actually accepted by the sink, including short writes before failure. Any copy error poisons the session so later calls cannot report success. Extraction never clears that state. A test may clear it after damage in one entry's own data, to go on with the next entry; a limit, a cancellation, a changed source or a failed read or write cannot be cleared. A file that replaces an existing one is flushed before it is renamed over it, so a crash cannot leave an empty file in its place. A new file is not flushed, as UnRAR, 7-Zip and bsdtar do not flush: a flush per file is a full drive-cache flush on macOS and made 2,841 files take 11 s instead of under 1 s, and extraction makes no crash-durability promise for a new tree. A write error that a network file system reports only when the file is flushed or closed can therefore go unnoticed; flushing on such destinations is #424.
+Use a fresh source cursor for the operation. Validate source identity, the full retained directory/footer and all original local evidence at start and finish; check identity/stamps and local metadata for each entry. Verify output length and CRC for each stream. Write with a 16 KiB buffer and count bytes actually accepted by the sink, including short writes before failure. Any copy error poisons the session so later calls cannot report success. Extraction never clears that state. A test may clear it after damage in one entry's own data, to go on with the next entry; a limit, a cancellation, a changed source or a failed read or write cannot be cleared. A file that replaces an existing one is flushed before it is renamed over it, so a crash cannot leave an empty file in its place. On a local disk a new file is not flushed, as UnRAR, 7-Zip and bsdtar do not flush: a flush per file is a full drive-cache flush on macOS and made 2,841 files take 11 s instead of under 1 s, and extraction makes no crash-durability promise for a new tree.
+
+A network file system can report a write error, such as a full quota or a lost connection, only when the file is flushed or closed, and an error from closing a file is lost. Extraction therefore asks once, through the opened destination folder, whether the destination is on a network volume. There it flushes every file it writes, new, kept-both or replacing, with a plain `fsync` (`FlushFileBuffers` on Windows) after the CRC check and before restoring the file's times. The plain `fsync` reaches the server without the drive-cache flush (`F_FULLFSYNC`) that made local extraction slow on macOS. A failed flush stops the extraction like a failed write: the report names the file as incomplete, does not count it as completed and does not report its CRC as verified. A network volume is:
+
+- on macOS, a volume without `MNT_LOCAL` in its `fstatfs` flags: SMB, NFS, AFP, WebDAV, and macFUSE mounted without `local`;
+- on Linux, a file system of type NFS, SMB, CIFS, SMB2/SMB3, 9P, Ceph, Coda, AFS, NCP, OrangeFS, Lustre or GPFS, a VirtualBox or Parallels shared folder, or any FUSE file system, whose server is unknown;
+- on Windows, a UNC path, or a volume whose device has the remote flag (`FileFsDeviceInformation`), which also covers mapped drive letters and links into a share.
+
+A destination whose volume the system cannot describe counts as network, since a needless flush costs time and a missed one can lose a file. A different volume mounted inside the destination is judged by the destination's own volume. The cost on a share, one round trip to the server per file, has not been measured yet. [#424](https://github.com/stokaro/arcforge/issues/424)
 
 Directory-relative handles and no-follow opens constrain placement, with parent/root identity checks before entries and final success. They do not lock the namespace or provide exclusive ownership against another process with the same filesystem permissions. In particular, creating then opening a directory is not an atomic proof that no same-user process replaced it; an already opened directory or file can be renamed while work continues. Report detected replacement as failure, retain handles during work, and never claim immunity to arbitrary concurrent modification. Source checks likewise are not an atomic whole-file snapshot, and CRC is not cryptographic authentication.
 
@@ -1122,7 +1163,7 @@ Opening an entry in the default app uses the same extraction, so the temporary c
 
 An error returned **before destination creation** means this invocation created no destination. Once creation succeeds, return an `ExtractionReport` for every normal outcome: `completed`, `failed`, or `cancelled`. It records the destination, planned/completed entry IDs, written files/directories/bytes, merged folders, replaced, kept-both and skipped outputs, the error, any incomplete file's entry/path/actual accepted bytes, the download mark outcome and warnings. `incomplete` describes only a new file actually created by this job; a racing existing leaf is not claimed as our partial file. For a replacement it has `replacing: true`: the existing file is unchanged, and the partial copy was removed unless a warning says it could not be.
 
-Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. New files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original.
+Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. On a local disk new files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original. On a network volume every file is flushed before it counts, so a write error the server reports late fails that entry.
 
 The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. Standalone archive commands use the OS default SIGINT action and can leave output without a terminal JSON report. The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
 

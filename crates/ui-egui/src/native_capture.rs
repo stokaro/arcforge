@@ -7,6 +7,7 @@ use std::io::Read;
 use std::path::Path;
 
 mod filename_workflow;
+mod files_sidebar;
 mod new_archive;
 mod rar;
 mod rar_edit;
@@ -152,6 +153,14 @@ pub enum Scene {
     /// Save As to a new name writes the edits, and the saved copy opens in
     /// their place.
     RarSavedCopy,
+    /// The capture folder pinned in Files and expanded: its RAR archives
+    /// and the XZ stream are listed with the ZIP archives, and plain files
+    /// are not.
+    FilesSidebarArchives,
+    /// A self-extracting RAR, the Field Notes archive after a program, in
+    /// the Info tab: it says the archive is self-extracting and where it
+    /// starts.
+    SfxArchiveInfo,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -240,6 +249,8 @@ impl Scene {
         Self::RarSaveReview,
         Self::RarSaveCanceled,
         Self::RarSavedCopy,
+        Self::FilesSidebarArchives,
+        Self::SfxArchiveInfo,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -326,6 +337,8 @@ impl Scene {
             Self::RarSaveReview => "76-rar-save-review",
             Self::RarSaveCanceled => "77-rar-save-canceled",
             Self::RarSavedCopy => "78-rar-saved-copy",
+            Self::FilesSidebarArchives => "79-files-sidebar-archives",
+            Self::SfxArchiveInfo => "80-sfx-archive-info",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -439,6 +452,7 @@ pub enum ReadyScene {
     NewArchive(ReadyNewArchive),
     Rar(ReadyRar),
     RarEdit(ReadyRarEdit),
+    FilesSidebar(ReadyFilesSidebar),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
 }
@@ -525,7 +539,8 @@ fn alert_kind(kind: super::AlertKind) -> &'static str {
     }
 }
 
-/// Scenes 70 and 71: a RAR archive in the inspector's File or Info tab.
+/// Scenes 70, 71 and 80: a RAR archive in the inspector's File or Info
+/// tab.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyRar {
     pub archive_name: String,
@@ -540,6 +555,8 @@ pub struct ReadyRar {
     pub entry_codec: Option<String>,
     pub entry_crc32: Option<String>,
     pub preview_bytes: Option<usize>,
+    /// The selected items: files, folders and staged copies.
+    pub selection_count: usize,
     pub inspector_tab: u8,
     pub inspector_visible: bool,
     /// The selected file's RAR rows in the File tab, as "Label: value".
@@ -584,6 +601,37 @@ pub struct ReadyRarEdit {
     /// The native save review, while it is on screen.
     pub alert: Option<ReadyInputAlert>,
     pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Scene 79: the capture folder pinned in Files and expanded.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyFilesSidebar {
+    /// The pinned folder's row: its label, whether Files keeps it as a
+    /// pinned place, is expanded and selected, its status note, and whether
+    /// the row is fully in view.
+    pub place_label: String,
+    pub place_pinned: bool,
+    pub place_expanded: bool,
+    pub place_selected: bool,
+    pub place_status: Option<String>,
+    pub place_row_visible: bool,
+    /// The labels of the rows under the pinned folder, in order, with a
+    /// trailing slash on each folder.
+    pub rows: Vec<String>,
+    /// Those of the rows that are fully inside the visible list.
+    pub visible_rows: Vec<String>,
+    /// The folder's archive count, for a complete listing only.
+    pub archive_count: Option<usize>,
+    /// The listing is complete: not cut short, no error, nothing more to
+    /// load.
+    pub listing_complete: bool,
+    /// The open document, if any.
+    pub archive_name: Option<String>,
+    pub snapshot_id: Option<String>,
+    pub dirty: bool,
+    pub files_error: Option<String>,
     pub status: String,
     pub error: Option<String>,
 }
@@ -1462,7 +1510,10 @@ impl ArchiveWorkspace {
             | Scene::NewStreamCreated => {
                 return self.prepare_new_stream_capture(scene, context, saved_copy);
             }
-            Scene::RarEntry | Scene::RarInfo | Scene::EncryptedOpenFailure => {
+            Scene::RarEntry
+            | Scene::RarInfo
+            | Scene::EncryptedOpenFailure
+            | Scene::SfxArchiveInfo => {
                 return self.prepare_rar_capture(scene, context, saved_copy);
             }
             Scene::NewRarSolid | Scene::NewRarReview => {
@@ -1473,6 +1524,9 @@ impl ArchiveWorkspace {
             | Scene::RarSaveCanceled
             | Scene::RarSavedCopy => {
                 return self.prepare_rar_edit_capture(scene, context, saved_copy);
+            }
+            Scene::FilesSidebarArchives => {
+                return self.prepare_files_sidebar_capture(context, saved_copy);
             }
             _ => {}
         }

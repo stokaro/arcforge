@@ -619,6 +619,24 @@ pub struct ArchiveWorkspace {
     capture_rar_copy_requested: bool,
     #[cfg(feature = "native-capture")]
     capture_rar_saved_status: Option<String>,
+    /// Scene 79 has pinned and expanded the capture folder in Files, and
+    /// the scroll position it last asked the sidebar for.
+    #[cfg(feature = "native-capture")]
+    capture_files_pin_requested: bool,
+    #[cfg(feature = "native-capture")]
+    capture_files_scroll: Option<f32>,
+    /// A scroll position for the Files list to apply on its next frame.
+    #[cfg(feature = "native-capture")]
+    capture_favorites_offset: Option<f32>,
+    /// The Files list's visible area and its folder and archive rows drawn
+    /// this frame.
+    #[cfg(feature = "native-capture")]
+    capture_favorites_viewport: Option<egui::Rect>,
+    #[cfg(feature = "native-capture")]
+    capture_favorites_rows: Vec<(PathBuf, egui::Rect)>,
+    /// Scene 80 has opened the self-extracting RAR.
+    #[cfg(feature = "native-capture")]
+    capture_sfx_open_requested: bool,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
     #[cfg(feature = "native-capture")]
@@ -865,6 +883,18 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_rar_saved_status: None,
             #[cfg(feature = "native-capture")]
+            capture_files_pin_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_files_scroll: None,
+            #[cfg(feature = "native-capture")]
+            capture_favorites_offset: None,
+            #[cfg(feature = "native-capture")]
+            capture_favorites_viewport: None,
+            #[cfg(feature = "native-capture")]
+            capture_favorites_rows: Vec::new(),
+            #[cfg(feature = "native-capture")]
+            capture_sfx_open_requested: false,
+            #[cfg(feature = "native-capture")]
             capture_add_requested: false,
             #[cfg(feature = "native-capture")]
             capture_copies_paste_requested: false,
@@ -924,7 +954,7 @@ impl ArchiveWorkspace {
             current: None,
             blocks_selection: false,
             source_changed: false,
-            status: "Open a ZIP or drop one file into the workspace.".into(),
+            status: "Open an archive or drop one file into the workspace.".into(),
             error: None,
         }
     }
@@ -2886,7 +2916,7 @@ impl ArchiveWorkspace {
                     self.preview_hex = preview.text_rows.is_none();
                     self.preview_show_image = preview.pdf || preview.image.is_some();
                     self.preview_texture = None;
-                    self.status = format!("Previewed {}", preview_summary(&preview.preview));
+                    self.status = preview_status(&preview.preview);
                     self.preview = Some(preview);
                 }
             }
@@ -3226,7 +3256,7 @@ impl ArchiveWorkspace {
                 mode: self.view_mode,
             },
             true,
-            "Reading ZIP metadata…",
+            "Reading archive metadata…",
             context,
         );
     }
@@ -3539,7 +3569,12 @@ impl ArchiveWorkspace {
     fn clear_preview(&mut self) {
         self.pdf_preview = None;
         self.preview_hex_copy = None;
-        self.preview = None;
+        // The status describes the preview until something else replaces it.
+        if let Some(preview) = self.preview.take()
+            && self.status == preview_status(&preview.preview)
+        {
+            self.status.clear();
+        }
         self.preview_pages = [0; 2];
         self.preview_request = None;
         self.preview_texture = None;
@@ -5476,6 +5511,15 @@ impl ArchiveWorkspace {
                         }
                     }
                     let mut toggle_changes = false;
+                    // A separator goes between two items, never after the
+                    // last one: the status may be empty.
+                    let mut items = 0_usize;
+                    let mut separate = |ui: &mut egui::Ui| {
+                        if items > 0 {
+                            ui.separator();
+                        }
+                        items += 1;
+                    };
                     if let Some(document) = &self.document {
                         // Counts of changes that rows show open the list of
                         // them, as View > Show Staged Changes does.
@@ -5501,6 +5545,7 @@ impl ArchiveWorkspace {
                                     "{count} pending {}",
                                     if count == 1 { singular } else { plural }
                                 );
+                                separate(ui);
                                 if rows {
                                     let response = ui
                                         .add(egui::Label::new(egui::RichText::new(text).small()).sense(egui::Sense::click()))
@@ -5514,12 +5559,11 @@ impl ArchiveWorkspace {
                                 } else {
                                     ui.small(text);
                                 }
-                                ui.separator();
                             }
                         }
                         if document.edits.archive_comment().is_some() {
+                            separate(ui);
                             ui.small("Comment changed");
-                            ui.separator();
                         }
                     }
                     if toggle_changes {
@@ -5527,11 +5571,14 @@ impl ArchiveWorkspace {
                     }
                     let selection = self.selection_count();
                     if selection > 0 {
+                        separate(ui);
                         ui.small(format!("{selection} selected"));
-                        ui.separator();
                     }
-                    ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
-                        .on_hover_text(&self.status);
+                    if !self.status.is_empty() {
+                        separate(ui);
+                        ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
+                            .on_hover_text(&self.status);
+                    }
                     if matches!(
                         self.extraction.state,
                         ExtractionState::Finished(_) | ExtractionState::Interrupted(_)
@@ -5577,6 +5624,11 @@ impl ArchiveWorkspace {
     }
 
     fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) -> f32 {
+        #[cfg(feature = "native-capture")]
+        {
+            self.capture_favorites_viewport = None;
+            self.capture_favorites_rows.clear();
+        }
         let current = self
             .document
             .as_ref()
@@ -5814,6 +5866,11 @@ impl ArchiveWorkspace {
                 } else {
                     scroll
                 };
+                #[cfg(feature = "native-capture")]
+                let scroll = match self.capture_favorites_offset.take() {
+                    Some(offset) => scroll.vertical_scroll_offset(offset),
+                    None => scroll,
+                };
                 scroll.auto_shrink([false, false]).show_rows(
                     ui,
                     METRICS.sidebar_row,
@@ -5821,6 +5878,10 @@ impl ArchiveWorkspace {
                     |ui, range| {
                         if let Some(style) = row_style {
                             ui.set_style(style);
+                        }
+                        #[cfg(feature = "native-capture")]
+                        {
+                            self.capture_favorites_viewport = Some(ui.clip_rect());
                         }
                         // Shape only the virtualized rows. Keep the widest known
                         // row so vertical scrolling cannot pull the horizontal
@@ -5849,6 +5910,13 @@ impl ArchiveWorkspace {
                                 egui::vec2(content_width, METRICS.sidebar_row),
                                 egui::Sense::click(),
                             );
+                            #[cfg(feature = "native-capture")]
+                            if matches!(
+                                row.kind,
+                                FavoritesRowKind::Directory { .. } | FavoritesRowKind::Archive
+                            ) {
+                                self.capture_favorites_rows.push((row.path.clone(), rect));
+                            }
                             let selected = match row.kind {
                                 FavoritesRowKind::Archive => current.as_ref() == Some(&row.path),
                                 FavoritesRowKind::Directory { .. } => {
@@ -6043,8 +6111,9 @@ impl ArchiveWorkspace {
                                         count: Some(count), ..
                                     } => {
                                         format!(
-                                            "{}\n{count} ZIP archives in this folder",
-                                            native_path::display(&row.path)
+                                            "{}\n{} in this folder",
+                                            native_path::display(&row.path),
+                                            counted(count as u64, "archive", "archives")
                                         )
                                     }
                                     FavoritesRowKind::Directory { count: None, .. }
@@ -6710,7 +6779,7 @@ impl ArchiveWorkspace {
                                     } else {
                                         Cow::Borrowed(name.as_str())
                                     };
-                                    let _text = paint_cell(ui, name_rect, &visible_name, color, false);
+                                    let _text = paint_name_cell(ui, name_rect, &visible_name, color);
                                     #[cfg(feature = "native-capture")]
                                     self.capture_names.push((row_full_path(&document, row), _text));
                                 }
@@ -7670,7 +7739,7 @@ impl ArchiveWorkspace {
         let controls = |ui: &mut egui::Ui| {
             ui.add_enabled_ui(entry.is_some(), |ui| {
                 ui.menu_button(egui::RichText::new("CRC32").font(typography::regular(METRICS.body)), |ui| {
-                    ui.selectable_label(true, "CRC32").on_hover_text("Checksum recorded in the ZIP directory; verified when the complete preview is loaded.");
+                    ui.selectable_label(true, "CRC32").on_hover_text("Checksum recorded in the archive; verified when the complete preview is loaded.");
                     disabled_action(ui, "SHA-1");
                     disabled_action(ui, "SHA-256");
                 });
@@ -8595,7 +8664,7 @@ fn build_favorites_rows(
                 if listing.truncated {
                     "Could not finish scanning. Click to retry."
                 } else {
-                    "No ZIP archives"
+                    "No archives"
                 }
                 .into(),
             ));
@@ -9692,6 +9761,69 @@ fn fit_list_path<'a>(ui: &egui::Ui, width: f32, path: &'a str) -> Cow<'a, str> {
     }
 }
 
+/// Where a list cuts text that does not fit its cell.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Elision {
+    Middle,
+    End,
+}
+
+/// Finder cuts a long name in the middle, which keeps its extension; the
+/// Explorer and GTK file lists cut it at the end.
+const NAME_ELISION: Elision = if cfg!(target_os = "macos") {
+    Elision::Middle
+} else {
+    Elision::End
+};
+
+/// `text` cut with an ellipsis so that it fits `width` points, or whole
+/// when it fits. Cuts fall between characters.
+fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<'a, str> {
+    let measure = |text: String| {
+        ui.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(
+                    text,
+                    typography::regular(METRICS.body),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x
+        })
+    };
+    if measure(text.to_owned()) <= width {
+        return Cow::Borrowed(text);
+    }
+    let bounds: Vec<usize> = text
+        .char_indices()
+        .map(|(index, _)| index)
+        .chain([text.len()])
+        .collect();
+    let characters = bounds.len() - 1;
+    let cut = |keep: usize| match elision {
+        Elision::End => format!("{}…", &text[..bounds[keep]]),
+        Elision::Middle => {
+            let tail = keep / 2;
+            format!(
+                "{}…{}",
+                &text[..bounds[keep - tail]],
+                &text[bounds[characters - tail]..]
+            )
+        }
+    };
+    // The most characters that fit with the ellipsis.
+    let (mut fits, mut over) = (0, characters);
+    while over - fits > 1 {
+        let keep = fits + (over - fits) / 2;
+        if measure(cut(keep)) <= width {
+            fits = keep;
+        } else {
+            over = keep;
+        }
+    }
+    Cow::Owned(cut(fits))
+}
+
 /// Paint one cell's text and return where the text is drawn.
 fn paint_cell(
     ui: &egui::Ui,
@@ -9700,7 +9832,29 @@ fn paint_cell(
     color: egui::Color32,
     right: bool,
 ) -> egui::Rect {
+    paint_elided_cell(ui, rect, text, color, right, Elision::End)
+}
+
+/// A file name in its cell, cut as the platform's file list cuts it.
+fn paint_name_cell(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    text: &str,
+    color: egui::Color32,
+) -> egui::Rect {
+    paint_elided_cell(ui, rect, text, color, false, NAME_ELISION)
+}
+
+fn paint_elided_cell(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    text: &str,
+    color: egui::Color32,
+    right: bool,
+    elision: Elision,
+) -> egui::Rect {
     let rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
+    let text = elide(ui, text, rect.width(), elision);
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
         .text(
@@ -10062,6 +10216,11 @@ fn sentences(warnings: &[String]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The status line while `preview` is shown.
+fn preview_status(preview: &arcforge_core::archive::EntryPreviewPayload) -> String {
+    format!("Previewed {}", preview_summary(preview))
 }
 
 fn counted(count: u64, singular: &str, plural: &str) -> String {

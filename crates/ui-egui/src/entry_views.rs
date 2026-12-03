@@ -1,8 +1,8 @@
 use egui::{Key, Modifiers, PointerButton, Rect, Sense, Ui, pos2, vec2};
 
 use super::{
-    ArchiveWorkspace, METRICS, RowKey, WorkspaceCommand, jobs, moving, paint_cell,
-    paint_file_type_icon, paint_mark, row_display_name, row_full_path, row_key, row_mark,
+    ArchiveWorkspace, METRICS, RowKey, WorkspaceCommand, jobs, moving, paint_file_type_icon,
+    paint_mark, paint_name_cell, row_display_name, row_full_path, row_key, row_mark,
     selection_color, typography,
 };
 use jobs::{PreparedDocument, ViewMode};
@@ -395,7 +395,7 @@ impl ArchiveWorkspace {
                     },
                 );
             } else {
-                paint_cell(ui, label, &name, color, false);
+                paint_name_cell(ui, label, &name, color);
             }
         }
         if !grid && folder.is_some() {

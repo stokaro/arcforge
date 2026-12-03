@@ -12,10 +12,13 @@ use std::{fs, io};
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
 use windows_sys::Wdk::Storage::FileSystem::{
     FILE_CREATE, FILE_DIRECTORY_FILE, FILE_RENAME_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT,
-    FileFsFullSizeInformation, FileRenameInformation, NtCreateFile, NtQueryVolumeInformationFile,
-    NtSetInformationFile,
+    FileFsDeviceInformation, FileFsFullSizeInformation, FileRenameInformation, NtCreateFile,
+    NtQueryVolumeInformationFile, NtSetInformationFile,
 };
-use windows_sys::Wdk::System::SystemServices::FILE_FS_FULL_SIZE_INFORMATION;
+use windows_sys::Wdk::System::SystemServices::{
+    FILE_FS_DEVICE_INFORMATION, FILE_FS_FULL_SIZE_INFORMATION, FILE_REMOTE_DEVICE,
+    FILE_REMOTE_DEVICE_VSMB,
+};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,
     INVALID_HANDLE_VALUE, NTSTATUS, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE, RtlNtStatusToDosError,
@@ -304,6 +307,28 @@ pub fn volume_space(file: &impl AsHandle) -> io::Result<Option<VolumeSpace>> {
         available: bytes(info.CallerAvailableAllocationUnits),
         total,
     }))
+}
+
+/// Whether the volume that holds `file` is remote: a share reached through a
+/// network redirector such as SMB, NFS or WebDAV, under a UNC path, a mapped
+/// drive letter or a link, or a Hyper-V container share.
+pub fn remote_volume(file: &impl AsHandle) -> io::Result<bool> {
+    let mut info = FILE_FS_DEVICE_INFORMATION::default();
+    let mut result = IO_STATUS_BLOCK::default();
+    // SAFETY: The handle is borrowed for the synchronous call, and `info` is
+    // a writable structure of the length passed. The query needs no access
+    // right on the handle.
+    let status = unsafe {
+        NtQueryVolumeInformationFile(
+            file.as_handle().as_raw_handle(),
+            &mut result,
+            ptr::addr_of_mut!(info).cast(),
+            size_of::<FILE_FS_DEVICE_INFORMATION>() as u32,
+            FileFsDeviceInformation,
+        )
+    };
+    nt_status(status)?;
+    Ok(info.Characteristics & (FILE_REMOTE_DEVICE | FILE_REMOTE_DEVICE_VSMB) != 0)
 }
 
 /// Mark this staged file for deletion when its handles close.

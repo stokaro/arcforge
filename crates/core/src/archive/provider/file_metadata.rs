@@ -333,7 +333,7 @@ impl DownloadMark {
                     ))
                 })?;
             mark.write_all(&self.value)?;
-            mark.sync_all()?;
+            crate::durable::sync_all(&mark)?;
         }
         Ok(())
     }

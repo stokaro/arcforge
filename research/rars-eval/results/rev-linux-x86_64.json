@@ -1,0 +1,1507 @@
+{
+  "arch": "x86_64",
+  "checks": [
+    {
+      "action": "read the set",
+      "detail": "tree matches the source",
+      "ms": 35,
+      "ok": true,
+      "scenario": "intact",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "parse the recovery volume",
+      "detail": "set.part01.rev: 8 data and 3 recovery volumes, number 8",
+      "ms": 0,
+      "ok": true,
+      "scenario": "intact",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "parse the recovery volume",
+      "detail": "set.part02.rev: 8 data and 3 recovery volumes, number 9",
+      "ms": 0,
+      "ok": true,
+      "scenario": "intact",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "parse the recovery volume",
+      "detail": "set.part03.rev: 8 data and 3 recovery volumes, number 10",
+      "ms": 0,
+      "ok": true,
+      "scenario": "intact",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "extract",
+      "detail": "extracted tree matches the source",
+      "ms": 53,
+      "ok": true,
+      "scenario": "intact",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "damage",
+      "detail": "set.part06.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "InvalidArchive: while decoding entry 'data/noise.bin': codec input is truncated",
+      "ms": 4,
+      "ok": false,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild",
+      "detail": "8 of 8 volumes identical to the originals; input unchanged",
+      "ms": 29,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "tree matches the source",
+      "ms": 24,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "extracted tree matches the source",
+      "ms": 52,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(0): Testing     /work/report/rev/rar5-one-deleted/unrar-test/set.part02.rev     \b\b\b\b\b  OK | Testing     /work/report/rev/rar5-one-deleted/unrar-test/set.part03.rev     \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals",
+      "ms": 92,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(0): Testing     /work/report/rev/rar5-one-deleted/unrar-test/set.part02.rev     \b\b\b\b\b  OK | Testing     /work/report/rev/rar5-one-deleted/unrar-test/set.part03.rev     \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals",
+      "ms": 61,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rar5-one-deleted/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; extracted tree Agree",
+      "ms": 107,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rar5-one-deleted/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; extracted tree Agree",
+      "ms": 76,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rc",
+      "detail": "exit Some(0): Reconstructing... | Creating /work/report/rev/rar5-one-deleted/rar-rc/set.part06.rar     \b\b\b\b  0%\b\b\b\b100% | Done; 8 of 8 volumes identical to the originals",
+      "ms": 72,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "RAR"
+    },
+    {
+      "action": "extract RAR's rebuilt set",
+      "detail": "extracted tree matches the source",
+      "ms": 52,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "damage",
+      "detail": "4096 bytes inverted at offset 262144 of set.part03.rar; set.part06.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "ChecksumMismatch: while decoding entry 'data/noise.bin': in volume 3: checksum mismatch: expected 0xd2ebec28, got 0x5973c6ba",
+      "ms": 3,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild",
+      "detail": "8 of 8 volumes identical to the originals; input unchanged",
+      "ms": 29,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "tree matches the source",
+      "ms": 25,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "extracted tree matches the source",
+      "ms": 52,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(3): Total errors: 1 | data/noise.bin       : packed data checksum error in volume /work/report/rev/rar5-one-damaged-one-deleted/unrar-test/set.part03.rar | data/noise.bin       - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 89,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(0): Testing     /work/report/rev/rar5-one-damaged-one-deleted/unrar-test/set.part02.rev     \b\b\b\b\b  OK | Testing     /work/report/rev/rar5-one-damaged-one-deleted/unrar-test/set.part03.rev     \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 52,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(3): Total errors: 1 | data/noise.bin       : packed data checksum error in volume /work/report/rev/rar5-one-damaged-one-deleted/unrar-extract/set.part03.rar | data/noise.bin       - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Differ",
+      "ms": 95,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rar5-one-damaged-one-deleted/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Agree",
+      "ms": 69,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rc",
+      "detail": "exit Some(0): Creating /work/report/rev/rar5-one-damaged-one-deleted/rar-rc/set.part03.rar | Creating /work/report/rev/rar5-one-damaged-one-deleted/rar-rc/set.part06.rar     \b\b\b\b  0%\b\b\b\b100% | Done; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 61,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "RAR"
+    },
+    {
+      "action": "extract RAR's rebuilt set",
+      "detail": "extracted tree matches the source",
+      "ms": 63,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "damage",
+      "detail": "4096 bytes inverted at offset 262144 of set.part03.rar; 64 bytes inverted at offset 262205 of set.part01.rev; set.part06.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "ChecksumMismatch: while decoding entry 'data/noise.bin': in volume 3: checksum mismatch: expected 0xd2ebec28, got 0x5973c6ba",
+      "ms": 3,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild",
+      "detail": "8 of 8 volumes identical to the originals; set.part01.rev refused: ChecksumMismatch: checksum mismatch: expected 0x2e3e1706, got 0x80446257; input unchanged",
+      "ms": 28,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "tree matches the source",
+      "ms": 25,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "extracted tree matches the source",
+      "ms": 62,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar5-and-a-damaged-rev/unrar-test/set.part03.rar | data/noise.bin       - checksum error | /work/report/rev/rar5-and-a-damaged-rev/unrar-test/set.part01.rev - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 83,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(3): Testing     /work/report/rev/rar5-and-a-damaged-rev/unrar-test/set.part03.rev     \b\b\b\b\b  OK | Total errors: 1 | /work/report/rev/rar5-and-a-damaged-rev/unrar-test/set.part01.rev - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 63,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(3): Total errors: 1 | data/noise.bin       : packed data checksum error in volume /work/report/rev/rar5-and-a-damaged-rev/unrar-extract/set.part03.rar | data/noise.bin       - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Differ",
+      "ms": 90,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rar5-and-a-damaged-rev/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Agree",
+      "ms": 76,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rc",
+      "detail": "exit Some(0): Creating /work/report/rev/rar5-and-a-damaged-rev/rar-rc/set.part03.rar | Creating /work/report/rev/rar5-and-a-damaged-rev/rar-rc/set.part06.rar     \b\b\b\b  0%\b\b\b\b100% | Done; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 63,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "RAR"
+    },
+    {
+      "action": "extract RAR's rebuilt set",
+      "detail": "extracted tree matches the source",
+      "ms": 52,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "damage",
+      "detail": "set.part02.rar deleted; set.part04.rar deleted; set.part06.rar deleted; set.part08.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "four-deleted",
+      "set": "rar5",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "InvalidArchive: while decoding entry 'data/noise.bin': RAR 5 block header checksum mismatch",
+      "ms": 1,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 2: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild",
+      "detail": "InvalidArchive: RAR 5 recovery data cannot repair this many damaged shards; input unchanged",
+      "ms": 11,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar5",
+      "tool": "rars"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rar5-four-deleted/unrar-test/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals",
+      "ms": 45,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rar5-four-deleted/unrar-test/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals",
+      "ms": 43,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rar5-four-deleted/unrar-extract/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals; extracted tree Differ",
+      "ms": 46,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rar5-four-deleted/unrar-extract/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals; extracted tree Differ",
+      "ms": 46,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar5",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rc",
+      "detail": "exit Some(0): /work/report/rev/rar5-four-deleted/rar-rc/set.part03.rev | 4 volumes missing | Reconstruction impossible; 4 of 8 volumes identical to the originals",
+      "ms": 42,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar5",
+      "tool": "RAR"
+    },
+    {
+      "action": "write the volume set",
+      "detail": "8 volumes",
+      "ms": 279,
+      "ok": true,
+      "scenario": "intact",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "write recovery volumes",
+      "detail": "not offered: rars parses and rebuilds from .rev files but has no API that writes them",
+      "ms": 0,
+      "ok": false,
+      "scenario": "intact",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "extract",
+      "detail": "extracted tree matches the source",
+      "ms": 51,
+      "ok": true,
+      "scenario": "intact",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "add recovery volumes (rv3)",
+      "detail": "exit Some(0): Creating /work/report/rev/rars-set/set.part02.rev | Creating /work/report/rev/rars-set/set.part03.rev     \b\b\b\b  0%\b\b\b\b100% | Done",
+      "ms": 47,
+      "ok": true,
+      "scenario": "intact",
+      "set": "rars-set",
+      "tool": "RAR"
+    },
+    {
+      "action": "damage",
+      "detail": "set.part06.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rars-set",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "InvalidArchive: while extracting entry 'data/noise.bin': invalid header: RAR 5 stored split file has mismatched packed and unpacked sizes",
+      "ms": 10,
+      "ok": false,
+      "scenario": "one-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "one-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild",
+      "detail": "8 of 8 volumes identical to the originals; input unchanged",
+      "ms": 28,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "tree matches the source",
+      "ms": 23,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "extracted tree matches the source",
+      "ms": 53,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(0): Testing     /work/report/rev/rars-set-one-deleted/unrar-test/set.part02.rev     \b\b\b\b\b  OK | Testing     /work/report/rev/rars-set-one-deleted/unrar-test/set.part03.rev     \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals",
+      "ms": 88,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(0): Testing     /work/report/rev/rars-set-one-deleted/unrar-test/set.part02.rev     \b\b\b\b\b  OK | Testing     /work/report/rev/rars-set-one-deleted/unrar-test/set.part03.rev     \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals",
+      "ms": 51,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rars-set-one-deleted/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; extracted tree Agree",
+      "ms": 105,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rars-set-one-deleted/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b 99%\b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; extracted tree Agree",
+      "ms": 69,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "damage",
+      "detail": "4096 bytes inverted at offset 262144 of set.part03.rar; set.part06.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rars-set",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "ChecksumMismatch: while extracting entry 'data/noise.bin': in volume 3: checksum mismatch: expected 0x468b2f79, got 0xa10e86fc",
+      "ms": 7,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild",
+      "detail": "8 of 8 volumes identical to the originals; input unchanged",
+      "ms": 29,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "tree matches the source",
+      "ms": 23,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "extracted tree matches the source",
+      "ms": 54,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(3): Total errors: 1 | data/noise.bin       : packed data checksum error in volume /work/report/rev/rars-set-one-damaged-one-deleted/unrar-test/set.part03.rar | data/noise.bin       - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 84,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(0): Testing     /work/report/rev/rars-set-one-damaged-one-deleted/unrar-test/set.part02.rev     \b\b\b\b\b  OK | Testing     /work/report/rev/rars-set-one-damaged-one-deleted/unrar-test/set.part03.rev     \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 53,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(3): Total errors: 1 | data/noise.bin       : packed data checksum error in volume /work/report/rev/rars-set-one-damaged-one-deleted/unrar-extract/set.part03.rar | data/noise.bin       - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Differ",
+      "ms": 82,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rars-set-one-damaged-one-deleted/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b 99%\b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Agree",
+      "ms": 70,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "damage",
+      "detail": "4096 bytes inverted at offset 262144 of set.part03.rar; 64 bytes inverted at offset 262205 of set.part01.rev; set.part06.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rars-set",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "ChecksumMismatch: while extracting entry 'data/noise.bin': in volume 3: checksum mismatch: expected 0x468b2f79, got 0xa10e86fc",
+      "ms": 7,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild",
+      "detail": "8 of 8 volumes identical to the originals; set.part01.rev refused: ChecksumMismatch: checksum mismatch: expected 0x489f5def, got 0xe6e528be; input unchanged",
+      "ms": 29,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "tree matches the source",
+      "ms": 23,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "extracted tree matches the source",
+      "ms": 56,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rars-set-and-a-damaged-rev/unrar-test/set.part03.rar | data/noise.bin       - checksum error | /work/report/rev/rars-set-and-a-damaged-rev/unrar-test/set.part01.rev - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 79,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(3): Testing     /work/report/rev/rars-set-and-a-damaged-rev/unrar-test/set.part03.rev     \b\b\b\b\b  OK | Total errors: 1 | /work/report/rev/rars-set-and-a-damaged-rev/unrar-test/set.part01.rev - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 55,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(3): Total errors: 1 | data/noise.bin       : packed data checksum error in volume /work/report/rev/rars-set-and-a-damaged-rev/unrar-extract/set.part03.rar | data/noise.bin       - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Differ",
+      "ms": 95,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rars-set-and-a-damaged-rev/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b 99%\b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Agree",
+      "ms": 68,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "damage",
+      "detail": "set.part02.rar deleted; set.part04.rar deleted; set.part06.rar deleted; set.part08.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "four-deleted",
+      "set": "rars-set",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "InvalidArchive: while extracting entry 'data/noise.bin': invalid header: RAR 5 stored split file has mismatched packed and unpacked sizes",
+      "ms": 5,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 2: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild",
+      "detail": "InvalidArchive: RAR 5 recovery data cannot repair this many damaged shards; input unchanged",
+      "ms": 11,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rars-set",
+      "tool": "rars"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rars-set-four-deleted/unrar-test/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals",
+      "ms": 36,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rars-set-four-deleted/unrar-test/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals",
+      "ms": 34,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rars-set-four-deleted/unrar-extract/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals; extracted tree Differ",
+      "ms": 47,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rars-set-four-deleted/unrar-extract/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals; extracted tree Differ",
+      "ms": 46,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rars-set",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "read the set",
+      "detail": "tree matches the source",
+      "ms": 38,
+      "ok": true,
+      "scenario": "intact",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "damage",
+      "detail": "set.part06.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 9,
+      "ok": false,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild from whole .rev files",
+      "detail": "7 of 8 volumes identical to the originals (set.part06.rar differs in 7 bytes, offsets 524281 to 524287 of 524288); input unchanged",
+      "ms": 32,
+      "ok": false,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "ChecksumMismatch: checksum mismatch: expected 0xe57b, got 0xbf73",
+      "ms": 0,
+      "ok": false,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "extracted tree matches the source",
+      "ms": 67,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rebuild, .rev trailers zeroed",
+      "detail": "8 of 8 volumes identical to the originals; input unchanged",
+      "ms": 28,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "tree matches the source",
+      "ms": 31,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "extracted tree matches the source",
+      "ms": 66,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(0): Testing     /work/report/rev/rar4-one-deleted/unrar-test/set.part02.rev     \b\b\b\b\b  OK | Testing     /work/report/rev/rar4-one-deleted/unrar-test/set.part03.rev     \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals",
+      "ms": 100,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(0): Testing     /work/report/rev/rar4-one-deleted/unrar-test/set.part02.rev     \b\b\b\b\b  OK | Testing     /work/report/rev/rar4-one-deleted/unrar-test/set.part03.rev     \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals",
+      "ms": 64,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rar4-one-deleted/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; extracted tree Agree",
+      "ms": 112,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rar4-one-deleted/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b 99%\b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; extracted tree Agree",
+      "ms": 90,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rc",
+      "detail": "exit Some(0): 1 volumes missing | Reconstructing...     \b\b\b\b  0%\b\b\b\b100% | Done; 8 of 8 volumes identical to the originals",
+      "ms": 61,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "RAR"
+    },
+    {
+      "action": "extract RAR's rebuilt set",
+      "detail": "extracted tree matches the source",
+      "ms": 67,
+      "ok": true,
+      "scenario": "one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "damage",
+      "detail": "4096 bytes inverted at offset 262144 of set.part03.rar; set.part06.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 8,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild from whole .rev files",
+      "detail": "6 of 8 volumes identical to the originals (set.part03.rar differs in 4096 bytes, offsets 262144 to 266239 of 524288; set.part06.rar differs in 4103 bytes, offsets 262144 to 524287 of 524288); input unchanged",
+      "ms": 27,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "ChecksumMismatch: checksum mismatch: expected 0xe57b, got 0xbf73",
+      "ms": 0,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-one-damaged-one-deleted/rars-rebuild-from-whole--rev-files/set.part03.rar | data/noise.bin       - checksum error [exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-one-damaged-one-deleted/rars-rebuild-from-whole--rev-files/set.part03.rar | data/noise.bin       - checksum error]",
+      "ms": 58,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rebuild, .rev trailers zeroed",
+      "detail": "6 of 8 volumes identical to the originals (set.part03.rar differs in 4096 bytes, offsets 262144 to 266239 of 524288; set.part06.rar differs in 4096 bytes, offsets 262144 to 266239 of 524288); input unchanged",
+      "ms": 28,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "ChecksumMismatch: while extracting entry 'data\\noise.bin': in volume 3: checksum mismatch: expected 0xd95e06e0, got 0x01d81f4b",
+      "ms": 15,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-one-damaged-one-deleted/rars-rebuild---rev-trailers-zeroed/set.part03.rar | data/noise.bin       - checksum error [exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-one-damaged-one-deleted/rars-rebuild---rev-trailers-zeroed/set.part03.rar | data/noise.bin       - checksum error]",
+      "ms": 65,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rebuild, zeroed, damaged given as missing",
+      "detail": "8 of 8 volumes identical to the originals; input unchanged",
+      "ms": 29,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "tree matches the source",
+      "ms": 31,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "extracted tree matches the source",
+      "ms": 69,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(3): Total errors: 1 | data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-one-damaged-one-deleted/unrar-test/set.part03.rar | data/noise.bin       - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 100,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(0): Testing     /work/report/rev/rar4-one-damaged-one-deleted/unrar-test/set.part02.rev     \b\b\b\b\b  OK | Testing     /work/report/rev/rar4-one-damaged-one-deleted/unrar-test/set.part03.rev     \b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 77,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(3): Total errors: 1 | data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-one-damaged-one-deleted/unrar-extract/set.part03.rar | data/noise.bin       - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Differ",
+      "ms": 112,
+      "ok": false,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rar4-one-damaged-one-deleted/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b 99%\b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Agree",
+      "ms": 95,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rc",
+      "detail": "exit Some(0): 2 volumes missing | Reconstructing...     \b\b\b\b  0%\b\b\b\b100% | Done; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 66,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "RAR"
+    },
+    {
+      "action": "extract RAR's rebuilt set",
+      "detail": "extracted tree matches the source",
+      "ms": 68,
+      "ok": true,
+      "scenario": "one-damaged-one-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "damage",
+      "detail": "4096 bytes inverted at offset 262144 of set.part03.rar; 64 bytes inverted at offset 262144 of set.part01.rev; set.part06.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 8,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 6: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild from whole .rev files",
+      "detail": "6 of 8 volumes identical to the originals (set.part03.rar differs in 4096 bytes, offsets 262144 to 266239 of 524288; set.part06.rar differs in 4103 bytes, offsets 262144 to 524287 of 524288); input unchanged",
+      "ms": 28,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "ChecksumMismatch: checksum mismatch: expected 0xe57b, got 0xbf73",
+      "ms": 0,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-and-a-damaged-rev/rars-rebuild-from-whole--rev-files/set.part03.rar | data/noise.bin       - checksum error [exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-and-a-damaged-rev/rars-rebuild-from-whole--rev-files/set.part03.rar | data/noise.bin       - checksum error]",
+      "ms": 59,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rebuild, .rev trailers zeroed",
+      "detail": "6 of 8 volumes identical to the originals (set.part03.rar differs in 4096 bytes, offsets 262144 to 266239 of 524288; set.part06.rar differs in 4096 bytes, offsets 262144 to 266239 of 524288); input unchanged",
+      "ms": 28,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "ChecksumMismatch: while extracting entry 'data\\noise.bin': in volume 3: checksum mismatch: expected 0xd95e06e0, got 0x01d81f4b",
+      "ms": 14,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-and-a-damaged-rev/rars-rebuild---rev-trailers-zeroed/set.part03.rar | data/noise.bin       - checksum error [exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-and-a-damaged-rev/rars-rebuild---rev-trailers-zeroed/set.part03.rar | data/noise.bin       - checksum error]",
+      "ms": 58,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rebuild, zeroed, damaged given as missing",
+      "detail": "6 of 8 volumes identical to the originals (set.part03.rar differs in 64 bytes, offsets 262144 to 262207 of 524288; set.part06.rar differs in 64 bytes, offsets 262144 to 262207 of 524288); input unchanged",
+      "ms": 29,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "read what it rebuilt",
+      "detail": "ChecksumMismatch: while extracting entry 'data\\noise.bin': in volume 3: checksum mismatch: expected 0xd95e06e0, got 0x1fceef9a",
+      "ms": 13,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "extract what rars rebuilt",
+      "detail": "exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-and-a-damaged-rev/rars-rebuild--zeroed--damaged-given-as-missing/set.part03.rar | data/noise.bin       - checksum error [exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-and-a-damaged-rev/rars-rebuild--zeroed--damaged-given-as-missing/set.part03.rar | data/noise.bin       - checksum error]",
+      "ms": 62,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(3): data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-and-a-damaged-rev/unrar-test/set.part03.rar | data/noise.bin       - checksum error | /work/report/rev/rar4-and-a-damaged-rev/unrar-test/set.part01.rev - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 104,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(3): Testing     /work/report/rev/rar4-and-a-damaged-rev/unrar-test/set.part03.rev     \b\b\b\b\b  OK | Total errors: 1 | /work/report/rev/rar4-and-a-damaged-rev/unrar-test/set.part01.rev - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 71,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(3): Total errors: 1 | data/noise.bin       : packed data checksum error in volume /work/report/rev/rar4-and-a-damaged-rev/unrar-extract/set.part03.rar | data/noise.bin       - checksum error; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Differ",
+      "ms": 106,
+      "ok": false,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(0): Extracting from /work/report/rev/rar4-and-a-damaged-rev/unrar-extract/set.part08.rar | ...         data/words.txt                                               \b\b\b\b 99%\b\b\b\b\b  OK | All OK; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]; extracted tree Agree",
+      "ms": 94,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rc",
+      "detail": "exit Some(0): 2 volumes missing | Reconstructing...     \b\b\b\b  0%\b\b\b\b100% | Done; 8 of 8 volumes identical to the originals; new files [\"set.part03.rar.bad\"]",
+      "ms": 64,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "RAR"
+    },
+    {
+      "action": "extract RAR's rebuilt set",
+      "detail": "extracted tree matches the source",
+      "ms": 70,
+      "ok": true,
+      "scenario": "and-a-damaged-rev",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "damage",
+      "detail": "set.part02.rar deleted; set.part04.rar deleted; set.part06.rar deleted; set.part08.rar deleted",
+      "ms": 0,
+      "ok": true,
+      "scenario": "four-deleted",
+      "set": "rar4",
+      "tool": "-"
+    },
+    {
+      "action": "read the damaged set",
+      "detail": "InvalidArchive: in volume 2: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "test the damaged set",
+      "detail": "InvalidArchive: in volume 2: volume is out of order",
+      "ms": 0,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild from whole .rev files",
+      "detail": "InvalidArchive: RAR 3 recovery data cannot repair this many erasures; input unchanged",
+      "ms": 11,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "rebuild, .rev trailers zeroed",
+      "detail": "InvalidArchive: RAR 3 recovery data cannot repair this many erasures; input unchanged",
+      "ms": 10,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar4",
+      "tool": "rars"
+    },
+    {
+      "action": "test",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rar4-four-deleted/unrar-test/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals",
+      "ms": 54,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "test again",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rar4-four-deleted/unrar-test/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals",
+      "ms": 56,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rar4-four-deleted/unrar-extract/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals; extracted tree Differ",
+      "ms": 54,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "extract again",
+      "detail": "exit Some(6): Total errors: 2 | Cannot find volume /work/report/rev/rar4-four-deleted/unrar-extract/set.part02.rar | data/noise.bin       - checksum error; 4 of 8 volumes identical to the originals; extracted tree Differ",
+      "ms": 54,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar4",
+      "tool": "UnRAR"
+    },
+    {
+      "action": "rc",
+      "detail": "exit Some(0): Cannot find volume /work/report/rev/rar4-four-deleted/rar-rc/set.part08.rar | 4 volumes missing | Reconstruction impossible; 4 of 8 volumes identical to the originals",
+      "ms": 33,
+      "ok": false,
+      "scenario": "four-deleted",
+      "set": "rar4",
+      "tool": "RAR"
+    }
+  ],
+  "input": "data/noise.bin: 3 MiB of noise (xorshift seed 4051); data/words.txt: 3 MiB of generated words (seed 4052)",
+  "os": "linux",
+  "recovery_volumes": 3,
+  "sets": [
+    {
+      "bytes": {
+        "set.part01.rar": 524288,
+        "set.part01.rev": 524411,
+        "set.part02.rar": 524288,
+        "set.part02.rev": 524411,
+        "set.part03.rar": 524288,
+        "set.part03.rev": 524411,
+        "set.part04.rar": 524288,
+        "set.part05.rar": 524288,
+        "set.part06.rar": 524288,
+        "set.part07.rar": 524288,
+        "set.part08.rar": 36719
+      },
+      "command": [
+        "rar",
+        "a",
+        "-m3",
+        "-v512k",
+        "-rv3",
+        "-idq",
+        "-y",
+        "set.rar",
+        "data"
+      ],
+      "made_by": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026",
+      "recovery_volumes": [
+        "set.part01.rev",
+        "set.part02.rev",
+        "set.part03.rev"
+      ],
+      "set": "rar5",
+      "volumes": [
+        "set.part01.rar",
+        "set.part02.rar",
+        "set.part03.rar",
+        "set.part04.rar",
+        "set.part05.rar",
+        "set.part06.rar",
+        "set.part07.rar",
+        "set.part08.rar"
+      ]
+    },
+    {
+      "made_by": "rars 0.13.2 with ArcForge's changes; .rev files by official RAR (rar rv3)",
+      "recovery_volumes": [
+        "set.part01.rev",
+        "set.part02.rev",
+        "set.part03.rev"
+      ],
+      "set": "rars-set",
+      "volumes": [
+        "set.part01.rar",
+        "set.part02.rar",
+        "set.part03.rar",
+        "set.part04.rar",
+        "set.part05.rar",
+        "set.part06.rar",
+        "set.part07.rar",
+        "set.part08.rar"
+      ]
+    },
+    {
+      "command": [
+        "rar",
+        "a",
+        "-ma4",
+        "-m3",
+        "-v512k",
+        "-rv3",
+        "-idq",
+        "-y",
+        "set.rar",
+        "data"
+      ],
+      "made_by": "RAR 6.24   Copyright (c) 1993-2023 Alexander Roshal   3 Oct 2023",
+      "recovery_volumes": [
+        "set.part01.rev",
+        "set.part02.rev",
+        "set.part03.rev"
+      ],
+      "set": "rar4",
+      "volumes": [
+        "set.part01.rar",
+        "set.part02.rar",
+        "set.part03.rar",
+        "set.part04.rar",
+        "set.part05.rar",
+        "set.part06.rar",
+        "set.part07.rar",
+        "set.part08.rar"
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "rar",
+      "path": "/opt/rar/rar",
+      "version": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "name": "unrar",
+      "path": "/opt/rar/unrar",
+      "version": "UNRAR 7.23 freeware      Copyright (c) 1993-2026 Alexander Roshal"
+    },
+    {
+      "name": "rar",
+      "path": "/opt/rar624/rar/rar",
+      "version": "RAR 6.24   Copyright (c) 1993-2023 Alexander Roshal   3 Oct 2023"
+    }
+  ],
+  "volume_size": "512k"
+}

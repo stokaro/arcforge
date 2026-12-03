@@ -30,6 +30,14 @@ pub struct Measure {
     /// User plus system time; stabler than wall time on a busy machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_ms: Option<f64>,
+    /// The exit code of a tool run by `exec-log`, which records a failure
+    /// instead of failing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// The error of a `dict-` operation, which records a failure instead of
+    /// failing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -72,7 +80,7 @@ fn dataset(root: &Path) -> Result<u64> {
 /// A rars operation is timed here, around its process, so it pays one process
 /// start as an official tool does; the tool is timed by the child around its
 /// own process (`exec`), which pays the same one start.
-fn measure(args: &[OsString]) -> Result<Measure> {
+pub(crate) fn measure(args: &[OsString]) -> Result<Measure> {
     let exe = std::env::current_exe()?;
     let started = Instant::now();
     let output = Command::new(exe).arg("bench-op").args(args).output()?;
@@ -88,7 +96,10 @@ fn measure(args: &[OsString]) -> Result<Measure> {
     let text = String::from_utf8_lossy(&output.stdout);
     let line = text.lines().last().ok_or("bench-op printed nothing")?;
     let mut measure: Measure = serde_json::from_str(line)?;
-    if args.first().is_none_or(|op| op != "exec") {
+    if args
+        .first()
+        .is_none_or(|op| op != "exec" && op != "exec-log")
+    {
         measure.ms = parent_ms;
     }
     Ok(measure)
@@ -114,10 +125,11 @@ fn repeat(args: &[OsString], before: impl Fn() -> Result<()>) -> Result<Measure>
         peak_rss: peak,
         bytes_read,
         cpu_ms: cpu.get(cpu.len() / 2).copied(),
+        ..Measure::default()
     })
 }
 
-fn os(items: &[&dyn AsRef<OsStr>]) -> Vec<OsString> {
+pub(crate) fn os(items: &[&dyn AsRef<OsStr>]) -> Vec<OsString> {
     items
         .iter()
         .map(|item| item.as_ref().to_os_string())
@@ -326,6 +338,8 @@ impl Seek for Counting {
 pub fn op(args: &[String]) -> Result<()> {
     let started = Instant::now();
     let mut bytes_read = None;
+    let mut exit_code = None;
+    let mut error = None;
     // `exec` measures the tool it runs, never this process.
     let mut children = false;
     match args.first().map(String::as_str) {
@@ -400,6 +414,22 @@ pub fn op(args: &[String]) -> Result<()> {
             }
             children = true;
         }
+        // `exec-log LOG PROGRAM ARGS...`: the tool's output goes to LOG and
+        // its exit code into the report, whatever it is.
+        Some("exec-log") => {
+            let log = fs::File::create(&args[1])?;
+            let status = Command::new(&args[2])
+                .args(&args[3..])
+                .stdin(std::process::Stdio::null())
+                .stdout(log.try_clone()?)
+                .stderr(log)
+                .status()?;
+            exit_code = status.code();
+            children = true;
+        }
+        Some(op) if op.starts_with("dict-") => {
+            error = crate::dict::op(op, &args[1..]).err();
+        }
         _ => return Err("unknown bench-op".into()),
     }
     let measure = Measure {
@@ -407,6 +437,8 @@ pub fn op(args: &[String]) -> Result<()> {
         peak_rss: peak_rss(children),
         bytes_read,
         cpu_ms: cpu_ms(children),
+        exit_code,
+        error,
     };
     println!("{}", serde_json::to_string(&measure)?);
     Ok(())

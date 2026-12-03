@@ -1448,6 +1448,7 @@ fn scene_metadata(
             value["entry_crc32"] = json!(rar.entry_crc32);
             value["preview_bytes"] = json!(rar.preview_bytes);
             value["preview_crc32_verified"] = json!(rar.preview_bytes.is_some());
+            value["selection_count"] = json!(rar.selection_count);
             value["inspector_tab"] = json!(rar.inspector_tab);
             value["inspector_visible"] = json!(rar.inspector_visible);
             value["entry_format_details"] = json!(rar.entry_details);
@@ -1490,6 +1491,27 @@ fn scene_metadata(
                     "kind": alert.kind,
                 });
             }
+        }
+        ReadyScene::FilesSidebar(files) => {
+            value["archive_open"] = json!(files.archive_name.is_some());
+            value["archive_name"] = json!(files.archive_name);
+            value["snapshot_id"] = json!(files.snapshot_id);
+            value["document_dirty"] = json!(files.dirty);
+            value["files_place"] = json!({
+                "label": files.place_label,
+                "pinned": files.place_pinned,
+                "expanded": files.place_expanded,
+                "selected": files.place_selected,
+                "status": files.place_status,
+                "row_visible": files.place_row_visible,
+            });
+            value["files_rows"] = json!(files.rows);
+            value["files_visible_rows"] = json!(files.visible_rows);
+            value["files_archive_count"] = json!(files.archive_count);
+            value["files_listing_complete"] = json!(files.listing_complete);
+            value["files_error"] = json!(files.files_error);
+            value["workspace_status"] = json!(files.status);
+            value["workspace_error"] = json!(files.error);
         }
         ReadyScene::Add(add) => {
             value["archive_open"] = json!(true);

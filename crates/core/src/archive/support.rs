@@ -398,6 +398,27 @@ pub fn provider_record(id: &str) -> Option<&'static ProviderRecord> {
     PROVIDERS.iter().find(|record| record.id == id)
 }
 
+/// Whether a file with this extension opens in this build: a format record
+/// claims the extension, case ignored, and a provider present here lists
+/// it. The Files sidebar shows such files. Opening still goes by content.
+pub fn opens_extension(extension: &str) -> bool {
+    let availability = |id: &str| {
+        provider_record(id).map_or_else(
+            || ProviderAvailability::Missing(format!("{id} has no provider record")),
+            ProviderRecord::availability,
+        )
+    };
+    RECORDS.iter().any(|record| {
+        record
+            .extensions
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(extension))
+            && record
+                .operation(SupportOperation::List)
+                .is_some_and(|operation| effective_status(operation, availability).0.offered())
+    })
+}
+
 /// Whether a provider can run on this machine.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "state", content = "reason", rename_all = "snake_case")]

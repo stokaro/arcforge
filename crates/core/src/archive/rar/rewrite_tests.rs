@@ -1019,3 +1019,130 @@ fn a_damaged_file_in_the_source_is_reported_as_damaged_not_as_a_changed_source()
     assert!(!output.exists());
     assert_eq!(fs::read(&path).unwrap(), bytes);
 }
+
+/// A save keeps a self-extracting archive's program byte for byte in front
+/// of the archive written again, in a new file and in place (#423).
+#[test]
+fn saving_a_self_extracting_rar_keeps_its_program_byte_for_byte() {
+    use super::sfx_tests::{Stub, self_extracting};
+
+    for (case, kind, length) in [
+        ("rar5", Stub::Windows, 70_013),
+        ("rar4 solid", Stub::Linux, 4_096),
+        (
+            "official rar 7.23 with quick open, recovery record and comment",
+            Stub::MacOs,
+            221_592,
+        ),
+    ] {
+        let scratch = Scratch::new();
+        let archive = match case {
+            "rar5" => fs::read(created(&scratch, RarVersion::Rar5, 3, false).0).unwrap(),
+            "rar4 solid" => fs::read(created(&scratch, RarVersion::Rar4, 1, true).0).unwrap(),
+            _ => fs::read(fixture("rar50/rar723_unix_qo_rr_comment.rar")).unwrap(),
+        };
+        let (path, stub) = self_extracting(&scratch.0, "setup.exe", kind, length, &archive);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let source = open(&path).unwrap();
+        for capability in [
+            ArchiveCapability::Delete,
+            ArchiveCapability::Rename,
+            ArchiveCapability::EditComment,
+            ArchiveCapability::SaveCopy,
+            ArchiveCapability::ReplaceArchive,
+        ] {
+            assert!(
+                source.capabilities().supports(capability),
+                "{case}: {capability:?} {:?}",
+                source.warnings
+            );
+        }
+        let starts = detail(&source, "Archive starts at");
+        assert!(starts.is_some(), "{case}");
+        let before: BTreeMap<_, _> = extract_all(&source).into_iter().collect();
+        let last = source
+            .entries
+            .iter()
+            .rposition(|entry| entry.kind == EntryKind::File)
+            .unwrap();
+        let dropped = source.entries[last].name.display.clone();
+
+        // Save As: the program, then the archive without the deleted file.
+        let output = scratch.0.join("edited.exe");
+        let removed = BTreeSet::from([last as u64]);
+        let saved = save(
+            &source,
+            edits(&removed, &Renames::new(), None),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert_eq!(saved.report.entries_removed, 1, "{case}");
+        assert_eq!(
+            detail(&saved.snapshot, "Archive starts at"),
+            starts,
+            "{case}"
+        );
+        let written = fs::read(&output).unwrap();
+        assert_eq!(&written[..length], &stub[..], "{case}: the program changed");
+        // The new file is a program its owner can run, and private to them
+        // as every new file a save writes.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&output).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "{case}");
+        }
+        let reopened = open(&output).unwrap();
+        assert_eq!(reopened.metadata_revision, saved.snapshot.metadata_revision);
+        assert_eq!(detail(&reopened, "Self-extracting").as_deref(), Some("Yes"));
+        assert_eq!(detail(&reopened, "Archive starts at"), starts, "{case}");
+        assert_eq!(detail(&reopened, "Version"), detail(&source, "Version"));
+        assert_eq!(
+            detail(&reopened, "Recovery record"),
+            detail(&source, "Recovery record"),
+            "{case}"
+        );
+        assert_eq!(comment(&reopened), comment(&source), "{case}");
+        let after: BTreeMap<_, _> = extract_all(&reopened).into_iter().collect();
+        let mut expected = before.clone();
+        expected.remove(&dropped);
+        assert_eq!(after, expected, "{case}");
+        assert_tests_clean(&output);
+        // The archive after the program is a RAR archive of its own.
+        let alone = scratch.0.join("alone.rar");
+        fs::write(&alone, &written[length..]).unwrap();
+        assert_eq!(names(&open(&alone).unwrap()), names(&reopened), "{case}");
+
+        // Save in place keeps the program and the file's permissions.
+        let source = open(&path).unwrap();
+        let first = source
+            .entries
+            .iter()
+            .position(|entry| entry.kind == EntryKind::File)
+            .unwrap();
+        let renamed = Renames::from([(first as u64, Arc::from("renamed.bin"))]);
+        save(
+            &source,
+            edits(&BTreeSet::new(), &renamed, Some("Second edition")),
+            SaveTarget::ReplaceSource,
+        )
+        .unwrap_or_else(|error| panic!("{case}: {error}"));
+        let written = fs::read(&path).unwrap();
+        assert_eq!(&written[..length], &stub[..], "{case}: the program changed");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o755, "{case}");
+        }
+        let reopened = open(&path).unwrap();
+        assert_eq!(detail(&reopened, "Archive starts at"), starts, "{case}");
+        assert_eq!(comment(&reopened).as_deref(), Some("Second edition"));
+        assert!(names(&reopened).contains(&"renamed.bin"), "{case}");
+        assert_tests_clean(&path);
+    }
+}

@@ -144,7 +144,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: RAR_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: opening a file whose first bytes are a RAR signature",
+        entry_point: "registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims",
     },
 ];
 
@@ -853,7 +853,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 RAR_PROVIDER,
-                "The RAR 1.3, RAR 1.5 to 4 and RAR 5 signatures at the start of the file. A self-extracting RAR, which starts with a program, is not recognized yet (#423).",
+                "The RAR 1.3, RAR 1.5 to 4 and RAR 5 signatures at the start of the file, and a self-extracting RAR: a Windows, Linux or macOS program with a RAR archive in its first 8 MiB, which opens like the archive alone. Up to 32 RAR 1.5 or RAR 5 signatures in the program are tried in order until one starts an archive whose headers check out; a RAR 1.3 one counts only after RAR 1.4's self-extractor marker. A program without such an archive keeps the program diagnosis.",
             ),
             offered(
                 O::List,
@@ -865,7 +865,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Metadata,
                 S::Partial,
                 RAR_PROVIDER,
-                "Info shows the version, solid and locked flags, recovery record, comment and each entry's method, dictionary, host, times, attributes, CRC32 or BLAKE2sp and link target.",
+                "Info shows the version, where a self-extracting archive starts, solid and locked flags, recovery record, comment and each entry's method, dictionary, host, times, attributes, CRC32 or BLAKE2sp and link target.",
             ),
             offered(
                 O::ReadStream,
@@ -903,7 +903,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 provider: Some(RAR_PROVIDER),
                 evidence: None,
                 pending: &[49, 402],
-                note: "Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again: the retained files are decoded, checked and packed again at the highest level the source used, keeping times, attributes, host system, comments, links, solid mode, checksum type, a RAR 5 recovery record and quick-open data; the stage is decoded and compared with the source before it is published. Turned off for encrypted archives (#49; with encrypted headers and quick-open data also #402), locked and RAR 1.3 archives, an unreadable archive comment, files packed with RAR 7 compression, a RAR 1.5 to 4 recovery record, and archives holding something rars cannot write again. Adding files and new folders are not offered.",
+                note: "Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again: the retained files are decoded, checked and packed again at the highest level the source used, keeping times, attributes, host system, comments, links, solid mode, checksum type, a RAR 5 recovery record and quick-open data; the stage is decoded and compared with the source before it is published. A self-extracting archive keeps its program byte for byte in front of the archive. Turned off for encrypted archives (#49; with encrypted headers and quick-open data also #402), locked and RAR 1.3 archives, an unreadable archive comment, files packed with RAR 7 compression, a RAR 1.5 to 4 recovery record, and archives holding something rars cannot write again. Adding files and new folders are not offered.",
             },
             not_offered(
                 O::Repair,
@@ -1056,7 +1056,7 @@ pub const RECORDS: &[FormatRecord] = &[
         15,
         &["sfx"],
         &[53, 88],
-        "Structural detection keeps the outer view; the first magic match is not trusted.",
+        "Structural detection keeps the outer view; the first magic match is not trusted. A self-extracting RAR already opens as a RAR (#423).",
     ),
     pending(
         "msi",
@@ -1365,15 +1365,15 @@ const RAR_CODECS: &[CodecRecord] = &[
         encode: S::Partial,
         evidence: None,
         pending: &[403],
-        note: "RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes; levels 3 to 5 still take longer than RAR (#403).",
+        note: "RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes; levels 3 to 5 take within 1.2 times RAR's time, except the CPU time of non-solid level 3, about 1.3 times (#403).",
     },
     CodecRecord {
         id: "rar7",
         decode: S::Partial,
-        encode: S::Planned,
+        encode: S::Unsupported,
         evidence: None,
-        pending: &[83, 405],
-        note: "RAR 7 compression. Dictionaries up to 4 GiB are read, as official RAR allows by default; a larger one is refused for its entry (#405).",
+        pending: &[83],
+        note: "RAR 7 compression, which official RAR writes only for dictionaries over 4 GiB. Dictionaries up to 4 GiB are read, as RAR and UnRAR read without -md; a larger one is refused for its entry, although rars reads a 4224 MiB one as UnRAR does. Not written: for that dictionary rars needs 72 GiB of working memory, RAR 10 GiB (#405).",
     },
 ];
 

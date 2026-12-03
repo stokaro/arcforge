@@ -20,9 +20,9 @@ const RAR_RENAMED: &str = "Field Notes/README.txt";
 const RAR_NEW_NAME: &str = "About.txt";
 const RAR_RENAMED_PATH: &str = "Field Notes/About.txt";
 /// A copy of rars's `rar50/multifile.rar`, which scene 76 would replace.
-const RAR_REVIEW_TARGET: &str = "Field Notes copy.rar";
+pub(super) const RAR_REVIEW_TARGET: &str = "Field Notes copy.rar";
 /// The new file scene 78 saves.
-const RAR_SAVED_COPY: &str = "Field Notes edited.rar";
+pub(super) const RAR_SAVED_COPY: &str = "Field Notes edited.rar";
 const CANCELED_STATUS: &str = "Save cancelled. Your changes are still staged.";
 
 impl ArchiveWorkspace {

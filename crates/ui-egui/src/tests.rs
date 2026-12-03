@@ -985,6 +985,52 @@ fn a_rar_save_as_over_an_existing_file_waits_for_the_native_review() {
     assert_eq!(fs::read(&path).unwrap(), original);
 }
 
+/// A self-extracting RAR (#423) opens like the archive alone, and Info
+/// says that it is self-extracting and where the archive starts.
+#[test]
+fn a_self_extracting_rar_opens_and_info_shows_where_the_archive_starts() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let path = fixture.directory.join("setup.exe");
+    // The first bytes of a Windows program, not a RAR self-extractor module.
+    let mut bytes = b"MZ".to_vec();
+    bytes.resize(4_096, 0x90);
+    bytes.extend_from_slice(
+        &fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/rars/tests/fixtures/rar50/multifile.rar"
+        ))
+        .unwrap(),
+    );
+    fs::write(&path, &bytes).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(
+        entry_names(&workspace),
+        ["hello.txt", "tiny.txt", "random_4k.bin"]
+    );
+    let document = workspace.document.as_ref().unwrap();
+    let rows: Vec<_> = document
+        .properties
+        .format_details
+        .iter()
+        .map(|detail| format!("{}: {}", detail.label, detail.value))
+        .collect();
+    assert_eq!(
+        rows[..3],
+        [
+            "Version: RAR 5",
+            "Self-extracting: Yes",
+            "Archive starts at: byte 4,096"
+        ]
+    );
+    // It can be edited: a save keeps the program in front of the archive.
+    select_entry(&mut workspace, "tiny.txt");
+    assert!(workspace.toolbar_state().can_delete);
+}
+
 /// RAR names a folder without the trailing slash. Its record shares the
 /// folder's row instead of showing the folder a second time.
 #[test]
@@ -3650,6 +3696,35 @@ fn stale_preview_and_cancelled_error_cannot_overwrite_current_selection() {
     assert!(!workspace.source_changed);
     assert!(workspace.error.is_none());
     assert_eq!(workspace.selected, Some(0));
+}
+
+#[test]
+fn clearing_the_selection_removes_the_preview_from_the_status() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    assert!(workspace.preview.is_some());
+    assert!(
+        workspace.status.starts_with("Previewed "),
+        "{}",
+        workspace.status
+    );
+    workspace.clear_selection();
+    assert!(workspace.preview.is_none());
+    assert_eq!(workspace.status, "");
+
+    // A status set after the preview stays when the preview goes.
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    workspace.status = "Copied 1 item".into();
+    workspace.clear_selection();
+    assert_eq!(workspace.status, "Copied 1 item");
 }
 
 #[test]
@@ -9129,4 +9204,56 @@ fn progress_shows_bytes_alone_when_the_total_is_unknown() {
     );
     // A recorded size that the data passes is not a total either.
     assert_eq!(bytes_progress(2048, 1024), "2.0 KiB");
+}
+
+#[test]
+fn cell_text_that_does_not_fit_ends_or_breaks_with_an_ellipsis() {
+    let context = egui::Context::default();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        let measure = |text: &str| {
+            ui.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(
+                        text.to_owned(),
+                        typography::regular(METRICS.body),
+                        egui::Color32::WHITE,
+                    )
+                    .size()
+                    .x
+            })
+        };
+        let name = "2026-11-29.txt";
+        let full = measure(name);
+        assert_eq!(elide(ui, name, full, Elision::End), name);
+        assert_eq!(elide(ui, name, full + 10.0, Elision::Middle), name);
+
+        let width = full * 0.7;
+        let end = elide(ui, name, width, Elision::End);
+        assert!(
+            end.ends_with('…') && name.starts_with(end.trim_end_matches('…')),
+            "{end}"
+        );
+        assert!(measure(&end) <= width, "{end}");
+        let middle = elide(ui, name, width, Elision::Middle);
+        let (head, tail) = middle.split_once('…').expect("ellipsis");
+        assert!(name.starts_with(head) && name.ends_with(tail), "{middle}");
+        assert!(
+            tail.ends_with(".txt") || tail.len() >= head.len() - 1,
+            "{middle}"
+        );
+        assert!(measure(&middle) <= width, "{middle}");
+        // One more character would no longer fit.
+        assert!(measure(&format!("{}…", &name[..end.len() - '…'.len_utf8() + 1])) > width);
+
+        // Cuts fall between characters, never inside one.
+        let wide = "Привет 𐐷 мир.txt";
+        for share in [0.2, 0.5, 0.8] {
+            for elision in [Elision::End, Elision::Middle] {
+                let cut = elide(ui, wide, measure(wide) * share, elision);
+                assert!(cut.contains('…'), "{cut}");
+            }
+        }
+        assert_eq!(elide(ui, name, 0.0, Elision::Middle), "…");
+    });
+    output.textures_delta.clear();
 }

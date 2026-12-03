@@ -530,3 +530,123 @@ fn an_encrypted_rar_archive_is_not_edited() {
     assert!(message.contains("#49"), "{failure}");
     assert!(!output.exists());
 }
+
+/// The first bytes of a Windows program, then noise without a RAR
+/// signature, `length` bytes in all. Not a RAR self-extractor module.
+fn windows_program(length: usize) -> Vec<u8> {
+    let mut bytes = b"MZ".to_vec();
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    while bytes.len() < length {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        bytes.extend_from_slice(&state.to_le_bytes());
+    }
+    bytes.truncate(length);
+    assert!(!bytes.windows(4).any(|window| window == b"Rar!"));
+    bytes
+}
+
+/// A self-extracting RAR (#423): Field Notes after a 70,013-byte program.
+#[test]
+fn a_self_extracting_rar_lists_tests_extracts_and_shows_where_the_archive_starts() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("Field Notes.exe");
+    let mut bytes = windows_program(70_013);
+    bytes.extend_from_slice(&fixture_bytes(FIELD_NOTES));
+    fs::write(&path, &bytes).unwrap();
+
+    let info = success(cli("info", &path, &["--json"]));
+    assert_eq!(info["data"]["capabilities"]["provider"], "rars");
+    assert_eq!(info["data"]["entry_count"], 7);
+    let details = info["data"]["properties"]["format_details"]
+        .as_array()
+        .unwrap();
+    let detail = |label: &str| {
+        details
+            .iter()
+            .find(|detail| detail["label"] == label)
+            .map(|detail| detail["value"].as_str().unwrap().to_owned())
+    };
+    assert_eq!(detail("Version").as_deref(), Some("RAR 5"));
+    assert_eq!(detail("Self-extracting").as_deref(), Some("Yes"));
+    assert_eq!(detail("Archive starts at").as_deref(), Some("byte 70,013"));
+    let text = cli("info", &path, &[]);
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains("Self-extracting: Yes\n"), "{text}");
+    assert!(text.contains("Archive starts at: byte 70,013\n"), "{text}");
+
+    let listed = success(cli("list", &path, &["--json"]));
+    let entries = listed["data"]["entries"].as_array().unwrap();
+    for (name, size, crc) in FILES {
+        let entry = entries
+            .iter()
+            .find(|entry| entry["name"]["display"] == name)
+            .unwrap_or_else(|| panic!("{name} is listed"));
+        assert_eq!(entry["size"], size, "{name}");
+        assert_eq!(
+            entry["container"]["checksums"][0]["value"],
+            format!("{crc:08x}"),
+            "{name}"
+        );
+    }
+    let tested = success(cli("test", &path, &["--json"]));
+    assert_eq!(tested["data"]["report"]["outcome"], "verified");
+    let output = fixture.0.join("out");
+    let report = success(extract(&path, &output, &[]));
+    assert_eq!(report["data"]["report"]["status"], "completed");
+    for (name, size, crc) in FILES {
+        let written = fs::read(output.join(name)).unwrap();
+        assert_eq!(written.len() as u64, size, "{name}");
+        assert_eq!(crc32(&written), crc, "{name}");
+    }
+
+    // Deleting a file keeps the program in front of the archive.
+    let journal = "Field Notes/Journal/2026-11-28.txt";
+    let deleted = fixture.0.join("trimmed.exe");
+    let saved = success(cli(
+        "delete",
+        &path,
+        &[
+            "--json",
+            "--entry",
+            &entry_id(&path, journal),
+            "--output",
+            deleted.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(saved["data"]["entries_removed"], 1);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    let written = fs::read(&deleted).unwrap();
+    assert_eq!(&written[..70_013], &bytes[..70_013]);
+    let info = success(cli("info", &deleted, &["--json"]));
+    assert_eq!(info["data"]["entry_count"], 6);
+    let starts = info["data"]["properties"]["format_details"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|detail| detail["label"] == "Archive starts at")
+        .map(|detail| detail["value"].clone());
+    assert_eq!(starts, Some(json!("byte 70,013")));
+}
+
+/// A program that only holds the bytes of a RAR signature is reported as a
+/// program, with its own exit code, not as a damaged RAR archive.
+#[test]
+fn a_program_with_only_a_rar_signature_is_reported_as_a_program() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("tool.exe");
+    let mut bytes = windows_program(9_000);
+    bytes.extend_from_slice(b"Rar!\x1a\x07\x01\x00");
+    bytes.extend_from_slice(&windows_program(2_000)[2..]);
+    fs::write(&path, bytes).unwrap();
+    let output = cli("list", &path, &["--json"]);
+    assert_eq!(output.status.code(), Some(6));
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["data"]["open_failure"]["kind"], "not_archive");
+    assert_eq!(
+        error["data"]["open_failure"]["content"],
+        "a Windows program"
+    );
+}

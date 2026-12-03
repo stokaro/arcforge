@@ -589,7 +589,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn run_files_action(&mut self, action: FilesAction, context: &egui::Context) {
+    pub(super) fn run_files_action(&mut self, action: FilesAction, context: &egui::Context) {
         if !self.workspace_idle() || self.native_picker_pending() {
             return;
         }
