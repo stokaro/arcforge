@@ -1857,6 +1857,33 @@ fn archive_path_follows_the_selected_file_and_opens_its_parent_folder() {
 }
 
 #[test]
+fn archive_path_keeps_the_sole_selection_after_additive_deselect() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Documents/Notes/Guide.txt", b"guide"),
+            (b"Other.txt", b"other"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::List, &context);
+    finish_job(&mut workspace);
+
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::COMMAND, &context);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::COMMAND, &context);
+
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    assert_eq!(
+        workspace.archive_path_focus(),
+        (Some("Documents/Notes"), Some("Guide.txt"))
+    );
+}
+
+#[test]
 fn archive_column_sort_reverses_numeric_siblings_without_detaching_children() {
     let fixture = Fixture::new(b"unused.txt");
     fs::write(

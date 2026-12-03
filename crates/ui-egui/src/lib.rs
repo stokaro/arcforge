@@ -6288,7 +6288,7 @@ impl ArchiveWorkspace {
 
     fn archive_path_focus(&self) -> (Option<&str>, Option<&str>) {
         if self.selection_count() == 1 {
-            if let Some(folder) = self.selected_folder.as_deref() {
+            if let Some(folder) = self.selected_folders.first() {
                 return (Some(folder), None);
             }
             let path = self
@@ -6298,7 +6298,7 @@ impl ArchiveWorkspace {
                 .or_else(|| {
                     self.document
                         .as_ref()?
-                        .entry(self.selected?)
+                        .entry(*self.selected_entries.first()?)
                         .map(|entry| entry.name.display.as_str())
                 });
             if let Some(path) = path {
@@ -6353,6 +6353,108 @@ impl ArchiveWorkspace {
         self.navigate(Some(target), context);
     }
 
+    fn portable_archive_path(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        let (folder, leaf) = self.archive_path_focus();
+        let focus_id = ui.make_persistent_id("archive_path_focus");
+        let focus = focus_id.with((self.generation, folder, leaf));
+        let reveal_tail = ui.data_mut(|data| {
+            if data.get_temp::<egui::Id>(focus_id) == Some(focus) {
+                return false;
+            }
+            data.insert_temp(focus_id, focus);
+            true
+        });
+        let folder = folder.unwrap_or_default().trim_end_matches('/').to_owned();
+        let leaf = leaf.map(bounded_display);
+        let name = archive_label(document.snapshot.path());
+        let max_crumb_width = (ui.available_width() * 0.65).clamp(60.0, 248.0);
+        let can_navigate = self.workspace_idle();
+        let button = |ui: &mut egui::Ui, label: &str| {
+            ui.scope(|ui| {
+                ui.set_max_width(max_crumb_width);
+                ui.add_enabled(
+                    can_navigate,
+                    egui::Button::new(egui::RichText::new(label).small())
+                        .frame(false)
+                        .truncate(),
+                )
+            })
+            .inner
+            .on_hover_text(label)
+        };
+        egui::ScrollArea::horizontal()
+            .id_salt("archive_path_scroll")
+            .stick_to_right(true)
+            .animated(false)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let root = button(ui, &name);
+                    let mut tail = root.rect;
+                    let mut dropped = self.folder_drop(ui, &root, "");
+                    if root.clicked() {
+                        self.navigate(None, ui.ctx());
+                    }
+                    let mut start = 0;
+                    if !folder.is_empty() {
+                        let ends = folder
+                            .match_indices('/')
+                            .map(|(index, _)| index)
+                            .chain(std::iter::once(folder.len()));
+                        for (index, mut end) in
+                            ends.take(Self::MAX_DISPLAYED_ARCHIVE_FOLDERS).enumerate()
+                        {
+                            if index + 1 == Self::MAX_DISPLAYED_ARCHIVE_FOLDERS
+                                && end < folder.len()
+                            {
+                                ui.weak("› …")
+                                    .on_hover_text(escape_display(&folder[start..]));
+                                start = folder.rfind('/').map_or(start, |slash| slash + 1);
+                                end = folder.len();
+                            }
+                            ui.weak("›");
+                            let response = button(ui, &bounded_display(&folder[start..end]));
+                            tail = response.rect;
+                            dropped =
+                                dropped.or_else(|| self.folder_drop(ui, &response, &folder[..end]));
+                            if response.clicked() {
+                                self.navigate(Some(format!("{}/", &folder[..end])), ui.ctx());
+                            }
+                            start = end + 1;
+                        }
+                    }
+                    if let Some(leaf) = &leaf {
+                        ui.weak("›");
+                        tail = ui
+                            .scope(|ui| {
+                                ui.set_max_width(max_crumb_width);
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(leaf).small()).truncate(),
+                                )
+                                .on_hover_text(leaf)
+                            })
+                            .inner
+                            .rect;
+                    }
+                    ui.add_space(3.0);
+                    if reveal_tail {
+                        ui.scroll_to_rect(
+                            tail.expand2(egui::vec2(2.0, 0.0)),
+                            Some(egui::Align::RIGHT),
+                        );
+                    }
+                    if let Some((payload, folder)) = dropped {
+                        self.drop_payload(
+                            payload,
+                            folder,
+                            moving::copy_modifier(ui.ctx()),
+                            ui.ctx(),
+                        );
+                    }
+                });
+            });
+    }
+
     fn entries(&mut self, ui: &mut egui::Ui) {
         self.marquee_lanes.clear();
         if cfg!(target_os = "macos")
@@ -6389,6 +6491,22 @@ impl ArchiveWorkspace {
             self.capture_drop_group.clear();
         }
         let document = self.document.clone();
+        if !cfg!(target_os = "macos")
+            && !self.extraction.open
+            && let Some(document) = &document
+        {
+            egui::Panel::bottom("archive_path")
+                .exact_size(27.0)
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE.fill(content_color(ui)))
+                .show(ui, |ui| {
+                    let rect = ui.max_rect();
+                    side_pane::paint_horizontal_hairline(ui, rect.top(), rect.x_range(), false);
+                    egui::Frame::NONE
+                        .inner_margin(egui::Margin::symmetric(6, 2))
+                        .show(ui, |ui| self.portable_archive_path(ui, document));
+                });
+        }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6)).show(ui, |ui| {
             let Some(document) = document else {
                 self.marquee = None;
