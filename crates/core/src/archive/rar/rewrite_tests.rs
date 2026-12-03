@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use super::super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken,
-    ChecksumAlgorithm, EntryKind, IntegrityMode, NO_STAGED_FILES, Publication, RenameTarget,
-    Renames, SaveTarget, SavedArchive, StreamLimits, Utf8Conversions, archive_properties,
-    create_archive, plan_rename, preview_archive_rewrite, save_archive,
+    ChecksumAlgorithm, EntryKind, EntryLink, IntegrityMode, NO_STAGED_FILES, Publication,
+    RenameTarget, Renames, SaveTarget, SavedArchive, StreamLimits, Utf8Conversions,
+    archive_properties, create_archive, plan_rename, preview_archive_rewrite, save_archive,
     save_archive_with_review_id, test_archive, validate_archive_comment,
 };
 use super::tests::{
@@ -870,4 +870,152 @@ fn encrypted_locked_rar13_and_rar7_archives_have_editing_turned_off() {
         "{:?}",
         snapshot.warnings
     );
+}
+
+/// Each member's host system and whether its name has a Unicode field, read
+/// with rars.
+fn headers(path: &Path) -> Vec<(Vec<u8>, Option<u64>, bool)> {
+    let archive = rars::ArchiveReader::read_reader_with_options(
+        fs::File::open(path).unwrap(),
+        rars::ArchiveReadOptions::new(),
+    )
+    .unwrap();
+    archive
+        .members()
+        .map(|member| {
+            let unicode = member.name_is_unicode();
+            (member.meta.name, member.meta.host_os, unicode)
+        })
+        .collect()
+}
+
+#[test]
+fn members_made_on_windows_keep_their_host_and_ascii_names_gain_no_unicode_field() {
+    for archive in [
+        "rar15_40/rar300/solid_rar300.rar",
+        "rar15_40/rar250/unpack20_audio_text.rar",
+        "rar15_40/rar420/ext_time_rar420.rar",
+    ] {
+        let scratch = Scratch::new();
+        let path = scratch.0.join("windows.rar");
+        fs::copy(fixture(archive), &path).unwrap();
+        let before = headers(&path);
+        assert!(
+            before.iter().any(|(_, host, _)| *host == Some(2)),
+            "{archive} has a member made on Windows: {before:?}"
+        );
+        let source = open(&path).unwrap();
+        assert!(
+            source.capabilities().supports(ArchiveCapability::SaveCopy),
+            "{archive}: {:?}",
+            source.warnings
+        );
+        let files: Vec<_> = source
+            .entries
+            .iter()
+            .filter(|entry| entry.kind == EntryKind::File)
+            .collect();
+        // Swap two names when there are two files, so the save goes through
+        // temporary names; otherwise rename the one file.
+        let renamed = match files.as_slice() {
+            [first, second, ..] => Renames::from([
+                (first.id, Arc::from(second.name.display.as_str())),
+                (second.id, Arc::from(first.name.display.as_str())),
+            ]),
+            [only] => Renames::from([(only.id, Arc::from("renamed.bin"))]),
+            [] => panic!("{archive} has no file"),
+        };
+        let output = scratch.0.join("edited.rar");
+        save(
+            &source,
+            edits(&BTreeSet::new(), &renamed, None),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{archive}: {error}"));
+        let after = headers(&output);
+        assert_eq!(after.len(), before.len(), "{archive}");
+        for ((_, host_before, _), (name, host_after, unicode)) in before.iter().zip(&after) {
+            assert_eq!(host_before, host_after, "{archive}: {name:?}");
+            assert!(
+                !(*unicode && name.is_ascii()),
+                "{archive}: {name:?} gained a Unicode field"
+            );
+        }
+        assert_decodes(&output);
+        if unrar_accepts(&path) == Some(true) {
+            assert_tests_clean(&output);
+        }
+    }
+}
+
+#[test]
+fn hard_links_and_copies_follow_their_file_into_a_renamed_folder() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("links.rar");
+    fs::copy(fixture("rar50/flat_links.rar"), &path).unwrap();
+    let source = open(&path).unwrap();
+    assert!(
+        source.capabilities().supports(ArchiveCapability::SaveCopy),
+        "{:?}",
+        source.warnings
+    );
+    let renamed = plan_rename(
+        &source,
+        &BTreeSet::new(),
+        RenameTarget::Folder("c"),
+        "d",
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let output = scratch.0.join("moved.rar");
+    save(
+        &source,
+        edits(&BTreeSet::new(), &renamed, None),
+        SaveTarget::NewFile(&output),
+    )
+    .unwrap();
+    let reopened = open(&output).unwrap();
+    let source_name = |name: &str| {
+        let entry = reopened
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap_or_else(|| panic!("{name} is listed"));
+        let source = match entry.link {
+            Some(EntryLink::HardLink { source } | EntryLink::Copy { source }) => source,
+            ref other => panic!("{name}: {other:?}"),
+        };
+        reopened.entries[source as usize].name.display.clone()
+    };
+    assert_eq!(source_name("b/hard.txt"), "d/target.txt");
+    assert_eq!(source_name("b/copy.txt"), "d/target.txt");
+    assert_tests_clean(&output);
+}
+
+#[test]
+fn a_damaged_file_in_the_source_is_reported_as_damaged_not_as_a_changed_source() {
+    let scratch = Scratch::new();
+    let (path, _) = created(&scratch, RarVersion::Rar5, 0, false);
+    let mut bytes = fs::read(&path).unwrap();
+    let at = bytes
+        .windows(10)
+        .position(|window| window == b"time,depth")
+        .expect("the stored CSV");
+    bytes[at] ^= 0x20;
+    fs::write(&path, &bytes).unwrap();
+    let source = open(&path).unwrap();
+    let removed = BTreeSet::from([id(&source, "Field Notes/days/late/README.txt")]);
+    let output = scratch.0.join("edited.rar");
+    let error = save(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::NewFile(&output),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::InvalidArchive(message) if message.contains("damaged in the source archive")),
+        "{error:?}"
+    );
+    assert!(!output.exists());
+    assert_eq!(fs::read(&path).unwrap(), bytes);
 }

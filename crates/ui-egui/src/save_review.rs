@@ -35,7 +35,7 @@ pub(super) struct Request {
 pub(super) fn request(
     report: &RewriteMetadataPreview,
     cancel: &CancellationToken,
-    deadline: Instant,
+    deadline: Option<Instant>,
     progress: &mut dyn FnMut(JobProgress),
 ) -> Result<RewriteReviewDecision, ArchiveError> {
     if !report.needs_confirmation() {
@@ -54,21 +54,26 @@ pub(super) fn request(
     result.map(|()| RewriteReviewDecision::Approved)
 }
 
+/// Wait for the answer until `deadline`, or without a time limit.
 fn wait_for_answer(
     incoming: &mpsc::Receiver<Answer>,
     cancel: &CancellationToken,
-    deadline: Instant,
+    deadline: Option<Instant>,
 ) -> Answer {
+    const POLL: Duration = Duration::from_millis(100);
+    let expired = || deadline.is_some_and(|deadline| Instant::now() >= deadline);
     loop {
         super::jobs::check_cancel(cancel)?;
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
+        if expired() {
             return Err(ArchiveError::LimitExceeded(REVIEW_TIME_LIMIT.into()));
         }
-        match incoming.recv_timeout(remaining.min(Duration::from_millis(100))) {
+        let wait = deadline.map_or(POLL, |deadline| {
+            deadline.saturating_duration_since(Instant::now()).min(POLL)
+        });
+        match incoming.recv_timeout(wait) {
             Ok(decision) => {
                 super::jobs::check_cancel(cancel)?;
-                if Instant::now() >= deadline {
+                if expired() {
                     return Err(ArchiveError::LimitExceeded(REVIEW_TIME_LIMIT.into()));
                 }
                 return decision;
@@ -561,7 +566,7 @@ mod tests {
     fn a_ready_approval_cannot_win_after_the_review_deadline() {
         let (send, incoming) = mpsc::sync_channel(1);
         send.send(Ok(())).unwrap();
-        let result = wait_for_answer(&incoming, &CancellationToken::new(), Instant::now());
+        let result = wait_for_answer(&incoming, &CancellationToken::new(), Some(Instant::now()));
         assert_eq!(
             result,
             Err(ArchiveError::LimitExceeded(REVIEW_TIME_LIMIT.into()))

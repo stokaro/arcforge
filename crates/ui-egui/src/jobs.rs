@@ -2051,18 +2051,24 @@ fn execute(
                 }
                 None => document.edits.changes(),
             };
-            let deadline = std::time::Instant::now() + write_limits.operation_timeout;
+            // A RAR save has no time limit, so neither has its review; a ZIP
+            // save and its review share the write profile's deadline.
+            let save_limits = document.source.save_limits(&write_limits);
+            let deadline = save_limits.deadline(std::time::Instant::now());
             let progress = RefCell::new(progress);
             let saved = save_archive_reviewed(
                 &document.source,
                 edits,
                 target,
-                &write_limits,
+                &save_limits,
                 &request.cancel,
                 &|review| {
-                    let deadline = review_timeout.map_or(deadline, |limit| {
-                        deadline.min(std::time::Instant::now() + limit)
-                    });
+                    let review_deadline = review_timeout
+                        .and_then(|limit| std::time::Instant::now().checked_add(limit));
+                    let deadline = match (deadline, review_deadline) {
+                        (Some(deadline), Some(review)) => Some(deadline.min(review)),
+                        (deadline, review) => deadline.or(review),
+                    };
                     super::save_review::request(
                         review,
                         &request.cancel,

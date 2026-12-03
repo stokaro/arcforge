@@ -602,11 +602,11 @@ impl fmt::Display for ArchiveError {
             }
             Self::RewriteReviewChanged { stage_warnings } => {
                 if stage_warnings.is_empty() {
-                    f.write_str("ZIP rewrite review changed. Run --dry-run again with the intended destination and edits")
+                    f.write_str("The rewrite review changed. Run --dry-run again with the intended destination and edits")
                 } else {
                     write!(
                         f,
-                        "The verified ZIP stage has metadata losses that were unavailable in the dry run. {}",
+                        "The verified stage has metadata losses that were unavailable in the dry run. {}",
                         stage_warnings.join(". ")
                     )
                 }

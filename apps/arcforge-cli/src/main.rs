@@ -114,6 +114,8 @@ Options:
   --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, extract, export-entry)
   --max-read-bytes N         Maximum physical archive read bytes (create, edit, extract, export-entry)
   --time-limit-seconds N     Cooperative deadline (create, edit, extract, export-entry)
+                             A RAR edit has no limit, and the five options above do
+                             not apply to it
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment); a RAR 1.5
                              to 4 comment takes ASCII only

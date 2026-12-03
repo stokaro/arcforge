@@ -272,6 +272,28 @@ before.
 - Upstream: to be offered; upstream `main` at `0158a56` still writes these
   names as bytes alone.
 
+### Keep the host of RAR 1.5 to 4 members a rewrite copies
+
+rars 0.13.2 wrote every RAR 1.5 to 4 member with DOS attributes as made on
+MS-DOS (host 0). A rewrite therefore changed the host of every retained
+member made on Windows (host 2) or OS/2 (host 1), such as almost every
+archive WinRAR made, although its attributes stayed the same. The host shows
+in Info and in other tools, and decides how a reader takes the attributes.
+
+The builder now keeps a DOS-family host with the DOS attributes it was given:
+`Builder::set_legacy_host_os_by_id` sets MS-DOS, OS/2 or Win32 for a member
+of RAR 1.5 to 4 output and refuses any other host, format or Unix
+attributes. A rewrite that preserves a RAR 1.5 to 4 archive copies each
+member's host with its attributes. New members still get MS-DOS.
+
+- Files: `src/builder.rs` (`BuilderEntry::legacy_host_os`,
+  `rar15_host_os`, `set_legacy_host_os_by_id`), `src/rewrite_plan.rs`.
+- Tests: ArcForge's RAR edit tests save official RAR 2.50, 3.00 and 4.20
+  archives made on Windows and compare each member's host after the save;
+  the save's read-back compares the host of every retained member.
+- Found by: the review of ArcForge's RAR editing (#83).
+- Upstream: to be offered; upstream `main` at `0158a56` writes host 0.
+
 ### Manifest
 
 `Cargo.toml` registers the four new test targets, since the published

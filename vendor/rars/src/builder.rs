@@ -97,6 +97,9 @@ struct BuilderEntry {
     redirection: Option<rar50::FileRedirection>,
     redirection_size: Option<u64>,
     attributes: EntryAttributes,
+    /// The RAR 1.5-4.x host a rewrite keeps with DOS attributes: MS-DOS,
+    /// OS/2 or Win32. `None` writes MS-DOS.
+    legacy_host_os: Option<u8>,
 }
 
 /// A member's times in the forms the writers take, encoded once when they're
@@ -207,7 +210,8 @@ impl BuilderEntry {
         if matches!(self.attributes, EntryAttributes::Unix(_)) {
             RAR15_HOST_UNIX
         } else {
-            0 // MS-DOS host, DOS attributes.
+            // MS-DOS host unless a rewrite kept OS/2 or Win32.
+            self.legacy_host_os.unwrap_or(0)
         }
     }
 }
@@ -510,6 +514,7 @@ impl Builder {
             is_directory: false,
             times,
             legacy_unicode_name: None,
+            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: None,
@@ -540,6 +545,7 @@ impl Builder {
             is_directory: false,
             times,
             legacy_unicode_name: None,
+            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: None,
@@ -609,6 +615,7 @@ impl Builder {
             is_directory: true,
             times,
             legacy_unicode_name: None,
+            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: None,
@@ -672,6 +679,7 @@ impl Builder {
             is_directory: false,
             times,
             legacy_unicode_name: None,
+            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: Some(link),
@@ -704,6 +712,7 @@ impl Builder {
                 ..StoredTimes::default()
             },
             legacy_unicode_name: None,
+            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: Some(link.clone()),
@@ -1075,6 +1084,33 @@ impl Builder {
             ));
         }
         entry.attributes = EntryAttributes::Dos(attributes);
+        Ok(())
+    }
+
+    /// Keep a RAR 1.5-4.x member's DOS-family host (0 MS-DOS, 1 OS/2,
+    /// 2 Win32) with its DOS attributes, as a rewrite copies it.
+    ///
+    /// Other formats, Unix attributes and other hosts are refused, and an
+    /// error leaves the entry unchanged.
+    pub fn set_legacy_host_os_by_id(&mut self, id: usize, host_os: u8) -> Result<()> {
+        let index = self.index_by_id(id)?;
+        if self.format.family() != crate::ArchiveFamily::Rar15To40 {
+            return Err(Error::InvalidArgument(
+                "a legacy host applies to RAR 1.5-4.x output",
+            ));
+        }
+        if host_os > 2 {
+            return Err(Error::InvalidArgument(
+                "a legacy host with DOS attributes is MS-DOS, OS/2 or Win32",
+            ));
+        }
+        let entry = &mut self.entries[index];
+        if !matches!(entry.attributes, EntryAttributes::Dos(_)) {
+            return Err(Error::InvalidArgument(
+                "a legacy host applies to DOS attributes",
+            ));
+        }
+        entry.legacy_host_os = Some(host_os);
         Ok(())
     }
 

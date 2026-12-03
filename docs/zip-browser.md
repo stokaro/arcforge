@@ -841,9 +841,12 @@ The rars writer writes the whole archive again. Each retained file is decoded
 from the source and checked against its stored CRC32 or BLAKE2sp, then packed
 again at the level the source used, with RAR's settings for that level: the
 highest level among the source's compressed files, or stored when every file
-is stored. The new archive keeps the format (RAR 5, or the RAR 1.5 to 4
-version), solid mode, checksum type, recovery record and quick-open data, and
-each entry's times, attributes, file comment and link. It keeps the archive
+is stored, so a stored file in a mixed archive is compressed. The new archive
+keeps the format (RAR 5, or the RAR 1.5 to 4 version), solid mode, checksum
+type, a RAR 5 recovery record and quick-open data, and each entry's times,
+attributes, host system, file comment and link. A RAR 1.5 to 4 archive with a
+recovery record is not edited, because the writer cannot write one again. It
+keeps the archive
 comment unless the edit changes it. Packing again takes about as long as
 creating the archive, a solid archive is decoded once from its start, and the
 packed size can differ from the original's. Copying the packed data of
@@ -860,16 +863,24 @@ follows its target when the target is renamed. Deleting the target while the
 link stays is refused, because the link takes its data from it.
 
 Before publication ArcForge reads the stage with rars. It must list every
-retained entry in order with the planned name, kind, size, attributes,
-modification time and checksum, keep the archive's version, solid mode and
-recovery record, and hold the planned comment. Every file is then decoded and
+retained entry in order with the planned name, kind, size, attributes, host
+system, modification time and checksums, keep the archive's version, solid
+mode and recovery record, and hold the planned comment. Every file is then
+decoded and
 must give the source's size and CRC32, or match the source's BLAKE2sp, which
 rars checks while decoding. The stage is published as a ZIP save is, with the
 same replacement guarantees below: an exclusive hard link for a new file, and
 one atomic rename over a replaced file, which keeps its permissions, extended
 attributes and download mark. The save review and the CLI's `--dry-run` and
 `--expect-rewrite` work the same way. The ZIP write limits do not apply: the
-work has no time or size limit and stops when canceled.
+work has no time or size limit and stops when canceled, and the save review
+waits for an answer without a deadline. The CLI's `--max-*` and
+`--time-limit-seconds` options do not apply to a RAR edit. Creation times,
+access times, sub-second modification times and file comments are kept by the
+writer but not compared in the read-back. A file comment larger than 1 MiB, or
+a RAR 1.5 to 4 link whose target is larger than 64 KiB, turns editing off,
+because the writer decodes them into memory. Save reports cancellation but not
+progress yet.
 
 Editing is turned off, with the reason in Info, for an encrypted archive or
 one with an encrypted comment ([#49](https://github.com/stokaro/arcforge/issues/49),

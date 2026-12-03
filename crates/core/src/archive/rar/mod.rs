@@ -1398,10 +1398,27 @@ impl ArchiveSession for RarSession {
         rewrite::check_comment(self, comment)
     }
 
-    fn disabled_reason(&self, _capability: ArchiveCapability) -> Option<String> {
-        self.edit_blocker
-            .as_ref()
-            .map(|reason| format!("this RAR archive cannot be edited: {reason}"))
+    fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        // The edit blocker turns off editing and saving, not reading.
+        matches!(
+            capability,
+            ArchiveCapability::Delete
+                | ArchiveCapability::Rename
+                | ArchiveCapability::EditComment
+                | ArchiveCapability::NewFolder
+                | ArchiveCapability::AddFiles
+                | ArchiveCapability::CopyEntries
+                | ArchiveCapability::ConvertFilenames
+                | ArchiveCapability::SaveCopy
+                | ArchiveCapability::ReplaceArchive
+        )
+        .then_some(self.edit_blocker.as_ref())
+        .flatten()
+        .map(|reason| format!("this RAR archive cannot be edited: {reason}"))
+    }
+
+    fn save_limits(&self, _requested: &StreamLimits) -> StreamLimits {
+        StreamLimits::user_started()
     }
 
     fn preview_rewrite(

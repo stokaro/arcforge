@@ -6,13 +6,14 @@
 //! ArcForge applies the staged edits to that builder by member index, which is
 //! also the entry ID. The retained files are decoded from the source in one
 //! pass, each checked against its stored checksum, and packed again at the
-//! level they were packed with, with RAR's settings for that level.
+//! highest level the source used, with RAR's settings for that level.
 //!
 //! The output goes into the same private stage beside the destination as a
 //! ZIP save. Before publication the stage is read with rars: it must list
 //! every retained member in order with its planned name, kind, size,
-//! attributes and time, keep the archive's version, solid mode and recovery
-//! record and hold the planned comment, and every file must decode to the
+//! attributes, host system, modification time and checksums, keep the
+//! archive's version, solid mode and recovery record and hold the planned
+//! comment, and every file must decode to the
 //! size and CRC32 the source recorded, or carry the source's BLAKE2sp, which
 //! rars checks while decoding. The stage is then published as a ZIP save is:
 //! an exclusive hard link for a new file, one atomic rename over a file being
@@ -55,8 +56,9 @@ use super::super::{
     RewriteCommentChange, RewriteMetadataPreview,
 };
 use super::{
-    ArchiveFacts, CommentRead, DICTIONARY_LIMIT, MemberKind, RAR_DEFAULT_LEVEL, RarProvider,
-    RarSession, codec_id, map_error, member_crc32, member_kind, method_level,
+    ArchiveFacts, COMMENT_DICTIONARY_LIMIT, COMMENT_LIMIT, CommentRead, DICTIONARY_LIMIT,
+    MemberKind, RAR_DEFAULT_LEVEL, RarProvider, RarSession, codec_id, map_error, member_crc32,
+    member_kind, method_level, size_text,
 };
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -84,7 +86,7 @@ const REWRITE_RULES: &[MetadataRule] = &[
 
 pub(super) const RAR_REWRITE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Rewrite,
-    "Save keeps each retained entry's times, attributes, comments and links, and the archive's format, solid mode, checksum type, recovery record and quick-open data. Files are packed again at the level they were packed with.",
+    "Save keeps each retained entry's times, attributes, comments and links, and the archive's format, solid mode, checksum type, recovery record and quick-open data. Files are packed again at the highest level the archive used, so a stored file may be compressed.",
     &[MetadataRuleGroup {
         scope: MetadataScope::RetainedEntries,
         rules: REWRITE_RULES,
@@ -93,6 +95,9 @@ pub(super) const RAR_REWRITE_POLICY: MetadataPolicy = MetadataPolicy::new(
 
 /// Why rars cannot rewrite this archive with everything it holds, or `None`
 /// when it can. The checks read only headers.
+/// The largest RAR 1.5 to 4 link target a save decodes.
+const LINK_TARGET_LIMIT: u64 = 64 << 10;
+
 pub(super) fn editing_blocker(
     archive: &Archive,
     members: &[ArchiveMember],
@@ -127,6 +132,17 @@ pub(super) fn editing_blocker(
         return Some(format!(
             "{} has no checksum to check its written data against",
             String::from_utf8_lossy(&member.meta.name)
+        ));
+    }
+    // The writer decodes each RAR 1.5 to 4 link's target into memory; a real
+    // path is far shorter than this.
+    if let Some(member) = members.iter().find(|member| {
+        member.is_legacy_unix_symlink() && member.meta.unpacked_size > LINK_TARGET_LIMIT
+    }) {
+        return Some(format!(
+            "{} is a link whose target is larger than {}",
+            String::from_utf8_lossy(&member.meta.name),
+            size_text(LINK_TARGET_LIMIT)
         ));
     }
     let issues = archive.rewrite_preservation_issues();
@@ -178,9 +194,10 @@ impl RarSession {
             path.as_bytes().to_vec()
         } else {
             if !member.name_is_unicode() && !path.is_ascii() {
-                return Err(refuse(
-                    "this entry stores its name in the code page of the computer that made the archive, so ArcForge can only give it an ASCII name (#410)",
-                ));
+                return Err(ArchiveError::Unsupported(format!(
+                    "{}: this entry stores its name in the code page of the computer that made the archive, so its new path {path} must be ASCII, also when a folder above it is renamed (#410)",
+                    String::from_utf8_lossy(&member.meta.name)
+                )));
             }
             // RAR 1.5 to 4 names from DOS, OS/2 and Windows separate folders
             // with a backslash; keep the convention the archive already uses.
@@ -253,6 +270,9 @@ struct Expected {
     kind: MemberKind,
     size: u64,
     attributes: u64,
+    /// The system that made the entry, which decides how its attributes
+    /// read.
+    host_os: Option<u64>,
     modified: Option<StoredTimestamp>,
     crc32: Option<u32>,
     blake2: Option<[u8; 32]>,
@@ -336,11 +356,30 @@ impl Plan {
         };
 
         let token = ReadCancellation::from_flag(cancel.shared_flag());
+        // The builder decodes every file comment into memory; check them with
+        // the archive comment's limit first.
+        session
+            .archive
+            .member_comments_with_options(
+                ArchiveReadOptions::new()
+                    .with_cancellation(&token)
+                    .with_max_member_output_bytes(COMMENT_LIMIT)
+                    .with_rar50_dictionary_size_limit(COMMENT_DICTIONARY_LIMIT),
+            )
+            .map_err(|error| match error.kind() {
+                rars::ErrorKind::ResourceLimit => ArchiveError::Unsupported(format!(
+                    "a file comment in this archive is larger than {}, which ArcForge does not decode",
+                    size_text(COMMENT_LIMIT)
+                )),
+                _ => rewrite_error(&error),
+            })?;
         let (builder, mut payloads) = session
             .archive
             .rewrite_builder(
                 &[],
-                ArchiveReadOptions::new().with_cancellation(&token),
+                ArchiveReadOptions::new()
+                    .with_cancellation(&token)
+                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
                 true,
             )
             .map_err(|error| rewrite_error(&error))?;
@@ -415,6 +454,7 @@ impl Plan {
                 kind,
                 size: member.meta.unpacked_size,
                 attributes: member.meta.file_attr,
+                host_os: member.meta.host_os,
                 modified: member.meta.stored_modification_time(),
                 crc32: member_crc32(member).filter(|_| !member.meta.is_directory),
                 blake2: member_blake2(member),
@@ -547,9 +587,14 @@ fn rename(
         .collect();
     let held: HashSet<Vec<u8>> = builder.names().map(<[u8]>::to_vec).collect();
     if changed.iter().any(|(_, name)| held.contains(name)) {
+        // An ASCII temporary name, so a RAR 2.9 to 4 name gains no Unicode
+        // field it did not have. It must differ from every current and new
+        // name.
+        let taken =
+            |name: &Vec<u8>| held.contains(name) || changed.iter().any(|(_, new)| new == name);
         for (index, _) in &changed {
-            let mut temporary = format!("\u{fffe}arcforge-rename-{index}").into_bytes();
-            while held.contains(&temporary) {
+            let mut temporary = format!("arcforge-rename-{index}").into_bytes();
+            while taken(&temporary) {
                 temporary.push(b'_');
             }
             builder
@@ -853,16 +898,23 @@ fn write(
         |builder| builder.write_to_file(&mut output, &resources, Some(&*watch)),
     );
     cancel.check()?;
-    written.map_err(|error| match map_error(&error, None) {
-        // The source was checked when it was opened; data that no longer
-        // matches its checksum means it changed since.
-        ArchiveError::InvalidArchive(message) if message.starts_with("checksum mismatch") => {
-            ArchiveError::SourceChanged
+    written.map_err(|error| {
+        // Opening reads only headers, so a damaged file in the source shows
+        // first here, unless the source itself changed.
+        if session.check_unchanged().is_err() || session.reopen().is_err() {
+            return ArchiveError::SourceChanged;
         }
-        ArchiveError::InvalidArchive(message) => {
-            ArchiveError::Io(format!("the RAR archive could not be written: {message}"))
+        match error.kind() {
+            rars::ErrorKind::ChecksumMismatch | rars::ErrorKind::InvalidArchive => {
+                ArchiveError::InvalidArchive(format!(
+                    "a file the save keeps is damaged in the source archive, so it cannot be packed again; Test finds it: {error}"
+                ))
+            }
+            rars::ErrorKind::WriterFailure | rars::ErrorKind::InvalidArgument => {
+                ArchiveError::Io(format!("the RAR archive could not be written: {error}"))
+            }
+            _ => map_error(&error, None),
         }
-        other => other,
     })?;
     output.flush()?;
     Ok(())
@@ -953,6 +1005,7 @@ fn verify(
             || kind != planned.kind
             || member.meta.unpacked_size != planned.size
             || member.meta.file_attr != planned.attributes
+            || member.meta.host_os != planned.host_os
             || member.meta.stored_modification_time() != planned.modified
         {
             return Err(mismatch(format!("does not list {name} as planned")));
@@ -960,10 +1013,14 @@ fn verify(
         if planned.blake2.is_some() && member_blake2(member) != planned.blake2 {
             return Err(mismatch(format!("does not keep the BLAKE2sp of {name}")));
         }
-        if let (Some(written), Some(planned)) = (member_crc32(member), planned.crc32)
-            && !member.meta.is_directory
-            && written != planned
-        {
+        if planned.crc32.is_some() && member_crc32(member) != planned.crc32 {
+            // rars checked the data against its BLAKE2sp, so a CRC32 that
+            // differs is the source's own.
+            if planned.blake2.is_some() && member_crc32(member).is_some() {
+                return Err(ArchiveError::InvalidArchive(format!(
+                    "the source records a CRC32 for {name} that its BLAKE2sp-checked data does not have, and a save would change it"
+                )));
+            }
             return Err(mismatch(format!("does not keep the CRC32 of {name}")));
         }
         if kind == MemberKind::File && planned.crc32.is_none() {

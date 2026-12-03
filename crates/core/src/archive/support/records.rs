@@ -903,7 +903,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 provider: Some(RAR_PROVIDER),
                 evidence: None,
                 pending: &[49, 402],
-                note: "Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again: the retained files are decoded, checked and packed again at the level they were packed with, keeping times, attributes, comments, links, solid mode, checksum type, recovery record and quick-open data; the stage is decoded and compared with the source before it is published. Turned off for encrypted archives (#49; with encrypted headers and quick-open data also #402), locked and RAR 1.3 archives, files packed with RAR 7 compression, and archives holding something rars cannot write again. Adding files and new folders are not offered.",
+                note: "Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again: the retained files are decoded, checked and packed again at the highest level the source used, keeping times, attributes, host system, comments, links, solid mode, checksum type, a RAR 5 recovery record and quick-open data; the stage is decoded and compared with the source before it is published. Turned off for encrypted archives (#49; with encrypted headers and quick-open data also #402), locked and RAR 1.3 archives, an unreadable archive comment, files packed with RAR 7 compression, a RAR 1.5 to 4 recovery record, and archives holding something rars cannot write again. Adding files and new folders are not offered.",
             },
             not_offered(
                 O::Repair,

@@ -884,7 +884,7 @@ impl ArchiveWorkspace {
         let status = if destination == SaveDestination::ReplaceSource {
             "Writing, verifying and replacing the archive…"
         } else {
-            "Writing and verifying the ZIP…"
+            "Writing and verifying the archive…"
         };
         self.submit(
             Task::Save {

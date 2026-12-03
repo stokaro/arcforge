@@ -191,6 +191,14 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// The limits a save of this archive honors when the caller asks for
+    /// `requested`. A provider whose save has no limits returns
+    /// [`StreamLimits::user_started`], so a caller does not stop the save, or
+    /// its review, at a deadline the provider never applied.
+    fn save_limits(&self, requested: &StreamLimits) -> StreamLimits {
+        requested.clone()
+    }
+
     /// Check that a copy of `entry` named `name` can be saved: its data can be
     /// copied as it is, and its metadata written under the new name, with the
     /// comment of a staged UTF-8 conversion when there is one.
@@ -903,5 +911,12 @@ impl ArchiveSnapshot {
         self.require(access.capability())?;
         self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
         self.session.check_entry(access, id)
+    }
+
+    /// The limits a save of this archive honors when the caller asks for
+    /// `requested`: the requested ones for ZIP, none for RAR, whose save is
+    /// user-started work without a size or time limit.
+    pub fn save_limits(&self, requested: &StreamLimits) -> StreamLimits {
+        self.session.save_limits(requested)
     }
 }

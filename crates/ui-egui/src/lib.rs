@@ -4914,7 +4914,7 @@ impl ArchiveWorkspace {
                             if state.can_save {
                                 "Save changes to this archive"
                             } else {
-                                "Save changes to a new ZIP"
+                                "Save changes to a new archive"
                             },
                             state.can_save || state.can_save_as,
                             false,
