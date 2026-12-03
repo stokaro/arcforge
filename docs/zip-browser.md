@@ -153,6 +153,20 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | A ZIP whose directory cannot be used | “backup.zip” is damaged. | Scan for Entries, Show in Finder |
 | A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
 
+<a id="self-extracting-rar-archives"></a>
+A program can carry a RAR archive. A Windows, Linux or macOS program that no
+provider claims by its first bytes is searched for one in its first 8 MiB,
+the range rars searches. When an archive starts there, the file opens as a
+self-extracting RAR: it lists, previews, tests and extracts like the archive
+alone, and Info shows **Self-extracting** and **Archive starts at**. A RAR
+signature in the program's own code does not count: ArcForge tries up to 32
+signatures in order and takes the first one where an archive whose headers
+check out starts. A RAR 1.3 archive, whose headers have no checksum, counts
+only after the `RSFX` marker of RAR 1.4's self-extractor. A program without
+such an archive, or with a damaged one, is reported as a program. The search
+reads at most 8 MiB in 1 MiB pieces, counts against the open's read limit,
+and can be canceled. An archive further into the file is not found.
+
 **Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 
 Show in Finder is **Open file location** on Windows and **Show in Folder** on Linux; Windows writes the other buttons in sentence case. Every alert ends with Cancel. When nothing but Cancel would be left, for example in a build without a file manager hand-off, there is no alert, and the window says the same. The status bar repeats the question, and the error bar keeps the technical reason for a bug report; on Windows it is also under the task dialog's **See details**. A helper for more formats (#144) is not offered yet.
@@ -889,6 +903,18 @@ a RAR 1.5 to 4 link whose target is larger than 64 KiB, turns editing off,
 because the writer decodes them into memory. Save reports cancellation but not
 progress yet.
 
+A [self-extracting archive](#self-extracting-rar-archives) is edited like the
+archive alone. Save copies the program in front of it byte for byte from the
+source and writes the new archive after it. The read-back checks that the
+stage starts with the same program and that the archive starts right after
+it. Save over the file keeps its permissions; Save As writes a new file that
+only its owner can read and write, as every save does, and that its owner can
+run when the source could be run. The self-extractor finds the archive after
+its own code, so it still extracts the edited archive: RAR 5 and RAR 4 SFX
+archives made by RAR 6.24 with its macOS and Linux modules extracted
+themselves after a Delete or a Rename in place, and ones made with
+WinRAR 6.24's module passed `unrar t` (they were not run on Windows).
+
 Editing is turned off, with the reason in Info, for an encrypted archive or
 one with an encrypted comment ([#49](https://github.com/stokaro/arcforge/issues/49),
 and [#402](https://github.com/stokaro/arcforge/issues/402) for encrypted
@@ -897,8 +923,8 @@ than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a
 RAR 1.3 archive, which records no CRC32 to check the output against, an
 archive with files packed by
 RAR 7 compression, and an archive holding something rars cannot write again,
-such as an SFX module, an unknown RAR 5 service header or a link whose target
-is missing. Volume sets do not open yet
+such as an unknown RAR 5 service header or a link whose target is missing.
+Volume sets do not open yet
 ([#84](https://github.com/stokaro/arcforge/issues/84)).
 
 UnRAR 6.24 tests the archives the RAR editing tests write (`unrar t`) when

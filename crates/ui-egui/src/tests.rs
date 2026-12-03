@@ -985,6 +985,52 @@ fn a_rar_save_as_over_an_existing_file_waits_for_the_native_review() {
     assert_eq!(fs::read(&path).unwrap(), original);
 }
 
+/// A self-extracting RAR (#423) opens like the archive alone, and Info
+/// says that it is self-extracting and where the archive starts.
+#[test]
+fn a_self_extracting_rar_opens_and_info_shows_where_the_archive_starts() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let path = fixture.directory.join("setup.exe");
+    // The first bytes of a Windows program, not a RAR self-extractor module.
+    let mut bytes = b"MZ".to_vec();
+    bytes.resize(4_096, 0x90);
+    bytes.extend_from_slice(
+        &fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/rars/tests/fixtures/rar50/multifile.rar"
+        ))
+        .unwrap(),
+    );
+    fs::write(&path, &bytes).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(
+        entry_names(&workspace),
+        ["hello.txt", "tiny.txt", "random_4k.bin"]
+    );
+    let document = workspace.document.as_ref().unwrap();
+    let rows: Vec<_> = document
+        .properties
+        .format_details
+        .iter()
+        .map(|detail| format!("{}: {}", detail.label, detail.value))
+        .collect();
+    assert_eq!(
+        rows[..3],
+        [
+            "Version: RAR 5",
+            "Self-extracting: Yes",
+            "Archive starts at: byte 4,096"
+        ]
+    );
+    // It can be edited: a save keeps the program in front of the archive.
+    select_entry(&mut workspace, "tiny.txt");
+    assert!(workspace.toolbar_state().can_delete);
+}
+
 /// RAR names a folder without the trailing slash. Its record shares the
 /// folder's row instead of showing the folder a second time.
 #[test]

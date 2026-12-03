@@ -25,6 +25,8 @@ mod create;
 mod rewrite;
 #[cfg(test)]
 mod rewrite_tests;
+#[cfg(test)]
+mod sfx_tests;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -151,12 +153,159 @@ impl ArchiveProvider for RarProvider {
             || prefix.starts_with(SIGNATURE_RAR13)
     }
 
+    /// A self-extracting RAR is a Windows, Linux or macOS program with the
+    /// archive after it (#423).
+    fn recognizes_after_program(&self, prefix: &[u8]) -> bool {
+        super::diagnosis::program_kind(prefix).is_some()
+    }
+
     fn open(
         &self,
         source: ProviderSource,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        self.open_at(source, policy, limits, cancel, None)
+    }
+}
+
+/// How many places that hold a RAR signature are tried after a program,
+/// in order, before the file is taken for a program alone.
+const PROGRAM_CANDIDATES: usize = 32;
+
+/// The bytes the search after a program reads at a time, between checks
+/// for cancellation.
+const SCAN_CHUNK: u64 = 1 << 20;
+
+/// The archive rars reads from `file` when it starts at `start`, the bytes
+/// before it hidden.
+fn parse_at(
+    file: &File,
+    start: u64,
+    read: &Arc<AtomicU64>,
+    options: ArchiveReadOptions<'_>,
+) -> Result<Archive, rars::Error> {
+    let source = Counted {
+        file: file.try_clone()?,
+        read: Arc::clone(read),
+        start,
+    };
+    ArchiveReader::read_reader_with_options(source, options)
+}
+
+/// The archive in `file` and where it starts: at the start of the file, or
+/// after a program, as in a self-extracting archive.
+fn locate(
+    file: &File,
+    read: &Arc<AtomicU64>,
+    options: ArchiveReadOptions<'_>,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<(Archive, u64), ArchiveError> {
+    let mut reader = file.try_clone()?;
+    reader.rewind()?;
+    let mut head = Vec::with_capacity(SIGNATURE_RAR5.len());
+    (&mut reader)
+        .take(SIGNATURE_RAR5.len() as u64)
+        .read_to_end(&mut head)?;
+    read.fetch_add(head.len() as u64, Ordering::Relaxed);
+    if rars::detect_archive_family(&head).is_some() {
+        // As before #423: after a RAR 1.3 signature at the start, rars still
+        // looks for a later RAR 1.5 or RAR 5 one, which takes precedence.
+        let archive = parse_at(file, 0, read, options).map_err(|error| map_error(&error, None))?;
+        return Ok((archive, 0));
+    }
+    after_program(file, read, options, limits, cancel)
+}
+
+/// The first archive rars opens after a program, within the first 8 MiB
+/// rars searches. Each place that holds a RAR 1.5 or RAR 5 signature is
+/// tried in turn, since a program may hold those bytes as a constant; their
+/// headers carry checksums, so a constant does not pass for an archive.
+/// RAR 1.3 headers carry none, so a RAR 1.3 signature counts only after a
+/// program that RAR 1.4 marked as its self-extractor, with "RSFX" at offset
+/// 28 (see `vendor/rars/tests/fixtures/LICENSES.md`).
+fn after_program(
+    file: &File,
+    read: &Arc<AtomicU64>,
+    options: ArchiveReadOptions<'_>,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<(Archive, u64), ArchiveError> {
+    let length = file.metadata()?.len();
+    let scan_length = length.min(rars::SFX_SCAN_LIMIT as u64 + SIGNATURE_RAR5.len() as u64);
+    if scan_length > limits.max_read_bytes {
+        return Err(ArchiveError::LimitExceeded(format!(
+            "the search for a RAR archive after a program reads {scan_length} bytes"
+        )));
+    }
+    let mut scan = Vec::with_capacity(
+        usize::try_from(scan_length)
+            .map_err(|_| ArchiveError::LimitExceeded("RAR signature search".into()))?,
+    );
+    let mut reader = file.try_clone()?;
+    reader.rewind()?;
+    let mut reader = reader.take(scan_length);
+    loop {
+        cancel.check()?;
+        let count = (&mut reader).take(SCAN_CHUNK).read_to_end(&mut scan)?;
+        read.fetch_add(count as u64, Ordering::Relaxed);
+        if count == 0 {
+            break;
+        }
+    }
+    let mut from = 0;
+    for _ in 0..PROGRAM_CANDIDATES {
+        cancel.check()?;
+        let Some(found) =
+            rars::find_archive_start(&scan[from..], rars::SFX_SCAN_LIMIT.saturating_sub(from))
+        else {
+            break;
+        };
+        let start = from + found.offset;
+        let weak = found.family == ArchiveFamily::Rar13;
+        if weak && scan.get(28..32) != Some(&b"RSFX"[..]) {
+            break;
+        }
+        match parse_at(file, start as u64, read, options) {
+            // A RAR 1.3 candidate that leads rars to a later signature is
+            // not the archive it was tried as.
+            Ok(archive) if archive.sfx_offset() == 0 => return Ok((archive, start as u64)),
+            Ok(_) => {}
+            Err(error)
+                if is_password_error(&error)
+                    || matches!(
+                        error.kind(),
+                        ErrorKind::Cancelled | ErrorKind::ResourceLimit
+                    ) =>
+            {
+                return Err(map_error(&error, None));
+            }
+            Err(_) => {}
+        }
+        if weak {
+            break;
+        }
+        from = start + 1;
+    }
+    Err(ArchiveError::Unsupported(format!(
+        "no RAR archive follows the program in its first {}",
+        size_text(rars::SFX_SCAN_LIMIT as u64)
+    )))
+}
+
+impl RarProvider {
+    /// Open the archive in `source`. `start` says where it begins when the
+    /// caller knows, as a save does that wrote it after a program; without
+    /// it the archive is looked for.
+    pub(super) fn open_at(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        start: Option<u64>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let ProviderSource { path, file } = source;
         let stamp = Stamp::of(&file)?;
@@ -167,12 +316,19 @@ impl ArchiveProvider for RarProvider {
             .with_max_header_bytes(limits.max_metadata_bytes);
         let identity = Handle::from_file(file.try_clone()?)?;
         let read = Arc::new(AtomicU64::new(0));
-        let source = Counted {
-            file: file.try_clone()?,
-            read: Arc::clone(&read),
+        let (archive, start) = match start {
+            Some(start) => {
+                let archive = parse_at(&file, start, &read, options)
+                    .map_err(|error| map_error(&error, None))?;
+                if start != 0 && archive.sfx_offset() != 0 {
+                    return Err(ArchiveError::InvalidArchive(
+                        "the RAR archive does not start where it was written".into(),
+                    ));
+                }
+                (archive, start)
+            }
+            None => locate(&file, &read, options, limits, cancel)?,
         };
-        let archive = ArchiveReader::read_reader_with_options(source, options)
-            .map_err(|error| map_error(&error, None))?;
         cancel.check()?;
         if archive.is_volume() {
             return Err(ArchiveError::Unsupported(
@@ -259,11 +415,12 @@ impl ArchiveProvider for RarProvider {
                 .iter()
                 .any(|member| member.meta.name_bytes().contains(separator))
         });
-        let revision = metadata_revision(&stamp, &members, comment.as_deref());
+        let revision = metadata_revision(&stamp, start, &members, comment.as_deref());
         let session = RarSession {
             path,
             file: Mutex::new(file),
             stamp,
+            start,
             archive,
             members,
             sources,
@@ -881,12 +1038,22 @@ fn build_entries(
     Ok(entries)
 }
 
-/// SHA-256 over the source's size and time and every member's header
-/// fields, so the same archive gives the same revision.
-fn metadata_revision(stamp: &Stamp, members: &[ArchiveMember], comment: Option<&[u8]>) -> String {
+/// SHA-256 over the source's size and time, where the archive starts after
+/// a program, and every member's header fields, so the same archive gives
+/// the same revision.
+fn metadata_revision(
+    stamp: &Stamp,
+    start: u64,
+    members: &[ArchiveMember],
+    comment: Option<&[u8]>,
+) -> String {
     let mut revision = Sha256::new();
     revision.update(b"rar");
     revision.update(stamp.length.to_le_bytes());
+    if start != 0 {
+        revision.update(b"sfx");
+        revision.update(start.to_le_bytes());
+    }
     if let Some(modified) = stamp
         .modified
         .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
@@ -994,6 +1161,9 @@ pub(super) struct RarSession {
     /// before and after every read, and it carries the download mark.
     file: Mutex<File>,
     stamp: Stamp,
+    /// Where rars reads the archive from: after the program of a
+    /// self-extracting archive, else 0.
+    start: u64,
     archive: Archive,
     members: Vec<ArchiveMember>,
     /// For each member, the earlier member a hard link or copy names.
@@ -1017,10 +1187,15 @@ pub(super) struct RarSession {
     legacy_separator: Option<u8>,
 }
 
-/// The archive file as rars reads it, counting the bytes.
+/// The archive file as rars reads it, counting the bytes. Positions count
+/// from `start`, where the archive begins after a program, so rars reads a
+/// self-extracting archive as an archive at the start of a file: its offsets
+/// stay relative to the archive, and a save writes the archive alone after
+/// the program it copies.
 struct Counted {
     file: File,
     read: Arc<AtomicU64>,
+    start: u64,
 }
 
 impl Read for Counted {
@@ -1033,7 +1208,20 @@ impl Read for Counted {
 
 impl Seek for Counted {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        self.file.seek(to)
+        let to = match to {
+            SeekFrom::Start(at) => {
+                SeekFrom::Start(self.start.checked_add(at).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "seek past the largest offset")
+                })?)
+            }
+            relative => relative,
+        };
+        self.file.seek(to)?.checked_sub(self.start).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "seek before the start of the archive",
+            )
+        })
     }
 }
 
@@ -1136,11 +1324,22 @@ impl RarSession {
         Ok(())
     }
 
+    /// Where the archive starts in the file: after the program of a
+    /// self-extracting archive, else 0.
+    fn archive_start(&self) -> u64 {
+        self.start.saturating_add(self.archive.sfx_offset() as u64)
+    }
+
     fn format_details(&self) -> Vec<FormatDetail> {
         let facts = &self.facts;
         let mut details = Vec::new();
         let mut push = |label, value: String| details.push(FormatDetail { label, value });
         push("Version", facts.version.to_owned());
+        let start = self.archive_start();
+        if start != 0 {
+            push("Self-extracting", "Yes".to_owned());
+            push("Archive starts at", format!("byte {}", grouped(start)));
+        }
         push("Solid", if facts.solid { "Yes" } else { "No" }.to_owned());
         push(
             "Recovery record",
@@ -1236,6 +1435,19 @@ fn host_os_name(family: ArchiveFamily, host: u64) -> &'static str {
     }
 }
 
+/// A count with its thousands grouped, as Info shows exact byte counts.
+fn grouped(count: u64) -> String {
+    let digits = count.to_string();
+    let mut text = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index != 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
 /// A size as Info shows it: whole KiB, MiB or GiB where it divides evenly.
 fn size_text(bytes: u64) -> String {
     const KIB: u64 = 1024;
@@ -1297,8 +1509,10 @@ impl ArchiveSession for RarSession {
         self.check_unchanged()?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let file = self.reopen()?;
-        let archive = ArchiveReader::read_reader_with_options(
-            file,
+        let archive = parse_at(
+            &file,
+            self.start,
+            &Arc::default(),
             ArchiveReadOptions::new()
                 .with_cancellation(&token)
                 .with_max_header_count(limits.max_entries.saturating_add(16))

@@ -1,6 +1,6 @@
 # Decision: RAR provider
 
-Status: accepted, 2026-12-03. Issues: #5, #81, #82. Implementation: #83.
+Status: accepted, 2026-12-03. Issues: #5, #81, #82. Implementation: #83, #423.
 Evidence: [RAR provider evaluation](../verification/rars-evaluation.md).
 
 ## Context
@@ -109,6 +109,16 @@ Save, Save As and the CLI's `delete`, `rename`, `move` and `comment` use this
 path for RAR 1.5 to 5 (`crates/core/src/archive/rar/rewrite.rs`). The stage is
 decoded and compared with the source before it is published; see
 [Editing RAR archives](../zip-browser.md#editing-rar-archives).
+
+rars refuses to rewrite an archive behind a self-extractor program, which
+its writer does not write again. ArcForge leaves that check in its copy
+(#423). It hands rars a view of the file that starts where the archive
+starts, so rars reads and rewrites the archive alone, and the save copies the
+program in front of the new archive byte for byte. The read-back checks the
+program bytes and that the archive starts right after them. Refusing to edit
+self-extracting archives was the alternative; keeping the program costs one
+copy and one comparison of at most 8 MiB, and the rewritten archive is
+verified the same way as any other.
 
 ### Repair: adopt
 

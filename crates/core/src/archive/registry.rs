@@ -101,6 +101,15 @@ pub trait ArchiveProvider: Send + Sync {
         false
     }
 
+    /// Whether the archive may follow a program that starts with `prefix`,
+    /// as in a self-extracting archive. Consulted only when no provider
+    /// recognizes the content or the name. Opening such a file is a probe:
+    /// unless it fails on cancellation, a password or a limit, the file is
+    /// reported as unrecognized, so a program keeps its own diagnosis.
+    fn recognizes_after_program(&self, _prefix: &[u8]) -> bool {
+        false
+    }
+
     fn open(
         &self,
         source: ProviderSource,
@@ -453,26 +462,32 @@ impl ProviderRegistry {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let by_content: Vec<_> = self
+        let prefix: &[u8] = prefix;
+        let mut candidates: Vec<_> = self
             .providers
             .iter()
             .filter(|item| item.adapter.recognizes(prefix))
             .collect();
-        let candidates = if by_content.is_empty() {
-            self.providers
+        if candidates.is_empty() {
+            candidates = self
+                .providers
                 .iter()
                 .filter(|item| item.adapter.recognizes_name(&name, prefix))
+                .collect();
+        }
+        // A program may carry an archive after it: the last resort.
+        let after_program: Vec<_> = if candidates.is_empty() {
+            self.providers
+                .iter()
+                .filter(|item| item.adapter.recognizes_after_program(prefix))
                 .collect()
         } else {
-            by_content
+            Vec::new()
         };
         let item = match candidates.as_slice() {
-            [item] => *item,
-            [] => {
-                return Err(ArchiveError::Unsupported(
-                    "no registered provider recognized this archive".into(),
-                ));
-            }
+            [item] => Some(*item),
+            [] if !after_program.is_empty() => None,
+            [] => return Err(unrecognized()),
             _ => {
                 return Err(ArchiveError::Unsupported(
                     "more than one provider recognized this archive".into(),
@@ -485,7 +500,10 @@ impl ProviderRegistry {
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| ArchiveError::LimitExceeded("format detection time".into()))?;
         let path = source.path.clone();
-        let opened = item.adapter.open(source, policy, &limits, cancel)?;
+        let (item, opened) = match item {
+            Some(item) => (item, item.adapter.open(source, policy, &limits, cancel)?),
+            None => open_after_program(&after_program, &source, policy, &limits, cancel)?,
+        };
         let format = item
             .descriptor
             .variants
@@ -512,6 +530,42 @@ impl ProviderRegistry {
             opened.session,
         ))
     }
+}
+
+fn unrecognized() -> ArchiveError {
+    ArchiveError::Unsupported("no registered provider recognized this archive".into())
+}
+
+/// Open a file that starts with a program with the first provider that finds
+/// its archive after the program. A program none of them opens is reported
+/// as unrecognized, whatever the providers found wrong, so it keeps its own
+/// diagnosis; only cancellation, a password and a limit say more.
+fn open_after_program<'a>(
+    candidates: &[&'a RegisteredProvider],
+    source: &ProviderSource,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<(&'a RegisteredProvider, OpenedArchive), ArchiveError> {
+    for item in candidates {
+        let mut file = source.file.try_clone()?;
+        file.rewind()?;
+        let attempt = ProviderSource {
+            path: source.path.clone(),
+            file,
+        };
+        match item.adapter.open(attempt, policy, limits, cancel) {
+            Ok(opened) => return Ok((item, opened)),
+            Err(
+                error @ (ArchiveError::Cancelled
+                | ArchiveError::LimitExceeded(_)
+                | ArchiveError::PasswordRequired { .. }
+                | ArchiveError::WrongPassword { .. }),
+            ) => return Err(error),
+            Err(_) => cancel.check()?,
+        }
+    }
+    Err(unrecognized())
 }
 
 pub fn builtin_registry() -> &'static ProviderRegistry {

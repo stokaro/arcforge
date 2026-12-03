@@ -20,13 +20,18 @@
 //! replaced, which keeps that file's permissions, group, extended attributes
 //! and download mark.
 //!
+//! A self-extracting archive (#423) keeps its program: the stage starts with
+//! the source's bytes before the archive, copied as they are, and rars writes
+//! the archive after them. The read-back compares those bytes with the
+//! source and reads the archive from where it was written.
+//!
 //! As for creating a RAR, the ZIP write limits do not apply: the work has no
 //! time or size limit and stops when canceled.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
-use std::io::{self, Seek, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, PoisonError};
@@ -34,9 +39,9 @@ use std::sync::{Arc, PoisonError};
 use crc32fast::Hasher;
 use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
-    ArchiveReadOptions, ArchiveReader, Builder, CompressionTuning, ExtractionDecision,
-    ExtractionErrorAction, ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp,
-    WriteProgress, WriteProgressEvent, WriterResources,
+    ArchiveReadOptions, Builder, CompressionTuning, ExtractionDecision, ExtractionErrorAction,
+    ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp, WriteProgress,
+    WriteProgressEvent, WriterResources,
 };
 use same_file::Handle;
 
@@ -58,7 +63,7 @@ use super::super::{
 use super::{
     ArchiveFacts, COMMENT_DICTIONARY_LIMIT, COMMENT_LIMIT, CommentRead, DICTIONARY_LIMIT,
     MemberKind, RAR_DEFAULT_LEVEL, RarProvider, RarSession, codec_id, map_error, member_crc32,
-    member_kind, method_level, size_text,
+    member_kind, method_level, parse_at, size_text,
 };
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -703,6 +708,18 @@ pub(super) fn save(
         existing.as_ref(),
         (source.as_file(), &session.path),
     )?;
+    // A new file starts private to its owner. A self-extracting archive
+    // saved as one stays a program its owner can run, as its source was; a
+    // replaced file keeps its own permissions.
+    #[cfg(unix)]
+    if existing.is_none() && session.start != 0 {
+        use std::os::unix::fs::PermissionsExt;
+        if source.as_file().metadata()?.permissions().mode() & 0o100 != 0 {
+            file.try_clone()?
+                .into_std()
+                .set_permissions(std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
     file.sync_all()?;
     let bytes_written = file.metadata()?.len();
     // Bind approval to the stage that is verified, including metadata
@@ -725,13 +742,7 @@ pub(super) fn save(
     if Handle::from_file(staged.try_clone()?)? != identity {
         return Err(ArchiveError::DestinationChanged);
     }
-    let all_crc32 = verify(
-        &staged,
-        &expected,
-        comment.as_deref(),
-        &session.facts,
-        cancel,
-    )?;
+    let all_crc32 = verify(&staged, &expected, comment.as_deref(), session, cancel)?;
     let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
 
     // Open the verified stage under its new name before publishing, so
@@ -751,8 +762,10 @@ pub(super) fn save(
         }
     }
     staged.rewind()?;
+    // The archive starts where it was written and verified, after the
+    // program of a self-extracting archive.
     let opened = RarProvider
-        .open(
+        .open_at(
             ProviderSource {
                 path: target.path.clone(),
                 file: staged,
@@ -765,6 +778,7 @@ pub(super) fn save(
                 ..ArchiveLimits::default()
             },
             cancel,
+            Some(session.start),
         )
         .map_err(|error| match error {
             ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
@@ -862,9 +876,60 @@ pub(super) fn before_next_publish(hook: impl FnOnce() + 'static) {
     BEFORE_PUBLISH.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
+/// Copy the program in front of a self-extracting archive into the stage,
+/// byte for byte, from the source as it was opened. rars writes the archive
+/// after it, at the stage's position.
+fn copy_program(
+    session: &RarSession,
+    output: &mut File,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    if session.start == 0 {
+        return Ok(());
+    }
+    cancel.check()?;
+    let mut program = session.reopen()?.take(session.start);
+    if io::copy(&mut program, output)? != session.start {
+        return Err(ArchiveError::SourceChanged);
+    }
+    cancel.check()
+}
+
+/// Check that the stage starts with the source's program, byte for byte.
+fn verify_program(
+    session: &RarSession,
+    staged: &File,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    const CHUNK: usize = 64 << 10;
+    let changed = || {
+        ArchiveError::InvalidArchive(
+            "the written RAR archive does not keep the program in front of it".into(),
+        )
+    };
+    let mut source = session.reopen()?;
+    let mut stage = staged.try_clone()?;
+    stage.rewind()?;
+    let (mut expected, mut found) = (vec![0; CHUNK], vec![0; CHUNK]);
+    let mut remaining = session.start;
+    while remaining > 0 {
+        cancel.check()?;
+        let count = usize::try_from(remaining).map_or(CHUNK, |left| left.min(CHUNK));
+        source.read_exact(&mut expected[..count])?;
+        stage
+            .read_exact(&mut found[..count])
+            .map_err(|_| changed())?;
+        if expected[..count] != found[..count] {
+            return Err(changed());
+        }
+        remaining -= count as u64;
+    }
+    Ok(())
+}
+
 /// Decode the retained payloads from the source and write the archive into
-/// the stage. The decoded payloads wait in the private save folder until the
-/// writer takes them.
+/// the stage, after the program of a self-extracting archive. The decoded
+/// payloads wait in the private save folder until the writer takes them.
 fn write(
     session: &RarSession,
     builder: &mut Builder,
@@ -874,6 +939,7 @@ fn write(
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     let mut output = file.try_clone()?.into_std();
+    copy_program(session, &mut output, cancel)?;
     let staging = RewriteStaging {
         directory: PathBuf::from(directory),
         max_staged_bytes: rars::rewrite_payload_bytes(payloads)
@@ -949,14 +1015,19 @@ fn verify(
     staged: &File,
     expected: &[Expected],
     comment: Option<&[u8]>,
-    source: &ArchiveFacts,
+    session: &RarSession,
     cancel: &CancellationToken,
 ) -> Result<bool, ArchiveError> {
+    let source = &session.facts;
     let mismatch =
         |what: String| ArchiveError::InvalidArchive(format!("the written RAR archive {what}"));
+    verify_program(session, staged, cancel)?;
     let token = ReadCancellation::from_flag(cancel.shared_flag());
-    let archive = ArchiveReader::read_reader_with_options(
-        staged.try_clone()?,
+    // The archive must start right after the program, if there is one.
+    let archive = parse_at(
+        staged,
+        session.start,
+        &Arc::default(),
         ArchiveReadOptions::new().with_cancellation(&token),
     )
     .map_err(|error| match map_error(&error, None) {

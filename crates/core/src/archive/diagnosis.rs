@@ -369,6 +369,24 @@ fn plain_io(reason: &str) -> String {
     }
 }
 
+/// The first bytes of a program: a Windows or DOS executable, a Linux ELF
+/// file, and a 64-bit or universal macOS Mach-O file.
+const PROGRAMS: [(&[u8], &str); 4] = [
+    (b"MZ", "a Windows program"),
+    (b"\x7fELF", "a Linux program"),
+    (b"\xcf\xfa\xed\xfe", "a macOS program"),
+    (b"\xca\xfe\xba\xbe", "a macOS program"),
+];
+
+/// The kind of program a file is, from its first bytes, as the diagnosis
+/// names it. A self-extracting archive starts with a program too.
+pub(super) fn program_kind(head: &[u8]) -> Option<&'static str> {
+    PROGRAMS
+        .iter()
+        .find(|(signature, _)| head.starts_with(signature))
+        .map(|&(_, kind)| kind)
+}
+
 /// Recognize a file by its first bytes. Archives come first, so a ZIP
 /// container such as an EPUB or a Word document reads as a ZIP.
 fn recognize(head: &[u8]) -> Content {
@@ -421,15 +439,14 @@ fn recognize(head: &[u8]) -> Content {
             b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",
             "an older Microsoft Office document",
         ),
-        (b"MZ", "a Windows program"),
-        (b"\x7fELF", "a Linux program"),
-        (b"\xcf\xfa\xed\xfe", "a macOS program"),
-        (b"\xca\xfe\xba\xbe", "a macOS program"),
         (b"ID3", "an MP3 audio file"),
         (b"OggS", "an Ogg media file"),
         (b"fLaC", "a FLAC audio file"),
         (b"{\\rtf", "an RTF document"),
     ];
+    if let Some(content) = program_kind(head) {
+        return Content::Other(content);
+    }
     if let Some((_, content)) = other.iter().find(|(signature, _)| starts(signature)) {
         return Content::Other(content);
     }
