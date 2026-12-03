@@ -27,7 +27,7 @@ jobs:
           save-if: false
       - name: Build ArcForge
         run: cargo build --locked --target "$TARGET" -p arcforge
-      - name: Compare Files layouts with and without pinned folders
+      - name: Compare AppKit updates during the same Files gesture
         shell: bash
         env:
           ARCFORGE_PROBE_SOURCE: 8684244a0ec2cf3b11d4a3cb1afc50f2896b6fd3
@@ -35,15 +35,15 @@ jobs:
           root="$RUNNER_TEMP/sidebar-visual"
           mkdir -p "$root"
           swiftc scripts/check_macos_divider_frame_timing.swift -o "$RUNNER_TEMP/arcforge-sidebar-probe"
-          for case in 01-pinned:32 02-default:0 03-default:0 04-pinned:32; do
-            out="$root/${case%%:*}"
+          for case in 01-baseline 02-changed-only 03-changed-only 04-baseline; do
+            out="$root/$case"
             mkdir -p "$out/settings"
-            python3 - "$out" "${case#*:}" <<'PY'
+            python3 - "$out" <<'PY'
           import json, os, sys
           from pathlib import Path
           out = Path(sys.argv[1])
           places = []
-          for number in range(1, 1 + int(sys.argv[2])):
+          for number in range(1, 33):
               label = f"Saved folder {number:02}"
               folder = out / "locations" / label
               folder.mkdir(parents=True)
@@ -53,6 +53,11 @@ jobs:
               "favorite_places": places,
           }))
           PY
+            if [[ "$case" == *-changed-only ]]; then
+              export ARCFORGE_DIVIDER_CHANGED_ONLY=1
+            else
+              unset ARCFORGE_DIVIDER_CHANGED_ONLY
+            fi
             "$RUNNER_TEMP/arcforge-sidebar-probe" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" "$out" 2>&1 | tee "$out/probe.log"
           done
       - name: Upload composed frames

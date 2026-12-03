@@ -127,6 +127,7 @@ try events.joined(separator: "\n").write(to: out.appendingPathComponent("input.c
 try require(FileManager.default.fileExists(atPath: out.appendingPathComponent("timing.csv").path), "ArcForge did not report a finished drag")
 let evidence = ["app_source": env["ARCFORGE_PROBE_SOURCE"] ?? "unknown",
                 "probe_commit": env["GITHUB_SHA"] ?? "unknown",
+                "variant": env["ARCFORGE_DIVIDER_CHANGED_ONLY"] == nil ? "baseline" : "changed-only",
                 "os_version": ProcessInfo.processInfo.operatingSystemVersionString,
                 "capture_scale": String(Double(before.pixelsWide) / rect.width),
                 "after_width_px": String(after.pixelsWide)]

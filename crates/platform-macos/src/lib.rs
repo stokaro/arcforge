@@ -12,6 +12,8 @@ mod macos;
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
+pub use macos::divider_probe_shell;
+#[cfg(target_os = "macos")]
 pub use macos::{
     NativeShell, disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
     generic_file_icon, persistent_scrollbars, reduce_motion, review_inputs,

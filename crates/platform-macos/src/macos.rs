@@ -1748,6 +1748,19 @@ define_class!(
     }
 );
 
+thread_local! {
+    static DIVIDER_PROBE_SHELL: Cell<[f64; 3]> = const { Cell::new([0.0; 3]) };
+}
+
+pub fn divider_probe_shell() -> [f64; 3] {
+    DIVIDER_PROBE_SHELL.with(Cell::take)
+}
+
+fn divider_probe_always_write() -> bool {
+    static BASELINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BASELINE.get_or_init(|| std::env::var_os("ARCFORGE_DIVIDER_CHANGED_ONLY").is_none())
+}
+
 fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
     if is_sidebar_toggle(item) {
         // The traffic lights, padding, and toggle need this much titlebar
@@ -1784,11 +1797,17 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
         } else {
             action.enabled(state)
         };
-        item.setEnabled(enabled);
+        if divider_probe_always_write() || item.isEnabled() != enabled {
+            item.setEnabled(enabled);
+        }
     }
     if let Some(search) = item.downcast_ref::<NSSearchToolbarItem>() {
         let width = search_field_width(state);
-        search.setPreferredWidthForSearchField(width);
+        if divider_probe_always_write()
+            || (search.preferredWidthForSearchField() - width).abs() > 0.25
+        {
+            search.setPreferredWidthForSearchField(width);
+        }
         let field = search.searchField();
         if field.stringValue().to_string() != state.search_query {
             field.setStringValue(&NSString::from_str(&state.search_query));
@@ -2680,11 +2699,15 @@ impl NativeShell {
     }
 
     pub fn update(&self, state: &State, pane_widths: [f64; 2]) {
+        let toolbar_started = std::time::Instant::now();
+        let always_write = divider_probe_always_write();
         *self.target.ivars().state.borrow_mut() = state.clone();
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
         }
-        self.window.setDocumentEdited(state.dirty);
+        if always_write || self.window.isDocumentEdited() != state.dirty {
+            self.window.setDocumentEdited(state.dirty);
+        }
         // Document apps show "Edited" under the document name in a unified
         // title bar while changes are unsaved, next to the dot in the close
         // button.
@@ -2701,7 +2724,11 @@ impl NativeShell {
                 constraint.setConstant(width);
             }
         }
+        let toolbar_time = toolbar_started.elapsed();
+        let panes_started = std::time::Instant::now();
         self.update_side_panes(state, pane_widths);
+        let panes_time = panes_started.elapsed();
+        let menu_started = std::time::Instant::now();
         // Clone retained handles before native calls so an AppKit callback can
         // enqueue commands without a reentrant borrow of the menu collection.
         let items = self.target.ivars().menu_items.borrow().clone();
@@ -2726,14 +2753,15 @@ impl NativeShell {
                     .get()
                     .is_some_and(filename_review::FilenameReviewSheet::is_visible);
             let edits_text = action.edit_selector().is_some();
-            item.setEnabled(
-                !customizing
-                    && (!open_path_active || edits_text)
-                    && (closes_settings
-                        || closes_filename_review
-                        || edits_text
-                        || action.enabled(state)),
-            );
+            let enabled = !customizing
+                && (!open_path_active || edits_text)
+                && (closes_settings
+                    || closes_filename_review
+                    || edits_text
+                    || action.enabled(state));
+            if always_write || item.isEnabled() != enabled {
+                item.setEnabled(enabled);
+            }
             let checked = match action {
                 Action::Outline => state.archive_view == crate::ArchiveView::Outline,
                 Action::Flat => state.archive_view == crate::ArchiveView::List,
@@ -2756,32 +2784,31 @@ impl NativeShell {
                 Action::HiddenFiles => state.hidden_files_visible,
                 _ => false,
             };
-            item.setState(if checked { 1 } else { 0 });
-            match action {
-                Action::Favorites => {
-                    item.setTitle(&NSString::from_str(if state.favorites_visible {
-                        "Hide Sidebar"
-                    } else {
-                        "Show Sidebar"
-                    }))
-                }
-                Action::Inspector => {
-                    item.setTitle(&NSString::from_str(if state.inspector_visible {
-                        "Hide Inspector"
-                    } else {
-                        "Show Inspector"
-                    }))
-                }
-                Action::ToggleToolbar => {
-                    item.setTitle(&NSString::from_str(if self.toolbar.isVisible() {
-                        "Hide Toolbar"
-                    } else {
-                        "Show Toolbar"
-                    }))
-                }
-                _ => {}
+            let checkmark = if checked { 1 } else { 0 };
+            if always_write || item.state() != checkmark {
+                item.setState(checkmark);
+            }
+            let title = match action {
+                Action::Favorites if state.favorites_visible => Some("Hide Sidebar"),
+                Action::Favorites => Some("Show Sidebar"),
+                Action::Inspector if state.inspector_visible => Some("Hide Inspector"),
+                Action::Inspector => Some("Show Inspector"),
+                Action::ToggleToolbar if self.toolbar.isVisible() => Some("Hide Toolbar"),
+                Action::ToggleToolbar => Some("Show Toolbar"),
+                _ => None,
+            };
+            if let Some(title) = title
+                && (always_write || item.title().to_string() != title)
+            {
+                item.setTitle(&NSString::from_str(title));
             }
         }
+        let menu_time = menu_started.elapsed();
+        DIVIDER_PROBE_SHELL.with(|sample| {
+            sample.set(
+                [toolbar_time, panes_time, menu_time].map(|time| time.as_secs_f64() * 1_000.0),
+            );
+        });
     }
 
     fn update_side_panes(&self, state: &State, pane_widths: [f64; 2]) {
