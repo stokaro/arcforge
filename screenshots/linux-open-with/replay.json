@@ -26,5 +26,19 @@
     "temporary_copy_released": true,
     "fixture_unchanged": true,
     "kwin_export_import_and_parent_confirmed": true
+  },
+  "plasma_handoff": {
+    "product_commit": "e47396401fe1ed3100358c109eabf75f3e92dd7d",
+    "build_run": 47157320129,
+    "build_artifact": 15752806968,
+    "target": "aarch64-unknown-linux-gnu",
+    "kwin_export_import_and_parent_confirmed": true,
+    "owned_wayland_request": true,
+    "portal_response": 0,
+    "confirmed_received_byte_count": 226,
+    "returned_keyboard_focus": true,
+    "selection_preserved": true,
+    "temporary_copy_retained": true,
+    "fixture_unchanged": true
   }
 }
