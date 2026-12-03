@@ -235,6 +235,7 @@ impl SidePane {
         } else {
             None
         };
+        let restore_width = remembered;
         let (remembered, fraction) = if let Some(width) = resumed {
             // The held divider id survives the hidden frame. Seed its panel
             // size so the rendered edge follows this pointer frame too.
@@ -251,7 +252,9 @@ impl SidePane {
 
         let scope = ui.scope_id().with((name, "contents"));
         let (_, minimum, maximum) = self.widths(workspace_width);
-        let preferred = if fraction == 1.0 {
+        let preferred = if resumed.is_some() {
+            restore_width
+        } else if fraction == 1.0 {
             PanelState::load(ui.ctx(), panel_id).map_or(remembered, |state| state.size().x)
         } else {
             remembered
@@ -361,11 +364,18 @@ impl SidePane {
         let width = response.response.rect.width();
         let at_temporary_cap =
             preferred > maximum && width >= maximum - 1.0 / ui.ctx().pixels_per_point();
-        let remembered = if at_temporary_cap { preferred } else { width };
-        if !expanded || at_temporary_cap {
-            // A collapsing divider disappears before egui persists its width
-            // on mouse-up. A temporary cap also preserves the wider preference.
-            Self::remember_width(ui, panel_id, rect, remembered);
+        let remembered = if !expanded || at_temporary_cap {
+            preferred
+        } else {
+            width
+        };
+        let resumed_while_held =
+            resumed.is_some() && ui.input(|input| input.pointer.primary_down());
+        if !expanded || at_temporary_cap || resumed_while_held {
+            // egui keeps the starting width until mouse-up. A temporary seed
+            // for reopening while held must preserve it too, in case the
+            // pointer collapses the pane again before releasing.
+            Self::remember_width(ui, panel_id, rect, preferred);
         }
         let visible = if !expanded {
             if macos_divider_drag {

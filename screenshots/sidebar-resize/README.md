@@ -138,6 +138,34 @@ folders.
 
 [Sixteen-stage measurement report](macos-reversible-dividers/sidebar.json)
 
+### Restoring the width from the start of the drag
+
+The [native run](https://github.com/stokaro/arcforge/actions/runs/47007896216)
+built application source `b384e3dbd40f3497a82e8867377ae77120be2c25` using
+`cargo build --locked --target aarch64-apple-darwin -p arcforge`.
+It used the same synthetic fixture, window, and Light appearance as the held
+drag replay. The 944 × 628 composed PNGs include the native window controls on
+macOS 26.7.2 (25G332), ARM64, at 1×. The [probe checkout](https://github.com/stokaro/arcforge/tree/8e3a166)
+adds only development capture code to that application source.
+
+1. Resize Files to 195 pt and release. Start a second drag, collapse Files,
+   reverse enough to reopen it, and collapse again while still holding.
+2. Release while Files is closed and use View → Show Sidebar (Command-B).
+   Files returns to 195 pt. Inspector stays at 300 pt throughout.
+3. Repeat with Inspector at 298 pt. After releasing it closed, use View →
+   Show Inspector (Command-I). Inspector returns to 298 pt and Files stays
+   at 230 pt throughout this second sequence.
+
+| Pane | Collapsed again while held | Reopened from View after release |
+| --- | --- | --- |
+| Files | [Closed](macos-pane-width-restoration/files-09-recollapsed.png) | [195 pt](macos-pane-width-restoration/files-10-menu-reopened.png) |
+| Inspector | [Closed](macos-pane-width-restoration/inspector-09-recollapsed.png) | [298 pt](macos-pane-width-restoration/inspector-10-menu-reopened.png) |
+
+[Measurements](macos-pane-width-restoration/sidebar.json) · [Raw artifact](https://github.com/stokaro/arcforge/actions/runs/47007896216/artifacts/15672867846)
+
+The focused renderer regression covers settings persistence and compact
+windows. The platform captures below test the earlier collapse behavior.
+
 ## Windows Server 2025 x64 and Linux X11 x64
 
 The [native probe](https://github.com/stokaro/arcforge/actions/runs/46883832720) verified and unpacked the two [development bundles](https://github.com/stokaro/arcforge/actions/runs/46882126204) from PR #348. The package source `d8eb729f3291501d6bd5c6daa6a2c08b74143bcd` has the same tree `7a294ceb1856e14b308ead5858c6dd06c2d1d02c` as `c3c6d1a`. The [standalone probe checkout](https://github.com/stokaro/arcforge/tree/b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0) records the source used to operate those packages.
