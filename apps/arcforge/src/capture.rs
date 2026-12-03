@@ -186,6 +186,25 @@ struct Shot {
     metadata: Value,
 }
 
+/// How the capture answers an AppKit alert sheet after its scene.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AlertAnswer {
+    /// End the sheet as if its button at this index, 0 for the first, was
+    /// clicked.
+    Button(isize),
+    /// Press Escape in the sheet, which has to choose Cancel.
+    Escape,
+}
+
+impl std::fmt::Display for AlertAnswer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Button(index) => write!(formatter, "button {index}"),
+            Self::Escape => formatter.write_str("escape"),
+        }
+    }
+}
+
 enum Phase {
     Preparing,
     AwaitingPaint(ReadyScene),
@@ -209,9 +228,9 @@ pub(crate) struct Session {
     panel_to_cancel: Option<u32>,
     alert_window_id: Option<u32>,
     alert_to_cancel: Option<u32>,
-    /// The button that closes the captured alert sheet: Cancel is the
-    /// second on macOS (Save, Cancel, Don't Save); a report's OK the first.
-    alert_close_button: isize,
+    /// How the captured alert sheet is answered: by default its second
+    /// button, Cancel on macOS (Save, Cancel, Don't Save).
+    alert_answer: AlertAnswer,
     #[cfg(target_os = "macos")]
     save_review_focus_requested: bool,
     saved_copy: PathBuf,
@@ -289,7 +308,7 @@ impl Session {
             panel_to_cancel: None,
             alert_window_id: None,
             alert_to_cancel: None,
-            alert_close_button: 1,
+            alert_answer: AlertAnswer::Button(1),
             #[cfg(target_os = "macos")]
             save_review_focus_requested: false,
             saved_copy,
@@ -818,16 +837,7 @@ impl Session {
                     );
                     return;
                 }
-                metadata["capture_api"] =
-                    json!("AppKit sheet observation; external native window capture required");
-                metadata["native_alert"] = json!({
-                    "window_id": alert.window_id,
-                    "parent_window_id": alert.parent_window_id,
-                });
-                if scene != Scene::SaveReview {
-                    self.alert_window_id = Some(alert.window_id);
-                }
-                self.alert_close_button = match scene {
+                self.alert_answer = match scene {
                     // AppKit inserts Cancel after the first action: index 2
                     // is the second action (Compression Options…, Store,
                     // XZ, Solid), index 0 the first (Level 0, Choose
@@ -835,18 +845,34 @@ impl Session {
                     Scene::NewArchiveReview
                     | Scene::NewArchiveCompression
                     | Scene::NewStreamFormat
-                    | Scene::NewRarSolid => 2,
+                    | Scene::NewRarSolid => AlertAnswer::Button(2),
                     Scene::NewArchiveCompatibility
                     | Scene::NewArchiveDestination
                     | Scene::NewArchiveError
                     | Scene::NewStreamLevel
                     | Scene::NewStreamReview
-                    | Scene::TestFailure => 0,
+                    | Scene::TestFailure => AlertAnswer::Button(0),
                     // A save review that replaces a file makes Cancel the
-                    // default and first button; index 1 is Replace File.
-                    Scene::RarSaveReview => 0,
-                    _ => 1,
+                    // default button, and Escape still has to choose it.
+                    Scene::RarSaveReview => AlertAnswer::Escape,
+                    _ => AlertAnswer::Button(1),
                 };
+                metadata["capture_api"] =
+                    json!("AppKit sheet observation; external native window capture required");
+                metadata["native_alert"] = json!({
+                    "window_id": alert.window_id,
+                    "parent_window_id": alert.parent_window_id,
+                    "default_button": alert.default_button,
+                    // Scene 50 waits for the review to expire instead.
+                    "answer": if scene == Scene::SaveReview {
+                        "expiry".to_owned()
+                    } else {
+                        self.alert_answer.to_string()
+                    },
+                });
+                if scene != Scene::SaveReview {
+                    self.alert_window_id = Some(alert.window_id);
+                }
             } else {
                 metadata["capture_api"] = json!(
                     "native alert request; external OS ownership and pixel observation required"
@@ -1039,11 +1065,11 @@ impl Session {
         self.panel_to_cancel.take()
     }
 
-    /// The alert sheet and its completion button after capture.
-    pub(crate) fn take_alert_to_cancel(&mut self) -> Option<(u32, isize)> {
+    /// The alert sheet and how to answer it after capture.
+    pub(crate) fn take_alert_to_cancel(&mut self) -> Option<(u32, AlertAnswer)> {
         self.alert_to_cancel
             .take()
-            .map(|alert| (alert, self.alert_close_button))
+            .map(|alert| (alert, self.alert_answer))
     }
 
     /// The shell could not answer the captured alert; stop now instead of
@@ -1387,6 +1413,7 @@ fn scene_metadata(
                     "question": alert.question,
                     "detail": alert.detail,
                     "actions": alert.actions,
+                    "default_button": alert.default_button,
                 });
             }
         }
@@ -1397,6 +1424,7 @@ fn scene_metadata(
                 "detail": alert.detail,
                 "details": alert.details,
                 "actions": alert.actions,
+                "default_button": alert.default_button,
             });
         }
         ReadyScene::AddPicker(add) => {
@@ -1431,6 +1459,7 @@ fn scene_metadata(
                     "detail": alert.detail,
                     "details": alert.details,
                     "actions": alert.actions,
+                    "default_button": alert.default_button,
                     "kind": alert.kind,
                 });
             }
@@ -1488,6 +1517,7 @@ fn scene_metadata(
                     "detail": alert.detail,
                     "details": alert.details,
                     "actions": alert.actions,
+                    "default_button": alert.default_button,
                     "kind": alert.kind,
                 });
             }
@@ -1526,6 +1556,7 @@ fn scene_metadata(
                     "detail": alert.detail,
                     "details": alert.details,
                     "actions": alert.actions,
+                    "default_button": alert.default_button,
                 });
             }
         }

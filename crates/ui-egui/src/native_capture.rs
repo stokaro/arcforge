@@ -513,11 +513,14 @@ pub struct ReadyInputAlert {
     pub actions: Vec<String>,
     /// "question", "warning" or "error": the icon the platform may show.
     pub kind: &'static str,
+    /// The button Return chooses: Cancel when the choice loses data.
+    pub default_button: &'static str,
 }
 
 impl From<super::NativeAlert> for ReadyInputAlert {
     fn from(alert: super::NativeAlert) -> Self {
         Self {
+            default_button: alert.default_label(),
             question: alert.question,
             detail: alert.detail,
             details: alert.details,

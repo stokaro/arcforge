@@ -1136,6 +1136,7 @@ fn canceling_the_native_save_as_review_keeps_the_file_that_appeared_after_the_ch
         assert_eq!(alert.question, "Replace this file?");
         assert!(alert.detail.contains("chosen.zip"));
         assert_eq!(alert.default_action(), None);
+        assert_eq!(alert.default_label(), "Cancel");
         Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
     }));
     workspace.service_save_review(&NoNativeParent, &context);

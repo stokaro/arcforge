@@ -2466,7 +2466,37 @@ fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
         );
     }
     validate_alert_state(value, scene)?;
+    validate_sheet_buttons(alert, scene)?;
     Ok(window.expect("nonzero window ID validated"))
+}
+
+/// What AppKit reported about the sheet's buttons. A save review that
+/// replaces a file has Cancel as its default button (#434): AppKit draws it
+/// with the accent fill and Return chooses it. Scene 76 is answered with
+/// Escape, which has to choose Cancel too; scene 77 checks that it did.
+fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
+    if !(alert["default_button"].is_null() || alert["default_button"].is_string())
+        || !alert["answer"].is_string()
+    {
+        return Err(format!("native {scene} readiness lacks the sheet's default button").into());
+    }
+    let replaces = matches!(scene, "50-save-review" | "76-rar-save-review");
+    if replaces && alert["default_button"] != "Cancel" {
+        return Err(format!(
+            "the {scene} sheet's default button is {}, not Cancel",
+            alert["default_button"]
+        )
+        .into());
+    }
+    let answer = match scene {
+        "50-save-review" => "expiry",
+        "76-rar-save-review" => "escape",
+        _ => return Ok(()),
+    };
+    if alert["answer"] != answer {
+        return Err(format!("the {scene} sheet is not answered with {answer}").into());
+    }
+    Ok(())
 }
 
 /// Scene 6 asks about the staged rename and deletion; scene 42 about the
@@ -2832,6 +2862,8 @@ fn validate_rar_edit_state(value: &Value, scene: &str) -> Result<()> {
             "76-rar-save-review" => {
                 review["question"] == "Replace this file?"
                     && review["actions"] == json!(["Replace File"])
+                    // Return keeps the existing file.
+                    && review["default_button"] == "Cancel"
                     && review["kind"] == "warning"
                     && review["detail"].as_str().is_some_and(|detail| {
                         detail.contains(RAR_REVIEW_TARGET)
@@ -2991,6 +3023,8 @@ fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
         || !value["workspace_error"].is_null()
     {
         return Err("the native Save review did not identify the replacement target".into());
+    } else if review["default_button"] != "Cancel" {
+        return Err("the Save review that replaces a file did not make Cancel the default".into());
     }
     Ok(())
 }
@@ -4369,6 +4403,40 @@ mod tests {
     }
 
     #[test]
+    fn replace_sheets_need_cancel_as_default_and_scene_76_is_answered_with_escape() {
+        let sheet =
+            |default: Value, answer: &str| json!({"default_button": default, "answer": answer});
+        for (scene, answer) in [
+            ("50-save-review", "expiry"),
+            ("76-rar-save-review", "escape"),
+        ] {
+            assert!(validate_sheet_buttons(&sheet(json!("Cancel"), answer), scene).is_ok());
+            // The macOS sheet of #434: Cancel first with no default button.
+            assert!(validate_sheet_buttons(&sheet(Value::Null, answer), scene).is_err());
+            assert!(validate_sheet_buttons(&sheet(json!("Replace File"), answer), scene).is_err());
+            assert!(validate_sheet_buttons(&sheet(json!("Cancel"), "button 0"), scene).is_err());
+        }
+        // Other sheets record their default; none is required.
+        assert!(
+            validate_sheet_buttons(&sheet(json!("Stage Changes"), "button 1"), "48-add-review")
+                .is_ok()
+        );
+        assert!(validate_sheet_buttons(&sheet(Value::Null, "button 1"), "64-write-limits").is_ok());
+        assert!(validate_sheet_buttons(&json!({"answer": "button 1"}), "64-write-limits").is_ok());
+        assert!(
+            validate_sheet_buttons(&json!({"default_button": "OK"}), "46-test-damaged-alert")
+                .is_err()
+        );
+        assert!(
+            validate_sheet_buttons(
+                &json!({"default_button": 1, "answer": "button 0"}),
+                "46-test-damaged-alert"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn save_review_requires_an_unchanged_staged_rename_and_focus_after_expiry() {
         let mut scene = json!({
             "archive_open": true,
@@ -4379,10 +4447,17 @@ mod tests {
                 "question": "Replace this file?",
                 "actions": ["Replace File"],
                 "detail": "Destination\nsave-review-target.zip",
+                "default_button": "Cancel",
             },
         });
         assert!(validate_save_review(&scene, false).is_ok());
         assert!(validate_save_review(&scene, true).is_err());
+        // Return must not replace the existing file.
+        for default in [json!("Replace File"), Value::Null] {
+            let mut replaces = scene.clone();
+            replaces["save_review"]["default_button"] = default;
+            assert!(validate_save_review(&replaces, false).is_err());
+        }
 
         scene["save_review"] = Value::Null;
         scene["workspace_status"] =
@@ -5415,6 +5490,7 @@ mod tests {
             "details": null,
             "actions": ["Replace File"],
             "kind": "warning",
+            "default_button": "Cancel",
         });
         assert!(alert_scene("76-rar-save-review"));
         assert_eq!(expected_theme("76-rar-save-review"), "light");
@@ -5423,6 +5499,7 @@ mod tests {
             ("/save_review/question", json!("Save this RAR copy?")),
             ("/save_review/actions", json!(["Save Copy"])),
             ("/save_review/kind", json!("question")),
+            ("/save_review/default_button", json!("Replace File")),
             (
                 "/save_review/detail",
                 json!(format!("Destination\n/capture/{RAR_SAVED_COPY}")),

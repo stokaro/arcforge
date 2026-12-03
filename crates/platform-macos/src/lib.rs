@@ -497,10 +497,12 @@ impl std::error::Error for AttachError {}
 /// Identity of an alert sheet (not a file panel) attached to this shell's
 /// exact window.
 #[cfg(feature = "native-capture")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AlertSheetInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
+    /// The title of the sheet's default button, if it has one.
+    pub default_button: Option<String>,
 }
 
 /// Identity of a filesystem sheet attached to this shell's exact window.
@@ -535,6 +537,36 @@ mod tests {
         state.inspector_width = 380;
         state.inspector_fraction_per_mille = 1_000;
         assert_eq!(macos::search_field_width(&state), 216.0);
+    }
+
+    #[test]
+    fn escape_and_command_period_cancel_a_sheet_whose_cancel_takes_return() {
+        use objc2_app_kit::NSEventModifierFlags as Flags;
+        for (characters, modifiers) in [
+            ("\u{1b}", Flags::empty()),
+            ("\u{1b}", Flags::CapsLock),
+            ("\u{1b}", Flags::Function),
+            (".", Flags::Command),
+            (".", Flags::Command | Flags::CapsLock),
+        ] {
+            assert!(
+                macos::cancels_dialog(characters, modifiers),
+                "{characters:?} {modifiers:?}"
+            );
+        }
+        for (characters, modifiers) in [
+            ("\r", Flags::empty()),
+            ("\u{1b}", Flags::Option),
+            ("\u{1b}", Flags::Command),
+            (".", Flags::empty()),
+            (".", Flags::Command | Flags::Shift),
+            ("w", Flags::Command),
+        ] {
+            assert!(
+                !macos::cancels_dialog(characters, modifiers),
+                "{characters:?} {modifiers:?}"
+            );
+        }
     }
 
     #[test]

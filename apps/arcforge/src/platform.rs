@@ -830,6 +830,7 @@ impl NativeShell {
             Some(AlertSheetInfo {
                 window_id: alert.window_id,
                 parent_window_id: alert.parent_window_id,
+                default_button: alert.default_button,
             })
         }
         #[cfg(not(target_os = "macos"))]
@@ -848,6 +849,22 @@ impl NativeShell {
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (expected_window_id, index);
+            false
+        }
+    }
+
+    /// Press Escape in the alert sheet during a capture.
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn escape_alert_sheet(&self, expected_window_id: u32) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.escape_alert_sheet(expected_window_id))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = expected_window_id;
             false
         }
     }
@@ -891,10 +908,12 @@ pub(crate) struct FilePanelInfo {
 }
 
 #[cfg(feature = "native-capture")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct AlertSheetInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
+    /// The title of the button AppKit draws as the default.
+    pub default_button: Option<String>,
 }
 
 /// The context menu as AppKit items.

@@ -288,10 +288,16 @@ impl eframe::App for DesktopApp {
             if let Some(panel_id) = capture.take_panel_to_cancel() {
                 self.native_shell.cancel_file_panel(panel_id);
             }
-            if let Some((alert_id, button)) = capture.take_alert_to_cancel()
-                && !self.native_shell.answer_alert_sheet(alert_id, button)
-            {
-                capture.alert_not_answered(alert_id, ui.ctx());
+            if let Some((alert_id, answer)) = capture.take_alert_to_cancel() {
+                let answered = match answer {
+                    capture::AlertAnswer::Button(index) => {
+                        self.native_shell.answer_alert_sheet(alert_id, index)
+                    }
+                    capture::AlertAnswer::Escape => self.native_shell.escape_alert_sheet(alert_id),
+                };
+                if !answered {
+                    capture.alert_not_answered(alert_id, ui.ctx());
+                }
             }
         }
     }

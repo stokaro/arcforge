@@ -786,6 +786,14 @@ impl NativeAlert {
         (!self.loses_data && self.dismiss == Dismiss::Cancel && !self.actions.is_empty())
             .then_some(0)
     }
+
+    /// The label of the button Return chooses, as the Windows task dialog
+    /// and the GNOME and KDE alerts mark it: Cancel when the choice loses
+    /// data, OK after a report, the first action otherwise.
+    pub fn default_label(&self) -> &'static str {
+        self.default_action()
+            .map_or_else(|| self.dismiss.label(), |index| self.actions[index].label)
+    }
 }
 
 /// The rfd buttons for `alert`, for a shell without a presenter of its own:
@@ -943,6 +951,16 @@ mod tests {
             rfd_buttons(&alert(&[], Dismiss::Ok)),
             Some(MessageButtons::OkCustom(ok)) if ok == "OK"
         ));
+        assert_eq!(question.default_label(), "Scan for Entries");
+        assert_eq!(report.default_label(), "OK");
+        // Replace File loses the existing file, so Return keeps it (#434).
+        let replace = NativeAlert {
+            loses_data: true,
+            destructive: Some(0),
+            ..alert(&["Replace File"], Dismiss::Cancel)
+        };
+        assert_eq!(replace.default_action(), None);
+        assert_eq!(replace.default_label(), CANCEL);
     }
 
     #[test]

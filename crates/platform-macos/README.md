@@ -52,6 +52,18 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   window's sheets before calling `endSheet:returnCode:` with Cancel. The
   completion handler invalidates the timer even if the user answers first.
   [AppKit sheet dismissal](https://developer.apple.com/documentation/appkit/nswindow/endsheet(_:returncode:))
+- A review sheet whose first button is Cancel gives that button Return as its
+  key equivalent, so it is the default button (#434). Because a button has one
+  key equivalent, a local key-down monitor answers Escape and Command-period
+  in that sheet: the handler holds the sheet and button weakly, acts only on
+  events whose window is that sheet, sends `performClick:` with a nil sender
+  to the enabled button, and returns null for the consumed event or the live
+  event otherwise. The sheet's completion handler removes the monitor once.
+  [Local event monitors](https://developer.apple.com/documentation/appkit/nsevent/addlocalmonitorforevents(matching:handler:))
+- Capture-only Escape builds one key-down event for the verified attached
+  alert sheet's window number and passes it to `NSApplication`'s
+  `sendEvent:`, the path a real key press takes; it posts nothing to the
+  window server or other applications.
 - Capture-only sheet cancellation checks that the attached window is an
   `NSOpenPanel`, that its sheet parent is this exact retained NSWindow, and that
   the requested window number still matches. It sends the documented `cancel:`
