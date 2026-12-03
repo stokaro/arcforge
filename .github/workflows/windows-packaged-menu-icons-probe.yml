@@ -69,7 +69,8 @@ jobs:
           [IO.File]::WriteAllText($native, 'Synthetic archive handoff test')
           $mixed = $folder + '/Guide.txt'
           $verbatim = '\\?\' + $native
-          foreach ($case in [ordered]@{ native = $native; mixed = $mixed; verbatim = $verbatim }.GetEnumerator()) {
+          $shapes = [ordered]@{ native = $native; mixed = $mixed; verbatim = $verbatim }
+          foreach ($case in $shapes.GetEnumerator()) {
             "shape=$($case.Key) exists=$([IO.File]::Exists($case.Value)) hresult=$([ShellParsingNameProbe]::Parse($case.Value))"
           }
       - name: Install pinned Rust
