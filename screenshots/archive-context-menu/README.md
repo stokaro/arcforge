@@ -118,6 +118,34 @@ separator and **Choose another app**. The report's `scale-200.json`
 records 1600 × 1200 and 1920 × 1080 at 64 Hz. Both modes exposed 100%
 and 125%. Desktop evidence at 200% and across a monitor move remains open.
 
+## Open Preview from the row menu in Plasma Wayland
+
+Right-click `README.txt` in the archive and choose **Preview**. KWin
+opens a separate window titled **README.txt — Preview**, with the
+verified text and Text and Hex tabs. The selected row remains visible
+behind it. The [Wayland trace](plasma-wayland-preview/protocol-excerpt.txt)
+records distinct toplevel IDs for the archive and preview. The fixture
+was byte-identical after replay.
+
+- [The file's context menu](plasma-wayland-preview/01-row-menu.png)
+- [The separate preview window](plasma-wayland-preview/02-detached-preview.png)
+
+The [ARM64 CI artifact](https://github.com/stokaro/arcforge/actions/runs/47063677718)
+was built from merge checkout `d4e91a25014e049b789cc060d384201fc01b13f8`
+of PR #386 at `8df87eb`. The app ran on Debian 13 ARM64, Plasma 6.3.6,
+and KWin Wayland 6.3.6 with Breeze light at 1×. KWin ran in Weston
+14.0.2 with a 1440 × 900 logical output. The original 1600 × 1000 PNGs
+include the composed desktop and both windows' chrome. The archive
+client was 1280 × 800 and the preview client was 780 × 540.
+
+Generate the fixture with
+`python3 scripts/generate_ui_fixture.py accessibility-demo.zip`.
+Start ArcForge with fresh portable settings and open the fixture in
+Outline. Right-click README.txt, then click Preview. In the composed
+desktop the right click landed at `(465, 321)` and the Preview action
+at `(515, 408)`. The macOS AppKit and Windows Win32 menu action paths
+still need separate native interaction replays.
+
 ## Reproduce
 
 Run `cargo xtask gui-capture --directory target/native-gui/context-menus` in a

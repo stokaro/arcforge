@@ -1,0 +1,10 @@
+{
+  "main_window": [
+    "xdg_toplevel#31"
+  ],
+  "preview_window": [
+    "xdg_toplevel#45"
+  ],
+  "fixture_unchanged": true,
+  "menu_click_outer_pixels": "515,408"
+}

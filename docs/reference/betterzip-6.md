@@ -165,8 +165,9 @@ open archive in Files brings that overview forward without reopening it.
 The AppKit path bar navigates on one click. Mouse Back and Forward follow
 the folder history.
 
-Space on a single selected file and the inspector's **Open Preview Window**
-button open a native secondary window on all three desktop platforms.
+Space on a single selected file, **Preview** in the archive row context menu,
+and the inspector's **Open Preview Window** button open a native secondary
+window on all three desktop platforms.
 On macOS the AppKit button sits at the trailing edge of the filename heading. Space,
 Escape, and the window's close control dismiss it. The preview shares the
 inspector's verified payload and syntax colors. Text and Hex copy through

@@ -95,6 +95,45 @@ fn a_native_shell_takes_the_menu_once_and_its_answer_runs_the_command() {
 }
 
 #[test]
+fn preview_from_the_row_context_menu_opens_the_detached_window() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    workspace.show_inspector = false;
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let (label, _) = painted_text_rect(&output, "notes.txt").expect("file row");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        label.center(),
+        egui::PointerButton::Secondary,
+        1,
+    );
+    let menu = workspace
+        .take_context_menu()
+        .expect("a native menu request");
+    let preview = menu
+        .entries
+        .iter()
+        .position(|entry| matches!(entry, MenuEntry::Item { title, enabled: true, .. } if title == "Preview"))
+        .expect("an enabled Preview item");
+    workspace.answer_context_menu(Some(preview), &context);
+
+    assert_eq!(
+        workspace.preview_window_title().as_deref(),
+        Some("notes.txt — Preview")
+    );
+    assert!(
+        !workspace.show_inspector,
+        "Preview leaves the inspector closed"
+    );
+}
+
+#[test]
 fn a_native_answer_after_the_archive_changed_is_ignored() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
