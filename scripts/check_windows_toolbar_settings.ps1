@@ -210,7 +210,7 @@ $report = [ordered]@{
     stages = @(); reason = $null; compact_client = $null; settings_actions = @()
 }
 
-function Wait-For([string]$Name, [scriptblock]$Probe, [int]$Seconds = 10) {
+function Wait-For([string]$Description, [scriptblock]$Probe, [int]$Seconds = 10) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
         try {
@@ -219,7 +219,7 @@ function Wait-For([string]$Name, [scriptblock]$Probe, [int]$Seconds = 10) {
         } catch [System.Windows.Automation.ElementNotAvailableException] { }
         Start-Sleep -Milliseconds 100
     }
-    throw "Timed out waiting for $Name."
+    throw "Timed out waiting for $Description."
 }
 
 function Find-Control([IntPtr]$Window, [string]$Name, [switch]$Toolbar, [switch]$AutomationOnly) {
