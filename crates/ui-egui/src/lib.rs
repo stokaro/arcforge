@@ -5496,6 +5496,15 @@ impl ArchiveWorkspace {
                         }
                     }
                     let mut toggle_changes = false;
+                    // A separator goes between two items, never after the
+                    // last one: the status may be empty.
+                    let mut items = 0_usize;
+                    let mut separate = |ui: &mut egui::Ui| {
+                        if items > 0 {
+                            ui.separator();
+                        }
+                        items += 1;
+                    };
                     if let Some(document) = &self.document {
                         // Counts of changes that rows show open the list of
                         // them, as View > Show Staged Changes does.
@@ -5521,6 +5530,7 @@ impl ArchiveWorkspace {
                                     "{count} pending {}",
                                     if count == 1 { singular } else { plural }
                                 );
+                                separate(ui);
                                 if rows {
                                     let response = ui
                                         .add(egui::Label::new(egui::RichText::new(text).small()).sense(egui::Sense::click()))
@@ -5534,12 +5544,11 @@ impl ArchiveWorkspace {
                                 } else {
                                     ui.small(text);
                                 }
-                                ui.separator();
                             }
                         }
                         if document.edits.archive_comment().is_some() {
+                            separate(ui);
                             ui.small("Comment changed");
-                            ui.separator();
                         }
                     }
                     if toggle_changes {
@@ -5547,11 +5556,14 @@ impl ArchiveWorkspace {
                     }
                     let selection = self.selection_count();
                     if selection > 0 {
+                        separate(ui);
                         ui.small(format!("{selection} selected"));
-                        ui.separator();
                     }
-                    ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
-                        .on_hover_text(&self.status);
+                    if !self.status.is_empty() {
+                        separate(ui);
+                        ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
+                            .on_hover_text(&self.status);
+                    }
                     if matches!(
                         self.extraction.state,
                         ExtractionState::Finished(_) | ExtractionState::Interrupted(_)
@@ -9734,7 +9746,6 @@ fn fit_list_path<'a>(ui: &egui::Ui, width: f32, path: &'a str) -> Cow<'a, str> {
     }
 }
 
-/// Paint one cell's text and return where the text is drawn.
 /// Where a list cuts text that does not fit its cell.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Elision {
@@ -9798,6 +9809,7 @@ fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<
     Cow::Owned(cut(fits))
 }
 
+/// Paint one cell's text and return where the text is drawn.
 fn paint_cell(
     ui: &egui::Ui,
     rect: egui::Rect,
