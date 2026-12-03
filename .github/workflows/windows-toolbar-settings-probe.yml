@@ -89,7 +89,7 @@ jobs:
       - name: Install X11, Openbox, and AT-SPI
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth openbox libgl1-mesa-dri libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev dbus-x11 libglib2.0-bin gsettings-desktop-schemas at-spi2-core python3-pyatspi imagemagick xdotool
+          sudo apt-get install -y xvfb xauth openbox libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev dbus-x11 libglib2.0-bin gsettings-desktop-schemas at-spi2-core python3-pyatspi imagemagick xdotool
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0

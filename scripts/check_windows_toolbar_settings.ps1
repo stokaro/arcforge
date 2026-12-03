@@ -295,6 +295,7 @@ function Show-Settings([IntPtr]$Main, [int]$ProcessId) {
         $handle = [ToolbarDesktop]::Find($ProcessId, 'ArcForge Settings')
         if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle) { $handle }
     }
+    [ToolbarDesktop]::MoveWorkspaceIntoCaptureArea($window)
     if ([ToolbarDesktop]::GetDpiForWindow($window) -ne 96 -or
         ([ToolbarDesktop]::ClientSize($window) -join 'x') -ne '500x500') {
         throw 'The Settings position map requires the default 500×500 client at 96 DPI.'
@@ -347,6 +348,7 @@ try {
         $handle = [ToolbarDesktop]::Find($first.Id, 'ArcForge')
         if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle) { $handle }
     }
+    [ToolbarDesktop]::MoveWorkspaceIntoCaptureArea($main)
     $null = Wait-For 'the default Open and Files buttons' {
         (Find-Control $main 'Open' -Toolbar) -and (Find-Control $main 'Files' -Toolbar)
     }
