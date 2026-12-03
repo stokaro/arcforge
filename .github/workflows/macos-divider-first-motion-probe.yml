@@ -12,12 +12,14 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 18
     env:
+      BASELINE_REVISION: 1ccfbdcc1070001b5b0176ed6a50b9e000c01b67
+      CANDIDATE_REVISION: e3d9d758c671f8b295771c01b5680e518e7973b9
       TARGET: aarch64-apple-darwin
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -26,8 +28,8 @@ jobs:
           save-if: false
       - name: Build the baseline and candidate from the same runner
         run: |
-          before="$(git rev-parse HEAD~2)"
-          after="$(git rev-parse HEAD^)"
+          before="$BASELINE_REVISION"
+          after="$CANDIDATE_REVISION"
           probe="$(git rev-parse HEAD)"
           cp scripts/check_macos_divider_first_motion.swift "$RUNNER_TEMP/arcforge-first-motion.swift"
           for variant in baseline candidate; do
@@ -45,24 +47,24 @@ jobs:
             out="$RUNNER_TEMP/first-motion/$variant"
             mkdir -p "$out/settings"
             python3 - "$out" <<'PY'
-            import json, os, sys
-            from pathlib import Path
-            out = Path(sys.argv[1])
-            places = []
-            for number in range(1, 33):
-                label = f"Saved folder {number:02}"
-                folder = out / "locations" / label
-                folder.mkdir(parents=True)
-                places.append({"label": label, "path": {"encoding": "unix-bytes-hex", "value": os.fsencode(folder).hex()}})
-            (out / "settings" / "settings.json").write_text(json.dumps({
-                "appearance": "light", "pane_sizes": {"favorites": 230, "inspector": 300},
-                "favorite_places": places,
-            }))
-            PY
-            export ARCFORGE_PROBE_SOURCE="$(git rev-parse HEAD~2)"
+          import json, os, sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          places = []
+          for number in range(1, 33):
+              label = f"Saved folder {number:02}"
+              folder = out / "locations" / label
+              folder.mkdir(parents=True)
+              places.append({"label": label, "path": {"encoding": "unix-bytes-hex", "value": os.fsencode(folder).hex()}})
+          (out / "settings" / "settings.json").write_text(json.dumps({
+              "appearance": "light", "pane_sizes": {"favorites": 230, "inspector": 300},
+              "favorite_places": places,
+          }))
+          PY
+            export ARCFORGE_PROBE_SOURCE="$BASELINE_REVISION"
             export ARCFORGE_PROBE_EXPECTED=hold
             if [[ "$variant" == candidate ]]; then
-              export ARCFORGE_PROBE_SOURCE="$(git rev-parse HEAD^)"
+              export ARCFORGE_PROBE_SOURCE="$CANDIDATE_REVISION"
               export ARCFORGE_PROBE_EXPECTED=follow
             fi
             "$RUNNER_TEMP/arcforge-motion-probe" "$RUNNER_TEMP/arcforge-$variant" "$out"
