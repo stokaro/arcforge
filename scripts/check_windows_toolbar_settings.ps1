@@ -45,6 +45,7 @@ public static class ToolbarDesktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder title, int size);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect bounds);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out NativeRect bounds);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -99,6 +100,17 @@ public static class ToolbarDesktop
     {
         if (!GetClientRect(hwnd, out NativeRect bounds)) throw new Win32Exception(Marshal.GetLastWin32Error());
         return new[] { bounds.Right, bounds.Bottom };
+    }
+
+    public static void ClickClient(IntPtr hwnd, int x, int y)
+    {
+        int[] size = ClientSize(hwnd);
+        if (x < 0 || y < 0 || x >= size[0] || y >= size[1])
+            throw new ArgumentOutOfRangeException(nameof(x), $"Point {x},{y} is outside the Settings client.");
+        var point = new Point(x, y);
+        if (!ClientToScreen(hwnd, ref point))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        Click(hwnd, point.X, point.Y);
     }
 
     public static void Click(IntPtr hwnd, int x, int y)
@@ -206,20 +218,18 @@ function Show-Settings([IntPtr]$Main, [int]$ProcessId) {
         $handle = [ToolbarDesktop]::Find($ProcessId, 'ArcForge Settings')
         if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle) { $handle }
     }
-    try {
-        Click-Control $window 'Toolbar'
-    } catch {
-        [ToolbarDesktop]::Capture($window, (Join-Path $Output 'settings-control-diagnostic.png'))
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
-        $children = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-        @($children | ForEach-Object {
-            $current = $_.Current
-            @{ name = $current.Name; type = $current.ControlType.ProgrammaticName; enabled = $current.IsEnabled;
-               offscreen = $current.IsOffscreen; bounds = $current.BoundingRectangle.ToString() }
-        }) | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'settings-accessibility-tree.json')
-        throw
+    if ([ToolbarDesktop]::GetDpiForWindow($window) -ne 96 -or
+        ([ToolbarDesktop]::ClientSize($window) -join 'x') -ne '500x500') {
+        throw 'The Settings position map requires the default 500×500 client at 96 DPI.'
     }
-    $null = Wait-For 'the Toolbar settings controls' { Find-Control $window 'Restore defaults' }
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+    $children = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $report.settings_uia = @{
+        root_name = $root.Current.Name
+        descendant_count = $children.Count
+        names = @($children | ForEach-Object { $_.Current.Name })
+    }
+    [ToolbarDesktop]::ClickClient($window, 100, 19)
     return $window
 }
 
@@ -243,7 +253,16 @@ try {
     }
     Save-Capture $main '01-default-toolbar'
     $settings = Show-Settings $main $first.Id
+    Start-Sleep -Milliseconds 250
     Save-Capture $settings '02-toolbar-settings'
+    if ($env:MEASURE_SETTINGS -eq 'true') {
+        [ToolbarDesktop]::Compact($settings)
+        $report.compact_client = [ToolbarDesktop]::ClientSize($settings)
+        Start-Sleep -Milliseconds 250
+        Save-Capture $settings '03-compact-measurement'
+        $report.status = 'measured'
+        return
+    }
     Click-Control $settings 'Open'
     Click-Control $settings 'Move up'
     Click-Control $settings 'Show Files'
