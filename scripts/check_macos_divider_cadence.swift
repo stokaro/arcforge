@@ -167,6 +167,15 @@ struct Driver {
         try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: DispatchQueue(label: "ArcForge divider samples"))
         try await stream.startCapture()
         try await Task.sleep(for: .milliseconds(500))
+        // ScreenCaptureKit can change window activation when it starts.
+        // Restore the probe window before sending any Quartz input.
+        _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
+        for _ in 0..<40 {
+            if window()?.0 == id && NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        print("Capture active; probe pid \(app.processIdentifier), foreground pid \(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0), window \(window()?.0 ?? 0), expected window \(id)")
+        try checkFrame()
 
         var pointer = CGPoint(x: 230, y: 76)
         try post(.mouseMoved, pointer)
@@ -195,7 +204,7 @@ struct Driver {
                 try post(.leftMouseDragged, pointer, validate: false)
             }
         }
-        try post(.leftMouseUp, pointer)
+        try post(.leftMouseUp, pointer, validate: false)
         try await Task.sleep(for: .milliseconds(400))
         try await stream.stopCapture()
         let frames = recorder.snapshot
@@ -207,6 +216,7 @@ struct Driver {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(report).write(to: out.appendingPathComponent("motion.json"))
+        try checkFrame()
         try require(frames.compactMap(\.bodyEdge).count >= 30, "Too few composed ArcForge frames exposed the divider")
     }
 }
