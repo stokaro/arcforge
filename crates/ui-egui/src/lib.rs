@@ -1426,8 +1426,8 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(windows)]
-    pub fn set_windows_title_bar(&mut self, height: f32, caption_buttons: f32) {
-        self.windows_title_bar = Some([height, caption_buttons]);
+    pub fn set_windows_title_bar(&mut self, metrics: Option<[f32; 2]>) {
+        self.windows_title_bar = metrics;
     }
 
     #[cfg(windows)]
