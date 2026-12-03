@@ -49,8 +49,16 @@ impl ArchiveWorkspace {
                         .inner_margin(Margin::symmetric(10, 4))
                         .show(ui, |ui| {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.button("Close search").clicked() {
-                                    self.toggle_archive_search(ui.ctx());
+                                let can_close = state.can_search || self.query.is_empty();
+                                if ui
+                                    .add_enabled(can_close, Button::new("Close search"))
+                                    .clicked()
+                                {
+                                    self.show_search = false;
+                                    self.dispatch_command(
+                                        Command::SearchQuery(String::new()),
+                                        ui.ctx(),
+                                    );
                                 } else {
                                     self.archive_search_field(
                                         ui,

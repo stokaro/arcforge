@@ -5533,13 +5533,21 @@ fn desktop_toolbar_settings_apply_reorder_visibility_and_label_mode_and_restore(
 }
 
 #[test]
-fn desktop_toolbar_search_can_close_with_its_button_hidden() {
+fn closing_archive_search_clears_the_filter_with_its_toolbar_button_hidden() {
+    let fixture = Fixture::new(b"Guide.txt");
     let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::new(None);
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert_eq!(workspace.rows.len(), 1);
     workspace
         .desktop_toolbar_layout
         .set_visible(ToolbarItem::Search, false);
     workspace.show_search = true;
+    workspace.dispatch_command(
+        WorkspaceCommand::SearchQuery("missing-name".into()),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.rows.is_empty());
     let render = |workspace: &mut ArchiveWorkspace, events| {
         let mut output = context.run_ui(
             egui::RawInput {
@@ -5572,7 +5580,10 @@ fn desktop_toolbar_search_can_close_with_its_button_hidden() {
             }],
         );
     }
-    assert!(!workspace.show_search);
+    assert!(!workspace.toolbar_state().search_visible);
+    finish_job(&mut workspace);
+    assert!(workspace.applied_query.is_empty());
+    assert_eq!(workspace.rows.len(), 1);
 }
 
 #[test]
