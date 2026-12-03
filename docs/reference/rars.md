@@ -12,7 +12,7 @@ contains it, the copy goes back to the published crate or to a smaller diff.
 | Upstream commit | [`c5fafb98ffe7655494f2e278dab0bb8ffba410ce`](https://github.com/bitplane/rars/tree/c5fafb98ffe7655494f2e278dab0bb8ffba410ce/crates/rars), path `crates/rars` |
 | License | Apache-2.0, full text in [`vendor/rars/COPYING`](../../vendor/rars/COPYING) |
 | Fixture licenses | [`vendor/rars/tests/fixtures/LICENSES.md`](../../vendor/rars/tests/fixtures/LICENSES.md) |
-| Users | `research/rars-eval` through `[patch.crates-io]`; the product does not depend on it yet (#83) |
+| Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval` through `[patch.crates-io]` |
 
 The first commit that adds the directory holds the unpacked archive
 unchanged, so `git diff <that commit> -- vendor/rars` shows every ArcForge
@@ -88,6 +88,68 @@ level lands within 0.9 percent of RAR 7.23's size at that level; see the
   UnRAR reads.
 - Issue: #399.
 - Upstream: [bitplane/rars#1001](https://github.com/bitplane/rars/pull/1001).
+- Later: #403 changed the settings of levels 3 to 5 and the filter choice
+  of levels 4 and 5; see
+  [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5).
+
+### Faster RAR-like levels 3 to 5
+
+The `RarLike` levels 3 to 5 took 1.3 to 2.2 times RAR 7.23's wall and CPU
+time on the benchmark set. Most of that time went into the optimal parse:
+the binary-tree search, mostly at positions of text whose matches stay
+short; pricing every position two or three times; and, on several threads,
+seeding each job's tree from the dictionary before it, which costs about as
+much as parsing the run. Three changes bring the levels close to RAR's
+time at about the same sizes:
+
+- The tree search can give up early (`EncodeOptions::tree_impatience`, the
+  `Cut` of `TreeMatchFinder`). At 1, a node that does not lengthen the
+  longest match while it is shorter than six bytes counts as four of the
+  descent's budget; at 2, a hash collision also ends the descent. On the benchmark set, leaving out
+  what the rest of such a descent would find costs little in size. The
+  rule depends only on the nodes a descent has visited, so a tree seeded
+  for a run still holds what the parse before it built, and the output is
+  the same at any thread count. The default, 0, is the old search, and the
+  `Rars` levels keep it.
+- New `RarLike` settings: level 3 searches 8 candidates at impatience 2,
+  level 4 12 candidates and level 5 12 with a nice length of 128, both at
+  impatience 1. Levels 3 and 4 price once and level 5 twice, with flat
+  prices on the first pass. Level 3 still judges filters from byte
+  statistics. Levels 4 and 5 search more than 8 candidates, so they run
+  sample encodes again; on the benchmark set that packs 0.13 percent
+  smaller for about 4 percent more time.
+- A solid archive joins runs into one job while every thread still has a
+  job, the windows fit the budget, and the chain still takes at least two
+  waves (`solid_runs_per_job`), as independent members already joined runs.
+  A job of several runs seeds once and parses straight on. The two waves
+  keep the first members reaching the output before the last are read. Each
+  run still starts its own filter segment, and a run joins a job only where
+  it starts on the job's grid of noise cells, so the archive is the same as
+  with one run a job.
+
+On the benchmark set each level now lands within 0.5 percent of RAR's size
+and takes 0.73 to 1.17 times its wall time and 0.90 to 1.17 times its CPU
+time, except non-solid level 3, which uses 1.25 to 1.36 times RAR's CPU
+time over four runs, short of #403's target of 1.2; see the
+[evaluation](../verification/rars-evaluation.md#benchmarks).
+
+- Files: `src/codec/match_finder.rs` (`Cut`, the impatient descent),
+  `src/codec/rar50/encoder.rs` (`EncodeOptions::tree_impatience`),
+  `src/codec/rar20/encoder.rs` (the new cut type),
+  `src/rar50/write/filter_policy.rs` (the settings),
+  `src/rar50/write/compress.rs` (`solid_runs_per_job`, joined solid jobs).
+- Tests: in `src/codec/match_finder.rs`,
+  `an_impatient_descent_counts_a_node_that_leaves_the_match_short_as_four`,
+  `the_most_impatient_descent_ends_at_a_hash_collision`, and
+  `a_seed_tree_hands_each_run_the_tree_it_would_have_seeded` at impatience 0
+  to 2; in `src/rar50/write/compress.rs`,
+  `solid_runs_are_joined_only_while_every_thread_keeps_a_job` and
+  `solid_runs_code_alike_on_any_thread_count` with impatient trees and 1, 2,
+  3 and 8 threads; the settings in `tuning_tests` of
+  `src/rar50/write/filter_policy.rs`. No golden archive changed: they use
+  the `Rars` levels or older formats.
+- Issue: #403.
+- Upstream: not offered yet.
 
 ### Start a solid stream where RAR does
 
@@ -129,7 +191,172 @@ skip-if-unknown flag now uses the named constant (`src/rar50/producer.rs`).
 - Issue: #401.
 - Upstream: not offered; the version suffix is ArcForge's own.
 
+### Observe the application's cancellation flag
+
+ArcForge cancels work through its own token, a shared `AtomicBool`. rars
+cancels through `ReadCancellation`, whose flag is private, so the provider
+would need a thread that waits on ArcForge's token and forwards it.
+`ReadCancellation::from_flag(Arc<AtomicBool>)` observes a flag the caller
+already owns instead; storing `true` in it is the same as `cancel()`, and
+`child()` still gives a token that one stream can cancel alone.
+
+- Files: `src/read_control.rs`.
+- Tests: `crates/core/src/archive/rar/tests.rs::cancellation_stops_a_stream`
+  in ArcForge.
+- Issue: #83.
+- Upstream: to be offered with the provider; it adds one constructor and
+  changes no behavior.
+
+### Write into a file the caller publishes
+
+`Builder::write_to_path` stages, renames and replaces the output itself.
+ArcForge publishes new archives through its own stage, which it verifies and
+then links to the chosen name without replacing anything, so it needs rars to
+write into a file it already created. `Builder::write_to` takes any writer,
+but then rars cannot seek back to fill in headers: stored members are read
+twice and large legacy members go through a spool. `Builder::write_to_file`
+takes an open file and writes exactly as `write_to_path` does, without the
+staging and rename.
+
+- Files: `src/builder.rs`.
+- Tests: the RAR creation tests in ArcForge's
+  `crates/core/src/archive/rar/tests.rs`, and official UnRAR 6.24 testing and
+  extracting archives written in every level, format and solid mode.
+- Issue: #83.
+- Upstream: to be offered with the provider; it adds one method around the
+  existing private file path and changes no behavior.
+
+### List without reading the members between headers
+
+rars walked the headers of a RAR 1.5 to 4 or RAR 5 archive through a reader
+that filled a 16 KiB window whenever a read missed the last one. Where members
+are small, several headers share a window and the walk takes few reads. Over
+members of 16 KiB or more, every header cost a whole window of the member
+data after it, which the walk then skipped: listing a non-solid archive of 64
+members of 64 KiB read 1.0 MiB of its 4.0 MiB.
+
+The reader now fills 256 bytes, enough for most headers, after a skip of
+16 KiB or more, on its first read and after a step back. Each miss after a
+shorter skip doubles the window, up to 16 KiB as before. A header past a
+large member costs one read of 256 bytes; a longer header takes a second
+read of 512. Extraction reads members through other readers and is
+unchanged. The evaluation harness (`run --only adapter`) counts:
+
+| Archive | Size | Listing read before | After | Last member read |
+| --- | --- | --- | --- | --- |
+| Non-solid, 64 members | 4.0 MiB | 1,048,600 B | 16,408 B | 65,536 B, unchanged |
+| Solid, 64 members | 4.0 MiB | 1,048,600 B | 16,408 B | 4,195,200 B, unchanged |
+| Non-solid, 512 members | 64 MiB | 8,388,632 B | 131,096 B | 131,072 B, unchanged |
+
+The headers of the non-solid 4 MiB archive take 2,259 bytes. RAR 1.5, 2.0
+and 2.9 archives of 64 stored members of 64 KiB read 1,048,584 bytes before
+and 16,392 after. Archives of small members keep their windows: in RAR 5,
+1,000 stored members of 1,500 bytes take 98 reads instead of 93, and read
+about the same 1.5 MB as before, since their windows hold the data between
+headers too.
+
+RAR 1.3 archives, which rars writes as `ArchiveVersion::Rar14`, are not
+changed. Their walk reads the headers alone already, but the signature scan
+reads up to `SFX_SCAN_LIMIT` (8 MiB), since a RAR 1.5 or RAR 5 signature in
+that range takes precedence over a RAR 1.3 one at the start. Stopping
+earlier would change which archive opens.
+
+- Files: `src/io_util.rs` (`ReadAhead`).
+- Tests: `read_ahead_reads_little_past_headers_a_window_apart` in
+  `src/io_util.rs`; `parsing_reads_headers_and_not_the_members_between_them`
+  in `tests/reader_source.rs`, which failed before the change (RAR 1.5 read
+  524,296 bytes for 32 headers).
+- Issue: #406.
+- Upstream: to be offered.
+
+### Unicode names in RAR 2.9 to 4 archives
+
+rars 0.13.2 wrote the name of a new RAR 2.9 to 4 member, or of a renamed one
+that had no Unicode name, as its bytes alone, without the Unicode name field
+(`FHD_UNICODE`) the format has. Readers
+on Windows take such a name in the OEM code page, so 7-Zip and `tar.exe`
+showed `Привет, мир.txt` as `╨ƒ╤Ç╨╕╨▓╨╡╤é, ╨╝╨╕╤Ç.txt`; see the
+[evaluation](../verification/rars-evaluation.md#writing).
+
+The builder now writes every UTF-8 name outside ASCII with the field, for
+added and renamed members and in every part of a volume set. Names with
+control characters and names that are not UTF-8 stay bytes alone, as
+before.
+
+- Legacy name: the UTF-8 bytes, as RAR for Unix writes it (checked with
+  RAR 6.24 for Linux). A reader that ignores the field, such as bsdtar or
+  UnRAR on macOS and Linux, still gets the right name; readers on Windows
+  use the field.
+- Field coding: RAR 3's, the reverse of the decoder rars already had. Copy
+  runs are used only where the name's UTF-16 units equal the legacy bytes,
+  so a run never depends on how the legacy name was chosen. The high byte is
+  the nonzero one most units have, the first on a tie, or 1 if none. The
+  fields match RAR 3.93 (two fixtures), WinRAR 4.20 (one fixture, given the
+  same legacy name) and RAR 6.24 for Linux (Latin-1, Cyrillic and CJK names)
+  byte for byte.
+- Characters outside the BMP: written as UTF-16 surrogate pairs, as WinRAR
+  writes them on Windows. rars, 7-Zip and libarchive read them back. UnRAR
+  7.23 for Linux does not join the pair: it lists `😀 smile.txt` as
+  `?? smile.txt` and cannot create the file (exit 9). RAR 6.24 for Linux
+  writes U+1F600 as U+F600, which no reader can repair, so no coding serves
+  every reader. The copy follows Windows, where the field matters.
+- Editing: members copied from the source keep their name bytes and their
+  field, or lack of one, unchanged. Only a renamed member gets a new name.
+- RAR 1.3, 1.5 and 2.0 have no Unicode name field. The builder writes such
+  names as given and reports them instead of refusing them:
+  `Builder::non_ascii_legacy_names()` lists every name of an older format
+  that is not ASCII, and every RAR 2.9 to 4 name outside ASCII that stays
+  bytes alone. These formats exist for old readers, which read UTF-8 names
+  correctly on the system that wrote them, so a refusal would block a
+  working archive; a caller can show the list and let the user decide.
+  ArcForge only reads RAR archives so far; a writer for these formats must
+  show it.
+
+- Files: `src/filename.rs` (`needs_legacy_unicode`, the encoder),
+  `src/builder.rs` (`push`, `rename_by_id`, `non_ascii_legacy_names`,
+  `keep_legacy_name_bytes_by_id`, and the volume-size check that refused
+  Unicode names in volume output), `src/rewrite_plan.rs` (copied members
+  without a field), `src/rar15_40/write/volumes.rs` (the field in volume
+  parts).
+- Tests: `tests/legacy_unicode_names.rs` (round trips of Cyrillic, CJK, Greek
+  and U+1F600 names in RAR 2.9, 3 and 4 archives, fields compared with two
+  RAR 3.93 fixtures, volume sets, renames, the list for the older formats,
+  and an edit that keeps copied names); the encoder tests in
+  `src/filename.rs` (WinRAR 4.20 and RAR 6.24 bytes, surrogates, the header
+  length limit). One test in `src/rar15_40.rs` now builds its field by
+  hand: it checks a field that does not depend on the legacy name, and the
+  encoder's copy runs now do.
+- Evaluation: the `names` section of `research/rars-eval` and a Windows step
+  in `.github/workflows/rars-eval.yml` that requires 7-Zip and `tar.exe` to
+  give back those names; see the
+  [evaluation](../verification/rars-evaluation.md#writing).
+- Issue: #410.
+- Upstream: to be offered; upstream `main` at `0158a56` still writes these
+  names as bytes alone.
+
+### Keep the host of RAR 1.5 to 4 members a rewrite copies
+
+rars 0.13.2 wrote every RAR 1.5 to 4 member with DOS attributes as made on
+MS-DOS (host 0). A rewrite therefore changed the host of every retained
+member made on Windows (host 2) or OS/2 (host 1), such as almost every
+archive WinRAR made, although its attributes stayed the same. The host shows
+in Info and in other tools, and decides how a reader takes the attributes.
+
+The builder now keeps a DOS-family host with the DOS attributes it was given:
+`Builder::set_legacy_host_os_by_id` sets MS-DOS, OS/2 or Win32 for a member
+of RAR 1.5 to 4 output and refuses any other host, format or Unix
+attributes. A rewrite that preserves a RAR 1.5 to 4 archive copies each
+member's host with its attributes. New members still get MS-DOS.
+
+- Files: `src/builder.rs` (`BuilderEntry::legacy_host_os`,
+  `rar15_host_os`, `set_legacy_host_os_by_id`), `src/rewrite_plan.rs`.
+- Tests: ArcForge's RAR edit tests save official RAR 2.50, 3.00 and 4.20
+  archives made on Windows and compare each member's host after the save;
+  the save's read-back compares the host of every retained member.
+- Found by: the review of ArcForge's RAR editing (#83).
+- Upstream: to be offered; upstream `main` at `0158a56` writes host 0.
+
 ### Manifest
 
-`Cargo.toml` registers the three new test targets, since the published
+`Cargo.toml` registers the four new test targets, since the published
 manifest lists its tests explicitly.

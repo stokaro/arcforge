@@ -31,6 +31,14 @@ pub enum OpenFailure {
     UnsupportedFormat { format: &'static str },
     /// A ZIP whose directory is damaged; the first problem found.
     Damaged { problem: String },
+    /// An archive in another format ArcForge opens whose headers cannot be
+    /// read; the first problem found.
+    BrokenArchive {
+        format: &'static str,
+        problem: String,
+    },
+    /// The archive's headers are encrypted and no password was given.
+    PasswordRequired { format: Option<&'static str> },
     /// The file could not be read at all.
     Unreadable { reason: String },
     /// A provider for the format exists but is not available here, such
@@ -66,7 +74,10 @@ impl OpenFailure {
             Self::UnsupportedFormat { format } => {
                 format!("“{name}” is a {format} archive, which ArcForge cannot open yet.")
             }
-            Self::Damaged { .. } => format!("“{name}” is damaged."),
+            Self::Damaged { .. } | Self::BrokenArchive { .. } => {
+                format!("“{name}” is damaged.")
+            }
+            Self::PasswordRequired { .. } => format!("“{name}” is encrypted."),
             Self::Unreadable { .. } => format!("“{name}” could not be read."),
             Self::ProviderUnavailable { .. } => {
                 format!("“{name}” needs a component that is not available on this computer.")
@@ -84,7 +95,7 @@ impl OpenFailure {
                 "Open it in the application for this kind of file instead.".into()
             }
             Self::NotArchive { content: Some(_) } => {
-                "ArcForge opens ZIP archives, and this file is not one.".into()
+                "This file is not an archive that ArcForge opens.".into()
             }
             Self::NotArchive { content: None } => {
                 "ArcForge found no archive format it knows in this file.".into()
@@ -92,14 +103,18 @@ impl OpenFailure {
             Self::Incomplete => "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there.".into(),
             Self::UnsupportedFormat { format } => match planned_issues(format) {
                 Some(issues) => format!(
-                    "This version of ArcForge opens ZIP archives. Support for this format is planned ({issues}); another application may open it now."
+                    "This version of ArcForge opens ZIP and RAR archives and single compressed files. Support for this format is planned ({issues}); another application may open it now."
                 ),
-                None => "This version of ArcForge opens ZIP archives. Another application may open this one.".into(),
+                None => "This version of ArcForge opens ZIP and RAR archives and single compressed files. Another application may open this one.".into(),
             },
             Self::ProviderUnavailable { provider, reason } => format!(
                 "ArcForge opens this format with {provider}, which is not available: {reason}. The file itself was not judged."
             ),
             Self::WrongPassword => "Enter the password again. The archive was not changed.".into(),
+            Self::PasswordRequired { .. } => "Even its list of entries is encrypted, and ArcForge cannot ask for archive passwords yet (#49). Another application may open it now.".into(),
+            Self::BrokenArchive { format, problem } => format!(
+                "This {format} archive cannot be read: {problem}. The file was not changed."
+            ),
             Self::Damaged { problem } => format!(
                 "Its list of entries cannot be used: {problem}. Entries may still be recovered by scanning the file."
             ),
@@ -140,7 +155,13 @@ impl OpenFailure {
                 "a text file" => Some("notes.txt"),
                 _ => None,
             },
-            Self::UnsupportedFormat { format } => match *format {
+            // Another application may repair the file or ask for its
+            // password, and one that opens it is worth offering.
+            Self::UnsupportedFormat { format }
+            | Self::BrokenArchive { format, .. }
+            | Self::PasswordRequired {
+                format: Some(format),
+            } => match *format {
                 "7-Zip" => Some("archive.7z"),
                 "RAR" => Some("archive.rar"),
                 "gzip" => Some("archive.gz"),
@@ -168,10 +189,11 @@ impl OpenFailure {
             Self::NotArchive { .. } => 6,
             Self::UnsupportedFormat { .. } => 7,
             Self::Incomplete => 8,
-            Self::Damaged { .. } => 9,
+            Self::Damaged { .. } | Self::BrokenArchive { .. } => 9,
             // 10 to 12 belong to test and hash reports.
             Self::ProviderUnavailable { .. } => 13,
             Self::WrongPassword => 14,
+            Self::PasswordRequired { .. } => 15,
             Self::Unreadable { .. } | Self::Other { .. } => 4,
         }
     }
@@ -195,6 +217,12 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
             }
         }
         ArchiveError::WrongPassword { .. } => OpenFailure::WrongPassword,
+        ArchiveError::PasswordRequired { .. } => OpenFailure::PasswordRequired {
+            format: match sniff(path).map(|found| found.content) {
+                Ok(Content::Archive(format)) => Some(format),
+                _ => None,
+            },
+        },
         _ => match sniff(path) {
             Ok(found) => classify(found, error),
             Err(error) => OpenFailure::Unreadable {
@@ -207,7 +235,8 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
 
 /// The issues that own a recognized but unopened format, from the support
 /// records.
-fn planned_issues(format: &str) -> Option<String> {
+/// The support record for a format `recognize` names.
+fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> {
     let id = match format {
         "7-Zip" => "7z",
         "RAR" => "rar",
@@ -225,7 +254,17 @@ fn planned_issues(format: &str) -> Option<String> {
         "ISO disk image" => "iso9660",
         _ => return None,
     };
-    let record = super::support::format_record(id)?;
+    super::support::format_record(id)
+}
+
+/// Whether a registered provider opens this format, so a failure says
+/// something about the file rather than about ArcForge.
+fn opened_here(format: &str) -> bool {
+    format_record(format).is_some_and(|record| record.provider.is_some())
+}
+
+fn planned_issues(format: &str) -> Option<String> {
+    let record = format_record(format)?;
     let issues: Vec<_> = record
         .pending
         .iter()
@@ -276,6 +315,18 @@ fn classify(found: Found, error: &ArchiveError) -> OpenFailure {
         Content::Zip => OpenFailure::Damaged {
             problem: zip_problem(error),
         },
+        Content::Archive(format) if opened_here(format) => match error {
+            ArchiveError::InvalidArchive(problem) => OpenFailure::BrokenArchive {
+                format,
+                problem: problem.clone(),
+            },
+            ArchiveError::Unsupported(reason) => OpenFailure::Other {
+                reason: capitalized(reason),
+            },
+            other => OpenFailure::Other {
+                reason: other.to_string(),
+            },
+        },
         Content::Archive(format) => OpenFailure::UnsupportedFormat { format },
         Content::Other(content) => OpenFailure::NotArchive {
             content: Some(content),
@@ -299,6 +350,14 @@ fn zip_problem(error: &ArchiveError) -> String {
     }
 }
 
+fn capitalized(reason: &str) -> String {
+    let mut chars = reason.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 fn plain_io(reason: &str) -> String {
     let reason = reason
         .strip_prefix("archive I/O failed: ")
@@ -308,6 +367,24 @@ fn plain_io(reason: &str) -> String {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => "The file could not be read".into(),
     }
+}
+
+/// The first bytes of a program: a Windows or DOS executable, a Linux ELF
+/// file, and a 64-bit or universal macOS Mach-O file.
+const PROGRAMS: [(&[u8], &str); 4] = [
+    (b"MZ", "a Windows program"),
+    (b"\x7fELF", "a Linux program"),
+    (b"\xcf\xfa\xed\xfe", "a macOS program"),
+    (b"\xca\xfe\xba\xbe", "a macOS program"),
+];
+
+/// The kind of program a file is, from its first bytes, as the diagnosis
+/// names it. A self-extracting archive starts with a program too.
+pub(super) fn program_kind(head: &[u8]) -> Option<&'static str> {
+    PROGRAMS
+        .iter()
+        .find(|(signature, _)| head.starts_with(signature))
+        .map(|&(_, kind)| kind)
 }
 
 /// Recognize a file by its first bytes. Archives come first, so a ZIP
@@ -362,15 +439,14 @@ fn recognize(head: &[u8]) -> Content {
             b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",
             "an older Microsoft Office document",
         ),
-        (b"MZ", "a Windows program"),
-        (b"\x7fELF", "a Linux program"),
-        (b"\xcf\xfa\xed\xfe", "a macOS program"),
-        (b"\xca\xfe\xba\xbe", "a macOS program"),
         (b"ID3", "an MP3 audio file"),
         (b"OggS", "an Ogg media file"),
         (b"fLaC", "a FLAC audio file"),
         (b"{\\rtf", "an RTF document"),
     ];
+    if let Some(content) = program_kind(head) {
+        return Content::Other(content);
+    }
     if let Some((_, content)) = other.iter().find(|(signature, _)| starts(signature)) {
         return Content::Other(content);
     }
@@ -476,8 +552,22 @@ mod tests {
             OpenFailure::UnsupportedFormat { format: "7-Zip" }
         );
         assert_eq!(
-            failure(b"Rar!\x1a\x07\x01\0", unrecognized()),
-            OpenFailure::UnsupportedFormat { format: "RAR" }
+            failure(b"MSCF\0\0\0\0rest", unrecognized()),
+            OpenFailure::UnsupportedFormat {
+                format: "Microsoft Cabinet"
+            }
+        );
+        // A format ArcForge opens that fails to open is a damaged file,
+        // not a missing feature.
+        assert_eq!(
+            failure(
+                b"Rar!\x1a\x07\x01\0rest",
+                ArchiveError::InvalidArchive("the main header is cut short".into())
+            ),
+            OpenFailure::BrokenArchive {
+                format: "RAR",
+                problem: "the main header is cut short".into()
+            }
         );
         let mut tar = vec![0; 512];
         tar[..9].copy_from_slice(b"notes.txt");

@@ -80,6 +80,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Add from disk | The Add toolbar action and File menu source picker use the selected archive folder. Finder drops can also add files and folders. [BetterZip Add workflow](https://macitbetter.com/library/betterzip/docs/add/) | ArcForge follows the selected-folder convention for the picker and shows the review in a native dialog, including synchronization scope and skipped items. The commands share the CLI plan and one undo step. The platform presents the picker and confirmation. | #33 |
 | Add or replace files | ArcForge’s native review follows its staged editing flow. | The system dialog owns the proposed changes and the Stage Changes and Cancel controls. The ordinary archive outline stays in place. The [macOS, Windows, and Linux gallery](../../screenshots/zip-add-and-replace/README.md) shows the archive before, during, and after the native review. | #33, #230 |
 | Create a ZIP | BetterZip opens a new window from File > New or Command+N and lets users add files and folders there. [BetterZip creation instructions](https://macitbetter.com/library/betterzip/docs/new/) | ArcForge uses the same keyboard convention and lets users accumulate files and folders, inspect paths in a native review, and choose a destination. A combined ZIP opens in the existing window after publication. The per-input review shows each ZIP's filename and contents. A system folder picker selects the destination and a system dialog reports the verified outputs while keeping the existing document open. The portable open-folder context menu supplies a pointer command and uses the documented drawn-menu backend on Linux. [New Archive gallery](../../screenshots/zip-creation/README.md). One file can also become a gzip, XZ, Zstandard or other stream without a ZIP; the [stream gallery](../../screenshots/stream-creation/README.md) shows the native choices and the created document. | #35, #268, #80 |
+| RAR archives | No BetterZip 6 RAR evidence is recorded here. | ArcForge opens, previews, tests and extracts RAR 1.3 to 7. New Archive creates RAR 4 and RAR 5 through the native review and warns about solid RAR 4 every time. Save and Save As write deletions, renames and comment changes to RAR 1.5 to 5 after a read-back. The [macOS, Windows, and Linux gallery](../../screenshots/rar-support/README.md) shows scenes 70 to 78. | #83, #404, #417 |
 | Portable cleanup | Finder pairs dot-underscore metadata with a matching file when the filesystem cannot carry the original attributes. [Apple's Finder documentation](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPFileSystem/Articles/FilesAndFinder.html) | The native review labels each removal and the metadata it contains. Unverified candidates appear as kept. One undo step owns all accepted removals. The archive table stays visible under the review, and Save uses the same publication transaction as other edits. | #44 |
 | Extraction metadata | BetterZip exposes metadata in extraction presets. [BetterZip extraction reference](https://macitbetter.com/library/betterzip/docs/extract/) | ArcForge offers metadata review for a single extraction. The archive list remains visible beneath the system dialog. The review summarizes the shared ZIP policy and lists changes and unavailable values once conflicts are resolved. The AppKit sheet shows a scrolling list. The Windows and Linux dialogs page through the same entries. | #44 |
 | New Folder | Toolbar and menu item described as "Create a new folder in the selected place inside the archive"; default name "untitled folder" (strings in the 6.1 resources) | Implemented: inside the selected folder, otherwise the open folder; the platform file manager's default name, numbered when taken; the row is selected with its name editor open, as in Finder, Explorer and GNOME Files; saved as an explicit directory record. [Native capture](../../screenshots/zip-new-folder/README.md) | #32, #153 |
@@ -164,6 +165,18 @@ Deselecting the last entry returns to the archive overview. Clicking the
 open archive in Files brings that overview forward without reopening it.
 The AppKit path bar navigates on one click. Mouse Back and Forward follow
 the folder history.
+
+On Windows and Linux, the archive content surface draws its selected-item
+path above the status strip. The window backend has no host control for this
+in-archive path. The path uses the same selection and folder history as
+AppKit. A single click on a parent moves there, and folders take the same
+move or copy drops as the navigation row. A folder change keeps only
+selections that remain visible in the destination. Chevron separators follow the
+[Windows breadcrumb guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/breadcrumbbar).
+The compact path scrolls toward the selected item when it overflows and
+lets the user scroll back to earlier levels. The
+[path captures](../../screenshots/archive-path-bar/README.md) show a selected
+file and navigation to its parent and the archive root.
 
 Space on a single selected file, **Preview** in the archive row context menu,
 and the inspector's **Open Preview Window** button open a native secondary
@@ -308,11 +321,12 @@ platform's own save prompt rather than one shared layout.
   loop next to winit's. Under X11 the helper sets `WM_TRANSIENT_FOR` and the
   dialog window type on its own window for the ArcForge window ID; under
   Wayland ArcForge exports its surface through `xdg-foreign` (ashpd) and the
-  helper attaches to the exported handle. The X11 path is verified in CI
-  under Openbox; **the Wayland path is not verified**. Without GTK 4 and
-  libadwaita the helper cannot start and ArcForge asks with zenity as
-  before; zenity 3 is attached to the window with `--attach`, zenity 4
-  cannot be. A report's details are under a collapsed Details expander.
+  helper attaches to the exported handle. CI verifies the X11 path under
+  Openbox. GNOME Shell 46 Wayland verifies the unsaved-changes alert and
+  focus return. [Native Close Archive replay](../../screenshots/desktop-menu-shortcuts/README.md#gnome-shell-and-plasma-wayland)
+  The helper requires GTK 4 and libadwaita. ArcForge uses zenity when the
+  helper is unavailable. Zenity 3 attaches to the window with `--attach`.
+  A report shows its details under a collapsed Details expander.
 - Linux under KDE Plasma (the third option #172 listed): libadwaita
   ignores the desktop's theme, so under Plasma the unsaved-changes
   question is asked with `kdialog`, Qt's message box in the Plasma style,
@@ -344,8 +358,10 @@ platform's own save prompt rather than one shared layout.
   shows a parent row click reaching ArcForge while the Qt integrity report
   is open. The workspace holds archive input until it receives the report's
   answer, including when a compositor forwards the click. The same guard
-  applies to open-failure reports. An active chooser can finish before a
-  report opens, and queued pickers are canceled while the report is visible.
+  applies to open-failure reports and document confirmation prompts. The
+  portable menu closes existing popups and ignores clicks in the parent
+  until the native alert is answered. An active chooser can finish before
+  a report opens, and queued pickers are canceled while the report is visible.
   [Plasma Wayland failure and recovery replay](../../screenshots/zip-open-failure/README.md#plasma-wayland-open-failure-and-recovery)
   Debian 13 packages the external modality fix in KWindowSystem 6.13.0.
   The companion detects the backported package at configuration time.
@@ -469,8 +485,12 @@ editor keeps its contents and receives subsequent ordinary typing.
 [Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
 record opening Go while Search is focused.
 Windows 10 and windows without DWM frame extension use the standard Windows
-title bar and native menu bar. Open with requests Shell association icons at
-the Windows display scale. Its icon bitmaps are 16 physical pixels at 100%,
+title bar and native menu bar. Open with uses the icon reported by each
+Shell association. For an indirect packaged logo reference, ArcForge asks
+Windows to resolve the installed asset and converts it with Windows Imaging
+Component. [Shell association icon locations](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iassochandler-geticonlocation) · [Indirect packaged resources](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-shloadindirectstring)
+
+Open with requests icons at the Windows display scale. Its icon bitmaps are 16 physical pixels at 100%,
 20 at 125%, and 32 at 200%. The worker caches each file type at the requested size
 so moving the window between monitors can refresh the icons. ArcForge's
 interface zoom has no effect on the Windows menu. The graphical executable
@@ -548,7 +568,8 @@ record the X11 workflow and the Mutter Wayland before-and-after test at the
 default and minimum Settings sizes, including restart and reset.
 The [toolbar visibility captures](../../screenshots/toolbar-visibility/README.md)
 record the empty workspace, a restart with the strip hidden, and search before
-and after restoring it.
+and after restoring it. In Plasma Wayland, a toolbar action chosen by mouse
+after Alt+V returns keyboard focus to the existing search field.
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) ·
 [GNOME keyboard guidance](https://developer.gnome.org/hig/reference/keyboard.html) ·
 [KDE toolbar layout](https://develop.kde.org/hig/layout_and_nav/) ·

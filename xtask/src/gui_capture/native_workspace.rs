@@ -20,6 +20,8 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 // The integrated caption band is transparent in the client
                 // image; the composited window shows the caption DWM draws.
                 | "65-scanned-archive-info"
+                | "70-rar-entry-details"
+                | "71-rar-archive-info"
         )
 }
 

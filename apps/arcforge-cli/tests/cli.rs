@@ -29,8 +29,8 @@ fn doctor_reports_supported_archive_operations() {
     assert_eq!(report["data"]["providers"][0]["write"], true);
     assert_eq!(report["data"]["providers"][0]["encrypted_content"], false);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
-    // The ZIP provider and the single-file stream provider.
-    assert_eq!(report["data"]["archive_provider_count"], 2);
+    // The ZIP provider, the single-file stream provider and RAR.
+    assert_eq!(report["data"]["archive_provider_count"], 3);
     assert_eq!(
         report["data"]["providers"][0]["operations"],
         serde_json::json!([
@@ -68,7 +68,8 @@ fn doctor_reports_supported_archive_operations() {
             "zstd",
             "brotli",
             "lzip",
-            "compress"
+            "compress",
+            "rar"
         ])
     );
 }
@@ -286,7 +287,8 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "zstd",
             "brotli",
             "lzip",
-            "compress"
+            "compress",
+            "rar"
         ])
     );
     assert_eq!(

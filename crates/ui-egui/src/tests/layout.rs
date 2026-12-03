@@ -690,6 +690,135 @@ fn archive_breadcrumbs_fit_beside_the_view_and_staged_filter_controls() {
     }
 }
 
+fn portable_path_frame(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    width: f32,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let document = workspace.document.clone().unwrap();
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 100.0),
+            )),
+            events,
+            ..Default::default()
+        },
+        |ui| workspace.portable_archive_path(ui, &document),
+    );
+    output.textures_delta.clear();
+    output
+}
+
+#[test]
+fn the_portable_path_identifies_the_selected_entry_and_opens_a_parent_on_click() {
+    let fixture = Fixture::new(b"Documents/Notes/Guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::List, &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    let mut frame = |width, events| portable_path_frame(&context, &mut workspace, width, events);
+    let output = frame(440.0, vec![]);
+    let crumb = |name| {
+        let (label, clip) = painted_text_rect(&output, name).expect(name);
+        assert!(clip.intersects(label), "breadcrumb {name} was clipped");
+        label.center()
+    };
+    let root = crumb("fixture.zip");
+    let documents = crumb("Documents");
+    let notes = crumb("Notes");
+    let guide = crumb("Guide.txt");
+    assert!(root.x < documents.x && documents.x < notes.x && notes.x < guide.x);
+    frame(160.0, vec![]);
+    frame(440.0, vec![]);
+    let restored = frame(440.0, vec![]);
+    let (label, clip) = painted_text_rect(&restored, "Notes").expect("parent after widening");
+    let parent = label.intersect(clip);
+    assert!(parent.is_positive());
+    let notes = parent.center();
+    frame(440.0, vec![egui::Event::PointerMoved(notes)]);
+    for pressed in [true, false] {
+        frame(
+            440.0,
+            vec![
+                egui::Event::PointerMoved(notes),
+                egui::Event::PointerButton {
+                    pos: notes,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    assert_eq!(workspace.folder.as_deref(), Some("Documents/Notes/"));
+    assert_eq!(
+        workspace.navigation,
+        [None, Some("Documents/Notes/".into())]
+    );
+}
+
+#[test]
+fn a_new_selection_reveals_its_path_after_the_user_scrolls_to_an_ancestor() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Documents/Articles/Notes/Guide.txt", b"guide"),
+            (b"Documents/Articles/Notes/Manual.txt", b"manual"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::List, &context);
+    finish_job(&mut workspace);
+    let width = 140.0;
+    let visible = |output: &egui::FullOutput, name| {
+        painted_text_rect(output, name).is_some_and(|(label, clip)| clip.contains_rect(label))
+    };
+
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    portable_path_frame(&context, &mut workspace, width, vec![]);
+    let selected = portable_path_frame(&context, &mut workspace, width, vec![]);
+    assert!(
+        visible(&selected, "Guide.txt"),
+        "{:?}",
+        painted_text_rect(&selected, "Guide.txt")
+    );
+    portable_path_frame(
+        &context,
+        &mut workspace,
+        width,
+        vec![
+            egui::Event::PointerMoved(egui::pos2(60.0, 10.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(350.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Trackpad,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let mut ancestors = portable_path_frame(&context, &mut workspace, width, vec![]);
+    for _ in 0..15 {
+        ancestors = portable_path_frame(&context, &mut workspace, width, vec![]);
+    }
+    assert!(visible(&ancestors, "fixture.zip"));
+    assert!(!visible(&ancestors, "Guide.txt"));
+
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    portable_path_frame(&context, &mut workspace, width, vec![]);
+    let selected = portable_path_frame(&context, &mut workspace, width, vec![]);
+    assert!(visible(&selected, "Manual.txt"));
+}
+
 #[test]
 fn the_list_view_chosen_last_opens_the_next_archive() {
     let folder = Folder::new();

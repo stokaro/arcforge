@@ -7,7 +7,10 @@ use std::io::Read;
 use std::path::Path;
 
 mod filename_workflow;
+mod files_sidebar;
 mod new_archive;
+mod rar;
+mod rar_edit;
 
 use super::lifecycle::{Decision, Transition};
 use super::{
@@ -123,6 +126,41 @@ pub enum Scene {
     NewStreamLevel,
     NewStreamReview,
     NewStreamCreated,
+    /// An archive the official RAR made, with one file selected and its
+    /// RAR facts and CRC-checked preview in the inspector's File tab.
+    RarEntry,
+    /// The same archive's Info tab: its version, solid flag, recovery
+    /// record and dictionary.
+    RarInfo,
+    /// New Archive's Solid Compression question for RAR 4, with the
+    /// libarchive warning; the observer chooses Solid.
+    NewRarSolid,
+    /// The review of that solid RAR 4 archive, with the same warning; the
+    /// observer cancels it.
+    NewRarReview,
+    /// Opening a RAR whose headers are encrypted asks the native alert that
+    /// says it is encrypted.
+    EncryptedOpenFailure,
+    /// The RAR of scene 70 again, with one file deleted and another renamed
+    /// but not saved.
+    RarStagedEdit,
+    /// Save As of those edits over an existing RAR asks the native review;
+    /// the observer cancels it.
+    RarSaveReview,
+    /// The review is gone, the edits are still staged and nothing was
+    /// written.
+    RarSaveCanceled,
+    /// Save As to a new name writes the edits, and the saved copy opens in
+    /// their place.
+    RarSavedCopy,
+    /// The capture folder pinned in Files and expanded: its RAR archives
+    /// and the XZ stream are listed with the ZIP archives, and plain files
+    /// are not.
+    FilesSidebarArchives,
+    /// A self-extracting RAR, the Field Notes archive after a program, in
+    /// the Info tab: it says the archive is self-extracting and where it
+    /// starts.
+    SfxArchiveInfo,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -202,6 +240,17 @@ impl Scene {
         Self::NewStreamLevel,
         Self::NewStreamReview,
         Self::NewStreamCreated,
+        Self::RarEntry,
+        Self::RarInfo,
+        Self::NewRarSolid,
+        Self::NewRarReview,
+        Self::EncryptedOpenFailure,
+        Self::RarStagedEdit,
+        Self::RarSaveReview,
+        Self::RarSaveCanceled,
+        Self::RarSavedCopy,
+        Self::FilesSidebarArchives,
+        Self::SfxArchiveInfo,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -279,6 +328,17 @@ impl Scene {
             Self::NewStreamLevel => "67-new-stream-level",
             Self::NewStreamReview => "68-new-stream-review",
             Self::NewStreamCreated => "69-new-stream-created",
+            Self::RarEntry => "70-rar-entry-details",
+            Self::RarInfo => "71-rar-archive-info",
+            Self::NewRarSolid => "72-new-rar-solid",
+            Self::NewRarReview => "73-new-rar-review",
+            Self::EncryptedOpenFailure => "74-encrypted-open-alert",
+            Self::RarStagedEdit => "75-rar-staged-edit",
+            Self::RarSaveReview => "76-rar-save-review",
+            Self::RarSaveCanceled => "77-rar-save-canceled",
+            Self::RarSavedCopy => "78-rar-saved-copy",
+            Self::FilesSidebarArchives => "79-files-sidebar-archives",
+            Self::SfxArchiveInfo => "80-sfx-archive-info",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -327,6 +387,10 @@ impl Scene {
                 | Self::NewStreamFormat
                 | Self::NewStreamLevel
                 | Self::NewStreamReview
+                | Self::NewRarSolid
+                | Self::NewRarReview
+                | Self::EncryptedOpenFailure
+                | Self::RarSaveReview
         )
     }
 
@@ -386,6 +450,9 @@ pub enum ReadyScene {
     AddPicker(ReadyAdd),
     SaveReview(ReadySaveReview),
     NewArchive(ReadyNewArchive),
+    Rar(ReadyRar),
+    RarEdit(ReadyRarEdit),
+    FilesSidebar(ReadyFilesSidebar),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
 }
@@ -444,6 +511,8 @@ pub struct ReadyInputAlert {
     pub detail: String,
     pub details: Option<String>,
     pub actions: Vec<String>,
+    /// "question", "warning" or "error": the icon the platform may show.
+    pub kind: &'static str,
 }
 
 impl From<super::NativeAlert> for ReadyInputAlert {
@@ -457,8 +526,114 @@ impl From<super::NativeAlert> for ReadyInputAlert {
                 .iter()
                 .map(|action| action.label.to_owned())
                 .collect(),
+            kind: alert_kind(alert.kind),
         }
     }
+}
+
+fn alert_kind(kind: super::AlertKind) -> &'static str {
+    match kind {
+        super::AlertKind::Question => "question",
+        super::AlertKind::Warning => "warning",
+        super::AlertKind::Error => "error",
+    }
+}
+
+/// Scenes 70, 71 and 80: a RAR archive in the inspector's File or Info
+/// tab.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyRar {
+    pub archive_name: String,
+    pub snapshot_id: String,
+    pub metadata_revision: String,
+    pub provider: String,
+    pub format: String,
+    pub entries: usize,
+    /// The selected file, with its codec, its recorded CRC32 and the size
+    /// of its CRC-checked preview.
+    pub selected_entry: Option<String>,
+    pub entry_codec: Option<String>,
+    pub entry_crc32: Option<String>,
+    pub preview_bytes: Option<usize>,
+    /// The selected items: files, folders and staged copies.
+    pub selection_count: usize,
+    pub inspector_tab: u8,
+    pub inspector_visible: bool,
+    /// The selected file's RAR rows in the File tab, as "Label: value".
+    pub entry_details: Vec<String>,
+    /// The archive's RAR rows in the Info tab, as "Label: value".
+    pub format_details: Vec<String>,
+    /// The Implementation row and the disabled-command reasons the Info tab
+    /// draws.
+    pub implementation: Option<String>,
+    pub reasons: Vec<String>,
+    pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Scenes 75 to 78: the RAR with a staged deletion and rename, the native
+/// review of Save As over an existing file, the canceled review, and the
+/// saved copy.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyRarEdit {
+    pub archive_name: String,
+    pub snapshot_id: String,
+    pub metadata_revision: String,
+    pub provider: String,
+    pub format: String,
+    pub entries: usize,
+    /// The Outline's rows, by full path.
+    pub rows: Vec<String>,
+    /// The rows with a staged-change marker, as "path · kind".
+    pub marked_rows: Vec<String>,
+    pub pending_deletions: usize,
+    pub pending_renames: usize,
+    /// The selected file and the size of its CRC-checked text preview.
+    pub selected_entry: Option<String>,
+    pub preview_bytes: Option<usize>,
+    pub inspector_tab: u8,
+    pub inspector_visible: bool,
+    /// The archive comment as the document has it.
+    pub comment: Option<String>,
+    /// The status the save reported, before the capture expanded folders.
+    pub saved_status: Option<String>,
+    /// The native save review, while it is on screen.
+    pub alert: Option<ReadyInputAlert>,
+    pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Scene 79: the capture folder pinned in Files and expanded.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyFilesSidebar {
+    /// The pinned folder's row: its label, whether Files keeps it as a
+    /// pinned place, is expanded and selected, its status note, and whether
+    /// the row is fully in view.
+    pub place_label: String,
+    pub place_pinned: bool,
+    pub place_expanded: bool,
+    pub place_selected: bool,
+    pub place_status: Option<String>,
+    pub place_row_visible: bool,
+    /// The labels of the rows under the pinned folder, in order, with a
+    /// trailing slash on each folder.
+    pub rows: Vec<String>,
+    /// Those of the rows that are fully inside the visible list.
+    pub visible_rows: Vec<String>,
+    /// The folder's archive count, for a complete listing only.
+    pub archive_count: Option<usize>,
+    /// The listing is complete: not cut short, no error, nothing more to
+    /// load.
+    pub listing_complete: bool,
+    /// The open document, if any.
+    pub archive_name: Option<String>,
+    pub snapshot_id: Option<String>,
+    pub dirty: bool,
+    pub files_error: Option<String>,
+    pub status: String,
+    pub error: Option<String>,
 }
 
 /// Scene 46: the alert about damaged entries after File > Test Archive.
@@ -1335,6 +1510,24 @@ impl ArchiveWorkspace {
             | Scene::NewStreamCreated => {
                 return self.prepare_new_stream_capture(scene, context, saved_copy);
             }
+            Scene::RarEntry
+            | Scene::RarInfo
+            | Scene::EncryptedOpenFailure
+            | Scene::SfxArchiveInfo => {
+                return self.prepare_rar_capture(scene, context, saved_copy);
+            }
+            Scene::NewRarSolid | Scene::NewRarReview => {
+                return self.prepare_new_rar_capture(scene, context, saved_copy);
+            }
+            Scene::RarStagedEdit
+            | Scene::RarSaveReview
+            | Scene::RarSaveCanceled
+            | Scene::RarSavedCopy => {
+                return self.prepare_rar_edit_capture(scene, context, saved_copy);
+            }
+            Scene::FilesSidebarArchives => {
+                return self.prepare_files_sidebar_capture(context, saved_copy);
+            }
             _ => {}
         }
         // The open-failure alert closes before the next scene starts.
@@ -2004,11 +2197,7 @@ impl ArchiveWorkspace {
                 .map(|action| action.label.to_owned())
                 .collect(),
             details: alert.details,
-            kind: match alert.kind {
-                super::AlertKind::Question => "question",
-                super::AlertKind::Warning => "warning",
-                super::AlertKind::Error => "error",
-            },
+            kind: alert_kind(alert.kind),
             dismiss: alert.dismiss.label(),
             status: self.status.clone(),
         })))

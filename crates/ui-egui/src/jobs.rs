@@ -213,6 +213,7 @@ fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
             size: Some(size),
             ..Default::default()
         },
+        link: None,
     }
 }
 
@@ -443,8 +444,11 @@ impl PreparedDocument {
             if edits.removed.contains(&entry.id) {
                 continue;
             }
+            // Some formats, such as RAR, name a folder without the trailing
+            // slash; its record still belongs to the folder's row.
             if entry.is_directory
-                && let Ok(folder) = folders.binary_search(&entry.name.display)
+                && let Ok(folder) =
+                    folders.binary_search(&format!("{}/", entry.name.display.trim_end_matches('/')))
                 && outline[folder].entry.is_none()
             {
                 outline[folder].entry = Some(index);
@@ -1116,6 +1120,9 @@ pub(super) enum Task {
     PlanCreation {
         sources: Vec<PathBuf>,
         separate: bool,
+        /// Plan for a RAR archive or a stream, which has no write limits,
+        /// rather than for a ZIP.
+        unlimited: bool,
     },
     CheckCreation {
         inputs: CreationPlan,
@@ -1539,8 +1546,16 @@ fn execute(
             &request.cancel,
         )
         .map(Completed::CleanupPlanned),
-        Task::PlanCreation { sources, separate } => {
-            let input_limits = InputLimits::from(&write_limits);
+        Task::PlanCreation {
+            sources,
+            separate,
+            unlimited,
+        } => {
+            let input_limits = if *unlimited {
+                InputLimits::from(&StreamLimits::user_started())
+            } else {
+                InputLimits::from(&write_limits)
+            };
             let (plan, summary) = if *separate {
                 let batch = plan_create_batch(sources, &input_limits, &request.cancel)?;
                 let mut summary = PlanSummary::default();
@@ -2039,18 +2054,24 @@ fn execute(
                 }
                 None => document.edits.changes(),
             };
-            let deadline = std::time::Instant::now() + write_limits.operation_timeout;
+            // A RAR save has no time limit, so neither has its review; a ZIP
+            // save and its review share the write profile's deadline.
+            let save_limits = document.source.save_limits(&write_limits);
+            let deadline = save_limits.deadline(std::time::Instant::now());
             let progress = RefCell::new(progress);
             let saved = save_archive_reviewed(
                 &document.source,
                 edits,
                 target,
-                &write_limits,
+                &save_limits,
                 &request.cancel,
                 &|review| {
-                    let deadline = review_timeout.map_or(deadline, |limit| {
-                        deadline.min(std::time::Instant::now() + limit)
-                    });
+                    let review_deadline = review_timeout
+                        .and_then(|limit| std::time::Instant::now().checked_add(limit));
+                    let deadline = match (deadline, review_deadline) {
+                        (Some(deadline), Some(review)) => Some(deadline.min(review)),
+                        (deadline, review) => deadline.or(review),
+                    };
                     super::save_review::request(
                         review,
                         &request.cancel,

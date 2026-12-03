@@ -97,7 +97,8 @@ impl ZipStream<'_> {
                 .ok()
                 .and_then(|index| source.records.get(index))
                 .ok_or(ArchiveError::EntryNotFound(entry_id))?;
-            check_streamable(record, false)?;
+            // Extraction reads a selected link's target with `verify_entry`.
+            check_streamable(record, true)?;
             let local = validate_local(
                 &mut self.reader,
                 record,

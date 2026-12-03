@@ -489,7 +489,7 @@ pub fn create_stream(
     let file = writer
         .into_inner()
         .map_err(|error| ArchiveError::from(error.into_error()))?;
-    file.sync_all()?;
+    crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {

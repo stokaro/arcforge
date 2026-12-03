@@ -437,7 +437,6 @@ after release. The Files titlebar and body edges stayed aligned.
 [Windows raw captures](https://github.com/stokaro/arcforge/actions/runs/47153312701/artifacts/15749948912) ·
 [macOS raw captures](https://github.com/stokaro/arcforge/actions/runs/47153312701/artifacts/15750191849)
 
-
 ### AppKit divider geometry during drag and window resize
 
 The [native replay](https://github.com/stokaro/arcforge/actions/runs/47167550385)
@@ -477,6 +476,47 @@ percentiles were 6.660–10.056 ms and 5.431–5.618 ms. One baseline composed
 trace failed its capture precondition. Edge detection was incomplete in the
 other three traces. Continuous presentation and a physical Retina display
 still need verification. [Raw release measurements](https://github.com/stokaro/arcforge/actions/runs/47166885961/artifacts/15756721900)
+
+### Held reversal on Plasma Wayland at 125%
+
+The [Linux ARM64 bundle](https://github.com/stokaro/arcforge/actions/runs/47157320129/artifacts/15752806968)
+from [main at e473964](https://github.com/stokaro/arcforge/commit/e47396401fe1ed3100358c109eabf75f3e92dd7d)
+ran on Debian 13.8 ARM64 with Plasma 6.3.6 and Breeze light.
+Use the [Plasma fractional setup](#plasma-wayland-at-125), with KWin Wayland
+in Weston 14.0.2 and a fresh 900 × 600 logical-point workspace with no
+archive open. Verify the negotiated scale of 150/120 and the 1125 × 750
+client buffer. The original 1600 × 1000 desktop frames include the Plasma
+window decorations. The nested compositor displays the ArcForge client at
+about half the width of its buffer, so calibrate input separately from the
+composed image. The Plasma wallpaper finishes loading between the Files
+and Inspector captures.
+
+1. Calibrate with the outer pointer at (220, 240) and (390, 300). The
+   client receives (219.2, 180) and (389.2, 240) logical points.
+2. At outer y = 260, grab Files at x = 221. Drag to 191, collapse at
+   121, pull back to 195, and collapse again at 121 before releasing.
+   Click the Files toggle at (44, 105).
+3. At the same height, grab Inspector at x = 571. Drag to 597,
+   collapse at 676, pull back to 580, and collapse again at 676
+   before releasing. Click the Inspector toggle at (839, 105).
+
+| State | Files | Inspector |
+| --- | --- | --- |
+| Collapsed with the primary button held | [0 px](plasma-reversible-dividers/02-files-collapsed.png) | [0 px](plasma-reversible-dividers/05-inspector-collapsed.png) |
+| Reopened while the same press is held | [121 px](plasma-reversible-dividers/03-files-reopened-while-held.png) | [201 px](plasma-reversible-dividers/06-inspector-reopened-while-held.png) |
+| Start widths restored from the toolbar | [137 px](plasma-reversible-dividers/07-inspector-restored.png) | [206 px](plasma-reversible-dividers/07-inspector-restored.png) |
+
+Widths in the table are outer screenshot pixels. The opposite divider
+stayed fixed at each measured stop. Wayland reports one primary press and
+one release per drag. Where two pointer objects report the same serial,
+the replay counts it as a single event. The window title, menus, toolbar
+toggles, empty drop target, and inspector keep their layout throughout.
+The captures cover the empty light workspace. Physical display sharpness
+and continuous frame pacing remain unverified.
+
+[Thirteen-stage report](plasma-reversible-dividers/divider-report.json) ·
+[Wayland protocol excerpt](plasma-reversible-dividers/protocol-excerpt.txt) ·
+[Desktop package versions](plasma-reversible-dividers/versions.txt)
 
 ## Windows Server 2025 x64 and Linux X11 x64
 
@@ -540,8 +580,9 @@ release, and the opposite pane held its position.
 | Both panes reopened in the 900-point client | [Frame](linux-wayland/gnome/04-panes-reopened-900.png) | [Frame](linux-wayland/plasma/04-panes-reopened-900.png) |
 | Measurements | [1100 points](linux-wayland/gnome/divider-1100.json) · [900 points](linux-wayland/gnome/divider-900.json) | [1100 points](linux-wayland/plasma/divider-1100.json) · [900 points](linux-wayland/plasma/divider-900.json) |
 
-The Windows ARM64 gesture, consumer Windows desktops, and steady divider
-motion with compositor animations enabled still need live verification.
+The [Windows 11 ARM64 replay](#windows-11-arm64) below covers both held
+gestures. Windows 11 x64 and continuous divider frame pacing still need
+live verification.
 
 ### GNOME Shell Wayland at 125%
 
@@ -630,3 +671,37 @@ display or the frame pacing of continuous drag.
 [Wayland protocol excerpt](linux-wayland/plasma-fractional/protocol-excerpt.txt) ·
 [Bundle manifest](linux-wayland/plasma-fractional/application-build-info.json) ·
 [Desktop package versions](linux-wayland/plasma-fractional/versions.txt)
+
+### Windows 11 ARM64
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47197445267)
+used the checksum-verified [development bundle](https://github.com/stokaro/arcforge/actions/runs/47187818424/artifacts/15767856889)
+from clean main `5a3b6b365af8184ee7182e9a671bf16663bcc7b6` (tree
+`5d5971afb17c86c3b9f1786945fd79561e308e96`). The ZIP package SHA-256 is
+`014956a4fe3234bd0ad0516797217ab864f42916778dafc2f118abd022a1f5c8`.
+The [probe source](https://github.com/stokaro/arcforge/tree/d921d530d57b04c4727615307dba7774a29eda60)
+drove Windows 11 build 26200 at 96 DPI, with light appearance and a 946 × 622
+composed window. ArcForge used Glow with the pinned software OpenGL driver,
+an empty workspace, and synthetic settings with 220 px and 330 px panes.
+
+Win32 input held the primary button through an inward resize, collapse,
+outward reversal, and a second collapse on each pane. Both stayed closed
+after release. The native pointer then clicked the toolbar toggles at bounds
+reported by UI Automation. The opposite divider stayed fixed throughout.
+
+| Measured stage | Files | Inspector |
+| --- | ---: | ---: |
+| Inward resize while held | 189 px | 304 px |
+| Collapsed while held | 0 px | 0 px |
+| Reversed while still held | [194 px](windows-arm64-reversible-dividers/04-files-reversed-while-held.png) | [318 px](windows-arm64-reversible-dividers/05-inspector-reversed-while-held.png) |
+| Released after a second collapse | 0 px | 0 px |
+| Reopened from the toolbar | 220 px | 330 px |
+
+The [restored frame](windows-arm64-reversible-dividers/06-restored.png) shows
+the caption controls, both toolbar buttons and the empty Inspector text.
+The menu labels, primary actions and sidebar footer remain readable in all
+three frames. The original input desktop was restored after the replay.
+
+[13-stage measurements](windows-arm64-reversible-dividers/divider.json) ·
+[Bundle manifest](windows-arm64-reversible-dividers/application-build-info.json) ·
+[Full artifact](https://github.com/stokaro/arcforge/actions/runs/47197445267/artifacts/15769728323)

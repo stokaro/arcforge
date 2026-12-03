@@ -1,45 +1,68 @@
 //! An opaque, local binding for approving a non-writing rewrite preview.
 
 use std::fs::File;
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use super::{
-    ArchiveError, BudgetReader, ReviewedMetadata, RewritePreparation, SaveRequest, SourceState,
-    StagedInput,
-};
+use super::super::super::super::{ArchiveEdits, FilenamePolicy, RewriteMetadataPreview};
+use super::super::super::SourceStamp;
+use super::super::ExistingTarget;
+use super::{ArchiveError, DestinationParent, FileReview, StagedInput};
 use sha2::{Digest, Sha256};
 
-pub(super) fn id(
-    source: &SourceState,
-    request: SaveRequest<'_>,
-    plan: &RewritePreparation<'_>,
-    review: &ReviewedMetadata,
-    reader: &BudgetReader,
+/// Everything a preview's approval is bound to.
+pub(in crate::archive) struct ReviewBinding<'a> {
+    /// The format's short name, part of the binding's version tag.
+    pub(in crate::archive) format: &'static str,
+    /// The source's path, open handle and stamp.
+    pub(in crate::archive) source: (&'a Path, &'a File, &'a SourceStamp),
+    pub(in crate::archive) target: &'a DestinationParent,
+    pub(in crate::archive) existing: Option<&'a ExistingTarget>,
+    pub(in crate::archive) file: &'a FileReview,
+    pub(in crate::archive) report: &'a RewriteMetadataPreview,
+    pub(in crate::archive) policy: &'a FilenamePolicy,
+    pub(in crate::archive) edits: ArchiveEdits<'a>,
+}
+
+/// The review ID of a preview, or `None` when a part of it has no stable
+/// identity on this platform. `check` is called between items so a long edit
+/// list honors cancellation and the time limit.
+pub(in crate::archive) fn review_id(
+    binding: ReviewBinding<'_>,
+    check: &dyn Fn() -> Result<(), ArchiveError>,
 ) -> Result<Option<String>, ArchiveError> {
-    let parent = plan.target.parent.try_clone()?.into_std_file();
-    let (Some(parent_id), Some(source_id)) = (
-        file_identity(&parent),
-        file_identity(source.identity.as_file()),
-    ) else {
+    let ReviewBinding {
+        format,
+        source: (source_path, source_file, source_stamp),
+        target,
+        existing,
+        file,
+        report,
+        policy,
+        edits,
+    } = binding;
+    let parent = target.parent.try_clone()?.into_std_file();
+    let (Some(parent_id), Some(source_id)) = (file_identity(&parent), file_identity(source_file))
+    else {
         return Ok(None);
     };
     let mut binding = Sha256::new();
-    binding.update(b"arcforge-zip-rewrite-v1\n");
+    binding.update(format!("arcforge-{format}-rewrite-v1\n").as_bytes());
     add(
         &mut binding,
         &(
-            source.path.as_os_str().as_encoded_bytes(),
+            source_path.as_os_str().as_encoded_bytes(),
             source_id,
-            source.stamp.len,
-            timestamp(source.stamp.modified),
-            &review.source,
-            plan.target.path.as_os_str().as_encoded_bytes(),
+            source_stamp.len,
+            timestamp(source_stamp.modified),
+            &file.source,
+            target.path.as_os_str().as_encoded_bytes(),
             parent_id,
         ),
     )?;
-    if let Some((existing, stamp)) = plan.existing.as_ref().zip(review.existing.as_ref()) {
+    if let Some((existing, stamp)) = existing.zip(file.existing.as_ref()) {
         let Some(identity) = file_identity(existing.identity.as_file()) else {
             return Ok(None);
         };
@@ -55,10 +78,9 @@ pub(super) fn id(
     } else {
         add(&mut binding, &Option::<()>::None)?;
     }
-    add(&mut binding, &review.report)?;
-    add(&mut binding, request.policy)?;
+    add(&mut binding, report)?;
+    add(&mut binding, policy)?;
 
-    let edits = request.edits;
     add(
         &mut binding,
         &(
@@ -69,12 +91,12 @@ pub(super) fn id(
     )?;
     add(&mut binding, &edits.renamed.len())?;
     for (entry, name) in edits.renamed {
-        reader.check()?;
+        check()?;
         add(&mut binding, &(entry, &**name))?;
     }
     add(&mut binding, &edits.utf8.len())?;
     for (entry, conversion) in edits.utf8 {
-        reader.check()?;
+        check()?;
         let choice = conversion.choice();
         add(
             &mut binding,
@@ -89,7 +111,7 @@ pub(super) fn id(
     }
     add(&mut binding, &edits.new_folders.len())?;
     for name in edits.new_folders {
-        reader.check()?;
+        check()?;
         add(&mut binding, &**name)?;
     }
     let files = edits.files;
@@ -103,17 +125,17 @@ pub(super) fn id(
     }
     add(&mut binding, &files.copied.len())?;
     for (name, entry) in &files.copied {
-        reader.check()?;
+        check()?;
         add(&mut binding, &(&**name, entry))?;
     }
     add(&mut binding, &files.added.len())?;
     for (name, input) in &files.added {
-        reader.check()?;
+        check()?;
         add(&mut binding, &(&**name, disk_input(input)))?;
     }
     add(&mut binding, &files.replaced.len())?;
     for (entry, input) in &files.replaced {
-        reader.check()?;
+        check()?;
         add(&mut binding, &(entry, disk_input(input)))?;
     }
     Ok(Some(format!("{:x}", binding.finalize())))
