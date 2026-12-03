@@ -357,14 +357,16 @@ arrives, using `cancelTracking` on macOS or `EndMenu` on Windows.
 ### Windows rectangle selection and pane motion
 
 The Windows CI job launches ArcForge normally with a private portable
-settings directory and the synthetic 100-entry `--long-outline` fixture.
+settings directory and the synthetic 320-entry `--long-outline` fixture.
 `scripts/check_windows_marquee.ps1` verifies the foreground window's process
 and geometry before moving the OS pointer and using Win32 `SendInput` for the
 button. Each drag starts within a populated Outline row and continues
 outside the window. UI Automation supplies the selected count and first
-visible row. The count must span at least two viewports, and selection and
-scrolling must settle after mouse-up while the pointer is still outside.
-The source ZIP must retain its original hash.
+visible row. The downward drag selects at least five viewports to leave
+room for the upward drag to cover at least two. The pointer stays outside
+through mouse-up. The driver checks that further rows remain scrollable at
+release and that selection and scrolling settle. The source ZIP must retain
+its original hash.
 
 The `native-marquee-<target>` artifact has one composed desktop copy for each
 in-list drag, held pointer outside the window, and state after release.

@@ -18,10 +18,6 @@ if (-not [IO.File]::Exists($Application) -or [IO.Path]::GetFileName($Application
     throw 'An ArcForge desktop executable and a new output directory are required.'
 }
 $null = New-Item -ItemType Directory -Path $Output
-$Fixture = Join-Path $Output 'marquee-demo.zip'
-& python (Join-Path $PSScriptRoot 'generate_ui_fixture.py') $Fixture --long-outline
-if ($LASTEXITCODE -ne 0) { throw 'Could not generate the synthetic Outline archive.' }
-$FixtureHash = (Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLowerInvariant()
 $PortableHome = Join-Path $Output 'settings'
 $null = New-Item -ItemType Directory -Path $PortableHome
 [IO.File]::WriteAllText((Join-Path $PortableHome 'settings.json'), '{"appearance":"light","window":{"width":880,"height":540}}')
@@ -57,7 +53,7 @@ using AutomationRect = System.Windows.Rect;
 
 public sealed class ArcForgeMarquee
 {
-    const int FixtureRows = 100;
+    public const int FixtureRows = 320;
     const uint LeftDown = 0x0002, LeftUp = 0x0004;
     const uint ExtendedFrameBounds = 9;
     const uint RootWindow = 2;
@@ -283,9 +279,9 @@ public sealed class ArcForgeMarquee
             first = WaitFor(s => s.Selected >= 3 && s.Selected < visible, "the first rows to be selected");
             Capture(name + "-01-in-list");
             Move(outside, false);
-            // Leave enough rows above the second anchor to verify two
-            // viewports on the return drag.
-            int minimum = (down ? 3 : 2) * visible;
+            // Leave room above the next anchor for two viewports of upward
+            // selection and the time it takes to capture the held pointer.
+            int minimum = (down ? 5 : 2) * visible;
             outsideState = WaitFor(s => s.Selected >= minimum && (down ? s.First > first.First : s.First >= 0 && s.First < first.First),
                 "selection to grow beyond two viewports with the pressed pointer outside the window", 8000);
             VerifyPointer(outside);
@@ -555,6 +551,12 @@ public sealed class ArcForgeMarquee
 }
 '@
 
+$Fixture = Join-Path $Output 'marquee-demo.zip'
+$FixtureRows = [ArcForgeMarquee]::FixtureRows
+& python (Join-Path $PSScriptRoot 'generate_ui_fixture.py') $Fixture --long-outline $FixtureRows
+if ($LASTEXITCODE -ne 0) { throw 'Could not generate the synthetic Outline archive.' }
+$FixtureHash = (Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLowerInvariant()
+
 $Start = [Diagnostics.ProcessStartInfo]::new($Application)
 $Start.UseShellExecute = $false
 $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
@@ -571,6 +573,7 @@ try {
         source_commit = $env:GITHUB_SHA
         os_version = [Environment]::OSVersion.Version.ToString()
         fixture_sha256 = $FixtureHash
+        fixture_rows = $FixtureRows
         input = 'SetCursorPos and SendInput on the interactive Windows desktop'
         observation = 'Windows UI Automation names, row bounds, and selection count'
         capture = 'Composed ArcForge window using Desktop CopyFromScreen'
@@ -591,6 +594,7 @@ try {
         exception = $_.Exception.GetBaseException().GetType().FullName
         source_commit = $env:GITHUB_SHA
         fixture_sha256 = $FixtureHash
+        fixture_rows = $FixtureRows
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
     throw
 } finally {
