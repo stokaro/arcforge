@@ -359,10 +359,13 @@ captures cannot establish the size of the divider steps. The unaltered
 [release baseline after release](macos-continuous-divider/appkit-control-writes/release/01-baseline/after.png)
 is legible. [Release changed-only before the drag](macos-continuous-divider/appkit-control-writes/release/02-changed-only/before.png),
 [release changed-only after the drag](macos-continuous-divider/appkit-control-writes/release/02-changed-only/after.png),
-and [debug baseline after the drag](macos-continuous-divider/appkit-control-writes/debug/04-baseline/after.png)
+and [debug baseline after the drag](macos-continuous-divider/appkit-control-writes/debug-build/04-baseline/after.png)
 show horizontal rendering artifacts in the workspace while AppKit's buttons
 remain legible. The screenshots establish a capture problem across variants.
-The source of the artifacts still needs independent verification.
+The exact `main` CI run has legible composed startup and pane-toggle scenes at
+1280 × 800. Those scenes use the normal capture fixture and do not replay this
+held divider gesture. The source of the artifacts still needs verification.
+[Independent `main` captures](https://github.com/stokaro/arcforge/actions/runs/47157320129/artifacts/15752821053)
 
 [Raw debug comparison](https://github.com/stokaro/arcforge/actions/runs/47163595789/artifacts/15754332743) ·
 [Raw release comparison](https://github.com/stokaro/arcforge/actions/runs/47162961429/artifacts/15755191176)
