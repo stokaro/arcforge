@@ -1,0 +1,115 @@
+name: Portable archive path native probe
+
+on:
+  push:
+    branches: [probe/portable-archive-path-native]
+
+permissions:
+  contents: read
+
+env:
+  PRODUCT_SHA: 4ee40d46eed90476e1ac8304d608fd65a5f0a109
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 22
+    env:
+      TARGET: ${{ matrix.target }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product
+          persist-credentials: false
+      - name: Configure pinned Rust
+        working-directory: product
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup target add "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: product -> ../target
+          key: archive-path-probe
+          save-if: false
+      - name: Install Linux build and capture dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev \
+            xvfb xauth x11-utils openbox libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdotool tesseract-ocr fonts-dejavu
+          python3 -m pip install Pillow==11.3.0
+      - name: Install Windows capture dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: product
+        run: |
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+          python -m pip install Pillow==11.3.0
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to install Pillow' }
+          if (-not (Test-Path "${env:ProgramFiles}\Tesseract-OCR\tesseract.exe")) {
+            choco install tesseract --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to install Tesseract' }
+          }
+      - name: Build exact desktop source
+        working-directory: product
+        shell: bash
+        run: cargo build --locked --target "$TARGET" -p arcforge
+      - name: Replay Windows path clicks
+        if: runner.os == 'Windows'
+        env:
+          ARCFORGE_CAPTURE_ROOT: ${{ runner.temp }}/archive-path
+        shell: pwsh
+        run: |
+          python -B scripts/check_native_archive_path.py "target/$env:TARGET/debug/arcforge.exe" `
+            $env:ARCFORGE_CAPTURE_ROOT --ocr "${env:ProgramFiles}\Tesseract-OCR\tesseract.exe"
+      - name: Replay Openbox X11 path clicks
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 1
+          ARCFORGE_CAPTURE_ROOT: ${{ runner.temp }}/archive-path
+        run: |
+          # shellcheck disable=SC2016
+          xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -nolisten tcp' dbus-run-session -- bash -e -c '
+            openbox --sm-disable &
+            timeout 10 bash -c "until xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 0x; do sleep .1; done"
+            python3 -B scripts/check_native_archive_path.py "target/$TARGET/debug/arcforge" "$ARCFORGE_CAPTURE_ROOT"
+          '
+      - name: Verify the drag scroll regression test
+        if: ${{ !cancelled() }}
+        working-directory: product
+        shell: bash
+        run: cargo test --locked --target "$TARGET" -p arcforge-ui-egui --lib tests::drag_targets
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: archive-path-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/archive-path/0*.png
+            ${{ runner.temp }}/archive-path/last-frame.png
+            ${{ runner.temp }}/archive-path/replay.json
+            ${{ runner.temp }}/archive-path/arcforge.log
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Remove capture driver
+        if: always() && runner.os == 'Windows' && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        working-directory: product
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
