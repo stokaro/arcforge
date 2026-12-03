@@ -236,9 +236,10 @@ Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
 - #406: read less of the archive to list it.
 - Not filed yet: copy untouched members' packed data when saving a non-solid
   archive, so a delete or rename does not pack every file again.
-- Not filed yet, in rars: `extract_volumes_with_links` does not check RAR 5
-  volume numbers, so a missing volume shows as a decoding error instead of
-  "volume is out of order", which `test_volumes_with_options` reports.
+- #441, fixed in ArcForge's copy: `extract_volumes_with_links` did not
+  check RAR 5 volume numbers, so a missing volume showed as a decoding error
+  instead of "volume is out of order", which `test_volumes_with_options`
+  reports. It now checks the whole set before decoding.
 - Not filed yet, in rars: `repair_rev3_volumes_to` returns success with
   wrong volumes when it is given whole RAR 3 recovery volumes, a damaged
   recovery volume or a damaged data volume; rars has no parser for the

@@ -428,6 +428,8 @@ pub(crate) fn extract_volumes_with_links(
     open: &mut dyn FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
     links: Option<&mut LegacyLink<'_>>,
 ) -> Result<()> {
+    // The feed would find the same gap, but only once it reached it.
+    crate::volume_order::check_rar15_40_set(volumes)?;
     let allowance = &options.reader_allowance();
     let mut volumes = volumes.iter().cloned().map(Ok);
     let mut feed = VolumeFeed::complete(&mut volumes, options);

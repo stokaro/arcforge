@@ -356,7 +356,46 @@ member's host with its attributes. New members still get MS-DOS.
 - Found by: the review of ArcForge's RAR editing (#83).
 - Upstream: to be offered; upstream `main` at `0158a56` writes host 0.
 
+### Refuse a volume set out of order before decoding
+
+rars 0.13.2 checked the volume numbers of a whole RAR 5 set in
+`test_volumes_with_options`, `extract_volumes_to` and `volume_members`, but
+not in `extract_volumes_with_links`, which `extract_volumes_to_dir` also
+uses, nor in `rar50::extract_volumes_to` and
+`rar50::extract_volumes_to_with_redirections`. Those decoded across a
+missing, swapped or repeated volume, so a deleted volume showed as a
+decoding error such as "codec input is truncated" or "stored split file has
+mismatched packed and unpacked sizes", depending on the data. RAR 1.5 to 4
+sets with numbered end blocks got the right error, but only once extraction
+reached the volume, after the members before it had been written.
+
+The typed RAR 5 and RAR 1.5 to 4 volume extractors, which every whole-set
+entry point goes through, now check the set before they decode anything and
+refuse it with the error `test_volumes_with_options` gives, "in volume N:
+volume is out of order". The rules are those of `volume_order`: RAR 5
+numbers each volume from the start of the set, and RAR 1.5 to 4 counts on
+from the volume before when both record a number. RAR 1.3 and 2.0 volumes,
+and RAR 3.00 ones, whose end blocks carry no number, still have nothing to
+check. Volumes handed over as they arrive (`Archive::extract_with_volumes`,
+`extract_engine::walk_selected_volumes`) are still checked one by one as
+they come, so a selection that ends before a gap still extracts.
+
+- Files: `src/volume_order.rs` (`check_rar50_set`, `check_rar15_40_set`),
+  `src/rar50/extract.rs`, `src/rar15_40/extract.rs`,
+  `src/extraction_links.rs` (documentation).
+- Tests: `tests/volume_set_order.rs` copies `htb_multivol` and
+  `solid_multivol` (RAR 5) and `rev_newstyle` (RAR 4.20) into a scratch
+  directory, deletes the second volume, swaps the second and third, or adds
+  a copy of the second, and checks that `extract_volumes_with_links`,
+  `extract_volumes_to`, `extract_volumes_to_dir` and the typed extractors
+  return the error `test_volumes_with_options` gives without opening a
+  member. Before the change `htb_multivol` without its second volume failed
+  with "RAR 5 stored split file has mismatched packed and unpacked sizes",
+  and the RAR 4 set opened its member before the refusal.
+- Issue: #441.
+- Upstream: to be offered.
+
 ### Manifest
 
-`Cargo.toml` registers the four new test targets, since the published
+`Cargo.toml` registers the five new test targets, since the published
 manifest lists its tests explicitly.

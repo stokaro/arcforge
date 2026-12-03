@@ -2190,6 +2190,8 @@ fn extract_volumes_to_impl(
     redirect: &mut dyn FnMut(&ExtractedEntryMeta, &FileRedirection) -> Result<()>,
     redirections: Redirections,
 ) -> Result<()> {
+    // The feed does not check RAR 5 numbers, so a gap would be decoded across.
+    crate::volume_order::check_rar50_set(volumes)?;
     let mut volumes = volumes.iter().cloned().map(Ok);
     let mut feed = VolumeFeed::complete(&mut volumes, options);
     extract_from_feed(&mut feed, options, open, redirect, redirections)

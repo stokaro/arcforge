@@ -92,7 +92,7 @@ quick open, a recovery record and high-precision times.
 | Read RAR 7 archives with dictionaries over 4 GiB (`v70`) | verified, 4224 MiB | rars lists, tests and extracts RAR 7.23's archive as UnRAR does with `-md4224m`; a 4 GiB limit refuses it before decoding. See [RAR 7 dictionaries over 4 GiB](#rar-7-dictionaries-over-4-gib) |
 | Solid, PPMd, all RAR 3 and RAR 5 filters | verified | 12 solid, 3 PPMd and 9 filter archives agree |
 | Passwords and encrypted headers, RAR 3 and RAR 5 | verified | All 20 encrypted archives agree; wrong and missing passwords fail cleanly |
-| Volumes, including solid volumes | verified | 11 volume sets agree; a missing or out-of-order volume is an error, though `extract_volumes_with_links` reports a RAR 5 gap only as a decoding error ([Recovery volumes](#recovery-volumes)) |
+| Volumes, including solid volumes | verified | 11 volume sets agree; a missing or out-of-order volume is an error. `extract_volumes_with_links` reported a RAR 5 gap only as a decoding error; ArcForge's copy names the volume since #441 ([Recovery volumes](#recovery-volumes)) |
 | Symbolic links, hard links, file copies | verified | Read and resolved; one crafted link differs, below |
 | Comments, quick open, recovery records, BLAKE2, times, owners | verified | Read and compared with UnRAR's listing |
 | SFX archives | verified | 2 agree |
@@ -372,6 +372,13 @@ so the error is a decoding one: "codec input is truncated", "RAR 5 block
 header checksum mismatch", or, for the rars set's stored data, "stored
 split file has mismatched packed and unpacked sizes". RAR 4 sets get "in
 volume 6: volume is out of order" from both.
+
+ArcForge's copy now checks the numbers of a whole set before it decodes
+anything, in `extract_volumes_with_links` and every other entry point that
+extracts a whole set, so these sets get "in volume 6: volume is out of
+order" from both functions (#441, see the
+[copy's modifications](../reference/rars.md#refuse-a-volume-set-out-of-order-before-decoding)).
+The messages above were recorded before that change.
 
 RAR 4 set, rebuilt with `rar15_40::repair_rev3_volumes_to`. The function
 takes each recovery volume's data and number, and the number of recovery

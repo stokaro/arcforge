@@ -137,6 +137,10 @@ impl Archive {
 /// Extract a volume set with the link and staging semantics of
 /// [`Archive::extract_with_links`]. Split legacy targets are verified after
 /// reassembly, and reported once at the final fragment.
+///
+/// A volume whose recorded number does not follow the one before it, because
+/// one is missing, swapped or given twice, is refused before anything is
+/// decoded, with the error [`crate::test_volumes_with_options`] gives.
 pub fn extract_volumes_with_links<F, L>(
     archives: &[Archive],
     options: ArchiveReadOptions<'_>,
