@@ -53,14 +53,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev \
-            xvfb xauth x11-utils openbox libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdotool tesseract-ocr fonts-dejavu
-          python3 -m pip install Pillow==11.3.0
+            xvfb xauth x11-utils openbox libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdotool tesseract-ocr fonts-dejavu python3-pil
       - name: Install Windows capture dependencies
         if: runner.os == 'Windows'
         shell: pwsh
-        working-directory: product
         run: |
-          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
           python -m pip install Pillow==11.3.0
           if ($LASTEXITCODE -ne 0) { throw 'Unable to install Pillow' }
           if (-not (Test-Path "${env:ProgramFiles}\Tesseract-OCR\tesseract.exe")) {
@@ -71,6 +68,11 @@ jobs:
         working-directory: product
         shell: bash
         run: cargo build --locked --target "$TARGET" -p arcforge
+      - name: Load the pinned Windows capture driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: product
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Replay Windows path clicks
         if: runner.os == 'Windows'
         env:
@@ -89,7 +91,7 @@ jobs:
           xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -nolisten tcp' dbus-run-session -- bash -e -c '
             openbox --sm-disable &
             timeout 10 bash -c "until xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 0x; do sleep .1; done"
-            python3 -B scripts/check_native_archive_path.py "target/$TARGET/debug/arcforge" "$ARCFORGE_CAPTURE_ROOT"
+            /usr/bin/python3 -B scripts/check_native_archive_path.py "target/$TARGET/debug/arcforge" "$ARCFORGE_CAPTURE_ROOT"
           '
       - name: Verify the drag scroll regression test
         if: ${{ !cancelled() }}
