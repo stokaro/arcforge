@@ -1,0 +1,75 @@
+name: Windows ARM64 Open With native pointer probe
+
+on:
+  push:
+    branches: [probe/windows-arm64-open-with-hover]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    env:
+      TARGET: aarch64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-pc-windows-msvc
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted Windows ARM64 native desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify unchanged production application source
+        run: git diff --exit-code e47396401fe1ed3100358c109eabf75f3e92dd7d HEAD -- apps crates Cargo.toml Cargo.lock vendor
+      - name: Install pinned Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: aarch64-pc-windows-msvc
+          save-if: false
+      - name: Build native capture application
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare pinned Windows software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Drive the repository's native GUI scenarios
+        continue-on-error: true
+        run: cargo xtask gui-capture --target $env:TARGET --directory "$env:RUNNER_TEMP/arcforge-arm64-menu"
+      - name: Check the real Open With submenu and its bitmap
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'arcforge-arm64-menu'
+          $scene = '11-entry-context-menu'
+          $report = Get-Content -Raw (Join-Path $root "$scene-native-menu.stdout.log") | ConvertFrom-Json
+          $popup = $report.open_with
+          $bitmap = Get-Content -Raw (Join-Path $root "client/$scene-bitmaps.json") | ConvertFrom-Json
+          if ($popup.status -ne 'captured' -or $popup.capture_mode -ne 'desktop-copy' -or
+              $popup.occlusion_check -ne 'verified-nine-points' -or $popup.input -ne 'pointer-hover' -or
+              -not $report.ownership_verified -or $popup.process_id -ne $report.process_id -or
+              $popup.parent_window_id -ne $report.window_id -or $popup.process_id -ne $bitmap.process_id -or
+              $popup.menu_handle -ne $bitmap.menu_handle -or $popup.parent_menu_handle -ne $bitmap.parent_menu_handle -or
+              $popup.dpi -ne $bitmap.application_dpi -or $popup.bitmap_positions.Count -lt 1 -or
+              $popup.bitmap_positions.Count -ne $bitmap.bitmaps.Count -or
+              -not (Test-Path -LiteralPath (Join-Path $root "$scene-open-with.png"))) {
+            throw "Native submenu evidence incomplete: $($popup | ConvertTo-Json -Compress)"
+          }
+          $size = [int][Math]::Floor(16.0 * $popup.dpi / 96.0 + 0.5)
+          for ($index = 0; $index -lt $bitmap.bitmaps.Count; $index++) {
+            $item = $bitmap.bitmaps[$index]
+            if ($item[0] -ne $popup.bitmap_positions[$index] -or $item[1][0] -ne $size -or $item[1][1] -ne $size) {
+              throw "Item $index did not have a verified $size-pixel Shell bitmap."
+            }
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "The actual Windows ARM64 popup reported $($popup.dpi) DPI with ${size}x${size} Shell bitmaps." -Encoding UTF8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-arm64-open-with-hover
+          path: |
+            ${{ runner.temp }}/arcforge-arm64-menu/11-entry-context-menu*
+            ${{ runner.temp }}/arcforge-arm64-menu/client/11-entry-context-menu*
+            ${{ runner.temp }}/arcforge-arm64-menu/*.json
+            ${{ runner.temp }}/arcforge-arm64-menu/*.log
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
