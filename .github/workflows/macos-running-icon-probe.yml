@@ -1,0 +1,44 @@
+name: macOS Finder and running icon evidence
+on:
+  push:
+    branches: [probe/macos-running-icon]
+permissions:
+  contents: read
+jobs:
+  icons:
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: macos-running-icon
+          cache-on-failure: true
+      - run: cargo xtask package --target "$TARGET"
+      - run: cargo xtask verify-package --target "$TARGET"
+      - name: Capture the launch surfaces in the native desktop
+        run: |
+          out="$RUNNER_TEMP/running-icon"
+          mkdir -p "$out/captures/settings"
+          ditto -x -k "dist/arcforge-0.1.0-dev-$TARGET.zip" "$out"
+          app="$out/arcforge-0.1.0-dev-$TARGET/ArcForge.app"
+          git rev-parse HEAD^ > "$out/captures/source.txt"
+          sw_vers > "$out/captures/os.txt"
+          sips -g pixelWidth -g pixelHeight -g hasAlpha "$app/Contents/Resources/ArcForge-Running.png" > "$out/captures/rgba.txt"
+          swiftc scripts/check_macos_running_icon.swift -o "$RUNNER_TEMP/check-macos-running-icon"
+          "$RUNNER_TEMP/check-macos-running-icon" "$app" "$out/captures"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-running-icon
+          path: |
+            ${{ runner.temp }}/running-icon/captures/*.png
+            ${{ runner.temp }}/running-icon/captures/*.txt
+          retention-days: 7
