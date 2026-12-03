@@ -17,7 +17,12 @@ let out = URL(fileURLWithPath: args[2], isDirectory: true)
 app.executableURL = URL(fileURLWithPath: args[1])
 app.environment = env.merging(["ARCFORGE_PORTABLE_HOME": out.appendingPathComponent("settings").path, "ARCFORGE_DIVIDER_TRACE": out.appendingPathComponent("timing.csv").path]) { _, new in new }
 try app.run()
-defer { if app.isRunning { app.terminate() } }
+defer {
+    if app.isRunning {
+        app.terminate()
+        for _ in 0..<100 where app.isRunning { pause(0.01) }
+    }
+}
 func window() -> (CGWindowID, CGRect)? {
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
     let owned = windows.filter {
@@ -88,7 +93,7 @@ pause(0.10)
 try post(.leftMouseDown, pointer)
 defer { try? post(.leftMouseUp, pointer, validate: false) }
 pause(0.13)
-var events = ["sequence,clock_ms,pointer_x,phase"]
+var events = ["sequence,clock_ms,pointer_x,phase,scheduled_ms,post_call_ms"]
 let interval: UInt64 = 8_333_333
 let startedAt = DispatchTime.now()
 var next = startedAt
@@ -106,8 +111,12 @@ for (phase, widths) in [
         }
         pointer.x = Double(x)
         let postedAt = DispatchTime.now()
-        events.append("\(seq),\(Double(postedAt.uptimeNanoseconds - startedAt.uptimeNanoseconds) / 1e6),\(x),\(phase)")
         try post(.leftMouseDragged, pointer, validate: false)
+        let returnedAt = DispatchTime.now()
+        let sent = Double(postedAt.uptimeNanoseconds - startedAt.uptimeNanoseconds) / 1e6
+        let scheduled = Double(next.uptimeNanoseconds - startedAt.uptimeNanoseconds) / 1e6
+        let duration = Double(returnedAt.uptimeNanoseconds - postedAt.uptimeNanoseconds) / 1e6
+        events.append("\(seq),\(sent),\(x),\(phase),\(scheduled),\(duration)")
         next = postedAt + .nanoseconds(Int(interval))
     }
 }
