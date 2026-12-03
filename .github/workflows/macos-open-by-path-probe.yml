@@ -1,0 +1,53 @@
+name: macOS Open by Path probe
+
+on:
+  push:
+    branches: [probe/macos-open-by-path-single-line]
+
+permissions:
+  contents: read
+
+jobs:
+  appkit:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: native-gui-macos-26
+          save-if: false
+      - name: Build the native workspace
+        run: cargo build --locked --target "$TARGET" -p arcforge
+      - name: Exercise the AppKit path sheet
+        run: |
+          out="$RUNNER_TEMP/arcforge-open-by-path"
+          mkdir -p "$out/settings"
+          git rev-parse HEAD^ > "$out/application-source.txt"
+          sw_vers > "$out/platform.txt"
+          python3 scripts/generate_ui_fixture.py "$out/First.zip"
+          python3 scripts/generate_ui_fixture.py "$out/Second Archive.zip" --images
+          printf '%s\n' '{"appearance":"light","window":{"width":944,"height":620}}' > "$out/settings/settings.json"
+          shasum -a 256 "$out/First.zip" "$out/Second Archive.zip" > "$RUNNER_TEMP/path-fixtures.sha256"
+          swiftc scripts/check_macos_open_by_path.swift -o "$RUNNER_TEMP/check-macos-open-by-path"
+          "$RUNNER_TEMP/check-macos-open-by-path" "target/$TARGET/debug/arcforge" "$out"
+          shasum -a 256 -c "$RUNNER_TEMP/path-fixtures.sha256"
+      - name: Upload the AppKit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-open-by-path
+          path: |
+            ${{ runner.temp }}/arcforge-open-by-path/*.png
+            ${{ runner.temp }}/arcforge-open-by-path/*.json
+            ${{ runner.temp }}/arcforge-open-by-path/*.txt
+          retention-days: 7
+          if-no-files-found: warn
