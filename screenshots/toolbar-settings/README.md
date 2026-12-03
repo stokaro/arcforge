@@ -1,6 +1,48 @@
 # Customize the desktop toolbar
 
-These are full native window captures from the ArcForge desktop at implementation commit `4de4fe2168a22c3c0bc4acb54624075c5e52d0d2`. The five changed production files were checked against this commit after the capture. The other changes since the streamed build are tests and documentation.
+These are captures of the actual ArcForge workspace and Settings window. Each desktop section records the build and scope of its replay.
+
+## Windows 11 ARM64 and Windows Server 2025 x64
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47216327448)
+used verified Windows packages from
+`5a3b6b365af8184ee7182e9a671bf16663bcc7b6`. The hosted desktops ran Windows 11
+build 26200 on ARM64 and Windows Server 2025 build 26100 on x64, at 96 DPI with
+light appearance and software OpenGL. The frames include the real DWM captions.
+The [replay source](https://github.com/stokaro/arcforge/blob/8d136b4661c6f147e696e0e3d414edc26179409b/scripts/check_windows_toolbar_settings.ps1)
+uses a fresh portable home and an empty workspace. It sends system pointer and
+keyboard events, checks which window owns focus, and reads the saved settings
+after each change. The workflow logs restoration of the original input desktop.
+
+| Scene and observed state | Windows 11 ARM64 | Windows Server 2025 x64 |
+| --- | --- | --- |
+| Fresh startup. Files and Open are visible and the disabled Add files and Extract labels fit. | [Startup](windows-11-arm64/01-default-toolbar.png) | [Startup](windows-server-2025-x64/01-default-toolbar.png) |
+| Ctrl+, opens a separate Settings window. Click Toolbar to see the command list and reorder controls at 500 × 500 client pixels. | [Toolbar page](windows-11-arm64/02-toolbar-settings.png) | [Toolbar page](windows-server-2025-x64/02-toolbar-settings.png) |
+| Select Open and click Move up. Clear Show beside Files and choose Text only. | [Custom Settings](windows-11-arm64/03-customized-settings.png) | [Custom Settings](windows-server-2025-x64/03-customized-settings.png) |
+| Escape restores workspace focus. The strip starts with Open and omits the Files button. The Files pane stays open. | [Updated toolbar](windows-11-arm64/04-customized-live.png) | [Updated toolbar](windows-server-2025-x64/04-customized-live.png) |
+| Close ArcForge, add an unrecognized command ID to its saved settings, and launch a new process. The visible toolbar retains the chosen order, hidden Files button, and text labels. | [Restart](windows-11-arm64/05-persisted-after-restart.png) | [Restart](windows-server-2025-x64/05-persisted-after-restart.png) |
+| Reopen Toolbar Settings and set the client to its 360 × 300 minimum. Restore defaults remains visible below the scrolling list. | [Minimum size](windows-11-arm64/06-compact-settings.png) | [Minimum size](windows-server-2025-x64/06-compact-settings.png) |
+| Click Restore defaults. The workspace returns to Automatic labels and the nine standard commands in default order. The unrecognized ID remains in settings for newer builds. | [Restored toolbar](windows-11-arm64/07-restored-toolbar.png) | [Restored toolbar](windows-server-2025-x64/07-restored-toolbar.png) |
+
+The final replay restored defaults on the first click on both architectures.
+Two earlier ARM64 replays did not observe a reset after the first click at
+minimum size. [Earlier replay](https://github.com/stokaro/arcforge/actions/runs/47214959110)
+
+The compact footer, mode labels, checkboxes, and disabled command labels are
+legible. The Settings frame is 502 × 532 pixels including the caption at the
+default size and 362 × 332 at the minimum. The workspace grew from 922 × 642
+to 922 × 673 pixels after restart on both targets. The replay covers the
+empty workspace at one display scale. Selection and previews are exercised
+in the [desktop workspace gallery](../desktop-workspace/README.md).
+
+UI Automation could locate controls in the workspace but reported zero
+descendants for the ArcForge Settings window on both targets, despite the
+visible Toolbar page. The Settings clicks use positions measured in the
+composed frames. This establishes pointer interaction. Settings control
+exposure and Narrator behavior remain open in [#41](https://github.com/stokaro/arcforge/issues/41).
+
+[ARM64 replay results](windows-11-arm64/replay.json) ·
+[x64 replay results](windows-server-2025-x64/replay.json)
 
 ## Linux X11
 
@@ -71,6 +113,9 @@ in the same session.
 | [04 · Scroll at the minimum](plasma-wayland/04-minimum-scrolled.png) | Reopen Toolbar Settings, shrink it to 360 × 300 and scroll the list with the wheel. The list moves under the stationary action row. |
 | [05 · Restored defaults](plasma-wayland/05-restored.png) | Click Restore defaults while scrolled. The app saves Automatic labels and all nine visible commands in default order. The workspace shows the Files button first and retains the selected archive row. |
 
-## Other desktops
+## macOS
 
-The Windows x64 all-targets Clippy check and macOS ARM64 `cargo xtask check` passed at the implementation commit. The tests drive the Settings controls, read the saved configuration into a new workspace, render its toolbar, and exercise reset and closing search when Search is hidden. Native Windows Settings and native macOS customization captures remain open in [#149](https://github.com/stokaro/arcforge/issues/149). The [desktop workspace gallery](../desktop-workspace/README.md) records the existing Windows and macOS controls separately.
+Native AppKit customization, relaunch, and reset still need a replay in
+[#149](https://github.com/stokaro/arcforge/issues/149). The
+[toolbar visibility captures](../toolbar-visibility/README.md) exercise
+hiding and restoring the native toolbar from View.
