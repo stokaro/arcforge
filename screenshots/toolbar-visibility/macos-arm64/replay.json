@@ -1,0 +1,14 @@
+{
+  "input" : "Accessibility AXPress on owned AppKit View items",
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "scale" : 1,
+  "source_commit" : "c8f69d8e4b6aaddddc31ab443266b044b42e42d2",
+  "window_pixels" : [
+    1024,
+    674
+  ],
+  "window_points" : [
+    1024,
+    674
+  ]
+}

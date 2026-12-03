@@ -14,6 +14,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Linux Open With application chooser](linux-open-with/README.md) | Owned application dialogs on GNOME and Plasma Wayland, confirmed handoff, cancellation, and Stop |
 | [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Toolbar settings](toolbar-settings/README.md) | Linux X11, Mutter Wayland, and Plasma Wayland Settings, customization after restart, and Restore defaults |
+| [Toolbar visibility](toolbar-visibility/README.md) | Windows and Openbox X11 command-strip toggles, Linux restart and independent search, and the macOS AppKit regression |
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |
 | [Archive workspace in Plasma Wayland](plasma-wayland/README.md) | View menu, pane motion, outside-window selection, compact Outline, and detached preview clipboard replay |

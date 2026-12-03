@@ -51,6 +51,7 @@ pub(super) enum Change {
     Favorites(Vec<FavoritePlace>),
     PaneSizes(PaneSizes),
     DesktopToolbar(DesktopToolbar),
+    DesktopToolbarVisible(bool),
     ResetOwned,
 }
 
@@ -82,6 +83,7 @@ impl Change {
             Self::Favorites(places) => settings.set_favorite_places(places),
             Self::PaneSizes(sizes) => settings.set_pane_sizes(*sizes),
             Self::DesktopToolbar(layout) => settings.set_desktop_toolbar(*layout),
+            Self::DesktopToolbarVisible(visible) => settings.set_desktop_toolbar_visible(*visible),
             Self::ResetOwned => settings.reset_owned(),
         }
     }
@@ -100,6 +102,7 @@ impl Change {
             Self::Favorites(_) => "Favorites",
             Self::PaneSizes(_) => "pane sizes",
             Self::DesktopToolbar(_) => "toolbar layout",
+            Self::DesktopToolbarVisible(_) => "toolbar visibility",
             Self::ResetOwned => "workspace settings",
         }
     }
@@ -417,6 +420,7 @@ impl ArchiveWorkspace {
 
     fn reset_owned_settings(&mut self, context: &egui::Context) {
         self.desktop_toolbar_layout = DesktopToolbar::default();
+        self.show_desktop_toolbar = true;
         self.appearance = Appearance::System;
         super::appearance::apply(context, self.appearance);
         self.zip_write_profile = ZipWriteProfile::default();
@@ -490,6 +494,7 @@ impl ArchiveWorkspace {
         match Settings::load(&path) {
             Ok(settings) => {
                 self.desktop_toolbar_layout = settings.desktop_toolbar();
+                self.show_desktop_toolbar = settings.desktop_toolbar_visible();
                 self.appearance = settings.appearance();
                 self.zip_write_profile = settings.zip_write_profile();
                 self.set_hidden_files_shown(settings.show_hidden_files());

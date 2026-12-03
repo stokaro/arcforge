@@ -37,6 +37,7 @@ const SCHEMA_VERSION: &str = "schema_version";
 const FAVORITE_PLACES: &str = "favorite_places";
 const PANE_SIZES: &str = "pane_sizes";
 const DESKTOP_TOOLBAR: &str = "desktop_toolbar";
+const DESKTOP_TOOLBAR_VISIBLE: &str = "desktop_toolbar_visible";
 
 /// Settings written by this ArcForge version. Missing versions are the
 /// original schema and migrate in memory; future versions retain their value.
@@ -341,6 +342,15 @@ impl Settings {
         layout
     }
 
+    pub fn desktop_toolbar_visible(&self) -> bool {
+        self.flag(DESKTOP_TOOLBAR_VISIBLE, true)
+    }
+
+    pub fn set_desktop_toolbar_visible(&mut self, visible: bool) {
+        self.values
+            .insert(DESKTOP_TOOLBAR_VISIBLE.into(), Value::from(visible));
+    }
+
     pub fn set_desktop_toolbar(&mut self, layout: DesktopToolbar) {
         let mut previous = self
             .values
@@ -631,6 +641,7 @@ impl Settings {
             FAVORITE_PLACES,
             PANE_SIZES,
             DESKTOP_TOOLBAR,
+            DESKTOP_TOOLBAR_VISIBLE,
         ] {
             self.values.remove(key);
         }
@@ -1101,7 +1112,7 @@ mod tests {
         let path = folder.0.join("settings.json");
         fs::write(
             &path,
-            br#"{"appearance":"dark","favorite_places":[],"desktop_toolbar":{"labels":"text"},"extension":{"keep":true}}"#,
+            br#"{"appearance":"dark","favorite_places":[],"desktop_toolbar":{"labels":"text"},"desktop_toolbar_visible":false,"extension":{"keep":true}}"#,
         )
         .unwrap();
         update(&path, Settings::reset_owned).unwrap();
@@ -1110,6 +1121,8 @@ mod tests {
         assert!(reset.get(APPEARANCE).is_none());
         assert!(reset.get(FAVORITE_PLACES).is_none());
         assert!(reset.get(DESKTOP_TOOLBAR).is_none());
+        assert!(reset.get(DESKTOP_TOOLBAR_VISIBLE).is_none());
+        assert!(Settings::load(&path).unwrap().desktop_toolbar_visible());
         assert_eq!(reset[SCHEMA_VERSION], CURRENT_SETTINGS_VERSION);
     }
 
