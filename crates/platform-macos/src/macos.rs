@@ -2033,7 +2033,8 @@ impl NativeShell {
         }
         render_view.addSubview(&inspector_preview);
         let startup_open = NSButton::new(mtm);
-        startup_open.setTitle(&NSString::from_str("Open Archive…"));
+        let startup_open_label = NSString::from_str("Open Archive…");
+        startup_open.setTitle(&startup_open_label);
         startup_open.setBezelStyle(NSBezelStyle::Push);
         startup_open.setControlSize(NSControlSize::Large);
         startup_open.setHidden(true);
@@ -2041,8 +2042,17 @@ impl NativeShell {
         unsafe {
             startup_open.setTarget(Some(&*target));
             startup_open.setAction(Some(sel!(openStartupArchive:)));
+            let _: () = msg_send![&*startup_open, setAccessibilityLabel: &*startup_open_label];
+            let identifier = NSString::from_str("ArcForge.StartupOpenArchive");
+            let _: () = msg_send![&*startup_open, setAccessibilityIdentifier: &*identifier];
         }
-        render_view.addSubview(&startup_open);
+        // AccessKit owns the accessibility children of the WinitView.
+        // A sibling provides the native control to AppKit's accessibility tree.
+        frame_view.addSubview_positioned_relativeTo(
+            &startup_open,
+            NSWindowOrderingMode::Above,
+            Some(&render_view),
+        );
         let files_search = NSSearchField::new(mtm);
         let search_label = NSString::from_str("Search Files");
         files_search.setPlaceholderString(Some(&search_label));
@@ -2384,10 +2394,10 @@ impl NativeShell {
             } else {
                 self.render_view.bounds().size.height - y - height
             };
-            button.setFrame(NSRect::new(
-                NSPoint::new(x, origin),
-                NSSize::new(width, height),
-            ));
+            let rect = NSRect::new(NSPoint::new(x, origin), NSSize::new(width, height));
+            // SAFETY: The installed button and its parent share the retained window.
+            let parent = unsafe { button.superview() };
+            button.setFrame(self.render_view.convertRect_toView(rect, parent.as_deref()));
         }
     }
 
