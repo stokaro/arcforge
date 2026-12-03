@@ -245,6 +245,7 @@ pub struct ToolbarState {
     pub inspector_width: u16,
     pub inspector_fraction_per_mille: u16,
     pub inspector_in_titlebar: bool,
+    pub inspector_has_archive: bool,
     pub inspector_tab: u8,
     /// Native titlebar overlays must not sit above an egui-owned modal.
     pub titlebar_overlays_visible: bool,
@@ -561,6 +562,7 @@ pub struct ArchiveWorkspace {
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
+    native_open_archive_control: Option<(egui::Rect, bool)>,
     native_filename_review_attached: bool,
     native_workspace_colors: Option<NativeWorkspaceColors>,
     native_text_editing: bool,
@@ -800,6 +802,7 @@ impl ArchiveWorkspace {
             native_archive_path_bounds: None,
             native_files_controls: None,
             native_preview_control: None,
+            native_open_archive_control: None,
             native_filename_review_attached: false,
             native_workspace_colors: None,
             native_text_editing: false,
@@ -1025,6 +1028,7 @@ impl ArchiveWorkspace {
                 .round()
                 .clamp(0.0, 1_000.0) as u16,
             inspector_in_titlebar: self.native_inspector_in_titlebar,
+            inspector_has_archive: has_archive,
             inspector_tab: self.inspector_tab,
             titlebar_overlays_visible: !self.show_open_path,
             archive_view: self.view_mode,
@@ -2091,6 +2095,7 @@ impl ArchiveWorkspace {
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
         self.native_preview_control = None;
+        self.native_open_archive_control = None;
         let retina = typography::uses_retina_text(ui.ctx());
         match self.style_retina.replace(retina) {
             None => {
@@ -3660,6 +3665,10 @@ impl ArchiveWorkspace {
         self.native_preview_control
     }
 
+    pub fn native_open_archive_control(&self) -> Option<(egui::Rect, bool)> {
+        self.native_open_archive_control
+    }
+
     fn preview_window_button(&mut self, ui: &mut egui::Ui) {
         if ui
             .add_enabled(
@@ -4651,10 +4660,26 @@ impl ArchiveWorkspace {
             ui.add_space(12.0);
             ui.label(egui::RichText::new("Drop an archive here to open").color(quiet_color(ui)));
             ui.add_space(16.0);
-            if ui
+            let open_size = egui::vec2(150.0, 32.0);
+            if cfg!(target_os = "macos") && self.native_toolbar_attached {
+                let sense = if self.workspace_idle() && !self.show_open_path {
+                    egui::Sense::focusable_noninteractive()
+                } else {
+                    egui::Sense::hover()
+                };
+                let (bounds, response) = ui.allocate_exact_size(open_size, sense);
+                if ui.clip_rect().contains_rect(bounds) {
+                    // Transfer keyboard focus from the renderer to the AppKit button.
+                    let focus = response.gained_focus();
+                    if focus {
+                        response.surrender_focus();
+                    }
+                    self.native_open_archive_control = Some((bounds, focus));
+                }
+            } else if ui
                 .add_enabled(
                     self.workspace_idle(),
-                    egui::Button::new("Open archive…").min_size(egui::vec2(150.0, 32.0)),
+                    egui::Button::new("Open archive…").min_size(open_size),
                 )
                 .clicked()
             {
@@ -6765,23 +6790,14 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
-                if self.uses_inspector_tabs() {
-                    self.tabbed_inspector(ui, document.as_deref());
-                    return;
-                }
                 let Some(document) = document else {
-                    egui::Panel::top("empty_inspector_properties")
-                        .exact_size(190.0)
-                        .frame(egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(18, 20)))
-                        .show(ui, |ui| {
-                            centered_heading(ui, "No files selected");
-                            ui.add_space(18.0);
-                            for label in ["Path", "Kind", "Size", "Modified"] {
-                                inspector_property(ui, label, "");
-                            }
-                        });
+                    Self::empty_inspector(ui);
                     return;
                 };
+                if self.uses_inspector_tabs() {
+                    self.tabbed_inspector(ui, &document);
+                    return;
+                }
                 let height = ui.available_height();
                 let compact = ui.available_width() < 150.0;
                 let checksum_height = if compact { 108.0_f32.min(height * 0.45) } else { 68.0 };
@@ -6878,7 +6894,34 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn tabbed_inspector(&mut self, ui: &mut egui::Ui, document: Option<&PreparedDocument>) {
+    fn empty_inspector(ui: &mut egui::Ui) {
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(18, 16))
+            .show(ui, |ui| {
+                let color = quiet_color(ui);
+                let icon_size = ui.available_width().clamp(0.0, 36.0);
+                let message = egui::WidgetText::from(
+                    egui::RichText::new("Previews and file details appear here.").color(color),
+                )
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Wrap),
+                    ui.available_width(),
+                    egui::TextStyle::Body,
+                );
+                let height = icon_size + 8.0 + ui.spacing().item_spacing.y + message.size().y;
+                ui.add_space(((ui.available_height() - height) / 2.0).max(0.0));
+                ui.vertical_centered(|ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::Vec2::splat(icon_size), egui::Sense::hover());
+                    paint_icon(ui.painter(), rect, LineIcon::File, color);
+                    ui.add_space(8.0);
+                    ui.label(message);
+                });
+            });
+    }
+
+    fn tabbed_inspector(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         if self.uses_native_inspector_tabs() {
             // AppKit places its control in this region above the inspector.
             ui.add_space(48.0);
@@ -6900,19 +6943,6 @@ impl ArchiveWorkspace {
                 });
             horizontal_hairline(ui);
         }
-        let Some(document) = document else {
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(18, 16))
-                .show(ui, |ui| {
-                    centered_heading(ui, "No files selected");
-                    ui.add_space(18.0);
-                    for label in ["Path", "Kind", "Size", "Modified"] {
-                        inspector_property(ui, label, "");
-                    }
-                });
-            return;
-        };
-
         if self.inspector_tab == 2 {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(12, 12))

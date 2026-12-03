@@ -848,6 +848,12 @@ define_class!(
             self.enqueue(Command::RefreshSelectedPlace);
         }
 
+        // SAFETY: Installed only on the startup NSButton.
+        #[unsafe(method(openStartupArchive:))]
+        fn open_startup_archive(&self, _sender: &NSButton) {
+            self.perform(Action::Open);
+        }
+
         #[unsafe(method(openInspectorPreview:))]
         fn open_inspector_preview(&self, _sender: &NSButton) {
             self.enqueue(Command::OpenPreviewWindow);
@@ -1800,6 +1806,7 @@ pub struct NativeShell {
     render_view: Retained<NSView>,
     inspector_tabs: Retained<NSControl>,
     inspector_preview: Retained<NSButton>,
+    startup_open: Retained<NSButton>,
     previous_inspector_tab: Cell<u8>,
     files_search: Retained<NSSearchField>,
     files_refresh: Retained<NSButton>,
@@ -2025,6 +2032,17 @@ impl NativeShell {
             let _: () = msg_send![&*inspector_preview, setAccessibilityLabel: &*preview_label];
         }
         render_view.addSubview(&inspector_preview);
+        let startup_open = NSButton::new(mtm);
+        startup_open.setTitle(&NSString::from_str("Open Archive…"));
+        startup_open.setBezelStyle(NSBezelStyle::Push);
+        startup_open.setControlSize(NSControlSize::Large);
+        startup_open.setHidden(true);
+        // SAFETY: The shell retains the target and the action accepts NSButton.
+        unsafe {
+            startup_open.setTarget(Some(&*target));
+            startup_open.setAction(Some(sel!(openStartupArchive:)));
+        }
+        render_view.addSubview(&startup_open);
         let files_search = NSSearchField::new(mtm);
         let search_label = NSString::from_str("Search Files");
         files_search.setPlaceholderString(Some(&search_label));
@@ -2127,6 +2145,7 @@ impl NativeShell {
             render_view,
             inspector_tabs,
             inspector_preview,
+            startup_open,
             previous_inspector_tab: Cell::new(0),
             files_search,
             files_refresh,
@@ -2338,15 +2357,34 @@ impl NativeShell {
         *self.target.ivars().preview_window_title.borrow_mut() = title;
     }
 
+    pub fn update_startup_open(&self, placement: Option<([f64; 4], bool)>, enabled: bool) {
+        self.startup_open.setEnabled(enabled);
+        self.position_workspace_button(&self.startup_open, placement.map(|(bounds, _)| bounds));
+        if placement.is_some_and(|(_, focus)| focus && enabled) {
+            self.window.makeFirstResponder(Some(&self.startup_open));
+        } else if (placement.is_none() || !enabled)
+            && self
+                .window
+                .firstResponder()
+                .is_some_and(|responder| std::ptr::addr_eq(&*responder, &*self.startup_open))
+        {
+            self.window.makeFirstResponder(Some(&self.render_view));
+        }
+    }
+
     pub fn update_inspector_preview(&self, bounds: Option<[f64; 4]>) {
-        self.inspector_preview.setHidden(bounds.is_none());
+        self.position_workspace_button(&self.inspector_preview, bounds);
+    }
+
+    fn position_workspace_button(&self, button: &NSButton, bounds: Option<[f64; 4]>) {
+        button.setHidden(bounds.is_none());
         if let Some([x, y, width, height]) = bounds {
             let origin = if self.render_view.isFlipped() {
                 y
             } else {
                 self.render_view.bounds().size.height - y - height
             };
-            self.inspector_preview.setFrame(NSRect::new(
+            button.setFrame(NSRect::new(
                 NSPoint::new(x, origin),
                 NSSize::new(width, height),
             ));
@@ -2706,6 +2744,7 @@ impl NativeShell {
 
         let tabs_visible = inspector_visible
             && !state.inspector_in_titlebar
+            && state.inspector_has_archive
             && state.titlebar_overlays_visible
             && inspector_width >= 80.0
             && inspector_height >= 48.0;
@@ -3208,6 +3247,7 @@ impl Drop for NativeShell {
         self.archive_path.removeFromSuperview();
         self.inspector_tabs.removeFromSuperview();
         self.inspector_preview.removeFromSuperview();
+        self.startup_open.removeFromSuperview();
         self.split_view.removeFromSuperview();
         // SAFETY: split_controller is an NSViewController retained by
         // NativeShell and is not installed as the window's content controller.

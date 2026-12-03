@@ -630,14 +630,22 @@ impl NativeShell {
                             (bounds, query, refresh)
                         });
                 shell.update_files_controls(files_controls);
-                let preview_control = workspace
-                    .native_preview_control()
-                    .filter(|_| state.titlebar_overlays_visible);
+                let overlay_bounds = |rect: Option<eframe::egui::Rect>| {
+                    rect.filter(|_| state.titlebar_overlays_visible)
+                        .map(|rect| {
+                            [rect.left(), rect.top(), rect.width(), rect.height()]
+                                .map(|point| f64::from(point * zoom))
+                        })
+                };
                 shell.update_preview_window_title(workspace.preview_window_title());
-                shell.update_inspector_preview(preview_control.map(|rect| {
-                    [rect.left(), rect.top(), rect.width(), rect.height()]
-                        .map(|point| f64::from(point * zoom))
-                }));
+                shell.update_inspector_preview(overlay_bounds(workspace.native_preview_control()));
+                let startup_open =
+                    workspace
+                        .native_open_archive_control()
+                        .and_then(|(rect, focus)| {
+                            overlay_bounds(Some(rect)).map(|bounds| (bounds, focus))
+                        });
+                shell.update_startup_open(startup_open, state.can_open);
                 shell.update(
                     &native_state(state, zoom),
                     workspace
@@ -1278,6 +1286,7 @@ fn native_state(
         inspector_width: egui_to_native_points(state.inspector_width, zoom),
         inspector_fraction_per_mille: state.inspector_fraction_per_mille,
         inspector_in_titlebar: state.inspector_in_titlebar,
+        inspector_has_archive: state.inspector_has_archive,
         inspector_tab: state.inspector_tab,
         titlebar_overlays_visible: state.titlebar_overlays_visible,
         archive_view: {

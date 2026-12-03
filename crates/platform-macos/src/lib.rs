@@ -383,6 +383,7 @@ pub struct State {
     pub inspector_width: u16,
     pub inspector_fraction_per_mille: u16,
     pub inspector_in_titlebar: bool,
+    pub inspector_has_archive: bool,
     /// Selected native Inspector segment: overview, information, or Hex.
     pub inspector_tab: u8,
     /// AppKit overlays are hidden while an egui-owned modal covers the titlebar.
@@ -444,6 +445,7 @@ impl Default for State {
             inspector_width: 0,
             inspector_fraction_per_mille: 0,
             inspector_in_titlebar: true,
+            inspector_has_archive: false,
             inspector_tab: 0,
             titlebar_overlays_visible: true,
             archive_view: ArchiveView::Outline,
