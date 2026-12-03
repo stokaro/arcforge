@@ -562,7 +562,7 @@ pub struct ArchiveWorkspace {
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
-    native_open_archive_control: Option<(egui::Rect, bool)>,
+    native_startup_controls: [Option<(egui::Rect, bool)>; 2],
     native_filename_review_attached: bool,
     native_workspace_colors: Option<NativeWorkspaceColors>,
     native_text_editing: bool,
@@ -802,7 +802,7 @@ impl ArchiveWorkspace {
             native_archive_path_bounds: None,
             native_files_controls: None,
             native_preview_control: None,
-            native_open_archive_control: None,
+            native_startup_controls: [None; 2],
             native_filename_review_attached: false,
             native_workspace_colors: None,
             native_text_editing: false,
@@ -2095,7 +2095,7 @@ impl ArchiveWorkspace {
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
         self.native_preview_control = None;
-        self.native_open_archive_control = None;
+        self.native_startup_controls = [None; 2];
         let retina = typography::uses_retina_text(ui.ctx());
         match self.style_retina.replace(retina) {
             None => {
@@ -3665,8 +3665,9 @@ impl ArchiveWorkspace {
         self.native_preview_control
     }
 
-    pub fn native_open_archive_control(&self) -> Option<(egui::Rect, bool)> {
-        self.native_open_archive_control
+    /// The native Open Archive and New Archive positions and focus requests.
+    pub fn native_startup_controls(&self) -> [Option<(egui::Rect, bool)>; 2] {
+        self.native_startup_controls
     }
 
     fn preview_window_button(&mut self, ui: &mut egui::Ui) {
@@ -4605,7 +4606,9 @@ impl ArchiveWorkspace {
     }
 
     fn empty_workspace(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(((ui.available_height() - 235.0) / 2.0).max(24.0));
+        let native_startup = cfg!(target_os = "macos") && self.native_toolbar_attached;
+        let content_height = if native_startup { 270.0 } else { 235.0 };
+        ui.add_space(((ui.available_height() - content_height) / 2.0).max(24.0));
         ui.vertical_centered(|ui| {
             if self.current.is_some() {
                 ui.spinner();
@@ -4661,20 +4664,22 @@ impl ArchiveWorkspace {
             ui.label(egui::RichText::new("Drop an archive here to open").color(quiet_color(ui)));
             ui.add_space(16.0);
             let open_size = egui::vec2(150.0, 32.0);
-            if cfg!(target_os = "macos") && self.native_toolbar_attached {
+            if native_startup {
                 let sense = if self.workspace_idle() && !self.show_open_path {
                     egui::Sense::focusable_noninteractive()
                 } else {
                     egui::Sense::hover()
                 };
-                let (bounds, response) = ui.allocate_exact_size(open_size, sense);
-                if ui.clip_rect().contains_rect(bounds) {
-                    // Transfer keyboard focus from the renderer to the AppKit button.
-                    let focus = response.gained_focus();
-                    if focus {
-                        response.surrender_focus();
+                for placement in &mut self.native_startup_controls {
+                    let (bounds, response) = ui.allocate_exact_size(open_size, sense);
+                    if ui.clip_rect().contains_rect(bounds) {
+                        // AppKit owns the button once it receives keyboard focus.
+                        let focus = response.gained_focus();
+                        if focus {
+                            response.surrender_focus();
+                        }
+                        *placement = Some((bounds, focus));
                     }
-                    self.native_open_archive_control = Some((bounds, focus));
                 }
             } else if ui
                 .add_enabled(

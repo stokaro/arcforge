@@ -6206,7 +6206,8 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
     let empty = frame(&mut workspace);
     assert!(empty.contains("Drop an archive here to open"));
     assert!(empty.contains("Open archive…"));
-    assert!(workspace.native_open_archive_control().is_none());
+    assert!(empty.contains("New Archive…"));
+    assert_eq!(workspace.native_startup_controls(), [None; 2]);
     assert!(empty.contains("Previews and file details appear here."));
     assert!(!workspace.toolbar_state().inspector_has_archive);
     for label in [
@@ -6257,25 +6258,28 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn appkit_workspace_reserves_the_startup_button_only_without_an_archive() {
+fn appkit_workspace_reserves_both_startup_buttons_only_without_an_archive() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_native_toolbar_attached(true);
     let size = egui::vec2(1280.0, 800.0);
     let empty = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let (bounds, focus) = workspace
-        .native_open_archive_control()
-        .expect("native Open Archive button");
-    assert!(!focus);
+    let [open, create] = workspace.native_startup_controls();
+    let (open, open_focused) = open.expect("native Open Archive button");
+    let (create, create_focused) = create.expect("native New Archive button");
+    assert!(!open_focused && !create_focused);
     let (label, _) = painted_text_rect(&empty, "Drop an archive here to open").unwrap();
-    assert!(bounds.top() > label.bottom());
-    assert!((bounds.center().x - label.center().x).abs() <= 1.0);
+    assert!(open.top() > label.bottom());
+    assert!(create.top() > open.bottom());
+    assert!((open.center().x - label.center().x).abs() <= 1.0);
+    assert!((create.center().x - label.center().x).abs() <= 1.0);
     assert!(painted_text_rect(&empty, "Open archive…").is_none());
+    assert!(painted_text_rect(&empty, "New Archive…").is_none());
 
     let fixture = Fixture::new(b"guide.txt");
     workspace.document = Some(fixture.document());
     native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    assert!(workspace.native_open_archive_control().is_none());
+    assert_eq!(workspace.native_startup_controls(), [None; 2]);
 }
 
 #[test]

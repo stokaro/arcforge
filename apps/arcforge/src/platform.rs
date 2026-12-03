@@ -639,13 +639,12 @@ impl NativeShell {
                 };
                 shell.update_preview_window_title(workspace.preview_window_title());
                 shell.update_inspector_preview(overlay_bounds(workspace.native_preview_control()));
-                let startup_open =
-                    workspace
-                        .native_open_archive_control()
-                        .and_then(|(rect, focus)| {
-                            overlay_bounds(Some(rect)).map(|bounds| (bounds, focus))
-                        });
-                shell.update_startup_open(startup_open, state.can_open);
+                let startup_controls = workspace.native_startup_controls().map(|placement| {
+                    placement.and_then(|(rect, focus)| {
+                        overlay_bounds(Some(rect)).map(|bounds| (bounds, focus))
+                    })
+                });
+                shell.update_startup_controls(startup_controls, state.can_open);
                 shell.update(
                     &native_state(state, zoom),
                     workspace
