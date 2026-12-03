@@ -256,9 +256,51 @@ release, and the opposite pane held its position.
 | Both panes reopened in the 900-point client | [Frame](linux-wayland/gnome/04-panes-reopened-900.png) | [Frame](linux-wayland/plasma/04-panes-reopened-900.png) |
 | Measurements | [1100 points](linux-wayland/gnome/divider-1100.json) · [900 points](linux-wayland/gnome/divider-900.json) | [1100 points](linux-wayland/plasma/divider-1100.json) · [900 points](linux-wayland/plasma/divider-900.json) |
 
-The Windows ARM64 gesture, consumer Windows desktops, GNOME fractional
-scale, and steady divider motion with compositor animations enabled still
-need live verification.
+The Windows ARM64 gesture, consumer Windows desktops, and steady divider
+motion with compositor animations enabled still need live verification.
+
+### GNOME Shell Wayland at 125%
+
+The [Linux ARM64 release bundle](https://github.com/stokaro/arcforge/actions/runs/47132577992/artifacts/15738311545)
+from `e80b564f785adeda7e6120399c84976aa1360a75` ran on Ubuntu 24.04 ARM64
+with GNOME Shell 46.0 and Mutter 46.2. The light workspace starts without an
+archive, with two synthetic locations, Files at 220 pt and Inspector at
+330 pt. The originals are 1600 × 1000 Xvfb desktop captures.
+
+1. Enable Mutter's `scale-monitor-framebuffer` feature in the isolated
+   session and start GNOME Shell with the dummy 1440 × 900 output. Apply
+   scale 1.25 through `org.gnome.Mutter.DisplayConfig` and confirm the
+   active logical monitor reports 1.25. Disable animations through GNOME
+   Settings for this resize replay.
+2. Launch ArcForge as a Wayland client. Verify the app receives scale
+   150/120. The window settles at 900 × 450 logical points, with a
+   1125 × 563 buffer. Mutter displays the client at approximately one
+   outer screenshot pixel per logical point.
+3. Use XTEST on the outer display. At y = 328, grab Files at x = 435 and
+   move to 405, 441, 403, then 335 before releasing. Click Files at
+   (272, 175). Grab Inspector at x = 785 and move to 811, 760, 805,
+   then 890 before releasing. Click Inspector at (1059, 175).
+
+| State | Files | Inspector |
+| --- | --- | --- |
+| Outward drag stop | [224 px](linux-wayland/gnome-fractional/02-files-resized-while-held.png) | [355 px](linux-wayland/gnome-fractional/04-inspector-resized-while-held.png) |
+| Collapsed before mouse-up | [0 px](linux-wayland/gnome-fractional/03-files-collapsed-while-held.png) | [0 px](linux-wayland/gnome-fractional/05-inspector-collapsed-while-held.png) |
+| Both reopened at original widths | [218 px](linux-wayland/gnome-fractional/06-both-reopened.png) | [330 px](linux-wayland/gnome-fractional/06-both-reopened.png) |
+
+The opposite divider stays fixed on every stop. Measurements are in
+outer screenshot pixels. A separate run pulled the held Files divider
+back from x = 335 to x = 409 before release. Wayland delivered that
+motion to the ArcForge client, but [Files stayed collapsed](linux-wayland/gnome-fractional/07-files-stays-collapsed-on-reversal.png).
+That establishes a held-reversal gap in the tested revision. The successful
+mouse-up and toolbar replay covers a separate interaction.
+
+[Initial frame](linux-wayland/gnome-fractional/01-open.png) ·
+[Measurements](linux-wayland/gnome-fractional/divider-report.json) ·
+[Wayland protocol excerpt](linux-wayland/gnome-fractional/protocol-excerpt.txt) ·
+[Reversal protocol](linux-wayland/gnome-fractional/reversal-protocol-excerpt.txt) ·
+[Monitor state](linux-wayland/gnome-fractional/monitor-active.json) ·
+[Bundle manifest](linux-wayland/gnome-fractional/application-build-info.json) ·
+[Desktop package versions](linux-wayland/gnome-fractional/versions.txt)
 
 ### Plasma Wayland at 125%
 
