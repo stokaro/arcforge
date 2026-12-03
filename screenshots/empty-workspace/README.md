@@ -1,17 +1,18 @@
 # Empty archive workspace
 
-The empty Inspector displays a document icon and one hint. Opening an archive shows Archive Info until an entry is selected. On macOS, the startup Open Archive button uses AppKit and opens the same file panel as File → Open.
+The empty Inspector displays a document icon and one hint. Opening an archive shows Archive Info until an entry is selected. On macOS, AppKit presents both Open Archive and New Archive on the startup screen. They use the same commands as the File menu.
 
 ## macOS 26
 
-- Start ArcForge without an archive. The Files pane, drop target, AppKit Open Archive button, and empty Inspector are visible. [01 — Empty workspace](macos-26/01-empty-workspace.png)
-- Click the button. The system Open panel attaches to the archive window. [02 — Open panel](macos-26/02-open-panel.png)
+- Start ArcForge without an archive. The Files pane, drop target, AppKit startup buttons, and empty Inspector are visible. [01 — Empty workspace](macos-26/01-empty-workspace.png)
+- Click Open Archive. The system Open panel attaches to the archive window. [02 — Open panel](macos-26/02-open-panel.png)
 - Press Escape, focus the workspace, then use Tab. AppKit draws the keyboard focus ring on the button. Space opens the panel. [03 — Keyboard focus](macos-26/03-keyboard-focus.png)
-- Choose the fixture ZIP. The drop target and startup button give way to the archive table, and the Inspector shows Archive Info. [04 — Archive Info](macos-26/04-archive-info.png)
+- Click New Archive or press Command-N. Both open the native creation sheet. Escape returns to the empty workspace. [05 — New Archive](macos-26/05-new-archive-sheet.png)
+- Choose the fixture ZIP. The drop target and both startup buttons give way to the archive table, and the Inspector shows Archive Info. [04 — Archive Info](macos-26/04-archive-info.png)
 
-The probe used macOS 26.7.2 (25G332) ARM64 in light appearance at 1×. The 1024 × 718 desktop captures include the real toolbar and part of the Dock. At this compact width the table's trailing columns are offscreen. Application code was `8c48825066077db4eb459a81fd133984e812211c`. The hosted checkout `d25ae0228a7711d844552990872cbf42c8d2bdcd` added only the probe script and workflow. It ran `cargo build --locked --target aarch64-apple-darwin -p arcforge`, generated the fixture with `python3 scripts/generate_ui_fixture.py Startup.zip --images`, and verified that opening the fixture did not change it. [Hosted run](https://github.com/stokaro/arcforge/actions/runs/47086278922), [probe](https://github.com/stokaro/arcforge/blob/d25ae0228a7711d844552990872cbf42c8d2bdcd/scripts/check_macos_startup_open.swift), [input and Accessibility results](macos-26/appkit-startup-open.json)
+The probe used macOS 26.7.2 (25G332) ARM64 in light appearance at 1×. The 1024 × 718 desktop captures include the real toolbar and part of the Dock. At this compact width the table's trailing columns are offscreen. Application code was `3197a89`. The hosted checkout `a4b1b5bc127f6fe98fc0a90ce81b20a089f959f8` added only the probe script and workflow. It ran `cargo build --locked --target aarch64-apple-darwin -p arcforge`, generated the fixture with `python3 scripts/generate_ui_fixture.py Startup.zip --images`, and verified that opening the fixture did not change it. [Hosted run](https://github.com/stokaro/arcforge/actions/runs/47099200866), [probe](https://github.com/stokaro/arcforge/blob/a4b1b5bc127f6fe98fc0a90ce81b20a089f959f8/scripts/check_macos_startup_create.swift), [input and Accessibility results](macos-26/appkit-startup-create.json)
 
-The local macOS ARM64 `cargo xtask check` at the same application revision completed with 1,187 tests passed and 2 ignored. The probe verified AppKit accessibility discovery and keyboard focus. It did not exercise VoiceOver speech.
+The probe verified AppKit accessibility discovery, keyboard focus for Open Archive, and the New Archive button and shortcut. VoiceOver speech remains unverified.
 
 ## Ubuntu X11
 
