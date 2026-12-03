@@ -327,6 +327,46 @@ profiling those stages before introducing a persistent width cache.
 [Probe source](https://github.com/stokaro/arcforge/tree/b03530437a4a216002b37232c372be5af8e3ca62) ·
 [Raw artifact](https://github.com/stokaro/arcforge/actions/runs/47161115409/artifacts/15753504421)
 
+#### Skipping unchanged AppKit control values
+
+The [debug](https://github.com/stokaro/arcforge/actions/runs/47163595789) and
+[release](https://github.com/stokaro/arcforge/actions/runs/47162961429) runs compare
+four launches each, in baseline, changed-only, changed-only, baseline order.
+The changed-only variant compares current values before writing toolbar and
+menu properties and the window's edited state. Both variants keep the original
+AppKit divider geometry calls and use the same 32-pinned-folder fixture.
+The release run uses `cargo build --release --locked --target aarch64-apple-darwin -p arcforge`.
+The debug run uses the same command with the default Cargo profile. Both use a
+1× macOS 26.7.2 ARM64 hosted session. The table shows release medians for the
+AppKit stages and the 95th percentile of the composed sample intervals.
+
+| Launch | Title bar and toolbar | Pane geometry and layout | Menu | Composed sample interval, p95 |
+| --- | ---: | ---: | ---: | ---: |
+| [1. Baseline](macos-continuous-divider/appkit-control-writes/release/01-baseline/timing.csv) | 0.044 ms | 2.933 ms | 0.013 ms | 27.731 ms |
+| [2. Changed-only](macos-continuous-divider/appkit-control-writes/release/02-changed-only/timing.csv) | 0.052 ms | 4.508 ms | 0.019 ms | 45.698 ms |
+| [3. Changed-only](macos-continuous-divider/appkit-control-writes/release/03-changed-only/timing.csv) | 0.039 ms | 2.323 ms | 0.016 ms | 20.737 ms |
+| [4. Baseline](macos-continuous-divider/appkit-control-writes/release/04-baseline/timing.csv) | 0.039 ms | 2.250 ms | 0.012 ms | 40.136 ms |
+
+Pane geometry and layout take most of the time inside `NativeShell::update`.
+Skipping unchanged control values did not give a repeatable reduction in
+release sample intervals. Debug-only timing is more variable. The two
+changed-only runs took 7.343 and 6.837 ms at the median in the overall native
+stage. The baselines took 8.651 and 6.969 ms at the median.
+
+The release compositor recorded 302–410 complete frames per input sequence.
+The divider detector found the body edge in only 158–240 frames, so these
+captures cannot establish the size of the divider steps. The unaltered
+[release baseline after release](macos-continuous-divider/appkit-control-writes/release/01-baseline/after.png)
+is legible. [Release changed-only before the drag](macos-continuous-divider/appkit-control-writes/release/02-changed-only/before.png),
+[release changed-only after the drag](macos-continuous-divider/appkit-control-writes/release/02-changed-only/after.png),
+and [debug baseline after the drag](macos-continuous-divider/appkit-control-writes/debug/04-baseline/after.png)
+show horizontal rendering artifacts in the workspace while AppKit's buttons
+remain legible. The screenshots establish a capture problem across variants.
+The source of the artifacts still needs independent verification.
+
+[Raw debug comparison](https://github.com/stokaro/arcforge/actions/runs/47163595789/artifacts/15754332743) ·
+[Raw release comparison](https://github.com/stokaro/arcforge/actions/runs/47162961429/artifacts/15755191176)
+
 ## Reverse the same held drag on desktop dividers
 
 The original GNOME 125% build received a reverse pointer movement from
