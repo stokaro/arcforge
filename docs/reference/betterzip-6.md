@@ -579,7 +579,8 @@ during the same drag restores the pane and resumes resizing. The divider
 keeps its resting hairline during the gesture. An already pressed divider
 starts resizing after a point of horizontal motion. View and toolbar commands
 use the system-aware slide. [AppKit split-view collapse behavior](https://developer.apple.com/documentation/appkit/nssplitviewdelegate/splitview%28_%3Acancollapsesubview%3A%29)
-[Native first-movement comparison](../../screenshots/sidebar-resize/README.md#first-movement-of-a-held-divider)
+[Native first-movement comparison](../../screenshots/sidebar-resize/README.md#first-movement-of-a-held-divider) ·
+[Continuous divider motion traces](../../screenshots/sidebar-resize/README.md#continuous-files-divider-motion-on-macos)
 
 The Windows and Linux dividers collapse when pulled below their minimum.
 Pulling the same held divider back past that threshold reopens the pane and
