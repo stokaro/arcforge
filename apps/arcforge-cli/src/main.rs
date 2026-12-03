@@ -2748,6 +2748,49 @@ mod tests {
     }
 
     #[test]
+    fn extraction_text_names_the_file_whose_flush_failed() {
+        let report = ExtractionReport {
+            destination: "share/output".into(),
+            destination_created: true,
+            status: ExtractionStatus::Failed,
+            entries_planned: 3,
+            completed_entries: vec![0],
+            files_written: 1,
+            links_created: 0,
+            directories_created: 0,
+            directories_merged: 0,
+            replaced: Vec::new(),
+            kept_both: Vec::new(),
+            skipped: Vec::new(),
+            bytes_written: 11,
+            crc32_verified: false,
+            incomplete: Some(IncompleteExtractionEntry {
+                entry_id: 1,
+                path: "b.txt".into(),
+                bytes_written: 6,
+                replacing: false,
+            }),
+            error: Some(ArchiveError::Io(
+                "\"b.txt\" could not be flushed to the network volume: Disk quota exceeded".into(),
+            )),
+            download_mark: DownloadMarkOutcome::Absent,
+            metadata: None,
+            metadata_policy: None,
+            warnings: Vec::new(),
+        };
+        let output = extraction_report_output("snapshot", "revision", report, false);
+        assert_eq!(output.code, 4);
+        for line in [
+            "arcforge-cli: extraction failed: archive I/O failed: \"b.txt\" could not be flushed to the network volume: Disk quota exceeded\n",
+            "Completed entries: 1 of 3\n",
+            "Incomplete entry: 1 b.txt (6 bytes; not verified)\n",
+        ] {
+            assert!(output.text.contains(line), "{}", output.text);
+        }
+        assert!(!output.text.contains("CRC32 verified"), "{}", output.text);
+    }
+
+    #[test]
     fn extraction_text_prints_each_warning_on_its_own_line() {
         let report = |status| ExtractionReport {
             destination: "output".into(),

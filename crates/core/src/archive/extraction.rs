@@ -24,6 +24,7 @@ use unicode_normalization::UnicodeNormalization;
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
+use super::network_flush::{self, Volume};
 use super::placement::{
     BlockReason, ConflictChoice, Decision, ExistingKind, MAX_KEEP_BOTH, SkipReason, decide,
     keep_both_candidate, keep_both_name, probe,
@@ -1624,6 +1625,9 @@ enum TestStage {
     },
     /// A replacement's new copy is complete, just before the rename.
     BeforeReplace(EntryId),
+    /// The flush of a file on a network destination. An error here stands
+    /// for an error the flush reports.
+    Flush(EntryId),
 }
 #[cfg(test)]
 type TestHook<'a> = &'a dyn Fn(TestStage) -> io::Result<()>;
@@ -1860,6 +1864,7 @@ fn extract_impl(
         if matches!(root, Root::New(_)) {
             marker.directory(&root_dir)?;
         }
+        let volume = Volume::of(&root_dir, &display_root);
         let mut pending_directories = Vec::new();
         #[cfg(test)]
         if let Some(hook) = hook {
@@ -1887,6 +1892,7 @@ fn extract_impl(
                 local_bytes: 0,
                 link_bytes: 0,
                 links: links::Links::new(&plan, snapshot),
+                volume,
                 #[cfg(test)]
                 hook,
             };
@@ -2003,6 +2009,9 @@ struct Output<'j, 'p> {
     /// Link targets the stream read, which it counts but no file holds.
     link_bytes: u64,
     links: links::Links<'p>,
+    /// The destination's volume. On a network volume each file is flushed
+    /// before it counts.
+    volume: Volume,
     #[cfg(test)]
     hook: Option<TestHook<'j>>,
 }
@@ -2210,14 +2219,28 @@ impl<'p> Output<'_, 'p> {
                     }
                 }
             };
+            // A network file system may report a write error, such as a
+            // full quota or a lost connection, only when the file is
+            // flushed or closed. There each file is flushed before it
+            // counts, and before its times are set, so the error fails
+            // this entry instead of leaving a verified CRC for data the
+            // server never stored.
+            if self.volume == Volume::Network {
+                #[cfg(test)]
+                if let Some(hook) = self.hook {
+                    hook(TestStage::Flush(entry.entry_id))
+                        .map_err(|error| flush_failed(&output_path, &error))?;
+                }
+                network_flush::flush(&file).map_err(|error| flush_failed(&output_path, &error))?;
+            }
             if verified && let Some(metadata) = restore {
                 applied_metadata = Some(metadata.restore_file(&file, &output_path));
             }
             // A replacement is flushed before it is renamed over the
             // existing file, so a crash cannot leave an empty file in
-            // its place. A new file is not: extraction promises no
-            // crash durability for the tree, and a flush per file (a
-            // full drive-cache flush on macOS) made a 2,841-file
+            // its place. A new file on a local disk is not: extraction
+            // promises no crash durability for the tree, and a flush per
+            // file (a full drive-cache flush on macOS) made a 2,841-file
             // archive take 11 s instead of under 1 s.
             if matches!(how, WriteKind::Replace { .. }) {
                 file.sync_all()?;
@@ -2348,6 +2371,13 @@ impl<'p> Output<'_, 'p> {
         self.publish(None);
         Ok(true)
     }
+}
+
+/// The error for a file whose flush failed on a network destination.
+fn flush_failed(path: &str, error: &io::Error) -> ArchiveError {
+    ArchiveError::Io(format!(
+        "{path:?} could not be flushed to the network volume: {error}"
+    ))
 }
 
 struct PendingDirectory<'a> {

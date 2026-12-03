@@ -743,6 +743,151 @@ fn extraction_has_no_size_limit_and_keeps_the_disk_reserve_free() {
     assert_eq!(fs::read(fixture.archive()).unwrap(), source);
 }
 
+/// Extract `fixture` with the volume set to `volume`, failing the flush of
+/// `failing`. Returns the report and the entries flushed, in order.
+fn extract_flushing(
+    fixture: &Fixture,
+    options: &ExtractionOptions,
+    volume: Volume,
+    failing: Option<EntryId>,
+) -> (ExtractionReport, Vec<EntryId>) {
+    let _volume = network_flush::test_volume::set(volume);
+    let flushed = std::cell::RefCell::new(Vec::new());
+    let destination = match options.placement {
+        Placement::NewDirectory => fixture.output(),
+        Placement::ExistingDirectory => fixture.0.join("existing"),
+    };
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &destination,
+        options,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::Flush(entry_id) = stage {
+                flushed.borrow_mut().push(entry_id);
+                if Some(entry_id) == failing {
+                    return Err(io::Error::other("Disk quota exceeded"));
+                }
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    (report, flushed.into_inner())
+}
+
+#[test]
+fn a_file_whose_flush_fails_on_a_network_destination_is_failed_not_completed() {
+    let fixture = Fixture::new(&[
+        Entry::file("a.txt", b"first"),
+        Entry::file("b.txt", b"second"),
+        Entry::file("c.txt", b"third"),
+    ]);
+    let (report, flushed) = extract_flushing(
+        &fixture,
+        &ExtractionOptions::default(),
+        Volume::Network,
+        Some(1),
+    );
+    // Each file is flushed before it counts; the failed flush stops the job.
+    assert_eq!(flushed, [0, 1]);
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert!(
+        matches!(&report.error, Some(ArchiveError::Io(message)) if message.contains("b.txt") && message.contains("Disk quota exceeded")),
+        "{report:?}"
+    );
+    assert_eq!(report.completed_entries, [0]);
+    assert_eq!(report.files_written, 1);
+    assert!(!report.crc32_verified);
+    let incomplete = report.incomplete.expect("the failed file is reported");
+    assert_eq!(incomplete.entry_id, 1);
+    assert_eq!(incomplete.path, "b.txt");
+    assert_eq!(incomplete.bytes_written, 6);
+    assert!(!incomplete.replacing);
+    assert!(!fixture.output().join("c.txt").exists());
+}
+
+#[test]
+fn only_a_network_destination_flushes_each_new_file() {
+    // Entry 1 is the folder, which has no data to flush.
+    for (volume, expected) in [(Volume::Local, &[][..]), (Volume::Network, &[0, 2][..])] {
+        let fixture = Fixture::new(&[
+            Entry::file("a.txt", b"first"),
+            Entry::directory("folder/"),
+            Entry::file("folder/b.txt", b"second"),
+        ]);
+        let (report, flushed) =
+            extract_flushing(&fixture, &ExtractionOptions::default(), volume, None);
+        assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+        assert!(report.crc32_verified);
+        assert_eq!(flushed, expected, "{volume:?}");
+        assert_eq!(
+            fs::read(fixture.output().join("folder/b.txt")).unwrap(),
+            b"second"
+        );
+    }
+}
+
+#[test]
+fn a_network_destination_flushes_kept_both_and_replacing_files_too() {
+    let fixture = Fixture::new(&[
+        Entry::file("keep.txt", b"new keep"),
+        Entry::file("replace.txt", b"new replace"),
+    ]);
+    let existing = fixture.0.join("existing");
+    fs::create_dir(&existing).unwrap();
+    fs::write(existing.join("keep.txt"), b"old").unwrap();
+    fs::write(existing.join("replace.txt"), b"old").unwrap();
+    let options = ExtractionOptions {
+        placement: Placement::ExistingDirectory,
+        choices: BTreeMap::from([
+            ("keep.txt".to_owned(), ConflictChoice::KeepBoth),
+            ("replace.txt".to_owned(), ConflictChoice::Replace),
+        ]),
+        ..ExtractionOptions::default()
+    };
+    let (report, flushed) = extract_flushing(&fixture, &options, Volume::Network, None);
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(flushed, [0, 1]);
+    assert_eq!(report.kept_both.len(), 1);
+    assert_eq!(report.replaced.len(), 1);
+    assert_eq!(fs::read(existing.join("keep.txt")).unwrap(), b"old");
+    assert_eq!(
+        fs::read(existing.join("replace.txt")).unwrap(),
+        b"new replace"
+    );
+
+    // A failed flush keeps the file being replaced.
+    fs::write(existing.join("replace.txt"), b"old again").unwrap();
+    let (report, flushed) = extract_flushing(
+        &fixture,
+        &ExtractionOptions {
+            files: ConflictChoice::Replace,
+            choices: BTreeMap::new(),
+            ..options
+        },
+        Volume::Network,
+        Some(1),
+    );
+    assert_eq!(flushed, [0, 1]);
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.completed_entries, [0]);
+    assert!(
+        report
+            .incomplete
+            .as_ref()
+            .is_some_and(|entry| entry.replacing)
+    );
+    assert_eq!(
+        fs::read(existing.join("replace.txt")).unwrap(),
+        b"old again"
+    );
+    assert_eq!(fs::read(existing.join("keep.txt")).unwrap(), b"new keep");
+}
+
 #[test]
 fn concurrent_hardlink_at_output_leaf_is_not_truncated_or_claimed_as_partial() {
     let fixture = Fixture::new(&[Entry::file("file", b"new")]);
