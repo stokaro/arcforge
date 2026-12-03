@@ -2909,7 +2909,9 @@ fn validate_open_failure_state(value: &Value) -> Result<()> {
 /// Scene 74 opens rars's RAR whose headers are encrypted in place of the
 /// clean RAR of scenes 70 to 73. The alert says so and points at the
 /// password issue; with no headers to read there is no scan, so it offers
-/// the usual application and the folder, and the shell adds Cancel.
+/// the usual application and the folder, and the shell adds Cancel. As for
+/// every failed open, the workspace keeps the detail with its technical
+/// reason.
 fn validate_encrypted_open_state(value: &Value) -> Result<()> {
     let actions = match value["os"].as_str() {
         Some("windows") => json!(["Open in default app", "Open file location"]),
@@ -2927,7 +2929,12 @@ fn validate_encrypted_open_state(value: &Value) -> Result<()> {
         && failure["details"] == true
         && failure["actions"] == actions
         && value["workspace_status"] == failure["question"]
-        && value["workspace_error"].is_null()
+        && value["workspace_error"].as_str().is_some_and(|error| {
+            failure["detail"]
+                .as_str()
+                .is_some_and(|detail| error.starts_with(detail))
+                && error.contains("Technical detail: the archive's headers are encrypted")
+        })
     {
         Ok(())
     } else {
@@ -5023,7 +5030,9 @@ mod tests {
             "details": true,
         });
         failed["workspace_status"] = json!("“locked.rar” is encrypted.");
-        failed["workspace_error"] = json!(null);
+        failed["workspace_error"] = json!(
+            "Even its list of entries is encrypted, and ArcForge cannot ask for archive passwords yet (#49). Another application may open it now. Technical detail: the archive's headers are encrypted and need a password"
+        );
         assert!(alert_scene("74-encrypted-open-alert"));
         assert_eq!(expected_theme("74-encrypted-open-alert"), "light");
         assert!(validate_alert_state(&failed, "74-encrypted-open-alert").is_ok());
@@ -5041,6 +5050,11 @@ mod tests {
             ),
             ("/open_failure/details", json!(false)),
             ("/workspace_status", json!("Opened locked.rar")),
+            ("/workspace_error", json!(null)),
+            (
+                "/workspace_error",
+                json!("Technical detail: the archive's headers are encrypted"),
+            ),
         ] {
             let mut invalid = failed.clone();
             *invalid.pointer_mut(pointer).unwrap() = value;
