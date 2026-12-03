@@ -102,6 +102,14 @@ public static class ToolbarDesktop
         return new[] { bounds.Right, bounds.Bottom };
     }
 
+    public static void Grow(IntPtr hwnd, int width, int height)
+    {
+        if (!GetWindowRect(hwnd, out NativeRect outer)
+            || !SetWindowPos(hwnd, IntPtr.Zero, 0, 0, outer.Right - outer.Left + width,
+                             outer.Bottom - outer.Top + height, 0x0016))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
     static Point ScreenPoint(IntPtr hwnd, int x, int y)
     {
         int[] size = ClientSize(hwnd);
@@ -286,6 +294,46 @@ try {
     $filesButton = Find-Control $main 'Files' -Toolbar
     $defaultStart = $filesButton.Current.BoundingRectangle.Left - [ToolbarDesktop]::Frame($main).Left
     Save-Capture $main '01-default-toolbar'
+    if ($env:VERIFY_WINDOW_SIZE -eq 'true') {
+        $report.launches = @()
+        $initialClient = [ToolbarDesktop]::ClientSize($main)
+        $initialFrame = [ToolbarDesktop]::Frame($main)
+        $report.launches += @{ client = $initialClient; frame = @($initialFrame.Width, $initialFrame.Height) }
+        [ToolbarDesktop]::Grow($main, 40, 30)
+        $savedSize = Wait-For 'the resized normal window size in portable settings' {
+            $data = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json -AsHashtable
+            if ($data.window.width -eq 960 -and $data.window.height -eq 640) { $data.window }
+        }
+        $report.saved_window = $savedSize
+        $expectedClient = [ToolbarDesktop]::ClientSize($main)
+        $expectedFrame = [ToolbarDesktop]::Frame($main)
+        Save-Capture $main '02-resized-before-relaunch'
+
+        $process = $first
+        foreach ($attempt in 1, 2) {
+            [ToolbarDesktop]::Key($main, 0x73, 0x12)
+            if (-not $process.WaitForExit(8000) -or $process.ExitCode -ne 0) {
+                throw 'The workspace did not close normally.'
+            }
+            $second = Start-Process -FilePath $Application -PassThru
+            $process = $second
+            $main = Wait-For 'the relaunched foreground workspace' {
+                $handle = [ToolbarDesktop]::Find($second.Id, 'ArcForge')
+                if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle -and
+                    (Find-Control $handle 'Open' -Toolbar)) { $handle }
+            }
+            $client = [ToolbarDesktop]::ClientSize($main)
+            $frame = [ToolbarDesktop]::Frame($main)
+            $report.launches += @{ client = $client; frame = @($frame.Width, $frame.Height) }
+            Save-Capture $main ('0{0}-after-relaunch' -f ($attempt + 2))
+            if (($client -join 'x') -ne ($expectedClient -join 'x') -or
+                $frame.Width -ne $expectedFrame.Width -or $frame.Height -ne $expectedFrame.Height) {
+                throw "Relaunch $attempt changed client or visible frame geometry."
+            }
+        }
+        $report.status = 'captured'
+        return
+    }
     $settings = Show-Settings $main $first.Id
     Save-Capture $settings '02-toolbar-settings'
     [ToolbarDesktop]::ClickClient($settings, 30, 172)

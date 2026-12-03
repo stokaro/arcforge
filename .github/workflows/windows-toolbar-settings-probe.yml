@@ -1,15 +1,16 @@
-name: Windows native toolbar Settings probe
+name: Windows native window restore probe
 
 on:
   push:
-    branches: [probe/windows-toolbar-settings]
+    branches: [probe/windows-window-height-restore]
 
 permissions:
   actions: read
   contents: read
 
 env:
-  SOURCE: 5a3b6b365af8184ee7182e9a671bf16663bcc7b6
+  SOURCE: c5a63dc38981953c076b5660c7946c3c0486f46d
+  VERIFY_WINDOW_SIZE: 'true'
 
 jobs:
   replay:
@@ -22,7 +23,7 @@ jobs:
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 12
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -33,34 +34,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Fetch and verify the exact main package
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "1.100.1-$env:TARGET" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.target }}
+      - name: Build the exact product patch
         run: |
           git diff --exit-code $env:SOURCE HEAD -- apps crates xtask Cargo.toml Cargo.lock vendor
           if ($LASTEXITCODE -ne 0) { throw 'The replay changes product source.' }
-          $dist = Join-Path $env:RUNNER_TEMP 'package'
-          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
-          gh run download 47187818424 -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
-          if ($LASTEXITCODE -ne 0) { throw 'Could not download the build.' }
-          $zip = Join-Path $dist "$bundle.zip"
-          $evidencePath = Join-Path $dist "$bundle.evidence.json"
-          $evidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
-          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
-              $evidence.build.source_commit -ne $env:SOURCE -or $evidence.build.source_dirty -or
-              $evidence.build.target -ne $env:TARGET) {
-            throw 'The downloaded package does not match the clean pinned build.'
-          }
-          Expand-Archive -LiteralPath $zip -DestinationPath $dist
-          $package = Join-Path $dist $bundle
-          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
-          New-Item -ItemType Directory -Force -Path $target | Out-Null
-          $captureDirectory = Join-Path $target 'debug'
-          Move-Item -LiteralPath $package -Destination $captureDirectory
-          "ARCFORGE_SETTINGS_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
+          $toolchain = "1.100.1-$env:TARGET"
+          cargo "+$toolchain" build --locked --target $env:TARGET -p arcforge
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the replay binary.' }
+          "ARCFORGE_SETTINGS_APP=$(Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET/debug/arcforge.exe")" >> $env:GITHUB_ENV
       - name: Prepare the pinned software OpenGL driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Customize, restart, and restore the toolbar on the isolated desktop
+      - name: Resize and relaunch twice on the isolated desktop
         run: |
           $output = Join-Path $env:RUNNER_TEMP 'toolbar-settings'
           & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_toolbar_settings_desktop.ps1 `
@@ -72,14 +61,14 @@ jobs:
             throw 'The Windows toolbar Settings probe failed.'
           }
           $report = Get-Content -LiteralPath (Join-Path $output 'capture/replay.json') -Raw | ConvertFrom-Json
-          if ($report.status -ne 'captured' -or $report.stages.Count -ne 7 -or $report.source -ne $env:SOURCE) {
-            throw 'The Settings replay did not reach its seven verified stages.'
+          if ($report.status -ne 'captured' -or $report.stages.Count -ne 4 -or $report.source -ne $env:SOURCE) {
+            throw 'The Settings replay did not reach its four verified stages.'
           }
       - name: Upload the original native frames and observation
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: windows-toolbar-settings-${{ matrix.target }}
+          name: windows-window-restore-${{ matrix.target }}
           path: ${{ runner.temp }}/toolbar-settings/
           retention-days: 7
       - name: Remove the capture driver
