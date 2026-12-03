@@ -92,8 +92,46 @@ The [protocol excerpts](debian-13-wayland/protocol-excerpts.txt) show
 `set_parent_of` and `set_modal` for both Qt confirmations. KWin delivered the
 outside pointer event to the archive surface, and ArcForge kept its selection
 blocked while the review was pending. The source ZIPs stayed byte-identical
-through cancellation and successful extraction. The guarded Save deadline
-expiration needs a separate replay.
+through cancellation and successful extraction. The separate expiration
+replay below exercises the production deadline.
+
+## Guarded Save expiration on Plasma Wayland
+
+The ordinary ARM64 application bundle came from clean `main` at
+[`e80b564`](https://github.com/stokaro/arcforge/commit/e80b564f785adeda7e6120399c84976aa1360a75).
+The installed system companion came from CI at `1ccfbdc`, whose companion
+sources match `e80b564`. Both archives matched their published checksums.
+[Application bundle](https://github.com/stokaro/arcforge/actions/runs/47132577992/artifacts/15738311545) ·
+[Debian companion](https://github.com/stokaro/arcforge/actions/runs/47056651114/artifacts/15693654700)
+
+Debian 13.8 ARM64 ran Plasma Shell and KWin 6.3.6 in a 1440 × 900 Wayland
+output within Weston 14.0.2 and a 1600 × 1000 Xvfb screen at 96 DPI.
+The 1180 × 780 application client used the light appearance at 1×. The
+original frames include the composed desktop and Breeze window decoration.
+[Package versions](debian-13-save-expiry/versions.txt)
+
+Use the [Unicode Path fixture](../zip-save-review/README.md#reproduce) to
+create `Save Review.zip` with `Guide.txt` and its `0x7075` extra field. Open
+the archive, select `Guide.txt`, and rename it to `Revised.txt` through F2.
+Press Ctrl+S to raise the Save review. Leave it unanswered, using the
+ordinary Standard write profile. After the dialog closes, press Ctrl+S
+again without clicking the archive window. Approve only the new review.
+
+| State | Result |
+| --- | --- |
+| [Owned review](debian-13-save-expiry/01-owned-save-review.png) | The Breeze dialog identifies the destination, staged filename, and the Unicode Path field removed from both headers. The original ZIP is byte-identical and a private Save stage exists. |
+| [After expiration](debian-13-save-expiry/02-expired-kept-staged-rename.png) | The helper exited 300.4 seconds after Ctrl+S. The retry instruction is visible, `Revised.txt` remains staged and selected, and the original ZIP and its payload are intact. The private stage is removed. |
+| [New review](debian-13-save-expiry/03-fresh-save-review.png) | Ctrl+S reaches the archive without a focus click and opens a fresh owned review. The original ZIP stays unchanged until approval. |
+| [After approval](debian-13-save-expiry/04-saved-on-retry.png) | Save publishes the new filename and removes the staged marker. The retry preserves entry bytes and CRC, removes `0x7075` from both headers, and leaves no private stage. |
+
+KWin recorded the installed companion importing the archive surface and
+requesting modality for both reviews. Input came through XTEST and was
+delivered to the Wayland clients. The replay checked the staged filename
+with AT-SPI and inspected the saved ZIP independently with Python. The
+observer completed all four UI states and ZIP assertions, then exited on
+its search for Qt protocol messages in ArcForge's client log. The compositor
+trace supplies those messages. [Observer report](debian-13-save-expiry/replay.json) ·
+[KWin protocol excerpt](debian-13-save-expiry/protocol-excerpt.txt)
 
 ## Installed Debian companion on Plasma Wayland
 
