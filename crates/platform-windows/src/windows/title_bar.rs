@@ -17,10 +17,11 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetMenu, GetWindowLongW, GetWindowPlacement,
-    GetWindowRect, HTCAPTION, HTCLIENT, HTTOP, IsZoomed, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER,
-    SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_NCCALCSIZE, WM_NCDESTROY,
-    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WS_MAXIMIZE,
+    GetWindowRect, HTCAPTION, HTCLIENT, HTTOP, IsWindowVisible, IsZoomed, NCCALCSIZE_PARAMS,
+    SM_CXPADDEDBORDER, SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_NCCALCSIZE,
+    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -42,6 +43,7 @@ struct State {
 pub struct TitleBar {
     window: HWND,
     state: Box<State>,
+    startup_restore_pending: Cell<bool>,
 }
 
 impl TitleBar {
@@ -58,6 +60,8 @@ impl TitleBar {
         let mut startup_client = RECT::default();
         // SAFETY: Capture the initial client before changing the non-client area.
         let has_startup_client = unsafe { GetClientRect(window, &raw mut startup_client) } != 0;
+        // SAFETY: The supplied owner HWND is live on this thread.
+        let maximized = unsafe { IsZoomed(window) } != 0;
         let size = metrics(window);
         if !extend_top(window, size.height_px) {
             return None;
@@ -82,19 +86,37 @@ impl TitleBar {
             extend_top(window, 0);
             return None;
         }
-        let band = Self { window, state };
+        let band = Self {
+            window,
+            state,
+            startup_restore_pending: Cell::new(maximized),
+        };
         if !band.refresh_frame() {
             return None;
         }
         // Winit created the standard frame with the saved client dimensions.
         // Extending it adds that frame's top inset unless the outer size is updated.
-        // SAFETY: This method still owns the live window on its UI thread.
-        if unsafe { IsZoomed(window) } != 0 {
-            correct_maximized_restore_bounds(window);
-        } else if has_startup_client {
-            band.resize_client(startup_client.right, startup_client.bottom);
+        if !maximized
+            && !(has_startup_client
+                && band.resize_client(startup_client.right, startup_client.bottom))
+        {
+            return None;
         }
         Some(band)
+    }
+
+    /// Keep a maximized launch hidden until the renderer has shown its first frame.
+    pub fn finish_startup_geometry(&self, request_repaint: impl FnOnce()) -> bool {
+        if !self.startup_restore_pending.get() {
+            return true;
+        }
+        // SAFETY: The title band is attached to the live owner window on this thread.
+        if unsafe { IsWindowVisible(self.window) } == 0 {
+            request_repaint();
+            return true;
+        }
+        self.startup_restore_pending.set(false);
+        correct_maximized_restore_bounds(self.window)
     }
 
     pub fn metrics(&self) -> TitleBarMetrics {
@@ -181,7 +203,7 @@ fn extend_top(window: HWND, top: i32) -> bool {
     unsafe { DwmExtendFrameIntoClientArea(window, &margins) >= 0 }
 }
 
-fn correct_maximized_restore_bounds(window: HWND) {
+fn correct_maximized_restore_bounds(window: HWND) -> bool {
     let mut placement = WINDOWPLACEMENT {
         length: size_of::<WINDOWPLACEMENT>() as u32,
         ..WINDOWPLACEMENT::default()
@@ -201,16 +223,17 @@ fn correct_maximized_restore_bounds(window: HWND) {
                 GetDpiForWindow(window),
             ) == 0
         {
-            return;
+            return false;
         }
         // Preserve the monitor, placement, and maximized state. The restored
         // size needs only the normal frame's bottom and side insets.
         let normal = &mut placement.rcNormalPosition;
         let bottom = normal.bottom.saturating_add(borders.top.min(0));
-        if bottom > normal.top {
-            normal.bottom = bottom;
-            SetWindowPlacement(window, &raw const placement);
+        if bottom <= normal.top {
+            return false;
         }
+        normal.bottom = bottom;
+        SetWindowPlacement(window, &raw const placement) != 0
     }
 }
 
