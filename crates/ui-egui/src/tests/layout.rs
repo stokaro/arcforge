@@ -124,9 +124,18 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
         (450.0, 1, None, 420.0, WorkspaceCommand::ToggleInspector),
     ] {
         let context = egui::Context::default();
+        let settings = Folder::new();
+        arcforge_core::settings::update(&settings.settings(), |settings| {
+            settings.set_pane_sizes(PaneSizes {
+                favorites: 230.0,
+                inspector: 380.0,
+            });
+        })
+        .unwrap();
         configure_style(&context);
         context.all_styles_mut(|style| style.animation_time = 0.0);
         let mut workspace = ArchiveWorkspace::new(None);
+        workspace.load_settings(settings.settings(), &context);
         if cfg!(target_os = "macos") {
             workspace.set_native_toolbar_attached(true);
             workspace.set_native_titlebar_inset(70.0);
@@ -155,10 +164,11 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
             |workspace: &ArchiveWorkspace| [workspace.show_sidebar, workspace.show_inspector];
         render(&mut workspace, vec![]);
         let before = sizes(&workspace);
+        let visible_widths = workspace.native_side_pane_widths();
         let x = if pane == 0 {
-            before[0]
+            visible_widths[0]
         } else {
-            workspace_width - before[1]
+            workspace_width - visible_widths[1]
         };
         let divider = egui::pos2(x, 355.0);
         let button = |pos, pressed| egui::Event::PointerButton {
@@ -216,12 +226,17 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
         assert!(!visible(&workspace)[pane]);
         assert!(visible(&workspace)[1 - pane]);
         let width_at_collapse = sizes(&workspace)[pane];
-        assert!(width_at_collapse > 40.0);
+        assert!(
+            (width_at_collapse - before[pane]).abs() <= 1.0,
+            "Pane {pane} should remember the width before dragging: {width_at_collapse} vs {}",
+            before[pane],
+        );
         render(&mut workspace, vec![]);
         if macos {
             assert_eq!(workspace.native_side_pane_widths()[pane], 0.0);
             assert!(
-                (workspace.native_side_pane_widths()[1 - pane] - before[1 - pane]).abs() <= 1.0
+                (workspace.native_side_pane_widths()[1 - pane] - visible_widths[1 - pane]).abs()
+                    <= 1.0
             );
         }
         if macos && usable.is_some() {
@@ -267,6 +282,15 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
             );
         }
         render(&mut workspace, vec![button(past_minimum, false)]);
+        workspace.save_layout(&context);
+        wait_for_settings(&settings.settings(), |saved| {
+            let Some(widths) = saved.pane_sizes() else {
+                return false;
+            };
+            let widths = [widths.favorites, widths.inspector];
+            let shown = [saved.favorites_visible(), saved.inspector_visible()];
+            !shown[pane] && (widths[pane] - before[pane]).abs() <= 1.0
+        });
         if macos && usable.is_some() {
             assert_ne!(workspace.saved_panes, (true, true));
             render(
@@ -282,7 +306,7 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
         workspace.dispatch_command(command, &context);
         render(&mut workspace, vec![]);
         assert_eq!(visible(&workspace), [true, true]);
-        assert!((sizes(&workspace)[pane] - width_at_collapse).abs() <= 1.0);
+        assert!((sizes(&workspace)[pane] - before[pane]).abs() <= 1.0);
         assert!((sizes(&workspace)[1 - pane] - before[1 - pane]).abs() <= 1.0);
     }
 }
