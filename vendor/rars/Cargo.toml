@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.89"
 name = "rars"
-version = "0.13.2"
+version = "0.13.2+arcforge"
 build = false
 exclude = ["tests/fixtures/rar13/SFXSRC.EXE"]
 autolib = false
@@ -379,6 +379,18 @@ path = "tests/rewrite_settings.rs"
 [[test]]
 name = "rewrite_staging"
 path = "tests/rewrite_staging.rs"
+
+[[test]]
+name = "rewrite_rar7_sources"
+path = "tests/rewrite_rar7_sources.rs"
+
+[[test]]
+name = "builder_tuning"
+path = "tests/builder_tuning.rs"
+
+[[test]]
+name = "solid_first_member"
+path = "tests/solid_first_member.rs"
 
 [[test]]
 name = "salvage"

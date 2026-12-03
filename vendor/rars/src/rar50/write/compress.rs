@@ -1306,6 +1306,10 @@ fn compress_members_as_planned(
         integrity.push((input_size, 0, plan.blake2sp.then_some([0; 32])));
     }
 
+    // RAR marks a solid member only once an earlier one has put data into the
+    // stream, and libarchive refuses one marked before that.
+    let first_with_data = integrity.iter().position(|entry| entry.0 > 0);
+    let continues = |index: usize| plan.solid && first_with_data.is_some_and(|first| index > first);
     let mut execution =
         ExecutionPlan::with_resources(plan, integrity.iter().map(|entry| entry.0), resources)?;
     for (index, &(input_size, ..)) in integrity.iter().enumerate() {
@@ -1334,7 +1338,7 @@ fn compress_members_as_planned(
             hash,
             store: true,
             packed: Spool::create_parked(resources)?,
-            solid_continuation: plan.solid && index > 0,
+            solid_continuation: continues(index),
             checksums_pending: pending,
         }))
     };
@@ -1382,7 +1386,7 @@ fn compress_members_as_planned(
             straight,
             &mut |index, packing| {
                 let input_size = integrity[index].0;
-                let handed = settle(packing, input_size, plan.solid && index > 0, &store);
+                let handed = settle(packing, input_size, continues(index), &store);
                 consume(index, handed)
             },
         ),
@@ -1405,7 +1409,10 @@ fn settle<'b>(
             solid_continuation,
             checksums_pending: false,
         }),
-        Packing::Opening(input_size) => Handed::Opening { input_size },
+        Packing::Opening(input_size) => Handed::Opening {
+            input_size,
+            solid_continuation,
+        },
         Packing::Packed(bytes) => Handed::Packed(bytes),
         Packing::Closed {
             crc32,
@@ -1427,6 +1434,7 @@ pub(super) enum Handed<'b> {
     /// Every member before it has been handed on.
     Opening {
         input_size: u64,
+        solid_continuation: bool,
     },
     Packed(&'b [u8]),
     Closed(ClosedMember),
