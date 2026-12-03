@@ -1,0 +1,1033 @@
+//! Save deletions, renames and a changed comment to a RAR archive (#83).
+//!
+//! rars writes the whole archive again. Its rewrite builder holds every
+//! member with its name, times, attributes, comment and link, and the source's
+//! format, solid mode, checksum type, recovery record and quick-open setting.
+//! ArcForge applies the staged edits to that builder by member index, which is
+//! also the entry ID. The retained files are decoded from the source in one
+//! pass, each checked against its stored checksum, and packed again at the
+//! level they were packed with, with RAR's settings for that level.
+//!
+//! The output goes into the same private stage beside the destination as a
+//! ZIP save. Before publication the stage is read with rars: it must list
+//! every retained member in order with its planned name, kind, size,
+//! attributes and time, keep the archive's version, solid mode and recovery
+//! record and hold the planned comment, and every file must decode to the
+//! size and CRC32 the source recorded, or carry the source's BLAKE2sp, which
+//! rars checks while decoding. The stage is then published as a ZIP save is:
+//! an exclusive hard link for a new file, one atomic rename over a file being
+//! replaced, which keeps that file's permissions, group, extended attributes
+//! and download mark.
+//!
+//! As for creating a RAR, the ZIP write limits do not apply: the work has no
+//! time or size limit and stops when canceled.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashSet};
+use std::fs::File;
+use std::io::{self, Seek, Write};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, PoisonError};
+
+use crc32fast::Hasher;
+use rars::{
+    Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
+    ArchiveReadOptions, ArchiveReader, Builder, CompressionTuning, ExtractionDecision,
+    ExtractionErrorAction, ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp,
+    WriteProgress, WriteProgressEvent, WriterResources,
+};
+use same_file::Handle;
+
+use super::super::destination::DestinationParent;
+use super::super::metadata_policy::{
+    MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
+    MetadataRuleGroup, MetadataScope,
+};
+use super::super::provider::{
+    ExistingTarget, FileReview, ReviewBinding, RewriteFileStamp, SourceStamp, StagingZip,
+    carry_file_metadata, review_id, verify_reviewed_stage,
+};
+use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
+use super::super::{
+    ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
+    EntryId, FilenameChoice, FilenamePolicy, MAX_ARCHIVE_COMMENT_BYTES, Publication, ReviewRewrite,
+    RewriteCommentChange, RewriteMetadataPreview,
+};
+use super::{
+    ArchiveFacts, CommentRead, DICTIONARY_LIMIT, MemberKind, RAR_DEFAULT_LEVEL, RarProvider,
+    RarSession, codec_id, map_error, member_crc32, member_kind, method_level,
+};
+
+const REWRITE_RULES: &[MetadataRule] = &[
+    MetadataRule {
+        field: MetadataField::ModificationTime,
+        action: MetadataAction::Preserve,
+        description: "Each retained entry keeps its stored times.",
+    },
+    MetadataRule {
+        field: MetadataField::Permissions,
+        action: MetadataAction::Preserve,
+        description: "Each retained entry keeps its Unix mode or Windows attributes.",
+    },
+    MetadataRule {
+        field: MetadataField::Comments,
+        action: MetadataAction::Preserve,
+        description: "Entry comments are kept, and the archive comment unless an edit changes it.",
+    },
+    MetadataRule {
+        field: MetadataField::LinksAndSpecialFiles,
+        action: MetadataAction::Preserve,
+        description: "Links are kept. A hard link or file copy follows its target when the target is renamed; deleting its target is refused.",
+    },
+];
+
+pub(super) const RAR_REWRITE_POLICY: MetadataPolicy = MetadataPolicy::new(
+    MetadataOperation::Rewrite,
+    "Save keeps each retained entry's times, attributes, comments and links, and the archive's format, solid mode, checksum type, recovery record and quick-open data. Files are packed again at the level they were packed with.",
+    &[MetadataRuleGroup {
+        scope: MetadataScope::RetainedEntries,
+        rules: REWRITE_RULES,
+    }],
+);
+
+/// Why rars cannot rewrite this archive with everything it holds, or `None`
+/// when it can. The checks read only headers.
+pub(super) fn editing_blocker(
+    archive: &Archive,
+    members: &[ArchiveMember],
+    facts: &ArchiveFacts,
+    comment: CommentRead,
+) -> Option<String> {
+    if facts.encrypted_members > 0 || facts.headers_encrypted || comment == CommentRead::Encrypted {
+        return Some(
+            "the archive is encrypted, and saving it needs the password, which ArcForge cannot ask for yet (#49)"
+                .into(),
+        );
+    }
+    if comment == CommentRead::Unreadable {
+        return Some("the archive comment cannot be read, so a save would lose it".into());
+    }
+    if matches!(archive, Archive::Rar13(_)) {
+        return Some("RAR 1.3 archives record no CRC32 to check the written files against".into());
+    }
+    if facts.locked {
+        return Some("the archive is locked, and RAR does not change a locked archive".into());
+    }
+    if members.iter().any(|member| codec_id(member) == "rar7") {
+        return Some(
+            "files packed with RAR 7 compression cannot be packed again yet: ArcForge has not verified the RAR writer's RAR 7 output".into(),
+        );
+    }
+    if let Some(member) = members.iter().find(|member| {
+        member_kind(member) == MemberKind::File
+            && member_crc32(member).is_none()
+            && member_blake2(member).is_none()
+    }) {
+        return Some(format!(
+            "{} has no checksum to check its written data against",
+            String::from_utf8_lossy(&member.meta.name)
+        ));
+    }
+    let issues = archive.rewrite_preservation_issues();
+    if !issues.is_empty() {
+        return Some(format!(
+            "the RAR writer cannot keep everything it holds: {}",
+            issues.join("; ")
+        ));
+    }
+    None
+}
+
+fn member_blake2(member: &ArchiveMember) -> Option<[u8; 32]> {
+    match &member.detail {
+        ArchiveMemberDetail::Rar50Plus {
+            hash: Some(ArchiveMemberHash::Blake2sp(hash)),
+            ..
+        } => Some(*hash),
+        _ => None,
+    }
+}
+
+impl RarSession {
+    fn check_editable(&self) -> Result<(), ArchiveError> {
+        match &self.edit_blocker {
+            Some(reason) => Err(ArchiveError::Unsupported(format!(
+                "this RAR archive cannot be edited: {reason}"
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    fn legacy(&self) -> bool {
+        !matches!(self.archive, Archive::Rar50Plus(_))
+    }
+
+    /// The bytes rars stores for `name`, an entry path as ArcForge shows
+    /// it, for `member`. A folder's path may end in a slash; RAR stores none.
+    fn stored_name(&self, member: &ArchiveMember, name: &str) -> Result<Vec<u8>, ArchiveError> {
+        let path = name.strip_suffix('/').unwrap_or(name);
+        let refuse = |reason: &str| ArchiveError::Unsupported(format!("{path}: {reason}"));
+        if path.is_empty() {
+            return Err(refuse("an entry needs a name"));
+        }
+        if path.contains('\0') {
+            return Err(refuse("a RAR name cannot contain a NUL character"));
+        }
+        let bytes = if member.meta.family == ArchiveFamily::Rar50Plus {
+            path.as_bytes().to_vec()
+        } else {
+            if !member.name_is_unicode() && !path.is_ascii() {
+                return Err(refuse(
+                    "this entry stores its name in the code page of the computer that made the archive, so ArcForge can only give it an ASCII name (#410)",
+                ));
+            }
+            // RAR 1.5 to 4 names from DOS, OS/2 and Windows separate folders
+            // with a backslash; keep the convention the archive already uses.
+            if self.legacy_backslash(member) {
+                path.replace('/', "\\").into_bytes()
+            } else {
+                path.as_bytes().to_vec()
+            }
+        };
+        // Leave room for the rest of a RAR 1.5 to 4 header, whose size is
+        // 16 bits, and for a Unicode name's second encoding.
+        if self.legacy() && bytes.len() > usize::from(u16::MAX) / 4 {
+            return Err(ArchiveError::LimitExceeded(format!(
+                "{path}: the name is too long for a RAR 1.5 to 4 header"
+            )));
+        }
+        rars::filename::validate_entry_name(bytes).map_err(|error| refuse(&error.to_string()))
+    }
+
+    fn legacy_backslash(&self, member: &ArchiveMember) -> bool {
+        let raw = member.meta.name_bytes();
+        if raw.contains(&b'\\') {
+            return true;
+        }
+        if raw.contains(&b'/') {
+            return false;
+        }
+        match self.legacy_separator {
+            Some(separator) => separator == b'\\',
+            None => member.meta.host_os != Some(3),
+        }
+    }
+}
+
+pub(super) fn check_rename(
+    session: &RarSession,
+    entry: EntryId,
+    name: &str,
+) -> Result<(), ArchiveError> {
+    session.check_editable()?;
+    let member = session.member(entry)?;
+    session.stored_name(member, name).map(|_| ())
+}
+
+pub(super) fn check_comment(session: &RarSession, comment: &str) -> Result<(), ArchiveError> {
+    session.check_editable()?;
+    if comment.len() > MAX_ARCHIVE_COMMENT_BYTES {
+        return Err(ArchiveError::LimitExceeded(format!(
+            "archive comment longer than {MAX_ARCHIVE_COMMENT_BYTES} bytes of UTF-8"
+        )));
+    }
+    if comment.contains('\0') {
+        return Err(ArchiveError::Unsupported(
+            "a RAR comment cannot contain a NUL character, which RAR reads as its end".into(),
+        ));
+    }
+    if session.legacy() && !comment.is_ascii() {
+        return Err(ArchiveError::Unsupported(
+            "a RAR 1.5 to 4 comment does not record its encoding, so ArcForge writes only ASCII text there".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// What one retained member must look like in the written archive.
+struct Expected {
+    /// The member's index in the source, and its entry ID there.
+    source: usize,
+    name: Vec<u8>,
+    kind: MemberKind,
+    size: u64,
+    attributes: u64,
+    modified: Option<StoredTimestamp>,
+    crc32: Option<u32>,
+    blake2: Option<[u8; 32]>,
+    renamed: bool,
+}
+
+/// A checked save that has written nothing yet.
+struct Plan {
+    target: DestinationParent,
+    existing: Option<ExistingTarget>,
+    /// The opened source file, for its identity and metadata.
+    source: Handle,
+    source_stamp: SourceStamp,
+    builder: Builder,
+    payloads: Vec<RewritePayload>,
+    expected: Vec<Expected>,
+    comment: Option<Vec<u8>>,
+    removed: usize,
+}
+
+impl Plan {
+    fn new(
+        session: &RarSession,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
+        cancel.check()?;
+        session.check_editable()?;
+        let ArchiveEdits {
+            removed,
+            renamed,
+            utf8,
+            archive_comment,
+            new_folders,
+            files,
+        } = edits;
+        if !utf8.is_empty() || !new_folders.is_empty() || !files.is_empty() {
+            return Err(ArchiveError::Unsupported(
+                "ArcForge can delete and rename RAR entries and change the comment; other edits are not available for RAR yet".into(),
+            ));
+        }
+        if edits.is_empty() {
+            return Err(ArchiveError::Unsupported(
+                "make at least one change to the RAR archive before saving".into(),
+            ));
+        }
+        let members = &session.members;
+        if let Some(&id) = removed.last().filter(|&&id| id >= members.len() as EntryId) {
+            return Err(ArchiveError::EntryNotFound(id));
+        }
+        let mut names = Vec::with_capacity(renamed.len());
+        for (&id, name) in renamed {
+            let member = session.member(id)?;
+            if !removed.contains(&id) {
+                names.push((id as usize, session.stored_name(member, name)?));
+            }
+        }
+        if let Some(comment) = archive_comment {
+            check_comment(session, comment)?;
+        }
+        let target = DestinationParent::open_file(
+            destination,
+            "choose a RAR filename under an existing parent",
+        )?;
+        let source = {
+            let file = session.file.lock().unwrap_or_else(PoisonError::into_inner);
+            Handle::from_file(file.try_clone()?)?
+        };
+        session.check_unchanged()?;
+        let source_stamp = SourceStamp::from_metadata(source.as_file().metadata()?)?;
+        let existing = if publication == Publication::NewFile {
+            match target.parent.symlink_metadata(&target.leaf) {
+                Ok(_) => return Err(target.exists_error()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error.into()),
+            }
+        } else {
+            Some(ExistingTarget::inspect(&target, &source, publication)?)
+        };
+
+        let token = ReadCancellation::from_flag(cancel.shared_flag());
+        let (builder, mut payloads) = session
+            .archive
+            .rewrite_builder(
+                &[],
+                ArchiveReadOptions::new().with_cancellation(&token),
+                true,
+            )
+            .map_err(|error| rewrite_error(&error))?;
+        cancel.check()?;
+        // A fresh rewrite builder numbers the members in archive order, so a
+        // builder ID is a member index and an entry ID.
+        if !builder.member_ids().eq(0..members.len()) {
+            return Err(ArchiveError::Unsupported(
+                "the RAR writer numbered this archive's entries differently than ArcForge".into(),
+            ));
+        }
+        let level = source_level(members);
+        let mut builder = builder
+            .compression_level(Some(level))
+            .store(level == 0)
+            // RAR's own trade of size for time at each level (#399).
+            .compression_tuning(CompressionTuning::RarLike);
+        match archive_comment {
+            None => {}
+            Some("") => builder = builder.comment(None),
+            Some(comment) => builder = builder.comment(Some(comment.as_bytes().to_vec())),
+        }
+
+        // A hard link or file copy takes its data from the nearest earlier
+        // member with its target's name, so that member must stay.
+        let targets = reference_targets(members);
+        for (&reference, &target_index) in &targets {
+            if removed.contains(&(target_index as EntryId))
+                && !removed.contains(&(reference as EntryId))
+            {
+                return Err(ArchiveError::Unsupported(format!(
+                    "{} cannot be deleted: {} is a hard link to it or a copy of it and takes its data from it; delete both or neither",
+                    String::from_utf8_lossy(&members[target_index].meta.name),
+                    String::from_utf8_lossy(&members[reference].meta.name),
+                )));
+            }
+        }
+        for &id in removed {
+            builder
+                .remove_by_id(id as usize)
+                .map_err(|error| rewrite_error(&error))?;
+        }
+        payloads.retain(|payload| !removed.contains(&(payload.id as EntryId)));
+        rename(&mut builder, members, &names)?;
+
+        let new_names: BTreeMap<usize, &[u8]> = names
+            .iter()
+            .map(|(index, name)| (*index, name.as_slice()))
+            .collect();
+        let output_name = |index: usize| -> Vec<u8> {
+            new_names
+                .get(&index)
+                .map_or_else(|| members[index].meta.name.clone(), |name| name.to_vec())
+        };
+        let mut expected = Vec::with_capacity(members.len() - removed.len());
+        for (index, member) in members.iter().enumerate() {
+            if removed.contains(&(index as EntryId)) {
+                continue;
+            }
+            let kind = match member_kind(member) {
+                MemberKind::Reference { hard, .. } => MemberKind::Reference {
+                    target: targets
+                        .get(&index)
+                        .map_or_else(Vec::new, |&target| output_name(target)),
+                    hard,
+                },
+                kind => kind,
+            };
+            expected.push(Expected {
+                source: index,
+                name: output_name(index),
+                kind,
+                size: member.meta.unpacked_size,
+                attributes: member.meta.file_attr,
+                modified: member.meta.stored_modification_time(),
+                crc32: member_crc32(member).filter(|_| !member.meta.is_directory),
+                blake2: member_blake2(member),
+                renamed: new_names.contains_key(&index),
+            });
+        }
+        let comment = match archive_comment {
+            None => session.comment.clone(),
+            Some("") => None,
+            Some(comment) => Some(comment.as_bytes().to_vec()),
+        };
+        Ok(Self {
+            target,
+            existing,
+            source,
+            source_stamp,
+            builder,
+            payloads,
+            expected,
+            comment,
+            removed: removed.len(),
+        })
+    }
+
+    fn publication(&self, requested: Publication) -> Publication {
+        match &self.existing {
+            Some(existing) if existing.is_source() => Publication::ReplaceSource,
+            _ => requested,
+        }
+    }
+
+    fn review(
+        &self,
+        session: &RarSession,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        publication: Publication,
+        cancel: &CancellationToken,
+    ) -> Result<Review, ArchiveError> {
+        let source = (self.source.as_file(), session.path.as_path());
+        let file = FileReview::capture(source, &self.target, self.existing.as_ref())?;
+        let original = session.comment.as_deref().unwrap_or_default();
+        let output = self.comment.as_deref().unwrap_or_default();
+        let mut report = RewriteMetadataPreview {
+            metadata_revision: session.revision.clone(),
+            review_id: None,
+            destination: self.target.path.to_string_lossy().into_owned(),
+            native_destination: self.target.path.clone(),
+            publication: self.publication(publication),
+            archive_comment: (original != output).then_some(RewriteCommentChange {
+                original_bytes: original.len(),
+                output_bytes: output.len(),
+            }),
+            entries: Vec::new(),
+            file_metadata: file.metadata(),
+        };
+        report.review_id = review_id(
+            ReviewBinding {
+                format: "rar",
+                source: (&session.path, self.source.as_file(), &self.source_stamp),
+                target: &self.target,
+                existing: self.existing.as_ref(),
+                file: &file,
+                report: &report,
+                policy,
+                edits,
+            },
+            &|| cancel.check(),
+        )?;
+        file.verify(source, &self.target, self.existing.as_ref())?;
+        Ok(Review { report, file })
+    }
+}
+
+struct Review {
+    report: RewriteMetadataPreview,
+    file: FileReview,
+}
+
+/// The level the retained files are packed at: the highest one the source's
+/// compressed files used, 0 when every file is stored.
+fn source_level(members: &[ArchiveMember]) -> u8 {
+    members
+        .iter()
+        .filter(|member| member_kind(member) == MemberKind::File)
+        .filter_map(|member| {
+            if member.meta.is_stored {
+                Some(0)
+            } else {
+                method_level(member)
+            }
+        })
+        .max()
+        .unwrap_or(RAR_DEFAULT_LEVEL)
+        .min(5)
+}
+
+/// The member each hard link or file copy takes its data from, by index:
+/// the nearest earlier file with the target's name.
+fn reference_targets(members: &[ArchiveMember]) -> BTreeMap<usize, usize> {
+    let mut targets = BTreeMap::new();
+    for (index, member) in members.iter().enumerate() {
+        let MemberKind::Reference { target, .. } = member_kind(member) else {
+            continue;
+        };
+        if let Some(found) = members[..index].iter().rposition(|candidate| {
+            candidate.meta.name == target
+                && matches!(
+                    member_kind(candidate),
+                    MemberKind::File | MemberKind::Reference { .. }
+                )
+        }) {
+            targets.insert(index, found);
+        }
+    }
+    targets
+}
+
+/// Give the builder's members their new names. When a new name is still
+/// held by another member, as in a swap, every renamed member first takes a
+/// temporary name, so no step makes two members share a name.
+fn rename(
+    builder: &mut Builder,
+    members: &[ArchiveMember],
+    names: &[(usize, Vec<u8>)],
+) -> Result<(), ArchiveError> {
+    let changed: Vec<_> = names
+        .iter()
+        .filter(|(index, name)| members[*index].meta.name != *name)
+        .collect();
+    let held: HashSet<Vec<u8>> = builder.names().map(<[u8]>::to_vec).collect();
+    if changed.iter().any(|(_, name)| held.contains(name)) {
+        for (index, _) in &changed {
+            let mut temporary = format!("\u{fffe}arcforge-rename-{index}").into_bytes();
+            while held.contains(&temporary) {
+                temporary.push(b'_');
+            }
+            builder
+                .rename_by_id(*index, temporary)
+                .map_err(|error| rewrite_error(&error))?;
+        }
+    }
+    for (index, name) in changed {
+        builder
+            .rename_by_id(*index, name.clone())
+            .map_err(|error| rewrite_error(&error))?;
+    }
+    Ok(())
+}
+
+fn rewrite_error(error: &rars::Error) -> ArchiveError {
+    match error.root_cause() {
+        rars::Error::UnrewritableEntry { name } => ArchiveError::Unsupported(format!(
+            "the RAR writer cannot keep {}: its type or contents cannot be written again",
+            String::from_utf8_lossy(name)
+        )),
+        rars::Error::NeedPassword => ArchiveError::Unsupported(
+            "saving this RAR archive needs its password, which ArcForge cannot ask for yet (#49)"
+                .into(),
+        ),
+        _ => match map_error(error, None) {
+            ArchiveError::InvalidArchive(message) => {
+                ArchiveError::Unsupported(format!("the RAR writer refused the edit: {message}"))
+            }
+            other => other,
+        },
+    }
+}
+
+/// Stops staging and writing when the caller cancels.
+struct Watch(CancellationToken);
+
+impl WriteProgress for Watch {
+    fn report(&self, _event: WriteProgressEvent<'_>) {}
+
+    fn is_cancelled(&self) -> bool {
+        self.0.is_cancelled()
+    }
+}
+
+pub(super) fn preview(
+    session: &RarSession,
+    policy: &FilenamePolicy,
+    edits: ArchiveEdits<'_>,
+    destination: &Path,
+    publication: Publication,
+    cancel: &CancellationToken,
+) -> Result<RewriteMetadataPreview, ArchiveError> {
+    let plan = Plan::new(session, edits, destination, publication, cancel)?;
+    let review = plan.review(session, policy, edits, publication, cancel)?;
+    session.check_unchanged()?;
+    Ok(review.report)
+}
+
+#[allow(clippy::too_many_arguments)] // The session's save call, plus the session.
+pub(super) fn save(
+    session: &RarSession,
+    policy: &FilenamePolicy,
+    edits: ArchiveEdits<'_>,
+    destination: &Path,
+    publication: Publication,
+    cancel: &CancellationToken,
+    review: Option<&ReviewRewrite<'_>>,
+) -> Result<WrittenArchive, ArchiveError> {
+    let plan = Plan::new(session, edits, destination, publication, cancel)?;
+    let mut reviewed = review
+        .map(|_| plan.review(session, policy, edits, publication, cancel))
+        .transpose()?;
+    let Plan {
+        target,
+        existing,
+        source,
+        builder: mut writer,
+        payloads,
+        expected,
+        comment,
+        removed,
+        ..
+    } = plan;
+    let reported_publication = match &existing {
+        Some(existing) if existing.is_source() => Publication::ReplaceSource,
+        _ => publication,
+    };
+
+    let mut staging = StagingZip::new(&target)?;
+    let (file, written_identity) = staging.create_file()?;
+    if let Some(existing) = &existing {
+        existing.check_owner(&file.try_clone()?.into_std().metadata()?, &target)?;
+    }
+    let staged_path = staging.path();
+    let directory = staged_path
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| ArchiveError::Io("the private save folder has no path".into()))?;
+    write(session, &mut writer, &payloads, &file, &directory, cancel)?;
+    drop(writer);
+    let mut warnings = carry_file_metadata(
+        &file,
+        &staged_path,
+        &target,
+        existing.as_ref(),
+        (source.as_file(), &session.path),
+    )?;
+    file.sync_all()?;
+    let bytes_written = file.metadata()?.len();
+    // Bind approval to the stage that is verified, including metadata
+    // changes that do not advance its modification time.
+    let reviewed_stage = reviewed
+        .as_ref()
+        .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))
+        .transpose()?;
+    drop(file);
+    #[cfg(windows)]
+    let written_identity = if reviewed_stage.is_some() {
+        staging.seal_for_review(written_identity)?
+    } else {
+        written_identity
+    };
+    let identity = written_identity;
+
+    staging.verify()?;
+    let mut staged = staging.open_file()?;
+    if Handle::from_file(staged.try_clone()?)? != identity {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    let all_crc32 = verify(
+        &staged,
+        &expected,
+        comment.as_deref(),
+        &session.facts,
+        cancel,
+    )?;
+    let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
+
+    // Open the verified stage under its new name before publishing, so
+    // nothing after publication can fail or be canceled. Entry IDs follow
+    // the retained members, so each keeps its name choice.
+    let mut new_policy = policy.clone();
+    new_policy.entries.clear();
+    for (id, retained) in expected.iter().enumerate() {
+        if retained.renamed {
+            if policy.archive.recovery {
+                new_policy
+                    .entries
+                    .insert(id as EntryId, FilenameChoice::default());
+            }
+        } else if let Some(choice) = policy.entries.get(&(retained.source as EntryId)) {
+            new_policy.entries.insert(id as EntryId, *choice);
+        }
+    }
+    staged.rewind()?;
+    let opened = RarProvider
+        .open(
+            ProviderSource {
+                path: target.path.clone(),
+                file: staged,
+            },
+            &new_policy,
+            &ArchiveLimits {
+                max_entries: ArchiveLimits::default()
+                    .max_entries
+                    .max(expected.len() as u64),
+                ..ArchiveLimits::default()
+            },
+            cancel,
+        )
+        .map_err(|error| match error {
+            ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
+            error => error,
+        })?;
+    if opened.contents.entries.len() != expected.len() {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    let descriptor = RarProvider.descriptor();
+    let format = descriptor
+        .variants
+        .iter()
+        .find(|variant| variant.id == opened.format)
+        .cloned()
+        .ok_or_else(|| ArchiveError::Unsupported("no descriptor for the written RAR".into()))?;
+    let capabilities =
+        ArchiveCapabilities::new(&descriptor, format).with_disabled(&opened.disabled);
+
+    if let Some((accept, reviewed)) = review.zip(reviewed.as_mut()) {
+        cancel.check()?;
+        staging.verify_file(&identity, &stamp)?;
+        verify_reviewed_stage(&identity, &staged_path, reviewed_stage.as_ref())?;
+        reviewed.report.file_metadata.stage_verified = true;
+        reviewed
+            .report
+            .file_metadata
+            .stage_warnings
+            .clone_from(&warnings);
+        accept(&reviewed.report)?;
+    }
+    #[cfg(test)]
+    if let Some(hook) = BEFORE_PUBLISH.with(|slot| slot.borrow_mut().take()) {
+        hook();
+    }
+    session.check_unchanged()?;
+    staging.verify_file(&identity, &stamp)?;
+    if let Some(reviewed) = &reviewed {
+        reviewed.file.verify(
+            (source.as_file(), &session.path),
+            &target,
+            existing.as_ref(),
+        )?;
+        verify_reviewed_stage(&identity, &staged_path, reviewed_stage.as_ref())?;
+    } else if let Some(existing) = &existing {
+        existing.verify_unchanged(&target)?;
+    }
+    cancel.check()?;
+    if existing.is_some() {
+        staging.replace(&identity)?;
+    } else {
+        staging.publish(&identity)?;
+    }
+    warnings.extend(target.sync_parent().err().map(|error| {
+        format!("the new archive is published, but flushing its folder entry failed: {error}")
+    }));
+    drop(staging);
+    let renamed = expected.iter().filter(|retained| retained.renamed).count();
+    Ok(WrittenArchive {
+        report: EditReport {
+            destination: target.path.to_string_lossy().into_owned(),
+            metadata_policy: Some(RAR_REWRITE_POLICY),
+            publication: reported_publication,
+            entries_removed: removed,
+            entries_renamed: renamed,
+            entries_converted: 0,
+            folders_created: 0,
+            archive_comment_changed: comment != session.comment,
+            files_added: 0,
+            files_replaced: 0,
+            folders_added: 0,
+            entries_copied: 0,
+            entries_retained: expected.len(),
+            bytes_written,
+            retained_crc32_verified: all_crc32,
+            source_revalidated: false,
+            post_commit_warnings: warnings,
+        },
+        metadata_revision: opened.metadata_revision,
+        contents: opened.contents,
+        policy: new_policy,
+        capabilities,
+        session: opened.session,
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    static BEFORE_PUBLISH: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+}
+
+/// Run `hook` on this thread just before the next save checks the source
+/// for the last time and publishes its stage.
+#[cfg(test)]
+pub(super) fn before_next_publish(hook: impl FnOnce() + 'static) {
+    BEFORE_PUBLISH.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+}
+
+/// Decode the retained payloads from the source and write the archive into
+/// the stage. The decoded payloads wait in the private save folder until the
+/// writer takes them.
+fn write(
+    session: &RarSession,
+    builder: &mut Builder,
+    payloads: &[RewritePayload],
+    file: &cap_std::fs::File,
+    directory: &Path,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    let mut output = file.try_clone()?.into_std();
+    let staging = RewriteStaging {
+        directory: PathBuf::from(directory),
+        max_staged_bytes: rars::rewrite_payload_bytes(payloads)
+            .map_err(|error| map_error(&error, None))?,
+    };
+    // A spool goes beside the output, never into a small temporary file
+    // system.
+    let resources = WriterResources::default().with_temp_dir(directory);
+    let watch = Arc::new(Watch(cancel.clone()));
+    let token = ReadCancellation::from_flag(cancel.shared_flag());
+    let read = ArchiveReadOptions::new()
+        .with_cancellation(&token)
+        .with_solid_skip_budget(u64::MAX)
+        .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
+    let written = session.archive.with_rewrite_payloads(
+        &[],
+        payloads,
+        read,
+        &staging,
+        Some(Arc::clone(&watch) as Arc<dyn WriteProgress>),
+        builder,
+        |builder| builder.write_to_file(&mut output, &resources, Some(&*watch)),
+    );
+    cancel.check()?;
+    written.map_err(|error| match map_error(&error, None) {
+        // The source was checked when it was opened; data that no longer
+        // matches its checksum means it changed since.
+        ArchiveError::InvalidArchive(message) if message.starts_with("checksum mismatch") => {
+            ArchiveError::SourceChanged
+        }
+        ArchiveError::InvalidArchive(message) => {
+            ArchiveError::Io(format!("the RAR archive could not be written: {message}"))
+        }
+        other => other,
+    })?;
+    output.flush()?;
+    Ok(())
+}
+
+/// What one file decoded to.
+#[derive(Default)]
+struct Decoded {
+    size: u64,
+    hasher: Hasher,
+}
+
+struct DecodedWriter(Rc<RefCell<Decoded>>);
+
+impl Write for DecodedWriter {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let mut decoded = self.0.borrow_mut();
+        decoded.size += buffer.len() as u64;
+        decoded.hasher.update(buffer);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Read the stage with rars and compare it with the plan. Returns whether
+/// every retained file was checked by its CRC32; a file with only a BLAKE2sp
+/// is checked by that hash, which rars verifies while decoding.
+fn verify(
+    staged: &File,
+    expected: &[Expected],
+    comment: Option<&[u8]>,
+    source: &ArchiveFacts,
+    cancel: &CancellationToken,
+) -> Result<bool, ArchiveError> {
+    let mismatch =
+        |what: String| ArchiveError::InvalidArchive(format!("the written RAR archive {what}"));
+    let token = ReadCancellation::from_flag(cancel.shared_flag());
+    let archive = ArchiveReader::read_reader_with_options(
+        staged.try_clone()?,
+        ArchiveReadOptions::new().with_cancellation(&token),
+    )
+    .map_err(|error| match map_error(&error, None) {
+        ArchiveError::InvalidArchive(message) => mismatch(format!("cannot be read: {message}")),
+        other => other,
+    })?;
+    let members: Vec<ArchiveMember> = archive.members().collect();
+    if archive.is_volume() || members.len() != expected.len() {
+        return Err(mismatch(format!(
+            "has {} entries instead of {}",
+            members.len(),
+            expected.len()
+        )));
+    }
+    let facts = ArchiveFacts::of(&archive, &members);
+    if facts.version != source.version
+        || facts.solid != source.solid
+        || facts.recovery_record != source.recovery_record
+        || facts.locked
+        || facts.headers_encrypted
+        || archive.sfx_offset() != 0
+        || facts.encrypted_members != 0
+    {
+        return Err(mismatch(
+            "does not keep the archive's version, solid mode or recovery record".into(),
+        ));
+    }
+    let written_comment = archive
+        .comment(None)
+        .map_err(|error| map_error(&error, None))?
+        .map(|mut text| {
+            while text.last() == Some(&0) {
+                text.pop();
+            }
+            text
+        });
+    if written_comment.as_deref() != comment {
+        return Err(mismatch("does not hold the planned comment".into()));
+    }
+    let mut all_crc32 = true;
+    for (member, planned) in members.iter().zip(expected) {
+        cancel.check()?;
+        let name = String::from_utf8_lossy(&planned.name);
+        let kind = member_kind(member);
+        if member.meta.name != planned.name
+            || kind != planned.kind
+            || member.meta.unpacked_size != planned.size
+            || member.meta.file_attr != planned.attributes
+            || member.meta.stored_modification_time() != planned.modified
+        {
+            return Err(mismatch(format!("does not list {name} as planned")));
+        }
+        if planned.blake2.is_some() && member_blake2(member) != planned.blake2 {
+            return Err(mismatch(format!("does not keep the BLAKE2sp of {name}")));
+        }
+        if let (Some(written), Some(planned)) = (member_crc32(member), planned.crc32)
+            && !member.meta.is_directory
+            && written != planned
+        {
+            return Err(mismatch(format!("does not keep the CRC32 of {name}")));
+        }
+        if kind == MemberKind::File && planned.crc32.is_none() {
+            all_crc32 = false;
+        }
+    }
+
+    // Decode every file. rars checks each against the checksum the stage
+    // records; the size and CRC32 are compared with the source's here.
+    let finish = |index: usize, decoded: Decoded| -> Result<(), ArchiveError> {
+        let planned = &expected[index];
+        if decoded.size != planned.size
+            || planned
+                .crc32
+                .is_some_and(|crc32| crc32 != decoded.hasher.finalize())
+        {
+            return Err(mismatch(format!(
+                "does not decode {} to the source's data",
+                String::from_utf8_lossy(&planned.name)
+            )));
+        }
+        Ok(())
+    };
+    let pending = Rc::new(RefCell::new(Decoded::default()));
+    // The file being decoded, finished when the next member starts.
+    let mut decoding: Option<usize> = None;
+    let mut next = 0;
+    let mut failure: Option<ArchiveError> = None;
+    let result = archive.extract_with_control_and_errors(
+        ArchiveReadOptions::new()
+            .with_cancellation(&token)
+            .with_solid_skip_budget(u64::MAX)
+            .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+        |member| {
+            if let Some(index) = decoding.take()
+                && let Err(error) = finish(index, std::mem::take(&mut *pending.borrow_mut()))
+            {
+                failure.get_or_insert(error);
+                return Ok(ExtractionDecision::Stop);
+            }
+            let index = next;
+            next += 1;
+            if member_kind(member) != MemberKind::File {
+                return Ok(ExtractionDecision::Skip);
+            }
+            decoding = Some(index);
+            Ok(ExtractionDecision::Extract(Box::new(DecodedWriter(
+                Rc::clone(&pending),
+            ))))
+        },
+        |_member, _error| Ok(ExtractionErrorAction::Abort),
+    );
+    result.map_err(|error| match map_error(&error, None) {
+        ArchiveError::InvalidArchive(message) => mismatch(format!("cannot be read: {message}")),
+        other => other,
+    })?;
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    if let Some(index) = decoding {
+        finish(index, std::mem::take(&mut *pending.borrow_mut()))?;
+    }
+    if next != expected.len() {
+        return Err(mismatch("ends before its last entry".into()));
+    }
+    Ok(all_crc32)
+}

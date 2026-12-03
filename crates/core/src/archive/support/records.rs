@@ -897,12 +897,14 @@ pub const RECORDS: &[FormatRecord] = &[
                 RAR_PROVIDER,
                 "New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). Passwords are #49; volumes and recovery records are not offered yet.",
             ),
-            not_offered(
-                O::Rewrite,
-                S::Planned,
-                &[83, 402],
-                "rars renames, deletes, adds, sets comments and locks; Save does not offer it yet.",
-            ),
+            OperationRecord {
+                operation: O::Rewrite,
+                status: S::Partial,
+                provider: Some(RAR_PROVIDER),
+                evidence: None,
+                pending: &[49, 402],
+                note: "Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again: the retained files are decoded, checked and packed again at the level they were packed with, keeping times, attributes, comments, links, solid mode, checksum type, recovery record and quick-open data; the stage is decoded and compared with the source before it is published. Turned off for encrypted archives (#49; with encrypted headers and quick-open data also #402), locked and RAR 1.3 archives, files packed with RAR 7 compression, and archives holding something rars cannot write again. Adding files and new folders are not offered.",
+            },
             not_offered(
                 O::Repair,
                 S::Planned,
@@ -937,9 +939,9 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
             feature(
                 F::Comments,
-                S::Planned,
-                &[83],
-                "Info shows the archive comment; editing it needs the RAR writer.",
+                S::Partial,
+                &[],
+                "Info shows the archive comment, and Save sets or clears it: UTF-8 in RAR 5, ASCII in RAR 1.5 to 4, whose comments record no encoding.",
             ),
             feature(
                 F::MetadataPreservation,
@@ -950,7 +952,7 @@ pub const RECORDS: &[FormatRecord] = &[
         ],
         codecs: RAR_CODECS,
         pending: &[83, 84, 49],
-        boundary: "Reading, testing and extracting RAR 1.3 to 7, and creating RAR 4 and RAR 5. Passwords are #49, volumes #84, editing and repair #83.",
+        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Passwords are #49, volumes #84, repair #83.",
     },
     pending(
         "ar",

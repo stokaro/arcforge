@@ -340,3 +340,193 @@ fn links_hard_links_and_copies_extract_under_the_link_rules() {
         assert!(text.contains("Links created: 3\n"), "{text}");
     }
 }
+
+fn entry_id(archive: &Path, name: &str) -> String {
+    let listed = success(cli("list", archive, &["--json"]));
+    listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"]["display"] == name)
+        .unwrap_or_else(|| panic!("{name} is listed"))["id"]
+        .to_string()
+}
+
+fn entry_names(archive: &Path) -> Vec<String> {
+    let listed = success(cli("list", archive, &["--json"]));
+    listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn delete_rename_and_comment_save_an_official_rar_archive() {
+    let fixture = Fixture::new();
+    let path = field_notes(&fixture);
+    let original = fs::read(&path).unwrap();
+    let info = success(cli("info", &path, &["--json"]));
+    let operations = info["data"]["capabilities"]["operations"]
+        .as_array()
+        .unwrap();
+    for operation in [
+        "delete",
+        "rename",
+        "edit_comment",
+        "save_copy",
+        "replace_archive",
+    ] {
+        assert!(
+            operations.iter().any(|value| value == operation),
+            "{operation}"
+        );
+    }
+
+    // Delete one file into a new copy.
+    let journal = "Field Notes/Journal/2026-11-28.txt";
+    let deleted = fixture.0.join("deleted.rar");
+    let report = success(cli(
+        "delete",
+        &path,
+        &[
+            "--json",
+            "--entry",
+            &entry_id(&path, journal),
+            "--output",
+            deleted.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(report["data"]["entries_removed"], 1);
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let info = success(cli("info", &deleted, &["--json"]));
+    assert_eq!(info["data"]["entry_count"], 6);
+    let details = info["data"]["properties"]["format_details"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let detail = |label: &str| {
+        details
+            .iter()
+            .find(|detail| detail["label"] == label)
+            .map(|detail| detail["value"].as_str().unwrap().to_owned())
+    };
+    assert_eq!(detail("Version").as_deref(), Some("RAR 5"));
+    assert_eq!(detail("Solid").as_deref(), Some("Yes"));
+    assert_eq!(detail("Recovery record").as_deref(), Some("Yes"));
+    assert_eq!(
+        info["data"]["properties"]["comment"]["text"],
+        "Field Notes: a sample made by RAR for ArcForge's screenshots.\n"
+    );
+    let tested = success(cli("test", &deleted, &["--json"]));
+    assert_eq!(tested["data"]["report"]["outcome"], "verified");
+    let extracted = fixture.0.join("deleted-out");
+    success(extract(&deleted, &extracted, &[]));
+    for (name, size, crc) in FILES {
+        if name == journal {
+            assert!(!extracted.join(name).exists());
+            continue;
+        }
+        let written = fs::read(extracted.join(name)).unwrap();
+        assert_eq!(written.len() as u64, size, "{name}");
+        assert_eq!(crc32(&written), crc, "{name}");
+    }
+
+    // A dry run names the format and gives the ID a save must match.
+    let renamed = fixture.0.join("renamed.rar");
+    let rename_args = |extra: &[&'static str]| {
+        let mut args = vec![
+            "--folder".to_owned(),
+            "Field Notes/Journal".to_owned(),
+            "--name".to_owned(),
+            "Diary".to_owned(),
+            "--output".to_owned(),
+            renamed.to_str().unwrap().to_owned(),
+        ];
+        args.extend(extra.iter().map(|value| (*value).to_owned()));
+        args
+    };
+    let args = rename_args(&["--dry-run"]);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let review = cli("rename", &path, &args);
+    assert!(review.status.success());
+    let review = String::from_utf8(review.stdout).unwrap();
+    assert!(review.starts_with("RAR metadata review\n"), "{review}");
+    let args = rename_args(&["--dry-run", "--json"]);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let review = success(cli("rename", &path, &args));
+    assert_eq!(review["kind"], "rewrite_metadata_preview");
+    let id = review["data"]["review_id"].as_str().unwrap().to_owned();
+    assert!(!renamed.exists());
+    let args = rename_args(&["--json", "--expect-rewrite"]);
+    let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    args.push(&id);
+    let report = success(cli("rename", &path, &args));
+    assert_eq!(report["data"]["entries_renamed"], 3);
+    let names = entry_names(&renamed);
+    assert!(
+        names.contains(&"Field Notes/Diary/2026-11-29.txt".to_owned()),
+        "{names:?}"
+    );
+    assert!(
+        !names.iter().any(|name| name.contains("Journal")),
+        "{names:?}"
+    );
+
+    // The comment changes in place, then goes.
+    let output = cli(
+        "comment",
+        &renamed,
+        &["--text", "Second edition", "--in-place"],
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("(archive comment replaced)"));
+    let info = success(cli("info", &renamed, &["--json"]));
+    assert_eq!(
+        info["data"]["properties"]["comment"]["text"],
+        "Second edition"
+    );
+    let output = cli("comment", &renamed, &["--clear", "--in-place"]);
+    assert!(output.status.success());
+    let info = success(cli("info", &renamed, &["--json"]));
+    assert_eq!(info["data"]["comment_hex"], "");
+    let tested = success(cli("test", &renamed, &["--json"]));
+    assert_eq!(tested["data"]["report"]["outcome"], "verified");
+    assert_eq!(fs::read(&path).unwrap(), original);
+}
+
+#[test]
+fn an_encrypted_rar_archive_is_not_edited() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("locked.rar");
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/rars/tests/fixtures/rar50/password_aes.rar"
+        ),
+        &path,
+    )
+    .unwrap();
+    let output = fixture.0.join("never.rar");
+    let failure = archive_failure(cli(
+        "delete",
+        &path,
+        &[
+            "--json",
+            "--entry",
+            "0",
+            "--output",
+            output.to_str().unwrap(),
+        ],
+    ));
+    let message = failure["data"]["error"]["detail"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(message.contains("#49"), "{failure}");
+    assert!(!output.exists());
+}

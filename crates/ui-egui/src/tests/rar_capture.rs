@@ -152,13 +152,8 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         ]
     );
     assert_eq!(info.implementation.as_deref(), Some("Native Rust, bundled"));
-    assert!(
-        info.reasons
-            .iter()
-            .any(|reason| reason.starts_with("Saving for RAR is planned.")),
-        "{:?}",
-        info.reasons
-    );
+    // Save edits this archive, so Info lists no operation as unavailable.
+    assert!(info.reasons.is_empty(), "{:?}", info.reasons);
 
     let ReadyScene::NewArchive(solid) = ready(&mut workspace, Scene::NewRarSolid) else {
         panic!("scene 72 must report the New Archive record");

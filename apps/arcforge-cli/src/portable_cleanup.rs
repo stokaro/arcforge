@@ -121,7 +121,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
                 );
             }
             if let Some(rewrite) = rewrite {
-                text.push_str(&rewrite_review::text(&rewrite));
+                text.push_str(&rewrite_review::text(&snapshot, &rewrite));
             }
             return Output { code: 0, text };
         }

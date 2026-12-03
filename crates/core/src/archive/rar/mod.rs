@@ -17,8 +17,14 @@
 //! Extraction and test stream the selected members in archive order through
 //! one decoder session, so a solid archive is decoded once from its start
 //! rather than once per member. See [`stream`].
+//!
+//! Save deletes and renames entries and changes the archive comment by
+//! writing the archive again with rars; see [`rewrite`].
 
 mod create;
+mod rewrite;
+#[cfg(test)]
+mod rewrite_tests;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -32,7 +38,7 @@ pub use create::{
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -48,15 +54,15 @@ use sha2::{Digest, Sha256};
 
 use super::metadata_policy::{MetadataOperation, MetadataPolicy};
 use super::registry::{
-    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProviderSource,
+    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProviderSource, WrittenArchive,
 };
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED, EXTRACT_SHARED};
 use super::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
-    EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryLink, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, FormatCapabilities, FormatDetail, ModifiedTime,
-    NameProvenance, NameResolution, NameState, ProviderDescriptor, ProviderMetadataProperties,
-    StreamLimits,
+    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
+    CancellationToken, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryLink,
+    FilenameChoice, FilenameEncoding, FilenamePolicy, FormatCapabilities, FormatDetail,
+    ModifiedTime, NameProvenance, NameResolution, NameState, ProviderDescriptor,
+    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, StreamLimits,
 };
 
 /// The provider ID in descriptors and support records.
@@ -82,6 +88,11 @@ const OPERATIONS: &[ArchiveCapability] = &[
     ArchiveCapability::Test,
     ArchiveCapability::Hash,
     ArchiveCapability::ReinterpretNames,
+    ArchiveCapability::Delete,
+    ArchiveCapability::Rename,
+    ArchiveCapability::EditComment,
+    ArchiveCapability::SaveCopy,
+    ArchiveCapability::ReplaceArchive,
 ];
 
 const RAR_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
@@ -117,6 +128,7 @@ fn variant() -> FormatCapabilities {
         solid_streams: true,
         metadata_policies: vec![
             RAR_CREATE_POLICY,
+            rewrite::RAR_REWRITE_POLICY,
             RAR_EXTRACT_POLICY,
             RAR_EXTRACT_WITH_METADATA_POLICY,
         ],
@@ -175,6 +187,7 @@ impl ArchiveProvider for RarProvider {
             .detect_legacy_name_encoding()
             .and_then(filename_encoding);
         let mut warnings = Vec::new();
+        let mut comment_read = CommentRead::Read;
         let comment = match archive.comment_with_options(
             ArchiveReadOptions::new()
                 .with_cancellation(&token)
@@ -190,13 +203,18 @@ impl ArchiveProvider for RarProvider {
                 comment
             }),
             // An encrypted comment needs the password; the archive still opens.
-            Err(error) if is_password_error(&error) => None,
+            Err(error) if is_password_error(&error) => {
+                comment_read = CommentRead::Encrypted;
+                None
+            }
             Err(error) if error.kind() == ErrorKind::Cancelled => {
                 return Err(ArchiveError::Cancelled);
             }
             // The comment is not part of any file: one that is damaged or
-            // larger than RAR writes leaves the files readable.
+            // larger than RAR writes leaves the files readable, but a save
+            // could not keep it.
             Err(error) if error.kind() == ErrorKind::ResourceLimit => {
+                comment_read = CommentRead::Unreadable;
                 warnings.push(format!(
                     "The archive comment is larger than {} and is not shown.",
                     size_text(COMMENT_LIMIT)
@@ -204,6 +222,7 @@ impl ArchiveProvider for RarProvider {
                 None
             }
             Err(error) => {
+                comment_read = CommentRead::Unreadable;
                 warnings.push(format!("The archive comment cannot be read: {error}."));
                 None
             }
@@ -229,6 +248,17 @@ impl ArchiveProvider for RarProvider {
                 archive.header_damage().len()
             ));
         }
+        let edit_blocker = rewrite::editing_blocker(&archive, &members, &facts, comment_read);
+        let mut disabled = Vec::new();
+        if let Some(reason) = &edit_blocker {
+            warnings.push(format!("Editing is turned off: {reason}."));
+            disabled.push(ArchiveCapability::SaveCopy);
+        }
+        let legacy_separator = b"\\/".iter().copied().find(|separator| {
+            members
+                .iter()
+                .any(|member| member.meta.name_bytes().contains(separator))
+        });
         let revision = metadata_revision(&stamp, &members, comment.as_deref());
         let session = RarSession {
             path,
@@ -243,6 +273,9 @@ impl ArchiveProvider for RarProvider {
             facts,
             read,
             identity,
+            revision: revision.clone(),
+            edit_blocker,
+            legacy_separator,
         };
         Ok(OpenedArchive {
             format: RAR_FORMAT.into(),
@@ -254,7 +287,7 @@ impl ArchiveProvider for RarProvider {
                 comment_hex: session.comment.as_deref().map(hex).unwrap_or_default(),
                 warnings,
             },
-            disabled: Vec::new(),
+            disabled,
             session: Arc::new(session),
         })
     }
@@ -943,6 +976,17 @@ impl Stamp {
     }
 }
 
+/// What opening found when it read the archive comment.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CommentRead {
+    /// Read, or there is none.
+    Read,
+    /// Encrypted: it needs the password.
+    Encrypted,
+    /// Damaged or larger than ArcForge decodes.
+    Unreadable,
+}
+
 #[derive(Debug)]
 pub(super) struct RarSession {
     path: PathBuf,
@@ -964,6 +1008,13 @@ pub(super) struct RarSession {
     read: Arc<AtomicU64>,
     /// The opened file, to check that the path still names it.
     identity: Handle,
+    /// The metadata revision the snapshot carries.
+    revision: String,
+    /// Why Save is turned off for this archive, if it is.
+    edit_blocker: Option<String>,
+    /// The folder separator RAR 1.5 to 4 names in this archive use, if any
+    /// name has one.
+    legacy_separator: Option<u8>,
 }
 
 /// The archive file as rars reads it, counting the bytes.
@@ -1337,5 +1388,52 @@ impl ArchiveSession for RarSession {
         cancel.check()?;
         self.check_unchanged()?;
         Ok(Box::new(stream::RarEntries::new(self, limits, cancel)))
+    }
+
+    fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {
+        rewrite::check_rename(self, entry, name)
+    }
+
+    fn check_archive_comment(&self, comment: &str) -> Result<(), ArchiveError> {
+        rewrite::check_comment(self, comment)
+    }
+
+    fn disabled_reason(&self, _capability: ArchiveCapability) -> Option<String> {
+        self.edit_blocker
+            .as_ref()
+            .map(|reason| format!("this RAR archive cannot be edited: {reason}"))
+    }
+
+    fn preview_rewrite(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<RewriteMetadataPreview, ArchiveError> {
+        rewrite::preview(self, policy, edits, destination, publication, cancel)
+    }
+
+    fn save_copy_reviewed(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&ReviewRewrite<'_>>,
+    ) -> Result<WrittenArchive, ArchiveError> {
+        rewrite::save(
+            self,
+            policy,
+            edits,
+            destination,
+            publication,
+            cancel,
+            review,
+        )
     }
 }

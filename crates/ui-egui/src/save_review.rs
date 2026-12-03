@@ -22,7 +22,7 @@ use super::{Appearance, ArchiveWorkspace, PickerRepaint, bounded_display, native
 
 type Answer = Result<(), ArchiveError>;
 
-pub(super) const REVIEW_TIME_LIMIT: &str = "time to review the ZIP save";
+pub(super) const REVIEW_TIME_LIMIT: &str = "time to review the save";
 
 pub(super) struct Request {
     report: RewriteMetadataPreview,
@@ -81,6 +81,8 @@ fn wait_for_answer(
 
 pub(super) struct Review {
     ticket: Ticket,
+    /// The label of the archive format being saved, such as ZIP or RAR.
+    format: String,
     report: RewriteMetadataPreview,
     answer: Option<SyncSender<Answer>>,
     close_requested: Arc<AtomicBool>,
@@ -114,9 +116,9 @@ impl Review {
     fn native_alert(&self, appearance: Appearance, scroll: bool) -> NativeAlert {
         let report = &self.report;
         let (question, action) = match report.publication {
-            Publication::NewFile => ("Save this ZIP copy?", "Save Copy"),
-            Publication::ReplaceSource => ("Save these archive changes?", "Save"),
-            Publication::ReplaceExisting => ("Replace this file?", "Replace File"),
+            Publication::NewFile => (format!("Save this {} copy?", self.format), "Save Copy"),
+            Publication::ReplaceSource => ("Save these archive changes?".into(), "Save"),
+            Publication::ReplaceExisting => ("Replace this file?".into(), "Replace File"),
         };
         let path = report.destination_path();
         let target = native_path::display(path);
@@ -229,7 +231,7 @@ impl Review {
             None
         };
         NativeAlert {
-            question: question.into(),
+            question,
             detail,
             details,
             actions,
@@ -406,15 +408,20 @@ impl ArchiveWorkspace {
         {
             return;
         }
+        let format = self.document.as_ref().map_or_else(
+            || "archive".to_owned(),
+            |document| document.snapshot.capabilities().format.label.clone(),
+        );
+        self.status = format!("Review the {format} metadata before saving.");
         self.save_review = Some(Review {
             ticket,
+            format,
             report: request.report,
             answer: Some(request.answer),
             close_requested: request.close_requested,
             page: 0,
             alert: None,
         });
-        self.status = "Review the ZIP metadata before saving.".into();
     }
 
     /// Revoke approval and wait for the platform to acknowledge dismissal.
@@ -502,7 +509,7 @@ impl ArchiveWorkspace {
         };
         let approved = decision.is_ok();
         if respond.try_send(decision).is_ok() && approved {
-            self.status = "Publishing the verified ZIP…".into();
+            self.status = format!("Publishing the verified {}…", review.format);
         }
         context.request_repaint();
     }

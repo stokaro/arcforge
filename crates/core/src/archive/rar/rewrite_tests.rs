@@ -1,0 +1,873 @@
+//! Saving edits to RAR archives: deletions, renames and comments, in place
+//! and as a copy, and the archives whose editing stays off.
+//!
+//! Set `ARCFORGE_UNRAR` to the path of official UnRAR to have every saved
+//! archive tested with `unrar t` too.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use super::super::{
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken,
+    ChecksumAlgorithm, EntryKind, IntegrityMode, NO_STAGED_FILES, Publication, RenameTarget,
+    Renames, SaveTarget, SavedArchive, StreamLimits, Utf8Conversions, archive_properties,
+    create_archive, plan_rename, preview_archive_rewrite, save_archive,
+    save_archive_with_review_id, test_archive, validate_archive_comment,
+};
+use super::tests::{
+    Scratch, extract_all, fixture, names, open, plan, rar_options, sample_folder, sha256,
+};
+use super::{RarVersion, rewrite};
+
+fn edits<'a>(
+    removed: &'a BTreeSet<u64>,
+    renamed: &'a Renames,
+    comment: Option<&'a str>,
+) -> ArchiveEdits<'a> {
+    ArchiveEdits {
+        removed,
+        renamed,
+        utf8: &NO_CONVERSIONS,
+        archive_comment: comment,
+        new_folders: &super::super::editing::NO_NEW_FOLDERS,
+        files: &NO_STAGED_FILES,
+    }
+}
+
+static NO_CONVERSIONS: Utf8Conversions = Utf8Conversions::new();
+
+fn save(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+) -> Result<SavedArchive, ArchiveError> {
+    save_archive(
+        snapshot,
+        edits,
+        target,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+}
+
+fn id(snapshot: &ArchiveSnapshot, name: &str) -> u64 {
+    snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == name)
+        .unwrap_or_else(|| panic!("{name} in {:?}", names(snapshot)))
+        .id
+}
+
+fn detail(snapshot: &ArchiveSnapshot, label: &str) -> Option<String> {
+    archive_properties(
+        snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+    .format_details
+    .into_iter()
+    .find(|detail| detail.label == label)
+    .map(|detail| detail.value)
+}
+
+fn comment(snapshot: &ArchiveSnapshot) -> Option<String> {
+    archive_properties(
+        snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+    .comment
+    .text
+}
+
+fn file_names(directory: &Path) -> BTreeSet<String> {
+    fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Every file decodes and matches its checksum, and official UnRAR agrees
+/// when `ARCFORGE_UNRAR` names it.
+fn assert_tests_clean(path: &Path) {
+    assert_decodes(path);
+    assert_ne!(
+        unrar_accepts(path),
+        Some(false),
+        "unrar t {}",
+        path.display()
+    );
+}
+
+/// Whether official UnRAR tests `path` without an error, when
+/// `ARCFORGE_UNRAR` names it.
+fn unrar_accepts(path: &Path) -> Option<bool> {
+    let unrar = std::env::var_os("ARCFORGE_UNRAR")?;
+    let status = std::process::Command::new(unrar)
+        .args(["t", "-idq"])
+        .arg(path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("run UnRAR");
+    Some(status.success())
+}
+
+fn assert_decodes(path: &Path) {
+    let snapshot = open(path).unwrap();
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        report.damaged,
+        0,
+        "{}: {:?}",
+        path.display(),
+        report.entries
+    );
+}
+
+/// A RAR archive ArcForge wrote from the sample folder, and the files in it.
+fn created(
+    scratch: &Scratch,
+    version: RarVersion,
+    level: u8,
+    solid: bool,
+) -> (PathBuf, Vec<(String, Vec<u8>)>) {
+    let (root, files) = sample_folder(scratch, version == RarVersion::Rar5);
+    let path = scratch.0.join("sample.rar");
+    create_archive(
+        &plan(std::slice::from_ref(&root)),
+        &path,
+        &rar_options(version, level, solid),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    (path, files)
+}
+
+#[test]
+fn deleting_a_file_keeps_every_other_file_in_each_format_and_mode() {
+    for (version, level, solid) in [
+        (RarVersion::Rar5, 3, false),
+        (RarVersion::Rar5, 5, true),
+        (RarVersion::Rar5, 0, false),
+        (RarVersion::Rar4, 3, false),
+        (RarVersion::Rar4, 1, true),
+    ] {
+        let case = format!("{version:?} level {level} solid {solid}");
+        let scratch = Scratch::new();
+        let (path, files) = created(&scratch, version, level, solid);
+        let source = open(&path).unwrap();
+        let capabilities = source.capabilities();
+        for capability in [
+            ArchiveCapability::Delete,
+            ArchiveCapability::Rename,
+            ArchiveCapability::EditComment,
+            ArchiveCapability::SaveCopy,
+            ArchiveCapability::ReplaceArchive,
+        ] {
+            assert!(capabilities.supports(capability), "{case}: {capability:?}");
+        }
+        let original = fs::read(&path).unwrap();
+        let dropped = "Field Notes/days/noise.bin";
+        let removed = BTreeSet::from([id(&source, dropped)]);
+        let output = scratch.0.join("edited.rar");
+        let saved = save(
+            &source,
+            edits(&removed, &Renames::new(), None),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert_eq!(saved.report.publication, Publication::NewFile, "{case}");
+        assert_eq!(saved.report.entries_removed, 1, "{case}");
+        assert_eq!(
+            saved.report.entries_retained,
+            source.entries.len() - 1,
+            "{case}"
+        );
+        assert!(saved.report.retained_crc32_verified, "{case}");
+        assert!(saved.report.post_commit_warnings.is_empty(), "{case}");
+        assert_eq!(
+            saved.report.metadata_policy.map(|policy| policy.operation),
+            Some(super::super::MetadataOperation::Rewrite)
+        );
+        assert_eq!(saved.snapshot.path(), output);
+        assert_eq!(fs::read(&path).unwrap(), original, "{case}: source changed");
+
+        let reopened = open(&output).unwrap();
+        let mut expected_names: Vec<_> = names(&source)
+            .into_iter()
+            .filter(|name| *name != dropped)
+            .collect();
+        assert_eq!(names(&reopened), expected_names, "{case}");
+        assert_eq!(names(&saved.snapshot), expected_names, "{case}");
+        expected_names.clear();
+        let expected: BTreeSet<_> = files
+            .iter()
+            .filter(|(name, _)| name != dropped)
+            .map(|(name, bytes)| (name.clone(), sha256(bytes)))
+            .collect();
+        let extracted: BTreeSet<_> = extract_all(&reopened).into_iter().collect();
+        assert_eq!(extracted, expected, "{case}");
+        for label in ["Version", "Solid"] {
+            assert_eq!(
+                detail(&reopened, label),
+                detail(&source, label),
+                "{case}: {label}"
+            );
+        }
+        let codec = |snapshot: &ArchiveSnapshot| {
+            snapshot.entries[id(snapshot, "Field Notes/readings.csv") as usize]
+                .container
+                .codec
+                .clone()
+        };
+        assert_eq!(codec(&reopened), codec(&source), "{case}");
+        let time = |snapshot: &ArchiveSnapshot| {
+            snapshot.entries[id(snapshot, "Field Notes/readings.csv") as usize].modified_time
+        };
+        assert_eq!(time(&reopened), time(&source), "{case}");
+        assert_tests_clean(&output);
+    }
+}
+
+#[test]
+fn renaming_a_file_and_a_folder_moves_its_contents() {
+    for version in RarVersion::ALL {
+        let case = format!("{version:?}");
+        let scratch = Scratch::new();
+        let (path, files) = created(&scratch, version, 3, true);
+        let source = open(&path).unwrap();
+        let none = BTreeSet::new();
+        let mut renamed = plan_rename(
+            &source,
+            &none,
+            RenameTarget::Folder("Field Notes/days"),
+            "weeks",
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        renamed.extend(
+            plan_rename(
+                &source,
+                &none,
+                RenameTarget::Entry(id(&source, "Field Notes/readings.csv")),
+                "depths.csv",
+                &CancellationToken::new(),
+            )
+            .unwrap(),
+        );
+        let output = scratch.0.join("renamed.rar");
+        let saved = save(
+            &source,
+            edits(&none, &renamed, None),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert_eq!(saved.report.entries_renamed, renamed.len(), "{case}");
+        let rename = |name: &str| {
+            name.replace("Field Notes/days", "Field Notes/weeks")
+                .replace("readings.csv", "depths.csv")
+        };
+        let reopened = open(&output).unwrap();
+        let expected_names: Vec<_> = names(&source).into_iter().map(rename).collect();
+        assert_eq!(names(&reopened), expected_names, "{case}");
+        let expected: BTreeSet<_> = files
+            .iter()
+            .map(|(name, bytes)| (rename(name), sha256(bytes)))
+            .collect();
+        let extracted: BTreeSet<_> = extract_all(&reopened).into_iter().collect();
+        assert_eq!(extracted, expected, "{case}");
+        let folder = &reopened.entries[id(&reopened, "Field Notes/weeks") as usize];
+        assert_eq!(folder.kind, EntryKind::Directory, "{case}");
+        assert_tests_clean(&output);
+    }
+}
+
+#[test]
+fn two_entries_can_swap_names() {
+    let scratch = Scratch::new();
+    let (path, files) = created(&scratch, RarVersion::Rar5, 3, false);
+    let source = open(&path).unwrap();
+    let readme = "Field Notes/days/late/README.txt";
+    let empty = "Field Notes/days/late/empty.txt";
+    let renamed = Renames::from([
+        (id(&source, readme), Arc::from(empty)),
+        (id(&source, empty), Arc::from(readme)),
+    ]);
+    let output = scratch.0.join("swapped.rar");
+    save(
+        &source,
+        edits(&BTreeSet::new(), &renamed, None),
+        SaveTarget::NewFile(&output),
+    )
+    .unwrap();
+    let digests: BTreeMap<_, _> = extract_all(&open(&output).unwrap()).into_iter().collect();
+    let content = |name: &str| {
+        files
+            .iter()
+            .find(|(file, _)| file == name)
+            .map(|(_, bytes)| sha256(bytes))
+            .unwrap()
+    };
+    assert_eq!(digests[empty], content(readme));
+    assert_eq!(digests[readme], content(empty));
+    assert_tests_clean(&output);
+}
+
+#[test]
+fn the_comment_is_set_changed_and_cleared() {
+    for version in RarVersion::ALL {
+        let case = format!("{version:?}");
+        let scratch = Scratch::new();
+        let (path, _) = created(&scratch, version, 3, false);
+        let source = open(&path).unwrap();
+        assert_eq!(comment(&source), None, "{case}");
+        let none = BTreeSet::new();
+        let text = "Survey of 2026.\nSecond line.";
+        let first = scratch.0.join("commented.rar");
+        let saved = save(
+            &source,
+            edits(&none, &Renames::new(), Some(text)),
+            SaveTarget::NewFile(&first),
+        )
+        .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert!(saved.report.archive_comment_changed, "{case}");
+        assert_eq!(saved.report.entries_retained, source.entries.len());
+        let commented = open(&first).unwrap();
+        assert_eq!(comment(&commented).as_deref(), Some(text), "{case}");
+        assert_tests_clean(&first);
+
+        let second = scratch.0.join("cleared.rar");
+        save(
+            &commented,
+            edits(&none, &Renames::new(), Some("")),
+            SaveTarget::NewFile(&second),
+        )
+        .unwrap();
+        assert_eq!(comment(&open(&second).unwrap()), None, "{case}");
+        assert_tests_clean(&second);
+
+        let unicode = "Привет, мир";
+        match version {
+            RarVersion::Rar5 => {
+                validate_archive_comment(&commented, unicode).unwrap();
+                let third = scratch.0.join("unicode.rar");
+                save(
+                    &commented,
+                    edits(&none, &Renames::new(), Some(unicode)),
+                    SaveTarget::NewFile(&third),
+                )
+                .unwrap();
+                assert_eq!(comment(&open(&third).unwrap()).as_deref(), Some(unicode));
+            }
+            RarVersion::Rar4 => {
+                let error = validate_archive_comment(&commented, unicode).unwrap_err();
+                assert!(
+                    matches!(&error, ArchiveError::Unsupported(reason) if reason.contains("ASCII")),
+                    "{error:?}"
+                );
+            }
+        }
+        assert!(validate_archive_comment(&commented, "a\0b").is_err());
+    }
+}
+
+#[test]
+fn an_official_rar_comment_recovery_record_and_quick_open_data_are_kept() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("services.rar");
+    fs::copy(fixture("rar50/rar723_unix_qo_rr_comment.rar"), &path).unwrap();
+    let source = open(&path).unwrap();
+    assert!(
+        source.capabilities().supports(ArchiveCapability::Delete),
+        "{:?}",
+        source.warnings
+    );
+    let before: BTreeMap<_, _> = extract_all(&source).into_iter().collect();
+    let first = source.entries[0].name.display.clone();
+    let output = scratch.0.join("edited.rar");
+    let renamed = Renames::from([(source.entries[0].id, Arc::from("renamed.txt"))]);
+    save(
+        &source,
+        edits(&BTreeSet::new(), &renamed, None),
+        SaveTarget::NewFile(&output),
+    )
+    .unwrap();
+    let reopened = open(&output).unwrap();
+    assert_eq!(comment(&reopened), comment(&source));
+    assert_eq!(detail(&reopened, "Recovery record").as_deref(), Some("Yes"));
+    let after: BTreeMap<_, _> = extract_all(&reopened).into_iter().collect();
+    assert_eq!(after["renamed.txt"], before[&first]);
+    let rars::Archive::Rar50Plus(written) = rars::ArchiveReader::read_path(&output).unwrap() else {
+        panic!("RAR 5 output");
+    };
+    assert!(written.main.has_recovery_record());
+    assert!(
+        written
+            .main
+            .locator()
+            .is_some_and(|locator| locator.quick_open_offset.is_some())
+    );
+    assert_tests_clean(&output);
+}
+
+#[test]
+fn a_blake2_archive_keeps_its_hashes() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("blake2.rar");
+    fs::copy(fixture("rar50/multifile.rar"), &path).unwrap();
+    let source = open(&path).unwrap();
+    let removed = BTreeSet::from([id(&source, "tiny.txt")]);
+    let output = scratch.0.join("edited.rar");
+    let saved = save(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::NewFile(&output),
+    )
+    .unwrap();
+    // Checked by BLAKE2sp, not CRC32.
+    assert!(!saved.report.retained_crc32_verified);
+    let reopened = open(&output).unwrap();
+    assert_eq!(names(&reopened), ["hello.txt", "random_4k.bin"]);
+    let hash = |snapshot: &ArchiveSnapshot, name: &str| {
+        snapshot.entries[id(snapshot, name) as usize]
+            .container
+            .checksums
+            .iter()
+            .find(|checksum| checksum.algorithm == ChecksumAlgorithm::Blake2sp)
+            .map(|checksum| checksum.value.clone())
+    };
+    for name in ["hello.txt", "random_4k.bin"] {
+        assert!(hash(&reopened, name).is_some());
+        assert_eq!(hash(&reopened, name), hash(&source, name));
+    }
+    assert_tests_clean(&output);
+}
+
+#[test]
+fn archives_official_rar_3_and_older_wrote_are_edited() {
+    for archive in [
+        "rar15_40/rar300/solid_rar300.rar",
+        "rar15_40/rar300/with_comment_rar300.rar",
+        "rar15_40/rar202/comment_nopsw.rar",
+        "rar15_40/rar154/readme_154_normal.rar",
+    ] {
+        let scratch = Scratch::new();
+        let path = scratch.0.join("legacy.rar");
+        fs::copy(fixture(archive), &path).unwrap();
+        let source = open(&path).unwrap();
+        assert!(
+            source.capabilities().supports(ArchiveCapability::SaveCopy),
+            "{archive}: {:?}",
+            source.warnings
+        );
+        let before = extract_all(&source);
+        let last = source
+            .entries
+            .iter()
+            .rposition(|entry| entry.kind == EntryKind::File)
+            .unwrap();
+        let renamed = Renames::from([(last as u64, Arc::from("renamed.bin"))]);
+        let output = scratch.0.join(Path::new(archive).file_name().unwrap());
+        save(
+            &source,
+            edits(&BTreeSet::new(), &renamed, Some("ASCII comment")),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{archive}: {error}"));
+        let reopened = open(&output).unwrap();
+        assert_eq!(
+            comment(&reopened).as_deref(),
+            Some("ASCII comment"),
+            "{archive}"
+        );
+        let after = extract_all(&reopened);
+        assert_eq!(after.len(), before.len(), "{archive}");
+        for ((before_name, before_digest), (after_name, after_digest)) in before.iter().zip(&after)
+        {
+            assert_eq!(before_digest, after_digest, "{archive}: {before_name}");
+            if before_name != &source.entries[last].name.display {
+                assert_eq!(before_name, after_name, "{archive}");
+            } else {
+                assert_eq!(after_name, "renamed.bin", "{archive}");
+            }
+        }
+        assert_eq!(detail(&reopened, "Version"), detail(&source, "Version"));
+        assert_decodes(&output);
+        // UnRAR counts an error for each file comment WinRAR 2.02 wrote, so
+        // it only has to accept the output when it accepts the source.
+        if unrar_accepts(&path) == Some(true) {
+            assert_tests_clean(&output);
+        }
+    }
+}
+
+#[test]
+fn a_rar4_name_without_a_unicode_field_stays_ascii() {
+    let scratch = Scratch::new();
+    let (path, _) = created(&scratch, RarVersion::Rar4, 3, false);
+    let source = open(&path).unwrap();
+    let entry = id(&source, "Field Notes/readings.csv");
+    let error = plan_rename(
+        &source,
+        &BTreeSet::new(),
+        RenameTarget::Entry(entry),
+        "Привет.csv",
+        &CancellationToken::new(),
+    )
+    .and_then(|renamed| {
+        save(
+            &source,
+            edits(&BTreeSet::new(), &renamed, None),
+            SaveTarget::NewFile(&scratch.0.join("never.rar")),
+        )
+        .map(|_| Renames::new())
+    })
+    .unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::Unsupported(reason) if reason.contains("#410")),
+        "{error:?}"
+    );
+    assert!(!scratch.0.join("never.rar").exists());
+}
+
+#[test]
+fn links_are_kept_and_follow_a_renamed_target() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("links.rar");
+    fs::copy(fixture("rar50/wild/symlink.rar"), &path).unwrap();
+    let source = open(&path).unwrap();
+    if !source.capabilities().supports(ArchiveCapability::SaveCopy) {
+        panic!("{:?}", source.warnings);
+    }
+    let removed = BTreeSet::from([id(&source, "dir")]);
+    let output = scratch.0.join("edited.rar");
+    save(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::NewFile(&output),
+    )
+    .unwrap();
+    let reopened = open(&output).unwrap();
+    let kinds: Vec<_> = reopened
+        .entries
+        .iter()
+        .map(|entry| (entry.name.display.as_str(), entry.kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("file.txt", EntryKind::File),
+            ("symlink.txt", EntryKind::Symlink),
+            ("dirlink", EntryKind::Symlink),
+        ]
+    );
+    assert_tests_clean(&output);
+}
+
+#[test]
+fn save_replaces_the_opened_rar_and_keeps_its_permission_bits() {
+    let scratch = Scratch::new();
+    let (path, _) = created(&scratch, RarVersion::Rar5, 3, false);
+    fs::rename(&path, scratch.0.join("kept.rar")).unwrap();
+    let path = scratch.0.join("kept.rar");
+    for entry in fs::read_dir(&scratch.0).unwrap() {
+        let entry = entry.unwrap();
+        if entry.path() != path {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    }
+    let source = open(&path).unwrap();
+    let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+    let saved = save(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::ReplaceSource,
+    )
+    .unwrap();
+    assert_eq!(saved.report.publication, Publication::ReplaceSource);
+    assert!(saved.report.post_commit_warnings.is_empty());
+    assert_eq!(saved.snapshot.path(), path);
+    assert_eq!(
+        file_names(&scratch.0),
+        BTreeSet::from(["kept.rar".to_owned()])
+    );
+    let reopened = open(&path).unwrap();
+    assert_eq!(reopened.metadata_revision, saved.snapshot.metadata_revision);
+    assert_eq!(names(&reopened), names(&saved.snapshot));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+    }
+    assert_tests_clean(&path);
+    // The old snapshot no longer matches the file on disk.
+    let other = BTreeSet::from([0]);
+    assert_eq!(
+        save(
+            &source,
+            edits(&other, &Renames::new(), None),
+            SaveTarget::ReplaceSource
+        )
+        .unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}
+
+#[test]
+fn save_as_over_an_existing_file_replaces_only_that_file() {
+    let scratch = Scratch::new();
+    let (path, _) = created(&scratch, RarVersion::Rar4, 3, false);
+    let original = fs::read(&path).unwrap();
+    let existing = scratch.0.join("existing.rar");
+    fs::write(&existing, b"older file").unwrap();
+    let source = open(&path).unwrap();
+    let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+    let saved = save(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::ReplaceExisting(&existing),
+    )
+    .unwrap();
+    assert_eq!(saved.report.publication, Publication::ReplaceExisting);
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(
+        open(&existing).unwrap().entries.len(),
+        source.entries.len() - 1
+    );
+    // Save As to a new name never replaces a file.
+    let error = save(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::NewFile(&existing),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, ArchiveError::DestinationExists { .. }),
+        "{error:?}"
+    );
+}
+
+/// The source's bytes, and the files beside it, after `hook` runs just
+/// before publication of an in-place save.
+fn interrupted(
+    hook: impl FnOnce(&Path, &CancellationToken) + 'static,
+) -> (Vec<u8>, Vec<u8>, BTreeSet<String>, ArchiveError) {
+    let scratch = Scratch::new();
+    let (path, _) = created(&scratch, RarVersion::Rar5, 3, true);
+    let folder = scratch.0.join("only");
+    fs::create_dir(&folder).unwrap();
+    let source_path = folder.join("source.rar");
+    fs::rename(&path, &source_path).unwrap();
+    let original = fs::read(&source_path).unwrap();
+    let source = open(&source_path).unwrap();
+    let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+    let cancel = CancellationToken::new();
+    let hook_path = source_path.clone();
+    let hook_cancel = cancel.clone();
+    rewrite::before_next_publish(move || hook(&hook_path, &hook_cancel));
+    let error = save_archive(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::ReplaceSource,
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap_err();
+    (
+        original,
+        fs::read(&source_path).unwrap(),
+        file_names(&folder),
+        error,
+    )
+}
+
+#[test]
+fn cancellation_before_publication_leaves_the_source_unchanged() {
+    let (original, after, files, error) = interrupted(|_, cancel| cancel.cancel());
+    assert_eq!(error, ArchiveError::Cancelled);
+    assert_eq!(after, original);
+    assert_eq!(files, BTreeSet::from(["source.rar".to_owned()]));
+}
+
+#[test]
+fn a_source_change_before_publication_keeps_the_other_applications_bytes() {
+    let (mut original, after, files, error) = interrupted(|path, _| {
+        let mut bytes = fs::read(path).unwrap();
+        bytes.extend_from_slice(b"appended");
+        fs::write(path, bytes).unwrap();
+    });
+    assert_eq!(error, ArchiveError::SourceChanged);
+    original.extend_from_slice(b"appended");
+    assert_eq!(after, original);
+    assert_eq!(files, BTreeSet::from(["source.rar".to_owned()]));
+}
+
+#[test]
+fn a_failed_replacement_keeps_the_source_and_the_verified_output() {
+    let scratch = Scratch::new();
+    let (path, _) = created(&scratch, RarVersion::Rar5, 3, false);
+    let original = fs::read(&path).unwrap();
+    let source = open(&path).unwrap();
+    let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+    super::super::provider::fail_next_replace(std::io::ErrorKind::PermissionDenied);
+    let error = save(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::ReplaceSource,
+    )
+    .unwrap_err();
+    let ArchiveError::SaveNotPublished { recovery_path, .. } = error else {
+        panic!("expected a recoverable unpublished save, got {error:?}");
+    };
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let recovered = open(Path::new(&recovery_path)).unwrap();
+    assert_eq!(recovered.entries.len(), source.entries.len() - 1);
+    assert_tests_clean(Path::new(&recovery_path));
+}
+
+#[test]
+fn a_dry_run_reviews_the_save_and_its_id_approves_it() {
+    let scratch = Scratch::new();
+    let (path, _) = created(&scratch, RarVersion::Rar5, 3, false);
+    let source = open(&path).unwrap();
+    let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+    let existing = scratch.0.join("existing.rar");
+    fs::write(&existing, b"older file").unwrap();
+    let review = preview_archive_rewrite(
+        &source,
+        edits(&removed, &Renames::new(), Some("note")),
+        SaveTarget::ReplaceExisting(&existing),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(review.publication, Publication::ReplaceExisting);
+    assert!(review.needs_confirmation());
+    assert!(review.entries.is_empty());
+    assert_eq!(
+        review.archive_comment.map(|change| change.output_bytes),
+        Some(4)
+    );
+    assert_eq!(fs::read(&existing).unwrap(), b"older file");
+    let review_id = review.review_id.expect("a review ID on this platform");
+    let error = save_archive_with_review_id(
+        &source,
+        edits(&removed, &Renames::new(), Some("other")),
+        SaveTarget::ReplaceExisting(&existing),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &review_id,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, ArchiveError::RewriteReviewChanged { .. }),
+        "{error:?}"
+    );
+    assert_eq!(fs::read(&existing).unwrap(), b"older file");
+    save_archive_with_review_id(
+        &source,
+        edits(&removed, &Renames::new(), Some("note")),
+        SaveTarget::ReplaceExisting(&existing),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &review_id,
+    )
+    .unwrap();
+    assert_eq!(comment(&open(&existing).unwrap()).as_deref(), Some("note"));
+}
+
+#[test]
+fn encrypted_locked_rar13_and_rar7_archives_have_editing_turned_off() {
+    for (archive, reason) in [
+        ("rar50/password_aes.rar", "#49"),
+        ("rar13/README.RAR", "RAR 1.3"),
+        ("rar50/algorithm_version_2.rar", "RAR 7"),
+    ] {
+        let snapshot = open(&fixture(archive)).unwrap();
+        let capabilities = snapshot.capabilities();
+        for capability in [
+            ArchiveCapability::Delete,
+            ArchiveCapability::Rename,
+            ArchiveCapability::EditComment,
+            ArchiveCapability::SaveCopy,
+            ArchiveCapability::ReplaceArchive,
+        ] {
+            assert!(
+                !capabilities.supports(capability),
+                "{archive}: {capability:?}"
+            );
+            assert!(capabilities.unavailable_reason(capability).is_some());
+        }
+        assert!(
+            snapshot
+                .warnings
+                .iter()
+                .any(|warning| warning.starts_with("Editing is turned off")
+                    && warning.contains(reason)),
+            "{archive}: {:?}",
+            snapshot.warnings
+        );
+        let scratch = Scratch::new();
+        let output = scratch.0.join("never.rar");
+        let removed = BTreeSet::from([0]);
+        let error = save(
+            &snapshot,
+            edits(&removed, &Renames::new(), None),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::Unsupported(message) if message.contains(reason)),
+            "{archive}: {error:?}"
+        );
+        assert!(!output.exists());
+    }
+    // A locked archive: RAR does not change it.
+    let scratch = Scratch::new();
+    let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar50)
+        .archive_metadata(None, true, false)
+        .unwrap();
+    builder
+        .add_bytes(b"a.txt".to_vec(), b"first".to_vec(), None, None)
+        .unwrap();
+    builder
+        .add_bytes(b"b.txt".to_vec(), b"second".to_vec(), None, None)
+        .unwrap();
+    let locked = scratch.0.join("locked.rar");
+    fs::write(&locked, builder.to_bytes().unwrap()).unwrap();
+    let snapshot = open(&locked).unwrap();
+    assert_eq!(detail(&snapshot, "Locked").as_deref(), Some("Yes"));
+    assert!(!snapshot.capabilities().supports(ArchiveCapability::Delete));
+    assert!(
+        snapshot
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("locked")),
+        "{:?}",
+        snapshot.warnings
+    );
+}

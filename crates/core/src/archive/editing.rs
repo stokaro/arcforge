@@ -455,10 +455,10 @@ pub fn validate_archive_comment(
     comment: &str,
 ) -> Result<(), ArchiveError> {
     snapshot.require(ArchiveCapability::EditComment)?;
-    check_archive_comment(comment)
+    snapshot.session.check_archive_comment(comment)
 }
 
-/// The format rules for an archive comment, shared with the writer.
+/// The ZIP rules for an archive comment, shared with the writer.
 pub(crate) fn check_archive_comment(comment: &str) -> Result<(), ArchiveError> {
     if comment.len() > MAX_ARCHIVE_COMMENT_BYTES {
         return Err(ArchiveError::LimitExceeded(format!(
@@ -630,7 +630,13 @@ pub fn plan_rename_with_edits(
             if entry.is_directory && name.strip_suffix('/').unwrap_or(name) == old_path {
                 format!("{destination}/")
             } else if let Some(remainder) = name.strip_prefix(&old_prefix) {
-                format!("{destination}/{remainder}")
+                // Some formats name a folder without the trailing slash.
+                let slash = if entry.is_directory && !remainder.ends_with('/') {
+                    "/"
+                } else {
+                    ""
+                };
+                format!("{destination}/{remainder}{slash}")
             } else {
                 continue;
             }

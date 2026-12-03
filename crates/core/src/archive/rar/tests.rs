@@ -23,13 +23,13 @@ use super::{RarVersion, RarWriteOptions, SOLID_RAR4_WARNING};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-fn fixture(name: &str) -> PathBuf {
+pub(super) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../vendor/rars/tests/fixtures")
         .join(name)
 }
 
-fn open(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
+pub(super) fn open(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
     open_archive(
         path,
         &FilenamePolicy::default(),
@@ -38,14 +38,14 @@ fn open(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
     )
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(super) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-struct Scratch(PathBuf);
+pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Scratch {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
             "arcforge-rar-{}-{}",
             std::process::id(),
@@ -62,7 +62,7 @@ impl Drop for Scratch {
     }
 }
 
-fn names(snapshot: &ArchiveSnapshot) -> Vec<&str> {
+pub(super) fn names(snapshot: &ArchiveSnapshot) -> Vec<&str> {
     snapshot
         .entries
         .iter()
@@ -103,7 +103,7 @@ fn a_rar5_archive_lists_with_sizes_checksums_and_the_rars_provider() {
 }
 
 /// Extract everything into a new folder and return each file's digest.
-fn extract_all(snapshot: &ArchiveSnapshot) -> Vec<(String, String)> {
+pub(super) fn extract_all(snapshot: &ArchiveSnapshot) -> Vec<(String, String)> {
     let scratch = Scratch::new();
     let destination = scratch.0.join("out");
     let report = extract_archive(
@@ -314,6 +314,18 @@ fn a_comment_longer_than_rar_writes_is_not_decoded_and_the_files_still_open() {
     .unwrap();
     assert_eq!(properties.comment.text, None);
     assert_eq!(extract_all(&snapshot).len(), 1);
+    // A save would drop the comment it could not read, so editing is off.
+    assert!(
+        !snapshot
+            .capabilities()
+            .supports(super::super::ArchiveCapability::SaveCopy)
+    );
+    assert!(
+        snapshot.warnings.iter().any(|warning| warning
+            == "Editing is turned off: the archive comment cannot be read, so a save would lose it."),
+        "{:?}",
+        snapshot.warnings
+    );
 }
 
 #[test]
@@ -806,7 +818,7 @@ fn a_dictionary_over_4_gib_is_refused_like_rar_does_before_any_allocation() {
     );
 }
 
-fn plan(sources: &[PathBuf]) -> super::super::NewArchiveInputs {
+pub(super) fn plan(sources: &[PathBuf]) -> super::super::NewArchiveInputs {
     super::super::plan_new_archive_inputs(
         sources,
         &super::super::InputLimits::from(&StreamLimits::default()),
@@ -815,7 +827,7 @@ fn plan(sources: &[PathBuf]) -> super::super::NewArchiveInputs {
     .expect("plan the inputs")
 }
 
-fn rar_options(version: RarVersion, level: u8, solid: bool) -> CreateOptions {
+pub(super) fn rar_options(version: RarVersion, level: u8, solid: bool) -> CreateOptions {
     CreateOptions {
         format: CreateFormat::Rar(RarWriteOptions {
             version,
@@ -828,7 +840,7 @@ fn rar_options(version: RarVersion, level: u8, solid: bool) -> CreateOptions {
 
 /// A folder of files that compress differently, an empty file, a nested
 /// folder and, when asked, a name outside ASCII.
-fn sample_folder(scratch: &Scratch, unicode: bool) -> (PathBuf, Vec<(String, Vec<u8>)>) {
+pub(super) fn sample_folder(scratch: &Scratch, unicode: bool) -> (PathBuf, Vec<(String, Vec<u8>)>) {
     let root = scratch.0.join("Field Notes");
     fs::create_dir_all(root.join("days/late")).unwrap();
     let mut files = vec![

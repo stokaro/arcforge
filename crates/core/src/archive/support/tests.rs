@@ -317,7 +317,10 @@ fn disabled_commands_explain_themselves_from_the_records() {
     let reason = capabilities
         .unavailable_reason(ArchiveCapability::Delete)
         .unwrap();
-    assert!(reason.contains("cannot be saved"), "{reason}");
+    assert!(
+        reason.contains("cannot save this ZIP64 archive"),
+        "{reason}"
+    );
 
     let recovered = crate::archive::recovery::descriptor();
     let format = recovered.variants[0].clone();

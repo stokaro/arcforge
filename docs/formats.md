@@ -413,7 +413,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### RAR (`rar`)
 
-Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Reading, testing and extracting RAR 1.3 to 7, and creating RAR 4 and RAR 5. Passwords are #49, volumes #84, editing and repair #83.
+Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Passwords are #49, volumes #84, repair #83.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -425,7 +425,7 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 | transformed_export | unsupported |  | RAR stores each payload as a file; there is no decoded or converted representation to export. |
 | test | partial |  | Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one. An older link, whose target is its data, is checked the same way; a RAR 5 link is verified by its header, whose CRC32 is checked on opening, and a hard link or file copy by the file it names. Encrypted files are reported as needing a password (#49). |
 | create | partial |  | New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). Passwords are #49; volumes and recovery records are not offered yet. |
-| rewrite | planned | #83, #402 | rars renames, deletes, adds, sets comments and locks; Save does not offer it yet. |
+| rewrite | partial | #49, #402 | Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again: the retained files are decoded, checked and packed again at the level they were packed with, keeping times, attributes, comments, links, solid mode, checksum type, recovery record and quick-open data; the stage is decoded and compared with the source before it is published. Turned off for encrypted archives (#49; with encrypted headers and quick-open data also #402), locked and RAR 1.3 archives, files packed with RAR 7 compression, and archives holding something rars cannot write again. Adding files and new folders are not offered. |
 | repair | planned | #83 | rars rebuilds damaged data from a recovery record; Repair is not offered yet. Writing a recovery record into a new archive is part of creating it, not repair. |
 
 | Feature | Status | Issue | Note |
@@ -434,7 +434,7 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 | header_encryption | planned | #49 | An archive whose headers are encrypted reports that it needs a password. |
 | solid_streams | partial |  | Solid archives of every generation are decoded once in archive order for an extraction or test; a file read alone decodes the files before it. |
 | volumes | planned | #84 | A part of a volume set is refused with the issue that will join them. |
-| comments | planned | #83 | Info shows the archive comment; editing it needs the RAR writer. |
+| comments | partial |  | Info shows the archive comment, and Save sets or clears it: UTF-8 in RAR 5, ASCII in RAR 1.5 to 4, whose comments record no encoding. |
 | metadata_preservation | partial |  | The ZIP extraction policies in docs/zip-browser.md, applied to RAR's modification times and Unix permissions. |
 
 | Codec | Decode | Encode | Issue | Note |

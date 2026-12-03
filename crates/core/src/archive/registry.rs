@@ -180,6 +180,17 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Rename))
     }
 
+    /// Check that `comment` can be written as this archive's comment.
+    fn check_archive_comment(&self, _comment: &str) -> Result<(), ArchiveError> {
+        Err(unavailable(ArchiveCapability::EditComment))
+    }
+
+    /// Why this archive turned off `capability`, which its format declares,
+    /// when the provider can say more than the support records.
+    fn disabled_reason(&self, _capability: ArchiveCapability) -> Option<String> {
+        None
+    }
+
     /// Check that a copy of `entry` named `name` can be saved: its data can be
     /// copied as it is, and its metadata written under the new name, with the
     /// comment of a staged UTF-8 conversion when there is one.

@@ -506,6 +506,8 @@ solid RAR 4 archives (#404). The text lives in one constant,
 `arcforge_core::archive::rar::SOLID_RAR4_WARNING`, and changes when a
 libarchive release reads them. It does not block creation.
 
+Save also edits RAR archives: see [Editing RAR archives](#editing-rar-archives).
+
 The first command previews the planned names, directories, skipped inputs,
 and the modification time and projected ZIP mode for each file or folder to be written.
 Path arguments retain their native representation. The writer uses portable
@@ -819,6 +821,72 @@ Opening another archive, Close Archive, closing the window and Quit all go throu
 **Revert to Saved** (File menu on macOS, Archive menu on Windows and Linux) reloads the archive from disk. With staged edits it asks Revert or Cancel first. The document, its staged edits and its undo history stay until the reload succeeds; a failed reload keeps all of them and reports the error. The status says whether the file on disk had changed after it was opened.
 
 Choose **Save** (Command-S on macOS, Ctrl+S on Windows and Linux) to replace the opened archive with the edited one. No panel appears. **Save As…** (Shift-Command-S, Ctrl+Shift+S) asks for a name in the system file panel. The system panel asks before it returns an existing name, so a confirmed name is replaced. ArcForge checks whether the name exists when the save starts, not when the panel closes: a file that another process creates at that name in between is replaced too, and one created after the check is refused. After either save the workspace opens the saved archive with a fresh undo history. A failure or cancellation before the commit keeps the staged edits and leaves the source and the chosen file unchanged.
+
+#### Editing RAR archives
+
+**Delete**, **Rename** (of files and folders, and moving them to another
+folder) and the archive comment work for RAR 5 archives and for RAR 1.5 to 4
+archives, with **Save**, **Save As** and the CLI's `delete`, `rename`, `move`
+and `comment`. New Folder, adding files, Copy, UTF-8 name conversion and the
+other edits are ZIP only for now, and their commands are unavailable for a RAR
+document. [#83](https://github.com/stokaro/arcforge/issues/83)
+
+```sh
+arcforge-cli delete project.rar --entry 3 --output trimmed.rar
+arcforge-cli rename project.rar --folder Journal --name Diary --in-place
+arcforge-cli comment project.rar --text "Second edition" --in-place
+```
+
+The rars writer writes the whole archive again. Each retained file is decoded
+from the source and checked against its stored CRC32 or BLAKE2sp, then packed
+again at the level the source used, with RAR's settings for that level: the
+highest level among the source's compressed files, or stored when every file
+is stored. The new archive keeps the format (RAR 5, or the RAR 1.5 to 4
+version), solid mode, checksum type, recovery record and quick-open data, and
+each entry's times, attributes, file comment and link. It keeps the archive
+comment unless the edit changes it. Packing again takes about as long as
+creating the archive, a solid archive is decoded once from its start, and the
+packed size can differ from the original's. Copying the packed data of
+untouched files as it is would be faster for a non-solid archive; ArcForge
+does not do that yet.
+
+A RAR 5 name, and a RAR 1.5 to 4 name with a Unicode field, can become any
+valid name. A RAR 1.5 to 4 name without a Unicode field is in the code page of
+the computer that made the archive, so it can only be renamed to an ASCII name
+([#410](https://github.com/stokaro/arcforge/issues/410)). Folder separators
+follow the convention the archive already uses. A comment is UTF-8 in RAR 5
+and ASCII in RAR 1.5 to 4, which record no encoding. A hard link or file copy
+follows its target when the target is renamed. Deleting the target while the
+link stays is refused, because the link takes its data from it.
+
+Before publication ArcForge reads the stage with rars. It must list every
+retained entry in order with the planned name, kind, size, attributes,
+modification time and checksum, keep the archive's version, solid mode and
+recovery record, and hold the planned comment. Every file is then decoded and
+must give the source's size and CRC32, or match the source's BLAKE2sp, which
+rars checks while decoding. The stage is published as a ZIP save is, with the
+same replacement guarantees below: an exclusive hard link for a new file, and
+one atomic rename over a replaced file, which keeps its permissions, extended
+attributes and download mark. The save review and the CLI's `--dry-run` and
+`--expect-rewrite` work the same way. The ZIP write limits do not apply: the
+work has no time or size limit and stops when canceled.
+
+Editing is turned off, with the reason in Info, for an encrypted archive or
+one with an encrypted comment ([#49](https://github.com/stokaro/arcforge/issues/49),
+and [#402](https://github.com/stokaro/arcforge/issues/402) for encrypted
+headers with quick-open data), an archive whose comment is damaged or larger
+than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a
+RAR 1.3 archive, which records no CRC32 to check the output against, an
+archive with files packed by
+RAR 7 compression, and an archive holding something rars cannot write again,
+such as an SFX module, an unknown RAR 5 service header or a link whose target
+is missing. Volume sets do not open yet
+([#84](https://github.com/stokaro/arcforge/issues/84)).
+
+UnRAR 6.24 tests the archives the RAR editing tests write (`unrar t`) when
+`ARCFORGE_UNRAR` names it. It reports an error for every file comment in the
+RAR 2.02 fixture, before and after an edit, so for that fixture it only has to
+agree with its verdict on the source.
 
 #### ZIP write limits
 

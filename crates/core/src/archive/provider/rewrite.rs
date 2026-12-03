@@ -39,6 +39,8 @@ use super::{
 
 mod metadata;
 
+pub(in crate::archive) use metadata::{FileReview, ReviewBinding, review_id};
+
 const STAGED_FILE: &str = "archive.zip";
 
 #[cfg(test)]
@@ -496,7 +498,11 @@ fn prepare_rewrite<'a>(
         }
         None
     } else {
-        Some(ExistingTarget::inspect(&target, source, publication)?)
+        Some(ExistingTarget::inspect(
+            &target,
+            &source.identity,
+            publication,
+        )?)
     };
     verify_source(reader, source)?;
 
@@ -951,30 +957,13 @@ fn rewrite_from_reader(
         footer.len() as u64,
     )?)?;
     let staged_path = staging.path();
-    let mut metadata_warnings = match &existing {
-        Some(existing) => existing.preserve_metadata(writer.get_ref(), &staged_path, &target)?,
-        None => Vec::new(),
-    };
-    // Content written from a downloaded archive keeps its mark, whether it
-    // goes to a new name or over another file. The source's mark replaces
-    // the other file's one; without a source mark the other file's stays.
-    if existing.as_ref().is_none_or(|existing| !existing.is_source) {
-        let staged = writer.get_ref().try_clone()?.into_std();
-        let kept = file_metadata::copy_download_mark(
-            source.identity.as_file(),
-            &source.path,
-            &staged,
-            &staged_path,
-        )
-        .map_err(|error| ArchiveError::Io(error.to_string()))?;
-        if !kept
-            && !metadata_warnings
-                .iter()
-                .any(|w| w == file_metadata::MARK_NOT_KEPT)
-        {
-            metadata_warnings.push(file_metadata::MARK_NOT_KEPT.into());
-        }
-    }
+    let mut metadata_warnings = carry_file_metadata(
+        writer.get_ref(),
+        &staged_path,
+        &target,
+        existing.as_ref(),
+        (source.identity.as_file(), &source.path),
+    )?;
     writer.get_ref().sync_all()?;
     let bytes_written = writer.get_ref().metadata()?.len();
     // Bind approval to the stage we will verify, including metadata changes
@@ -1226,7 +1215,36 @@ fn rewrite_from_reader(
     })
 }
 
-fn verify_reviewed_stage(
+/// Give the stage the file metadata the published archive keeps: the
+/// replaced file's group, permission bits, extended attributes and download
+/// mark, or for a new file the source's download mark. Returns what could not
+/// be kept.
+pub(in crate::archive) fn carry_file_metadata(
+    staged: &cap_std::fs::File,
+    staged_path: &Path,
+    target: &DestinationParent,
+    existing: Option<&ExistingTarget>,
+    (source, source_path): (&std::fs::File, &Path),
+) -> Result<Vec<String>, ArchiveError> {
+    let mut warnings = match existing {
+        Some(existing) => existing.preserve_metadata(staged, staged_path, target)?,
+        None => Vec::new(),
+    };
+    // Content written from a downloaded archive keeps its mark, whether it
+    // goes to a new name or over another file. The source's mark replaces
+    // the other file's one; without a source mark the other file's stays.
+    if existing.is_none_or(|existing| !existing.is_source) {
+        let staged = staged.try_clone()?.into_std();
+        let kept = file_metadata::copy_download_mark(source, source_path, &staged, staged_path)
+            .map_err(|error| ArchiveError::Io(error.to_string()))?;
+        if !kept && !warnings.iter().any(|w| w == file_metadata::MARK_NOT_KEPT) {
+            warnings.push(file_metadata::MARK_NOT_KEPT.into());
+        }
+    }
+    Ok(warnings)
+}
+
+pub(in crate::archive) fn verify_reviewed_stage(
     identity: &Handle,
     path: &Path,
     expected: Option<&file_metadata::RewriteFileStamp>,
@@ -1950,7 +1968,10 @@ impl<'a> StagingZip<'a> {
     }
 
     #[cfg(windows)]
-    fn seal_for_review(&self, writable: Handle) -> Result<Handle, ArchiveError> {
+    pub(in crate::archive) fn seal_for_review(
+        &self,
+        writable: Handle,
+    ) -> Result<Handle, ArchiveError> {
         use cap_std::fs::OpenOptionsExt;
 
         self.verify()?;
@@ -1968,7 +1989,7 @@ impl<'a> StagingZip<'a> {
         Ok(Handle::from_file(file)?)
     }
 
-    pub(super) fn verify_file(
+    pub(in crate::archive) fn verify_file(
         &self,
         identity: &Handle,
         expected_stamp: &SourceStamp,
@@ -2017,13 +2038,13 @@ impl<'a> StagingZip<'a> {
         warning
     }
 
-    fn verify(&self) -> Result<(), ArchiveError> {
+    pub(in crate::archive) fn verify(&self) -> Result<(), ArchiveError> {
         self.cleanup
             .target
             .verify_directory(&self.cleanup.leaf, &self.identity)
     }
 
-    pub(super) fn path(&self) -> PathBuf {
+    pub(in crate::archive) fn path(&self) -> PathBuf {
         self.cleanup
             .target
             .parent_path
@@ -2052,7 +2073,7 @@ impl<'a> StagingZip<'a> {
                 Err(target.exists_error())
             }
             Err(error) => Err(ArchiveError::Io(format!(
-                "could not publish the new ZIP using an exclusive hard link: {error}"
+                "could not publish the new archive using an exclusive hard link: {error}"
             ))),
         }
     }
@@ -2060,7 +2081,7 @@ impl<'a> StagingZip<'a> {
     /// Atomically rename the verified output over the existing destination.
     /// The previous file is never unlinked first. A failed rename keeps the
     /// verified output and reports where it is.
-    fn replace(&mut self, staged: &Handle) -> Result<(), ArchiveError> {
+    pub(in crate::archive) fn replace(&mut self, staged: &Handle) -> Result<(), ArchiveError> {
         let target = self.cleanup.target;
         #[cfg(test)]
         if let Some(error) = take_replace_failure() {
@@ -2202,7 +2223,7 @@ fn take_replace_failure() -> Option<io::Error> {
 }
 
 /// The regular file a replacing save will atomically supersede.
-struct ExistingTarget {
+pub(in crate::archive) struct ExistingTarget {
     identity: Handle,
     stamp: SourceStamp,
     #[cfg(unix)]
@@ -2215,9 +2236,12 @@ struct ExistingTarget {
 }
 
 impl ExistingTarget {
-    fn inspect(
+    /// Check the file at `target` before a replacing save: a regular file
+    /// this user may change, with one link. `source` is the opened archive,
+    /// which `ReplaceSource` requires the file to be.
+    pub(in crate::archive) fn inspect(
         target: &DestinationParent,
-        source: &SourceState,
+        source: &Handle,
         publication: Publication,
     ) -> Result<Self, ArchiveError> {
         let display = || target.path.to_string_lossy().into_owned();
@@ -2292,7 +2316,7 @@ impl ExistingTarget {
         let file = file.into_std();
         let std_metadata = file.metadata()?;
         let identity = Handle::from_file(file)?;
-        let is_source = identity == source.identity;
+        let is_source = identity == *source;
         if publication == Publication::ReplaceSource && !is_source {
             return Err(ArchiveError::SourceChanged);
         }
@@ -2311,7 +2335,7 @@ impl ExistingTarget {
 
     /// Replacement creates a new file owned by this process. Refuse instead of
     /// silently transferring another user's file to the current user.
-    fn check_owner(
+    pub(in crate::archive) fn check_owner(
         &self,
         staged: &std::fs::Metadata,
         target: &DestinationParent,
@@ -2367,8 +2391,16 @@ impl ExistingTarget {
         Ok(warnings)
     }
 
+    /// Whether this file is the opened archive itself.
+    pub(in crate::archive) fn is_source(&self) -> bool {
+        self.is_source
+    }
+
     /// Detect another application's write or replacement since planning.
-    fn verify_unchanged(&self, target: &DestinationParent) -> Result<(), ArchiveError> {
+    pub(in crate::archive) fn verify_unchanged(
+        &self,
+        target: &DestinationParent,
+    ) -> Result<(), ArchiveError> {
         target.verify_parent()?;
         let current =
             open_regular_nofollow(&target.parent, &target.leaf).map_err(|_| self.changed())?;

@@ -14,7 +14,11 @@ mod headers;
 mod io;
 mod representation;
 mod rewrite;
-pub(in crate::archive) use rewrite::StagingZip;
+pub(in crate::archive) use file_metadata::RewriteFileStamp;
+pub(in crate::archive) use rewrite::{
+    ExistingTarget, FileReview, ReviewBinding, StagingZip, carry_file_metadata, review_id,
+    verify_reviewed_stage,
+};
 mod stream;
 
 #[cfg(test)]
@@ -294,14 +298,15 @@ fn entry_edit_error(id: EntryId, error: ArchiveError) -> ArchiveError {
     }
 }
 
+/// A file's length and modification time, to notice a change.
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct SourceStamp {
+pub(in crate::archive) struct SourceStamp {
     len: u64,
     modified: Option<SystemTime>,
 }
 
 impl SourceStamp {
-    fn from_metadata(metadata: Metadata) -> Result<Self, ArchiveError> {
+    pub(in crate::archive) fn from_metadata(metadata: Metadata) -> Result<Self, ArchiveError> {
         if !metadata.is_file() {
             return Err(ArchiveError::Unsupported(
                 "source is not a regular file".into(),
@@ -590,6 +595,10 @@ impl ArchiveSession for SourceState {
         )
         .map(|_| ())
         .map_err(|error| entry_edit_error(id, error))
+    }
+
+    fn check_archive_comment(&self, comment: &str) -> Result<(), ArchiveError> {
+        super::editing::check_archive_comment(comment)
     }
 
     fn check_copy(

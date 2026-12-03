@@ -2586,15 +2586,8 @@ fn validate_rar_state(value: &Value, scene: &str) -> Result<()> {
                 && value["preview_crc32_verified"] == false
                 && value["entry_format_details"] == json!([])
                 && value["implementation"] == "Native Rust, bundled"
-                && value["unavailable_reasons"]
-                    .as_array()
-                    .is_some_and(|reasons| {
-                        reasons.iter().any(|reason| {
-                            reason
-                                .as_str()
-                                .is_some_and(|text| text.starts_with("Saving for RAR is planned."))
-                        })
-                    })
+                // Save edits this archive, so no operation is unavailable.
+                && value["unavailable_reasons"] == json!([])
         };
     if valid {
         Ok(())
@@ -4590,9 +4583,7 @@ mod tests {
             "Dictionary: 1 MiB"
         ]);
         entry["implementation"] = json!("Native Rust, bundled");
-        entry["unavailable_reasons"] = json!([
-            "Saving for RAR is planned. rars renames, deletes, adds, sets comments and locks; Save does not offer it yet."
-        ]);
+        entry["unavailable_reasons"] = json!([]);
         entry["document_dirty"] = json!(false);
         entry["workspace_error"] = json!(null);
         assert!(validate_scene(&entry, "70-rar-entry-details", None, [1280, 800]).is_ok());

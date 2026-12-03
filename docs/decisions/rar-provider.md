@@ -83,19 +83,30 @@ machine. That is acceptable for adoption; the encoder work is a follow-up.
 
 ### Editing: adopt, through ArcForge's copy
 
-rars rewrites an archive with members renamed or deleted, copying the
-untouched members' packed data and regenerating the headers, comment,
-quick-open data and recovery record. Stock rars 0.13.2 refused every archive
+rars rewrites an archive with members renamed or deleted. Its rewrite
+builder keeps every member's properties and the archive's settings; the
+retained members are decoded and packed again, and the headers, comment,
+quick-open data and recovery record are written anew. rars has no way to copy
+an untouched member's packed data as it is, so a save takes about as long as
+creating the archive. Stock rars 0.13.2 refused every archive
 that RAR for macOS or Linux writes. ArcForge's copy accepts the header flag
 and service host those archives carry, so 10 of 11 RAR 7.23 archives now
 edit with all properties kept, and the evaluation checks each result with
 UnRAR.
 
 Still refused, before anything is written: RAR 5 archives with encrypted
-headers and a quick-open record, and volume sets (#84). A rewrite that has
-to re-encode members ("convert") drops encryption unless the user gives the
-password again, so the adapter asks for it (#49). A failed or canceled edit
-leaves the source unchanged.
+headers and a quick-open record, and volume sets (#84). Packing an encrypted
+member again needs its password, so ArcForge turns editing off for encrypted
+archives until it can ask for one (#49). It also turns editing off for locked
+archives, for RAR 1.3 archives, which record no CRC32 to check the output
+against, and for files packed with RAR 7 compression, whose rewritten output
+ArcForge has not verified yet. A failed or canceled edit leaves the source
+unchanged.
+
+Save, Save As and the CLI's `delete`, `rename`, `move` and `comment` use this
+path for RAR 1.5 to 5 (`crates/core/src/archive/rar/rewrite.rs`). The stage is
+decoded and compared with the source before it is published; see
+[Editing RAR archives](../zip-browser.md#editing-rar-archives).
 
 ### Repair: adopt
 
@@ -147,10 +158,10 @@ description, and the bytes official RAR writes.
   (`crates/core/src/archive/rar`), and its notices ship with ArcForge.
 - The format support records list RAR reading, testing, extraction and
   creation as partial, with the remaining work linked: passwords #49,
-  volumes #84, and editing and repair #83. Creation writes RAR 5 or RAR 4
-  with the `RarLike` levels, so sizes match RAR's at each level. Links, hard
-  links and file copies are extracted under the shared link rules since
-  #417.
+  volumes #84, and repair #83; editing is partial, without adding files or
+  new folders. Creation writes RAR 5 or RAR 4 with the `RarLike` levels, so
+  sizes match RAR's at each level. Links, hard links and file copies are
+  extracted under the shared link rules since #417.
 
 ## Follow-ups
 
@@ -167,3 +178,5 @@ Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
 - #405: evidence for RAR 7 dictionaries over 4 GiB and for recovery volumes
   (`.rev`).
 - #406: read less of the archive to list it.
+- Not filed yet: copy untouched members' packed data when saving a non-solid
+  archive, so a delete or rename does not pack every file again.

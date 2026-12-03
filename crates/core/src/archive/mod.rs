@@ -249,14 +249,18 @@ impl ArchiveSnapshot {
 
     pub fn require(&self, capability: ArchiveCapability) -> Result<(), ArchiveError> {
         if self.capabilities.supports(capability) {
-            Ok(())
-        } else {
-            Err(ArchiveError::Unsupported(format!(
-                "{} does not support {}",
-                self.capabilities.format.label,
-                capability.name()
-            )))
+            return Ok(());
         }
+        if self.capabilities.declares(capability)
+            && let Some(reason) = self.session.disabled_reason(capability)
+        {
+            return Err(ArchiveError::Unsupported(reason));
+        }
+        Err(ArchiveError::Unsupported(format!(
+            "{} does not support {}",
+            self.capabilities.format.label,
+            capability.name()
+        )))
     }
 
     pub fn entry(&self, id: EntryId) -> Option<&ArchiveEntry> {
