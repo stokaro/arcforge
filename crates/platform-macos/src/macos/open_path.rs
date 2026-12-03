@@ -27,6 +27,12 @@ impl OpenPathPrompt {
             NSRect::new(NSPoint::ZERO, NSSize::new(360.0, 24.0)),
         );
         let label = NSString::from_str("Archive path");
+        field.setUsesSingleLineMode(true);
+        field.setMaximumNumberOfLines(1);
+        if let Some(cell) = field.cell() {
+            cell.setWraps(false);
+            cell.setScrollable(true);
+        }
         field.setStringValue(&NSString::from_str(draft));
         field.setPlaceholderString(Some(&label));
         // SAFETY: NSTextField supplies the NSAccessibility label setter.
