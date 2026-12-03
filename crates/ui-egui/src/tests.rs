@@ -3653,6 +3653,35 @@ fn stale_preview_and_cancelled_error_cannot_overwrite_current_selection() {
 }
 
 #[test]
+fn clearing_the_selection_removes_the_preview_from_the_status() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    assert!(workspace.preview.is_some());
+    assert!(
+        workspace.status.starts_with("Previewed "),
+        "{}",
+        workspace.status
+    );
+    workspace.clear_selection();
+    assert!(workspace.preview.is_none());
+    assert_eq!(workspace.status, "");
+
+    // A status set after the preview stays when the preview goes.
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    workspace.status = "Copied 1 item".into();
+    workspace.clear_selection();
+    assert_eq!(workspace.status, "Copied 1 item");
+}
+
+#[test]
 fn choosing_name_evidence_preserves_selection_staged_edits_and_original_bytes() {
     let fixture = Fixture::name_evidence();
     let before = fs::read(&fixture.path).unwrap();

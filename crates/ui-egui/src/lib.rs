@@ -924,7 +924,7 @@ impl ArchiveWorkspace {
             current: None,
             blocks_selection: false,
             source_changed: false,
-            status: "Open a ZIP or drop one file into the workspace.".into(),
+            status: "Open an archive or drop one file into the workspace.".into(),
             error: None,
         }
     }
@@ -2881,7 +2881,7 @@ impl ArchiveWorkspace {
                     self.preview_hex = preview.text_rows.is_none();
                     self.preview_show_image = preview.pdf || preview.image.is_some();
                     self.preview_texture = None;
-                    self.status = format!("Previewed {}", preview_summary(&preview.preview));
+                    self.status = preview_status(&preview.preview);
                     self.preview = Some(preview);
                 }
             }
@@ -3534,7 +3534,12 @@ impl ArchiveWorkspace {
     fn clear_preview(&mut self) {
         self.pdf_preview = None;
         self.preview_hex_copy = None;
-        self.preview = None;
+        // The status describes the preview until something else replaces it.
+        if let Some(preview) = self.preview.take()
+            && self.status == preview_status(&preview.preview)
+        {
+            self.status.clear();
+        }
         self.preview_pages = [0; 2];
         self.preview_request = None;
         self.preview_texture = None;
@@ -10053,6 +10058,11 @@ fn sentences(warnings: &[String]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The status line while `preview` is shown.
+fn preview_status(preview: &arcforge_core::archive::EntryPreviewPayload) -> String {
+    format!("Previewed {}", preview_summary(preview))
 }
 
 fn counted(count: u64, singular: &str, plural: &str) -> String {
