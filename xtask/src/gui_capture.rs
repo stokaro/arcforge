@@ -3743,7 +3743,7 @@ fn capture_mac_window(
             command.arg("--with-sheet").arg(sheet.to_string());
         } else if matches!(
             scene,
-            "48-add-review" | "50-save-review" | "64-write-limits"
+            "48-add-review" | "50-save-review" | "64-write-limits" | "76-rar-save-review"
         ) || ((scene.contains("-new-archive-")
             || scene.contains("-new-stream-")
             || scene.contains("-new-rar-"))
