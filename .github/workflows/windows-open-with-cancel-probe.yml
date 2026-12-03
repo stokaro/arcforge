@@ -1,0 +1,40 @@
+name: Windows native Open With cancellation
+on:
+  push:
+    branches: [probe/windows-open-with-cancel]
+permissions:
+  contents: read
+jobs:
+  cancel:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: windows-open-with-cancel-probe
+      - run: cargo build --locked --target $env:TARGET -p arcforge
+      - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Choose another app and cancel on the Windows desktop
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'native-open-with-cancel'
+          New-Item -ItemType Directory -Path $root
+          $fixture = Join-Path $root 'open-with-fixture.zip'
+          python scripts/generate_ui_fixture.py $fixture --images
+          ./scripts/probe_windows_cancel_open_with.ps1 -App "target/$env:TARGET/debug/arcforge.exe" -Fixture $fixture -Output $root
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-open-with-cancel
+          path: |
+            ${{ runner.temp }}/native-open-with-cancel/*.png
+            ${{ runner.temp }}/native-open-with-cancel/*.json
+          retention-days: 7
+      - if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
