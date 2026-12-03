@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/pdfcraft-renderer/*"]
+exclude = ["vendor/pdfcraft-renderer/*", "vendor/rars"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
