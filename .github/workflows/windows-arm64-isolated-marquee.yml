@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Fetch and verify the current main package
         env:
@@ -43,7 +43,11 @@ jobs:
           if ($info.source_commit -ne $env:SOURCE -or $info.source_dirty -or $info.target -ne $env:TARGET) {
             throw 'The Windows package does not match the pinned main source.'
           }
-          "ARCFORGE_MARQUEE_APP=$(Join-Path $package 'arcforge.exe')" >> $env:GITHUB_ENV
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $captureDirectory = Join-Path $target 'debug'
+          Move-Item -LiteralPath $package -Destination $captureDirectory
+          "ARCFORGE_MARQUEE_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
       - name: Prepare the pinned software OpenGL driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Replay real marquee drags and both pane toggles
