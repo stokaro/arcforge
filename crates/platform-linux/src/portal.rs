@@ -197,10 +197,21 @@ pub(super) async fn open_file(
             "The desktop application chooser needs OpenURI portal version 3 (found {version})."
         )));
     }
+    let owner = zbus::fdo::DBusProxy::new(&connection)
+        .await?
+        .get_name_owner(DESTINATION.try_into()?)
+        .await?;
+    let portal = Proxy::new(
+        &connection,
+        owner.as_str(),
+        PATH,
+        "org.freedesktop.portal.OpenURI",
+    )
+    .await?;
     let sender = connection.unique_name().ok_or(zbus::Error::MissingField)?;
     let rule = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .sender(DESTINATION)?
+        .sender(owner.as_str())?
         .destination(sender.clone())?
         .path_namespace(REQUEST_ROOT)?
         .interface(REQUEST)?
@@ -247,10 +258,13 @@ pub(super) async fn open_file(
     let response = async {
         while let Some(message) = replies.next().await {
             let message = message?;
-            if message
-                .header()
-                .path()
-                .is_some_and(|path| path.as_str() == handle.as_str())
+            let header = message.header();
+            if header
+                .sender()
+                .is_some_and(|sender| sender.as_str() == owner.as_str())
+                && header
+                    .path()
+                    .is_some_and(|path| path.as_str() == handle.as_str())
             {
                 let (code, _): (u32, HashMap<String, OwnedValue>) = message.body().deserialize()?;
                 return Ok(code);
@@ -276,7 +290,7 @@ pub(super) async fn open_file(
     // Close guarantees there will be no Response. If Close loses the race,
     // a terminal response may already be queued. Give the reply priority.
     let close = async {
-        let request = Proxy::new(&connection, DESTINATION, handle.as_str(), REQUEST).await?;
+        let request = Proxy::new(&connection, owner.as_str(), handle.as_str(), REQUEST).await?;
         request.call::<_, _, ()>("Close", &()).await
     };
     let close = future::or(async { Ok(Some(response.as_mut().await)) }, async {
@@ -285,7 +299,12 @@ pub(super) async fn open_file(
     .await;
     match close {
         Ok(Some(result)) => open_file_response(result),
-        Ok(None) => Ok(Canceled),
+        // The socket reader can have queued the response while Close was
+        // being polled. Check once more before releasing the temporary copy.
+        Ok(None) => match future::poll_once(response.as_mut()).await {
+            Some(result) => open_file_response(result),
+            None => Ok(Canceled),
+        },
         Err(error) => {
             future::or(async { open_file_response(response.await) }, async {
                 async_io::Timer::after(TRANSPORT_LIMIT).await;
