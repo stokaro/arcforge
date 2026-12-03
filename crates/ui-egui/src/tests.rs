@@ -856,6 +856,202 @@ fn save_as_replaces_the_existing_file_after_a_native_review() {
     assert_ne!(fs::read(&existing).unwrap(), b"older file");
 }
 
+/// A RAR 5 archive official RAR wrote, with three files, opened in a
+/// workspace from the fixture's folder.
+fn opened_rar(fixture: &Fixture, context: &egui::Context) -> (ArchiveWorkspace, PathBuf) {
+    let path = fixture.directory.join("fixture.rar");
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/rars/tests/fixtures/rar50/multifile.rar"
+        ),
+        &path,
+    )
+    .unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path.clone(), context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    (workspace, path)
+}
+
+fn entry_names(workspace: &ArchiveWorkspace) -> Vec<String> {
+    workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.clone())
+        .collect()
+}
+
+fn select_entry(workspace: &mut ArchiveWorkspace, name: &str) {
+    let index = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .entries
+        .iter()
+        .position(|entry| entry.name.display == name)
+        .unwrap();
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry == Some(index))
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+}
+
+#[test]
+fn a_rar_entry_is_deleted_and_saved_in_place() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, path) = opened_rar(&fixture, &context);
+    assert_eq!(
+        entry_names(&workspace),
+        ["hello.txt", "tiny.txt", "random_4k.bin"]
+    );
+    select_entry(&mut workspace, "tiny.txt");
+    let state = workspace.toolbar_state();
+    assert!(state.can_delete && !state.dirty && !state.can_save);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    let state = workspace.toolbar_state();
+    assert!(state.dirty && state.can_save && state.can_save_as);
+
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    assert!(workspace.native_picker_request.is_none());
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(workspace.status, "Saved fixture.rar · 1 removed");
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), path);
+    assert_eq!(document.snapshot.capabilities().format.id, "rar");
+    assert_eq!(entry_names(&workspace), ["hello.txt", "random_4k.bin"]);
+    let state = workspace.toolbar_state();
+    assert!(!state.dirty && !state.can_undo && !state.can_save);
+
+    // The saved file is an ordinary RAR archive, and nothing else is left
+    // beside it.
+    let reopened = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let names: Vec<_> = reopened
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["hello.txt", "random_4k.bin"]);
+    let mut files: Vec<_> = fs::read_dir(&fixture.directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    files.sort();
+    assert_eq!(files, ["fixture.rar", "fixture.zip"]);
+}
+
+#[test]
+fn a_rar_save_as_over_an_existing_file_waits_for_the_native_review() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, path) = opened_rar(&fixture, &context);
+    let original = fs::read(&path).unwrap();
+    select_entry(&mut workspace, "hello.txt");
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    let existing = fixture.directory.join("existing.rar");
+    fs::write(&existing, b"older file").unwrap();
+
+    workspace.start_save_as(existing.clone(), &context);
+    wait_for_save_review(&mut workspace);
+    assert_eq!(fs::read(&existing).unwrap(), b"older file");
+    assert_eq!(workspace.status, "Review the RAR metadata before saving.");
+    workspace.answer_save_review(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        existing
+    );
+    assert_eq!(entry_names(&workspace), ["tiny.txt", "random_4k.bin"]);
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(fs::read(&path).unwrap(), original);
+}
+
+/// RAR names a folder without the trailing slash. Its record shares the
+/// folder's row instead of showing the folder a second time.
+#[test]
+fn a_rar_folder_record_shares_the_folder_row() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let path = fixture.directory.join("Field Notes.rar");
+    let hex: String = include_str!("../../../tests/fixtures/rar-field-notes.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    fs::write(&path, bytes).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    let document = workspace.document.clone().unwrap();
+    let expanded = ["Field Notes/", "Field Notes/Data/", "Field Notes/Journal/"]
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    let rows = document
+        .view_rows(
+            "",
+            None,
+            ViewMode::Outline,
+            &expanded,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let paths: Vec<_> = rows
+        .iter()
+        .map(|row| row_full_path(&document, *row))
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "Field Notes/",
+            "Field Notes/Data/",
+            "Field Notes/Data/readings.csv",
+            "Field Notes/Journal/",
+            "Field Notes/Journal/2026-11-28.txt",
+            "Field Notes/Journal/2026-11-29.txt",
+            "Field Notes/README.txt",
+        ]
+    );
+    let records: Vec<_> = rows
+        .iter()
+        .filter(|row| row.folder.is_some())
+        .map(|row| {
+            row.entry
+                .map(|index| document.row_entry(index).name.display.as_str())
+        })
+        .collect();
+    assert_eq!(
+        records,
+        [
+            Some("Field Notes"),
+            Some("Field Notes/Data"),
+            Some("Field Notes/Journal")
+        ]
+    );
+}
+
 fn wait_for_save_review(workspace: &mut ArchiveWorkspace) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while workspace.current.is_some() && workspace.save_review.is_none() {
@@ -3798,6 +3994,7 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         entries_planned: 1,
         completed_entries: vec![0],
         files_written: 1,
+        links_created: 0,
         directories_created: 0,
         directories_merged: 0,
         replaced: Vec::new(),
@@ -7914,6 +8111,8 @@ mod native_paths;
 mod open_failure;
 mod open_with;
 mod palette;
+#[cfg(feature = "native-capture")]
+mod rar_capture;
 mod relocation;
 mod staged_changes;
 mod support;

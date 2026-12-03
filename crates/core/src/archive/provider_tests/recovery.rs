@@ -279,9 +279,16 @@ fn a_file_that_is_not_a_zip_has_no_entries_to_scan() {
     let empty = TempArchive::new(b"");
     assert_eq!(diagnose(&empty.path), OpenFailure::Empty);
     let rar = TempArchive::new(b"Rar!\x1a\x07\x01\x00rest");
-    assert_eq!(
+    assert!(matches!(
         diagnose(&rar.path),
-        OpenFailure::UnsupportedFormat { format: "RAR" }
+        OpenFailure::BrokenArchive { format: "RAR", .. }
+    ));
+    let cabinet = TempArchive::new(b"MSCF\0\0\0\0rest");
+    assert_eq!(
+        diagnose(&cabinet.path),
+        OpenFailure::UnsupportedFormat {
+            format: "Microsoft Cabinet"
+        }
     );
 }
 

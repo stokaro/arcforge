@@ -623,7 +623,7 @@ pub fn unavailable_reason_with(
     if capabilities.declares(capability) {
         return Some(match operation {
             SupportOperation::Rewrite => format!(
-                "This {label} archive cannot be saved by ArcForge: it uses a layout whose rewrite has not been verified, so editing is turned off for it."
+                "ArcForge cannot save this {label} archive, so editing is turned off for it."
             ),
             _ => format!("{what} is turned off for this {label} archive."),
         });
@@ -1069,9 +1069,9 @@ fn compare_descriptor(
             SupportFeature::MetadataPreservation,
             !variant.metadata_policies.is_empty(),
         ),
-        // Descriptors cannot declare these yet, so no record may offer them.
+        (SupportFeature::SolidStreams, variant.solid_streams),
+        // Descriptors cannot declare this yet, so no record may offer it.
         (SupportFeature::HeaderEncryption, false),
-        (SupportFeature::SolidStreams, false),
     ];
     for (feature, declared) in features {
         let offered = record

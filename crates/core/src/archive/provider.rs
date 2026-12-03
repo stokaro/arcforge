@@ -3,7 +3,7 @@
 //! allocation/range boundaries; the dependency owns ZIP metadata and decoding.
 
 mod added;
-pub(in crate::archive) use added::copy_verified;
+pub(in crate::archive) use added::{VerifiedFile, copy_verified, verify_directory};
 mod create;
 
 pub(super) use create::{
@@ -14,7 +14,11 @@ mod headers;
 mod io;
 mod representation;
 mod rewrite;
-pub(in crate::archive) use rewrite::StagingZip;
+pub(in crate::archive) use file_metadata::RewriteFileStamp;
+pub(in crate::archive) use rewrite::{
+    ExistingTarget, FileReview, ReviewBinding, StagingZip, carry_file_metadata, review_id,
+    verify_reviewed_stage,
+};
 mod stream;
 
 #[cfg(test)]
@@ -48,8 +52,8 @@ use zip::{HasZipMetadata, ZipReadOptions};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
     ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, CommentChoice,
-    EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, FilenameChoice, FilenamePolicy,
-    FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive,
+    EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryLink, FilenameChoice,
+    FilenamePolicy, FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive,
     ProviderDescriptor, ProviderSource, Publication, StreamLimits, Utf8EntryMetadata,
     WrittenArchive, resolve_names,
 };
@@ -123,6 +127,7 @@ impl super::ArchiveProvider for ZipProvider {
             write_compression: codecs,
             encrypted_content: false,
             multi_disk: false,
+            solid_streams: false,
             metadata_policies: super::zip_metadata::policy::ZIP_METADATA_POLICIES.to_vec(),
             write: true,
         };
@@ -293,14 +298,15 @@ fn entry_edit_error(id: EntryId, error: ArchiveError) -> ArchiveError {
     }
 }
 
+/// A file's length and modification time, to notice a change.
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct SourceStamp {
+pub(in crate::archive) struct SourceStamp {
     len: u64,
     modified: Option<SystemTime>,
 }
 
 impl SourceStamp {
-    fn from_metadata(metadata: Metadata) -> Result<Self, ArchiveError> {
+    pub(in crate::archive) fn from_metadata(metadata: Metadata) -> Result<Self, ArchiveError> {
         if !metadata.is_file() {
             return Err(ArchiveError::Unsupported(
                 "source is not a regular file".into(),
@@ -539,7 +545,9 @@ impl ArchiveSession for SourceState {
         let record = self.record(id)?;
         match access {
             EntryAccess::Preview => check_previewable(record),
-            EntryAccess::Extract => stream::check_streamable(record, false),
+            // A link is extracted as a link: its target is read with
+            // `verify_entry`, never written out as a file.
+            EntryAccess::Extract => stream::check_streamable(record, true),
         }
     }
 
@@ -587,6 +595,10 @@ impl ArchiveSession for SourceState {
         )
         .map(|_| ())
         .map_err(|error| entry_edit_error(id, error))
+    }
+
+    fn check_archive_comment(&self, comment: &str) -> Result<(), ArchiveError> {
+        super::editing::check_archive_comment(comment)
     }
 
     fn check_copy(
@@ -914,6 +926,12 @@ fn build_entries(
                 checksums: vec![EntryChecksum::crc32(raw.crc32())],
                 codec: Some(codec_name(raw.method())),
             },
+            // A ZIP link made on Unix stores its target as its data.
+            link: (kind == EntryKind::Symlink).then_some(EntryLink::Symbolic {
+                target: None,
+                directory: None,
+                junction: false,
+            }),
         });
     }
     add_collision_warnings(&mut entries, records, cancel, started, timeout)?;

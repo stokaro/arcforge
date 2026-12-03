@@ -53,7 +53,9 @@ can appear as `Projects/September/Report.txt` and
 `Projects/October/Report.txt`. Auto sizing uses these paths. When one
 exceeds the available width, the cell shortens the parent path and
 the row tooltip shows the full path. In **Outline**, the tree shows
-the folder hierarchy and each row shows its own name.
+the folder hierarchy and each row shows its own name. A folder's
+directory record shares the folder's row, also when the format names
+the folder without a trailing slash, as RAR does.
 
 Click a column heading to sort. Click it again to reverse the order. Turn on
 **Folders First** from **View** or the column header menu to put folders
@@ -342,7 +344,7 @@ arcforge-cli list mixed.zip --metadata-revision REVISION --entry-name 3=local-un
 
 `--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. `--entry-name ID=CANDIDATE` selects one validated representation from that entry’s `name.candidates` list, preserving its provenance. All three require `--metadata-revision`. A changed revision fails without success output. A representation choice cannot be combined with an entry encoding/recovery choice for the same ID. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. A syntactically valid but absent/invalid candidate remains unresolved; it never silently falls back. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, move, new-folder, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
 
-When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `damaged`, `unreadable`, `provider_unavailable`, `wrong_password` or `other`), the detected `content` or `format` where known, and the `technical` reason. `--scan-entries` makes `list`, `info`, `preview`, `extract`, `test` and `hash` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
+When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `damaged`, `broken_archive`, `unreadable`, `provider_unavailable`, `wrong_password`, `password_required` or `other`), the detected `content` or `format` where known, and the `technical` reason. `--scan-entries` makes `list`, `info`, `preview`, `extract`, `test` and `hash` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
 
 ```sh
 arcforge-cli list Download.zip
@@ -364,11 +366,12 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 6 | The file is not an archive |
 | 7 | A known archive format that this build does not read |
 | 8 | A ZIP whose end record is missing (incomplete) |
-| 9 | A ZIP whose directory cannot be used (damaged) |
+| 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
 | 14 | Reserved: the provider rejected the password. No shipped provider takes a password yet. |
+| 15 | The archive's headers are encrypted, so even its list of entries needs a password (#49). |
 
-Codes 5 to 9, 13 and 14 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
+Codes 5 to 9 and 13 to 15 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
 
 ### Metadata policy
 
@@ -384,7 +387,7 @@ report the values and fields the operation actually observed.
 | Create | Store eligible modification times and map disk permissions to ZIP attributes. Ownership, ACLs, extended attributes, resource forks, and other timestamps stay on disk. Batch creation reports these rules once for the group. |
 | Update and Save | Keep supported fields and raw comment bytes for retained records except where an edit changes them. Disk replacements use the reviewed time and permission mapping. Each replacement row names the old extra fields it removes. Unknown retained extra fields block the rewrite. |
 | Convert filenames | Rewrite selected name and comment representations and list their superseded Unicode fields. Keep other supported ZIP fields and unselected raw records. The preview checks the proposed output before staging. |
-| Extract | Use filesystem times and default output permissions or explicitly restore supported UTC timestamps and safe POSIX modes. On Windows the destination supplies permissions. Comments and extended archive metadata stay in the archive, and the extractor does not create links or special files. |
+| Extract | Use filesystem times and default output permissions or explicitly restore supported UTC timestamps and safe POSIX modes. On Windows the destination supplies permissions. Comments and extended archive metadata stay in the archive. Symbolic links and hard links are created under the [link rules](#links); special files are not. |
 | Portable cleanup | The cleanup preview lists verified Finder or AppleDouble artifacts and the metadata each removal would discard. The subsequent Save uses the ordinary rewrite policy. |
 
 These rules cover archive records and extracted entries. Filesystem
@@ -449,6 +452,63 @@ arcforge-cli create --output empty.zip
 compresses one file as a single-file stream instead of a ZIP; see
 [single-file streams](streams.md#writing). New Archive offers the same formats
 under Compression Options when exactly one file is selected.
+
+#### RAR archives
+
+`create --format rar --output FILE -- PATH...` writes a RAR 5 archive and
+`--format rar4` the RAR 2.9 to 4 format, for readers older than RAR 5.
+`--level 0` stores the files; levels 1 to 5 are RAR's Fastest, Fast, Normal
+(the default), Good and Best. `--solid` compresses the files as one stream,
+as `rar -s` does: similar files take less space, and opening or extracting
+one file decodes the files before it. New Archive offers the same choices
+under **Compression Options > RAR Archive…**, one dialog each for the format,
+the level and solid compression. One ZIP per Input writes ZIPs only.
+
+```sh
+arcforge-cli create --output project.rar --format rar --solid -- notes.txt project
+arcforge-cli create --output old-readers.rar --format rar4 --level 5 -- project
+```
+
+The inputs are planned and checked as for a ZIP: links and devices are
+skipped in the review, and each file is reopened and must keep the planned
+identity, size and modification time while rars reads it. Every time rars
+opens a file it must have the change time it had the first time, so all the
+bytes rars reads come from one unchanged file, including the samples rars takes
+from a file of 1 MiB or more to see whether it compresses. A read from start to
+end in order gives the file's CRC32; a file read twice must give the same one,
+and a file rars read only in parts is read once more after writing. The archive is written into a
+stage next to its destination, then decoded completely with rars, which checks
+every entry against its stored checksum; each entry must also have the planned
+name, kind and size and decode to the CRC32 that was read from disk. Only then
+is the stage opened as the new document and published under the chosen name.
+The ZIP write limits do not apply, as for a stream: the inputs are planned
+without them, and the work has no time or size limit, shows progress and stops
+when cancelled. New Archive plans the inputs again when RAR or a stream is
+chosen after a plan made for a ZIP, or the other way round. In the CLI,
+`--max-entries` and the other limit options still apply when given.
+
+Each entry keeps its modification time and Unix permission bits, and the
+archive records Unix as the system that made it. RAR 5 keeps the time to the
+nanosecond; RAR 4 keeps local time in 2-second steps from 1980 to 2107 and
+leaves out a time outside that range. Ownership, other times and extended
+attributes are not stored. Encryption (#49), volumes (#84) and recovery
+records are not offered yet.
+
+Names are stored in Unicode in both formats. RAR 4 gives a name outside ASCII
+the format's Unicode name field, with its UTF-8 bytes as the older name, as
+RAR for macOS and Linux does, so 7-Zip and `tar.exe` on Windows show the
+same name as ArcForge (#410). A character outside the Basic Multilingual
+Plane, such as an emoji, is stored as a UTF-16 surrogate pair, as WinRAR
+does; UnRAR 7.23 for Linux cannot create such a file from a RAR 4 archive,
+so prefer RAR 5 for those names.
+
+Choosing solid RAR 4 shows a warning, in the dialog, the review and the CLI
+output: programs built on libarchive, such as `tar.exe` on Windows, cannot open
+solid RAR 4 archives (#404). The text lives in one constant,
+`arcforge_core::archive::rar::SOLID_RAR4_WARNING`, and changes when a
+libarchive release reads them. It does not block creation.
+
+Save also edits RAR archives: see [Editing RAR archives](#editing-rar-archives).
 
 The first command previews the planned names, directories, skipped inputs,
 and the modification time and projected ZIP mode for each file or folder to be written.
@@ -539,7 +599,7 @@ platforms, actual offsets, and source-preservation evidence.
 | `skipped` | Larger than the limit for one entry. |
 | `not_tested` | Not reached, because a limit for the whole test stopped it. |
 
-A symbolic link's target is its data, so a test reads it like a file's, with the same CRC check; extraction still never writes a link as a file. The report's `outcome` is `verified` only when every selected entry was verified; `damaged` when one is damaged or unreadable; `incomplete` when a limit stopped the test; and `unverified` otherwise, which includes a listing from `--scan-entries`: no directory confirms that archive, however its entries read. The exit code follows the outcome: 0, 10 damaged, 11 unverified, 12 incomplete. The report goes to stdout for every outcome, as JSON with `--json` and otherwise as one line per entry that did not pass and a closing line. A cancellation or a changed source fails the whole test with exit 4.
+A symbolic link's target is its data, so a test reads it like a file's, with the same CRC check; extraction reads the target to check it and never writes a link as a file. A hard link or RAR file copy is tested by reading the file it names; when the same test reads that file, the link takes its result. The report's `outcome` is `verified` only when every selected entry was verified; `damaged` when one is damaged or unreadable; `incomplete` when a limit stopped the test; and `unverified` otherwise, which includes a listing from `--scan-entries`: no directory confirms that archive, however its entries read. The exit code follows the outcome: 0, 10 damaged, 11 unverified, 12 incomplete. The report goes to stdout for every outcome, as JSON with `--json` and otherwise as one line per entry that did not pass and a closing line. A cancellation or a changed source fails the whole test with exit 4.
 
 A read or time limit never discards what was found: the entries not reached are `not_tested`, the outcome is `incomplete` (or `damaged`, if damage was found first), and the file is still checked against the opened archive before the report, with the read and time allowance of opening an archive. `bytes_verified` counts only entries that verified.
 
@@ -764,6 +824,83 @@ Opening another archive, Close Archive, closing the window and Quit all go throu
 
 Choose **Save** (Command-S on macOS, Ctrl+S on Windows and Linux) to replace the opened archive with the edited one. No panel appears. **Save As…** (Shift-Command-S, Ctrl+Shift+S) asks for a name in the system file panel. The system panel asks before it returns an existing name, so a confirmed name is replaced. ArcForge checks whether the name exists when the save starts, not when the panel closes: a file that another process creates at that name in between is replaced too, and one created after the check is refused. After either save the workspace opens the saved archive with a fresh undo history. A failure or cancellation before the commit keeps the staged edits and leaves the source and the chosen file unchanged.
 
+#### Editing RAR archives
+
+**Delete**, **Rename** (of files and folders, and moving them to another
+folder) and the archive comment work for RAR 5 archives and for RAR 1.5 to 4
+archives, with **Save**, **Save As** and the CLI's `delete`, `rename`, `move`
+and `comment`. New Folder, adding files, Copy, UTF-8 name conversion and the
+other edits are ZIP only for now, and their commands are unavailable for a RAR
+document. [#83](https://github.com/stokaro/arcforge/issues/83)
+
+```sh
+arcforge-cli delete project.rar --entry 3 --output trimmed.rar
+arcforge-cli rename project.rar --folder Journal --name Diary --in-place
+arcforge-cli comment project.rar --text "Second edition" --in-place
+```
+
+The rars writer writes the whole archive again. Each retained file is decoded
+from the source and checked against its stored CRC32 or BLAKE2sp, then packed
+again at the level the source used, with RAR's settings for that level: the
+highest level among the source's compressed files, or stored when every file
+is stored, so a stored file in a mixed archive is compressed. The new archive
+keeps the format (RAR 5, or the RAR 1.5 to 4 version), solid mode, checksum
+type, a RAR 5 recovery record and quick-open data, and each entry's times,
+attributes, host system, file comment and link. A RAR 1.5 to 4 archive with a
+recovery record is not edited, because the writer cannot write one again. It
+keeps the archive
+comment unless the edit changes it. Packing again takes about as long as
+creating the archive, a solid archive is decoded once from its start, and the
+packed size can differ from the original's. Copying the packed data of
+untouched files as it is would be faster for a non-solid archive; ArcForge
+does not do that yet.
+
+A RAR 5 name, and a RAR 1.5 to 4 name with a Unicode field, can become any
+valid name. A RAR 1.5 to 4 name without a Unicode field is in the code page of
+the computer that made the archive, so it can only be renamed to an ASCII name
+([#410](https://github.com/stokaro/arcforge/issues/410)). Folder separators
+follow the convention the archive already uses. A comment is UTF-8 in RAR 5
+and ASCII in RAR 1.5 to 4, which record no encoding. A hard link or file copy
+follows its target when the target is renamed. Deleting the target while the
+link stays is refused, because the link takes its data from it.
+
+Before publication ArcForge reads the stage with rars. It must list every
+retained entry in order with the planned name, kind, size, attributes, host
+system, modification time and checksums, keep the archive's version, solid
+mode and recovery record, and hold the planned comment. Every file is then
+decoded and
+must give the source's size and CRC32, or match the source's BLAKE2sp, which
+rars checks while decoding. The stage is published as a ZIP save is, with the
+same replacement guarantees below: an exclusive hard link for a new file, and
+one atomic rename over a replaced file, which keeps its permissions, extended
+attributes and download mark. The save review and the CLI's `--dry-run` and
+`--expect-rewrite` work the same way. The ZIP write limits do not apply: the
+work has no time or size limit and stops when canceled, and the save review
+waits for an answer without a deadline. The CLI's `--max-*` and
+`--time-limit-seconds` options do not apply to a RAR edit. Creation times,
+access times, sub-second modification times and file comments are kept by the
+writer but not compared in the read-back. A file comment larger than 1 MiB, or
+a RAR 1.5 to 4 link whose target is larger than 64 KiB, turns editing off,
+because the writer decodes them into memory. Save reports cancellation but not
+progress yet.
+
+Editing is turned off, with the reason in Info, for an encrypted archive or
+one with an encrypted comment ([#49](https://github.com/stokaro/arcforge/issues/49),
+and [#402](https://github.com/stokaro/arcforge/issues/402) for encrypted
+headers with quick-open data), an archive whose comment is damaged or larger
+than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a
+RAR 1.3 archive, which records no CRC32 to check the output against, an
+archive with files packed by
+RAR 7 compression, and an archive holding something rars cannot write again,
+such as an SFX module, an unknown RAR 5 service header or a link whose target
+is missing. Volume sets do not open yet
+([#84](https://github.com/stokaro/arcforge/issues/84)).
+
+UnRAR 6.24 tests the archives the RAR editing tests write (`unrar t`) when
+`ARCFORGE_UNRAR` names it. It reports an error for every file comment in the
+RAR 2.02 fixture, before and after an edit, so for that fixture it only has to
+agree with its verdict on the source.
+
 #### ZIP write limits
 
 Open **ZIP Write Limits…** from the macOS File menu or the desktop archive
@@ -905,7 +1042,7 @@ Classic-ZIP, encryption, method, extra-field and size limits are the same as Sav
 
 ## Extraction
 
-`extract_archive` and `extract_archive_with` are shared by the GUI and CLI. It supports unencrypted Stored and Deflate files and empty directory records in the currently supported single-disk ZIP/ZIP64 layout. The source remains read-only. All entries are selected by default; repeated CLI `--entry ID` values select explicit ordinals, and a selected directory includes its interpreted descendants. The core deduplicates overlapping selections by ID; duplicate explicit CLI `--entry` options are rejected as usage errors. Archive-relative paths are preserved. The desktop expands synthetic outline folders on the worker, including their real descendant IDs.
+`extract_archive` and `extract_archive_with` are shared by the GUI and CLI. It supports unencrypted Stored and Deflate files, empty directory records and symbolic links in the currently supported single-disk ZIP/ZIP64 layout. The source remains read-only. All entries are selected by default; repeated CLI `--entry ID` values select explicit ordinals, and a selected directory includes its interpreted descendants. The core deduplicates overlapping selections by ID; duplicate explicit CLI `--entry` options are rejected as usage errors. Archive-relative paths are preserved. The desktop expands synthetic outline folders on the worker, including their real descendant IDs.
 
 ### Preflight and destination
 
@@ -915,7 +1052,7 @@ For Directly in, the sheet offers **If a file exists** (Ask, Replace, Replace if
 
 With `--output`, select a **new directory under an existing parent**. The output itself must not exist: an existing file, directory, symlink, or other object causes failure rather than merge, rename, overwrite, or reuse. The CLI retains native OS bytes for both archive and `--output` paths. Display text is never reopened as a filesystem path.
 
-Before creating output, validate the complete selected set. Require resolved filenames; an undeclared non-ASCII CP437 fallback remains provisional until the user chooses an encoding. The fallback, explicit representation, raw-recovery and optional metadata-revision rules apply. Source and selected local structural preflight complete before creating the output root. Reject unsupported/encrypted entries, links, special files, inconsistent file types, and directory records with data.
+Before creating output, validate the complete selected set. Require resolved filenames; an undeclared non-ASCII CP437 fallback remains provisional until the user chooses an encoding. The fallback, explicit representation, raw-recovery and optional metadata-revision rules apply. Source and selected local structural preflight complete before creating the output root. Reject unsupported/encrypted entries, special files, links the archive does not identify, inconsistent file types, and directory records with data.
 
 Accept only portable relative archive paths. Reject absolute/drive/UNC syntax, backslashes, empty or dot/dot-dot components, controls, alternate-stream syntax, reserved Windows characters/device names, and trailing dots/spaces. Limit depth and lengths. Build collision keys using canonical decomposition and Unicode default case folding, then reject duplicates, case/canonical-normalization aliases, differing parent spellings, and file/directory-prefix conflicts. This deliberately conservative policy is the same on all OSes, including case-sensitive filesystems. It never silently renames or discards entries and does not normalize the spelling written to disk.
 
@@ -937,6 +1074,16 @@ On Windows the download mark is written through the file's path, which passes ex
 
 `--flat` writes every file directly into the destination without the archive's folders. Two files with the same name are refused unless `--if-exists` is `skip`, which keeps the first, or `keep-both`, which renames the later ones. `--skip-empty-folders` leaves out folders that would contain no file. Entries the layout leaves out are listed in `skipped` with the reason `layout` or `duplicate`. A plan also reports `single_top_level`, the only top-level output when there is one, so a host can extract an archive with one top-level folder without wrapping it in another.
 
+### Links
+
+A symbolic link is created as a link when its target stays inside the destination. The target is taken as the archive records it, with `\` read as `/` for a link made on Windows, and resolved from the folder that holds the link; in a `--flat` extraction that is the destination itself. It may begin with `..` up to the link's depth and then name folders and files; a `..` after a name is refused, because an earlier link of the same extraction could make the name lead elsewhere. An absolute target, a drive or UNC path, or one that leads out of the destination is never created, followed or written as a file: the entry is listed in `skipped` with `link_target_outside` and a warning names the link and its target. A target that is not text, has a control or Windows-reserved character (a drive-relative `C:name` included), or exceeds the path limits is skipped with `link_target_unsupported`. A RAR or ZIP link whose target is stored as its data has that target read and checked against the entry's CRC first; the bytes are not counted as written.
+
+Links, and the hard links and file copies of files the extraction writes, are made after every other file and folder has been written, or, with `--preserve-metadata`, after the other files of the folder that holds them and just before that folder's time is set. Nothing is written through a link: the plan refuses any entry whose path runs below a link, in any case or Unicode form, every folder is opened without following links, and every output is created under a new name or renamed over the old one, never opened through an existing name. An existing item at a link's path gets the file choices: Replace renames the new link over the old name (never following an old link), Keep both creates it under the next free name, Skip leaves the old item.
+
+On Windows a symbolic link needs Developer Mode or the Create symbolic links privilege. When the system refuses one, the entry is listed in `skipped` with `link_not_created` and a warning gives the reason; nothing is written in its place. A link becomes a folder link when its target is a folder of the extraction or, failing that, of the archive, or a folder above the link (`..`); when the target is in neither, the link's recorded kind decides, and a file link is the default. Windows does not rename a folder link over a file, or anything over a folder link, so Replace there leaves the old item and reports the link as not created. A junction becomes a folder link on every system, under the same rules, so a junction to an absolute path is refused.
+
+A hard link or a RAR file copy whose file is written by the same extraction is made after that file. A hard link becomes a hard link to it when the file system allows, and otherwise a copy of the file's verified bytes, with a warning. A file copy is always a separate file with the file's bytes. When the file it names is not part of the extraction, the entry is decoded from the archive under its own name; a hard link written that way says so in a warning. Hard links and copies count in `files_written` when written as files and in `links_created` when linked; symbolic links count in `links_created`.
+
 ### Streaming and placement
 
 Open the explicitly chosen parent as a capability. Create the output root exclusively, then traverse/create individual directories through `cap-std`/`cap-fs-ext` directory handles with no-follow opens. Create regular files exclusively; never truncate an existing leaf or follow a pre-existing hardlink to replace its data. The default creates directories with mode 0700 and files with mode 0600 on Unix, subject to the process umask, or with ordinary inherited permissions on Windows. It uses the filesystem's new-file timestamps.
@@ -945,9 +1092,9 @@ Open the explicitly chosen parent as a capability. Create the output root exclus
 
 In the desktop extraction options, **Continue…** opens a system dialog with **Extract** and **Review Metadata…**. Extract uses the destination's usual settings. Review Metadata checks the destination and shows the planned modification time and permission actions by output path. Resolve any conflicts first. The review shows the new path for Keep Both and leaves merged or skipped entries out of the metadata list. Choose **Extract with Metadata** to start, or **Cancel** to return to the options. The archive list remains visible under both system dialogs. The AppKit sheet scrolls through the plan, and Windows and Linux dialogs paginate larger plans. The extraction result counts restored times and permission settings.
 
-The CLI's `--preserve-metadata` option restores file modification times with an explicit UTC value (whole seconds from an extended or NTFS timestamp). macOS, Windows, and Linux also restore such times for explicit directories. With only an MS-DOS date, the original time zone is unknown, so the filesystem's time is kept. On Unix the option restores safe file permissions from ZIP entries authored by Unix or Darwin, and on macOS and Linux those permissions also apply to explicit directories. It strips set-user-ID, set-group-ID, sticky and group/other write bits. Files stay readable by their owner and folders stay accessible and writable by their owner. Windows keeps inherited permissions and directory creation times. ZIP extraction leaves ownership, ACLs, resource forks, extended attributes, archive comments and other timestamps in the archive. Unsupported links and special files still cause preflight to fail.
+The CLI's `--preserve-metadata` option restores file modification times with an explicit UTC value (whole seconds from an extended or NTFS timestamp). macOS, Windows, and Linux also restore such times for explicit directories. With only an MS-DOS date, the original time zone is unknown, so the filesystem's time is kept. On Unix the option restores safe file permissions from ZIP entries authored by Unix or Darwin, and on macOS and Linux those permissions also apply to explicit directories. It strips set-user-ID, set-group-ID, sticky and group/other write bits. Files stay readable by their owner and folders stay accessible and writable by their owner. Windows keeps inherited permissions and directory creation times. ZIP extraction leaves ownership, ACLs, resource forks, extended attributes, archive comments and other timestamps in the archive. Special files still cause preflight to fail. A link or hard link is made before the time of the folder that holds it is set, so the folder keeps its restored time. A folder whose hard link or copy waits for a file that is written later, in path order, keeps an open handle until then; past 32 such folders the hard link is written from the archive as a copy, with a warning.
 
-Use `--dry-run --preserve-metadata` to see the time and permission actions for each output it plans to write, including modes that would change and unavailable values. A merged folder keeps its metadata apart from normal filesystem changes as children are added. The destination wrapper and implicit folders have no archive entry to restore. Files receive attributes through their open output handles after CRC verification. On macOS and Linux, ArcForge opens a metadata-bearing directory in a private stage and publishes it with an exclusive rename, which requires filesystem support. On Windows, exclusive directory creation returns the handle with permission to set its modification time. Extraction uses the held directory handle for the descendants and verifies the directory's identity again before applying metadata. The extraction processes entries in path order in this mode and holds a bounded stack of directory handles. On interruption an unfinished subtree may keep its creation metadata. The final report counts applied times and modes and warns when a destination cannot store them. The source's download mark is handled independently.
+Use `--dry-run --preserve-metadata` to see the time and permission actions for each output it plans to write, including modes that would change and unavailable values. A merged folder keeps its metadata apart from normal filesystem changes as children are added. The destination wrapper and implicit folders have no archive entry to restore. Files receive attributes through their open output handles after CRC verification. On macOS and Linux, ArcForge opens a metadata-bearing directory in a private stage and publishes it with an exclusive rename, which requires filesystem support. On Windows, exclusive directory creation returns the handle with permission to set its modification time. Extraction uses the held directory handle for the descendants and verifies the directory's identity again before applying metadata. In this mode the extraction writes each folder's contents together, right after the folder, and holds a bounded stack of directory handles. Within a folder, entries keep archive order, so a solid RAR archive is read in one pass where its layout allows. On interruption an unfinished subtree may keep its creation metadata. The final report counts applied times and modes and warns when a destination cannot store them. The source's download mark is handled independently.
 
 On macOS the private stage stays inaccessible while ArcForge verifies the output. It applies the destination's inherited ACL to a replacement file before publication. If Darwin's ACL denies renaming the staged file, the previous file stays in place. A staged directory is published empty with an exclusive rename, then receives its inherited ACL through its open handle before extraction adds descendants. That sequence allows an inherited rule that denies deleting the directory. If applying the ACL fails, extraction stops and reports the newly created empty directory. It neither writes descendants nor restores the directory mode. This inheritance comes from the destination filesystem, independently of the archive metadata policy.
 
@@ -955,7 +1102,7 @@ Unix replacement and metadata-bearing directory creation require a volume that e
 
 ArcForge creates and prepares the private stage under an opened parent that protects its directory entries. A shared destination uses the process's protected temporary directory on the same mount. The empty, prepared stage moves into place with an exclusive rename. Linux carries the destination's group policy and default ACL through staging. macOS carries the destination group and applies the destination's inherited ACL to the output. A macOS parent that grants mutation through ACL inheritance requires the same protection as a shared folder. Review checks that a protected location is available. If execution cannot preserve the destination's group or ACL, it stops before writing that staged entry. The report names any stage retained in a shared destination. [#320](https://github.com/stokaro/arcforge/issues/320)
 
-Use a fresh source cursor for the operation. Validate source identity, the full retained directory/footer and all original local evidence at start and finish; check identity/stamps and local metadata for each entry. Verify output length and CRC for each stream. Write with a 16 KiB buffer and count bytes actually accepted by the sink, including short writes before failure. Any copy error poisons the session so later calls cannot report success. Extraction never clears that state. A test may clear it after damage in one entry's own data, to go on with the next entry; a limit, a cancellation, a changed source or a failed read or write cannot be cleared. Flush each successfully written file before counting it complete.
+Use a fresh source cursor for the operation. Validate source identity, the full retained directory/footer and all original local evidence at start and finish; check identity/stamps and local metadata for each entry. Verify output length and CRC for each stream. Write with a 16 KiB buffer and count bytes actually accepted by the sink, including short writes before failure. Any copy error poisons the session so later calls cannot report success. Extraction never clears that state. A test may clear it after damage in one entry's own data, to go on with the next entry; a limit, a cancellation, a changed source or a failed read or write cannot be cleared. A file that replaces an existing one is flushed before it is renamed over it, so a crash cannot leave an empty file in its place. A new file is not flushed, as UnRAR, 7-Zip and bsdtar do not flush: a flush per file is a full drive-cache flush on macOS and made 2,841 files take 11 s instead of under 1 s, and extraction makes no crash-durability promise for a new tree. A write error that a network file system reports only when the file is flushed or closed can therefore go unnoticed; flushing on such destinations is #424.
 
 Directory-relative handles and no-follow opens constrain placement, with parent/root identity checks before entries and final success. They do not lock the namespace or provide exclusive ownership against another process with the same filesystem permissions. In particular, creating then opening a directory is not an atomic proof that no same-user process replaced it; an already opened directory or file can be renamed while work continues. Report detected replacement as failure, retain handles during work, and never claim immunity to arbitrary concurrent modification. Source checks likewise are not an atomic whole-file snapshot, and CRC is not cryptographic authentication.
 
@@ -975,7 +1122,7 @@ Opening an entry in the default app uses the same extraction, so the temporary c
 
 An error returned **before destination creation** means this invocation created no destination. Once creation succeeds, return an `ExtractionReport` for every normal outcome: `completed`, `failed`, or `cancelled`. It records the destination, planned/completed entry IDs, written files/directories/bytes, merged folders, replaced, kept-both and skipped outputs, the error, any incomplete file's entry/path/actual accepted bytes, the download mark outcome and warnings. `incomplete` describes only a new file actually created by this job; a racing existing leaf is not claimed as our partial file. For a replacement it has `replacing: true`: the existing file is unchanged, and the partial copy was removed unless a warning says it could not be.
 
-Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised.
+Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. New files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original.
 
 The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. Standalone archive commands use the OS default SIGINT action and can leave output without a terminal JSON report. The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
 
@@ -991,7 +1138,7 @@ Extraction is started and watched by the user, who can stop it, so it has no siz
 | Path depth | 64 components |
 | Resolved path / component length | 4096 / 255 UTF-8 bytes |
 
-The plan is built from the opened listing, so its memory grows with the listing that opening already accepted (currently at most 100,000 entries; see [bounded format support](#bounded-format-support)). The path depth and length limits refuse names that no file system takes. The shared extraction operation accepts explicit limits: `arcforge-cli extract` and `export-entry` take `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes` and `--time-limit-seconds` for a script that processes files it does not trust. A recorded size over such a limit is refused before the destination is created. The desktop and Midnight Commander use the defaults. The CLI supports the opt-in restoration described above. Link extraction, encrypted payloads, other compression methods, and independent queued jobs remain planned.
+The plan is built from the opened listing, so its memory grows with the listing that opening already accepted (currently at most 100,000 entries; see [bounded format support](#bounded-format-support)). The path depth and length limits refuse names that no file system takes. The shared extraction operation accepts explicit limits: `arcforge-cli extract` and `export-entry` take `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes` and `--time-limit-seconds` for a script that processes files it does not trust. A recorded size over such a limit is refused before the destination is created. The desktop and Midnight Commander use the defaults. The CLI supports the opt-in restoration described above. Encrypted payloads, other compression methods, and independent queued jobs remain planned.
 
 ## Verification
 

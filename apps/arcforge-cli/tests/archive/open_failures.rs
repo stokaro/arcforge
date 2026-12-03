@@ -39,9 +39,28 @@ fn each_kind_of_file_that_does_not_open_has_its_own_error_and_exit_code() {
             json!({"kind": "not_archive", "content": "a PDF document"}),
         ),
         (
-            write("photos.zip", b"Rar!\x1a\x07\x01\x00more"),
+            write("photos.zip", b"MSCF\0\0\0\0more"),
             7,
-            json!({"kind": "unsupported_format", "format": "RAR"}),
+            json!({"kind": "unsupported_format", "format": "Microsoft Cabinet"}),
+        ),
+        (
+            write("photos.rar", b"Rar!\x1a\x07\x01\x00more"),
+            9,
+            json!({"kind": "broken_archive", "format": "RAR"}),
+        ),
+        (
+            {
+                let path = fixture.0.join("locked.rar");
+                fs::copy(
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../vendor/rars/tests/fixtures/rar50/header_encrypted.rar"),
+                    &path,
+                )
+                .unwrap();
+                path
+            },
+            15,
+            json!({"kind": "password_required"}),
         ),
         (incomplete(&fixture), 8, json!({"kind": "incomplete"})),
     ];

@@ -7,7 +7,7 @@ use crate::open_failure::{FailureAction, Pending};
 
 /// A desktop that only records what it was asked to show.
 #[derive(Default)]
-struct Shown(std::sync::Mutex<Vec<PathBuf>>);
+pub(super) struct Shown(std::sync::Mutex<Vec<PathBuf>>);
 
 impl crate::Desktop for Shown {
     fn reveal(&self, path: &Path) -> Result<(), String> {
@@ -26,7 +26,7 @@ impl crate::Desktop for Shown {
 
 /// Application lists that record which type was asked and what opened.
 #[derive(Default)]
-struct Apps {
+pub(super) struct Apps {
     asked: std::sync::Mutex<Vec<String>>,
     opened: std::sync::Mutex<Vec<(PathBuf, String, String)>>,
 }
@@ -157,11 +157,26 @@ fn each_case_offers_only_the_actions_that_can_work() {
         [FailureAction::OpenInDefaultApp.label(), reveal]
     );
 
-    let (_fixture, _, alert) = failed_open(b"Rar!\x1a\x07\x01\x00more", desktop(), &context);
+    let (_fixture, _, alert) = failed_open(b"MSCF\0\0\0\0more", desktop(), &context);
     let alert = alert.unwrap();
     assert_eq!(
         alert.question,
-        "“fixture.zip” is a RAR archive, which ArcForge cannot open yet."
+        "“fixture.zip” is a Microsoft Cabinet archive, which ArcForge cannot open yet."
+    );
+    assert_eq!(
+        labels(&alert),
+        [FailureAction::OpenInDefaultApp.label(), reveal]
+    );
+
+    // A RAR that ArcForge reads but this file breaks: another archiver may
+    // repair it, so it is offered, never ArcForge itself.
+    let (_fixture, _, alert) = failed_open(b"Rar!\x1a\x07\x01\x00more", desktop(), &context);
+    let alert = alert.unwrap();
+    assert_eq!(alert.question, "“fixture.zip” is damaged.");
+    assert!(
+        alert
+            .detail
+            .starts_with("This RAR archive cannot be read: ")
     );
     assert_eq!(
         labels(&alert),

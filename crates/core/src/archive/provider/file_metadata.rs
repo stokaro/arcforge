@@ -106,7 +106,7 @@ fn download_mark_present(file: (&File, &Path)) -> Option<bool> {
 }
 
 #[derive(Eq, PartialEq, serde::Serialize)]
-pub(super) struct RewriteFileStamp {
+pub(in crate::archive) struct RewriteFileStamp {
     #[cfg(unix)]
     change_time: (i64, i64),
     #[cfg(unix)]
@@ -120,7 +120,7 @@ pub(super) struct RewriteFileStamp {
 }
 
 impl RewriteFileStamp {
-    pub(super) fn read(file: &File, path: &Path) -> io::Result<Self> {
+    pub(in crate::archive) fn read(file: &File, path: &Path) -> io::Result<Self> {
         let metadata = file.metadata()?;
         let _ = (path, &metadata);
         #[cfg(unix)]

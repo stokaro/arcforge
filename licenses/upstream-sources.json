@@ -285,6 +285,17 @@
       "file": "licenses/upstream/etemesi254-zune-image-69502ce83fdf-LICENSE-ZLIB",
       "source_url": "https://github.com/etemesi254/zune-image/blob/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE-ZLIB",
       "note": "The published zune-inflate package omits the repository's license text. The pinned revision comes from its packaged Cargo VCS metadata."
+    },
+    {
+      "repo": "oconnor663/blake2_simd",
+      "ref": "47714dc3c424e82213d7f2eb4a833e3843017be5",
+      "license": "MIT",
+      "packages": [
+        "blake2s_simd@1.0.5"
+      ],
+      "path": "LICENSE",
+      "file": "licenses/upstream/oconnor663-blake2_simd-47714dc3c424-LICENSE",
+      "source_url": "https://github.com/oconnor663/blake2_simd/blob/47714dc3c424e82213d7f2eb4a833e3843017be5/LICENSE"
     }
   ],
   "metadata_only": [

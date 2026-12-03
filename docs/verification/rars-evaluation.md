@@ -30,6 +30,9 @@ UnRAR and libarchive give back for the corpus (`corpus/expected.json`); both
 need official RAR. `run --save` replaces the recorded summary. Without `RAR`
 or `UNRAR` the checks that need them are skipped, and `--check` compares only
 the results the machine produced.
+`run --only names` runs just the names check of [Writing](#writing);
+`--require-names 7z,bsdtar` makes it fail unless those readers give back
+the names. The section's unit tests run with `cargo test --release --locked`.
 
 | Recorded run | Value |
 | --- | --- |
@@ -50,10 +53,15 @@ the results the machine produced.
 | rars legacy fixtures, commit `c5fafb98ffe7` | 36 | RAR 1.402 (DOS), WinRAR 1.54 (DOS), RAR 2.50 (DOS), WinRAR 2.90, 3.00, 4.20 | Apache-2.0 |
 | ArcForge references, `corpus/reference` | 15 | RAR 7.23 from data the harness generates; the commands are in `commands.json` | ArcForge |
 
-`fetch` downloads the first two by commit and checks each file's SHA-256 from
-`corpus/cases.json`. The references cover levels 0, 1, 3 and 5, a 128 KiB
-dictionary, solid, volumes, solid volumes, a password, encrypted headers,
-BLAKE2, a comment, quick open, a recovery record and high-precision times.
+`fetch` downloads the first two by commit into `target/corpus` and checks each
+file's SHA-256 from `corpus/cases.json`. A file already there is downloaded
+again only when its hash differs, so a second `fetch` makes no requests. On a
+dead network curl gives up within about a minute and `fetch` stops with
+`download failed`.
+
+The references cover levels 0, 1, 3 and 5, a 128 KiB dictionary, solid,
+volumes, solid volumes, a password, encrypted headers, BLAKE2, a comment,
+quick open, a recovery record and high-precision times.
 
 ## Capability matrix
 
@@ -134,12 +142,12 @@ Readers on Windows see names differently. In the CI run on windows-2025
 ([run 47125943321](https://github.com/stokaro/arcforge/actions/runs/47125943321)),
 the plans were read by 7-Zip 26.06 and the system `tar.exe` (bsdtar 3.8.9):
 
-- In RAR 1.5, 2.0 and 2.9 archives, both readers show non-ASCII names in the
-  OEM code page: `names/Привет, мир.txt` becomes
-  `names/╨ƒ╤Ç╨╕╨▓╨╡╤é, ╨╝╨╕╤Ç.txt`. rars writes these names as UTF-8 bytes
+- In RAR 1.5, 2.0 and 2.9 archives, both readers showed non-ASCII names in
+  the OEM code page: `names/Привет, мир.txt` became
+  `names/╨ƒ╤Ç╨╕╨▓╨╡╤é, ╨╝╨╕╤Ç.txt`. rars wrote these names as UTF-8 bytes
   without the Unicode name field that RAR 2.9 has, and RAR 1.5 and 2.0 have
   no such field. On macOS and Linux, UnRAR and bsdtar take the bytes as
-  UTF-8 and agree. The RAR 2.9 fix is #410.
+  UTF-8 and agree.
 - `tar.exe` skips RAR 5 members whose names it cannot convert to the system
   code page ("Archive entry has empty or unreadable filename") and exits
   with an error. 7-Zip reads those names correctly. This is a limit of that
@@ -147,6 +155,39 @@ the plans were read by 7-Zip 26.06 and the system `tar.exe` (bsdtar 3.8.9):
 
 The recorded summary keeps the libarchive results from macOS, so CI does not
 compare `tar.exe` with them.
+
+ArcForge's copy now writes the Unicode name field for these names in RAR 2.9
+to 4 archives (#410, see the
+[copy's modifications](../reference/rars.md#unicode-names-in-rar-29-to-4-archives)).
+The plans above contain a link, which 7-Zip on Windows reports as an extra
+file, so the `names` section checks names on their own: one stored archive
+per format (RAR 1.5, 2.0, 2.9, 5 and 7) holding four files and no links,
+named `Straße £½.txt`, `Привет, мир.txt`, `日本語の名前.txt` and
+`😀 smile.txt`. Each reader's names go to `names.json` and to the
+`names/<id>/<reader>` summary keys: `same`, `garbled` (a name not in the
+source), `missing`, `differ` (other contents) or `fails`. On the Windows
+legs a separate step runs it with `tar.exe` and `--require-names 7z,bsdtar`:
+the step fails unless 7-Zip gives back every name of RAR 2.9, 5 and 7, and
+`tar.exe` every name except those it also leaves out of the RAR 5 archive.
+RAR 1.5 and 2.0 results are recorded only; the builder lists those names
+through `Builder::non_ascii_legacy_names()`.
+
+Before CI, on December 3, 2026, the archives this section writes were read
+on these systems:
+
+| Reader | RAR 1.5, 2.0 | RAR 2.9 | RAR 5, 7 |
+| --- | --- | --- | --- |
+| 7-Zip 26.06 x64, Windows Server 2022 container (ACP 1252, OEM 437) | code page 437: `Stra├ƒe ┬ú┬╜.txt` | all four | all four |
+| `tar.exe`, bsdtar 3.8.4, same container | code page 437 | all four | all four |
+| bsdtar 3.5.3 (libarchive 3.7.4), macOS, through the harness | all four | all four | all four |
+| UnRAR 7.23 for Linux, Ubuntu 24.04 container | all four | three; `😀 smile.txt` fails | all four |
+
+UnRAR for Unix does not join the UTF-16 surrogate pair of the RAR 2.9
+field: it lists `?? smile.txt` and cannot create it ("Cannot create ??
+smile.txt", exit 9). The reference explains why the copy writes the pair
+anyway. Only the CI step runs the harness itself on Windows, with the
+runner's `tar.exe` 3.8.9, which treated RAR 5 names differently from 3.8.4
+above.
 
 ## Editing
 
@@ -216,13 +257,14 @@ rars reads from the archive file:
 
 | Archive | Size | Listing reads | Last member reads |
 | --- | --- | --- | --- |
-| Non-solid, 64 members | 4.0 MiB | 1.0 MiB | 64 KiB, the member itself |
-| Non-solid, 512 members | 64 MiB | 8.0 MiB | 128 KiB, the member itself |
-| Solid, 64 members | 4.0 MiB | 1.0 MiB | 4.0 MiB: a solid member needs the whole stream before it |
+| Non-solid, 64 members | 4.0 MiB | 16 KiB | 64 KiB, the member itself |
+| Non-solid, 512 members | 64 MiB | 128 KiB | 128 KiB, the member itself |
+| Solid, 64 members | 4.0 MiB | 16 KiB | 4.0 MiB: a solid member needs the whole stream before it |
 
-Extracted bytes match in all three. Listing reads 1 MiB or 8 MiB, a quarter
-and an eighth of these archives, because the reader buffers ahead.
-Reading less to list is #406.
+Extracted bytes match in all three. Listing reads 256 bytes for each header.
+Before #406 the header walk filled a 16 KiB window for each one, so listing
+read 1 MiB and 8 MiB of these archives; see the
+[inventory](../reference/rars.md#list-without-reading-the-members-between-headers).
 
 ## Benchmarks
 
@@ -299,7 +341,13 @@ was faster than UnRAR in wall time in every read operation there.
 ## CI evidence
 
 The `RAR provider evaluation` workflow builds the harness on the six release
-targets, fetches the corpus and runs `run --check results/summary.json`. On
+targets, fetches the corpus and runs `run --check results/summary.json`. The
+fetched corpus is cached per runner OS under a key made from
+`corpus/cases.json`, and `fetch` checks every restored file like a downloaded
+one, so a run with a warm cache makes no corpus requests. A PR's later runs
+and reruns use the cache its first run saved; a `workflow_dispatch` run on
+`main` saves one that every PR can use. The fetch step has a 10-minute
+timeout, well inside the job's 40 minutes. On
 Linux x86-64 it installs official RAR and UnRAR 7.23 for Linux from
 rarlab.com, pinned by SHA-256, and 7-Zip and bsdtar from Ubuntu's archive,
 so the writing, editing and repair checks run against official tools there
@@ -308,7 +356,9 @@ RAR 1.5 to 4 archives as "RAR 4" where 7.23 says "RAR 1.5". On the other
 targets the checks that need official RAR are skipped, and the reading,
 fault and random-access checks run in full. Other readers a runner has,
 such as 7-Zip on Windows, appear in the uploaded report but are not compared
-with the recorded summary.
+with the recorded summary. On the Windows targets a second step runs the
+`names` section with `tar.exe` and requires its names (see
+[Writing](#writing)); its report is uploaded under `names-windows/`.
 `workflow_dispatch` with `bench` runs the benchmarks on Linux x86-64.
 
 The PR records the run for its final commit.

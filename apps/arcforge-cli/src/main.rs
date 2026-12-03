@@ -56,20 +56,23 @@ Usage: arcforge-cli <command> [arguments]
   create FILE --output FILE --format FORMAT [--level N]
                              Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
                              Brotli or lzip stream
+  create [PATH...] --output RAR --format rar|rar4 [--level N] [--solid]
+                             Create a RAR 5 or RAR 4 archive
   portable-cleanup ZIP --dry-run [--output ZIP | --in-place]
   portable-cleanup ZIP (--output ZIP | --in-place) --expect-plan ID
                              Remove only the reviewed portable metadata artifacts
   extract ZIP --output DIR   Extract all entries into a new directory
   extract ZIP --into DIR [--if-exists ACTION] [--folders ACTION] [--choice PATH=ACTION]...
                              Extract into an existing directory
-  delete ZIP --entry ID (--output ZIP | --in-place)   Save a ZIP without selected records
-  rename ZIP (--entry ID | --folder PATH) --name BASENAME (--output ZIP | --in-place)
-  move ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
+  delete ARCHIVE --entry ID (--output PATH | --in-place)
+                             Save a ZIP or RAR without the selected records
+  rename ARCHIVE (--entry ID | --folder PATH) --name BASENAME (--output PATH | --in-place)
+  move ARCHIVE (--entry ID | --folder PATH)... --to FOLDER (--output PATH | --in-place)
   copy ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
                              Copy files and folders inside the archive
-  ZIP edits with --dry-run   Preview ZIP fields and filesystem metadata for the chosen destination
+  edits with --dry-run       Preview archive fields and filesystem metadata for the chosen destination
   new-folder ZIP --name NAME [--parent FOLDER] (--output ZIP | --in-place)
-  comment ZIP (--text TEXT | --text-file FILE | --clear) (--output ZIP | --in-place)
+  comment ARCHIVE (--text TEXT | --text-file FILE | --clear) (--output PATH | --in-place)
   update ZIP PATH... [--to FOLDER] [--mode MODE] (--output ZIP | --in-place | --dry-run)
                              Add or replace files and folders from disk, or synchronize
   test ZIP [--entry ID]...   Read all or selected entries and report each one
@@ -111,19 +114,23 @@ Options:
   --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, extract, export-entry)
   --max-read-bytes N         Maximum physical archive read bytes (create, edit, extract, export-entry)
   --time-limit-seconds N     Cooperative deadline (create, edit, extract, export-entry)
+                             A RAR edit has no limit, and the five options above do
+                             not apply to it
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
-  --text TEXT                New archive comment, saved as UTF-8 (comment)
+  --text TEXT                New archive comment, saved as UTF-8 (comment); a RAR 1.5
+                             to 4 comment takes ASCII only
   --text-file FILE           Read the new archive comment from a UTF-8 text file
   --clear                    Remove the archive comment
   --format FORMAT            Listing format: csv (default) or text (escaped TSV);
-                             create: zip (default), gzip, zlib, bzip2, xz, zstd,
-                             brotli or lzip
+                             create: zip (default), rar (RAR 5), rar4, gzip, zlib,
+                             bzip2, xz, zstd, brotli or lzip
   --level N                  create: Deflate 1-9 (default 6); for a stream, the
                              format's range: gzip, zlib, bzip2 1-9; xz, lzip 0-6;
-                             zstd 1; brotli 0-11
+                             zstd 1; brotli 0-11; RAR 0 (store) to 5 (default 3)
+  --solid                    create: compress RAR files as one stream
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
-  --dry-run                  Preview creation, extraction or ZIP edits without writing
+  --dry-run                  Preview creation, extraction or archive edits without writing
   --output PATH              Output path; parent must exist
   --into DIR                 Existing extraction directory (extract)
   --if-exists ACTION         For files that exist: stop (default), skip, replace,
@@ -133,10 +140,10 @@ Options:
   --flat                     Extract files without their folders (extract)
   --skip-empty-folders       Leave out folders that would stay empty (extract)
   --preserve-metadata        Restore supported UTC times and safe permissions (extract)
-  --overwrite                With --output, replace that ZIP atomically if it exists, or
-                             create it for ordinary ZIP edit commands
-  --expect-rewrite ID        Require the ZIP rewrite review ID from the targeted dry run
-  --in-place                 Atomically replace the source ZIP instead of writing --output
+  --overwrite                With --output, replace that archive atomically if it exists,
+                             or create it, for ordinary edit commands
+  --expect-rewrite ID        Require the rewrite review ID from the targeted dry run
+  --in-place                 Atomically replace the source archive instead of writing --output
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
   --scan-entries             Read entries from their local headers when the ZIP's end or
                              directory is missing or damaged (list, info, preview, extract,
@@ -161,7 +168,11 @@ while one is blocked; links in it are never followed. Replace writes a complete
 copy before it takes the old name. Keep newer compares modification times and
 skips when the archive time zone is unknown. Failure retains created files and
 reports the incomplete entry. Delete uses exact entry IDs, including for directory records,
-and checks each retained payload before publishing the new ZIP.
+and checks each retained payload before publishing the new archive. delete, rename,
+move and comment also save RAR 1.5 to 5 archives that are not encrypted, locked or
+split into volumes: the whole archive is written again, each retained file packed again
+at its level, and the result is decoded and compared with the source before it is
+published. The other edit commands are for ZIP only.
 Test reads every selected entry to its end and checks its size and CRC32; it goes on
 past damaged entries. hash digests uncompressed file contents, not the ZIP file; use
 sha256sum on the ZIP itself for that. A digest identifies bytes, not who made them.
@@ -1145,7 +1156,7 @@ fn update_archive(
     let summary = plan.summary();
     let blocked = summary.problems > 0 && !options.skip_problems;
     if options.dry_run && (!options.has_save_target() || blocked || !plan.changes_archive()) {
-        return update_plan_output(&plan, &summary, None, options.json);
+        return update_plan_output(snapshot, &plan, &summary, None, options.json);
     }
     if blocked {
         let text = if options.json {
@@ -1205,7 +1216,9 @@ fn update_archive(
     };
     if options.dry_run {
         return match options.rewrite_preview(snapshot, edits, cancel) {
-            Ok(rewrite) => update_plan_output(&plan, &summary, Some(rewrite), options.json),
+            Ok(rewrite) => {
+                update_plan_output(snapshot, &plan, &summary, Some(rewrite), options.json)
+            }
             Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),
         };
     }
@@ -1241,6 +1254,7 @@ fn update_archive(
 }
 
 fn update_plan_output(
+    snapshot: &ArchiveSnapshot,
     plan: &InputPlan,
     summary: &PlanSummary,
     rewrite: Option<RewriteMetadataPreview>,
@@ -1256,7 +1270,7 @@ fn update_plan_output(
     let mut text = plan_text(plan, summary, false);
     write_metadata_policy(&mut text, plan.metadata_policy);
     if let Some(rewrite) = rewrite {
-        text.push_str(&rewrite_review::text(&rewrite));
+        text.push_str(&rewrite_review::text(snapshot, &rewrite));
     }
     Output { code: 0, text }
 }
@@ -1312,7 +1326,7 @@ fn rewrite_metadata_output(
     cancel: &CancellationToken,
 ) -> Output {
     match options.rewrite_preview(snapshot, edits, cancel) {
-        Ok(preview) => rewrite_review::output(&preview, options.json),
+        Ok(preview) => rewrite_review::output(snapshot, &preview, options.json),
         Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),
     }
 }
@@ -2200,6 +2214,15 @@ fn preview_text(preview: &ExtractionPreview) -> String {
     text
 }
 
+/// The count of links an extraction created, when it created any.
+fn links_line(report: &ExtractionReport) -> String {
+    if report.links_created == 0 {
+        String::new()
+    } else {
+        format!("Links created: {}\n", report.links_created)
+    }
+}
+
 fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
     use arcforge_core::archive::SkipReason as R;
     match reason {
@@ -2209,6 +2232,9 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::InSkippedFolder => "folder skipped",
         R::Layout => "layout",
         R::Duplicate => "same name in a flat extraction",
+        R::LinkTargetOutside => "link target is outside the destination",
+        R::LinkTargetUnsupported => "link target cannot be written safely",
+        R::LinkNotCreated => "the system did not create the link",
     }
 }
 
@@ -2239,12 +2265,13 @@ fn extraction_report_output(
             Output {
                 code: 0,
                 text: format!(
-                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\nDirectories created: {}\nBytes written: {}\n{}{}\n{}",
+                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n{}{}\n{}",
                     snapshot_id,
                     metadata_revision,
                     escape_display(&report.destination),
                     report.completed_entries.len(),
                     report.files_written,
+                    links_line(&report),
                     report.directories_created,
                     report.bytes_written,
                     placement_lines(&report),
@@ -2284,12 +2311,13 @@ fn extraction_report_output(
         .map(ToString::to_string)
         .unwrap_or_else(|| "operation did not complete".into());
     let mut text = format!(
-        "arcforge-cli: extraction {status}: {}\nRetained output: {}\nCompleted entries: {} of {}\nFiles written: {}\nDirectories created: {}\nBytes written: {}\n",
+        "arcforge-cli: extraction {status}: {}\nRetained output: {}\nCompleted entries: {} of {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n",
         escape_display(&reason),
         escape_display(&report.destination),
         report.completed_entries.len(),
         report.entries_planned,
         report.files_written,
+        links_line(&report),
         report.directories_created,
         report.bytes_written,
     );
@@ -2686,6 +2714,7 @@ mod tests {
                 entries_planned: 2,
                 completed_entries: vec![0],
                 files_written: 1,
+                links_created: 0,
                 directories_created: 1,
                 directories_merged: 0,
                 replaced: Vec::new(),
@@ -2727,6 +2756,7 @@ mod tests {
             entries_planned: 1,
             completed_entries: vec![0],
             files_written: 1,
+            links_created: 0,
             directories_created: 0,
             directories_merged: 0,
             replaced: Vec::new(),

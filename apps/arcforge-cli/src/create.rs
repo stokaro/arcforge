@@ -3,6 +3,9 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use arcforge_core::archive::rar::{
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RarVersion, RarWriteOptions,
+};
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::{
     CancellationToken, CreateCompression, CreateFormat, CreateOptions, InputLimits, StreamLimits,
@@ -52,17 +55,18 @@ fn combined(request: &Request, output: &Path) -> Output {
     if request.dry_run {
         let blocked =
             check_creation(&sources, output, &request.options, &request.limits, &cancel).err();
-        // A stream stores only data, so the plan's ZIP metadata mapping does
-        // not apply; the stream policy says what is dropped.
-        let stream = matches!(request.options.format, CreateFormat::Stream(_));
-        let policy = if stream {
-            Some(STREAM_CREATE_POLICY)
-        } else {
-            plan.metadata_policy
+        // The plan maps each input to ZIP metadata. A stream stores only
+        // data and a RAR archive keeps its own fields, so their policies say
+        // what is kept instead.
+        let policy = match request.options.format {
+            CreateFormat::Stream(_) => Some(STREAM_CREATE_POLICY),
+            CreateFormat::Rar(_) => Some(RAR_CREATE_POLICY),
+            CreateFormat::Zip => plan.metadata_policy,
         };
+        let zip = request.options.format == CreateFormat::Zip;
         return if request.json {
             let mut plan_json = serde_json::to_value(plan).unwrap_or_default();
-            if stream && let Some(fields) = plan_json.as_object_mut() {
+            if !zip && let Some(fields) = plan_json.as_object_mut() {
                 fields.remove("metadata_policy");
                 if let Some(items) = fields
                     .get_mut("items")
@@ -82,10 +86,11 @@ fn combined(request: &Request, output: &Path) -> Output {
                     "plan": plan_json,
                     "metadata_policy": policy,
                     "summary": summary,
+                    "warnings": warnings(&request.options),
                 }
             }))
         } else {
-            let mut text = plan_rows(plan, &summary, false, !stream);
+            let mut text = plan_rows(plan, &summary, false, zip);
             if let CreateFormat::Stream(options) = request.options.format {
                 let _ = writeln!(
                     text,
@@ -93,6 +98,12 @@ fn combined(request: &Request, output: &Path) -> Output {
                     options.format.name(),
                     options.level
                 );
+            }
+            if let CreateFormat::Rar(options) = request.options.format {
+                let _ = writeln!(text, "A {} archive.", options.summary());
+            }
+            for warning in warnings(&request.options) {
+                let _ = writeln!(text, "Warning: {warning}");
             }
             write_metadata_policy(&mut text, policy);
             if let Some(error) = blocked {
@@ -116,6 +127,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                 "metadata_revision": created.snapshot.metadata_revision,
                 "report": created.report,
                 "metadata_policy": created.metadata_policy,
+                "warnings": warnings(&request.options),
             },
         })),
         Ok(created) => {
@@ -135,7 +147,18 @@ fn combined(request: &Request, output: &Path) -> Output {
                     stream.level,
                     report.bytes_written
                 ),
+                CreateFormat::Rar(rar) => format!(
+                    "Created {} with {} files and {} folders: {}, {} bytes.\n",
+                    escape_display(&report.destination),
+                    report.files,
+                    report.folders,
+                    rar.summary(),
+                    report.bytes_written
+                ),
             };
+            for warning in warnings(&request.options) {
+                let _ = writeln!(text, "Warning: {warning}");
+            }
             if report.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", report.skipped);
             }
@@ -146,6 +169,14 @@ fn combined(request: &Request, output: &Path) -> Output {
             Output { code: 0, text }
         }
         Err(error) => archive_error(error, request.json),
+    }
+}
+
+/// Warnings about the chosen format that do not stop the creation.
+fn warnings(options: &CreateOptions) -> Vec<&'static str> {
+    match options.format {
+        CreateFormat::Rar(rar) => rar.warning().into_iter().collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -233,11 +264,12 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut sources = Vec::new();
     let mut output = None;
     let mut options = CreateOptions::default();
-    let mut limits = StreamLimits::default();
+    let mut limit_flags = Vec::new();
     let mut stored = None;
     let mut level = None;
     let mut format = None;
     let mut size = false;
+    let mut solid = false;
     let mut json = false;
     let mut dry_run = false;
     let mut seen = BTreeSet::new();
@@ -266,6 +298,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
             "--json" => json = true,
             "--dry-run" => dry_run = true,
             "--skip-problems" => options.skip_problems = true,
+            "--solid" => solid = true,
             "--output" | "--separate-into" => {
                 if output.is_some() {
                     return Err("choose either --output ZIP or --separate-into DIR".into());
@@ -304,15 +337,16 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     _ => return Err("--size must be classic or auto".into()),
                 };
             }
-            _ if STREAM_LIMIT_OPTIONS.contains(&flag) => {
-                set_stream_limit(&mut limits, flag, value()?)?
-            }
+            _ if STREAM_LIMIT_OPTIONS.contains(&flag) => limit_flags.push((flag, value()?)),
             _ => return Err(format!("unknown create option {flag:?}")),
         }
     }
 
+    if solid && !matches!(format, Some(Requested::Rar(_))) {
+        return Err("--solid applies to RAR only".into());
+    }
     match format {
-        None | Some(None) => {
+        None | Some(Requested::Zip) => {
             options.compression = if stored == Some(true) {
                 if level.is_some() {
                     return Err("--level applies only to Deflate".into());
@@ -330,7 +364,40 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 }
             };
         }
-        Some(Some(stream)) => {
+        Some(Requested::Rar(version)) => {
+            if stored.is_some() || size {
+                return Err(
+                    "--compression and --size apply to ZIP only; RAR --level 0 stores".into(),
+                );
+            }
+            if matches!(output, Some(Destination::Separate(_))) {
+                return Err("--separate-into writes ZIPs only".into());
+            }
+            let level = match level {
+                None => RAR_DEFAULT_LEVEL,
+                Some(level) => u8::try_from(level)
+                    .ok()
+                    .filter(|level| RAR_LEVELS.contains(level))
+                    .ok_or_else(|| {
+                        format!(
+                            "RAR --level must be an integer from {} to {}",
+                            RAR_LEVELS.start(),
+                            RAR_LEVELS.end()
+                        )
+                    })?,
+            };
+            if solid && level == 0 {
+                return Err(
+                    "--solid needs --level 1 to 5; level 0 stores each file as it is".into(),
+                );
+            }
+            options.format = CreateFormat::Rar(RarWriteOptions {
+                version,
+                level,
+                solid,
+            });
+        }
+        Some(Requested::Stream(stream)) => {
             if stored.is_some() || size {
                 return Err("--compression and --size apply to ZIP only".into());
             }
@@ -357,6 +424,17 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
             });
         }
     }
+    // A RAR archive or a stream has no write limits unless the command sets
+    // them: like extraction, it is work the user started, with progress, and
+    // it stops when interrupted.
+    let mut limits = if options.format == CreateFormat::Zip {
+        StreamLimits::default()
+    } else {
+        StreamLimits::user_started()
+    };
+    for (flag, value) in limit_flags {
+        set_stream_limit(&mut limits, flag, value)?;
+    }
     Ok(Request {
         sources,
         output: output
@@ -368,11 +446,20 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     })
 }
 
-/// `zip`, or a stream format this build writes.
-fn create_format(text: Option<&str>) -> Result<Option<StreamFormat>, String> {
+enum Requested {
+    Zip,
+    Rar(RarVersion),
+    Stream(StreamFormat),
+}
+
+/// `zip`, `rar` (RAR 5), `rar4`, or a stream format this build writes.
+fn create_format(text: Option<&str>) -> Result<Requested, String> {
     let text = text.unwrap_or_default();
-    if text == "zip" {
-        return Ok(None);
+    match text {
+        "zip" => return Ok(Requested::Zip),
+        "rar" | "rar5" => return Ok(Requested::Rar(RarVersion::Rar5)),
+        "rar4" => return Ok(Requested::Rar(RarVersion::Rar4)),
+        _ => {}
     }
     let writable: Vec<_> = StreamFormat::ALL
         .into_iter()
@@ -382,18 +469,52 @@ fn create_format(text: Option<&str>) -> Result<Option<StreamFormat>, String> {
         .into_iter()
         .find(|format| format.id() == text)
     {
-        Some(format) if format.writes() => Ok(Some(format)),
+        Some(format) if format.writes() => Ok(Requested::Stream(format)),
         Some(format) => Err(format!(
             "ArcForge reads {}s and does not write them",
             format.label()
         )),
         None => Err(format!(
-            "--format must be zip, {}",
+            "--format must be zip, rar, rar4, {}",
             writable
                 .iter()
                 .map(|format| format.id())
                 .collect::<Vec<_>>()
                 .join(", ")
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn limits(args: &[&str]) -> StreamLimits {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        parse(&args).unwrap().limits
+    }
+
+    #[test]
+    fn rar_and_streams_have_no_write_limits_unless_the_command_sets_them() {
+        let zip = limits(&["--output", "a.zip", "--", "a"]);
+        assert_eq!(zip.max_entry_bytes, StreamLimits::default().max_entry_bytes);
+        for format in ["rar", "rar4", "gzip"] {
+            let open = limits(&["--output", "a.out", "--format", format, "--", "a"]);
+            assert_eq!(open.max_entry_bytes, u64::MAX, "{format}");
+            assert_eq!(open.max_total_bytes, u64::MAX, "{format}");
+            assert_eq!(open.max_entries, u64::MAX, "{format}");
+        }
+        let set = limits(&[
+            "--max-entry-bytes",
+            "4",
+            "--output",
+            "a.rar",
+            "--format",
+            "rar",
+            "--",
+            "a",
+        ]);
+        assert_eq!(set.max_entry_bytes, 4);
+        assert_eq!(set.max_total_bytes, u64::MAX);
     }
 }

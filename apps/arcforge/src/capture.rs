@@ -25,9 +25,9 @@ mod outline_scroll;
 #[cfg(target_os = "macos")]
 mod pane_motion;
 
-// Leave time to report the active scene before xtask's 240-second process
+// Leave time to report the active scene before xtask's 300-second process
 // watchdog. A stalled scene gets a shorter budget.
-const SESSION_DEADLINE: Duration = Duration::from_secs(225);
+const SESSION_DEADLINE: Duration = Duration::from_secs(285);
 const SCENE_DEADLINE: Duration = Duration::from_secs(60);
 #[cfg(target_os = "macos")]
 const OUTLINE_DEADLINE: Duration = Duration::from_secs(180);
@@ -830,16 +830,21 @@ impl Session {
                 self.alert_close_button = match scene {
                     // AppKit inserts Cancel after the first action: index 2
                     // is the second action (Compression Options…, Store,
-                    // XZ), index 0 the first (Level 0, Choose Destination…).
+                    // XZ, Solid), index 0 the first (Level 0, Choose
+                    // Destination…).
                     Scene::NewArchiveReview
                     | Scene::NewArchiveCompression
-                    | Scene::NewStreamFormat => 2,
+                    | Scene::NewStreamFormat
+                    | Scene::NewRarSolid => 2,
                     Scene::NewArchiveCompatibility
                     | Scene::NewArchiveDestination
                     | Scene::NewArchiveError
                     | Scene::NewStreamLevel
                     | Scene::NewStreamReview
                     | Scene::TestFailure => 0,
+                    // A save review that replaces a file makes Cancel the
+                    // default and first button; index 1 is Replace File.
+                    Scene::RarSaveReview => 0,
                     _ => 1,
                 };
             } else {
@@ -1426,6 +1431,63 @@ fn scene_metadata(
                     "detail": alert.detail,
                     "details": alert.details,
                     "actions": alert.actions,
+                    "kind": alert.kind,
+                });
+            }
+        }
+        ReadyScene::Rar(rar) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(rar.archive_name);
+            value["snapshot_id"] = json!(rar.snapshot_id);
+            value["metadata_revision"] = json!(rar.metadata_revision);
+            value["provider"] = json!(rar.provider);
+            value["format"] = json!(rar.format);
+            value["entry_count"] = json!(rar.entries);
+            value["selected_entry_name"] = json!(rar.selected_entry);
+            value["entry_codec"] = json!(rar.entry_codec);
+            value["entry_crc32"] = json!(rar.entry_crc32);
+            value["preview_bytes"] = json!(rar.preview_bytes);
+            value["preview_crc32_verified"] = json!(rar.preview_bytes.is_some());
+            value["inspector_tab"] = json!(rar.inspector_tab);
+            value["inspector_visible"] = json!(rar.inspector_visible);
+            value["entry_format_details"] = json!(rar.entry_details);
+            value["format_details"] = json!(rar.format_details);
+            value["implementation"] = json!(rar.implementation);
+            value["unavailable_reasons"] = json!(rar.reasons);
+            value["document_dirty"] = json!(rar.dirty);
+            value["workspace_status"] = json!(rar.status);
+            value["workspace_error"] = json!(rar.error);
+        }
+        ReadyScene::RarEdit(edit) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(edit.archive_name);
+            value["snapshot_id"] = json!(edit.snapshot_id);
+            value["metadata_revision"] = json!(edit.metadata_revision);
+            value["provider"] = json!(edit.provider);
+            value["format"] = json!(edit.format);
+            value["entry_count"] = json!(edit.entries);
+            value["outline_rows"] = json!(edit.rows);
+            value["marked_rows"] = json!(edit.marked_rows);
+            value["pending_deletions"] = json!(edit.pending_deletions);
+            value["pending_renames"] = json!(edit.pending_renames);
+            value["selected_entry_name"] = json!(edit.selected_entry);
+            value["preview_bytes"] = json!(edit.preview_bytes);
+            value["preview_crc32_verified"] = json!(edit.preview_bytes.is_some());
+            value["inspector_tab"] = json!(edit.inspector_tab);
+            value["inspector_visible"] = json!(edit.inspector_visible);
+            value["archive_comment"] = json!(edit.comment);
+            value["saved_status"] = json!(edit.saved_status);
+            value["document_dirty"] = json!(edit.dirty);
+            value["workspace_status"] = json!(edit.status);
+            value["workspace_error"] = json!(edit.error);
+            // The key the Windows and Linux observers read the buttons from.
+            if let Some(alert) = &edit.alert {
+                value["save_review"] = json!({
+                    "question": alert.question,
+                    "detail": alert.detail,
+                    "details": alert.details,
+                    "actions": alert.actions,
+                    "kind": alert.kind,
                 });
             }
         }
@@ -1662,7 +1724,7 @@ mod tests {
     #[test]
     fn native_capture_allows_slow_progress_but_bounds_a_stalled_scene() {
         assert_eq!(
-            capture_timeout(Duration::from_secs(182), Duration::from_secs(4)),
+            capture_timeout(Duration::from_secs(240), Duration::from_secs(4)),
             None
         );
         assert_eq!(

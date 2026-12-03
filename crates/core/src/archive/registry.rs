@@ -180,6 +180,25 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Rename))
     }
 
+    /// Check that `comment` can be written as this archive's comment.
+    fn check_archive_comment(&self, _comment: &str) -> Result<(), ArchiveError> {
+        Err(unavailable(ArchiveCapability::EditComment))
+    }
+
+    /// Why this archive turned off `capability`, which its format declares,
+    /// when the provider can say more than the support records.
+    fn disabled_reason(&self, _capability: ArchiveCapability) -> Option<String> {
+        None
+    }
+
+    /// The limits a save of this archive honors when the caller asks for
+    /// `requested`. A provider whose save has no limits returns
+    /// [`StreamLimits::user_started`], so a caller does not stop the save, or
+    /// its review, at a deadline the provider never applied.
+    fn save_limits(&self, requested: &StreamLimits) -> StreamLimits {
+        requested.clone()
+    }
+
     /// Check that a copy of `entry` named `name` can be saved: its data can be
     /// copied as it is, and its metadata written under the new name, with the
     /// comment of a staged UTF-8 conversion when there is one.
@@ -308,7 +327,8 @@ pub trait EntryStream {
 
     /// Read an entry to its end into `sink` to check it, as `copy_entry`
     /// does, and also a symbolic link, whose target is its data. Extraction
-    /// never calls this, so a link is never written out as a file.
+    /// calls this only to read a link's target into memory and check it, so
+    /// a link is never written out as a file.
     fn verify_entry(
         &mut self,
         entry: EntryId,
@@ -363,6 +383,9 @@ impl ProviderRegistry {
         registry
             .register(super::stream::StreamProvider)
             .expect("valid built-in stream descriptor");
+        registry
+            .register(super::rar::RarProvider)
+            .expect("valid built-in RAR descriptor");
         registry
     }
 
@@ -888,5 +911,12 @@ impl ArchiveSnapshot {
         self.require(access.capability())?;
         self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
         self.session.check_entry(access, id)
+    }
+
+    /// The limits a save of this archive honors when the caller asks for
+    /// `requested`: the requested ones for ZIP, none for RAR, whose save is
+    /// user-started work without a size or time limit.
+    pub fn save_limits(&self, requested: &StreamLimits) -> StreamLimits {
+        self.session.save_limits(requested)
     }
 }

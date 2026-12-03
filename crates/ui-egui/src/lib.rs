@@ -601,6 +601,24 @@ pub struct ArchiveWorkspace {
     /// Scene 65 has scanned the cut-off fixture.
     #[cfg(feature = "native-capture")]
     capture_scan_requested: bool,
+    /// Scene 70 has opened the RAR fixture.
+    #[cfg(feature = "native-capture")]
+    capture_rar_open_requested: bool,
+    /// Scene 74 has opened the RAR whose headers are encrypted.
+    #[cfg(feature = "native-capture")]
+    capture_encrypted_open_requested: bool,
+    /// Scene 75 has opened the RAR it edits.
+    #[cfg(feature = "native-capture")]
+    capture_rar_edit_open_requested: bool,
+    /// Scene 76 has started Save As over the existing RAR.
+    #[cfg(feature = "native-capture")]
+    capture_rar_review_requested: bool,
+    /// Scene 78 has started Save As to a new RAR, and the status its save
+    /// reported.
+    #[cfg(feature = "native-capture")]
+    capture_rar_copy_requested: bool,
+    #[cfg(feature = "native-capture")]
+    capture_rar_saved_status: Option<String>,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
     #[cfg(feature = "native-capture")]
@@ -834,6 +852,18 @@ impl ArchiveWorkspace {
             capture_test_requested: false,
             #[cfg(feature = "native-capture")]
             capture_scan_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_encrypted_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_edit_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_review_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_copy_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_saved_status: None,
             #[cfg(feature = "native-capture")]
             capture_add_requested: false,
             #[cfg(feature = "native-capture")]
@@ -1894,14 +1924,12 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::CreateSources { folders: true } => {
                     "Choose Folders for New Archive".into()
                 }
-                NativePickerPurpose::CreateDestination { separate: false } => self
-                    .new_archive
-                    .as_ref()
-                    .and_then(new_archive::NewArchive::stream_destination)
-                    .map_or_else(
+                NativePickerPurpose::CreateDestination { separate: false } => {
+                    self.new_archive.as_ref().map_or_else(
                         || "Create ZIP Archive".into(),
-                        |(format, _)| format!("Create {} File", format.name()),
-                    ),
+                        |creation| creation.destination_panel().0,
+                    )
+                }
                 NativePickerPurpose::CreateDestination { separate: true } => {
                     "Choose Folder for New ZIP Archives".into()
                 }
@@ -1968,22 +1996,15 @@ impl ArchiveWorkspace {
                     Files { multiple: false }
                 }
                 NativePickerPurpose::CreateDestination { separate: false } => {
-                    match self
+                    let (_, label, extension, name) = self
                         .new_archive
                         .as_ref()
-                        .and_then(new_archive::NewArchive::stream_destination)
-                    {
-                        Some((format, name)) => {
-                            filter = Some((format.label().into(), format.extension().into()));
-                            Save { name }
-                        }
-                        None => {
-                            filter = Some(("ZIP archive".into(), "zip".into()));
-                            Save {
-                                name: "Untitled.zip".into(),
-                            }
-                        }
-                    }
+                        .map(new_archive::NewArchive::destination_panel)
+                        .unwrap_or_else(|| {
+                            (String::new(), "ZIP archive", "zip", "Untitled.zip".into())
+                        });
+                    filter = Some((label.into(), extension.into()));
+                    Save { name }
                 }
                 NativePickerPurpose::SaveAs => {
                     let (Some(document), Some(format)) = (&self.document, save_format) else {
@@ -4923,7 +4944,7 @@ impl ArchiveWorkspace {
                             if state.can_save {
                                 "Save changes to this archive"
                             } else {
-                                "Save changes to a new ZIP"
+                                "Save changes to a new archive"
                             },
                             state.can_save || state.can_save_as,
                             false,
@@ -7352,6 +7373,15 @@ impl ArchiveWorkspace {
             if let Some(totals) = totals {
                 rows.push(("Items", totals.entries.to_string()));
             }
+            // Facts only this format records for the entry, such as a RAR
+            // entry's dictionary or link target.
+            let properties = arcforge_core::archive::entry_properties(&document.snapshot, entry);
+            rows.extend(
+                properties
+                    .format_details
+                    .iter()
+                    .map(|detail| (detail.label, bounded_display(&detail.value))),
+            );
             if totals.is_none()
                 && let Some(verdict) = self.test_verdict(entry.id)
             {
@@ -7440,7 +7470,6 @@ impl ArchiveWorkspace {
                 ui.label(format!("Entry ID: {}", entry.id));
                 ui.label(format!("Method: {}", method_label(entry)));
                 ui.label(format!("Encrypted: {}", if entry.encrypted { "Yes" } else { "No" }));
-                let properties = arcforge_core::archive::entry_properties(&document.snapshot, entry);
                 ui.label(format!("Payload reading: {}", if properties.payload_read_supported { "Supported, subject to validation and limits" } else { "Unavailable" }));
                 if let Some(reason) = properties.payload_limitation { ui.weak(reason); }
                 if let Some(comment) = properties.comment.text { ui.label(format!("Comment: {}", bounded_display(&comment))); }
@@ -7449,12 +7478,17 @@ impl ArchiveWorkspace {
                 ui.label(format!("Evidence: {:?}", entry.name.provenance));
                 ui.label(format!("Encoding: {}", entry.name.encoding.map(FilenameEncoding::label).unwrap_or("Unresolved")));
                 show_diagnostics(ui, &entry.name.diagnostics);
-                ui.collapsing("Central directory filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
-                ui.collapsing("Local header filename bytes (hex)", |ui| show_hex(ui, ("raw_local_name", entry.id), &entry.raw_local_name_hex));
-                ui.collapsing("Central directory extra fields (hex)", |ui| show_hex(ui, ("raw_extra", entry.id), &entry.raw_extra_hex));
-                ui.collapsing("Local header extra fields (hex)", |ui| show_hex(ui, ("raw_local_extra", entry.id), &entry.raw_local_extra_hex));
-                ui.small(format!("Header flags: central 0x{:04x}; local 0x{:04x}", entry.flags, entry.local_flags));
-                ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
+                // Two copies of each header exist only in ZIP.
+                if document.snapshot.capabilities().format.id.starts_with("zip") {
+                    ui.collapsing("Central directory filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
+                    ui.collapsing("Local header filename bytes (hex)", |ui| show_hex(ui, ("raw_local_name", entry.id), &entry.raw_local_name_hex));
+                    ui.collapsing("Central directory extra fields (hex)", |ui| show_hex(ui, ("raw_extra", entry.id), &entry.raw_extra_hex));
+                    ui.collapsing("Local header extra fields (hex)", |ui| show_hex(ui, ("raw_local_extra", entry.id), &entry.raw_local_extra_hex));
+                    ui.small(format!("Header flags: central 0x{:04x}; local 0x{:04x}", entry.flags, entry.local_flags));
+                    ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
+                } else {
+                    ui.collapsing("Filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
+                }
                 show_diagnostics(ui, &entry.warnings);
             });
             #[cfg(feature = "native-capture")]

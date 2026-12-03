@@ -227,6 +227,74 @@ fn parsing_skips_large_payloads_and_keeps_the_source_for_later_reads() {
     }
 }
 
+/// Counts the bytes and the reads a parse takes from its source, which
+/// fills each read in full.
+struct Counted {
+    data: Cursor<Vec<u8>>,
+    bytes: Arc<AtomicUsize>,
+    reads: Arc<AtomicUsize>,
+}
+impl Read for Counted {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let count = self.data.read(bytes)?;
+        self.bytes.fetch_add(count, Ordering::Relaxed);
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        Ok(count)
+    }
+}
+impl Seek for Counted {
+    fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+        self.data.seek(from)
+    }
+}
+
+/// The bytes and the reads that parsing an archive of `members` stored
+/// members of `size` bytes takes from a caller's source.
+fn listing_reads(version: ArchiveVersion, members: usize, size: usize) -> (usize, usize) {
+    let mut builder = Builder::new(version).store(true);
+    for index in 0..members {
+        builder
+            .add_bytes(
+                format!("member-{index}").into_bytes(),
+                vec![index as u8; size],
+                None,
+                None,
+            )
+            .unwrap();
+    }
+    let source = Counted {
+        data: Cursor::new(builder.to_bytes().unwrap()),
+        bytes: Arc::default(),
+        reads: Arc::default(),
+    };
+    let (bytes, reads) = (source.bytes.clone(), source.reads.clone());
+    let archive = ArchiveReader::read_reader(source).unwrap();
+    assert_eq!(archive.members().count(), members);
+    (bytes.load(Ordering::Relaxed), reads.load(Ordering::Relaxed))
+}
+
+#[test]
+fn parsing_reads_headers_and_not_the_members_between_them() {
+    // RAR 1.4 is left out: its signature scan reads up to SFX_SCAN_LIMIT,
+    // since a later RAR 1.5 or RAR 5 signature takes precedence over it.
+    for version in [
+        ArchiveVersion::Rar15,
+        ArchiveVersion::Rar20,
+        ArchiveVersion::Rar29,
+        ArchiveVersion::Rar50,
+        ArchiveVersion::Rar70,
+    ] {
+        // Members larger than the read-ahead window: one short read for
+        // each header, not a window of the member after it.
+        let (bytes, reads) = listing_reads(version, 32, 64 * 1024);
+        assert!(bytes <= 32 * 512, "{version:?} read {bytes} bytes");
+        assert!(reads <= 32 + 4, "{version:?} took {reads} reads");
+        // Small members still share windows, far fewer reads than headers.
+        let (_, reads) = listing_reads(version, 512, 512);
+        assert!(reads < 512 / 8, "{version:?} took {reads} reads");
+    }
+}
+
 #[test]
 fn caller_sources_observe_parse_limits_and_precancellation() {
     let mut builder = Builder::new(ArchiveVersion::Rar50).store(true);
