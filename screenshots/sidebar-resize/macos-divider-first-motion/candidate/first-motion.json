@@ -1,0 +1,43 @@
+{
+  "app_source" : "e3d9d758c671f8b295771c01b5680e518e7973b9",
+  "display_points" : [
+    944,
+    628
+  ],
+  "failures" : [
+
+  ],
+  "frames" : [
+    {
+      "edge_pt" : 229,
+      "opposite_edge_pt" : 645,
+      "pane" : "files",
+      "pointer_displacement_pt" : -1,
+      "starting_edge_pt" : 230
+    },
+    {
+      "edge_pt" : 228,
+      "opposite_edge_pt" : 645,
+      "pane" : "files",
+      "pointer_displacement_pt" : -2,
+      "starting_edge_pt" : 230
+    },
+    {
+      "edge_pt" : 646,
+      "opposite_edge_pt" : 230,
+      "pane" : "inspector",
+      "pointer_displacement_pt" : 1,
+      "starting_edge_pt" : 645
+    },
+    {
+      "edge_pt" : 647,
+      "opposite_edge_pt" : 230,
+      "pane" : "inspector",
+      "pointer_displacement_pt" : 2,
+      "starting_edge_pt" : 645
+    }
+  ],
+  "os_version" : "Version 26.7.2 (Build 25G332)",
+  "probe_commit" : "ae3a820a06f056564b3c03f550ebac95ae85060a",
+  "variant" : "candidate"
+}

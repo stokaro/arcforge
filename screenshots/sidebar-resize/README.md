@@ -166,6 +166,34 @@ adds only development capture code to that application source.
 The focused renderer regression covers settings persistence and compact
 windows. The platform captures below test the earlier collapse behavior.
 
+### First movement of a held divider
+
+The [native comparison](https://github.com/stokaro/arcforge/actions/runs/47059129965)
+built the ordinary application at `1ccfbdcc1070001b5b0176ed6a50b9e000c01b67`
+and `e3d9d758c671f8b295771c01b5680e518e7973b9` with
+`cargo build --locked --target aarch64-apple-darwin -p arcforge` on
+the same macOS 26.7.2 (25G332) ARM64 runner. Both windows use the Light
+appearance, native chrome, the 32 synthetic pinned folders, and the same
+944 × 628 geometry at 1×. [Probe checkout](https://github.com/stokaro/arcforge/tree/ae3a820a06f056564b3c03f550ebac95ae85060a)
+
+Press the primary button at each divider. While holding it, move one point
+toward the window edge, then two points, and capture the window at each stop.
+The old Files edge stays at x = 230 pt at both stops. The fixed edge follows
+to 229 and 228 pt. The old Inspector edge stays at x = 645 pt. The fixed
+edge follows to 646 and 647 pt. In both tests the opposite edge stays fixed.
+
+| Pane after two points of held motion | Before | After |
+| --- | --- | --- |
+| Files | [230 pt](macos-divider-first-motion/baseline/files-03-small-drag.png) | [228 pt](macos-divider-first-motion/candidate/files-03-small-drag.png) |
+| Inspector | [645 pt](macos-divider-first-motion/baseline/inspector-03-small-drag.png) | [647 pt](macos-divider-first-motion/candidate/inspector-03-small-drag.png) |
+
+[Before measurements](macos-divider-first-motion/baseline/first-motion.json) · [After measurements](macos-divider-first-motion/candidate/first-motion.json) · [Raw artifact](https://github.com/stokaro/arcforge/actions/runs/47059129965/artifacts/15696696867)
+
+The comparison verifies the first movements delivered in held-input frames.
+A separate [application timing trace](https://github.com/stokaro/arcforge/actions/runs/47009089022)
+identified the initial jump. Measuring steady drag motion requires input
+with consistent event intervals and composed-frame timing.
+
 ## Windows Server 2025 x64 and Linux X11 x64
 
 The [native probe](https://github.com/stokaro/arcforge/actions/runs/46883832720) verified and unpacked the two [development bundles](https://github.com/stokaro/arcforge/actions/runs/46882126204) from PR #348. The package source `d8eb729f3291501d6bd5c6daa6a2c08b74143bcd` has the same tree `7a294ceb1856e14b308ead5858c6dd06c2d1d02c` as `c3c6d1a`. The [standalone probe checkout](https://github.com/stokaro/arcforge/tree/b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0) records the source used to operate those packages.

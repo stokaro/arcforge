@@ -535,8 +535,10 @@ On macOS, each divider follows the pointer down to its usable minimum.
 It holds that width until the pointer crosses halfway to the window edge.
 The pane closes while the button is held. Reversing past the midpoint
 during the same drag restores the pane and resumes resizing. The divider
-keeps its resting hairline during the gesture. View and toolbar commands
+keeps its resting hairline during the gesture. An already pressed divider
+starts resizing after a point of horizontal motion. View and toolbar commands
 use the system-aware slide. [AppKit split-view collapse behavior](https://developer.apple.com/documentation/appkit/nssplitviewdelegate/splitview%28_%3Acancollapsesubview%3A%29)
+[Native first-movement comparison](../../screenshots/sidebar-resize/README.md#first-movement-of-a-held-divider)
 
 The other desktop divider paths collapse past their existing minimum.
 Files and Inspector use 160 and 280 logical-point minimums, capped for
