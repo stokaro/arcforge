@@ -206,7 +206,19 @@ function Show-Settings([IntPtr]$Main, [int]$ProcessId) {
         $handle = [ToolbarDesktop]::Find($ProcessId, 'ArcForge Settings')
         if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle) { $handle }
     }
-    Click-Control $window 'Toolbar'
+    try {
+        Click-Control $window 'Toolbar'
+    } catch {
+        [ToolbarDesktop]::Capture($window, (Join-Path $Output 'settings-control-diagnostic.png'))
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+        $children = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        @($children | ForEach-Object {
+            $current = $_.Current
+            @{ name = $current.Name; type = $current.ControlType.ProgrammaticName; enabled = $current.IsEnabled;
+               offscreen = $current.IsOffscreen; bounds = $current.BoundingRectangle.ToString() }
+        }) | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'settings-accessibility-tree.json')
+        throw
+    }
     $null = Wait-For 'the Toolbar settings controls' { Find-Control $window 'Restore defaults' }
     return $window
 }
