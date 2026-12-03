@@ -406,12 +406,15 @@ impl FilesystemBrowser {
 
     /// Scan `path` again under a new generation, superseding its previous
     /// request.
+    /// A folder that is scanned again keeps showing its last listing until
+    /// the new one arrives, as the platform file managers do, instead of
+    /// flashing Loading in its place.
     fn enqueue(&mut self, path: PathBuf) -> Result<(), String> {
         let limit = self
             .cache
             .get(&path)
             .map_or(INITIAL_VISIBLE_ENTRIES, |cached| cached.entry_limit);
-        self.enqueue_scan(path, limit, false)
+        self.enqueue_scan(path, limit, true)
     }
 
     pub fn can_load_more(&self, path: &Path) -> bool {
@@ -557,13 +560,8 @@ impl FilesystemBrowser {
                     }
                 }
                 if !invalidate.is_empty() {
-                    for path in &invalidate {
-                        if let Some(cached) = self.cache.remove(path) {
-                            cached.cancelled.store(true, Ordering::Relaxed);
-                        }
-                        self.pending.retain(|request| &request.path != path);
-                        self.recent.retain(|recent| recent != path);
-                    }
+                    // The scan that replaces a changed folder's listing
+                    // cancels the previous one; the listing stays visible.
                     for path in invalidate {
                         let _ = self.refresh(path);
                     }

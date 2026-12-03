@@ -34,6 +34,8 @@ inside another file type, such as a DOCX, is not listed either. Opening
 still goes by the file's content. Scrolling to the end of
 a partial folder listing loads more entries in the background. The listing
 is bounded to 4,096 entries per folder and may stop earlier on slow storage.
+When a folder changes on disk or is refreshed, its rows stay in place until
+the new listing arrives.
 Hover over a folder to see whether its listing is incomplete, or how many
 archives it holds. Any other file opens through **Open**. On macOS, AppKit provides **Search Files**
 and the **Refresh Folder** button. Search Files filters the sidebar.

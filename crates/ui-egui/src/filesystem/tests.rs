@@ -376,6 +376,37 @@ fn retries_reject_stale_generations_without_cancelling_another_folder() {
 }
 
 #[test]
+fn a_folder_scanned_again_keeps_its_listing_until_the_new_one_arrives() {
+    let (mut browser, incoming, _outgoing, _watch_updates) = browser_channels();
+    browser.request("folder".into()).expect("first request");
+    let first = incoming.try_recv().expect("first queued");
+    assert!(browser.apply(reply(&first)));
+    let shown = browser
+        .listing(Path::new("folder"))
+        .expect("first listing")
+        .generation;
+    browser.refresh("folder".into()).expect("scan again");
+    let second = incoming.try_recv().expect("second queued");
+    assert!(browser.pending(Path::new("folder")));
+    assert_eq!(
+        browser
+            .listing(Path::new("folder"))
+            .expect("the last listing stays")
+            .generation,
+        shown
+    );
+    assert!(browser.apply(reply(&second)));
+    assert_eq!(
+        browser
+            .listing(Path::new("folder"))
+            .expect("new listing")
+            .generation,
+        second.generation
+    );
+    assert!(!browser.pending(Path::new("folder")));
+}
+
+#[test]
 fn cancelled_queue_item_wakes_its_pending_replacement_without_user_input() {
     let directory = TemporaryDirectory::new();
     fs::write(directory.0.join("observed.zip"), b"extension candidate").expect("fixture");
