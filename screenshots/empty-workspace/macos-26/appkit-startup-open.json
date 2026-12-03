@@ -1,0 +1,8 @@
+{
+  "choice_opens_archive_and_hides_startup_button" : true,
+  "harness_commit" : "d25ae0228a7711d844552990872cbf42c8d2bdcd",
+  "pointer_opens_chooser" : true,
+  "space_opens_chooser" : true,
+  "status" : "passed",
+  "tab_focuses_open" : true
+}

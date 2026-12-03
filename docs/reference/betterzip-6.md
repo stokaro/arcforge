@@ -225,6 +225,13 @@ stops at either end of scrolling and accepts reverse input immediately.
 The [workspace screenshot gallery](../../screenshots/workspace-refinements/README.md)
 records the toolbar, compact and zoomed layouts, and file-type rendering.
 
+### Empty archive workspace — 2026-12-03
+
+Before an archive is open, the Inspector shows a document icon and one short
+hint. Loading an archive restores Archive Info and the applicable Inspector
+tabs. The startup Open Archive button on macOS is an AppKit control with the
+same file panel as File → Open. [Workspace captures and keyboard verification](../../screenshots/empty-workspace/README.md)
+
 ### macOS Settings — 2026-12-01
 
 **ArcForge > Settings…** and **Command-,** open a separate AppKit panel. Its
