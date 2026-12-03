@@ -1,0 +1,30 @@
+{
+  "source": "58435a5c90d203fab01c7485d9974903fa48c0af",
+  "architecture": "aarch64",
+  "desktop": "KDE",
+  "wayland_display": "arcforge-atspi-kwin",
+  "appearance": "light",
+  "flattened_desktop_pixels": [
+    1600,
+    1000
+  ],
+  "status": "passed",
+  "archive": {
+    "title": "caption-demo.zip \u2014 ArcForge",
+    "surface": "28",
+    "keyboard_focus": true,
+    "decoration_mode": 2
+  },
+  "settings": {
+    "title": "ArcForge Settings",
+    "surface": "43",
+    "keyboard_focus": true,
+    "decoration_mode": 2
+  },
+  "empty_workspace": {
+    "title": "ArcForge",
+    "surface": "28",
+    "keyboard_focus": true,
+    "decoration_mode": 2
+  }
+}
