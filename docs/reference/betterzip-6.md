@@ -544,6 +544,7 @@ smaller workspaces. When a drag ends with the pane closed, the toolbar and
 View menu restore its preferred width from the start of the drag, including
 after a restart. The opposite pane keeps its size and the archive keeps its
 selection. A temporary window or zoom limit preserves the wider saved width.
+[Native restoration replay](../../screenshots/sidebar-resize/README.md#restoring-the-width-from-the-start-of-the-drag)
 
 The macOS Files list uses the workspace renderer to virtualize large trees and
 scroll them horizontally and vertically. Its scrollbar follows the AppKit
