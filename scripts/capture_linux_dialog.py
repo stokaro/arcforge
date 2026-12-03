@@ -24,6 +24,9 @@ CREATION_ACTIONS = {
     "Store": ("Compression Method", "action-1:default:_Store", "s", "Store"),
     "Automatic": ("ZIP Compatibility", "action-0:suggested:_Automatic", "a", "Automatic"),
     "ChooseDestination": ("Review New ZIP Archive", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
+    "StreamXz": ("Single-File Format", "action-1:default:_XZ", "x", "XZ"),
+    "StreamLevel0": ("XZ Level", "action-0:suggested:Level _0", "0", "Level 0"),
+    "ChooseStreamDestination": ("Review New Compressed File", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
 }
 import re
 import subprocess

@@ -94,6 +94,13 @@ pub trait ArchiveProvider: Send + Sync {
     /// Recognition from at most 512 source bytes. Full validation belongs to open.
     fn recognizes(&self, prefix: &[u8]) -> bool;
 
+    /// Recognition of a format without a signature from the file's name and
+    /// its first bytes. Consulted only when no provider recognizes the
+    /// content, so a signature always wins over a suffix.
+    fn recognizes_name(&self, _name: &str, _prefix: &[u8]) -> bool {
+        false
+    }
+
     fn open(
         &self,
         source: ProviderSource,
@@ -354,6 +361,9 @@ impl ProviderRegistry {
             .register(super::provider::ZipProvider)
             .expect("valid built-in ZIP descriptor");
         registry
+            .register(super::stream::StreamProvider)
+            .expect("valid built-in stream descriptor");
+        registry
     }
 
     pub fn register(
@@ -415,18 +425,37 @@ impl ProviderRegistry {
         source.file.read_exact(prefix)?;
         source.file.rewind()?;
         cancel.check()?;
-        let mut matching = self
+        let name = source
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let by_content: Vec<_> = self
             .providers
             .iter()
-            .filter(|item| item.adapter.recognizes(prefix));
-        let item = matching.next().ok_or_else(|| {
-            ArchiveError::Unsupported("no registered provider recognized this archive".into())
-        })?;
-        if matching.next().is_some() {
-            return Err(ArchiveError::Unsupported(
-                "more than one provider recognized this archive".into(),
-            ));
-        }
+            .filter(|item| item.adapter.recognizes(prefix))
+            .collect();
+        let candidates = if by_content.is_empty() {
+            self.providers
+                .iter()
+                .filter(|item| item.adapter.recognizes_name(&name, prefix))
+                .collect()
+        } else {
+            by_content
+        };
+        let item = match candidates.as_slice() {
+            [item] => *item,
+            [] => {
+                return Err(ArchiveError::Unsupported(
+                    "no registered provider recognized this archive".into(),
+                ));
+            }
+            _ => {
+                return Err(ArchiveError::Unsupported(
+                    "more than one provider recognized this archive".into(),
+                ));
+            }
+        };
         limits.operation_timeout = limits
             .operation_timeout
             .checked_sub(started.elapsed())

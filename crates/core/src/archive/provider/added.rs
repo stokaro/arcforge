@@ -231,7 +231,7 @@ fn open_input(input: &StagedInput) -> Result<(File, Option<(i64, i64)>), Archive
 }
 
 /// Stream a planned disk file into a writer with the same validation as Save.
-pub(super) fn copy_verified(
+pub(in crate::archive) fn copy_verified(
     input: &StagedInput,
     cancel: &CancellationToken,
     sink: impl FnMut(&[u8]) -> io::Result<()>,

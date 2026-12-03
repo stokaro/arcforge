@@ -1,14 +1,16 @@
-//! Native selection, review, and publication of a new ZIP document.
+//! Native selection, review, and publication of a new ZIP document, or of
+//! one file compressed on its own as a single-file stream.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::{
-    ArchiveError, CreateBatchPlan, CreateCompression, CreateOptions, CreatePhase, CreateProgress,
-    CreateReport, CreatedArchiveBatch, InputAction, MetadataPolicy, NewArchiveInputs, PlanSummary,
-    PlannedInput, ZipSizeMode, escape_display,
+    ArchiveError, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
+    CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, MetadataPolicy,
+    NewArchiveInputs, PlanSummary, PlannedInput, ZipSizeMode, escape_display,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -35,6 +37,10 @@ enum Step {
     Compression,
     Level(usize),
     Size(CreateCompression),
+    /// Single-file formats, three at a time from this index.
+    Format(usize),
+    /// A stream format's levels, three at a time from this offset.
+    StreamLevel(StreamFormat, u32),
     Destination,
     Writing,
     BatchResult,
@@ -153,9 +159,84 @@ pub(super) struct NewArchive {
     pub cancel_requested: bool,
 }
 
+/// The formats a single file can be written as, the most widely read first,
+/// with the access key each keeps on every page.
+/// The formats New Archive writes, three to a dialog page. Each access key
+/// occurs in its label as written, since mnemonics are matched by case, and
+/// no two formats within three places of each other share one.
+const STREAM_CHOICES: [(StreamFormat, char); 7] = [
+    (StreamFormat::Gzip, 'g'),
+    (StreamFormat::Xz, 'X'),
+    (StreamFormat::Zstd, 'Z'),
+    (StreamFormat::Bzip2, 'b'),
+    (StreamFormat::Lzip, 'l'),
+    (StreamFormat::Brotli, 'r'),
+    (StreamFormat::Zlib, 'z'),
+];
+
+const STREAM_LEVELS: [&str; 12] = [
+    "Level 0", "Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6", "Level 7",
+    "Level 8", "Level 9", "Level 10", "Level 11",
+];
+
+fn stream_level_detail(format: StreamFormat) -> String {
+    let (Some(levels), Some(default)) = (format.levels(), format.default_level()) else {
+        return String::new();
+    };
+    let mut detail = if default == *levels.end() {
+        format!(
+            "Level {} is fastest. Level {default}, the default, gives the smallest files.",
+            levels.start()
+        )
+    } else {
+        format!(
+            "Level {} is fastest. Level {default} is the default. Level {} gives the smallest files.",
+            levels.start(),
+            levels.end()
+        )
+    };
+    if matches!(format, StreamFormat::Xz | StreamFormat::Lzip) {
+        detail.push_str(
+            " Levels 7 to 9 are not offered because they need up to 674 MiB of memory to compress.",
+        );
+    }
+    detail
+}
+
 impl NewArchive {
     pub(super) fn write_profile(&self) -> ZipWriteProfile {
         self.write_profile
+    }
+
+    /// The reviewed plan holds exactly one file, so it can become a stream.
+    fn single_file(&self) -> Option<&Path> {
+        match &self.inputs {
+            Some(CreationPlan::Combined(plan)) => plan.single_file(),
+            _ => None,
+        }
+    }
+
+    fn stream(&self) -> Option<StreamWriteOptions> {
+        match self.options.format {
+            CreateFormat::Stream(stream) => Some(stream),
+            CreateFormat::Zip => None,
+        }
+    }
+
+    /// The format and suggested name for the save panel of a new stream:
+    /// the selected file's name with the format's suffix.
+    pub(super) fn stream_destination(&self) -> Option<(StreamFormat, String)> {
+        let stream = self.stream()?;
+        let name = self.single_file()?.file_name()?.to_string_lossy();
+        Some((
+            stream.format,
+            format!("{name}.{}", stream.format.extension()),
+        ))
+    }
+
+    /// What the progress line calls the output.
+    pub(super) fn output_name(&self) -> &'static str {
+        self.stream().map_or("ZIP", |stream| stream.format.name())
     }
 
     pub(super) fn planning(&self) -> bool {
@@ -213,13 +294,16 @@ impl NewArchive {
                 let plan = self.inputs.as_ref()?;
                 let summary = self.summary;
                 warning = summary.skipped > 0 || self.problem.is_some();
-                let compression = match self.options.compression {
-                    CreateCompression::Stored => "Store".to_owned(),
-                    CreateCompression::Deflate { level } => format!("Deflate level {level}"),
+                let stream = self.stream();
+                let compression = match (stream, self.options.compression) {
+                    (Some(stream), _) => format!("{} level {}", stream.format.name(), stream.level),
+                    (None, CreateCompression::Stored) => "Store".to_owned(),
+                    (None, CreateCompression::Deflate { level }) => format!("Deflate level {level}"),
                 };
-                let size = match self.options.size_mode {
-                    ZipSizeMode::Classic => "Classic ZIP",
-                    ZipSizeMode::AllowZip64 => "ZIP64 when needed",
+                let size = match (stream, self.options.size_mode) {
+                    (Some(_), _) => "One file, without a ZIP",
+                    (None, ZipSizeMode::Classic) => "Classic ZIP",
+                    (None, ZipSizeMode::AllowZip64) => "ZIP64 when needed",
                 };
                 let mut detail = format!(
                     "{} · {} · {compression} · {size}\nEncryption is unavailable.\n{}",
@@ -231,7 +315,9 @@ impl NewArchive {
                 );
                 detail.truncate(detail.trim_end().len());
                 let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
-                if let Some(policy) = plan.metadata_policy() {
+                if stream.is_some() {
+                    let _ = write!(detail, "\n\n{}", STREAM_CREATE_POLICY.summary);
+                } else if let Some(policy) = plan.metadata_policy() {
                     let _ = write!(detail, "\n\n{}", policy.summary);
                 }
                 if plan.separate() {
@@ -276,7 +362,11 @@ impl NewArchive {
                     actions.push((label, key, Choice::Page((self.page + 1) % pages)));
                 }
                 actions.push(("Add More Inputs…", 'M', Choice::More));
-                let title = if plan.separate() { "Review New ZIP Archives" } else { "Review New ZIP Archive" };
+                let title = match (plan.separate(), stream.is_some()) {
+                    (true, _) => "Review New ZIP Archives",
+                    (false, true) => "Review New Compressed File",
+                    (false, false) => "Review New ZIP Archive",
+                };
                 (title, detail, actions)
             }
             Step::BatchResult => {
@@ -300,11 +390,58 @@ impl NewArchive {
                 dismiss = Dismiss::Ok;
                 ("New ZIP Archives", detail, actions)
             }
-            Step::Compression => (
-                "Compression Method",
-                "Store copies files at their original size. Deflate compresses files using ZIP's standard method.".into(),
-                vec![("Deflate…", 'D', Choice::Levels(0)), ("Store", 'S', Choice::Store)],
-            ),
+            Step::Compression => {
+                let mut detail = "Store copies files at their original size. Deflate compresses files using ZIP's standard method.".to_owned();
+                let mut actions = vec![("Deflate…", 'D', Choice::Levels(0)), ("Store", 'S', Choice::Store)];
+                if self.single_file().is_some() {
+                    detail.push_str(" One file can also be compressed on its own, without a ZIP, as gzip, XZ or another format.");
+                    actions.push(("Single-File Formats…", 'F', Choice::Formats(0)));
+                }
+                ("Compression Method", detail, actions)
+            }
+            Step::Format(first) => {
+                let mut actions: Vec<_> = STREAM_CHOICES
+                    .iter()
+                    .cycle()
+                    .skip(first)
+                    .take(3)
+                    .map(|&(format, key)| (format.name(), key, Choice::Format(format)))
+                    .collect();
+                actions.push(("Other Formats…", 'O', Choice::Formats((first + 3) % STREAM_CHOICES.len())));
+                (
+                    "Single-File Format",
+                    "The file is compressed on its own, without a ZIP. The result stores no name, date or permissions, and it opens as one file. gzip and XZ open almost everywhere.".into(),
+                    actions,
+                )
+            }
+            Step::StreamLevel(format, offset) => {
+                let levels = format.levels()?;
+                let count = levels.end() - levels.start() + 1;
+                let mut actions: Vec<_> = (offset..count.min(offset + 3))
+                    .map(|index| {
+                        let level = levels.start() + index;
+                        (
+                            STREAM_LEVELS[level as usize],
+                            char::from_digit(level % 10, 10).unwrap_or('0'),
+                            Choice::StreamLevel(format, level),
+                        )
+                    })
+                    .collect();
+                if count > 3 {
+                    let next = if offset + 3 >= count { 0 } else { offset + 3 };
+                    actions.push(("Other Levels…", 'O', Choice::StreamLevels(format, next)));
+                }
+                let question = match format {
+                    StreamFormat::Gzip => "gzip Level",
+                    StreamFormat::Xz => "XZ Level",
+                    StreamFormat::Bzip2 => "bzip2 Level",
+                    StreamFormat::Lzip => "lzip Level",
+                    StreamFormat::Brotli => "Brotli Level",
+                    StreamFormat::Zlib => "zlib Level",
+                    _ => "Compression Level",
+                };
+                (question, stream_level_detail(format), actions)
+            }
             Step::Level(first) => {
                 let mut actions: Vec<_> = levels[first..first + 3]
                     .iter().enumerate().map(|(offset, &label)| {
@@ -365,6 +502,10 @@ enum Choice {
     Levels(usize),
     Level(u8),
     Size(CreateCompression, ZipSizeMode),
+    Formats(usize),
+    Format(StreamFormat),
+    StreamLevels(StreamFormat, u32),
+    StreamLevel(StreamFormat, u32),
     Destination,
 }
 
@@ -382,6 +523,30 @@ impl ArchiveWorkspace {
     pub(super) fn capture_plan_creation(&mut self, input: PathBuf, context: &egui::Context) {
         self.creation_sources_picked(Some(vec![input]));
         self.start_creation_plan(false, context);
+    }
+
+    /// Answer the planned ZIP review with Compression Options and that step
+    /// with Single-File Formats, through the ordinary choice handler, before
+    /// either alert is presented. Returns whether the wizard moved on.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_open_stream_formats(&mut self, context: &egui::Context) -> bool {
+        let Some(creation) = &self.new_archive else {
+            return false;
+        };
+        if creation.step != Step::Review
+            || creation.alert_open()
+            || creation.stream().is_some()
+            || creation.single_file().is_none()
+        {
+            return false;
+        }
+        self.answer_creation_alert(NativeAlertAnswer::Action(1), Some(Choice::Options), context);
+        self.answer_creation_alert(
+            NativeAlertAnswer::Action(2),
+            Some(Choice::Formats(0)),
+            context,
+        );
+        true
     }
 
     pub(super) fn begin_new_archive(&mut self) {
@@ -473,7 +638,11 @@ impl ArchiveWorkspace {
             }
             let to_review = matches!(
                 creation.step,
-                Step::Compression | Step::Level(_) | Step::Size(_)
+                Step::Compression
+                    | Step::Level(_)
+                    | Step::Size(_)
+                    | Step::Format(_)
+                    | Step::StreamLevel(..)
             );
             if creation.step == Step::WriteLimits {
                 creation.step = Step::Sources;
@@ -518,8 +687,29 @@ impl ArchiveWorkspace {
                 creation.step = Step::Size(CreateCompression::Deflate { level })
             }
             Choice::Size(compression, mode) => {
+                creation.options.format = CreateFormat::Zip;
                 creation.options.compression = compression;
                 creation.options.size_mode = mode;
+                creation.problem = None;
+                creation.step = Step::Review;
+            }
+            Choice::Formats(first) => creation.step = Step::Format(first),
+            Choice::Format(format) => match format.levels() {
+                Some(levels) if levels.start() != levels.end() => {
+                    creation.step = Step::StreamLevel(format, 0);
+                }
+                _ => {
+                    creation.options.format = CreateFormat::stream(format).unwrap_or_default();
+                    creation.problem = None;
+                    creation.step = Step::Review;
+                }
+            },
+            Choice::StreamLevels(format, offset) => {
+                creation.step = Step::StreamLevel(format, offset);
+            }
+            Choice::StreamLevel(format, level) => {
+                creation.options.format =
+                    CreateFormat::Stream(StreamWriteOptions { format, level });
                 creation.problem = None;
                 creation.step = Step::Review;
             }
@@ -547,6 +737,9 @@ impl ArchiveWorkspace {
             return;
         };
         creation.separate ^= toggle_layout;
+        if creation.separate {
+            creation.options.format = CreateFormat::Zip;
+        }
         creation.step = Step::Planning;
         creation.problem = None;
         let task = Task::PlanCreation {
@@ -577,6 +770,15 @@ impl ArchiveWorkspace {
             creation.summary = summary;
             creation.problem = None;
             creation.page = 0;
+            if let Some(stream) = creation.stream()
+                && creation.single_file().is_none()
+            {
+                creation.options.format = CreateFormat::Zip;
+                creation.problem = Some(format!(
+                    "{} compresses one file, so the new archive is a ZIP again.",
+                    stream.format.name()
+                ));
+            }
             creation.step = Step::Review;
             self.status = "Review the contents of the new archive.".into();
         }
@@ -635,6 +837,11 @@ impl ArchiveWorkspace {
             return;
         };
         let options = creation.options.clone();
+        let message = if creation.stream().is_some() {
+            "Compressing file…"
+        } else {
+            "Creating ZIP archive…"
+        };
         let previous = self.current;
         self.submit(
             Task::Create {
@@ -644,7 +851,7 @@ impl ArchiveWorkspace {
                 mode: self.preferred_view,
             },
             true,
-            "Creating ZIP archive…",
+            message,
             context,
         );
         if self.current.is_none() || self.current == previous {
@@ -676,8 +883,12 @@ impl ArchiveWorkspace {
             CreatePhase::Verifying => "Verifying",
             CreatePhase::Publishing => "Saving",
         };
+        let output = self
+            .new_archive
+            .as_ref()
+            .map_or("ZIP", NewArchive::output_name);
         let zip = number.map_or_else(
-            || "ZIP".into(),
+            || output.into(),
             |(index, total)| format!("ZIP {index} of {total}"),
         );
         self.status = format!(
@@ -815,6 +1026,28 @@ impl ArchiveWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_stream_page_has_distinct_access_keys_in_its_labels() {
+        for first in 0..STREAM_CHOICES.len() {
+            let page: Vec<_> = STREAM_CHOICES.iter().cycle().skip(first).take(3).collect();
+            for (format, key) in &page {
+                assert!(
+                    format.name().contains(*key),
+                    "{} lacks {key}",
+                    format.name()
+                );
+            }
+            for (index, (_, key)) in page.iter().enumerate() {
+                assert!(
+                    page[index + 1..]
+                        .iter()
+                        .all(|(_, other)| !other.eq_ignore_ascii_case(key)),
+                    "page {first} repeats {key}"
+                );
+            }
+        }
+    }
     use crate::{
         WorkspaceCommand,
         lifecycle::Decision,
@@ -982,6 +1215,110 @@ mod tests {
         assert_eq!(snapshot.entries.len(), 2);
         assert_eq!(std::fs::read(&source).unwrap(), b"meeting notes");
         assert!(empty.is_dir());
+    }
+
+    #[test]
+    fn one_file_can_become_a_verified_stream_and_more_inputs_return_to_zip() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        let other = folder.path().join("other.txt");
+        std::fs::write(&source, b"meeting notes, meeting notes, meeting notes").unwrap();
+        std::fs::write(&other, b"other").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        choose(&mut workspace, &context, "Add Files…");
+        workspace.native_picker_request.take();
+        workspace.creation_sources_picked(Some(vec![source.clone()]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Compression Options…");
+        choose(&mut workspace, &context, "Single-File Formats…");
+        // Paging cycles through every writable format.
+        let names = |workspace: &ArchiveWorkspace| {
+            let (alert, _) = workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .offer(workspace.appearance, true)
+                .unwrap();
+            alert
+                .actions
+                .iter()
+                .map(|action| action.label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&workspace),
+            ["gzip", "XZ", "Zstandard", "Other Formats…"]
+        );
+        choose(&mut workspace, &context, "Other Formats…");
+        assert_eq!(
+            names(&workspace),
+            ["bzip2", "lzip", "Brotli", "Other Formats…"]
+        );
+        choose(&mut workspace, &context, "Other Formats…");
+        assert_eq!(names(&workspace), ["zlib", "gzip", "XZ", "Other Formats…"]);
+        choose(&mut workspace, &context, "XZ");
+        assert_eq!(
+            names(&workspace),
+            ["Level 0", "Level 1", "Level 2", "Other Levels…"]
+        );
+        choose(&mut workspace, &context, "Other Levels…");
+        choose(&mut workspace, &context, "Other Levels…");
+        assert_eq!(names(&workspace), ["Level 6", "Other Levels…"]);
+        choose(&mut workspace, &context, "Level 6");
+        let creation = workspace.new_archive.as_ref().unwrap();
+        let (review, _) = creation.offer(workspace.appearance, true).unwrap();
+        assert_eq!(review.question, "Review New Compressed File");
+        assert!(
+            review
+                .detail
+                .contains("XZ level 6 · One file, without a ZIP"),
+            "{}",
+            review.detail
+        );
+        assert_eq!(
+            creation.stream_destination(),
+            Some((StreamFormat::Xz, "notes.txt.xz".into()))
+        );
+
+        choose_destination(&mut workspace, &context);
+        let destination = folder.path().join("notes.txt.xz");
+        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), destination);
+        assert_eq!(snapshot.capabilities().format.id, "xz");
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(snapshot.entries[0].name.display, "notes.txt");
+        assert_eq!(snapshot.entries[0].recorded_size(), Some(43));
+        assert_eq!(super::super::method_label(&snapshot.entries[0]), "LZMA2");
+
+        // A second input cannot go into a stream: the plan becomes a ZIP.
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source.clone()]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Compression Options…");
+        choose(&mut workspace, &context, "Single-File Formats…");
+        choose(&mut workspace, &context, "Zstandard");
+        assert!(workspace.new_archive.as_ref().unwrap().stream().is_some());
+        choose(&mut workspace, &context, "Add More Inputs…");
+        workspace.creation_sources_picked(Some(vec![other]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert_eq!(creation.options.format, CreateFormat::Zip);
+        let (review, _) = creation.offer(workspace.appearance, true).unwrap();
+        assert!(
+            review.detail.contains("Zstandard compresses one file"),
+            "{}",
+            review.detail
+        );
+        choose(&mut workspace, &context, "Compression Options…");
+        assert!(!names(&workspace).contains(&"Single-File Formats…"));
     }
 
     #[test]

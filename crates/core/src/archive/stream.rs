@@ -1,0 +1,362 @@
+//! Single-file compressed streams (#80).
+//!
+//! A gzip, zlib, bzip2, XZ, LZMA, lzip, Zstandard, Brotli or Unix compress
+//! file holds one payload and no directory. [`StreamProvider`] opens it as a
+//! document with one file entry. The entry's name comes from the file's own
+//! name without the format's suffix, as `gzip -d` names its output; a name
+//! stored inside the stream is shown as metadata and never chooses an output
+//! path. The entry's size is recorded only where the format records it for
+//! the whole payload and the decoder checks it (an XZ index, lzip trailers,
+//! an LZMA header). Otherwise it is unknown, never zero.
+//!
+//! Decoding is bounded by the caller's output, input and time limits and by
+//! [`MAX_DECODER_MEMORY`]: a declared dictionary or window larger than that
+//! is refused before anything is allocated for it. Every family decodes
+//! every concatenated member or frame up to the end of the file and checks
+//! what the format records. Bytes after the last member are
+//! [`StreamFailure::TrailingData`]; only XZ stream padding, which the format
+//! defines, is accepted. Each failure is a [`StreamFailure`] variant, so a
+//! damaged input has one deterministic result.
+
+use std::path::Path;
+
+use serde::Serialize;
+
+use super::ArchiveError;
+
+mod decode;
+mod encode;
+mod lzw;
+mod provider;
+#[cfg(test)]
+mod tests;
+
+pub use decode::{DecodeBudget, Decoded, StreamFacts, decode, read_facts};
+pub(super) use encode::new_stream_destination;
+pub use encode::{STREAM_CREATE_POLICY, StreamWriteOptions, check_stream_creation, create_stream};
+pub(super) use provider::StreamProvider;
+
+/// The most memory a decoder may need for one member or frame: an XZ, lzip
+/// or LZMA dictionary, or a Zstandard window. A stream that declares more is
+/// refused with [`StreamFailure::Limit`] before decoding.
+pub const MAX_DECODER_MEMORY: u64 = 256 * 1024 * 1024;
+
+/// The provider ID in descriptors and support records.
+pub const STREAM_PROVIDER: &str = "stream-rs";
+
+/// A single-file compressed stream family. The IDs are the support record
+/// IDs in `docs/formats.md`.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StreamFormat {
+    Gzip,
+    Zlib,
+    Bzip2,
+    Xz,
+    LzmaAlone,
+    Zstd,
+    Brotli,
+    Lzip,
+    Compress,
+}
+
+impl StreamFormat {
+    pub const ALL: [Self; 9] = [
+        Self::Gzip,
+        Self::Zlib,
+        Self::Bzip2,
+        Self::Xz,
+        Self::LzmaAlone,
+        Self::Zstd,
+        Self::Brotli,
+        Self::Lzip,
+        Self::Compress,
+    ];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Gzip => "gzip",
+            Self::Zlib => "zlib",
+            Self::Bzip2 => "bzip2",
+            Self::Xz => "xz",
+            Self::LzmaAlone => "lzma-alone",
+            Self::Zstd => "zstd",
+            Self::Brotli => "brotli",
+            Self::Lzip => "lzip",
+            Self::Compress => "compress",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Gzip => "gzip stream",
+            Self::Zlib => "zlib stream",
+            Self::Bzip2 => "bzip2 stream",
+            Self::Xz => "XZ stream",
+            Self::LzmaAlone => "LZMA (.lzma) stream",
+            Self::Zstd => "Zstandard stream",
+            Self::Brotli => "Brotli stream",
+            Self::Lzip => "LZIP stream",
+            Self::Compress => "Unix compress (.Z) stream",
+        }
+    }
+
+    /// The short name in menus and buttons.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Gzip => "gzip",
+            Self::Zlib => "zlib",
+            Self::Bzip2 => "bzip2",
+            Self::Xz => "XZ",
+            Self::LzmaAlone => "LZMA",
+            Self::Zstd => "Zstandard",
+            Self::Brotli => "Brotli",
+            Self::Lzip => "lzip",
+            Self::Compress => "compress",
+        }
+    }
+
+    /// The suffix a new file gets, without the dot.
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Gzip => "gz",
+            Self::Zlib => "zz",
+            Self::Bzip2 => "bz2",
+            Self::Xz => "xz",
+            Self::LzmaAlone => "lzma",
+            Self::Zstd => "zst",
+            Self::Brotli => "br",
+            Self::Lzip => "lz",
+            Self::Compress => "Z",
+        }
+    }
+
+    /// Suffixes that name the payload without the format's own suffix,
+    /// compared without case.
+    const fn suffixes(self) -> &'static [&'static str] {
+        match self {
+            Self::Gzip => &["gz"],
+            Self::Zlib => &["zz"],
+            Self::Bzip2 => &["bz2", "bz"],
+            Self::Xz => &["xz"],
+            Self::LzmaAlone => &["lzma"],
+            Self::Zstd => &["zst", "zstd"],
+            Self::Brotli => &["br"],
+            Self::Lzip => &["lz"],
+            Self::Compress => &["z"],
+        }
+    }
+
+    /// Short TAR suffixes: `name.tgz` holds `name.tar`.
+    const fn tar_suffixes(self) -> &'static [&'static str] {
+        match self {
+            Self::Gzip => &["tgz"],
+            Self::Bzip2 => &["tbz", "tbz2", "tb2"],
+            Self::Xz => &["txz"],
+            Self::Zstd => &["tzst"],
+            Self::Compress => &["taz"],
+            Self::Zlib | Self::LzmaAlone | Self::Brotli | Self::Lzip => &[],
+        }
+    }
+
+    /// The codec in the format's support record.
+    pub const fn codec(self) -> &'static str {
+        match self {
+            Self::Gzip | Self::Zlib => "deflate",
+            Self::Bzip2 => "bzip2",
+            Self::Xz => "lzma2",
+            Self::LzmaAlone | Self::Lzip => "lzma",
+            Self::Zstd => "zstd",
+            Self::Brotli => "brotli",
+            Self::Compress => "lzw",
+        }
+    }
+
+    /// Whether this build writes the format.
+    pub const fn writes(self) -> bool {
+        !matches!(self, Self::LzmaAlone | Self::Compress)
+    }
+
+    /// The format whose signature starts `prefix`. Brotli, zlib and LZMA have
+    /// no reliable signature and are never chosen from content alone.
+    pub fn from_signature(prefix: &[u8]) -> Option<Self> {
+        match prefix {
+            // ID1, ID2 and CM 8: the only method RFC 1952 defines.
+            [0x1f, 0x8b, 0x08, ..] => Some(Self::Gzip),
+            [b'B', b'Z', b'h', b'1'..=b'9', ..] => Some(Self::Bzip2),
+            [0xfd, b'7', b'z', b'X', b'Z', 0x00, ..] => Some(Self::Xz),
+            [b'L', b'Z', b'I', b'P', ..] => Some(Self::Lzip),
+            [0x28, 0xb5, 0x2f, 0xfd, ..] => Some(Self::Zstd),
+            // A skippable frame (0x184D2A50 to 0x184D2A5F) can start a file.
+            [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..] => Some(Self::Zstd),
+            [0x1f, 0x9d, ..] => Some(Self::Compress),
+            _ => None,
+        }
+    }
+
+    /// A format without a signature, chosen by the file's suffix, when
+    /// `prefix` is a plausible start for it.
+    pub fn from_name(name: &str, prefix: &[u8]) -> Option<Self> {
+        let suffix = name.rsplit_once('.')?.1.to_ascii_lowercase();
+        let format = [Self::Brotli, Self::Zlib, Self::LzmaAlone]
+            .into_iter()
+            .find(|format| format.suffixes().contains(&suffix.as_str()))?;
+        decode::plausible_start(format, prefix).then_some(format)
+    }
+
+    /// The payload's name: the file's name without the format's suffix, with
+    /// `.tar` for a short TAR suffix, or with `.out` added when the file has
+    /// neither. Bounded to 255 bytes.
+    pub fn payload_name(self, source: &Path) -> String {
+        let file = source
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let name = match file.rsplit_once('.') {
+            Some((stem, suffix)) if !stem.is_empty() => {
+                let suffix = suffix.to_ascii_lowercase();
+                if self.suffixes().contains(&suffix.as_str()) {
+                    stem.to_owned()
+                } else if self.tar_suffixes().contains(&suffix.as_str()) {
+                    format!("{stem}.tar")
+                } else {
+                    format!("{file}.out")
+                }
+            }
+            _ if file.is_empty() || file.starts_with('.') => "payload".to_owned(),
+            _ => format!("{file}.out"),
+        };
+        bounded_name(name)
+    }
+}
+
+/// Keep at most 255 bytes, cut on a character boundary, with no control
+/// characters or path separators.
+fn bounded_name(name: String) -> String {
+    let clean: String = name
+        .chars()
+        .map(|character| {
+            if character.is_control() || character == '/' || character == '\\' {
+                '_'
+            } else {
+                character
+            }
+        })
+        .collect();
+    let mut end = clean.len().min(255);
+    while !clean.is_char_boundary(end) {
+        end -= 1;
+    }
+    match &clean[..end] {
+        "" | "." | ".." => "payload".to_owned(),
+        name => name.to_owned(),
+    }
+}
+
+/// Why decoding a stream stopped. Each damaged input has one of these, so
+/// tests and callers can tell a truncated file from a bad check.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StreamFailure {
+    /// The input ended inside a member, frame or trailer.
+    Truncated,
+    /// Bytes after the last complete member are not another member. The
+    /// offset is known where the decoder reports where the member ended.
+    TrailingData {
+        offset: Option<u64>,
+    },
+    /// A check the format records does not match the decoded data.
+    CheckMismatch {
+        check: &'static str,
+    },
+    /// The decoder rejected the data.
+    Damaged {
+        detail: String,
+    },
+    /// A frame needs a preset dictionary, which this build does not take.
+    NeedsDictionary {
+        id: Option<u32>,
+    },
+    /// Valid input that uses a feature this build does not decode.
+    Unsupported {
+        detail: String,
+    },
+    /// A limit stopped decoding before the end.
+    Limit {
+        limit: String,
+    },
+    Cancelled,
+    SourceChanged,
+    Io {
+        detail: String,
+    },
+}
+
+impl StreamFailure {
+    pub(super) fn damaged(detail: impl Into<String>) -> Self {
+        Self::Damaged {
+            detail: detail.into(),
+        }
+    }
+
+    pub(super) fn limit(limit: impl Into<String>) -> Self {
+        Self::Limit {
+            limit: limit.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for StreamFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Truncated => {
+                formatter.write_str("the stream ends before its last member is complete")
+            }
+            Self::TrailingData {
+                offset: Some(offset),
+            } => {
+                write!(
+                    formatter,
+                    "data that is not part of the stream follows it at byte {offset}"
+                )
+            }
+            Self::TrailingData { offset: None } => {
+                formatter.write_str("data that is not part of the stream follows it")
+            }
+            Self::CheckMismatch { check } => {
+                write!(formatter, "the stream's {check} does not match its data")
+            }
+            Self::Damaged { detail } => write!(formatter, "the stream's data is damaged: {detail}"),
+            Self::NeedsDictionary { id: Some(id) } => write!(
+                formatter,
+                "the stream needs preset dictionary {id}, and dictionaries are not supported"
+            ),
+            Self::NeedsDictionary { id: None } => formatter.write_str(
+                "the stream needs a preset dictionary, and dictionaries are not supported",
+            ),
+            Self::Unsupported { detail } => formatter.write_str(detail),
+            Self::Limit { limit } => formatter.write_str(limit),
+            Self::Cancelled => formatter.write_str("canceled"),
+            Self::SourceChanged => formatter.write_str("the file changed while it was read"),
+            Self::Io { detail } => formatter.write_str(detail),
+        }
+    }
+}
+
+impl From<StreamFailure> for ArchiveError {
+    fn from(failure: StreamFailure) -> Self {
+        match failure {
+            StreamFailure::Truncated
+            | StreamFailure::TrailingData { .. }
+            | StreamFailure::CheckMismatch { .. }
+            | StreamFailure::Damaged { .. } => Self::InvalidArchive(failure.to_string()),
+            StreamFailure::NeedsDictionary { .. } | StreamFailure::Unsupported { .. } => {
+                Self::Unsupported(failure.to_string())
+            }
+            StreamFailure::Limit { limit } => Self::LimitExceeded(limit),
+            StreamFailure::Cancelled => Self::Cancelled,
+            StreamFailure::SourceChanged => Self::SourceChanged,
+            StreamFailure::Io { detail } => Self::Io(detail),
+        }
+    }
+}

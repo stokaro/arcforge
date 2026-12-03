@@ -113,9 +113,12 @@ macOS-specific.
 | `53-add-picked-review-native-window.png` (Windows and Linux) | None | The real disk-input worker presents the owned native review with Archive root, Agenda.txt, and Stage Changes. The observer invokes the verified Windows button or GTK mnemonic. |
 | `client/54-add-staged.png` (Windows and Linux) | None | The native answer stages Agenda.txt and enables Save. The source archive and disk input retain their original bytes. |
 | `55-new-archive-review-native-window.png` (all OSes) | None | The New Archive worker plans the synthetic Agenda.txt. The owned dialog shows its proposed entry and default ZIP settings. The observer chooses Compression Options. |
-| `56-new-archive-compression-native-window.png` and `57-new-archive-compatibility-native-window.png` (all OSes) | None | The native dialogs offer Store and Deflate, then Automatic and Classic ZIP. The observer selects Store and Automatic. |
+| `56-new-archive-compression-native-window.png` and `57-new-archive-compatibility-native-window.png` (all OSes) | None | The native dialogs offer Deflate, Store and, for the one-file plan, Single-File Formats, then Automatic and Classic ZIP. The observer selects Store and Automatic. |
 | `58-new-archive-destination-native-window.png` and `59-new-archive-error-native-window.png` (all OSes) | None | The review shows Store and ZIP64 when needed. After the observer chooses a destination, the capture supplies a fixture path that already exists. The ZIP worker refuses it, and the same review offers retry with the original document and staged edits intact. |
 | `client/60-new-archive-created.png` (all OSes) | None | The retry supplies a fresh path. ArcForge opens the verified Meeting Pack.zip with Agenda.txt and no unsaved changes. The driver checks the prior ZIP, input, and occupied name throughout. Python zipfile verifies the new ZIP and a CLI archive using the same options. |
+| `66-new-stream-format-native-window.png` and `67-new-stream-level-native-window.png` (all OSes) | None | New Archive plans the same Agenda.txt from the clean Meeting Pack.zip. The capture answers the review with Compression Options and that step with Single-File Formats before either dialog is shown, through the ordinary choice handler; scenes 55 and 56 already show both. The native dialogs offer gzip, XZ, Zstandard and Other Formats, then XZ levels 0 to 2 and Other Levels. The observer selects XZ and Level 0. |
+| `68-new-stream-review-native-window.png` (all OSes) | None | The review is titled Review New Compressed File and shows XZ level 0 and One file, without a ZIP, with the stream's metadata policy. The observer chooses a destination, and the capture supplies Agenda.txt.xz. |
+| `client/69-new-stream-created.png` (all OSes) | None | ArcForge opens the verified Agenda.txt.xz as one Agenda.txt row with the lzma2 method, and the Info tab lists the stream's CRC-64 check. The driver checks that Agenda.txt is unchanged and that no stream exists before this scene. The stream must equal the CLI's `create --format xz --level 0` output byte for byte, test as verified and decode with Python's lzma module. |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or the GTK alert helper's dialog and answers Cancel; the next scene requires both edits to remain staged |
@@ -389,7 +392,9 @@ it checks the GTK helper's exact heading, response and focus before sending
 each mnemonic on the isolated display. On macOS it completes the verified
 AppKit sheet with its native button response. The destination callback waits
 until the driver has acknowledged the preceding review. Scene 60 also captures
-the native application window on macOS.
+the native application window on macOS. Scenes 66–69 repeat the flow for a
+single-file XZ stream from the same input and supply `Agenda.txt.xz` as the
+destination.
 
 ### Windows and Linux native dialog observers
 

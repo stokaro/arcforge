@@ -1,0 +1,608 @@
+//! The provider that opens a single-file stream as a one-entry document.
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Instant, SystemTime};
+
+use sha2::{Digest, Sha256};
+
+use super::super::registry::{
+    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProviderSource,
+};
+use super::super::{
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
+    DownloadMark, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryStream,
+    FilenamePolicy, FormatCapabilities, FormatDetail, ModifiedTime, NameProvenance, NameResolution,
+    NameState, ProviderDescriptor, ProviderMetadataProperties, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry,
+};
+use super::encode::{STREAM_CREATE_POLICY, STREAM_EXTRACT_POLICY};
+use super::{
+    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, decode, read_facts,
+};
+
+/// The bytes read to recognize a format and to fingerprint the source.
+const HEAD_BYTES: u64 = 512;
+
+pub(in crate::archive) struct StreamProvider;
+
+fn variant(format: StreamFormat) -> FormatCapabilities {
+    let mut operations = vec![
+        ArchiveCapability::List,
+        ArchiveCapability::Info,
+        ArchiveCapability::Preview,
+        ArchiveCapability::Extract,
+        ArchiveCapability::Test,
+        ArchiveCapability::Hash,
+    ];
+    let codec = vec![format.codec().to_owned()];
+    let mut metadata_policies = vec![STREAM_EXTRACT_POLICY];
+    if format.writes() {
+        operations.push(ArchiveCapability::Create);
+        metadata_policies.insert(0, STREAM_CREATE_POLICY);
+    }
+    FormatCapabilities {
+        id: format.id().into(),
+        label: format.label().into(),
+        extension: format.extension().into(),
+        operations,
+        preview_compression: codec.clone(),
+        extraction_compression: codec.clone(),
+        write_compression: if format.writes() { codec } else { Vec::new() },
+        encrypted_content: false,
+        multi_disk: false,
+        metadata_policies,
+        write: format.writes(),
+    }
+}
+
+impl ArchiveProvider for StreamProvider {
+    fn descriptor(&self) -> ProviderDescriptor {
+        ProviderDescriptor {
+            id: STREAM_PROVIDER.into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            variants: StreamFormat::ALL.into_iter().map(variant).collect(),
+        }
+    }
+
+    fn recognizes(&self, prefix: &[u8]) -> bool {
+        StreamFormat::from_signature(prefix).is_some()
+    }
+
+    fn recognizes_name(&self, name: &str, prefix: &[u8]) -> bool {
+        StreamFormat::from_name(name, prefix).is_some()
+    }
+
+    fn open(
+        &self,
+        source: ProviderSource,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let ProviderSource { path, mut file } = source;
+        let stamp = Stamp::of(&file)?;
+        let mut head = Vec::new();
+        (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
+        file.rewind()?;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let format = StreamFormat::from_signature(&head)
+            .or_else(|| StreamFormat::from_name(&name, &head))
+            .ok_or_else(|| {
+                ArchiveError::Unsupported("not a recognized compressed stream".into())
+            })?;
+        let facts = read_facts(
+            format,
+            &mut file,
+            &DecodeBudget {
+                max_output: 0,
+                output_limit: "stream header output bytes",
+                max_input: limits.max_read_bytes,
+                input_limit: "stream header input bytes",
+                deadline: Instant::now() + limits.operation_timeout,
+                time_limit: "stream header time",
+                cancel,
+            },
+        )?;
+        let display = format.payload_name(&path);
+        let name_hex = hex(display.as_bytes());
+        let entry = ArchiveEntry {
+            id: 0,
+            name: NameResolution {
+                display,
+                encoding: None,
+                provenance: NameProvenance::SourceName,
+                state: NameState::Resolved,
+                diagnostics: Vec::new(),
+                candidates: Vec::new(),
+                selected_candidate: None,
+            },
+            raw_name_hex: name_hex.clone(),
+            raw_extra_hex: String::new(),
+            raw_comment_hex: String::new(),
+            flags: 0,
+            raw_local_name_hex: name_hex,
+            raw_local_extra_hex: String::new(),
+            local_flags: 0,
+            compressed_size: stamp.length,
+            size: facts.size.unwrap_or(0),
+            compression_method: 0,
+            crc32: facts.crc32.unwrap_or(0),
+            kind: EntryKind::File,
+            unix_mode: None,
+            posix_permissions: None,
+            is_directory: false,
+            encrypted: false,
+            local_header_offset: 0,
+            modified: facts.stored_modified.and_then(utc_text),
+            modified_time: ModifiedTime {
+                utc_seconds: facts.stored_modified,
+                dos_seconds: None,
+            },
+            warnings: Vec::new(),
+            container: EntryFacts {
+                size: facts.size,
+                packed_size: Some(stamp.length),
+                checksums: facts.crc32.map(EntryChecksum::crc32).into_iter().collect(),
+                codec: Some(format.codec().into()),
+            },
+        };
+        let mut revision = Sha256::new();
+        revision.update(format.id());
+        revision.update(stamp.length.to_le_bytes());
+        if let Some(modified) = stamp
+            .modified
+            .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+        {
+            revision.update(modified.as_nanos().to_le_bytes());
+        }
+        revision.update(&head);
+        Ok(OpenedArchive {
+            format: format.id().into(),
+            metadata_revision: hex(&revision.finalize()),
+            contents: ArchiveContents {
+                entries: vec![entry],
+                compressed_size: stamp.length,
+                uncompressed_size: facts.size.unwrap_or(0),
+                comment_hex: String::new(),
+                warnings: Vec::new(),
+            },
+            disabled: Vec::new(),
+            session: Arc::new(StreamSession {
+                path,
+                file: Mutex::new(file),
+                stamp,
+                facts,
+            }),
+        })
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn utc_text(seconds: i64) -> Option<String> {
+    let time = jiff::Timestamp::from_second(seconds).ok()?;
+    Some(time.strftime("%Y-%m-%d %H:%M:%S").to_string())
+}
+
+/// The file as it was opened, to notice a change before reading it again.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Stamp {
+    length: u64,
+    modified: Option<SystemTime>,
+}
+
+impl Stamp {
+    fn of(file: &File) -> Result<Self, ArchiveError> {
+        let metadata = file.metadata()?;
+        Ok(Self {
+            length: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+}
+
+/// Counts what a decode read, so a failed decode still spends its budget.
+struct Counted<'a> {
+    inner: &'a mut File,
+    count: u64,
+}
+
+impl Read for Counted<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.inner.read(buffer)?;
+        self.count += count as u64;
+        Ok(count)
+    }
+}
+
+#[derive(Debug)]
+struct StreamSession {
+    path: PathBuf,
+    file: Mutex<File>,
+    stamp: Stamp,
+    facts: StreamFacts,
+}
+
+impl StreamSession {
+    fn check_unchanged(&self, file: &File) -> Result<(), ArchiveError> {
+        if Stamp::of(file)? == self.stamp {
+            Ok(())
+        } else {
+            Err(ArchiveError::SourceChanged)
+        }
+    }
+
+    fn entry(&self, id: EntryId) -> Result<(), ArchiveError> {
+        if id == 0 {
+            Ok(())
+        } else {
+            Err(ArchiveError::EntryNotFound(id))
+        }
+    }
+
+    /// Decode the whole stream into `sink`. Returns the result and the
+    /// bytes read, which count against the caller's budget either way.
+    fn decode(
+        &self,
+        sink: &mut dyn Write,
+        budget: &DecodeBudget<'_>,
+        progress: &mut dyn FnMut(u64),
+    ) -> (Result<Decoded, ArchiveError>, u64) {
+        let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Err(error) = self
+            .check_unchanged(&file)
+            .and_then(|()| Ok(file.seek(SeekFrom::Start(0))?))
+        {
+            return (Err(error), 0);
+        }
+        let mut counted = Counted {
+            inner: &mut file,
+            count: 0,
+        };
+        let result = decode(self.facts.format, &mut counted, sink, budget, progress);
+        let read = counted.count;
+        let result = match result {
+            // A failure of the source says nothing about the stream.
+            Err(_) | Ok(_) if self.check_unchanged(&file).is_err() => {
+                Err(ArchiveError::SourceChanged)
+            }
+            Err(failure) => Err(failure.into()),
+            Ok(decoded) => Ok(decoded),
+        };
+        (result, read)
+    }
+}
+
+/// A size as Info shows it: whole KiB or MiB where it divides evenly.
+fn size_text(bytes: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    if bytes >= MIB && bytes.is_multiple_of(MIB) {
+        format!("{} MiB", bytes / MIB)
+    } else if bytes >= 1024 && bytes.is_multiple_of(1024) {
+        format!("{} KiB", bytes / 1024)
+    } else {
+        format!("{bytes} bytes")
+    }
+}
+
+impl StreamSession {
+    fn format_details(&self) -> Vec<FormatDetail> {
+        let facts = &self.facts;
+        let mut details = Vec::new();
+        let mut push = |label, value: String| details.push(FormatDetail { label, value });
+        if let Some(name) = &facts.stored_name {
+            push("Stored name", name.clone());
+        }
+        if let Some(time) = facts.stored_modified.and_then(utc_text) {
+            push("Stored time", format!("{time} UTC"));
+        }
+        if let Some(comment) = &facts.stored_comment {
+            push("Header comment", comment.clone());
+        }
+        push("Check", facts.check.unwrap_or("None").to_owned());
+        if let Some(window) = facts.window_bytes {
+            match facts.format {
+                StreamFormat::Compress => {
+                    push("Largest code", format!("{} bits", window.trailing_zeros()));
+                }
+                StreamFormat::Bzip2 => push("Block size", format!("{window} bytes")),
+                StreamFormat::LzmaAlone | StreamFormat::Lzip => {
+                    push("Dictionary", size_text(window));
+                }
+                _ => push("Window", size_text(window)),
+            }
+        }
+        if let Some(members) = facts.members {
+            push("Members", members.to_string());
+        }
+        details
+    }
+}
+
+impl ArchiveSession for StreamSession {
+    fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
+        ProviderMetadataProperties {
+            // None of these formats can encrypt anything.
+            header_encrypted: entry.is_none().then_some(false),
+            volume_count: entry.is_none().then_some(1),
+            decoded_comment: None,
+            comment_encoding: None,
+            format_details: if entry.is_none() {
+                self.format_details()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    fn verify_metadata(
+        &self,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+        self.check_unchanged(&file)?;
+        let facts = read_facts(
+            self.facts.format,
+            &mut file,
+            &DecodeBudget {
+                max_output: 0,
+                output_limit: "stream header output bytes",
+                max_input: limits.max_read_bytes,
+                input_limit: "stream header input bytes",
+                deadline: Instant::now() + limits.operation_timeout,
+                time_limit: "stream header time",
+                cancel,
+            },
+        )?;
+        if facts != self.facts {
+            return Err(ArchiveError::SourceChanged);
+        }
+        self.check_unchanged(&file)
+    }
+
+    fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        self.entry(id)
+    }
+
+    fn preview(
+        &self,
+        entry: EntryId,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        self.entry(entry)?;
+        if let Some(size) = self.facts.size
+            && size > limits.max_preview_bytes
+        {
+            return Err(ArchiveError::LimitExceeded(format!(
+                "entry needs {size} bytes; whole-entry preview limit is {} bytes",
+                limits.max_preview_bytes
+            )));
+        }
+        let output_limit = format!(
+            "the decompressed file is larger than the whole-entry preview limit of {} bytes",
+            limits.max_preview_bytes
+        );
+        let mut bytes = Vec::new();
+        let (result, _) = self.decode(
+            &mut bytes,
+            &DecodeBudget {
+                max_output: limits.max_preview_bytes,
+                output_limit: &output_limit,
+                max_input: limits
+                    .max_preview_compressed_bytes
+                    .min(limits.max_read_bytes),
+                input_limit: "compressed preview input bytes",
+                deadline: Instant::now() + limits.operation_timeout,
+                time_limit: "preview time",
+                cancel,
+            },
+            &mut |_| {},
+        );
+        result?;
+        cancel.check()?;
+        Ok(bytes)
+    }
+
+    fn begin_stream<'a>(
+        &'a self,
+        _policy: &'a FilenamePolicy,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        cancel.check()?;
+        self.check_unchanged(&self.file.lock().unwrap_or_else(PoisonError::into_inner))?;
+        Ok(Box::new(StreamEntries {
+            session: self,
+            limits: limits.clone(),
+            budget: limits.max_read_bytes,
+            cancel: cancel.clone(),
+            started: Instant::now(),
+            totals: StreamTotals::default(),
+            failure: None,
+        }))
+    }
+}
+
+struct StreamEntries<'a> {
+    session: &'a StreamSession,
+    limits: StreamLimits,
+    budget: u64,
+    cancel: CancellationToken,
+    started: Instant,
+    totals: StreamTotals,
+    failure: Option<ArchiveError>,
+}
+
+impl StreamEntries<'_> {
+    fn check(&self) -> Result<(), ArchiveError> {
+        if let Some(error) = &self.failure {
+            return Err(error.clone());
+        }
+        self.cancel.check()?;
+        if self.started.elapsed() >= self.limits.operation_timeout {
+            return Err(ArchiveError::LimitExceeded("extraction time".into()));
+        }
+        Ok(())
+    }
+
+    fn poison<T>(&mut self, result: Result<T, ArchiveError>) -> Result<T, ArchiveError> {
+        if let Err(error) = &result {
+            self.failure = Some(error.clone());
+        }
+        result
+    }
+
+    fn known_size_fits(&self) -> Result<(), ArchiveError> {
+        if let Some(size) = self.session.facts.size {
+            if size > self.limits.max_entry_bytes {
+                return Err(ArchiveError::LimitExceeded(
+                    "per-entry streamed output bytes".into(),
+                ));
+            }
+            if self
+                .totals
+                .bytes_written
+                .checked_add(size)
+                .is_none_or(|total| total > self.limits.max_total_bytes)
+            {
+                return Err(ArchiveError::LimitExceeded(
+                    "cumulative streamed output bytes".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn read(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        self.check()?;
+        self.session.entry(entry)?;
+        if self.totals.entries >= self.limits.max_entries {
+            return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
+        }
+        self.known_size_fits()?;
+        let left = self
+            .limits
+            .max_total_bytes
+            .saturating_sub(self.totals.bytes_written);
+        let (max_output, output_limit) = if self.limits.max_entry_bytes <= left {
+            (
+                self.limits.max_entry_bytes,
+                "per-entry streamed output bytes",
+            )
+        } else {
+            (left, "cumulative streamed output bytes")
+        };
+        let before = self.totals.bytes_written;
+        let entry_size = self.session.facts.size.unwrap_or(0);
+        let mut partial = 0;
+        let (result, read) = self.session.decode(
+            sink,
+            &DecodeBudget {
+                max_output,
+                output_limit,
+                max_input: self.budget,
+                input_limit: "entry input bytes",
+                deadline: self.started + self.limits.operation_timeout,
+                time_limit: "extraction time",
+                cancel: &self.cancel,
+            },
+            &mut |written| {
+                partial = written;
+                progress(StreamProgress {
+                    entry_id: entry,
+                    entry_bytes_written: written,
+                    total_bytes_written: before + written,
+                    entry_size,
+                });
+            },
+        );
+        self.budget = self.budget.saturating_sub(read);
+        self.totals.bytes_read = self.limits.max_read_bytes - self.budget;
+        let decoded = match result {
+            Ok(decoded) => decoded,
+            Err(error) => {
+                self.totals.bytes_written += partial;
+                return Err(error);
+            }
+        };
+        self.totals.bytes_written += decoded.bytes;
+        self.totals.entries += 1;
+        Ok(StreamedEntry {
+            entry_id: entry,
+            bytes_written: decoded.bytes,
+            crc32_verified: decoded.checked,
+        })
+    }
+}
+
+impl EntryStream for StreamEntries<'_> {
+    fn preflight_entries(
+        &mut self,
+        entries: &mut dyn Iterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError> {
+        let result = (|| {
+            self.check()?;
+            let mut count = 0_u64;
+            for id in entries {
+                self.session.entry(id)?;
+                count += 1;
+            }
+            if count > self.limits.max_entries {
+                return Err(ArchiveError::LimitExceeded("extraction entries".into()));
+            }
+            self.known_size_fits()
+        })();
+        self.poison(result)
+    }
+
+    fn copy_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        let result = self.read(entry, sink, progress);
+        self.poison(result)
+    }
+
+    fn totals(&self) -> StreamTotals {
+        self.totals
+    }
+
+    fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
+        let file = self
+            .session
+            .file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Ok(DownloadMark::read(&file, &self.session.path)?)
+    }
+
+    fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
+        self.check()?;
+        self.session.check_unchanged(
+            &self
+                .session
+                .file
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        )?;
+        Ok(self.totals)
+    }
+}

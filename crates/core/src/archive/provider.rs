@@ -3,6 +3,7 @@
 //! allocation/range boundaries; the dependency owns ZIP metadata and decoding.
 
 mod added;
+pub(in crate::archive) use added::copy_verified;
 mod create;
 
 pub(super) use create::{
@@ -13,6 +14,7 @@ mod headers;
 mod io;
 mod representation;
 mod rewrite;
+pub(in crate::archive) use rewrite::StagingZip;
 mod stream;
 
 #[cfg(test)]
@@ -520,6 +522,7 @@ impl ArchiveSession for SourceState {
             volume_count: entry.is_none().then_some(1),
             comment_encoding: decoded_comment.as_ref().and(encoding),
             decoded_comment,
+            format_details: Vec::new(),
         }
     }
 

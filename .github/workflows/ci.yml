@@ -252,6 +252,36 @@ jobs:
           path: ${{ runner.temp }}/filename-conformance/
           if-no-files-found: warn
           retention-days: 14
+  stream-interop:
+    name: Stream interoperability
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: stream-interop
+      - name: Install the reference compressors
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd brotli ncompress
+      - name: Build the headless CLI
+        run: cargo build --locked -p arcforge-cli
+      - name: Decode ArcForge streams with the reference tools and read theirs back
+        run: python3 scripts/verify_stream_interop.py --cli target/debug/arcforge-cli --directory "$RUNNER_TEMP/stream-interop"
+      - name: Retain exact interoperability commands and tool versions
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stream-interop
+          path: ${{ runner.temp }}/stream-interop/report.json
+          if-no-files-found: warn
+          retention-days: 14
   bundles:
     name: Complete release bundle set
     needs: native

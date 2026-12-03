@@ -524,8 +524,23 @@ mod tests {
     fn discovery_advertises_extraction_and_creation_without_encryption() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 1);
-        assert_eq!(report.supported_archive_formats, ["zip", "zip64"]);
+        assert_eq!(report.archive_provider_count, 2);
+        assert_eq!(
+            report.supported_archive_formats,
+            [
+                "zip",
+                "zip64",
+                "gzip",
+                "zlib",
+                "bzip2",
+                "xz",
+                "lzma-alone",
+                "zstd",
+                "brotli",
+                "lzip",
+                "compress"
+            ]
+        );
         assert_eq!(
             report.providers[0].operations,
             [
@@ -552,6 +567,16 @@ mod tests {
         );
         assert!(report.providers[0].write);
         assert!(!report.providers[0].encrypted_content);
+        let streams = &report.providers[1];
+        assert_eq!(streams.name, "stream-rs");
+        assert_eq!(
+            streams.operations,
+            [
+                "list", "info", "preview", "create", "extract", "test", "hash"
+            ]
+        );
+        assert!(streams.write);
+        assert!(!streams.encrypted_content);
     }
 
     #[test]
@@ -560,7 +585,23 @@ mod tests {
         let support = report.format_support;
         assert_eq!(support.schema, "arcforge.format-support");
         assert_eq!(support.records, crate::archive::support::RECORDS.len());
-        assert_eq!(support.offered, ["zip", "zip64", "zip-recovered"]);
+        assert_eq!(
+            support.offered,
+            [
+                "zip",
+                "zip64",
+                "zip-recovered",
+                "gzip",
+                "zlib",
+                "bzip2",
+                "xz",
+                "lzma-alone",
+                "zstd",
+                "brotli",
+                "lzip",
+                "compress"
+            ]
+        );
         assert_eq!(support.unavailable_here, 0);
         // Every format the registry opens is offered in the records.
         for format in &report.supported_archive_formats {

@@ -86,6 +86,17 @@ pub struct ProviderMetadataProperties {
     pub volume_count: Option<u32>,
     pub decoded_comment: Option<String>,
     pub comment_encoding: Option<&'static str>,
+    /// Facts only this format has, in the order Info shows them.
+    pub format_details: Vec<FormatDetail>,
+}
+
+/// One labeled fact a provider reads from its format's headers, such as a
+/// gzip header's stored name or an XZ stream's check. The value is raw text
+/// from the file where the label says so; display escapes it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct FormatDetail {
+    pub label: &'static str,
+    pub value: String,
 }
 
 fn comment_property(hex: &str, details: &ProviderMetadataProperties) -> CommentProperty {
@@ -171,6 +182,8 @@ pub struct ArchiveProperties {
     pub provider_write_supported: bool,
     pub payload_integrity: &'static str,
     pub comment: CommentProperty,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub format_details: Vec<FormatDetail>,
 }
 
 /// Project the current document (excluding staged deletions) and an exact record
@@ -216,6 +229,7 @@ pub fn archive_properties(
         provider_write_supported: capabilities.format.write,
         payload_integrity: "not_verified",
         comment: comment_property(&snapshot.comment_hex, &details),
+        format_details: details.format_details,
     })
 }
 

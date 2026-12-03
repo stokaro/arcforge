@@ -479,6 +479,14 @@ fn the_report_is_versioned_and_states_every_status_meaning() {
         .iter()
         .find(|format| format["id"] == "gzip")
         .unwrap();
-    assert_eq!(gzip["summary"], "planned");
-    assert_eq!(gzip["pending"], serde_json::json!([80]));
+    assert_eq!(gzip["summary"], "partial");
+    assert_eq!(gzip["provider"], "stream-rs");
+    let seven = report["formats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|format| format["id"] == "7z")
+        .unwrap();
+    assert_eq!(seven["summary"], "planned");
+    assert_eq!(seven["pending"], serde_json::json!([78]));
 }

@@ -53,6 +53,9 @@ Usage: arcforge-cli <command> [arguments]
   convert-filenames ZIP --dry-run [--entry ID]      Review the complete conversion plan
   create [PATH...] (--output ZIP | --separate-into DIR) [--compression stored|deflate]
                              Create one ZIP or a ZIP for each selected input
+  create FILE --output FILE --format FORMAT [--level N]
+                             Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
+                             Brotli or lzip stream
   portable-cleanup ZIP --dry-run [--output ZIP | --in-place]
   portable-cleanup ZIP (--output ZIP | --in-place) --expect-plan ID
                              Remove only the reviewed portable metadata artifacts
@@ -111,7 +114,12 @@ Options:
   --text TEXT                New archive comment, saved as UTF-8 (comment)
   --text-file FILE           Read the new archive comment from a UTF-8 text file
   --clear                    Remove the archive comment
-  --format FORMAT            Listing format: csv (default) or text (escaped TSV)
+  --format FORMAT            Listing format: csv (default) or text (escaped TSV);
+                             create: zip (default), gzip, zlib, bzip2, xz, zstd,
+                             brotli or lzip
+  --level N                  create: Deflate 1-9 (default 6); for a stream, the
+                             format's range: gzip, zlib, bzip2 1-9; xz, lzip 0-6;
+                             zstd 1; brotli 0-11
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
   --dry-run                  Preview creation, extraction or ZIP edits without writing
@@ -1507,6 +1515,8 @@ fn archive_operation(
             json_output(&serde_json::json!({"kind":"list","data":snapshot}))
         }
         ArchiveOperation::List => {
+            // ZIP lists its method number; another provider, its codec.
+            let zip = snapshot.capabilities().provider.starts_with("zip");
             let mut text = format!(
                 "Snapshot: {}\nMetadata revision: {}\nID\tSize\tPacked\tMethod\tName status\tName\n",
                 snapshot.id, snapshot.metadata_revision
@@ -1523,7 +1533,10 @@ fn archive_operation(
                     entry
                         .recorded_packed_size()
                         .map_or_else(|| "?".into(), |size| size.to_string()),
-                    entry.compression_method,
+                    match entry.container.codec.as_deref() {
+                        Some(codec) if !zip => codec.to_owned(),
+                        _ => entry.compression_method.to_string(),
+                    },
                     entry.name.state,
                     escape_display(&entry.name.display)
                 );
@@ -1644,7 +1657,13 @@ fn archive_operation(
                             .header_encrypted
                             .map_or_else(|| "Unknown".into(), |encrypted| encrypted.to_string()),
                         if format.write { "no" } else { "yes" },
-                    ),
+                    ) + &properties
+                        .format_details
+                        .iter()
+                        .map(|detail| {
+                            format!("{}: {}\n", detail.label, escape_display(&detail.value))
+                        })
+                        .collect::<String>(),
                 }
             }
         }

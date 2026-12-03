@@ -266,6 +266,15 @@
       "note": "The published alloc-stdlib package omits the repository license. The pinned revision comes from its packaged Cargo VCS metadata."
     },
     {
+      "packages": [
+        "alloc-stdlib@0.3.0"
+      ],
+      "path": "LICENSE",
+      "file": "licenses/upstream/dropbox-rust-alloc-no-stdlib-0a81fd6928ea-BSD-3-Clause.txt",
+      "source_url": "https://raw.githubusercontent.com/dropbox/rust-alloc-no-stdlib/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE",
+      "note": "The published alloc-stdlib package omits the repository license. The pinned revision comes from its packaged Cargo VCS metadata; the text equals the 0.2.4 notice."
+    },
+    {
       "repo": "etemesi254/zune-image",
       "ref": "69502ce83fdfecdd0beefd677e2abb3781b29d98",
       "license": "Zlib",

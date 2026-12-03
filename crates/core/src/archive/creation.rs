@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::stream::{StreamFormat, StreamWriteOptions};
 use super::{ArchiveError, ArchiveSnapshot, CancellationToken, NewArchiveInputs, StreamLimits};
 
 /// The levels accepted by the configured ZIP Deflate backend.
@@ -31,8 +32,39 @@ pub enum ZipSizeMode {
     AllowZip64,
 }
 
+/// The container a creation writes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum CreateFormat {
+    /// A ZIP with `compression` and `size_mode`.
+    #[default]
+    Zip,
+    /// One file as a single-file compressed stream (#80).
+    Stream(StreamWriteOptions),
+}
+
+impl CreateFormat {
+    /// A stream in `format` at its default level, where this build writes it.
+    pub fn stream(format: StreamFormat) -> Option<Self> {
+        Some(Self::Stream(StreamWriteOptions {
+            format,
+            level: format.default_level()?,
+        }))
+    }
+
+    /// The suffix a new file in this format gets, without the dot.
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Zip => "zip",
+            Self::Stream(options) => options.format.extension(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct CreateOptions {
+    pub format: CreateFormat,
+    /// ZIP entry compression; a stream ignores it.
     pub compression: CreateCompression,
     pub size_mode: ZipSizeMode,
     /// Publish the remaining inputs when the confirmed preview lists problems.
@@ -42,6 +74,7 @@ pub struct CreateOptions {
 impl Default for CreateOptions {
     fn default() -> Self {
         Self {
+            format: CreateFormat::Zip,
             compression: CreateCompression::Deflate { level: 6 },
             size_mode: ZipSizeMode::default(),
             skip_problems: false,
@@ -92,7 +125,16 @@ pub fn check_creation_options(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
-    super::provider::check_zip_creation(inputs, options, limits, cancel)
+    match &options.format {
+        CreateFormat::Zip => super::provider::check_zip_creation(inputs, options, limits, cancel),
+        CreateFormat::Stream(stream) => super::stream::check_stream_creation(
+            inputs,
+            stream,
+            options.skip_problems,
+            limits,
+            cancel,
+        ),
+    }
 }
 
 /// Check the plan, options, budgets, and the currently selected filename.
@@ -105,13 +147,16 @@ pub fn check_creation(
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     check_creation_options(inputs, options, limits, cancel)?;
-    super::provider::new_zip_destination(destination)?;
-    Ok(())
+    match options.format {
+        CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
+        CreateFormat::Stream(_) => super::stream::new_stream_destination(destination).map(|_| ()),
+    }
 }
 
-/// Create a ZIP at an unused destination, rechecking each selected file
-/// against the input plan and verifying the archive before publication.
-/// Progress bytes are uncompressed and are counted separately in each phase.
+/// Create a ZIP or a stream at an unused destination, rechecking each
+/// selected file against the input plan and verifying the output before
+/// publication. Progress bytes are uncompressed and are counted separately
+/// in each phase.
 pub fn create_archive(
     inputs: &NewArchiveInputs,
     destination: &Path,
@@ -120,5 +165,18 @@ pub fn create_archive(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
-    super::provider::create_zip(inputs, destination, options, limits, cancel, progress)
+    match &options.format {
+        CreateFormat::Zip => {
+            super::provider::create_zip(inputs, destination, options, limits, cancel, progress)
+        }
+        CreateFormat::Stream(stream) => super::stream::create_stream(
+            inputs,
+            destination,
+            stream,
+            options.skip_problems,
+            limits,
+            cancel,
+            progress,
+        ),
+    }
 }

@@ -445,6 +445,11 @@ arcforge-cli create --separate-into Archives -- notes.txt project
 arcforge-cli create --output empty.zip
 ```
 
+`create --format gzip|zlib|bzip2|xz|zstd|brotli|lzip --output FILE -- FILE`
+compresses one file as a single-file stream instead of a ZIP; see
+[single-file streams](streams.md#writing). New Archive offers the same formats
+under Compression Options when exactly one file is selected.
+
 The first command previews the planned names, directories, skipped inputs,
 and the modification time and projected ZIP mode for each file or folder to be written.
 Path arguments retain their native representation. The writer uses portable

@@ -2,11 +2,14 @@ use std::path::Path;
 
 use super::{
     ADD_INPUT, ArchiveWorkspace, DEMO_FIXTURE, Decision, NativePickerPurpose, ReadyNewArchive,
-    ReadyScene, SAVE_REVIEW_RENAMED_ENTRY, Scene, Transition, WorkspaceCommand,
+    ReadyScene, ReadyStream, SAVE_REVIEW_RENAMED_ENTRY, Scene, Transition, WorkspaceCommand,
 };
 
 const OCCUPIED_DESTINATION: &str = "Occupied.zip";
 const CREATED_ARCHIVE: &str = "Meeting Pack.zip";
+/// The stream the observer's choices produce: XZ at level 0.
+const CREATED_STREAM: &str = "Agenda.txt.xz";
+const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
 
 impl ArchiveWorkspace {
     /// Hold the requested destination until the observer has recorded the
@@ -18,9 +21,19 @@ impl ArchiveWorkspace {
         saved_copy: &Path,
         context: &egui::Context,
     ) -> bool {
+        // The stream walkthrough starts at the format step; the review and
+        // the compression step it passes through are scenes 55 and 56.
+        if scene == Scene::NewStreamFormat && preparing && self.capture_open_stream_formats(context)
+        {
+            return true;
+        }
         if !matches!(
             scene,
-            Scene::NewArchiveDestination | Scene::NewArchiveError | Scene::NewArchiveCreated
+            Scene::NewArchiveDestination
+                | Scene::NewArchiveError
+                | Scene::NewArchiveCreated
+                | Scene::NewStreamReview
+                | Scene::NewStreamCreated
         ) || self.native_picker_request
             != Some(NativePickerPurpose::CreateDestination { separate: false })
             || self.native_picker.is_some()
@@ -32,6 +45,7 @@ impl ArchiveWorkspace {
             _ if !preparing => return false,
             Scene::NewArchiveError => OCCUPIED_DESTINATION,
             Scene::NewArchiveCreated => CREATED_ARCHIVE,
+            Scene::NewStreamCreated => CREATED_STREAM,
             _ => return false,
         };
         self.native_picker_request = None;
@@ -153,6 +167,119 @@ impl ArchiveWorkspace {
             alert,
             error: self.error.clone(),
             status: self.status.clone(),
+            stream: None,
+        })))
+    }
+
+    /// From the clean ZIP scene 60 created: plan the same Agenda.txt, choose
+    /// XZ and level 0 in the native dialogs, and open the verified stream.
+    pub(super) fn prepare_new_stream_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() || self.native_picker_pending() {
+            return Ok(None);
+        }
+        let Some(document) = self.document.clone() else {
+            return Err("the stream capture has no open document".into());
+        };
+        let created = scene == Scene::NewStreamCreated;
+        let expected = saved_copy.with_file_name(if created && self.new_archive.is_none() {
+            CREATED_STREAM
+        } else {
+            CREATED_ARCHIVE
+        });
+        if document.snapshot.path() != expected || self.has_unsaved_changes() {
+            return Err(format!(
+                "the stream capture expected a clean {}",
+                super::super::archive_label(&expected)
+            ));
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("the stream capture failed: {error}"));
+        }
+        let mut stream = None;
+        let alert = if created {
+            if self.new_archive.is_some() {
+                return Ok(None);
+            }
+            if document.snapshot.entries.len() != 1
+                || document.snapshot.entries[0].name.display != ADD_INPUT
+                || !self.status.starts_with("Created Agenda.txt.xz · 1 entry")
+            {
+                return Err("New Archive did not open the verified Agenda.txt.xz".into());
+            }
+            if !self.show_inspector {
+                self.show_inspector = true;
+                return Ok(None);
+            }
+            if self.inspector_tab != 1 {
+                self.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), context);
+                return Ok(None);
+            }
+            if self.capture_row_center(ADD_INPUT).is_none() {
+                return Ok(None);
+            }
+            let capabilities = document.snapshot.capabilities();
+            let entry = &document.snapshot.entries[0];
+            stream = Some(ReadyStream {
+                provider: capabilities.provider.clone(),
+                format: capabilities.format.id.clone(),
+                entries: document
+                    .snapshot
+                    .entries
+                    .iter()
+                    .map(|entry| entry.name.display.clone())
+                    .collect(),
+                codec: entry.container.codec.clone(),
+                size_recorded: entry.container.size.is_some(),
+                inspector_tab: self.inspector_tab,
+                inspector_visible: self.show_inspector,
+                format_details: document
+                    .properties
+                    .format_details
+                    .iter()
+                    .map(|detail| format!("{}: {}", detail.label, detail.value))
+                    .collect(),
+            });
+            None
+        } else {
+            if scene == Scene::NewStreamFormat && self.new_archive.is_none() {
+                self.dispatch_command(WorkspaceCommand::NewArchive, context);
+                if self.new_archive.is_none() {
+                    return Err("the New Archive command did not start the wizard".into());
+                }
+                self.capture_plan_creation(saved_copy.with_file_name(ADD_INPUT), context);
+                return Ok(None);
+            }
+            let Some(alert) = self.capture_creation_alert() else {
+                return Ok(None);
+            };
+            let shown = match scene {
+                Scene::NewStreamFormat => alert.question == "Single-File Format",
+                Scene::NewStreamLevel => alert.question == "XZ Level",
+                Scene::NewStreamReview => {
+                    alert.question == "Review New Compressed File"
+                        && alert.detail.contains(STREAM_SETTINGS)
+                }
+                _ => unreachable!("only stream scenes prepare this capture"),
+            };
+            if !shown {
+                return Ok(None);
+            }
+            Some(alert.into())
+        };
+        Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
+            archive_name: super::super::archive_label(document.snapshot.path()),
+            snapshot_id: document.snapshot.id.clone(),
+            document_dirty: false,
+            staged_path: None,
+            alert,
+            error: self.error.clone(),
+            status: self.status.clone(),
+            stream,
         })))
     }
 }

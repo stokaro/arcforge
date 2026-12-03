@@ -7,6 +7,7 @@ use super::{
     CodecRecord, Dependency, Distribution, Evidence, FeatureRecord, FormatRecord, OperationRecord,
     ProviderRecord, ProviderRoute, SupportFeature as F, SupportOperation as O, SupportStatus as S,
 };
+use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -125,6 +126,70 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         ],
         targets: SIX_TARGETS,
         entry_point: "explicit: Scan for Entries on a ZIP whose directory is missing or damaged",
+    },
+    ProviderRecord {
+        id: STREAM_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: STREAM_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims",
+    },
+];
+
+/// The pure-Rust codec crates behind single-file streams, as `Cargo.lock`
+/// pins them. No C library is linked.
+const STREAM_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["rust_backend"],
+    },
+    Dependency {
+        name: "miniz_oxide",
+        version: "0.9.1",
+        features: &[],
+    },
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
+        features: &[],
+    },
+    Dependency {
+        name: "bzip2",
+        version: "0.6.1",
+        features: &["default"],
+    },
+    Dependency {
+        name: "libbz2-rs-sys",
+        version: "0.2.7",
+        features: &[],
+    },
+    Dependency {
+        name: "lzma-rust2",
+        version: "0.26.0",
+        features: &["std", "encoder", "lzip", "xz"],
+    },
+    Dependency {
+        name: "ruzstd",
+        version: "0.9.1",
+        features: &["std", "hash"],
+    },
+    Dependency {
+        name: "twox-hash",
+        version: "2.1.5",
+        features: &[],
+    },
+    Dependency {
+        name: "brotli",
+        version: "9.1.3",
+        features: &["std"],
+    },
+    Dependency {
+        name: "brotli-decompressor",
+        version: "6.4.1",
+        features: &[],
     },
 ];
 
@@ -317,6 +382,98 @@ const ZIP_FEATURES: &[FeatureRecord] = &[
         "The metadata policies in docs/zip-browser.md list what create, rewrite and extraction keep, convert or drop.",
     ),
 ];
+
+const NO_COMMENTS: &str = "The format has no comments.";
+const STREAM_BUDGETS: &str = "Within the decoder's output, input, time and 256 MiB memory budgets.";
+
+/// A single-file stream read and, where `$create` offers it, written by
+/// `stream-rs`. A macro rather than a `const fn`, so the slices are
+/// promoted to `'static` inside `RECORDS`.
+macro_rules! stream {
+    (
+        $format:expr,
+        $extensions:expr,
+        $detect:expr,
+        $metadata:expr,
+        $test:expr,
+        $create:expr,
+        $comments:expr $(,)?
+    ) => {
+        FormatRecord {
+            id: $format.id(),
+            label: $format.label(),
+            matrix_row: MATRIX_ROWS[6],
+            aliases: &[],
+            extensions: $extensions,
+            provider: Some(STREAM_PROVIDER),
+            operations: &[
+                offered(O::Detect, S::Partial, STREAM_PROVIDER, $detect),
+                offered(
+                    O::List,
+                    S::Partial,
+                    STREAM_PROVIDER,
+                    "One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used.",
+                ),
+                offered(O::Metadata, S::Partial, STREAM_PROVIDER, $metadata),
+                offered(
+                    O::ReadStream,
+                    S::Partial,
+                    STREAM_PROVIDER,
+                    "Preview and Hash decode the whole stream from its start, within the preview, read and time limits.",
+                ),
+                offered(
+                    O::RawExtract,
+                    S::Partial,
+                    STREAM_PROVIDER,
+                    "Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget.",
+                ),
+                not_offered(
+                    O::TransformedExport,
+                    S::Unsupported,
+                    &[],
+                    "The decompressed file is the stream's only payload, and Extract writes it.",
+                ),
+                offered(O::Test, S::Partial, STREAM_PROVIDER, $test),
+                $create,
+                not_offered(
+                    O::Rewrite,
+                    S::Unsupported,
+                    &[],
+                    "A stream holds one file; a changed file is a new stream, made with New Archive.",
+                ),
+                not_offered(
+                    O::Repair,
+                    S::Unsupported,
+                    &[],
+                    "Damage is reported by kind; recovering the readable part is not offered.",
+                ),
+            ],
+            features: &[
+                feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
+                feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
+                feature(F::SolidStreams, S::Unsupported, &[], "A stream compresses one file."),
+                feature(F::Volumes, S::Unsupported, &[], "A stream is one file; split parts are not joined."),
+                feature(F::Comments, S::Unsupported, &[], $comments),
+                feature(
+                    F::MetadataPreservation,
+                    S::Partial,
+                    &[],
+                    "The stream policies in docs/streams.md: no name, time or permissions are stored or applied.",
+                ),
+            ],
+            codecs: &[CodecRecord {
+                id: $format.codec(),
+                decode: S::Partial,
+                encode: if $format.writes() { S::Partial } else { S::Unsupported },
+                evidence: None,
+                pending: &[],
+                note: STREAM_BUDGETS,
+            }],
+            pending: &[],
+            boundary: "One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.",
+        }
+    };
+}
 
 pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
@@ -512,96 +669,111 @@ pub const RECORDS: &[FormatRecord] = &[
         "TAR (USTAR, PAX, GNU) and compressed TAR",
         5,
         &["ustar", "pax", "gnu tar", "tgz", "tbz2", "txz", "tzst"],
-        &[79, 80],
-        "Sparse files, links, unknown PAX keys and metadata preservation are explicit.",
+        &[79],
+        "Sparse files, links, unknown PAX keys and metadata preservation are explicit. A compressed TAR opens today as a stream whose one file is the TAR.",
     ),
-    pending(
-        "gzip",
-        "gzip stream",
-        6,
+    stream!(
+        StreamFormat::Gzip,
         &["gz"],
-        &[80],
-        "Members, header name and time, CRC and ISIZE semantics are explicit per stream.",
+        "Signature 1F 8B with method 8.",
+        "Header name, time and comment, shown in Info. The size is unknown until the stream is read: ISIZE holds the last member's size modulo 4 GiB.",
+        "Decodes every member and checks its CRC-32 and ISIZE.",
+        writes(
+            "One file at levels 1 to 9, default 6. No name, time or operating system is stored, as with gzip -n, so the same file and level give the same bytes.",
+        ),
+        "A header comment is shown in Info and never written.",
     ),
-    pending(
-        "zlib",
-        "zlib stream",
-        6,
-        &[],
-        &[80],
-        "Dictionary and Adler-32 handling are explicit.",
+    stream!(
+        StreamFormat::Zlib,
+        &["zz"],
+        "Not from content, which has no signature: a .zz name and a valid zlib header, after every signature check fails.",
+        "The check. Whether a preset dictionary is needed is reported when the stream is read. The size is unknown until then.",
+        "Decodes the stream and checks its Adler-32. A stream that needs a preset dictionary is refused with the dictionary's Adler-32.",
+        writes("One file at levels 1 to 9, default 6, without a preset dictionary."),
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::Bzip2,
+        &["bz2", "bz"],
+        "Signature BZh and a block size digit.",
+        "Block size. The size is unknown until the stream is read.",
+        "Decodes every concatenated stream and checks its block and stream CRCs. libbzip2 reports a CRC mismatch and invalid data alike, so both are reported as damage.",
+        writes("One file at block sizes 1 to 9, default 9."),
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::Xz,
+        &["xz"],
+        "The XZ stream header magic.",
+        "Check type, and the decompressed size from the index of every concatenated stream.",
+        "Decodes every stream and checks its block checks, index and footer. Stream padding is accepted. A stream with check type None is reported unverified.",
+        writes(
+            "One file at presets 0 to 6, default 6, with a CRC64 check. Presets 7 to 9 need 186 to 674 MiB to encode and are not offered.",
+        ),
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::LzmaAlone,
+        &["lzma"],
+        "Not from content, which has no signature: a .lzma name and a valid header, after every signature check fails.",
+        "Properties, dictionary size, and the size when the header declares it.",
+        "Decodes to the end marker or the declared size. The format has no check, so a successful test is reported unverified.",
+        READ_ONLY_LZMA,
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::Zstd,
+        &["zst", "zstd"],
+        "A Zstandard frame magic, or a skippable frame first.",
+        "Window size and content checksum of the first frame. The size is unknown until the stream is read.",
+        "Decodes every frame, skips skippable frames and checks each content checksum. Frames without one are reported unverified; a frame that needs a dictionary is refused with its ID (#380).",
+        writes(
+            "One file at the fastest level, the only level ruzstd implements (#380), with a content checksum.",
+        ),
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::Brotli,
+        &["br"],
+        "Not from content, which has no signature: a .br name and a plausible first byte, after every signature check fails.",
+        "Window size. The size is unknown until the stream is read.",
+        "Decodes the stream. The format has no check, so a successful test is reported unverified.",
+        writes("One file at qualities 0 to 11, default 9, with a 4 MiB window."),
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::Lzip,
+        &["lz"],
+        "Signature LZIP with version 1.",
+        "Dictionary size, and the decompressed size from the trailer of every member.",
+        "Decodes every member and checks its CRC-32, data size and member size.",
+        writes("One file at presets 0 to 6, default 6, as one member."),
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::Compress,
+        &["Z"],
+        "Signature 1F 9D.",
+        "Largest code width and block mode. The size is unknown until the stream is read.",
+        "Decodes every code. The format has no size or check, so a successful test is reported unverified, and a cut-short file reads as a shorter one.",
+        READ_ONLY_COMPRESS,
+        NO_COMMENTS,
     ),
     pending(
         "deflate-raw",
         "Raw Deflate stream",
         6,
         &[],
-        &[80],
+        &[378],
         "A raw stream has no header or check; it is never chosen from an extension alone.",
-    ),
-    pending(
-        "bzip2",
-        "bzip2 stream",
-        6,
-        &["bz2"],
-        &[80],
-        "Concatenated streams and block CRCs are explicit.",
-    ),
-    pending(
-        "xz",
-        "XZ stream",
-        6,
-        &[],
-        &[80],
-        "Index sizes, block checks and concatenated streams are explicit.",
-    ),
-    pending(
-        "lzma-alone",
-        "LZMA (.lzma) stream",
-        6,
-        &["lzma"],
-        &[80],
-        "The declared size may be unknown; the end marker decides completion.",
     ),
     pending(
         "lzma2-raw",
         "Raw LZMA2 stream",
         6,
         &[],
-        &[80],
+        &[378],
         "Needs an explicit framing contract rather than extension guessing.",
-    ),
-    pending(
-        "zstd",
-        "Zstandard stream",
-        6,
-        &["zst"],
-        &[80],
-        "Frames, skippable frames, dictionaries and content checksums are explicit.",
-    ),
-    pending(
-        "brotli",
-        "Brotli stream",
-        6,
-        &["br"],
-        &[80],
-        "Brotli has no magic number; it is never detected from content alone.",
-    ),
-    pending(
-        "lzip",
-        "LZIP stream",
-        6,
-        &["lz"],
-        &[80],
-        "Members, trailer sizes and CRCs are explicit.",
-    ),
-    pending(
-        "compress",
-        "Unix compress (.Z) stream",
-        6,
-        &["z"],
-        &[80],
-        "Block mode and code widths are explicit; there is no check value.",
     ),
     pending(
         "rar",
@@ -994,4 +1166,21 @@ const fn pending(
         pending: issues,
         boundary,
     }
+}
+
+const READ_ONLY_LZMA: OperationRecord = not_offered(
+    O::Create,
+    S::Unsupported,
+    &[],
+    "Read only: .lzma has no check value, and XZ, which ArcForge writes, replaces it.",
+);
+const READ_ONLY_COMPRESS: OperationRecord = not_offered(
+    O::Create,
+    S::Unsupported,
+    &[],
+    "Read only: .Z has no size or check value; gzip and XZ replace it.",
+);
+
+const fn writes(note: &'static str) -> OperationRecord {
+    offered(O::Create, S::Partial, STREAM_PROVIDER, note)
 }

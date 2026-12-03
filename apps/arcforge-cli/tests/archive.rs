@@ -2114,6 +2114,9 @@ mod open_failures;
 #[path = "archive/integrity.rs"]
 mod integrity;
 
+#[path = "archive/streams.rs"]
+mod streams;
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "archive/midnight_commander.rs"]
 mod midnight_commander;
