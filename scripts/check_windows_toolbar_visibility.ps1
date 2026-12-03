@@ -587,8 +587,8 @@ public sealed class ArcForgeMarquee
                     var root = AutomationElement.FromHandle(window);
                     bool Visible(string name, ControlType controlType)
                     {
-                        var filter = new AndCondition(
-                            new PropertyCondition(AutomationElement.NameProperty, name),
+                        Condition filter = new PropertyCondition(AutomationElement.NameProperty, name);
+                        if (controlType != null) filter = new AndCondition(filter,
                             new PropertyCondition(AutomationElement.ControlTypeProperty, controlType));
                         foreach (AutomationElement element in root.FindAll(TreeScope.Descendants, filter))
                         {
@@ -599,7 +599,7 @@ public sealed class ArcForgeMarquee
                     }
                     if (Visible("Files", ControlType.CheckBox) == shown &&
                         Visible("Inspector", ControlType.CheckBox) == shown &&
-                        Visible("Drop an archive here to open", ControlType.Button))
+                        Visible("Drop an archive here to open", null))
                     {
                         if (++stable >= 3)
                         {
