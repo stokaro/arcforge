@@ -26,6 +26,10 @@ arcforge-platform-macos.workspace = true
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 arcforge-platform-linux.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Supply window titles and controls when the Wayland compositor delegates decorations.
+winit = { version = "=0.30.13", default-features = false, features = ["wayland-csd-adwaita"] }
+
 [target.'cfg(windows)'.dependencies]
 arcforge-platform-windows.workspace = true
 

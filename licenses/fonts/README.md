@@ -6,6 +6,8 @@ Hack, Ubuntu Light, and the egui icon subset are unconditional upstream font ass
 
 ArcForge also embeds the unmodified legacy Open Sans Regular and Semibold Version 1.10 files from Debian fonts-open-sans 1.11-2. Their separate [Apache-2.0 license](OpenSans-Apache-2.0.txt), [original copyright records](OpenSans-NOTICE.txt), and [exact source/hash inventory](../../docs/reference/typography.md) apply to those files. System Apple/Microsoft fonts are read on the user's machine and are not redistributed.
 
+The Linux Wayland client decoration can fall back to the unmodified [Cantarell Regular embedded by sctk-adwaita 0.10.1](https://github.com/PolyMeilex/sctk-adwaita/blob/d5f343c45c04d4a026db57f76760819b7325db00/src/title/Cantarell-Regular.ttf). Its original copyright records appear below and the full [SIL Open Font License 1.1](OFL.txt) applies to that font.
+
 ## Hack-Regular.ttf
 
 ### copyright
@@ -130,5 +132,38 @@ http://scripts.sil.org/OFL
 
 ````text
 emoji
+````
+
+## Cantarell-Regular.ttf
+
+### copyright
+
+````text
+Copyright (c) 2009-2011, Understanding Limited (dave@understandinglimited.com),
+Copyright (c) 2010-2011, Jakub Steiner (jimmac@gmail.com).
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+````
+
+### family
+
+````text
+Cantarell
+````
+
+### license
+
+````text
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+````
+
+### license_url
+
+````text
+http://scripts.sil.org/OFL
 ````
 
