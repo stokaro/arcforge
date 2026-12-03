@@ -9088,3 +9088,55 @@ fn progress_shows_bytes_alone_when_the_total_is_unknown() {
     // A recorded size that the data passes is not a total either.
     assert_eq!(bytes_progress(2048, 1024), "2.0 KiB");
 }
+
+#[test]
+fn cell_text_that_does_not_fit_ends_or_breaks_with_an_ellipsis() {
+    let context = egui::Context::default();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        let measure = |text: &str| {
+            ui.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(
+                        text.to_owned(),
+                        typography::regular(METRICS.body),
+                        egui::Color32::WHITE,
+                    )
+                    .size()
+                    .x
+            })
+        };
+        let name = "2026-11-29.txt";
+        let full = measure(name);
+        assert_eq!(elide(ui, name, full, Elision::End), name);
+        assert_eq!(elide(ui, name, full + 10.0, Elision::Middle), name);
+
+        let width = full * 0.7;
+        let end = elide(ui, name, width, Elision::End);
+        assert!(
+            end.ends_with('…') && name.starts_with(end.trim_end_matches('…')),
+            "{end}"
+        );
+        assert!(measure(&end) <= width, "{end}");
+        let middle = elide(ui, name, width, Elision::Middle);
+        let (head, tail) = middle.split_once('…').expect("ellipsis");
+        assert!(name.starts_with(head) && name.ends_with(tail), "{middle}");
+        assert!(
+            tail.ends_with(".txt") || tail.len() >= head.len() - 1,
+            "{middle}"
+        );
+        assert!(measure(&middle) <= width, "{middle}");
+        // One more character would no longer fit.
+        assert!(measure(&format!("{}…", &name[..end.len() - '…'.len_utf8() + 1])) > width);
+
+        // Cuts fall between characters, never inside one.
+        let wide = "Привет 𐐷 мир.txt";
+        for share in [0.2, 0.5, 0.8] {
+            for elision in [Elision::End, Elision::Middle] {
+                let cut = elide(ui, wide, measure(wide) * share, elision);
+                assert!(cut.contains('…'), "{cut}");
+            }
+        }
+        assert_eq!(elide(ui, name, 0.0, Elision::Middle), "…");
+    });
+    output.textures_delta.clear();
+}

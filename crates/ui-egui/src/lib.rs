@@ -6706,7 +6706,7 @@ impl ArchiveWorkspace {
                                     } else {
                                         Cow::Borrowed(name.as_str())
                                     };
-                                    let _text = paint_cell(ui, name_rect, &visible_name, color, false);
+                                    let _text = paint_name_cell(ui, name_rect, &visible_name, color);
                                     #[cfg(feature = "native-capture")]
                                     self.capture_names.push((row_full_path(&document, row), _text));
                                 }
@@ -9689,6 +9689,69 @@ fn fit_list_path<'a>(ui: &egui::Ui, width: f32, path: &'a str) -> Cow<'a, str> {
 }
 
 /// Paint one cell's text and return where the text is drawn.
+/// Where a list cuts text that does not fit its cell.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Elision {
+    Middle,
+    End,
+}
+
+/// Finder cuts a long name in the middle, which keeps its extension; the
+/// Explorer and GTK file lists cut it at the end.
+const NAME_ELISION: Elision = if cfg!(target_os = "macos") {
+    Elision::Middle
+} else {
+    Elision::End
+};
+
+/// `text` cut with an ellipsis so that it fits `width` points, or whole
+/// when it fits. Cuts fall between characters.
+fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<'a, str> {
+    let measure = |text: String| {
+        ui.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(
+                    text,
+                    typography::regular(METRICS.body),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x
+        })
+    };
+    if measure(text.to_owned()) <= width {
+        return Cow::Borrowed(text);
+    }
+    let bounds: Vec<usize> = text
+        .char_indices()
+        .map(|(index, _)| index)
+        .chain([text.len()])
+        .collect();
+    let characters = bounds.len() - 1;
+    let cut = |keep: usize| match elision {
+        Elision::End => format!("{}…", &text[..bounds[keep]]),
+        Elision::Middle => {
+            let tail = keep / 2;
+            format!(
+                "{}…{}",
+                &text[..bounds[keep - tail]],
+                &text[bounds[characters - tail]..]
+            )
+        }
+    };
+    // The most characters that fit with the ellipsis.
+    let (mut fits, mut over) = (0, characters);
+    while over - fits > 1 {
+        let keep = fits + (over - fits) / 2;
+        if measure(cut(keep)) <= width {
+            fits = keep;
+        } else {
+            over = keep;
+        }
+    }
+    Cow::Owned(cut(fits))
+}
+
 fn paint_cell(
     ui: &egui::Ui,
     rect: egui::Rect,
@@ -9696,7 +9759,29 @@ fn paint_cell(
     color: egui::Color32,
     right: bool,
 ) -> egui::Rect {
+    paint_elided_cell(ui, rect, text, color, right, Elision::End)
+}
+
+/// A file name in its cell, cut as the platform's file list cuts it.
+fn paint_name_cell(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    text: &str,
+    color: egui::Color32,
+) -> egui::Rect {
+    paint_elided_cell(ui, rect, text, color, false, NAME_ELISION)
+}
+
+fn paint_elided_cell(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    text: &str,
+    color: egui::Color32,
+    right: bool,
+    elision: Elision,
+) -> egui::Rect {
     let rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
+    let text = elide(ui, text, rect.width(), elision);
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
         .text(
