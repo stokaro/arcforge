@@ -167,21 +167,26 @@ pub fn has_session_bus() -> bool {
 }
 
 /// Show the desktop's application chooser for `file` through the OpenURI
-/// portal (`OpenFile` with `ask`), which opens the file with the
-/// application picked there. `parent` is the portal's window identifier,
-/// such as `x11:1e00007`, or empty. Blocks until the portal takes the
-/// request, so call it off the event loop.
+/// portal (`OpenFile` with `ask`), which opens the file with the user's
+/// choice. Keep the parent export alive until the dialog answers. False
+/// means the user canceled. Call this off the event loop.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-pub fn choose_application(file: &std::path::Path, parent: &str) -> Result<(), String> {
+pub fn choose_application(
+    file: &std::path::Path,
+    parent: Option<&WindowExport>,
+) -> Result<bool, String> {
     let file = std::fs::File::open(file).map_err(|error| error.to_string())?;
-    async_io::block_on(portal::open_file(&file, parent)).map_err(|error| match error {
-        zbus::Error::MethodError(name, _, _)
-            if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown" =>
-        {
-            "No desktop portal".to_owned()
-        }
-        error => error.to_string(),
-    })
+    match async_io::block_on(portal::open_file(&file, parent)) {
+        Ok(()) => Ok(true),
+        Err(
+            ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled)
+            | ashpd::Error::Portal(
+                ashpd::PortalError::Cancelled(_) | ashpd::PortalError::WindowDestroyed(_),
+            ),
+        ) => Ok(false),
+        Err(ashpd::Error::PortalNotFound(_)) => Err("No desktop application chooser".to_owned()),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 /// The appearance the desktop asks applications to use.

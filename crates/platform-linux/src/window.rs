@@ -16,6 +16,11 @@ pub struct WindowExport {
 }
 
 impl WindowExport {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub(crate) fn portal_identifier(&self) -> &ashpd::WindowIdentifier {
+        &self.identifier
+    }
+
     /// `x11:HEX` or `wayland:HANDLE`.
     pub fn identifier(&self) -> String {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]

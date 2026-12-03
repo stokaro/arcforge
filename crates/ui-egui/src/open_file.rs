@@ -39,9 +39,11 @@ impl Handoff {
                 )
                 .map(|()| Some(Some(application.name.clone())))
                 .map_err(|error| ArchiveError::Io(format!("{}: {error}", application.name))),
-            Self::Chooser(chooser) => chooser(path)
-                .map(|()| Some(None))
-                .map_err(|error| ArchiveError::Io(format!("application chooser: {error}"))),
+            Self::Chooser(chooser) => match chooser(path) {
+                Ok(true) => Ok(Some(None)),
+                Ok(false) => Err(ArchiveError::Cancelled),
+                Err(error) => Err(ArchiveError::Io(format!("application chooser: {error}"))),
+            },
         }
     }
 }

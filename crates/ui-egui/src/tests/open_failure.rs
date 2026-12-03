@@ -71,7 +71,7 @@ impl crate::Applications for Apps {
         Ok(())
     }
 
-    fn chooser(&self, _: Option<raw_window_handle::RawWindowHandle>) -> Option<crate::Chooser> {
+    fn chooser(&self, _: crate::AlertParent) -> Option<crate::ChooserFuture> {
         None
     }
 }

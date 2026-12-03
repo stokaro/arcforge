@@ -162,28 +162,31 @@ async fn read(proxy: &Proxy<'_>, namespace: &str, key: &str) -> Option<OwnedValu
     proxy.call("Read", &(namespace, key)).await.ok()
 }
 
-/// Ask the OpenURI portal to open `file`, letting the user choose the
-/// application (`ask`). The portal answers with a request handle at once;
-/// the chooser and the launch follow in the desktop's own process.
-pub(super) async fn open_file(file: &std::fs::File, parent: &str) -> zbus::Result<()> {
-    let connection = Connection::session().await?;
-    let proxy = Proxy::new(
-        &connection,
-        DESTINATION,
-        PATH,
-        "org.freedesktop.portal.OpenURI",
-    )
-    .await?;
-    let mut options: HashMap<&str, Value<'_>> = HashMap::new();
-    options.insert("ask", Value::from(true));
-    options.insert("writable", Value::from(false));
-    let _request: zbus::zvariant::OwnedObjectPath = proxy
-        .call(
-            "OpenFile",
-            &(parent, zbus::zvariant::Fd::from(file), options),
+/// Wait for the OpenURI request's terminal response so the caller keeps
+/// both its temporary file and Wayland export alive while the chooser is open.
+pub(super) async fn open_file(
+    file: &std::fs::File,
+    parent: Option<&super::WindowExport>,
+) -> Result<(), ashpd::Error> {
+    use ashpd::desktop::open_uri::{OpenFileOptions, OpenURIProxy};
+
+    let proxy = OpenURIProxy::new().await?;
+    let version = proxy.version();
+    // Older portals ignore `ask` and could launch the default app instead.
+    if version < 3 {
+        return Err(ashpd::Error::RequiresVersion(3, version));
+    }
+    let mut options = OpenFileOptions::default();
+    options.ask = Some(true);
+    options.writeable = Some(false);
+    let request = proxy
+        .open_file(
+            parent.map(super::WindowExport::portal_identifier),
+            file,
+            options,
         )
         .await?;
-    Ok(())
+    request.response()
 }
 
 /// Ask the file manager to show `uri` selected in its folder.

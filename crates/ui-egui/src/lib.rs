@@ -53,7 +53,7 @@ pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
 pub use help::{Desktop, HelpItem, TrashFile};
-pub use open_with::{Application, Applications, Chooser};
+pub use open_with::{Application, Applications, Chooser, ChooserFuture};
 pub use preferences::settings_path;
 pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
 pub use row_menu::{ContextMenu, FilesAction, MenuCommand, MenuEntry};
@@ -622,7 +622,7 @@ pub struct ArchiveWorkspace {
     open_with: Option<open_with::OpenWith>,
     /// Open With > Other… for this entry, waiting for the window to prepare
     /// the platform's chooser.
-    open_with_chooser: Option<EntryId>,
+    open_with_chooser: Option<open_with::PendingChooser>,
     /// For Open With lookups to ask for a frame when a list arrives.
     open_with_context: Option<egui::Context>,
     help: help::Help,
@@ -1776,10 +1776,7 @@ impl ArchiveWorkspace {
         self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
         self.present_native_picker(parent, context);
-        if self.open_with_chooser.is_some() {
-            let window = parent.window_handle().ok().map(|handle| handle.as_raw());
-            self.service_open_with_chooser(window, context);
-        }
+        self.service_open_with_chooser(AlertParent::of(parent), context);
         if self.trash_request.is_some() {
             let window = parent.window_handle().ok().map(|handle| handle.as_raw());
             self.service_trash(window, context);
@@ -2009,7 +2006,9 @@ impl ArchiveWorkspace {
     }
 
     fn native_picker_pending(&self) -> bool {
-        self.native_picker_request.is_some() || self.native_picker.is_some()
+        self.native_picker_request.is_some()
+            || self.native_picker.is_some()
+            || self.open_with_chooser.is_some()
     }
 
     fn poll_native_picker(&mut self, context: &egui::Context) {
@@ -3812,7 +3811,11 @@ impl ArchiveWorkspace {
                 if cfg!(target_os = "macos") {
                     self.native_picker_request = Some(NativePickerPurpose::Application(entry));
                 } else {
-                    self.open_with_chooser = Some(entry);
+                    self.open_with_chooser = Some(open_with::PendingChooser::new(
+                        entry,
+                        self.generation,
+                        context,
+                    ));
                 }
                 return;
             }

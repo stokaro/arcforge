@@ -63,8 +63,8 @@ impl arcforge_ui_egui::Applications for Platform {
     /// Other… does.
     fn chooser(
         &self,
-        _parent: Option<raw_window_handle::RawWindowHandle>,
-    ) -> Option<arcforge_ui_egui::Chooser> {
+        _parent: arcforge_ui_egui::AlertParent,
+    ) -> Option<arcforge_ui_egui::ChooserFuture> {
         None
     }
 
@@ -114,15 +114,15 @@ impl arcforge_ui_egui::Applications for Platform {
 
     fn chooser(
         &self,
-        parent: Option<raw_window_handle::RawWindowHandle>,
-    ) -> Option<arcforge_ui_egui::Chooser> {
-        let owner = match parent {
+        parent: arcforge_ui_egui::AlertParent,
+    ) -> Option<arcforge_ui_egui::ChooserFuture> {
+        let owner = match parent.window {
             Some(raw_window_handle::RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
             _ => None,
         };
-        Some(Box::new(move |path: &std::path::Path| {
-            arcforge_platform_windows::choose_application(path, owner)
-        }))
+        let chooser: arcforge_ui_egui::Chooser =
+            Box::new(move |path| arcforge_platform_windows::choose_application(path, owner));
+        Some(Box::pin(std::future::ready(chooser)))
     }
 }
 
@@ -165,24 +165,24 @@ impl arcforge_ui_egui::Applications for Platform {
 
     fn chooser(
         &self,
-        parent: Option<raw_window_handle::RawWindowHandle>,
-    ) -> Option<arcforge_ui_egui::Chooser> {
-        // The portal's identifier for an X11 window; a Wayland surface
-        // needs an exported handle (xdg-foreign), which winit has not, so
-        // the chooser opens without a parent there.
-        let parent = match parent {
-            Some(raw_window_handle::RawWindowHandle::Xlib(handle)) => {
-                format!("x11:{:x}", handle.window)
-            }
-            Some(raw_window_handle::RawWindowHandle::Xcb(handle)) => {
-                format!("x11:{:x}", handle.window.get())
-            }
-            _ => String::new(),
-        };
+        parent: arcforge_ui_egui::AlertParent,
+    ) -> Option<arcforge_ui_egui::ChooserFuture> {
         self.has_chooser().then(|| {
-            Box::new(move |path: &std::path::Path| {
-                arcforge_platform_linux::choose_application(path, &parent)
-            }) as arcforge_ui_egui::Chooser
+            Box::pin(async move {
+                let export = match parent.window {
+                    Some(window) => {
+                        arcforge_platform_linux::export_window_async(
+                            &window,
+                            parent.display.as_ref(),
+                        )
+                        .await
+                    }
+                    None => None,
+                };
+                Box::new(move |path: &std::path::Path| {
+                    arcforge_platform_linux::choose_application(path, export.as_ref())
+                }) as arcforge_ui_egui::Chooser
+            }) as arcforge_ui_egui::ChooserFuture
         })
     }
 
