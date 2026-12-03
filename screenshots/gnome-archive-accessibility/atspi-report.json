@@ -1,0 +1,452 @@
+{
+  "initial": [
+    {
+      "name": "Archive contents",
+      "role": "tree table",
+      "description": "",
+      "parent_role": "panel",
+      "states": [
+        "enabled",
+        "sensitive"
+      ],
+      "actions": []
+    },
+    {
+      "name": "Name",
+      "role": "column header",
+      "description": "",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Expand Documents",
+      "role": "push button",
+      "description": "",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Data",
+      "role": "table row",
+      "description": "Collapsed",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Documents",
+      "role": "table row",
+      "description": "Collapsed",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "README.txt",
+      "role": "table row",
+      "description": "README.txt",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    }
+  ],
+  "selected": [
+    {
+      "name": "Archive contents",
+      "role": "tree table",
+      "description": "",
+      "parent_role": "panel",
+      "states": [
+        "enabled",
+        "sensitive"
+      ],
+      "actions": []
+    },
+    {
+      "name": "Name",
+      "role": "column header",
+      "description": "",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Expand Documents",
+      "role": "push button",
+      "description": "",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Data",
+      "role": "table row",
+      "description": "Collapsed",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Documents",
+      "role": "table row",
+      "description": "Collapsed",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "README.txt",
+      "role": "table row",
+      "description": "README.txt",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable",
+        "selected"
+      ],
+      "actions": [
+        "click"
+      ]
+    }
+  ],
+  "expanded": [
+    {
+      "name": "Archive contents",
+      "role": "tree table",
+      "description": "",
+      "parent_role": "panel",
+      "states": [
+        "enabled",
+        "sensitive"
+      ],
+      "actions": []
+    },
+    {
+      "name": "Name",
+      "role": "column header",
+      "description": "",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Collapse Documents",
+      "role": "push button",
+      "description": "",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Data",
+      "role": "table row",
+      "description": "Collapsed",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Documents",
+      "role": "table row",
+      "description": "Expanded",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Guide.txt",
+      "role": "table row",
+      "description": "Documents/Guide.txt",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "README.txt",
+      "role": "table row",
+      "description": "README.txt",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable",
+        "selected"
+      ],
+      "actions": [
+        "click"
+      ]
+    }
+  ],
+  "collapsed": [
+    {
+      "name": "Archive contents",
+      "role": "tree table",
+      "description": "",
+      "parent_role": "panel",
+      "states": [
+        "enabled",
+        "sensitive"
+      ],
+      "actions": []
+    },
+    {
+      "name": "Name",
+      "role": "column header",
+      "description": "",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Expand Documents",
+      "role": "push button",
+      "description": "",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Data",
+      "role": "table row",
+      "description": "Collapsed",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Documents",
+      "role": "table row",
+      "description": "Collapsed",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "README.txt",
+      "role": "table row",
+      "description": "README.txt",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable",
+        "selected"
+      ],
+      "actions": [
+        "click"
+      ]
+    }
+  ],
+  "pointer_selection": [
+    {
+      "name": "Archive contents",
+      "role": "tree table",
+      "description": "",
+      "parent_role": "panel",
+      "states": [
+        "enabled",
+        "sensitive"
+      ],
+      "actions": []
+    },
+    {
+      "name": "Name",
+      "role": "column header",
+      "description": "",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Expand Documents",
+      "role": "push button",
+      "description": "",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Data",
+      "role": "table row",
+      "description": "Collapsed",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable",
+        "selected"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "Documents",
+      "role": "table row",
+      "description": "Collapsed",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    },
+    {
+      "name": "README.txt",
+      "role": "table row",
+      "description": "README.txt",
+      "parent_role": "tree table",
+      "states": [
+        "enabled",
+        "sensitive",
+        "focusable",
+        "selectable"
+      ],
+      "actions": [
+        "click"
+      ]
+    }
+  ],
+  "fixture_unchanged": true
+}

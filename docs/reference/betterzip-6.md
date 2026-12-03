@@ -604,6 +604,14 @@ returns focus to the previous editor, and an inline rename keeps its
 keyboard input. **Shift+F10** remains the archive row menu shortcut.
 [GNOME keyboard guidance](https://developer.gnome.org/hig/guidelines/keyboard.html) · [Openbox, GNOME, and Plasma window captures](../../screenshots/desktop-menu-keyboard/README.md)
 
+#### Linux archive row accessibility
+
+Outline exposes a named tree grid and virtual rows with stable identities
+across workspace reflow. Selection uses the row's selection state. Visible
+folder disclosures have named Expand and Collapse actions. The GNOME
+replay verified these through AT-SPI alongside pointer selection and the
+Inspector preview. [GNOME archive accessibility evidence](../../screenshots/gnome-archive-accessibility/README.md)
+
 ### Light and dark appearance — 2026-11-29
 
 **ArcForge decision (#173, #182):** ArcForge follows the system appearance by
