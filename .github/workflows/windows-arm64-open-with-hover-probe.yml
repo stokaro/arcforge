@@ -32,12 +32,17 @@ jobs:
         run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - name: Prepare pinned Windows software OpenGL driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Drive the repository's native GUI scenarios
+      - name: Drive the native GUI scenarios on an isolated interactive desktop
         continue-on-error: true
-        run: cargo xtask gui-capture --target $env:TARGET --directory "$env:RUNNER_TEMP/arcforge-arm64-menu"
+        run: ./scripts/probe_windows_capture_desktop.ps1 -Target $env:TARGET -Output "$env:RUNNER_TEMP/arcforge-arm64-menu"
       - name: Check the real Open With submenu and its bitmap
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'arcforge-arm64-menu'
+          $desktopLog = Get-Content -Raw (Join-Path $root 'desktop-probe.log')
+          if ($desktopLog -notmatch 'Capture process is on the active test desktop' -or
+              $desktopLog -notmatch 'Original desktop restored') {
+            throw "Could not verify the isolated interactive desktop: $desktopLog"
+          }
           $scene = '11-entry-context-menu'
           $reportPath = Join-Path $root "$scene-native-menu.stdout.log"
           if (-not (Test-Path -LiteralPath $reportPath)) {
