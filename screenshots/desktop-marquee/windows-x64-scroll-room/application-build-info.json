@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "source_commit": "e80b564f785adeda7e6120399c84976aa1360a75",
+  "source_dirty": false,
+  "target": "x86_64-pc-windows-msvc",
+  "target_manifest_sha256": "17d10fee0b0049249b82b0a8d26e3705c55b4b42adbf31fc507591585c8fac5e",
+  "version": "0.1.0-dev"
+}

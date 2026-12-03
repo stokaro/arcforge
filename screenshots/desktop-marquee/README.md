@@ -67,6 +67,35 @@ The command strip and inspector remain legible at this width. With both panes op
 
 The hosted Windows ARM64 window did not gain a usable foreground frame. Consumer Windows 11 x64, Windows ARM64, full Plasma Shell, and Wayland gesture captures remain open.
 
+### Release while scrolling is still possible
+
+The [Windows x64 replay](https://github.com/stokaro/arcforge/actions/runs/47144467005/attempts/2)
+launched the clean release bundle at `e80b564f785adeda7e6120399c84976aa1360a75`
+on Windows Server 2025, build 26100. The replay driver at
+`e67e50b693437767a4d6dd7d14a3650917d91b3d` generated a 320-entry
+fixture with `python scripts/generate_ui_fixture.py marquee-demo.zip --long-outline 320`.
+The 902 × 572 window was active at 96 DPI in light appearance. Eighteen
+rows fit in the viewport. The fixture remained byte-identical.
+
+| Gesture | Selected inside | Selected while held outside | After release and settling |
+| --- | ---: | ---: | --- |
+| Down, below the window | 8 | 90 | [95 selected, first visible row 78](windows-x64-scroll-room/down-03-released.png) |
+| Up, above the window | 6 | 41 | [47 selected, first visible row 45](windows-x64-scroll-room/up-03-released.png) |
+
+Both counts and first visible row indices stayed stable for the following
+800 ms, with additional rows available in each direction. The selected
+numbered filenames remain legible. The trailing metadata still needs
+horizontal scrolling at this width.
+
+The same attempt passed all 12 pane transitions across the disabled,
+enabled, and disabled-again system animation states, then restored the
+original setting. Both marquee gestures also passed on the first attempt.
+That attempt failed the separate motion check after a sample reported a
+31-pixel Inspector width following a zero-width sample during collapse.
+[Measurements](windows-x64-scroll-room/marquee.json) ·
+[Bundle manifest](windows-x64-scroll-room/application-build-info.json) ·
+[Full artifact](https://github.com/stokaro/arcforge/actions/runs/47144467005/artifacts/15745778489)
+
 ## macOS 26 ARM64
 
 The [native run](https://github.com/stokaro/arcforge/actions/runs/46881715244) launched the shipping ARM64 development bundle with a fresh portable settings directory in light appearance. The AppKit window measures 944 × 628 points at 1× on macOS 26.7.2 (25G332). The bundle source `b81fa90bc651cede78e69fa760d271ec1bf52bfc` has the same tree as main `ebe4ae3106ba18976e2de0f4a99bc0b5cc1009c3`. The [Quartz harness](https://github.com/stokaro/arcforge/blob/866beb1e0dbc4248b19fc0405153f44fb807e075/scripts/check_macos_marquee.swift) ran from a separate revision. The run generated the 100-entry ZIP with `python3 scripts/generate_ui_fixture.py marquee-demo.zip --long-outline` and checked that its SHA-256 stayed `75e4b65a7d2c9844fc4df4702ce951a3b9731d57d2f2258881edccfb24331aaa`.
