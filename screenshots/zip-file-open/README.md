@@ -41,3 +41,30 @@ the CRC-verified preview. On Linux a process-local text-file handler also
 records the bytes it received, which are compared independently with the source
 entry using Python's `zipfile`. Each run compares the source ZIP's SHA-256
 before and after the application opens the file.
+
+## Choose Notepad from Windows Open With
+
+On Windows Server 2025 x64 and Windows 11 ARM64, select
+`Documents/Guide.txt` in the fixture, right-click, hover over **Open with**
+and click **Notepad**. The baseline replay dispatched that native menu choice.
+`SHCreateItemFromParsingName` returned `0x80070057` for the extracted file's
+mixed-separator path, before it could reach the editor. The Shell accepted the
+same synthetic file with native separators in a separate call. The adapter
+normalizes the full path and passes it as native UTF-16.
+[Baseline replay](https://github.com/stokaro/arcforge/actions/runs/47195494666) ·
+[Shell API](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-shcreateitemfromparsingname)
+
+The [fixed replay](https://github.com/stokaro/arcforge/actions/runs/47195985202)
+used the pinned probe checkout `80e0cbc`, including production change
+`1f0a313` and the installed-icon change under review in
+[PR #428](https://github.com/stokaro/arcforge/pull/428). Both architectures ran
+at 96 DPI on an isolated interactive desktop. The observer checked the real
+native submenu at the item hit point and clicked it with `SendInput`.
+UI Automation's `TextPattern` independently read the active Notepad document.
+
+Both copies matched all 170 bytes extracted from the ZIP entry by the verifier.
+It checked the source ZIP hash after the handoff and confirmed ArcForge removed
+the copy on normal exit. The runner restored the original input desktop.
+This replay uses a short local path and the installed Notepad association.
+[Windows x64 report](https://github.com/stokaro/arcforge/actions/runs/47195985202/artifacts/15770712837) ·
+[Windows ARM64 report](https://github.com/stokaro/arcforge/actions/runs/47195985202/artifacts/15770817510)
