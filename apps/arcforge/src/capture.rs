@@ -523,6 +523,10 @@ impl Session {
                         && current == Scene::EntryMenu
                         && std::env::var("ARCFORGE_PROBE_NOTEPAD_HANDOFF").as_deref() == Ok("1")
                     {
+                        eprintln!(
+                            "arcforge Notepad handoff workspace error: {:?}",
+                            workspace.capture_error()
+                        );
                         self.finish(Ok(()), context);
                         return;
                     }
