@@ -31,7 +31,7 @@ use super::super::{
     ArchiveError, CancellationToken, DownloadMark, EntryId, StreamLimits, StreamProgress,
     StreamTotals, StreamedEntry,
 };
-use super::{DICTIONARY_LIMIT, MemberKind, RarSession, map_error, member_kind};
+use super::{DICTIONARY_LIMIT, MemberKind, RarSession, has_data, map_error, member_kind};
 
 /// Bytes a member's writer collects before it sends them on.
 const CHUNK_BYTES: usize = 256 * 1024;
@@ -157,7 +157,7 @@ impl Producer {
                             "member order differs from the opened listing",
                         ));
                     }
-                    if set.contains(&index) && member_kind(member) == MemberKind::File {
+                    if set.contains(&index) && has_data(member) {
                         Ok(ExtractionDecision::Extract(Box::new(ChannelWriter {
                             index,
                             buffer: Vec::new(),
@@ -302,7 +302,7 @@ impl<'a> RarEntries<'a> {
                 // larger dictionary, would stop the producer for the others.
                 (index..self.session.members.len())
                     .filter(|&later| {
-                        member_kind(&self.session.members[later]) == MemberKind::File
+                        has_data(&self.session.members[later])
                             && self.session.check_readable(later as EntryId).is_ok()
                     })
                     .collect()
@@ -348,7 +348,8 @@ impl<'a> RarEntries<'a> {
                 "cumulative streamed output bytes".into(),
             ));
         }
-        let index = usize::try_from(entry).map_err(|_| ArchiveError::EntryNotFound(entry))?;
+        // A hard link or copy reads the file it names.
+        let index = self.session.data_index(entry)?;
         self.ensure_producer(index)?;
         let mut producer = self.producer.take().expect("a producer was just set");
         let pumped = pump(
@@ -531,12 +532,17 @@ impl EntryStream for RarEntries<'_> {
             self.check()?;
             for entry in entries {
                 let member = self.session.member(entry)?;
-                if member.meta.is_directory {
+                // A RAR 5 link has no data: its target is in its header.
+                if member.meta.is_directory
+                    || matches!(member_kind(member), MemberKind::Link { header: true, .. })
+                {
                     continue;
                 }
                 self.session.check_readable(entry)?;
-                let index =
-                    usize::try_from(entry).map_err(|_| ArchiveError::EntryNotFound(entry))?;
+                // A hard link or copy reads the file it names. When the
+                // extraction also writes that file, it links or copies the
+                // written file, so the data is decoded once.
+                let index = self.session.data_index(entry)?;
                 self.pending.insert(index);
             }
             self.session.check_unchanged()?;
@@ -551,7 +557,7 @@ impl EntryStream for RarEntries<'_> {
         sink: &mut dyn Write,
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
-        if self.session.member(entry)?.meta.is_directory {
+        if member_kind(self.session.member(entry)?) == MemberKind::Directory {
             // A folder is only its header, whose CRC was checked when the
             // archive was opened.
             self.check()?;
@@ -578,16 +584,18 @@ impl EntryStream for RarEntries<'_> {
         if let MemberKind::Link {
             target,
             header: true,
+            ..
         } = member_kind(member)
         {
-            // A RAR 5 link has no data and no checksum: its target is in
-            // the header, which the header CRC already covered.
+            // A RAR 5 link has no data and no checksum of its own: its
+            // target is in its header, whose CRC32 was checked when the
+            // archive was opened (a header that fails it is not listed).
             self.check()?;
             sink.write_all(&target)?;
             return Ok(StreamedEntry {
                 entry_id: entry,
                 bytes_written: target.len() as u64,
-                crc32_verified: false,
+                crc32_verified: true,
             });
         }
         self.copy_entry(entry, sink, progress)

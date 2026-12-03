@@ -1,6 +1,6 @@
 //! Bounded read-only checks over an opened archive's verified entry streams.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::time::Instant;
 
@@ -8,8 +8,9 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::{
-    ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot, ArchiveStream,
-    CancellationToken, EntryAccess, EntryId, EntryKind, StreamLimits, StreamProgress, StreamTotals,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, ArchiveStream,
+    CancellationToken, EntryAccess, EntryId, EntryKind, EntryLink, StreamLimits, StreamProgress,
+    StreamTotals,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -189,6 +190,19 @@ pub fn test_archive(
         written: 0,
     };
     let total = ids.len();
+    // A hard link or copy holds the data of the entry it names. When this
+    // test reads that entry, the link takes its result rather than reading
+    // the same data again, which in a solid archive means decoding from the
+    // start.
+    let linked = |entry: &ArchiveEntry| match entry.link {
+        Some(EntryLink::HardLink { source } | EntryLink::Copy { source }) => Some(source),
+        _ => None,
+    };
+    let named: HashSet<EntryId> = ids
+        .iter()
+        .filter_map(|&id| snapshot.entry(id).and_then(linked))
+        .collect();
+    let mut results: HashMap<EntryId, (EntryVerdict, Option<String>)> = HashMap::new();
     let mut entries = Vec::with_capacity(total);
     let mut stopped = None;
     for id in ids {
@@ -199,6 +213,8 @@ pub fn test_archive(
         }
         let (verdict, sha256) = if stopped.is_some() {
             (EntryVerdict::NotTested, None)
+        } else if let Some(result) = linked(entry).and_then(|source| results.get(&source)) {
+            result.clone()
         } else {
             let before = run.decoded();
             let done = entries.len();
@@ -218,6 +234,9 @@ pub fn test_archive(
                 Err(Stop::Fatal(error)) => return Err(error),
             }
         };
+        if named.contains(&id) {
+            results.insert(id, (verdict.clone(), sha256.clone()));
+        }
         entries.push(TestedEntry {
             entry_id: id,
             name: entry.name.display.clone(),

@@ -48,8 +48,8 @@ use zip::{HasZipMetadata, ZipReadOptions};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
     ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, CommentChoice,
-    EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, FilenameChoice, FilenamePolicy,
-    FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive,
+    EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryLink, FilenameChoice,
+    FilenamePolicy, FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive,
     ProviderDescriptor, ProviderSource, Publication, StreamLimits, Utf8EntryMetadata,
     WrittenArchive, resolve_names,
 };
@@ -540,7 +540,9 @@ impl ArchiveSession for SourceState {
         let record = self.record(id)?;
         match access {
             EntryAccess::Preview => check_previewable(record),
-            EntryAccess::Extract => stream::check_streamable(record, false),
+            // A link is extracted as a link: its target is read with
+            // `verify_entry`, never written out as a file.
+            EntryAccess::Extract => stream::check_streamable(record, true),
         }
     }
 
@@ -915,6 +917,12 @@ fn build_entries(
                 checksums: vec![EntryChecksum::crc32(raw.crc32())],
                 codec: Some(codec_name(raw.method())),
             },
+            // A ZIP link made on Unix stores its target as its data.
+            link: (kind == EntryKind::Symlink).then_some(EntryLink::Symbolic {
+                target: None,
+                directory: None,
+                junction: false,
+            }),
         });
     }
     add_collision_warnings(&mut entries, records, cancel, started, timeout)?;

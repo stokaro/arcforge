@@ -413,7 +413,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### RAR (`rar`)
 
-Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Reading, testing and extracting RAR 1.3 to 7, and creating RAR 4 and RAR 5. Passwords are #49, volumes #84, links #417, editing and repair #83.
+Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Reading, testing and extracting RAR 1.3 to 7, and creating RAR 4 and RAR 5. Passwords are #49, volumes #84, editing and repair #83.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -421,9 +421,9 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 | list | partial |  | Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. The first part of a volume set is refused (#84); an archive whose headers are encrypted asks for a password that cannot be given yet (#49). |
 | metadata | partial |  | Info shows the version, solid and locked flags, recovery record, comment and each entry's method, dictionary, host, times, attributes, CRC32 or BLAKE2sp and link target. |
 | read_stream | partial |  | Preview and Hash decode one file; in a solid archive the files before it are decoded too, as RAR itself does. |
-| raw_extract | partial |  | Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Encrypted files need passwords (#49); links, hard links and file copies are listed and not written (#417). |
+| raw_extract | partial |  | Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Symbolic links and junctions are created when their target stays inside the destination and refused otherwise; a hard link links to its file and a file copy copies it, or either is decoded from the archive when its file is not extracted. Encrypted files need passwords (#49). |
 | transformed_export | unsupported |  | RAR stores each payload as a file; there is no decoded or converted representation to export. |
-| test | partial |  | Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one; a RAR 5 link is verified by its header. Encrypted files are reported as needing a password (#49). |
+| test | partial |  | Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one. An older link, whose target is its data, is checked the same way; a RAR 5 link is verified by its header, whose CRC32 is checked on opening, and a hard link or file copy by the file it names. Encrypted files are reported as needing a password (#49). |
 | create | partial |  | New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). Passwords are #49; volumes and recovery records are not offered yet. |
 | rewrite | planned | #83, #402 | rars renames, deletes, adds, sets comments and locks; Save does not offer it yet. |
 | repair | planned | #83 | rars rebuilds damaged data from a recovery record; Repair is not offered yet. Writing a recovery record into a new archive is part of creating it, not repair. |

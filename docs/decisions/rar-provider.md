@@ -147,8 +147,10 @@ description, and the bytes official RAR writes.
   (`crates/core/src/archive/rar`), and its notices ship with ArcForge.
 - The format support records list RAR reading, testing, extraction and
   creation as partial, with the remaining work linked: passwords #49,
-  volumes #84, links #417, and editing and repair #83. Creation writes RAR 5
-  or RAR 4 with the `RarLike` levels, so sizes match RAR's at each level.
+  volumes #84, and editing and repair #83. Creation writes RAR 5 or RAR 4
+  with the `RarLike` levels, so sizes match RAR's at each level. Links, hard
+  links and file copies are extracted under the shared link rules since
+  #417.
 
 ## Follow-ups
 

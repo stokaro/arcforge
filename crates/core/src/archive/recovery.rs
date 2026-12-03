@@ -741,6 +741,7 @@ fn entries(
                     },
                     codec: Some(super::provider::codec_name(record.method)),
                 },
+                link: None,
             })
         })
         .collect()

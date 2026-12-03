@@ -2383,6 +2383,7 @@ impl ArchiveProvider for FixtureProvider {
                         checksums: vec![EntryChecksum::crc32(crc32)],
                         codec: None,
                     },
+                    link: None,
                 }],
                 compressed_size: 4,
                 uncompressed_size: 4,

@@ -13,10 +13,10 @@ use sha2::{Digest, Sha256};
 
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
-    ChecksumAlgorithm, EntryKind, EntryVerdict, ExtractionLimits, ExtractionSelection,
-    ExtractionStatus, FilenamePolicy, IntegrityMode, NameState, OpenFailure, StreamLimits,
-    archive_properties, begin_stream, diagnose_open, entry_properties, extract_archive,
-    open_archive, preview_entry, test_archive,
+    ChecksumAlgorithm, EntryAccess, EntryKind, EntryLink, EntryVerdict, ExtractionLimits,
+    ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode, NameState, OpenFailure,
+    StreamLimits, archive_properties, begin_stream, diagnose_open, entry_properties,
+    extract_archive, open_archive, preview_entry, test_archive,
 };
 use super::super::{CreateFormat, CreateOptions, CreatePhase, create_archive};
 use super::{RarVersion, RarWriteOptions, SOLID_RAR4_WARNING};
@@ -361,7 +361,7 @@ fn a_volume_is_refused_with_the_volume_issue() {
 }
 
 #[test]
-fn links_are_listed_as_links_and_not_extracted_as_files() {
+fn links_are_listed_as_links_with_their_targets() {
     let snapshot = open(&fixture("rar50/wild/symlink.rar")).unwrap();
     let kinds: Vec<_> = snapshot
         .entries
@@ -378,8 +378,25 @@ fn links_are_listed_as_links_and_not_extracted_as_files() {
         ]
     );
     let link = &snapshot.entries[1];
+    assert_eq!(
+        link.link,
+        Some(EntryLink::Symbolic {
+            target: Some("file.txt".into()),
+            directory: Some(false),
+            junction: false,
+        })
+    );
+    assert!(matches!(
+        &snapshot.entries[2].link,
+        Some(EntryLink::Symbolic {
+            directory: Some(true),
+            ..
+        })
+    ));
+    // Extracted as a link; never previewed as a document.
     let properties = entry_properties(&snapshot, link);
-    assert!(!properties.payload_read_supported);
+    assert!(properties.payload_read_supported);
+    assert!(snapshot.check_entry(EntryAccess::Preview, 1).is_err());
     let value = |label| {
         properties
             .format_details
@@ -389,6 +406,64 @@ fn links_are_listed_as_links_and_not_extracted_as_files() {
     };
     assert_eq!(value("Link"), Some("Unix symbolic link"));
     assert_eq!(value("Target"), Some("file.txt"));
+
+    // Test verifies a RAR 5 link by its header, whose CRC32 was checked
+    // when the archive was opened.
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(
+        report.entries.iter().all(|entry| entry.verdict.verified()),
+        "{:?}",
+        report.entries
+    );
+    assert_eq!(
+        report.entries[1].verdict,
+        EntryVerdict::Verified { bytes: 8 }
+    );
+
+    // Extraction creates the link, or on Windows without Developer Mode
+    // reports it as not created; it never writes the target as a file.
+    let scratch = Scratch::new();
+    let out = scratch.0.join("out");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &out,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(report.files_written, 1);
+    match fs::symlink_metadata(out.join("symlink.txt")) {
+        Ok(metadata) => {
+            assert!(metadata.file_type().is_symlink());
+            assert_eq!(
+                fs::read_link(out.join("symlink.txt")).unwrap(),
+                Path::new("file.txt")
+            );
+            assert_eq!(fs::read(out.join("symlink.txt")).unwrap(), b"1234\n");
+        }
+        Err(error) => {
+            if !cfg!(windows) {
+                panic!("the link is missing: {error}");
+            }
+            assert!(
+                report
+                    .skipped
+                    .iter()
+                    .any(|skipped| skipped.path == "symlink.txt")
+            );
+        }
+    }
 }
 
 #[test]
@@ -1035,3 +1110,5 @@ fn only_solid_rar4_warns_that_libarchive_cannot_open_it() {
     assert_eq!(warned(RarVersion::Rar5, 5, true), None);
     assert!(SOLID_RAR4_WARNING.contains("libarchive"));
 }
+
+mod links;

@@ -877,7 +877,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::RawExtract,
                 S::Partial,
                 RAR_PROVIDER,
-                "Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Encrypted files need passwords (#49); links, hard links and file copies are listed and not written (#417).",
+                "Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Symbolic links and junctions are created when their target stays inside the destination and refused otherwise; a hard link links to its file and a file copy copies it, or either is decoded from the archive when its file is not extracted. Encrypted files need passwords (#49).",
             ),
             not_offered(
                 O::TransformedExport,
@@ -889,7 +889,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Test,
                 S::Partial,
                 RAR_PROVIDER,
-                "Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one; a RAR 5 link is verified by its header. Encrypted files are reported as needing a password (#49).",
+                "Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one. An older link, whose target is its data, is checked the same way; a RAR 5 link is verified by its header, whose CRC32 is checked on opening, and a hard link or file copy by the file it names. Encrypted files are reported as needing a password (#49).",
             ),
             offered(
                 O::Create,
@@ -949,8 +949,8 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         codecs: RAR_CODECS,
-        pending: &[83, 84, 49, 417],
-        boundary: "Reading, testing and extracting RAR 1.3 to 7, and creating RAR 4 and RAR 5. Passwords are #49, volumes #84, links #417, editing and repair #83.",
+        pending: &[83, 84, 49],
+        boundary: "Reading, testing and extracting RAR 1.3 to 7, and creating RAR 4 and RAR 5. Passwords are #49, volumes #84, editing and repair #83.",
     },
     pending(
         "ar",

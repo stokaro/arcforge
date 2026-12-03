@@ -213,6 +213,7 @@ fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
             size: Some(size),
             ..Default::default()
         },
+        link: None,
     }
 }
 

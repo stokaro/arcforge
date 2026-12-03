@@ -3798,6 +3798,7 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         entries_planned: 1,
         completed_entries: vec![0],
         files_written: 1,
+        links_created: 0,
         directories_created: 0,
         directories_merged: 0,
         replaced: Vec::new(),

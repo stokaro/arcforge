@@ -253,3 +253,90 @@ fn create_refuses_rar_options_it_cannot_honor_before_writing() {
     ]);
     assert_eq!(separate.status.code(), Some(2));
 }
+
+/// Links in a RAR 5 archive: a symbolic link inside the destination is
+/// created, an absolute one is refused, a hard link links to its file, and a
+/// file copy is a separate file with the same bytes.
+#[test]
+fn links_hard_links_and_copies_extract_under_the_link_rules() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("links.rar");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../vendor/rars/tests/fixtures/rar50/flat_links.rar"),
+        &path,
+    )
+    .unwrap();
+
+    let listed = success(cli("list", &path, &["--json"]));
+    let entry = |name: &str| {
+        listed["data"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"]["display"] == name)
+            .unwrap_or_else(|| panic!("{name} is listed"))
+            .clone()
+    };
+    assert_eq!(
+        entry("b/hard.txt")["link"],
+        json!({"type": "hard_link", "source": 0})
+    );
+    assert_eq!(
+        entry("b/copy.txt")["link"],
+        json!({"type": "copy", "source": 0})
+    );
+    assert_eq!(entry("a/sym.txt")["link"]["target"], "../c/target.txt");
+    assert!(entry("local.txt").get("link").is_none());
+
+    let tested = success(cli("test", &path, &["--json"]));
+    assert_eq!(tested["data"]["report"]["outcome"], "verified");
+
+    let output = fixture.0.join("out");
+    let report = success(extract(&path, &output, &[]));
+    let report = &report["data"]["report"];
+    assert_eq!(report["status"], "completed");
+    assert_eq!(report["files_written"], 3);
+    assert_eq!(report["skipped"][0]["path"], "a/abs.txt");
+    assert_eq!(report["skipped"][0]["reason"], "link_target_outside");
+    assert!(fs::symlink_metadata(output.join("a/abs.txt")).is_err());
+    assert_eq!(fs::read(output.join("b/copy.txt")).unwrap(), b"target\n");
+    assert_eq!(fs::read(output.join("b/hard.txt")).unwrap(), b"target\n");
+    let not_created = report["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|skipped| skipped["reason"] == "link_not_created")
+        .count();
+    // Windows creates symbolic links only in Developer Mode.
+    assert_eq!(
+        report["links_created"].as_u64().unwrap() as usize + not_created,
+        3
+    );
+    if cfg!(unix) {
+        assert_eq!(not_created, 0);
+        assert_eq!(
+            fs::read_link(output.join("a/sym.txt")).unwrap(),
+            Path::new("../c/target.txt")
+        );
+    }
+
+    let text = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("extract")
+        .arg("--output")
+        .arg(fixture.0.join("text"))
+        .arg("--")
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains("Files written: 3\n"), "{text}");
+    assert!(
+        text.contains("link target is outside the destination"),
+        "{text}"
+    );
+    if cfg!(unix) {
+        assert!(text.contains("Links created: 3\n"), "{text}");
+    }
+}

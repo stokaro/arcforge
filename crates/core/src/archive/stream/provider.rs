@@ -152,6 +152,7 @@ impl ArchiveProvider for StreamProvider {
                 checksums: facts.crc32.map(EntryChecksum::crc32).into_iter().collect(),
                 codec: Some(format.codec().into()),
             },
+            link: None,
         };
         let mut revision = Sha256::new();
         revision.update(format.id());

@@ -53,9 +53,10 @@ use super::registry::{
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED, EXTRACT_SHARED};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
-    EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, FormatCapabilities, FormatDetail, ModifiedTime, NameProvenance, NameResolution,
-    NameState, ProviderDescriptor, ProviderMetadataProperties, StreamLimits,
+    EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryLink, FilenameChoice,
+    FilenameEncoding, FilenamePolicy, FormatCapabilities, FormatDetail, ModifiedTime,
+    NameProvenance, NameResolution, NameState, ProviderDescriptor, ProviderMetadataProperties,
+    StreamLimits,
 };
 
 /// The provider ID in descriptors and support records.
@@ -209,7 +210,8 @@ impl ArchiveProvider for RarProvider {
         };
         cancel.check()?;
         let facts = ArchiveFacts::of(&archive, &members);
-        let entries = build_entries(&members, policy, detected, cancel)?;
+        let (sources, data) = resolve_references(&members);
+        let entries = build_entries(&members, &sources, policy, detected, cancel)?;
         let compressed_size = members.iter().map(|member| member.meta.packed_size).sum();
         let uncompressed_size = members
             .iter()
@@ -234,6 +236,8 @@ impl ArchiveProvider for RarProvider {
             stamp,
             archive,
             members,
+            sources,
+            data,
             detected,
             comment,
             facts,
@@ -400,53 +404,205 @@ fn dictionary_bytes(member: &ArchiveMember) -> Option<u64> {
 enum MemberKind {
     File,
     Directory,
-    /// A symbolic link or junction; the target is its data.
+    /// A symbolic link or junction. A RAR 5 link keeps its target in its
+    /// header; a RAR 2.9 to 4 link keeps it as its data, and `target` is
+    /// empty.
     Link {
         target: Vec<u8>,
         header: bool,
+        /// Whether the target is a folder, when the header says.
+        directory: Option<bool>,
+        /// A Windows link or junction, whose target separates its
+        /// components with `\`.
+        windows: bool,
+        junction: bool,
     },
     /// A hard link or a file copy, whose data is another member's.
     Reference {
         target: Vec<u8>,
         hard: bool,
     },
+    /// A RAR 5 redirection of a type this provider does not know.
+    UnknownLink,
 }
 
 fn member_kind(member: &ArchiveMember) -> MemberKind {
-    if member.meta.is_directory {
-        return MemberKind::Directory;
-    }
+    // The redirection comes first: a Windows link to a folder, and a
+    // junction, also carry the directory flag.
     if let ArchiveMemberDetail::Rar50Plus {
         redirection: Some(redirection),
         ..
     } = &member.detail
     {
+        let target = redirection.target_name.clone();
+        let directory = redirection.flags & 1 != 0;
         return match redirection.redirection_type {
+            1 | 2 => MemberKind::Link {
+                target,
+                header: true,
+                directory: Some(directory),
+                windows: redirection.redirection_type == 2,
+                junction: false,
+            },
+            3 => MemberKind::Link {
+                target,
+                header: true,
+                directory: Some(true),
+                windows: true,
+                junction: true,
+            },
             4 | 5 => MemberKind::Reference {
-                target: redirection.target_name.clone(),
+                target,
                 hard: redirection.redirection_type == 4,
             },
-            _ => MemberKind::Link {
-                target: redirection.target_name.clone(),
-                header: true,
-            },
+            _ => MemberKind::UnknownLink,
         };
     }
-    if member.is_legacy_unix_symlink() {
+    if member.meta.is_directory {
+        return MemberKind::Directory;
+    }
+    // As RAR and rars extract them, only a member made on Unix is a link;
+    // a BeOS member with the same mode is an ordinary file.
+    if member.is_legacy_unix_symlink() && member.meta.host_os == Some(3) {
         return MemberKind::Link {
             target: Vec::new(),
             header: false,
+            directory: None,
+            windows: false,
+            junction: false,
         };
     }
     MemberKind::File
 }
 
-fn entry_kind(kind: &MemberKind) -> EntryKind {
+/// Whether a member has data this provider decodes: a file, or a RAR 2.9
+/// to 4 link, whose target is its data.
+fn has_data(member: &ArchiveMember) -> bool {
+    matches!(
+        member_kind(member),
+        MemberKind::File | MemberKind::Link { header: false, .. }
+    )
+}
+
+/// For every member, the earlier member a hard link or file copy names,
+/// and the member whose data each one reads: itself for a file or a RAR 4
+/// link, the named member's for a hard link or copy. A hard link or copy
+/// names a member by its stored name, which must come earlier and have the
+/// same size, as RAR writes them; one that names no such member reads no
+/// data.
+fn resolve_references(members: &[ArchiveMember]) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
+    let mut sources = vec![None; members.len()];
+    let mut data = vec![None; members.len()];
+    let mut latest: std::collections::HashMap<&[u8], usize> = std::collections::HashMap::new();
+    for (index, member) in members.iter().enumerate() {
+        match member_kind(member) {
+            MemberKind::File => {
+                data[index] = Some(index);
+                latest.insert(&member.meta.name, index);
+            }
+            MemberKind::Link { header: false, .. } => data[index] = Some(index),
+            MemberKind::Reference { target, .. } => {
+                let source = latest.get(target.as_slice()).copied().filter(|&source| {
+                    members[source].meta.unpacked_size == member.meta.unpacked_size
+                });
+                if let Some(source) = source {
+                    sources[index] = Some(source);
+                    data[index] = data[source];
+                    // A later hard link or copy may name this one.
+                    latest.insert(&member.meta.name, index);
+                }
+            }
+            _ => {}
+        }
+    }
+    (sources, data)
+}
+
+/// The entry kind and link of a member, or a warning when the member is a
+/// link ArcForge cannot write, which then becomes a special entry.
+fn entry_kind(
+    kind: &MemberKind,
+    source: Option<usize>,
+) -> (EntryKind, Option<EntryLink>, Option<String>) {
     match kind {
-        MemberKind::File => EntryKind::File,
-        MemberKind::Directory => EntryKind::Directory,
-        MemberKind::Link { .. } => EntryKind::Symlink,
-        MemberKind::Reference { .. } => EntryKind::Special,
+        MemberKind::File => (EntryKind::File, None, None),
+        MemberKind::Directory => (EntryKind::Directory, None, None),
+        MemberKind::Link {
+            header: false,
+            directory,
+            junction,
+            ..
+        } => (
+            EntryKind::Symlink,
+            Some(EntryLink::Symbolic {
+                target: None,
+                directory: *directory,
+                junction: *junction,
+            }),
+            None,
+        ),
+        MemberKind::Link {
+            target,
+            directory,
+            windows,
+            junction,
+            ..
+        } => match std::str::from_utf8(target) {
+            Ok(text) => {
+                // A Windows target separates its components with `\`;
+                // extraction reads `/` on every system.
+                let text = if *windows {
+                    text.replace('\\', "/")
+                } else {
+                    text.to_owned()
+                };
+                (
+                    EntryKind::Symlink,
+                    Some(EntryLink::Symbolic {
+                        target: Some(text),
+                        directory: *directory,
+                        junction: *junction,
+                    }),
+                    Some(format!("Link to {}.", String::from_utf8_lossy(target))),
+                )
+            }
+            Err(_) => (
+                EntryKind::Special,
+                None,
+                Some("A link whose target is not UTF-8 text, as RAR 5 requires.".to_owned()),
+            ),
+        },
+        MemberKind::Reference { target, hard } => {
+            let what = if *hard { "Hard link to" } else { "Copy of" };
+            let target = String::from_utf8_lossy(target);
+            match source {
+                Some(source) => {
+                    let source = source as EntryId;
+                    let link = if *hard {
+                        EntryLink::HardLink { source }
+                    } else {
+                        EntryLink::Copy { source }
+                    };
+                    (
+                        EntryKind::File,
+                        Some(link),
+                        Some(format!("{what} {target}.")),
+                    )
+                }
+                None => (
+                    EntryKind::Special,
+                    None,
+                    Some(format!(
+                        "{what} {target}, which is not an earlier file of the same size in the archive."
+                    )),
+                ),
+            }
+        }
+        MemberKind::UnknownLink => (
+            EntryKind::Special,
+            None,
+            Some("A link of a type ArcForge does not know.".to_owned()),
+        ),
     }
 }
 
@@ -629,6 +785,7 @@ fn unix_mode(member: &ArchiveMember) -> Option<u32> {
 
 fn build_entries(
     members: &[ArchiveMember],
+    sources: &[Option<usize>],
     policy: &FilenamePolicy,
     detected: Option<FilenameEncoding>,
     cancel: &CancellationToken,
@@ -650,18 +807,8 @@ fn build_entries(
         if member.meta.is_split_before || member.meta.is_split_after {
             warnings.push("Continues in another volume of a volume set (#84).".to_owned());
         }
-        match &kind {
-            MemberKind::Reference { target, hard } => warnings.push(format!(
-                "{} {}; extract that entry instead.",
-                if *hard { "Hard link to" } else { "Copy of" },
-                String::from_utf8_lossy(target)
-            )),
-            MemberKind::Link {
-                target,
-                header: true,
-            } => warnings.push(format!("Link to {}.", String::from_utf8_lossy(target))),
-            _ => {}
-        }
+        let (entry_kind, link, note) = entry_kind(&kind, sources.get(index).copied().flatten());
+        warnings.extend(note);
         // A folder records 0, as in ZIP, so archive totals stay known.
         let size = Some(member.meta.unpacked_size);
         entries.push(ArchiveEntry {
@@ -678,10 +825,12 @@ fn build_entries(
             size: member.meta.unpacked_size,
             compression_method: 0,
             crc32: member_crc32(member).unwrap_or(0),
-            kind: entry_kind(&kind),
+            kind: entry_kind,
             unix_mode: mode.filter(|&mode| mode >> 16 == 0 && mode != 0),
             posix_permissions: mode.map(|mode| mode & 0o7777),
-            is_directory: member.meta.is_directory,
+            // A Windows link to a folder carries the directory flag, but it
+            // is a link, not a folder of the tree.
+            is_directory: entry_kind == EntryKind::Directory,
             encrypted: member.meta.is_encrypted,
             local_header_offset: 0,
             modified,
@@ -693,6 +842,7 @@ fn build_entries(
                 checksums: member_checksums(member),
                 codec: (!member.meta.is_directory).then(|| codec_id(member).to_owned()),
             },
+            link,
         });
     }
     Ok(entries)
@@ -802,6 +952,10 @@ pub(super) struct RarSession {
     stamp: Stamp,
     archive: Archive,
     members: Vec<ArchiveMember>,
+    /// For each member, the earlier member a hard link or copy names.
+    sources: Vec<Option<usize>>,
+    /// For each member, the member whose data it reads.
+    data: Vec<Option<usize>>,
     detected: Option<FilenameEncoding>,
     comment: Option<Vec<u8>>,
     facts: ArchiveFacts,
@@ -860,23 +1014,59 @@ impl RarSession {
             .ok_or(ArchiveError::EntryNotFound(id))
     }
 
-    /// Whether `id` has data this provider reads: a regular file that is
-    /// not encrypted and not split across volumes.
-    fn check_readable(&self, id: EntryId) -> Result<&ArchiveMember, ArchiveError> {
+    /// The member whose data `id` reads, and its index: the member itself
+    /// for a file or a RAR 2.9 to 4 link, whose target is its data, and the
+    /// file it names for a hard link or a file copy. The data must not be
+    /// encrypted or split across volumes.
+    fn data_member(&self, id: EntryId) -> Result<(usize, &ArchiveMember), ArchiveError> {
         let member = self.member(id)?;
         match member_kind(member) {
-            MemberKind::File => {}
+            MemberKind::File
+            | MemberKind::Link { header: false, .. }
+            | MemberKind::Reference { .. } => {}
             MemberKind::Directory => {
                 return Err(ArchiveError::Unsupported(
                     "directories have no file data".into(),
                 ));
             }
-            MemberKind::Link { .. } | MemberKind::Reference { .. } => {
+            MemberKind::Link { .. } => {
                 return Err(ArchiveError::Unsupported(
-                    "links and file references are not extracted".into(),
+                    "a RAR 5 link has no data; its target is in its header".into(),
+                ));
+            }
+            MemberKind::UnknownLink => {
+                return Err(ArchiveError::Unsupported(
+                    "links of this type are not read".into(),
                 ));
             }
         }
+        let index = usize::try_from(id)
+            .ok()
+            .and_then(|index| self.data.get(index).copied().flatten())
+            .ok_or_else(|| {
+                ArchiveError::Unsupported(
+                    "the hard link or copy names no earlier file of its size in the archive".into(),
+                )
+            })?;
+        let member = &self.members[index];
+        Self::check_data(member, id)?;
+        Ok((index, member))
+    }
+
+    /// The member whose data `id` reads, as [`Self::data_member`] checks it.
+    fn check_readable(&self, id: EntryId) -> Result<&ArchiveMember, ArchiveError> {
+        self.data_member(id).map(|(_, member)| member)
+    }
+
+    /// The index of the member whose data `id` reads.
+    fn data_index(&self, id: EntryId) -> Result<usize, ArchiveError> {
+        self.data_member(id).map(|(index, _)| index)
+    }
+
+    /// Whether this provider reads the data of `member`, for entry `id`:
+    /// not encrypted, not split across volumes and within the dictionary
+    /// limit.
+    fn check_data(member: &ArchiveMember, id: EntryId) -> Result<(), ArchiveError> {
         if member.meta.is_encrypted {
             return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
         }
@@ -892,7 +1082,7 @@ impl RarSession {
                 size_text(DICTIONARY_LIMIT)
             )));
         }
-        Ok(member)
+        Ok(())
     }
 
     fn format_details(&self) -> Vec<FormatDetail> {
@@ -1072,16 +1262,22 @@ impl ArchiveSession for RarSession {
     }
 
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        let kind = member_kind(self.member(id)?);
         match access {
-            EntryAccess::Preview => self.check_readable(id).map(|_| ()),
-            EntryAccess::Extract => {
-                let member = self.member(id)?;
-                if member.meta.is_directory {
-                    Ok(())
-                } else {
-                    self.check_readable(id).map(|_| ())
+            // A hard link or copy previews the file it names; a link is
+            // not opened as a document.
+            EntryAccess::Preview => {
+                if matches!(kind, MemberKind::Link { .. }) {
+                    return Err(ArchiveError::Unsupported("links are not previewed".into()));
                 }
+                self.data_member(id).map(|_| ())
             }
+            // Extraction creates a RAR 5 link from its header, and reads a
+            // RAR 4 link's target as its data, never writing it as a file.
+            EntryAccess::Extract => match kind {
+                MemberKind::Directory | MemberKind::Link { header: true, .. } => Ok(()),
+                _ => self.data_member(id).map(|_| ()),
+            },
         }
     }
 
@@ -1091,7 +1287,7 @@ impl ArchiveSession for RarSession {
         cancel: &CancellationToken,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         policy.validate().map_err(ArchiveError::Unsupported)?;
-        build_entries(&self.members, policy, self.detected, cancel)
+        build_entries(&self.members, &self.sources, policy, self.detected, cancel)
     }
 
     fn preview(
@@ -1101,7 +1297,8 @@ impl ArchiveSession for RarSession {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, ArchiveError> {
-        let member = self.check_readable(entry)?;
+        self.check_entry(EntryAccess::Preview, entry)?;
+        let (index, member) = self.data_member(entry)?;
         if member.meta.unpacked_size > limits.max_preview_bytes {
             return Err(ArchiveError::LimitExceeded(format!(
                 "entry needs {} bytes; whole-entry preview limit is {} bytes",
@@ -1109,7 +1306,6 @@ impl ArchiveSession for RarSession {
             )));
         }
         self.check_unchanged()?;
-        let index = usize::try_from(entry).map_err(|_| ArchiveError::EntryNotFound(entry))?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         // A solid member needs the members before it decoded; that work
         // counts against the compressed preview budget.

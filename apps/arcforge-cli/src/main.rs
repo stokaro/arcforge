@@ -2203,6 +2203,15 @@ fn preview_text(preview: &ExtractionPreview) -> String {
     text
 }
 
+/// The count of links an extraction created, when it created any.
+fn links_line(report: &ExtractionReport) -> String {
+    if report.links_created == 0 {
+        String::new()
+    } else {
+        format!("Links created: {}\n", report.links_created)
+    }
+}
+
 fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
     use arcforge_core::archive::SkipReason as R;
     match reason {
@@ -2212,6 +2221,9 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::InSkippedFolder => "folder skipped",
         R::Layout => "layout",
         R::Duplicate => "same name in a flat extraction",
+        R::LinkTargetOutside => "link target is outside the destination",
+        R::LinkTargetUnsupported => "link target cannot be written safely",
+        R::LinkNotCreated => "the system did not create the link",
     }
 }
 
@@ -2242,12 +2254,13 @@ fn extraction_report_output(
             Output {
                 code: 0,
                 text: format!(
-                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\nDirectories created: {}\nBytes written: {}\n{}{}\n{}",
+                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n{}{}\n{}",
                     snapshot_id,
                     metadata_revision,
                     escape_display(&report.destination),
                     report.completed_entries.len(),
                     report.files_written,
+                    links_line(&report),
                     report.directories_created,
                     report.bytes_written,
                     placement_lines(&report),
@@ -2287,12 +2300,13 @@ fn extraction_report_output(
         .map(ToString::to_string)
         .unwrap_or_else(|| "operation did not complete".into());
     let mut text = format!(
-        "arcforge-cli: extraction {status}: {}\nRetained output: {}\nCompleted entries: {} of {}\nFiles written: {}\nDirectories created: {}\nBytes written: {}\n",
+        "arcforge-cli: extraction {status}: {}\nRetained output: {}\nCompleted entries: {} of {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n",
         escape_display(&reason),
         escape_display(&report.destination),
         report.completed_entries.len(),
         report.entries_planned,
         report.files_written,
+        links_line(&report),
         report.directories_created,
         report.bytes_written,
     );
@@ -2689,6 +2703,7 @@ mod tests {
                 entries_planned: 2,
                 completed_entries: vec![0],
                 files_written: 1,
+                links_created: 0,
                 directories_created: 1,
                 directories_merged: 0,
                 replaced: Vec::new(),
@@ -2730,6 +2745,7 @@ mod tests {
             entries_planned: 1,
             completed_entries: vec![0],
             files_written: 1,
+            links_created: 0,
             directories_created: 0,
             directories_merged: 0,
             replaced: Vec::new(),

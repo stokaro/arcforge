@@ -142,6 +142,34 @@ pub struct ArchiveEntry {
     /// What the provider recorded, provider-neutrally. The ZIP-shaped
     /// fields above are zero where this says a value is unknown.
     pub container: EntryFacts,
+    /// What a link entry refers to, when the provider can say. Extraction
+    /// creates a symbolic link only for an entry that has this, and writes
+    /// a hard link or a copy after the entry it names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<EntryLink>,
+}
+
+/// What a link entry refers to.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EntryLink {
+    /// A symbolic link or a Windows junction, an entry of kind `Symlink`.
+    Symbolic {
+        /// The target as stored, with `/` between its components, or
+        /// `None` when the target is the entry's data (a ZIP or RAR 4
+        /// link), which extraction reads with `verify_entry`.
+        target: Option<String>,
+        /// Whether the target is a folder, when the archive records it.
+        directory: Option<bool>,
+        /// Stored as a Windows junction.
+        junction: bool,
+    },
+    /// A hard link to an earlier entry, an entry of kind `File` whose data
+    /// is that entry's.
+    HardLink { source: EntryId },
+    /// A copy of an earlier entry, an entry of kind `File` stored without
+    /// data of its own (`rar -oi`).
+    Copy { source: EntryId },
 }
 
 /// An entry's modification time as the archive records it.

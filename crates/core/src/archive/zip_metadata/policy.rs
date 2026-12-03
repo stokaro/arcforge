@@ -208,8 +208,8 @@ pub(in crate::archive) const EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGro
         },
         MetadataRule {
             field: LinksAndSpecialFiles,
-            action: Unsupported,
-            description: "Do not create links or special files. Identified symbolic links and special files block extraction.",
+            action: Transform,
+            description: "Create a symbolic link whose target stays inside the destination, after the files. Refuse an absolute or escaping target and write nothing in its place. Link a hard link to its file from the same extraction, or write it as a copy. Special files block extraction.",
         },
     ],
 };

@@ -308,7 +308,8 @@ pub trait EntryStream {
 
     /// Read an entry to its end into `sink` to check it, as `copy_entry`
     /// does, and also a symbolic link, whose target is its data. Extraction
-    /// never calls this, so a link is never written out as a file.
+    /// calls this only to read a link's target into memory and check it, so
+    /// a link is never written out as a file.
     fn verify_entry(
         &mut self,
         entry: EntryId,
