@@ -75,24 +75,24 @@ def run(binary, output):
         subprocess.run(['xdotool', 'mousemove', '--sync', str(x), str(y), 'click', '1'], check=True, timeout=5)
 
     try:
-        wait_frame((r'root\.txt', r'shelf'))
+        wait_frame((r'\broot', r'shelf'))
         key('alt+g')
         wait_frame((r'open folder', r'enclosing folder'), capture='01-go-at-root')
         key('Escape')
         click('shelf', min_x=180)
         key('Return')
-        wait_frame((r'child\.txt', r'branch'), (r'root\.txt',), capture='02-enter-selected-folder')
+        wait_frame((r'\bbranch', r'\b2 visible rows\b'), (r'\broot',), capture='02-enter-selected-folder')
         click('branch', min_x=180)
         key('Return')
-        wait_frame((r'leaf\.txt',), (r'child\.txt', r'root\.txt'), capture='03-enter-nested-folder')
+        wait_frame((r'shelf\s*/\s*branch',), (r'\bchild', r'\broot'), capture='03-enter-nested-folder')
         key('alt+g')
         wait_frame((r'enclosing folder',), capture='04-go-in-nested-folder')
         click('enclosing')
-        wait_frame((r'child\.txt', r'branch'), (r'leaf\.txt',), capture='05-enclosing-menu-item')
+        wait_frame((r'\bbranch', r'\b2 visible rows\b'), (r'shelf\s*/\s*branch',), capture='05-enclosing-menu-item')
         key('alt+Up')
-        wait_frame((r'root\.txt', r'shelf'), (r'child\.txt',), capture='06-enclosing-shortcut')
+        wait_frame((r'\broot', r'shelf'), (r'\bchild',), capture='06-enclosing-shortcut')
         key('alt+Left')
-        wait_frame((r'child\.txt', r'branch'), (r'root\.txt',), capture='07-back-to-previous-folder')
+        wait_frame((r'\bbranch', r'\b2 visible rows\b'), (r'\broot',), capture='07-back-to-previous-folder')
         assert hashlib.sha256(fixture.read_bytes()).digest() == digest
         report['source_unchanged'] = True
         report['status'] = 'captured'
