@@ -5794,11 +5794,16 @@ impl ArchiveWorkspace {
                         // Shape only the virtualized rows. Keep the widest known
                         // row so vertical scrolling cannot pull the horizontal
                         // position back when a long name leaves the viewport.
+                        let widths_started = std::time::Instant::now();
                         for row in &self.favorites_rows[range.clone()] {
                             self.favorites_content_width = self
                                 .favorites_content_width
                                 .max(favorites_row_width(ui, row, prioritize_names));
                         }
+                        let widths_elapsed = widths_started.elapsed();
+                        let rows_started = std::time::Instant::now();
+                        let mut tips_elapsed = std::time::Duration::ZERO;
+                        let visible = range.len();
                         let content_width = self.favorites_content_width.max(ui.available_width());
                         for index in range {
                             let row = &self.favorites_rows[index];
@@ -6000,6 +6005,7 @@ impl ArchiveWorkspace {
                                     label.as_str(),
                                 )
                             });
+                            let tip_started = std::time::Instant::now();
                             let tip = if let Some(status) = &row.status {
                                 format!(
                                     "{}\n{}",
@@ -6038,6 +6044,7 @@ impl ArchiveWorkspace {
                                     _ => native_path::display(&row.path),
                                 }
                             };
+                            tips_elapsed += tip_started.elapsed();
                             let (context_click, control_release) =
                                 row_menu::row_context_click(&response);
                             if context_click
@@ -6070,6 +6077,20 @@ impl ArchiveWorkspace {
                                 }
                             }
                         }
+                        let rows_elapsed = rows_started.elapsed();
+                        ui.ctx().data_mut(|data| {
+                            let id = egui::Id::new("divider-probe-files");
+                            let mut values = data.get_temp::<[f64; 4]>(id).unwrap_or_default();
+                            for (sum, value) in values.iter_mut().zip([
+                                visible as f64,
+                                widths_elapsed.as_secs_f64() * 1_000.0,
+                                rows_elapsed.as_secs_f64() * 1_000.0,
+                                tips_elapsed.as_secs_f64() * 1_000.0,
+                            ]) {
+                                *sum += value;
+                            }
+                            data.insert_temp(id, values);
+                        });
                     },
                 );
                 if let Some((row, anchor)) = row_menu {
