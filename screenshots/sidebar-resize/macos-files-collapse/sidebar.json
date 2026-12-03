@@ -1,0 +1,86 @@
+{
+  "app_source" : "cc672d2eaa2afe0ab47b5bc22917bda93555f949",
+  "commit" : "0c0159b93cb1333a5f1943770267328021a80ef4",
+  "os_version" : "Version 26.7.2 (Build 25G332)",
+  "transitions" : [
+    {
+      "body_edge" : 230,
+      "expected_edge" : 230,
+      "scale" : 1,
+      "scene" : "01-open",
+      "titlebar_edge" : 230,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 219,
+      "expected_edge" : 219,
+      "scale" : 1,
+      "scene" : "02-grabbed",
+      "titlebar_edge" : 219,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 195,
+      "expected_edge" : 195,
+      "scale" : 1,
+      "scene" : "03-resizing",
+      "titlebar_edge" : 195,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 160,
+      "expected_edge" : 160,
+      "scale" : 1,
+      "scene" : "04-minimum",
+      "titlebar_edge" : 160,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 160,
+      "expected_edge" : 160,
+      "scale" : 1,
+      "scene" : "05-near-midpoint",
+      "titlebar_edge" : 160,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 185,
+      "expected_edge" : 185,
+      "scale" : 1,
+      "scene" : "06-reversed-while-held",
+      "titlebar_edge" : 185,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 160,
+      "expected_edge" : 160,
+      "scale" : 1,
+      "scene" : "07-returned-to-minimum",
+      "titlebar_edge" : 160,
+      "window_width" : 944
+    },
+    {
+      "files_divider_visible" : false,
+      "held" : true,
+      "inspector_left" : 645,
+      "pointer_x_pt" : 72,
+      "scale" : 1,
+      "scene" : "08-collapsed-while-held"
+    },
+    {
+      "files_divider_visible" : false,
+      "held" : false,
+      "inspector_left" : 645,
+      "scale" : 1,
+      "scene" : "09-collapsed-after-release"
+    },
+    {
+      "body_edge" : 160,
+      "expected_edge" : 160,
+      "scale" : 1,
+      "scene" : "10-reopened-from-view-shortcut",
+      "titlebar_edge" : 160,
+      "window_width" : 944
+    }
+  ]
+}

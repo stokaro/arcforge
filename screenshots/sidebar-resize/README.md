@@ -45,6 +45,36 @@ sent to AppKit on every input frame. [Measurement trace](macos-26-live-resize/tr
 | [Narrow window](macos-26-live-resize/03-narrowed-window.png) | At 900 points, both edges follow the temporary cap. |
 | [Window restored](macos-26-live-resize/04-restored-window.png) | At 944 points, both edges return to the saved width within one point. |
 
+### Files divider collapse threshold
+
+The [native collapse replay](https://github.com/stokaro/arcforge/actions/runs/46999125115)
+built ArcForge from `cc672d2eaa2afe0ab47b5bc22917bda93555f949` on macOS
+26.7.2 (25G332), ARM64, at 1×. The
+[probe checkout](https://github.com/stokaro/arcforge/tree/0c0159b93cb1333a5f1943770267328021a80ef4)
+adds only capture code and its workflow to that application source.
+The original 944 × 628 composed PNGs include the native toolbar and
+window controls. The Light workspace starts without an archive and
+with Files at 230 points, Inspector at 300, and 32 synthetic pinned
+folders.
+
+1. Hold the Files divider along the Files heading. Move inward through
+   219 and 195 points to establish the normal drag. Continue to 125,
+   then 86 points. The sidebar and titlebar hold at 160 points.
+2. Move back to 185 points and then inward again to 86, without
+   releasing. Both edges move together and return to 160 points.
+3. Continue to 72 points, below the 80-point threshold. The pane closes
+   before mouse-up. The Inspector divider stays in place. Release and
+   use Command-B to reopen Files at 160 points.
+
+| Observed state | Original frame |
+| --- | --- |
+| Files at its 160-point minimum with the button held | [At minimum](macos-files-collapse/04-minimum.png) |
+| Files and titlebar edges back at 185 points during the same drag | [Reversed while held](macos-files-collapse/06-reversed-while-held.png) |
+| Files closed after crossing the midpoint and before release | [Collapsed while held](macos-files-collapse/08-collapsed-while-held.png) |
+| Files back at 160 points after Command-B | [Reopened](macos-files-collapse/10-reopened-from-view-shortcut.png) |
+
+[Ten-stage measurement report](macos-files-collapse/sidebar.json) · [Full capture artifact](https://github.com/stokaro/arcforge/actions/runs/46999125115/artifacts/15668773532)
+
 ## Windows Server 2025 x64 and Linux X11 x64
 
 The [native probe](https://github.com/stokaro/arcforge/actions/runs/46883832720) verified and unpacked the two [development bundles](https://github.com/stokaro/arcforge/actions/runs/46882126204) from PR #348. The package source `d8eb729f3291501d6bd5c6daa6a2c08b74143bcd` has the same tree `7a294ceb1856e14b308ead5858c6dd06c2d1d02c` as `c3c6d1a`. The [standalone probe checkout](https://github.com/stokaro/arcforge/tree/b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0) records the source used to operate those packages.
