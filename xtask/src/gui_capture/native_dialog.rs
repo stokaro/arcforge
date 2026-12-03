@@ -48,6 +48,7 @@ fn capture_checked(
         "66-new-stream-format" => Some(("StreamXz", "XZ")),
         "67-new-stream-level" => Some(("StreamLevel0", "Level 0")),
         "68-new-stream-review" => Some(("ChooseStreamDestination", "Choose Destination…")),
+        "72-new-rar-solid" => Some(("RarSolid", "Solid")),
         _ => None,
     };
     let buttons = alert_buttons(observed);
@@ -622,6 +623,38 @@ mod tests {
         assert!(validate(&alert, &alert_buttons(&json!({}))).is_err());
         alert["button_ids"] = json!([100, 2, 101]);
         assert!(validate(&alert, &buttons).is_err());
+    }
+
+    #[test]
+    fn the_solid_question_lists_its_choices_then_cancel_for_the_observer() {
+        // The observers check these buttons before they choose Solid:
+        // capture_windows_dialog.ps1 and capture_linux_dialog.py's RarSolid.
+        let observed = json!({
+            "new_archive_review": {
+                "question": "Solid Compression",
+                "actions": ["Not Solid", "Solid"],
+            }
+        });
+        assert_eq!(alert_buttons(&observed), ["Not Solid", "Solid", "Cancel"]);
+        assert_eq!(
+            alert_title(&observed, "Solid Compression"),
+            cfg!(target_os = "linux")
+        );
+        for script in [
+            include_str!("../../../scripts/capture_windows_dialog.ps1"),
+            include_str!("../../../scripts/capture_linux_dialog.py"),
+        ] {
+            assert!(script.contains("RarSolid"));
+        }
+        assert!(
+            include_str!("../../../scripts/capture_windows_dialog.ps1")
+                .contains("'RarSolid' { 'Not Solid|Solid|Cancel', 'Solid' }")
+        );
+        assert!(
+            include_str!("../../../scripts/capture_linux_dialog.py").contains(
+                r#""RarSolid": ("Solid Compression", "action-1:default:_Solid", "s", "Solid"),"#
+            )
+        );
     }
 
     #[cfg(not(target_os = "macos"))]

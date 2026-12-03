@@ -26,7 +26,7 @@ param(
     [switch]$WaitForExpiry,
     [switch]$OpenAgenda,
     [switch]$StageChanges,
-    [ValidateSet('CompressionOptions', 'Store', 'Automatic', 'ChooseDestination', 'StreamXz', 'StreamLevel0', 'ChooseStreamDestination')]
+    [ValidateSet('CompressionOptions', 'Store', 'Automatic', 'ChooseDestination', 'StreamXz', 'StreamLevel0', 'ChooseStreamDestination', 'RarSolid')]
     [string]$CreationAction
 )
 
@@ -80,6 +80,7 @@ try {
             'StreamXz' { 'gzip|XZ|Zstandard|Other Formats…|Cancel', 'XZ' }
             'StreamLevel0' { 'Level 0|Level 1|Level 2|Other Levels…|Cancel', 'Level 0' }
             'ChooseStreamDestination' { 'Choose Destination…|Compression Options…|Add More Inputs…|Cancel', 'Choose Destination…' }
+            'RarSolid' { 'Not Solid|Solid|Cancel', 'Solid' }
         }
         if ($Buttons -cne $ExpectedButtons) {
             throw 'The native New Archive action requires the exact review buttons.'

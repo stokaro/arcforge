@@ -601,6 +601,12 @@ pub struct ArchiveWorkspace {
     /// Scene 65 has scanned the cut-off fixture.
     #[cfg(feature = "native-capture")]
     capture_scan_requested: bool,
+    /// Scene 70 has opened the RAR fixture.
+    #[cfg(feature = "native-capture")]
+    capture_rar_open_requested: bool,
+    /// Scene 74 has opened the RAR whose headers are encrypted.
+    #[cfg(feature = "native-capture")]
+    capture_encrypted_open_requested: bool,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
     #[cfg(feature = "native-capture")]
@@ -834,6 +840,10 @@ impl ArchiveWorkspace {
             capture_test_requested: false,
             #[cfg(feature = "native-capture")]
             capture_scan_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_encrypted_open_requested: false,
             #[cfg(feature = "native-capture")]
             capture_add_requested: false,
             #[cfg(feature = "native-capture")]

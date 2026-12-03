@@ -7,7 +7,7 @@ use crate::open_failure::{FailureAction, Pending};
 
 /// A desktop that only records what it was asked to show.
 #[derive(Default)]
-struct Shown(std::sync::Mutex<Vec<PathBuf>>);
+pub(super) struct Shown(std::sync::Mutex<Vec<PathBuf>>);
 
 impl crate::Desktop for Shown {
     fn reveal(&self, path: &Path) -> Result<(), String> {
@@ -26,7 +26,7 @@ impl crate::Desktop for Shown {
 
 /// Application lists that record which type was asked and what opened.
 #[derive(Default)]
-struct Apps {
+pub(super) struct Apps {
     asked: std::sync::Mutex<Vec<String>>,
     opened: std::sync::Mutex<Vec<(PathBuf, String, String)>>,
 }

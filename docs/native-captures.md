@@ -65,10 +65,10 @@ On Windows, CI explicitly prepares the pinned Mesa software OpenGL driver
 described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
-On Windows, scenes 01, 02, 03, 41, 61, and 65 also attempt a full foreground
-window capture. The observer verifies the process, title, stable DWM bounds,
-and whether the caption is integrated or has the attached fallback menu.
-It records the display DPI and caption button hit codes. Review the title row
+On Windows, scenes 01, 02, 03, 41, 61, 65, 70, and 71 also attempt a full
+foreground window capture. The observer verifies the process, title, stable
+DWM bounds, and whether the caption is integrated or has the attached fallback
+menu. It records the display DPI and caption button hit codes. Review the title row
 and command strip in the composed image. An unavailable observer records its
 reason alongside the client capture.
 
@@ -119,6 +119,11 @@ macOS-specific.
 | `66-new-stream-format-native-window.png` and `67-new-stream-level-native-window.png` (all OSes) | None | New Archive plans the same Agenda.txt from the clean Meeting Pack.zip. The capture answers the review with Compression Options and that step with Single-File Formats before either dialog is shown, through the ordinary choice handler; scenes 55 and 56 already show both. The native dialogs offer gzip, XZ, Zstandard and Other Formats, then XZ levels 0 to 2 and Other Levels. The observer selects XZ and Level 0. |
 | `68-new-stream-review-native-window.png` (all OSes) | None | The review is titled Review New Compressed File and shows XZ level 0 and One file, without a ZIP, with the stream's metadata policy. The row names Agenda.txt without ZIP time or permissions, and the actions are Choose Destination, Compression Options, Add More Inputs and Cancel. The observer chooses a destination, and the capture supplies Agenda.txt.xz. |
 | `client/69-new-stream-created.png` (all OSes) | None | ArcForge opens the verified Agenda.txt.xz as one Agenda.txt row with the lzma2 method, and the Info tab lists the stream's CRC-64 check. The driver checks that Agenda.txt is unchanged and that no stream exists before this scene. The stream must equal the CLI's `create --format xz --level 0` output byte for byte, test as verified and decode with Python's lzma module. |
+| `client/70-rar-entry-details.png` (all OSes) | None | ArcForge opens `Field Notes.rar` in place of the clean Agenda.txt.xz. The harness decodes it from `tests/fixtures/rar-field-notes.hex`, the archive RAR 6.24 made with a recovery record, solid compression and a comment, and checks its SHA-256 before the run. The capture expands Field Notes/Data, selects readings.csv and shows the File tab. The readiness record requires the `rars` provider, the `rar5` codec, the recorded CRC32 e9e84636, the 1629-byte CRC-checked text preview, and the RAR rows Method Normal, Dictionary 1 MiB, Solid No and Host OS Unix. |
+| `client/71-rar-archive-info.png` (all OSes) | None | The same snapshot with the selection cleared and the Info tab chosen. It lists Version RAR 5, Solid Yes, Recovery record Yes and Dictionary 1 MiB, the Implementation row "Native Rust, bundled" and the reason Saving for RAR is planned. The archive comment is not part of this scene: the Info tab does not draw it, and the File tab shows it only with no selection. |
+| `72-new-rar-solid-native-window.png` (all OSes) | None | New Archive plans the Station Log folder, which the harness writes, from the clean Field Notes.rar. The capture answers the review with Compression Options, then RAR Archive, RAR 4 and Normal before any of those dialogs is shown, through the ordinary choice handler; scenes 55 and 56 show the first two steps. The native warning dialog Solid Compression explains solid compression and says that programs built on libarchive cannot open solid RAR 4 archives. The observer selects Solid. |
+| `73-new-rar-review-native-window.png` (all OSes) | None | The review is titled Review New RAR Archive, uses the warning icon, and shows 3 entries, RAR 4 · Normal · Solid · RAR archive, the RAR metadata policy, the same libarchive warning and the Station Log rows. The actions are Choose Destination, Compression Options, Add More Inputs and Cancel, without One ZIP per Input. The observer cancels, so no RAR is written. |
+| `74-encrypted-open-alert-native-window.png` (all OSes) | None | ArcForge opens `locked.rar`, a copy of rars's `rar50/header_encrypted.rar`, in place of the clean RAR. The native alert says “locked.rar” is encrypted. and refers to issue #49; with its list of entries encrypted there is no scan, so it offers Open in Default App and Show in Finder (or the platform's wording) with the technical reason attached. The harness captures it and answers Cancel. After scenes 70 to 74 the driver checks that both RAR fixtures and the Station Log files are unchanged and that the directory holds no other RAR. |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or the GTK alert helper's dialog and answers Cancel; the next scene requires both edits to remain staged |
@@ -223,9 +228,11 @@ The harness then waits for two actual renderer screenshot callbacks with the
 same ready state; it discards the first frame and saves the second. A UI layout
 pass alone does not count as a painted frame. There is no guessed loading sleep.
 PNG encoding and acknowledgement waits run on a separate writer thread. The
-application deadline is 180 seconds, the external process deadline is 210 seconds,
+application deadline is 285 seconds, the external process deadline is 300 seconds,
 and each scene acknowledgement is bounded to 45 seconds. The Intel macOS runner
-needed more than 120 seconds once scene 34 was added.
+needed more than 120 seconds once scene 34 was added, and the Windows ARM64
+runner needed about 200 seconds to reach scene 69 before the RAR scenes 70 to
+74 were added.
 
 Scenes 35 and 36 continue from New Folder. The capture creates
 `extract-into/Projects/` next to the fixtures with older copies of
@@ -396,7 +403,9 @@ AppKit sheet with its native button response. The destination callback waits
 until the driver has acknowledged the preceding review. Scene 60 also captures
 the native application window on macOS. Scenes 66–69 repeat the flow for a
 single-file XZ stream from the same input and supply `Agenda.txt.xz` as the
-destination.
+destination. Scenes 72 and 73 plan a folder as a solid RAR 4 archive: the
+observer chooses Solid in the warning dialog and cancels the review, so they
+need no destination.
 
 ### Windows and Linux native dialog observers
 

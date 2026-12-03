@@ -7843,6 +7843,8 @@ mod native_paths;
 mod open_failure;
 mod open_with;
 mod palette;
+#[cfg(feature = "native-capture")]
+mod rar_capture;
 mod relocation;
 mod staged_changes;
 mod support;

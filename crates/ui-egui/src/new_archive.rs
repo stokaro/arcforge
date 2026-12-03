@@ -700,6 +700,46 @@ impl ArchiveWorkspace {
         true
     }
 
+    /// Answer the planned review with Compression Options, then RAR Archive,
+    /// RAR 4 and Normal, before any of those alerts is presented. Each answer
+    /// is the action with that label in the step's own offer, given to the
+    /// ordinary choice handler, so a step that no longer offers the label
+    /// ends the wizard with an error instead of taking another path. Returns
+    /// whether the wizard moved on.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_open_rar_solid(&mut self, context: &egui::Context) -> bool {
+        let Some(creation) = &self.new_archive else {
+            return false;
+        };
+        if creation.step != Step::Review
+            || creation.alert_open()
+            || creation.stream().is_some()
+            || creation.rar().is_some()
+        {
+            return false;
+        }
+        let scroll = self.native_input_review.is_some();
+        for label in ["Compression Options…", "RAR Archive…", "RAR 4…", "Normal"] {
+            let offered = self
+                .new_archive
+                .as_ref()
+                .and_then(|creation| creation.offer(self.appearance, scroll));
+            let Some((index, choice)) = offered.and_then(|(alert, choices)| {
+                let index = alert
+                    .actions
+                    .iter()
+                    .position(|action| action.label == label)?;
+                Some((index, *choices.get(index)?))
+            }) else {
+                self.cancel_new_archive();
+                self.error = Some(format!("New Archive did not offer {label}"));
+                return true;
+            };
+            self.answer_creation_alert(NativeAlertAnswer::Action(index), Some(choice), context);
+        }
+        true
+    }
+
     pub(super) fn begin_new_archive(&mut self) {
         self.cancel_worker();
         self.new_archive = Some(NewArchive {

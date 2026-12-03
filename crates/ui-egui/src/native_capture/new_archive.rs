@@ -10,6 +10,11 @@ const CREATED_ARCHIVE: &str = "Meeting Pack.zip";
 /// The stream the observer's choices produce: XZ at level 0.
 const CREATED_STREAM: &str = "Agenda.txt.xz";
 const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
+/// The folder the harness writes for the RAR walkthrough.
+const RAR_INPUT: &str = "Station Log";
+/// The settings the observer's Solid choice produces after the capture
+/// chose RAR 4 and Normal.
+const RAR_SETTINGS: &str = "RAR 4 · Normal · Solid · RAR archive";
 
 impl ArchiveWorkspace {
     /// Hold the requested destination until the observer has recorded the
@@ -25,6 +30,11 @@ impl ArchiveWorkspace {
         // the compression step it passes through are scenes 55 and 56.
         if scene == Scene::NewStreamFormat && preparing && self.capture_open_stream_formats(context)
         {
+            return true;
+        }
+        // The RAR walkthrough starts at the solid question; the review and
+        // the compression step it passes through look as in scenes 55 and 56.
+        if scene == Scene::NewRarSolid && preparing && self.capture_open_rar_solid(context) {
             return true;
         }
         if !matches!(
@@ -280,6 +290,65 @@ impl ArchiveWorkspace {
             error: self.error.clone(),
             status: self.status.clone(),
             stream,
+        })))
+    }
+
+    /// From the clean Field Notes.rar of scenes 70 and 71: plan the Station
+    /// Log folder and choose RAR 4 at Normal. The observer chooses Solid in
+    /// the native question, then cancels the review, so nothing is written.
+    pub(crate) fn prepare_new_rar_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() || self.native_picker_pending() {
+            return Ok(None);
+        }
+        let Some(document) = self.document.clone() else {
+            return Err("the RAR walkthrough has no open document".into());
+        };
+        if document.snapshot.path() != saved_copy.with_file_name(super::rar::RAR_FIXTURE)
+            || self.has_unsaved_changes()
+        {
+            return Err(format!(
+                "the RAR walkthrough expected a clean {}",
+                super::rar::RAR_FIXTURE
+            ));
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("the RAR walkthrough failed: {error}"));
+        }
+        if scene == Scene::NewRarSolid && self.new_archive.is_none() {
+            self.dispatch_command(WorkspaceCommand::NewArchive, context);
+            if self.new_archive.is_none() {
+                return Err("the New Archive command did not start the wizard".into());
+            }
+            self.capture_plan_creation(saved_copy.with_file_name(RAR_INPUT), context);
+            return Ok(None);
+        }
+        let Some(alert) = self.capture_creation_alert() else {
+            return Ok(None);
+        };
+        let shown = match scene {
+            Scene::NewRarSolid => alert.question == "Solid Compression",
+            Scene::NewRarReview => {
+                alert.question == "Review New RAR Archive" && alert.detail.contains(RAR_SETTINGS)
+            }
+            _ => unreachable!("only RAR walkthrough scenes prepare this capture"),
+        };
+        if !shown {
+            return Ok(None);
+        }
+        Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
+            archive_name: super::super::archive_label(document.snapshot.path()),
+            snapshot_id: document.snapshot.id.clone(),
+            document_dirty: false,
+            staged_path: None,
+            alert: Some(alert.into()),
+            error: self.error.clone(),
+            status: self.status.clone(),
+            stream: None,
         })))
     }
 }
