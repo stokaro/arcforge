@@ -96,20 +96,28 @@ fn hidden_panes_stay_hidden_after_a_restart() {
 }
 
 #[test]
-fn side_pane_dividers_snap_closed_below_the_usable_width() {
+fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
     for (workspace_width, pane, usable, overshoot, command) in [
         (
             1280.0,
             0,
             Some(185.0),
-            120.0,
+            if cfg!(target_os = "macos") {
+                70.0
+            } else {
+                120.0
+            },
             WorkspaceCommand::ToggleFavorites,
         ),
         (
             1280.0,
             1,
             Some(960.0),
-            1060.0,
+            if cfg!(target_os = "macos") {
+                1150.0
+            } else {
+                1060.0
+            },
             WorkspaceCommand::ToggleInspector,
         ),
         (450.0, 0, None, 25.0, WorkspaceCommand::ToggleFavorites),
@@ -119,7 +127,11 @@ fn side_pane_dividers_snap_closed_below_the_usable_width() {
         configure_style(&context);
         context.all_styles_mut(|style| style.animation_time = 0.0);
         let mut workspace = ArchiveWorkspace::new(None);
-        let render = |workspace: &mut ArchiveWorkspace, events| {
+        if cfg!(target_os = "macos") {
+            workspace.set_native_toolbar_attached(true);
+            workspace.set_native_titlebar_inset(70.0);
+        }
+        let render_focused = |workspace: &mut ArchiveWorkspace, events, focused| {
             let mut output = context.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
@@ -127,11 +139,15 @@ fn side_pane_dividers_snap_closed_below_the_usable_width() {
                         egui::vec2(workspace_width, 800.0),
                     )),
                     events,
+                    focused,
                     ..Default::default()
                 },
                 |ui| workspace.show(ui),
             );
             output.textures_delta.clear();
+        };
+        let render = |workspace: &mut ArchiveWorkspace, events| {
+            render_focused(workspace, events, true);
         };
         let sizes =
             |workspace: &ArchiveWorkspace| [workspace.sidebar_width, workspace.inspector_width];
@@ -160,6 +176,38 @@ fn side_pane_dividers_snap_closed_below_the_usable_width() {
             assert!(sizes(&workspace)[pane] < before[pane]);
         }
 
+        let macos = cfg!(target_os = "macos");
+        let minimum = if pane == 0 { 160.0 } else { 280.0 };
+        let from_edge = |distance: f32| {
+            let x = if pane == 0 {
+                distance
+            } else {
+                workspace_width - distance
+            };
+            egui::pos2(x, divider.y)
+        };
+        if macos && usable.is_some() {
+            for distance in [
+                minimum * 0.75,
+                minimum * 0.55,
+                minimum + 20.0,
+                minimum * 0.55,
+            ] {
+                render(
+                    &mut workspace,
+                    vec![egui::Event::PointerMoved(from_edge(distance))],
+                );
+                assert!(
+                    visible(&workspace)[pane],
+                    "Pane {pane} closed at distance {distance}"
+                );
+                assert!((sizes(&workspace)[pane] - distance.max(minimum)).abs() <= 1.0);
+            }
+            // The threshold belongs to the drag. It remains immediate even
+            // while command-triggered transitions are animated.
+            context.all_styles_mut(|style| style.animation_time = 0.25);
+        }
+
         let past_minimum = egui::pos2(overshoot, divider.y);
         render(
             &mut workspace,
@@ -169,7 +217,68 @@ fn side_pane_dividers_snap_closed_below_the_usable_width() {
         assert!(visible(&workspace)[1 - pane]);
         let width_at_collapse = sizes(&workspace)[pane];
         assert!(width_at_collapse > 40.0);
+        render(&mut workspace, vec![]);
+        if macos {
+            assert_eq!(workspace.native_side_pane_widths()[pane], 0.0);
+            assert!(
+                (workspace.native_side_pane_widths()[1 - pane] - before[1 - pane]).abs() <= 1.0
+            );
+        }
+        if macos && usable.is_some() {
+            for (distance, expected) in
+                [(minimum * 0.55, minimum), (minimum + 35.0, minimum + 35.0)]
+            {
+                render(
+                    &mut workspace,
+                    vec![egui::Event::PointerMoved(from_edge(distance))],
+                );
+                assert!(
+                    visible(&workspace)[pane],
+                    "Pane {pane} did not reopen while held"
+                );
+                assert!((workspace.native_side_pane_widths()[pane] - expected).abs() <= 1.0);
+                assert_eq!(
+                    [
+                        workspace.native_favorites_fraction,
+                        workspace.native_inspector_fraction
+                    ][pane],
+                    1.0,
+                    "The native split item must reopen in the same frame",
+                );
+            }
+            render(
+                &mut workspace,
+                vec![egui::Event::PointerMoved(past_minimum)],
+            );
+            assert!(!visible(&workspace)[pane]);
+            render(&mut workspace, vec![]);
+            assert_eq!(workspace.native_side_pane_widths()[pane], 0.0);
+        }
+        if macos && pane == 0 && usable.is_some() {
+            // The pointer release can be delivered to a different window.
+            render_focused(&mut workspace, vec![], false);
+            render(
+                &mut workspace,
+                vec![egui::Event::PointerMoved(from_edge(minimum + 35.0))],
+            );
+            assert!(
+                !visible(&workspace)[pane],
+                "Focus loss must cancel the held divider"
+            );
+        }
         render(&mut workspace, vec![button(past_minimum, false)]);
+        if macos && usable.is_some() {
+            assert_ne!(workspace.saved_panes, (true, true));
+            render(
+                &mut workspace,
+                vec![egui::Event::PointerMoved(from_edge(minimum + 35.0))],
+            );
+            assert!(
+                !visible(&workspace)[pane],
+                "Pane reopened after the button was released"
+            );
+        }
+        context.all_styles_mut(|style| style.animation_time = 0.0);
         workspace.dispatch_command(command, &context);
         render(&mut workspace, vec![]);
         assert_eq!(visible(&workspace), [true, true]);

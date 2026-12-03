@@ -531,12 +531,19 @@ Settings portal or its native zero animation-duration factor on older releases.
 
 #### Sidebar resize and macOS Files scrollbars
 
-Dragging a divider inward past its minimum usable width collapses the pane and
-hands the remaining motion to the same transition. Files and Inspector use their
-existing 160 and 280 logical-point minimums, capped for smaller workspaces.
-The toolbar and View menu reopen the pane at its last usable width, including
-after a restart. The opposite pane keeps its size and the archive keeps its
-selection. A temporary window or zoom limit preserves the wider saved width.
+On macOS, each divider follows the pointer down to its usable minimum.
+It holds that width until the pointer crosses halfway to the window edge.
+The pane closes while the button is held. Reversing past the midpoint
+during the same drag restores the pane and resumes resizing. The divider
+keeps its resting hairline during the gesture. View and toolbar commands
+use the system-aware slide. [AppKit split-view collapse behavior](https://developer.apple.com/documentation/appkit/nssplitviewdelegate/splitview%28_%3Acancollapsesubview%3A%29)
+
+The other desktop divider paths collapse past their existing minimum.
+Files and Inspector use 160 and 280 logical-point minimums, capped for
+smaller workspaces. The toolbar and View menu reopen the pane at its last usable
+width, including after a restart. The opposite pane keeps its size and the
+archive keeps its selection. A temporary window or zoom limit preserves
+the wider saved width.
 
 The macOS Files list uses the workspace renderer to virtualize large trees and
 scroll them horizontally and vertically. Its scrollbar follows the AppKit
