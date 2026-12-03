@@ -667,8 +667,8 @@ impl From<usize> for Cut {
     }
 }
 
-/// At impatience 1 and up, a node that leaves the longest match shorter than
-/// this counts as [`IMPATIENT_NODE`] nodes.
+/// At impatience 1 and up, a node that does not lengthen the longest match
+/// while it is shorter than this counts as [`IMPATIENT_NODE`] nodes.
 const IMPATIENT_SHORT: usize = 6;
 const IMPATIENT_NODE: usize = 4;
 

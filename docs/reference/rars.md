@@ -103,9 +103,9 @@ much as parsing the run. Three changes bring the levels close to RAR's
 time at about the same sizes:
 
 - The tree search can give up early (`EncodeOptions::tree_impatience`, the
-  `Cut` of `TreeMatchFinder`). At 1, a node that leaves the longest match
-  shorter than six bytes counts as four of the descent's budget; at 2, a
-  hash collision also ends the descent. On the benchmark set, leaving out
+  `Cut` of `TreeMatchFinder`). At 1, a node that does not lengthen the
+  longest match while it is shorter than six bytes counts as four of the
+  descent's budget; at 2, a hash collision also ends the descent. On the benchmark set, leaving out
   what the rest of such a descent would find costs little in size. The
   rule depends only on the nodes a descent has visited, so a tree seeded
   for a run still holds what the parse before it built, and the output is

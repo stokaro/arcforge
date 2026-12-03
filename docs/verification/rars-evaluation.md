@@ -310,7 +310,8 @@ level packs within 0.9 percent of RAR's size at that level, and levels 3 to
 5 within 0.5 percent. rars is faster than RAR in wall time at levels 1 to
 4, 9 percent slower at level 5 and 17 percent slower at solid level 3. It
 uses 0.8 to 1.16 times RAR's CPU time at every level but non-solid level 3,
-where it uses 1.3 times. It uses less memory than RAR except at level 3.
+where it uses 1.3 times. It uses less memory than RAR except at level 3,
+solid or not.
 rars's own ladder packs 3 to 5 percent smaller than RAR at 3.4 to 5.6 times
 its CPU time. Stock 0.13.2 had only its own ladder; in its recorded run,
 level 3 took 8.8 times RAR's wall time.

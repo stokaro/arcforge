@@ -538,9 +538,10 @@ pub struct EncodeOptions {
     /// How soon the optimal parse's binary-tree search gives up at a position
     /// whose matches stay short, as most positions of poorly compressible
     /// data do. At 0 it visits as many nodes as `max_match_candidates`
-    /// allows. At 1, a node that leaves the longest match shorter than six
-    /// bytes counts as four of them. At 2, a node that does not share the
-    /// position's first four bytes, a hash collision, also ends the search.
+    /// allows. At 1, a node that does not lengthen the longest match while it
+    /// is shorter than six bytes counts as four of them. At 2, a node that
+    /// does not share the position's first four bytes, a hash collision, also
+    /// ends the search.
     /// The search is quicker and finds fewer of the rarer matches. Hash
     /// chains ignore it.
     pub tree_impatience: u8,
