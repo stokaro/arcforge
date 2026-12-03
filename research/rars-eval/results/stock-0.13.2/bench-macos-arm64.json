@@ -1,0 +1,166 @@
+{
+  "arch": "aarch64",
+  "input": "32 MiB generated text, 16 MiB random, 16 MiB x86-like code, 1,000 text files of 4 KiB",
+  "input_bytes": 71204864,
+  "os": "macos",
+  "rar": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026",
+  "rows": [
+    {
+      "median_ms": 887.2,
+      "operation": "create m1",
+      "output_bytes": 40188271,
+      "peak_rss_mib": 106.1,
+      "tool": "rars"
+    },
+    {
+      "median_ms": 1543.9,
+      "operation": "create m1",
+      "output_bytes": 39839976,
+      "peak_rss_mib": 272.7,
+      "tool": "RAR 7.23"
+    },
+    {
+      "median_ms": 11596.1,
+      "operation": "create m3",
+      "output_bytes": 35620239,
+      "peak_rss_mib": 708.0,
+      "tool": "rars"
+    },
+    {
+      "median_ms": 1314.6,
+      "operation": "create m3",
+      "output_bytes": 37532156,
+      "peak_rss_mib": 294.0,
+      "tool": "RAR 7.23"
+    },
+    {
+      "median_ms": 16036.3,
+      "operation": "create m5",
+      "output_bytes": 35445138,
+      "peak_rss_mib": 982.2,
+      "tool": "rars"
+    },
+    {
+      "median_ms": 3758.2,
+      "operation": "create m5",
+      "output_bytes": 36700489,
+      "peak_rss_mib": 563.8,
+      "tool": "RAR 7.23"
+    },
+    {
+      "median_ms": 10274.7,
+      "operation": "create m3-solid",
+      "output_bytes": 34987741,
+      "peak_rss_mib": 590.7,
+      "tool": "rars"
+    },
+    {
+      "median_ms": 1838.4,
+      "operation": "create m3-solid",
+      "output_bytes": 36930716,
+      "peak_rss_mib": 289.4,
+      "tool": "RAR 7.23"
+    },
+    {
+      "median_ms": 0.5,
+      "operation": "list m3",
+      "peak_rss_mib": 3.3,
+      "tool": "rars"
+    },
+    {
+      "median_ms": 105.6,
+      "operation": "test m3",
+      "peak_rss_mib": 87.6,
+      "tool": "rars"
+    },
+    {
+      "median_ms": 293.7,
+      "operation": "extract all m3",
+      "peak_rss_mib": 101.8,
+      "tool": "rars"
+    },
+    {
+      "bytes_read": 1066342,
+      "median_ms": 0.8,
+      "operation": "extract one file m3",
+      "peak_rss_mib": 4.8,
+      "tool": "rars"
+    },
+    {
+      "median_ms": 5.1,
+      "operation": "list m3",
+      "peak_rss_mib": 2.7,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_ms": 123.0,
+      "operation": "test m3",
+      "peak_rss_mib": 47.5,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_ms": 248.4,
+      "operation": "extract all m3",
+      "peak_rss_mib": 47.9,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_ms": 4.7,
+      "operation": "extract one file m3",
+      "peak_rss_mib": 7.1,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_ms": 0.5,
+      "operation": "list m3-solid",
+      "peak_rss_mib": 3.3,
+      "tool": "rars"
+    },
+    {
+      "median_ms": 62.5,
+      "operation": "test m3-solid",
+      "peak_rss_mib": 172.5,
+      "tool": "rars"
+    },
+    {
+      "median_ms": 171.4,
+      "operation": "extract all m3-solid",
+      "peak_rss_mib": 171.8,
+      "tool": "rars"
+    },
+    {
+      "bytes_read": 31464161,
+      "median_ms": 42.8,
+      "operation": "extract one file m3-solid",
+      "peak_rss_mib": 132.7,
+      "tool": "rars"
+    },
+    {
+      "median_ms": 5.3,
+      "operation": "list m3-solid",
+      "peak_rss_mib": 2.3,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_ms": 140.4,
+      "operation": "test m3-solid",
+      "peak_rss_mib": 43.4,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_ms": 247.0,
+      "operation": "extract all m3-solid",
+      "peak_rss_mib": 43.9,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_ms": 113.9,
+      "operation": "extract one file m3-solid",
+      "peak_rss_mib": 41.1,
+      "tool": "UnRAR 7.23"
+    }
+  ],
+  "runs": 3,
+  "threads_available": 11,
+  "unrar": "UNRAR 7.23 freeware      Copyright (c) 1993-2026 Alexander Roshal"
+}

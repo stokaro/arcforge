@@ -1,0 +1,30 @@
+[package]
+name = "arcforge-rars-eval"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+description = "Research harness for evaluating rars as ArcForge's RAR provider (#81, #82)"
+
+# Not a member of the ArcForge workspace: the candidate stays out of the
+# product's dependency graph until the production adapter (#83) adopts it.
+[workspace]
+
+[dependencies]
+rars = { version = "=0.13.2" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+
+# Peak resident size of benchmark processes.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.30", default-features = false, features = ["resource"] }
+
+# ArcForge's copy of rars 0.13.2 with its fixes; see
+# docs/reference/rars.md for the modifications.
+[patch.crates-io]
+rars = { path = "../../vendor/rars" }
+
+[profile.release]
+debug = "line-tables-only"
