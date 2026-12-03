@@ -186,6 +186,10 @@ pub(crate) fn application_icon_files(target: &str) -> &'static [(&'static str, &
                 "assets/brand/Assets.car",
                 "ArcForge.app/Contents/Resources/Assets.car",
             ),
+            (
+                "assets/brand/macos/experiments/crystal-clear/Crystal-Clear.png",
+                "ArcForge.app/Contents/Resources/ArcForge-Running.png",
+            ),
         ]
     } else if target.contains("linux") {
         &[
