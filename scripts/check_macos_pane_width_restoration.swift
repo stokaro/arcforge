@@ -132,7 +132,9 @@ func recordClosed(_ scene: String, oldEdge: Double, pointerDistance: Double, opp
     let bitmap = try capture(scene)
     let scale = Double(bitmap.pixelsWide) / width
     let x = Int((oldEdge * scale).rounded())
-    for y in rows {
+    // The empty workspace recenters after collapse. Sample the old edge
+    // below the centered Open button and its label.
+    for y in [465, 478, 492, 518] {
         let row = Int(Double(y) * scale)
         let samples = (x - 3...x + 3).map { px -> Double in
             guard let color = bitmap.colorAt(x: px, y: row)?.usingColorSpace(.deviceRGB) else { return -1 }
