@@ -8283,3 +8283,15 @@ fn archive_marquee_scrolls_in_both_directions_and_survives_pointer_exit() {
         "switching apps cancels the gesture"
     );
 }
+
+#[test]
+fn progress_shows_bytes_alone_when_the_total_is_unknown() {
+    // A gzip stream records no size: never "of 0 B".
+    assert_eq!(bytes_progress(3 * 1024 * 1024, 0), "3.0 MiB");
+    assert_eq!(
+        bytes_progress(3 * 1024 * 1024, 8 * 1024 * 1024),
+        "3.0 MiB of 8.0 MiB"
+    );
+    // A recorded size that the data passes is not a total either.
+    assert_eq!(bytes_progress(2048, 1024), "2.0 KiB");
+}

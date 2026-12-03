@@ -115,7 +115,7 @@ Right-clicking the empty part of the list clears the selection and opens a menu 
 
 The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Items use the same command state as the toolbar and menu bar. Add commands are available for an editable document. Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
 
-ArcForge extracts just the clicked entry into a fresh temporary directory, preserving its name and extension. The copy keeps the archive's downloaded-from-the-internet mark (see [Extraction](#downloaded-from-the-internet-mark)). It checks paths, source identity, size limits and CRC32 before sending the file to the desktop. This uses the streaming extraction limits, including 1 GiB per file, so larger files can open even when they exceed the built-in preview limit. The action supports regular, unencrypted Stored or Deflate entries with resolved names. Common executable, script and shortcut formats require explicit extraction for external use.
+ArcForge extracts just the clicked entry into a fresh temporary directory, preserving its name and extension. The copy keeps the archive's downloaded-from-the-internet mark (see [Extraction](#downloaded-from-the-internet-mark)). It checks paths, source identity, free space and CRC32 before sending the file to the desktop. This uses the extraction defaults, which have no size limit, so files larger than the built-in preview limit open too. The action supports regular, unencrypted Stored or Deflate entries with resolved names. Common executable, script and shortcut formats require explicit extraction for external use.
 
 Each open gets its own copy. Edits made in the external app are local to that copy. Copies stay available when you close or switch archives, and ArcForge attempts to remove them when the application exits. Use the external app's Save As to keep a permanent copy. **Stop** cancels preparation before the system handoff. A successful handoff leaves the copy available even if cancellation arrives during dispatch. On Linux the feature uses `gio open` and the desktop's registered file association.
 
@@ -551,7 +551,7 @@ With `--json` every entry has `entry_id`, `name` and `result` from the table. A 
 
 `--expect` compares exactly one entry to a 64-digit hexadecimal digest. A match exits as the test of that entry would (0, or 11 for a listing from `--scan-entries`), and stdout is the entry's line whatever its path; with `--json`, `matches_expected` reports the comparison itself. A mismatch returns exit 4 and a `hash_mismatch` error with the expected and actual digest, and prints no list.
 
-Nothing is written, so a test has no limit on decoded bytes beyond each entry's declared size, which the provider enforces. Physical reads are limited to four times the archive's length plus 8 GiB, and the time to one hour; a test can always be cancelled. The source is revalidated through a final stream before the report is released. CRC32 detects accidental damage; a SHA-256 digest identifies bytes. Neither says who made the archive.
+Nothing is written, so a test has no limit on decoded bytes beyond each entry's declared size, which the provider enforces. Physical reads are limited to four times the archive's length plus 8 GiB, which only entries that overlap each other reach. There is no time limit: the user started the test, progress shows the entries and bytes checked, and Stop ends it. The source is revalidated through a final stream before the report is released. CRC32 detects accidental damage; a SHA-256 digest identifies bytes. Neither says who made the archive.
 
 ### CSV listing
 
@@ -981,19 +981,17 @@ The desktop offers cooperative Cancel, shows actual progress, and retains the ex
 
 ### Default extraction limits
 
+Extraction is started and watched by the user, who can stop it, so it has no size, read or time limit. What keeps a decompression bomb from filling the disk is free space: extraction stops while 256 MiB are still free on the destination volume, or a twentieth of the volume when it is smaller than 5 GiB, so a small USB stick can still be filled almost to the end. When the recorded sizes of the files to write would leave less than that, nothing is written and the error says how much is needed; otherwise the volume is asked every 32 MiB written and at the start of each file, and the file being written is reported as incomplete when the reserve is reached. The query uses the output file's own handle (`fstatvfs` on macOS and Linux, `NtQueryVolumeInformationFile` on Windows), so a mount point inside the destination is measured correctly. Where the system does not report free space, or reports a volume of size zero as ramfs and many FUSE file systems do, the write goes on until the system refuses it. The Midnight Commander copy-out writes the file twice in MC's temporary folder, a stage and then MC's own file, so it needs twice the recorded size up front and checks both writes.
+
 | Bound | Default |
 | --- | --- |
-| Selected entries | 100,000 |
-| Output per entry | 1 GiB |
-| Total actual output | 4 GiB |
-| Physical source reads, including validation | 8 GiB |
-| Operation time | 300 seconds, cooperative checks |
+| Selected entries and output paths | No limit beyond the opened listing |
+| Output per entry, total output, source reads, time | No limit; Stop or Ctrl+C ends it |
+| Free space kept on the destination | 256 MiB, or 5% of a volume under 5 GiB |
 | Path depth | 64 components |
 | Resolved path / component length | 4096 / 255 UTF-8 bytes |
-| Explicit and implicit output paths | 100,000 |
-| Stored plan paths and collision keys | 64 MiB, plus bounded record overhead |
 
-The shared extraction operation accepts explicit limits. The CLI and desktop extractor use the defaults, including a 1 GiB per-file limit for both ZIP and ZIP64. The CLI supports the opt-in restoration described above. Link extraction, encrypted payloads, other compression methods, and independent queued jobs remain planned.
+The plan is built from the opened listing, so its memory grows with the listing that opening already accepted (currently at most 100,000 entries; see [bounded format support](#bounded-format-support)). The path depth and length limits refuse names that no file system takes. The shared extraction operation accepts explicit limits: `arcforge-cli extract` and `export-entry` take `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes` and `--time-limit-seconds` for a script that processes files it does not trust. A recorded size over such a limit is refused before the destination is created. The desktop and Midnight Commander use the defaults. The CLI supports the opt-in restoration described above. Link extraction, encrypted payloads, other compression methods, and independent queued jobs remain planned.
 
 ## Verification
 

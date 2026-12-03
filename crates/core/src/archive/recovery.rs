@@ -822,7 +822,8 @@ impl RecoveredSession {
 
     /// Decode one entry into `sink`, checking its size and CRC. The caller
     /// has refused an entry whose declared size passes `max_bytes`; output
-    /// past the declared size is damage. `deadline` names its limit.
+    /// past the declared size is damage. `deadline` names its limit; without
+    /// one, only `cancel` stops it.
     #[expect(clippy::too_many_arguments, reason = "one private decoder")]
     fn decode(
         &self,
@@ -830,7 +831,7 @@ impl RecoveredSession {
         sink: &mut dyn Write,
         max_bytes: u64,
         budget: &mut u64,
-        (deadline, time_limit): (Instant, &str),
+        (deadline, time_limit): (Option<Instant>, &str),
         cancel: &CancellationToken,
         progress: &mut dyn FnMut(u64),
     ) -> Result<u64, ArchiveError> {
@@ -851,7 +852,7 @@ impl RecoveredSession {
         let mut chunk = vec![0; CHUNK];
         loop {
             cancel.check()?;
-            if Instant::now() >= deadline {
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 return Err(ArchiveError::LimitExceeded(time_limit.into()));
             }
             // The decoder's own errors are damage in this entry. An error
@@ -927,7 +928,10 @@ impl ArchiveSession for RecoveredSession {
             &mut bytes,
             limits.max_preview_bytes,
             &mut budget,
-            (Instant::now() + limits.operation_timeout, "preview time"),
+            (
+                Instant::now().checked_add(limits.operation_timeout),
+                "preview time",
+            ),
             cancel,
             &mut |_| {},
         )?;
@@ -1047,10 +1051,7 @@ impl EntryStream for RecoveredStream<'_> {
                 sink,
                 size,
                 &mut budget,
-                (
-                    self.started + self.limits.operation_timeout,
-                    "extraction time",
-                ),
+                (self.limits.deadline(self.started), "extraction time"),
                 &self.cancel,
                 &mut |written| {
                     partial = written;

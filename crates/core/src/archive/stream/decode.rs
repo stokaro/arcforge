@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-use super::super::CancellationToken;
+use super::super::{ArchiveError, CancellationToken};
 use super::{MAX_DECODER_MEMORY, StreamFailure, StreamFormat, lzw};
 
 const CHUNK: usize = 64 * 1024;
@@ -274,14 +274,29 @@ impl Output<'_> {
         if written > self.budget.max_output {
             return Err(StreamFailure::limit(self.budget.output_limit));
         }
-        self.sink
-            .write_all(bytes)
-            .map_err(|error| StreamFailure::Io {
-                detail: error.to_string(),
-            })?;
+        self.sink.write_all(bytes).map_err(sink_failure)?;
         self.written = written;
         (self.progress)(written);
         Ok(())
+    }
+}
+
+/// A write to the destination failed. A sink that stopped because the
+/// destination is low on free space keeps that reason.
+fn sink_failure(error: io::Error) -> StreamFailure {
+    if let Some(ArchiveError::InsufficientSpace {
+        available, reserve, ..
+    }) = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<ArchiveError>())
+    {
+        return StreamFailure::InsufficientSpace {
+            available: *available,
+            reserve: *reserve,
+        };
+    }
+    StreamFailure::Io {
+        detail: error.to_string(),
     }
 }
 

@@ -122,20 +122,17 @@ pub struct TestProgress {
     pub bytes_done: u64,
 }
 
-/// The stream limits for a test over `archive_bytes` of archive: nothing is
-/// written, so output is bounded only per entry, by the declared sizes the
-/// providers enforce; reads may cover the archive a few times, and the time
-/// limit is an hour. A test can always be cancelled.
+/// The stream limits for a test over `archive_bytes` of archive. The user
+/// started it and can cancel it, and nothing is written, so there is no
+/// output or time limit. Reads may cover the archive a few times; only
+/// entries that overlap each other read more than that.
 pub fn test_limits(archive_bytes: u64) -> StreamLimits {
     let defaults = StreamLimits::default();
     StreamLimits {
-        max_entry_bytes: u64::MAX,
-        max_total_bytes: u64::MAX,
         max_read_bytes: archive_bytes
             .saturating_mul(4)
             .saturating_add(defaults.max_read_bytes),
-        operation_timeout: std::time::Duration::from_secs(60 * 60),
-        ..defaults
+        ..StreamLimits::user_started()
     }
 }
 

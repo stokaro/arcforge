@@ -10,6 +10,7 @@ mod editing;
 mod extraction;
 mod filename_decisions;
 mod filename_profiles;
+mod free_space;
 mod inputs;
 mod integrity;
 mod inventory;
@@ -55,6 +56,7 @@ pub use editing::{
 pub use extraction::*;
 pub use filename_decisions::*;
 pub use filename_profiles::*;
+pub use free_space::FREE_SPACE_RESERVE;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
     MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs, PlanSummary, PlannedInput,
@@ -361,7 +363,32 @@ pub struct StreamLimits {
     /// Cumulative physical reads, including source metadata verification.
     pub max_read_bytes: u64,
     /// Cooperative timeout covering the complete streaming session.
+    /// [`Duration::MAX`] means no time limit: code that turns it into a
+    /// deadline uses [`StreamLimits::deadline`].
     pub operation_timeout: Duration,
+}
+
+impl StreamLimits {
+    /// Limits for work the user started, watches and can cancel, such as
+    /// Extract and Test: no entry count, size, read or time budget. The
+    /// opened listing already bounds the entries, and extraction is bounded
+    /// by the free space it keeps on the destination (at most
+    /// [`FREE_SPACE_RESERVE`]).
+    pub fn user_started() -> Self {
+        Self {
+            max_entries: u64::MAX,
+            max_entry_bytes: u64::MAX,
+            max_total_bytes: u64::MAX,
+            max_read_bytes: u64::MAX,
+            operation_timeout: Duration::MAX,
+        }
+    }
+
+    /// The deadline for work started at `started`, or `None` without a time
+    /// limit.
+    pub fn deadline(&self, started: std::time::Instant) -> Option<std::time::Instant> {
+        started.checked_add(self.operation_timeout)
+    }
 }
 
 impl Default for StreamLimits {
@@ -490,6 +517,15 @@ pub enum ArchiveError {
         path: String,
         reason: String,
     },
+    /// The destination volume is low on free space. Extraction has no size
+    /// limit; it stops while `reserve` bytes are still free so the disk does
+    /// not fill. `needed` is set when recorded sizes showed the shortfall
+    /// before anything was written.
+    InsufficientSpace {
+        available: u64,
+        needed: Option<u64>,
+        reserve: u64,
+    },
     /// A fully verified output could not be published. The destination and
     /// source were not replaced; the verified archive remains at `recovery_path`.
     SaveNotPublished {
@@ -592,6 +628,27 @@ impl fmt::Display for ArchiveError {
             Self::DestinationNotWritable { path, reason } => {
                 write!(f, "cannot replace {path:?}: {reason}")
             }
+            Self::InsufficientSpace {
+                available,
+                needed: Some(needed),
+                reserve,
+            } => write!(
+                f,
+                "the destination has {} free, and extracting {} would leave less than the {} ArcForge keeps free; nothing was written",
+                free_space::size_label(*available),
+                free_space::size_label(*needed),
+                free_space::size_label(*reserve),
+            ),
+            Self::InsufficientSpace {
+                available,
+                needed: None,
+                reserve,
+            } => write!(
+                f,
+                "stopped with {} free on the destination, to keep {} free so the disk does not fill",
+                free_space::size_label(*available),
+                free_space::size_label(*reserve),
+            ),
             Self::InputUnavailable { path, reason } => {
                 write!(f, "{path:?} {reason}; nothing was saved")
             }

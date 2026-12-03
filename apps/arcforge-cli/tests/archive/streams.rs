@@ -326,3 +326,25 @@ fn a_stream_whose_name_another_system_reserves_still_extracts() {
         assert!(output.join(payload_name).is_file(), "{name}");
     }
 }
+
+#[test]
+fn extract_has_no_size_limit_unless_a_flag_sets_one() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("zeros.bin.gz");
+    fs::write(&path, corpus("gzip/zeros.gz")).unwrap();
+    let (size, _) = payload("zeros");
+
+    // gzip records no size. Without a flag the whole stream is written.
+    let output = fixture.0.join("all");
+    let report = success(extract(&path, &output, &[]));
+    assert_eq!(report["data"]["report"]["status"], "completed");
+    assert_eq!(fs::metadata(output.join("zeros.bin")).unwrap().len(), size);
+
+    // A script that wants a cap sets one; the partial file is reported.
+    let output = fixture.0.join("capped");
+    let failed = archive_failure(extract(&path, &output, &["--max-entry-bytes", "1048576"]));
+    assert_eq!(failed["data"]["error"]["kind"], "limit_exceeded");
+    let extraction = &failed["data"]["extraction"];
+    assert_eq!(extraction["status"], "failed");
+    assert_eq!(extraction["incomplete"]["bytes_written"], 1_048_576);
+}

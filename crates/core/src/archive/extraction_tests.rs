@@ -589,6 +589,81 @@ fn extraction_deadline_includes_time_spent_before_streaming() {
 }
 
 #[test]
+fn extraction_has_no_size_limit_and_keeps_the_disk_reserve_free() {
+    use crate::archive::free_space::test_space;
+    use crate::archive::{FREE_SPACE_RESERVE, test_limits};
+
+    // Extract and Test are started by the user and can be stopped, so they
+    // have no size, read or time budget.
+    let limits = ExtractionLimits::default();
+    assert_eq!(limits.stream.max_entries, u64::MAX);
+    assert_eq!(limits.max_output_paths, usize::MAX);
+    assert_eq!(limits.max_plan_bytes, usize::MAX);
+    assert_eq!(limits.stream.max_entry_bytes, u64::MAX);
+    assert_eq!(limits.stream.max_total_bytes, u64::MAX);
+    assert_eq!(limits.stream.max_read_bytes, u64::MAX);
+    assert_eq!(limits.stream.deadline(Instant::now()), None);
+    assert_eq!(test_limits(1024).deadline(Instant::now()), None);
+    assert_eq!(test_limits(1024).max_entry_bytes, u64::MAX);
+    assert_eq!(test_limits(1024).max_entries, u64::MAX);
+
+    let fixture = Fixture::new(&[
+        Entry::file("a.txt", &[7; 4096]),
+        Entry::file("b.txt", b"second"),
+    ]);
+    let source = fs::read(fixture.archive()).unwrap();
+    // The recorded sizes would leave less than the reserve: nothing is
+    // created.
+    {
+        let _space = test_space::set(FREE_SPACE_RESERVE + 4000);
+        let result = fixture.extract(ExtractionSelection::All);
+        assert_eq!(
+            result.unwrap_err(),
+            ArchiveError::InsufficientSpace {
+                available: FREE_SPACE_RESERVE + 4000,
+                needed: Some(4102),
+                reserve: FREE_SPACE_RESERVE,
+            }
+        );
+        assert!(!fixture.output().exists());
+    }
+
+    // Space that runs out while writing stops the next entry, which is
+    // reported as incomplete; the first file is complete.
+    let _space = test_space::set(FREE_SPACE_RESERVE + 1024 * 1024);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &ExtractionOptions::default(),
+        &limits,
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if stage == TestStage::BeforeEntry(1) {
+                test_space::replace(FREE_SPACE_RESERVE - 1);
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert!(
+        matches!(
+            report.error,
+            Some(ArchiveError::InsufficientSpace { needed: None, .. })
+        ),
+        "{report:?}"
+    );
+    assert_eq!(
+        report.incomplete.as_ref().map(|entry| entry.entry_id),
+        Some(1)
+    );
+    assert_eq!(fs::read(fixture.output().join("a.txt")).unwrap(), [7; 4096]);
+    assert_eq!(fs::read(fixture.archive()).unwrap(), source);
+}
+
+#[test]
 fn concurrent_hardlink_at_output_leaf_is_not_truncated_or_claimed_as_partial() {
     let fixture = Fixture::new(&[Entry::file("file", b"new")]);
     let sentinel = fixture.0.join("sentinel");
