@@ -49,6 +49,39 @@ fn mc_copyout_publishes_only_to_the_open_placeholder() {
 }
 
 #[test]
+fn mc_copyout_needs_room_for_both_of_its_copies() {
+    use crate::archive::FREE_SPACE_RESERVE;
+    use crate::archive::free_space::test_space;
+
+    // The stage and MC's file are both in MC's folder: room for one copy of
+    // the 8 bytes is not enough, and nothing is written.
+    let fixture = Fixture::new(&[Entry::file("nested/member.txt", b"verified")]);
+    let (root, path) = host_temporary(&fixture);
+    let _space = test_space::set(FREE_SPACE_RESERVE + 15);
+    let target = McTemporaryOutput::open(&root, &path).unwrap();
+    assert_eq!(
+        host_export(&fixture.snapshot(), target).unwrap_err(),
+        ArchiveError::InsufficientSpace {
+            available: FREE_SPACE_RESERVE + 15,
+            needed: Some(16),
+            reserve: FREE_SPACE_RESERVE,
+        }
+    );
+    assert!(fs::read(&path).unwrap().is_empty());
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+
+    test_space::replace(FREE_SPACE_RESERVE + 16);
+    let target = McTemporaryOutput::open(&root, &path).unwrap();
+    assert_eq!(
+        host_export(&fixture.snapshot(), target)
+            .unwrap()
+            .bytes_written,
+        8
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"verified");
+}
+
+#[test]
 fn mc_copyout_refuses_a_replacement_after_the_lease_is_open() {
     let fixture = Fixture::new(&[Entry::file("member.txt", b"verified")]);
     let (root, path) = host_temporary(&fixture);

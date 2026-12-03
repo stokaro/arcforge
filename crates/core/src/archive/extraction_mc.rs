@@ -9,6 +9,7 @@ use cap_std::fs::{File, Metadata, MetadataExt as _, OpenOptions, OpenOptionsExt 
 use cap_std::time::SystemTime;
 use rustix::fs::{FlockOperation, OFlags, flock};
 
+use super::super::free_space::SpaceGuard;
 use super::super::{
     ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMark, EntryId, StreamLimits,
     StreamedEntry,
@@ -113,7 +114,10 @@ impl McTemporaryOutput {
         let mut written = 0;
         let mut modified = None;
         let result = (|| {
-            let mut writer = &self.file;
+            let mut file = &self.file;
+            // The stage already took its share of MC's folder; this copy
+            // stops at the reserve too.
+            let mut writer = SpaceGuard::new(&mut file, self.file.try_clone()?);
             let mut buffer = vec![0; 64 * 1024];
             while written < length {
                 check()?;

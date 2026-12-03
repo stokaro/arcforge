@@ -4270,11 +4270,15 @@ impl ArchiveWorkspace {
         {
             if !*cancel_requested {
                 self.status = match sample.phase {
-                    ExtractionPhase::Checking => "Checking extraction names and destination…",
-                    ExtractionPhase::Extracting => "Extracting entries…",
-                    ExtractionPhase::Finalizing => "Verifying extraction output…",
-                }
-                .into();
+                    ExtractionPhase::Checking => {
+                        "Checking extraction names and destination…".into()
+                    }
+                    ExtractionPhase::Extracting => format!(
+                        "Extracting entries… {}",
+                        bytes_progress(sample.bytes_written, sample.total_bytes)
+                    ),
+                    ExtractionPhase::Finalizing => "Verifying extraction output…".into(),
+                };
             }
             *progress = Some(sample);
         }
@@ -7954,11 +7958,12 @@ impl ArchiveWorkspace {
                     let limits = ExtractionLimits::default();
                     ui.collapsing("Extraction limits", |ui| {
                         egui::Grid::new("extraction_limits").num_columns(2).show(ui, |ui| {
-                            property(ui, "Entries", &limits.stream.max_entries.to_string());
-                            property(ui, "Per file", &format_bytes(limits.stream.max_entry_bytes));
-                            property(ui, "Total output", &format_bytes(limits.stream.max_total_bytes));
-                            property(ui, "Read budget", &format_bytes(limits.stream.max_read_bytes));
-                            property(ui, "Time budget", &format!("{} seconds", limits.stream.operation_timeout.as_secs()));
+                            // No count, size or time limit: Stop ends it,
+                            // and the disk keeps the reserve free.
+                            property(ui, "Entries", "No limit");
+                            property(ui, "File size", "No limit");
+                            property(ui, "Time", "No limit");
+                            property(ui, "Kept free on disk", &format!("Up to {}", format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE)));
                             property(ui, "Path depth", &limits.max_path_depth.to_string());
                             property(ui, "Path bytes", &limits.max_path_bytes.to_string());
                             property(ui, "Output paths", &limits.max_output_paths.to_string());
@@ -8001,7 +8006,7 @@ impl ArchiveWorkspace {
                         } else {
                             ui.spinner();
                         }
-                        ui.label(format!("{} of {} entries · {} of {}", progress.completed_entries, progress.total_entries, format_bytes(progress.bytes_written), format_bytes(progress.total_bytes)));
+                        ui.label(format!("{} of {} entries · {}", progress.completed_entries, progress.total_entries, bytes_progress(progress.bytes_written, progress.total_bytes)));
                         if let Some(entry) = progress.current_entry.and_then(|id| document.as_ref().and_then(|document| document.entry(id))) {
                             ui.add(egui::Label::new(display_name(entry)).truncate());
                         }
@@ -10103,6 +10108,16 @@ fn packed_percentage(size: u64, compressed_size: u64) -> Option<u128> {
 fn size_ratio(size: u64, compressed_size: u64) -> String {
     packed_percentage(size, compressed_size)
         .map_or_else(|| "—".into(), |percent| format!("{percent}%"))
+}
+
+/// Bytes done against a total, or the bytes alone when the total is not
+/// known, as for a gzip stream, whose size is not recorded.
+fn bytes_progress(done: u64, total: u64) -> String {
+    if total == 0 || done > total {
+        format_bytes(done)
+    } else {
+        format!("{} of {}", format_bytes(done), format_bytes(total))
+    }
 }
 
 fn format_bytes(bytes: u64) -> String {

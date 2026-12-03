@@ -1,0 +1,261 @@
+//! Free space on the volume that extraction writes to.
+//!
+//! Work the user starts and can cancel, such as Extract, has no size limit.
+//! What keeps a decompression bomb from filling the disk is this check: a
+//! write stops while the volume's reserve is still free.
+
+use std::io;
+
+use super::ArchiveError;
+
+/// Free space that extraction leaves on the destination volume, so the system
+/// and other programs can still write. A volume smaller than 5 GiB keeps a
+/// twentieth of its size instead, so a small USB stick can still be filled
+/// almost to the end.
+pub const FREE_SPACE_RESERVE: u64 = 256 * 1024 * 1024;
+
+/// Bytes written between two free-space queries. A write can go this far
+/// below the reserve before the next query stops it.
+const CHECK_INTERVAL: u64 = 32 * 1024 * 1024;
+
+/// Free space on one volume, and what extraction leaves free there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Space {
+    /// The bytes this user can still write.
+    pub(crate) available: u64,
+    /// The bytes extraction leaves free.
+    pub(crate) reserve: u64,
+}
+
+impl Space {
+    fn new(available: u64, total: u64) -> Self {
+        Self {
+            available,
+            reserve: FREE_SPACE_RESERVE.min(total / 20),
+        }
+    }
+
+    fn shortage(self, needed: Option<u64>) -> ArchiveError {
+        ArchiveError::InsufficientSpace {
+            available: self.available,
+            needed,
+            reserve: self.reserve,
+        }
+    }
+}
+
+/// Space on the volume that holds `handle`, or `None` where the system does
+/// not say. A volume that reports no size, as ramfs and many FUSE file
+/// systems do, says nothing about its free space. The query never blocks a
+/// write.
+#[cfg(unix)]
+pub(crate) fn volume_space(handle: impl std::os::fd::AsFd) -> Option<Space> {
+    #[cfg(test)]
+    if let Some(space) = test_space::get() {
+        return Some(space);
+    }
+    let stat = rustix::fs::fstatvfs(handle).ok()?;
+    (stat.f_blocks > 0).then(|| {
+        Space::new(
+            stat.f_bavail.saturating_mul(stat.f_frsize),
+            stat.f_blocks.saturating_mul(stat.f_frsize),
+        )
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn volume_space(handle: impl std::os::windows::io::AsHandle) -> Option<Space> {
+    #[cfg(test)]
+    if let Some(space) = test_space::get() {
+        return Some(space);
+    }
+    let space = arcforge_platform_fs::volume_space(&handle).ok()??;
+    Some(Space::new(space.available, space.total))
+}
+
+/// Refuse up front when the recorded sizes already show that the output would
+/// leave less than the reserve.
+pub(crate) fn check_needed(space: Option<Space>, needed: u64) -> Result<(), ArchiveError> {
+    match space {
+        Some(space) if needed > 0 && needed.saturating_add(space.reserve) > space.available => {
+            Err(space.shortage(Some(needed)))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A file sink that stops once the destination volume has less than the
+/// reserve free. `volume` is a second handle to the file being written, so
+/// the query asks the volume the bytes actually go to.
+pub(crate) struct SpaceGuard<'a> {
+    inner: &'a mut dyn io::Write,
+    volume: cap_std::fs::File,
+    unchecked: u64,
+}
+
+impl<'a> SpaceGuard<'a> {
+    pub(crate) fn new(inner: &'a mut dyn io::Write, volume: cap_std::fs::File) -> Self {
+        Self {
+            inner,
+            volume,
+            // The first write queries.
+            unchecked: CHECK_INTERVAL,
+        }
+    }
+}
+
+impl io::Write for SpaceGuard<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.unchecked >= CHECK_INTERVAL {
+            self.unchecked = 0;
+            if let Some(space) = volume_space(&self.volume)
+                && space.available < space.reserve
+            {
+                return Err(io::Error::other(space.shortage(None)));
+            }
+        }
+        let written = self.inner.write(bytes)?;
+        self.unchecked = self.unchecked.saturating_add(written as u64);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// A byte count in binary units for messages, such as `256 MiB`.
+pub(crate) fn size_label(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["KiB", "MiB", "GiB", "TiB", "PiB"];
+    if bytes < 1024 {
+        return format!("{bytes} bytes");
+    }
+    let mut value = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if value.fract() < 0.05 || value >= 100.0 {
+        format!("{value:.0} {}", UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// Tests set the free space that queries report on this thread, on a volume
+/// large enough to keep the full reserve.
+#[cfg(test)]
+pub(crate) mod test_space {
+    use std::cell::Cell;
+
+    use super::{FREE_SPACE_RESERVE, Space};
+
+    thread_local! {
+        static SPACE: Cell<Option<u64>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn get() -> Option<Space> {
+        SPACE.with(Cell::get).map(|available| Space {
+            available,
+            reserve: FREE_SPACE_RESERVE,
+        })
+    }
+
+    /// Report `space` free until the guard is dropped.
+    pub(crate) fn set(space: u64) -> Reset {
+        replace(space);
+        Reset
+    }
+
+    /// Change the reported space while a guard from [`set`] is alive, such
+    /// as from a hook in the middle of an extraction.
+    pub(crate) fn replace(space: u64) {
+        SPACE.with(|cell| cell.set(Some(space)));
+    }
+
+    pub(crate) struct Reset;
+
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            SPACE.with(|cell| cell.set(None));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn size_labels_use_binary_units() {
+        assert_eq!(size_label(12), "12 bytes");
+        assert_eq!(size_label(FREE_SPACE_RESERVE), "256 MiB");
+        assert_eq!(size_label(1536 * 1024 * 1024), "1.5 GiB");
+        assert_eq!(size_label(u64::MAX), "16384 PiB");
+    }
+
+    const MIB: u64 = 1024 * 1024;
+
+    #[test]
+    fn a_small_volume_keeps_a_twentieth_of_its_size() {
+        assert_eq!(Space::new(0, 1024 * 1024 * MIB).reserve, FREE_SPACE_RESERVE);
+        assert_eq!(Space::new(0, 5 * 1024 * MIB).reserve, FREE_SPACE_RESERVE);
+        assert_eq!(Space::new(0, 1024 * MIB).reserve, 1024 * MIB / 20);
+        // A 128 MiB stick keeps 6.4 MiB: with 8 MiB free it still takes a
+        // 1 MiB file, but not 2 MiB.
+        let stick = Space::new(8 * MIB, 128 * MIB);
+        assert!(check_needed(Some(stick), MIB).is_ok());
+        assert!(check_needed(Some(stick), 2 * MIB).is_err());
+    }
+
+    #[test]
+    fn recorded_sizes_are_refused_up_front_only_when_they_do_not_fit() {
+        let space = |available| {
+            Some(Space {
+                available,
+                reserve: FREE_SPACE_RESERVE,
+            })
+        };
+        assert!(check_needed(None, u64::MAX).is_ok());
+        // Nothing recorded: the write guard decides.
+        assert!(check_needed(space(0), 0).is_ok());
+        assert!(check_needed(space(FREE_SPACE_RESERVE + 10), 10).is_ok());
+        assert_eq!(
+            check_needed(space(FREE_SPACE_RESERVE + 10), 11),
+            Err(ArchiveError::InsufficientSpace {
+                available: FREE_SPACE_RESERVE + 10,
+                needed: Some(11),
+                reserve: FREE_SPACE_RESERVE,
+            })
+        );
+    }
+
+    #[test]
+    fn the_guard_asks_again_after_every_32_mib_of_one_file() {
+        // Any open file stands for the volume; the test sets the space.
+        let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let volume = cap_std::fs::File::from_std(std::fs::File::open(manifest).unwrap());
+        let _space = test_space::set(FREE_SPACE_RESERVE + 1);
+        let mut sink = io::sink();
+        let mut guard = SpaceGuard::new(&mut sink, volume);
+        let chunk = vec![0; MIB as usize];
+        // The first write asks and finds room.
+        io::Write::write_all(&mut guard, &chunk).unwrap();
+        test_space::replace(FREE_SPACE_RESERVE - 1);
+        // Within the interval nothing asks.
+        for _ in 1..32 {
+            io::Write::write_all(&mut guard, &chunk).unwrap();
+        }
+        // After 32 MiB the next write asks again and stops.
+        let error = io::Write::write_all(&mut guard, &chunk).unwrap_err();
+        assert_eq!(
+            ArchiveError::from(error),
+            ArchiveError::InsufficientSpace {
+                available: FREE_SPACE_RESERVE - 1,
+                needed: None,
+                reserve: FREE_SPACE_RESERVE,
+            }
+        );
+    }
+}

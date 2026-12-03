@@ -105,11 +105,12 @@ Options:
                              sync makes FOLDER match one disk folder, deleting what it lacks
   --skip-problems            Create or update using the inputs without problems
   --size classic|auto        create: require classic ZIP or allow ZIP64 (default: auto)
-  --max-entries N            Maximum entries processed (create, edit, export-entry)
-  --max-entry-bytes N        Maximum uncompressed bytes per entry (create, edit, export-entry)
-  --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, export-entry)
-  --max-read-bytes N         Maximum physical archive read bytes (create, edit, export-entry)
-  --time-limit-seconds N     Cooperative write and verification deadline (create, edit, export-entry)
+  --max-entries N            Maximum entries processed (create, edit, extract, export-entry)
+  --max-entry-bytes N        Maximum uncompressed bytes per entry (create, edit, extract,
+                             export-entry; extract and export-entry have no limit by default)
+  --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, extract, export-entry)
+  --max-read-bytes N         Maximum physical archive read bytes (create, edit, extract, export-entry)
+  --time-limit-seconds N     Cooperative deadline (create, edit, extract, export-entry)
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment)
   --text-file FILE           Read the new archive comment from a UTF-8 text file
@@ -429,7 +430,18 @@ fn archive_options(
     let mut view_revision = None;
     let mut expected_rewrite = None;
     let mut limits = ArchiveLimits::default();
-    let mut stream_limits = StreamLimits::default();
+    // Extraction and entry export are started and watched by the user, so
+    // they have no size or time limit unless a flag sets one; creation and
+    // editing keep the ZIP write limits.
+    let user_started = matches!(
+        operation,
+        ArchiveOperation::Extract | ArchiveOperation::ExportEntry
+    );
+    let mut stream_limits = if user_started {
+        StreamLimits::user_started()
+    } else {
+        StreamLimits::default()
+    };
     let mut format = ListingFormat::default();
     let mut expected_sha256 = None;
     let mut filename_profile = None;
@@ -783,13 +795,13 @@ fn archive_options(
             | ArchiveOperation::Update
     );
     if !saves
-        && operation != ArchiveOperation::ExportEntry
+        && !user_started
         && let Some(option) = STREAM_LIMIT_OPTIONS
             .iter()
             .find(|option| seen.contains(**option))
     {
         return Err(format!(
-            "{option} is an archive creation, editing or entry export option"
+            "{option} is an archive creation, editing, extraction or entry export option"
         ));
     }
     // Use the same record count for metadata opening and for committing
@@ -1735,12 +1747,16 @@ fn archive_operation(
                 .output
                 .as_deref()
                 .expect("validated output directory");
+            let limits = ExtractionLimits {
+                stream: options.stream_limits.clone(),
+                ..ExtractionLimits::default()
+            };
             if options.dry_run {
                 extraction_preview_output(
                     &snapshot,
                     &selection,
                     destination,
-                    &options.extraction,
+                    (&options.extraction, &limits),
                     &cancel,
                     options.json,
                 )
@@ -1749,7 +1765,7 @@ fn archive_operation(
                     &snapshot,
                     &selection,
                     destination,
-                    &options.extraction,
+                    (&options.extraction, &limits),
                     &cancel,
                     options.json,
                 )
@@ -2066,7 +2082,7 @@ fn extraction_output(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
     destination: &Path,
-    options: &ExtractionOptions,
+    (options, limits): (&ExtractionOptions, &ExtractionLimits),
     cancel: &CancellationToken,
     json: bool,
 ) -> Output {
@@ -2075,7 +2091,7 @@ fn extraction_output(
         selection,
         destination,
         options,
-        &ExtractionLimits::default(),
+        limits,
         cancel,
         &mut |_| {},
     ) {
@@ -2090,21 +2106,15 @@ fn extraction_preview_output(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
     destination: &Path,
-    options: &ExtractionOptions,
+    (options, limits): (&ExtractionOptions, &ExtractionLimits),
     cancel: &CancellationToken,
     json: bool,
 ) -> Output {
-    let preview = match preview_extraction(
-        snapshot,
-        selection,
-        destination,
-        options,
-        &ExtractionLimits::default(),
-        cancel,
-    ) {
-        Ok(preview) => preview,
-        Err(error) => return filename_commands::operation_error(snapshot, error, json),
-    };
+    let preview =
+        match preview_extraction(snapshot, selection, destination, options, limits, cancel) {
+            Ok(preview) => preview,
+            Err(error) => return filename_commands::operation_error(snapshot, error, json),
+        };
     if json {
         return json_output(&serde_json::json!({"kind":"extract_preview","data":preview}));
     }

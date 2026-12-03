@@ -769,6 +769,73 @@ fn extraction_stops_a_bomb_at_the_entry_limit_and_keeps_the_destination_clean() 
     assert!(fs::metadata(output.join("zeros.bin")).unwrap().len() <= 1024 * 1024);
 }
 
+#[test]
+fn a_stream_without_a_recorded_size_extracts_until_the_disk_reserve() {
+    use super::super::FREE_SPACE_RESERVE;
+    use super::super::free_space::test_space;
+
+    let corpus = corpus();
+    let folder = Folder::new();
+    let cancel = CancellationToken::new();
+    let extract = |snapshot: &super::super::ArchiveSnapshot, output: &Path| {
+        extract_archive(
+            snapshot,
+            &ExtractionSelection::All,
+            output,
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |_| {},
+        )
+    };
+    // XZ records 8 MiB, which would leave less than the reserve: refused
+    // before the output folder exists.
+    let xz = open(&folder.write("zeros.bin.xz", &corpus.get("xz/zeros.xz").bytes)).unwrap();
+    let output = folder.0.join("xz");
+    {
+        let _space = test_space::set(FREE_SPACE_RESERVE + 1024);
+        let result = extract(&xz, &output);
+        assert!(
+            matches!(
+                result,
+                Err(ArchiveError::InsufficientSpace {
+                    needed: Some(8_388_608),
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+        assert!(!output.exists());
+    }
+
+    // gzip records no size, so nothing is refused up front; the write that
+    // finds the reserve reached stops it, and the file is reported. The
+    // free-space unit tests cover the check every 32 MiB within a file.
+    let gzip = open(&folder.write("zeros.bin.gz", &corpus.get("gzip/zeros.gz").bytes)).unwrap();
+    let output = folder.0.join("gzip");
+    {
+        let _space = test_space::set(FREE_SPACE_RESERVE - 1);
+        let report = extract(&gzip, &output).unwrap();
+        assert_eq!(report.status, ExtractionStatus::Failed);
+        assert!(
+            matches!(
+                report.error,
+                Some(ArchiveError::InsufficientSpace { needed: None, .. })
+            ),
+            "{report:?}"
+        );
+        assert_eq!(report.incomplete.map(|entry| entry.entry_id), Some(0));
+    }
+
+    // With room on the disk, the whole stream extracts: no size limit.
+    let output = folder.0.join("complete");
+    let report = extract(&gzip, &output).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(
+        fs::metadata(output.join("zeros.bin")).unwrap().len(),
+        8_388_608
+    );
+}
+
 // Writing. ------------------------------------------------------------------
 
 fn create(

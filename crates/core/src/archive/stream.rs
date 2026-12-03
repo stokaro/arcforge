@@ -303,6 +303,12 @@ pub enum StreamFailure {
     },
     Cancelled,
     SourceChanged,
+    /// The destination stopped the write while `reserve` bytes were still
+    /// free on its volume.
+    InsufficientSpace {
+        available: u64,
+        reserve: u64,
+    },
     Io {
         detail: String,
     },
@@ -354,6 +360,9 @@ impl std::fmt::Display for StreamFailure {
             Self::Limit { limit } => formatter.write_str(limit),
             Self::Cancelled => formatter.write_str("canceled"),
             Self::SourceChanged => formatter.write_str("the file changed while it was read"),
+            Self::InsufficientSpace { .. } => {
+                write!(formatter, "{}", ArchiveError::from(self.clone()))
+            }
             Self::Io { detail } => formatter.write_str(detail),
         }
     }
@@ -372,6 +381,11 @@ impl From<StreamFailure> for ArchiveError {
             StreamFailure::Limit { limit } => Self::LimitExceeded(limit),
             StreamFailure::Cancelled => Self::Cancelled,
             StreamFailure::SourceChanged => Self::SourceChanged,
+            StreamFailure::InsufficientSpace { available, reserve } => Self::InsufficientSpace {
+                available,
+                needed: None,
+                reserve,
+            },
             StreamFailure::Io { detail } => Self::Io(detail),
         }
     }

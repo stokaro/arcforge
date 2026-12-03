@@ -317,6 +317,14 @@ impl ZipStream<'_> {
                         }
                         Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                         Err(error) => {
+                            // A sink can stop with a typed reason, such as
+                            // the destination running low on free space.
+                            if let Some(typed) = error
+                                .get_ref()
+                                .and_then(|inner| inner.downcast_ref::<ArchiveError>())
+                            {
+                                return Err(typed.clone());
+                            }
                             return Err(ArchiveError::Io(format!(
                                 "destination write failed: {error}"
                             )));

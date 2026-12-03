@@ -22,6 +22,7 @@ use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
+use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
 use super::placement::{
     BlockReason, ConflictChoice, Decision, ExistingKind, MAX_KEEP_BOTH, SkipReason, decide,
@@ -68,14 +69,21 @@ pub struct ExtractionLimits {
     pub max_output_paths: usize,
 }
 
+/// Extraction is work the user starts and can cancel, so by default it has
+/// no entry count, size or time limit; it stops only to keep the
+/// destination's reserve, at most [`FREE_SPACE_RESERVE`], free. The plan is
+/// built from the opened listing, which already bounds its memory. The path
+/// depth and length limits stay: they refuse names no file system takes.
+///
+/// [`FREE_SPACE_RESERVE`]: super::FREE_SPACE_RESERVE
 impl Default for ExtractionLimits {
     fn default() -> Self {
         Self {
-            stream: StreamLimits::default(),
+            stream: StreamLimits::user_started(),
             max_path_depth: 64,
             max_path_bytes: 4096,
-            max_plan_bytes: 64 * 1024 * 1024,
-            max_output_paths: 100_000,
+            max_plan_bytes: usize::MAX,
+            max_output_paths: usize::MAX,
         }
     }
 }
@@ -470,7 +478,20 @@ fn export_entry_to(
         if let Some(mark) = &mark {
             mark.set_on_export_stage(&file, directory, leaf)?;
         }
-        let copied = stream.copy_entry(entry, &mut file, &mut |_| {})?;
+        if let Some(size) = member.recorded_size() {
+            // The MC copy-out writes the stage and then MC's own file, both
+            // in MC's temporary folder.
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            let size = if matches!(destination, EntryExportTarget::Mc(_)) {
+                size.saturating_mul(2)
+            } else {
+                size
+            };
+            free_space::check_needed(free_space::volume_space(&file), size)?;
+        }
+        let volume = file.try_clone()?;
+        let copied =
+            stream.copy_entry(entry, &mut SpaceGuard::new(&mut file, volume), &mut |_| {})?;
         // A check the entry records must have been verified. An entry whose
         // format records none, such as a Brotli stream, exports unverified,
         // as extraction writes it.
@@ -1725,6 +1746,7 @@ fn extract_impl(
     let root = if let Some(target) = new_target {
         target.verify_parent()?;
         require_absent_extraction_target(&target)?;
+        free_space::check_needed(free_space::volume_space(&target.parent), plan.total_bytes)?;
         #[cfg(unix)]
         check_new_directory_staging(&plan, &target.parent, options, snapshot, || {
             check_job(started, limits, cancel)
@@ -1762,6 +1784,20 @@ fn extract_impl(
                 .collect();
             return Err(conflict_error(walk.blocked, paths));
         }
+        // Skipped files are not written; replaced ones need their full size
+        // until the old copy is renamed away.
+        let skipped: HashSet<EntryId> = walk
+            .items
+            .iter()
+            .filter(|item| matches!(item.action, OutputAction::Skip { .. }))
+            .filter_map(|item| item.entry_id)
+            .collect();
+        let needed = plan
+            .entries
+            .iter()
+            .filter(|entry| !skipped.contains(&entry.entry_id))
+            .fold(0_u64, |total, entry| total.saturating_add(entry.size));
+        free_space::check_needed(free_space::volume_space(&existing.dir), needed)?;
         existing.verify()?;
         Root::Existing(existing)
     };
@@ -1915,20 +1951,24 @@ fn extract_impl(
                 marker.file(&file, &display_root, &on_disk)?;
                 let mut update =
                     |value: StreamProgress| update_progress(progress, &plan, &mut report, value);
-                #[cfg(test)]
-                let mut writer = TestWriter {
-                    file: &mut file,
-                    entry_id: entry.entry_id,
-                    writes: 0,
-                    hook,
+                let volume = file.try_clone()?;
+                let verified = {
+                    #[cfg(test)]
+                    let mut writer = TestWriter {
+                        file: &mut file,
+                        entry_id: entry.entry_id,
+                        writes: 0,
+                        hook,
+                    };
+                    #[cfg(test)]
+                    let inner: &mut dyn io::Write = &mut writer;
+                    #[cfg(not(test))]
+                    let inner: &mut dyn io::Write = &mut file;
+                    let mut guard = SpaceGuard::new(inner, volume);
+                    stream
+                        .copy_entry(entry.entry_id, &mut guard, &mut update)?
+                        .crc32_verified
                 };
-                #[cfg(test)]
-                let sink: &mut dyn io::Write = &mut writer;
-                #[cfg(not(test))]
-                let sink: &mut dyn io::Write = &mut file;
-                let verified = stream
-                    .copy_entry(entry.entry_id, sink, &mut update)?
-                    .crc32_verified;
                 if verified && let Some(metadata) = restore {
                     applied_metadata = Some(metadata.restore_file(&file, &output_path));
                 }

@@ -133,7 +133,9 @@ pub(crate) fn callback(args: &[OsString], stdout: &mut dyn Write) -> Output {
                     id,
                     tree.revision(),
                     destination,
-                    &StreamLimits::default(),
+                    // Copying a file out is started by the user, who can
+                    // interrupt it; it stops only to keep disk space free.
+                    &StreamLimits::user_started(),
                     cancel,
                     warnings,
                 )?;

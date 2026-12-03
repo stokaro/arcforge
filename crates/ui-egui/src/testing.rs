@@ -237,8 +237,8 @@ pub(super) fn finding(
         TestOutcome::Incomplete => (
             format!("The test of “{name}” stopped before the end."),
             format!(
-                "ArcForge stops a test that reads far more than the archive holds or runs for \
-                 an hour. {} intact; {} not tested.",
+                "ArcForge stops a test that reads far more than the archive holds. {} intact; \
+                 {} not tested.",
                 count(
                     intact,
                     "entry was checked and is",
@@ -344,10 +344,11 @@ impl ArchiveWorkspace {
             return;
         };
         self.status = format!(
-            "Testing “{}”… {} of {} entries",
+            "Testing “{}”… {} of {} entries · {}",
             archive_label(document.snapshot.path()),
             progress.entries_done,
-            progress.entries_total
+            progress.entries_total,
+            super::bytes_progress(progress.bytes_done, document.snapshot.uncompressed_size)
         );
     }
 

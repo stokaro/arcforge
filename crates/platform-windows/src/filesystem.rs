@@ -12,8 +12,10 @@ use std::{fs, io};
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
 use windows_sys::Wdk::Storage::FileSystem::{
     FILE_CREATE, FILE_DIRECTORY_FILE, FILE_RENAME_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT,
-    FileRenameInformation, NtCreateFile, NtSetInformationFile,
+    FileFsFullSizeInformation, FileRenameInformation, NtCreateFile, NtQueryVolumeInformationFile,
+    NtSetInformationFile,
 };
+use windows_sys::Wdk::System::SystemServices::FILE_FS_FULL_SIZE_INFORMATION;
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,
     INVALID_HANDLE_VALUE, NTSTATUS, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE, RtlNtStatusToDosError,
@@ -266,6 +268,42 @@ fn rename_open_file(
         )
     };
     nt_status(status)
+}
+
+/// Space on one volume, in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VolumeSpace {
+    /// What this user can still write, after disk quotas.
+    pub available: u64,
+    /// The size of the volume.
+    pub total: u64,
+}
+
+/// Space on the volume that holds `file`, or `None` when the volume reports
+/// no size and so says nothing about its free space.
+pub fn volume_space(file: &impl AsHandle) -> io::Result<Option<VolumeSpace>> {
+    let mut info = FILE_FS_FULL_SIZE_INFORMATION::default();
+    let mut result = IO_STATUS_BLOCK::default();
+    // SAFETY: The handle is borrowed for the synchronous call, and `info` is
+    // a writable structure of the length passed. The query needs no access
+    // right on the handle.
+    let status = unsafe {
+        NtQueryVolumeInformationFile(
+            file.as_handle().as_raw_handle(),
+            &mut result,
+            ptr::addr_of_mut!(info).cast(),
+            size_of::<FILE_FS_FULL_SIZE_INFORMATION>() as u32,
+            FileFsFullSizeInformation,
+        )
+    };
+    nt_status(status)?;
+    let unit = u64::from(info.SectorsPerAllocationUnit) * u64::from(info.BytesPerSector);
+    let bytes = |units: i64| u64::try_from(units).unwrap_or(0).saturating_mul(unit);
+    let total = bytes(info.TotalAllocationUnits);
+    Ok((total > 0).then(|| VolumeSpace {
+        available: bytes(info.CallerAvailableAllocationUnits),
+        total,
+    }))
 }
 
 /// Mark this staged file for deletion when its handles close.
