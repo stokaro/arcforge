@@ -318,8 +318,9 @@ try {
     [ToolbarDesktop]::ClickClient($settings, 214, 280)
     $layout = Wait-For 'the saved original toolbar defaults' {
         $value = Read-Layout
-        if ($value -and $value.labels -eq 'automatic' -and $value.items.Count -eq 9 -and
-            ($value.items.id -join ',') -eq 'files,open,add,extract,save,delete,view,search,inspector' -and
+        # Restore applies to the current commands. The loader keeps data a newer version can read.
+        if ($value -and $value.labels -eq 'automatic' -and
+            ($value.items.id -join ',') -eq 'files,open,add,extract,save,delete,view,search,inspector,future-command' -and
             -not ($value.items | Where-Object { -not $_.visible })) { $value }
     }
     $report.reset = $layout
