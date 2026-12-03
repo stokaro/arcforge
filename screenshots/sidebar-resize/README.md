@@ -194,6 +194,182 @@ A separate [application timing trace](https://github.com/stokaro/arcforge/action
 identified the initial jump. Measuring steady drag motion requires input
 with consistent event intervals and composed-frame timing.
 
+### Continuous Files divider motion on macOS
+
+The active Light windows ran on hosted macOS 26.7.2 (25G332) ARM64 at 1×.
+Both runs start without an archive, with 32 synthetic pinned folders and Files
+and Inspector widths of 230 and 300 points. The held drags stay above the
+collapse threshold and leave the right divider alone.
+
+The [WindowServer run](https://github.com/stokaro/arcforge/actions/runs/47156590602)
+built `8684244a0ec2cf3b11d4a3cb1afc50f2896b6fd3` with
+`cargo build --locked --target aarch64-apple-darwin -p arcforge`. The
+[probe checkout](https://github.com/stokaro/arcforge/tree/86be4034caaaa34b870e78f09f62f28a3c4b6ee9)
+adds a standalone driver. The production paths match the merge of [#418](https://github.com/stokaro/arcforge/pull/418).
+The driver posts 240 Quartz moves in four passes through x = 174–244 points
+and returns to x = 230 before release. It verifies the foreground owner and
+captures one window ID. It uses complete ScreenCaptureKit frames and their
+presentation timestamps. The tables use the nearest-rank 95th percentile.
+
+| Composed trace | Median | 95th percentile | Maximum |
+| --- | ---: | ---: | ---: |
+| Time between pointer posts | 33.339 ms | 45.524 ms | 224.002 ms |
+| Time between complete frames during posting | 16.564 ms | 25.896 ms | 182.271 ms |
+| Files divider movement between those frames | 0 pt | 3 pt | 9 pt |
+| Distance from the most recent pointer post to the presented Files edge | 3 pt | 8 pt | 12 pt |
+
+The AppKit title-bar edge and the workspace divider share the same x coordinate
+in all 422 complete frames during posting. Quartz posts arrived too irregularly
+to qualify continuous motion at the requested 8.33 ms input interval. The
+pointer offset combines input delivery, application work, and presentation.
+[Unaltered composed trace](macos-continuous-divider/windowserver-motion.json)
+
+The [paired run](https://github.com/stokaro/arcforge/actions/runs/47158140734)
+uses the same 240-position input sequence, capture code, and hosted session
+for ArcForge and an [AppKit split-view fixture](https://github.com/stokaro/arcforge/blob/80a0fbc118d808732b12f073f4ff2d7a550798cc/scripts/macos_native_split_view_fixture.swift).
+The fixture has three flat panes. Both captures run at 1× on the same display,
+which reports 60 Hz. Each value below gives the median, 95th percentile, and
+maximum in that order.
+
+| Paired trace | ArcForge | AppKit fixture |
+| --- | ---: | ---: |
+| Time between pointer posts (ms) | 30.614 / 45.329 / 184.532 | 34.153 / 41.531 / 58.923 |
+| Time between complete frames during posting (ms) | 19.597 / 103.230 / 242.858 | 16.714 / 21.085 / 26.296 |
+| Files divider movement between those frames (pt) | 0 / 4 / 8 | 1 / 1 / 2 |
+| Distance from the most recent pointer post to the presented edge (pt) | 5 / 10 / 14 | 1 / 2 / 3 |
+
+ArcForge had 53 gaps longer than two 60 Hz refresh intervals among 235 sample
+intervals. The AppKit fixture had zero among 430. ArcForge's title-bar and Files
+edges agreed in all 236 complete frames during posting. Input delivery and
+capture timing varied between runs. The traces record larger divider steps in the hosted ArcForge window. The
+AppKit fixture has no workspace content, so attribution requires a controlled
+comparison within ArcForge.
+[ArcForge trace](macos-continuous-divider/paired-arcforge-motion.json) ·
+[AppKit trace](macos-continuous-divider/paired-appkit-motion.json) ·
+[Raw paired artifact](https://github.com/stokaro/arcforge/actions/runs/47158140734/artifacts/15752466366)
+
+The separate [frame-stage run](https://github.com/stokaro/arcforge/actions/runs/47157003919)
+built [diagnostic checkout `6f8c6d6`](https://github.com/stokaro/arcforge/tree/6f8c6d64480b1b79a4e0cff6e30f62f455032859)
+from the same production revision. It uses the same workspace at 944 × 628
+pixels with native chrome. It posts 221 moves and ends with Files at 211
+points. The two screenshots capture the settled endpoints. The 119 input-bearing
+frames agree with egui's current pointer position to the reported precision.
+Table values are measured intervals on the UI thread, including any scheduling
+interruptions during the measured stage.
+
+| UI-thread stage | Median | 95th percentile | Maximum |
+| --- | ---: | ---: | ---: |
+| Prepare frame | 0.264 ms | 0.906 ms | 2.998 ms |
+| Lay out workspace | 5.300 ms | 11.697 ms | 195.889 ms |
+| Service native picker and update AppKit shell | 6.200 ms | 14.277 ms | 66.670 ms |
+| Sum of the three stages per frame | 12.116 ms | 22.970 ms | 203.202 ms |
+
+The longest measured frame spent 195.889 ms in workspace layout and 7.015 ms
+in the native stage. Another frame took 114.603 ms in layout and 66.670 ms in
+the native stage. These measurements leave the cause of the outliers and the
+reported motion on a physical display open.
+
+[Start at 230 points](macos-continuous-divider/01-files-at-230-points.png) ·
+[End at 211 points](macos-continuous-divider/02-files-at-211-points.png) ·
+[Pointer posts](macos-continuous-divider/instrumented-pointer-posts.csv) ·
+[Frame stages](macos-continuous-divider/instrumented-frame-stages.csv) ·
+[Build metadata](macos-continuous-divider/instrumented-build.json)
+
+#### Files pane with and without pinned folders
+
+A [second frame-stage run](https://github.com/stokaro/arcforge/actions/runs/47159639290)
+uses the same instrumented binary and desktop for four 221-move drags.
+Each launch has its own settings. The run alternates the order at the midpoint
+so both a first and a last capture show the populated pane. Native captures
+show the [32 pinned folders](macos-continuous-divider/files-workload/01-pinned/before.png)
+and [default Files pane](macos-continuous-divider/files-workload/02-default/before.png)
+before the gesture. The frame-stage measurements use input-bearing frames.
+
+| Launch | Files contents | Median pointer post gap | Median workspace layout | Median measured frame stages | Frame stages p95 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [1](macos-continuous-divider/files-workload/01-pinned/timing.csv) | 32 synthetic pins | 33.096 ms | 6.769 ms | 14.850 ms | 33.124 ms |
+| [2](macos-continuous-divider/files-workload/02-default/timing.csv) | Default locations | 32.146 ms | 2.713 ms | 7.332 ms | 13.633 ms |
+| [3](macos-continuous-divider/files-workload/03-default/timing.csv) | Default locations | 30.141 ms | 3.233 ms | 9.077 ms | 13.606 ms |
+| [4](macos-continuous-divider/files-workload/04-pinned/timing.csv) | 32 synthetic pins | 28.241 ms | 6.376 ms | 14.249 ms | 22.344 ms |
+
+Both launches with pinned folders took longer in the measured frame stages,
+even though the last pinned launch sent pointer events fastest by the median.
+The median call that constructs and posts a Quartz move ranged from 0.051 to
+0.142 ms. The median time between the scheduled deadline and the start of that
+call ranged from 19.688 to 24.759 ms. Pointer delivery and frame work therefore
+need separate measurements. The table motivates profiling Files row layout in
+the populated workspace. The cost of individual Files row operations is still unmeasured.
+[Probe source](https://github.com/stokaro/arcforge/tree/3ccf83f49da234cfdccc1489ee66af9c51de2a5c) ·
+[Raw artifact](https://github.com/stokaro/arcforge/actions/runs/47159639290/artifacts/15752407794)
+
+
+#### Cost of Files row measurement and drawing
+
+A [row profile](https://github.com/stokaro/arcforge/actions/runs/47161115409)
+repeated the same four-run sequence. Instrumentation separates the width
+measurement pass from the rest of the virtualized row loop. The tooltip text
+column measures formatting inside that loop. AppKit time includes the native
+picker service and shell updates. All values are medians of input-bearing
+frames in the 1× macOS 26.7.2 debug builds.
+
+| Launch | Rendered rows | Width pass | Row loop | Tooltip text within row loop | Workspace | Native stage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [1. Pinned](macos-continuous-divider/files-row-profile/01-pinned/timing.csv) | 21 | 0.105 ms | 1.867 ms | 0.121 ms | 9.494 ms | 12.107 ms |
+| [2. Default](macos-continuous-divider/files-row-profile/02-default/timing.csv) | 4 | 0.051 ms | 0.256 ms | 0.018 ms | 5.827 ms | 7.459 ms |
+| [3. Default](macos-continuous-divider/files-row-profile/03-default/timing.csv) | 4 | 0.031 ms | 0.163 ms | 0.014 ms | 4.008 ms | 5.825 ms |
+| [4. Pinned](macos-continuous-divider/files-row-profile/04-pinned/timing.csv) | 21 | 0.071 ms | 0.809 ms | 0.072 ms | 4.900 ms | 6.251 ms |
+
+Width measurement used less than 0.11 ms at the median in each run. Its 95th
+percentile was 1.370 ms in the first pinned launch and 0.330 ms in the last.
+The row loop and the native stage took more time. The renderer and native
+stage also vary between launches with the same contents. The timing supports
+profiling those stages before introducing a persistent width cache.
+[Probe source](https://github.com/stokaro/arcforge/tree/b03530437a4a216002b37232c372be5af8e3ca62) ·
+[Raw artifact](https://github.com/stokaro/arcforge/actions/runs/47161115409/artifacts/15753504421)
+
+#### Skipping unchanged AppKit control values
+
+The [debug](https://github.com/stokaro/arcforge/actions/runs/47163595789) and
+[release](https://github.com/stokaro/arcforge/actions/runs/47162961429) runs compare
+four launches each, in baseline, changed-only, changed-only, baseline order.
+The changed-only variant compares current values before writing toolbar and
+menu properties and the window's edited state. Both variants keep the original
+AppKit divider geometry calls and use the same 32-pinned-folder fixture.
+The release run uses `cargo build --release --locked --target aarch64-apple-darwin -p arcforge`.
+The debug run uses the same command with the default Cargo profile. Both use a
+1× macOS 26.7.2 ARM64 hosted session. The table shows release medians for the
+AppKit stages and the 95th percentile of the composed sample intervals.
+
+| Launch | Title bar and toolbar | Pane geometry and layout | Menu | Composed sample interval, p95 |
+| --- | ---: | ---: | ---: | ---: |
+| [1. Baseline](macos-continuous-divider/appkit-control-writes/release/01-baseline/timing.csv) | 0.044 ms | 2.933 ms | 0.013 ms | 27.731 ms |
+| [2. Changed-only](macos-continuous-divider/appkit-control-writes/release/02-changed-only/timing.csv) | 0.052 ms | 4.508 ms | 0.019 ms | 45.698 ms |
+| [3. Changed-only](macos-continuous-divider/appkit-control-writes/release/03-changed-only/timing.csv) | 0.039 ms | 2.323 ms | 0.016 ms | 20.737 ms |
+| [4. Baseline](macos-continuous-divider/appkit-control-writes/release/04-baseline/timing.csv) | 0.039 ms | 2.250 ms | 0.012 ms | 40.136 ms |
+
+Pane geometry and layout take most of the time inside `NativeShell::update`.
+Skipping unchanged control values did not give a repeatable reduction in
+release sample intervals. Debug-only timing is more variable. The two
+changed-only runs took 7.343 and 6.837 ms at the median in the overall native
+stage. The baselines took 8.651 and 6.969 ms at the median.
+
+The release compositor recorded 302–410 complete frames per input sequence.
+The divider detector found the body edge in only 158–240 frames, so these
+captures cannot establish the size of the divider steps. The unaltered
+[release baseline after release](macos-continuous-divider/appkit-control-writes/release/01-baseline/after.png)
+is legible. [Release changed-only before the drag](macos-continuous-divider/appkit-control-writes/release/02-changed-only/before.png),
+[release changed-only after the drag](macos-continuous-divider/appkit-control-writes/release/02-changed-only/after.png),
+and [debug baseline after the drag](macos-continuous-divider/appkit-control-writes/debug-build/04-baseline/after.png)
+show horizontal rendering artifacts in the workspace while AppKit's buttons
+remain legible. The screenshots establish a capture problem across variants.
+The exact `main` CI run has legible composed startup and pane-toggle scenes at
+1280 × 800. Those scenes use the normal capture fixture and do not replay this
+held divider gesture. The source of the artifacts still needs verification.
+[Independent `main` captures](https://github.com/stokaro/arcforge/actions/runs/47157320129/artifacts/15752821053)
+
+[Raw debug comparison](https://github.com/stokaro/arcforge/actions/runs/47163595789/artifacts/15754332743) ·
+[Raw release comparison](https://github.com/stokaro/arcforge/actions/runs/47162961429/artifacts/15755191176)
+
 ## Reverse the same held drag on desktop dividers
 
 The original GNOME 125% build received a reverse pointer movement from
