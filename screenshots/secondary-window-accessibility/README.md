@@ -65,6 +65,58 @@ the saved settings. The new native Settings window exposes its own controls.
 The toolbar labels and pane borders are visible in the workspace.
 Settings retains the visible command list and reset action at its default
 size. The [AT-SPI report](linux-x11/replay.json) records the exposed radio button,
-checkbox, and push button roles. These captures cover the empty workspace
-and Settings on X11. Wayland Settings and screen-reader speech remain open
-in [#41](https://github.com/stokaro/arcforge/issues/41).
+checkbox, and push button roles. These captures cover the empty workspace and Settings on X11.
+
+## GNOME Shell and Plasma on Wayland
+
+Both ARM64 sessions used Mesa software rendering in the light appearance at
+scale 1. GNOME Shell 46.0 and Mutter 46.2 ran on Ubuntu 24.04.5 LTS using a
+nested Wayland session with Xwayland disabled. Plasma Shell and KWin 6.3.6
+ran on Debian 13.8 using KWin's QPainter backend nested inside Weston 14.0.2.
+Each unaltered 1600 × 1000 PNG includes the outer 96 DPI Xvfb display. The
+workspace and Settings requested 1040 × 700 and 500 × 500 client sizes.
+
+The clean [ARM64 development bundle](https://github.com/stokaro/arcforge/actions/runs/47224193904/artifacts/15783172386)
+was built from CI merge checkout `9d3fe5f1ebd298bff4606f4ba4dcc5ae72ce8306`.
+Its application and dependencies match `910aefb`. The control used the clean
+[main bundle](https://github.com/stokaro/arcforge/commit/5a3b6b365af8184ee7182e9a671bf16663bcc7b6)
+from the same revision as the Windows control. Both package digests matched
+their build evidence. Each launch used a fresh portable home and no archive.
+
+Start the [nested GNOME session](../gnome-archive-accessibility/README.md#gnome-wayland)
+or [nested Plasma session](../plasma-wayland/README.md#reproduction-boundaries) with
+AT-SPI enabled. The [Wayland replay](https://github.com/stokaro/arcforge/blob/24e11a4cc73fa0670c134dda6537aa1f7ebe0592/scripts/check_wayland_settings_accessibility.py)
+uses the outer display to send Ctrl+, and Escape. It removes `DISPLAY` from
+ArcForge and reads the Wayland keyboard-enter and window-destroy messages to
+verify focus and window lifetime. The session D-Bus sets `org.a11y.Status`
+properties `IsEnabled` and `ScreenReaderEnabled` to true for the probe.
+
+1. Open Settings on the control using the replay's `--expect-missing` option.
+   The workspace exposes its startup prompt in AT-SPI, and the Wayland trace
+   confirms that Settings has focus. Its visible Toolbar tab is absent from
+   AT-SPI.
+2. Run the same replay against the fixed bundle. Use the exposed `click`
+   action to open Toolbar and select Text only. The saved setting becomes
+   `text`. Escape closes the Settings toplevel. The workspace regains Wayland
+   keyboard focus and the Settings controls disappear from the AT-SPI tree.
+3. Reopen Settings and confirm a fresh toplevel. Select Toolbar and run
+   Restore defaults through AT-SPI. The saved setting returns to `automatic`.
+   Escape restores workspace focus again.
+
+| Scene | GNOME Shell | Plasma |
+| --- | --- | --- |
+| Control showing a visible Toolbar tab with no AT-SPI action | [Capture](gnome-wayland/01-control.png) · [Report](gnome-wayland/control.json) | [Capture](plasma-wayland/01-control.png) · [Report](plasma-wayland/control.json) |
+| Toolbar page opened through AT-SPI | [Capture](gnome-wayland/02-settings.png) | [Capture](plasma-wayland/02-settings.png) |
+| Workspace displaying text-only commands after Escape | [Capture](gnome-wayland/03-workspace-after-settings.png) | [Capture](plasma-wayland/03-workspace-after-settings.png) |
+| Roles, actions, two Settings lifetimes and focus restoration | [Report](gnome-wayland/replay.json) | [Report](plasma-wayland/replay.json) |
+
+The toolbar, empty Inspector and settings labels remain readable in both
+sessions. The replay verifies a radio button, a checkbox, and the reset
+button. The reported reset role is `push button` on Ubuntu and `button` on
+Debian. Plasma shows the Settings window title in its server-side caption.
+The GNOME capture shows a blank frame caption on both builds, even though
+the Wayland client sent both window titles. This also appeared in the
+[earlier GNOME archive replay](../gnome-archive-accessibility/README.md#gnome-wayland).
+The appearance gap is tracked under [#334](https://github.com/stokaro/arcforge/issues/334). Screen-reader
+speech and detached preview accessibility remain open in
+[#41](https://github.com/stokaro/arcforge/issues/41).
