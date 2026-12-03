@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the native ArcForge application icons from the supplied SVG."""
+"""Regenerate the native ArcForge application icons from the brand artwork."""
 
 import argparse
 from pathlib import Path
@@ -9,6 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 BRAND = Path(__file__).resolve().parents[1] / "assets" / "brand"
+MACOS_ARTWORK = BRAND / "macos" / "ArcForge-Thaw.png"
 
 
 def render(size):
@@ -30,6 +31,21 @@ def write_ico(path, images):
     )
 
 
+def write_icns(directory):
+    iconset = directory / "ArcForge.iconset"
+    iconset.mkdir()
+    for size in (16, 32, 128, 256, 512):
+        for scale, suffix in ((1, ""), (2, "@2x")):
+            path = iconset / f"icon_{size}x{size}{suffix}.png"
+            pixels = str(size * scale)
+            subprocess.run(
+                ["sips", "-z", pixels, pixels, str(MACOS_ARTWORK), "--out", str(path)],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+    subprocess.run(["iconutil", "-c", "icns", str(iconset)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--llvm-rc", default="llvm-rc", help="path to the LLVM resource compiler")
@@ -38,18 +54,11 @@ def main():
     if resource_compiler is None:
         parser.error("llvm-rc is required to regenerate arcforge.res")
 
-    mac_sizes = (16, 32, 128, 256, 512)
     windows_sizes = (16, 24, 32, 40, 48, 64, 96, 128, 256)
-    sizes = set(mac_sizes) | {2 * size for size in mac_sizes} | set(windows_sizes)
-    rendered = {size: render(size) for size in sorted(sizes)}
+    rendered = {size: render(size) for size in windows_sizes}
     with TemporaryDirectory(prefix="arcforge-icons-") as directory:
         temporary = Path(directory)
-        iconset = temporary / "ArcForge.iconset"
-        iconset.mkdir()
-        for size in mac_sizes:
-            (iconset / f"icon_{size}x{size}.png").write_bytes(rendered[size])
-            (iconset / f"icon_{size}x{size}@2x.png").write_bytes(rendered[2 * size])
-        subprocess.run(["iconutil", "-c", "icns", str(iconset)], check=True)
+        write_icns(temporary)
         write_ico(temporary / "ArcForge.ico", [(size, rendered[size]) for size in windows_sizes])
         (temporary / "arcforge.rc").write_text('1 ICON "ArcForge.ico"\n', encoding="utf-8")
         subprocess.run(

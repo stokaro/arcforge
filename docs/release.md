@@ -28,11 +28,14 @@ An installation can put the executable on `PATH` and install the contents of
 `share/` under an XDG data directory such as `~/.local/share`. The portable
 archive does not install these files on extraction.
 
-The owner-supplied [SVG](../assets/brand/arcforge.svg) is the source artwork.
+macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge-Thaw.png) as the
+source for the ICNS. [Monolith](../assets/brand/macos/ArcForge-Monolith.png)
+is an alternate macOS design stored in the repository. Windows and Linux
+use the owner-supplied [SVG](../assets/brand/arcforge.svg).
 To regenerate the checked-in native assets on macOS, run
-`python3 scripts/generate_app_icons.py` with `rsvg-convert`, `iconutil`, and
-`llvm-rc` available. Pass `--llvm-rc` when LLVM is outside `PATH`. Regular
-builds use the checked-in outputs.
+`python3 scripts/generate_app_icons.py` with `rsvg-convert`, `sips`,
+`iconutil`, and `llvm-rc` available. Pass `--llvm-rc` when LLVM is
+outside `PATH`. Regular builds use the checked-in outputs.
 
 The packager checks executable architecture before archiving. `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
 
