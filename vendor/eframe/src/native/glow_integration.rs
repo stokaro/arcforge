@@ -206,14 +206,15 @@ fn create_window_for_viewport(
     event_loop: &ActiveEventLoop,
     initialize_accesskit_hidden: bool,
 ) -> Result<(Arc<Window>, ViewportInfo)> {
-    let mut window_attributes = egui_winit::apply_monitor_to_window_attributes(
-        egui_winit::create_winit_window_attributes(egui_ctx, builder.clone()),
+    let mut initial_builder = builder.clone();
+    if initialize_accesskit_hidden {
+        initial_builder.visible = Some(false);
+    }
+    let window_attributes = egui_winit::apply_monitor_to_window_attributes(
+        egui_winit::create_winit_window_attributes(egui_ctx, initial_builder),
         builder,
         event_loop,
     );
-    if initialize_accesskit_hidden {
-        window_attributes = window_attributes.with_visible(false);
-    }
     if window_attributes.transparent()
         && gl_config.supports_transparency() == Some(false)
         && !cfg!(target_os = "windows")
