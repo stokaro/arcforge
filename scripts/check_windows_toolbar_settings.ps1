@@ -207,7 +207,7 @@ $settingsFile = Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json'
 $report = [ordered]@{
     status = 'failed'; source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-    stages = @(); reason = $null; compact_client = $null
+    stages = @(); reason = $null; compact_client = $null; settings_actions = @()
 }
 
 function Wait-For([string]$Name, [scriptblock]$Probe, [int]$Seconds = 10) {
@@ -236,13 +236,25 @@ function Find-Control([IntPtr]$Window, [string]$Name, [switch]$Toolbar) {
     return $null
 }
 
-function Invoke-AccessibleControl([IntPtr]$Window, [string]$Name) {
+function Activate-AccessibleControl([IntPtr]$Window, [string]$Name) {
     $item = Wait-For "the Settings accessibility control named $Name" {
         $control = Find-Control $Window $Name
         if ($control -and $control.Current.IsEnabled) { $control }
     }
-    $action = $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-    ([System.Windows.Automation.InvokePattern]$action).Invoke()
+    $action = $null
+    if ($item.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$action)) {
+        ([System.Windows.Automation.InvokePattern]$action).Invoke()
+        $pattern = 'Invoke'
+    } elseif ($item.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$action)) {
+        ([System.Windows.Automation.TogglePattern]$action).Toggle()
+        $pattern = 'Toggle'
+    } elseif ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$action)) {
+        ([System.Windows.Automation.SelectionItemPattern]$action).Select()
+        $pattern = 'SelectionItem'
+    } else {
+        throw "The Settings control named $Name exposes no activation pattern."
+    }
+    $report.settings_actions += @{ name = $Name; pattern = $pattern }
 }
 
 function Save-Capture([IntPtr]$Window, [string]$Name) {
@@ -295,7 +307,7 @@ function Show-Settings([IntPtr]$Main, [int]$ProcessId) {
         $report.settings_uia_initial.root_name = $root.Current.Name
         $report.settings_uia_initial.descendant_count = $children.Count
         try {
-            Invoke-AccessibleControl $window 'Toolbar'
+            Activate-AccessibleControl $window 'Toolbar'
         } catch {
             Save-Capture $window 'settings-accessibility-failure'
             throw
@@ -392,7 +404,7 @@ try {
     Save-Capture $settings '06-compact-settings'
     $report.reset_attempts = 1
     if ($env:VERIFY_SETTINGS_ACCESSIBILITY -eq 'true') {
-        Invoke-AccessibleControl $settings 'Restore defaults'
+        Activate-AccessibleControl $settings 'Restore defaults'
         $layout = Wait-For 'the toolbar defaults saved through UI Automation' { Read-RestoredDefaults }
     } else {
         $idleButton = [ToolbarDesktop]::ClientPixel($settings, 170, 278)
