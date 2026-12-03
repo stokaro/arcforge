@@ -214,6 +214,8 @@ pub(crate) struct Session {
     alert_close_button: isize,
     #[cfg(target_os = "macos")]
     save_review_focus_requested: bool,
+    #[cfg(windows)]
+    entry_menu_focus_requested: bool,
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     background_menu_click_sent: bool,
@@ -292,6 +294,8 @@ impl Session {
             alert_close_button: 1,
             #[cfg(target_os = "macos")]
             save_review_focus_requested: false,
+            #[cfg(windows)]
+            entry_menu_focus_requested: false,
             saved_copy,
             entry_menu_click_sent: false,
             background_menu_click_sent: false,
@@ -615,6 +619,20 @@ impl Session {
             // sheet. Request focus once and let the scene verify its return.
             self.save_review_focus_requested = true;
             context.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        #[cfg(windows)]
+        if scene == Scene::EntryMenu
+            && !self.entry_menu_click_sent
+            && context.input(|input| input.viewport().focused != Some(true))
+        {
+            // Focus the owned fixture window before opening its native popup.
+            // A focus request after TrackPopupMenuEx has begun is too late.
+            if !self.entry_menu_focus_requested {
+                self.entry_menu_focus_requested = true;
+                context.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
         }
         // A visible radio can still move while egui smooths an earlier wheel
         // event. Drain queued input and finish that scroll action before using

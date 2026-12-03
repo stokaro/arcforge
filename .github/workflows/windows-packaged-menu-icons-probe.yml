@@ -1,0 +1,100 @@
+name: Windows packaged Open With icon probe
+
+on:
+  push:
+    branches: [probe/windows-packaged-menu-icons]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: Open With (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+          - { arch: x64, runner: windows-2025, target: x86_64-pc-windows-msvc }
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted Windows ${{ matrix.arch }} native desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the pinned production source outside the capture feature
+        run: git diff --exit-code 7eb477ec4c66486871d38b3690aaf7a80ddc82b3 HEAD -- apps crates Cargo.toml Cargo.lock vendor ":(exclude)apps/arcforge/src/capture.rs"
+      - name: Install pinned Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.target }}
+          save-if: false
+      - name: Build native capture application
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare pinned Windows software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Drive the native GUI scenarios on an isolated interactive desktop
+        continue-on-error: true
+        run: ./scripts/probe_windows_capture_desktop.ps1 -Target $env:TARGET -Output "$env:RUNNER_TEMP/arcforge-packaged-menu"
+      - name: Check the real Open With submenu and its bitmap
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'arcforge-packaged-menu'
+          $desktopLog = Get-Content -Raw (Join-Path $root 'desktop-probe.log')
+          if ($desktopLog -notmatch 'Capture process is on the active test desktop' -or
+              $desktopLog -notmatch 'Original desktop restored') {
+            throw "Could not verify the isolated interactive desktop: $desktopLog"
+          }
+          $root = Join-Path $root 'capture'
+          $scene = '11-entry-context-menu'
+          $reportPath = Join-Path $root "$scene-native-menu.stdout.log"
+          if (-not (Test-Path -LiteralPath $reportPath)) {
+            $appLog = Join-Path $root 'app.stderr.log'
+            if (Test-Path -LiteralPath $appLog) { Get-Content -LiteralPath $appLog }
+            throw 'The capture application never reached the context-menu observer.'
+          }
+          $report = Get-Content -Raw $reportPath | ConvertFrom-Json
+          $popup = $report.open_with
+          $bitmap = Get-Content -Raw (Join-Path $root "client/$scene-bitmaps.json") | ConvertFrom-Json
+          if ($popup.status -ne 'captured' -or $popup.capture_mode -ne 'desktop-copy' -or
+              $popup.occlusion_check -ne 'verified-nine-points' -or $popup.input -ne 'pointer-hover' -or
+              -not $report.ownership_verified -or $popup.process_id -ne $report.process_id -or
+              $popup.parent_window_id -ne $report.window_id -or $popup.process_id -ne $bitmap.process_id -or
+              $popup.menu_handle -ne $bitmap.menu_handle -or $popup.parent_menu_handle -ne $bitmap.parent_menu_handle -or
+              $popup.dpi -ne $bitmap.application_dpi -or $popup.bitmap_positions.Count -lt 1 -or
+              'Notepad' -notin $popup.bitmap_items -or
+              $popup.bitmap_positions.Count -ne $bitmap.bitmaps.Count -or
+              -not (Test-Path -LiteralPath (Join-Path $root "$scene-open-with.png"))) {
+            throw "Native submenu evidence incomplete: $($popup | ConvertTo-Json -Compress)"
+          }
+          $size = [int][Math]::Floor(16.0 * $popup.dpi / 96.0 + 0.5)
+          for ($index = 0; $index -lt $bitmap.bitmaps.Count; $index++) {
+            $item = $bitmap.bitmaps[$index]
+            if ($item[0] -ne $popup.bitmap_positions[$index] -or $item[1][0] -ne $size -or $item[1][1] -ne $size) {
+              throw "Item $index did not have a verified $size-pixel Shell bitmap."
+            }
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "The actual Windows ${{ matrix.arch }} popup reported $($popup.dpi) DPI with ${size}x${size} Shell bitmaps." -Encoding UTF8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-${{ matrix.arch }}-packaged-open-with
+          path: |
+            ${{ runner.temp }}/arcforge-packaged-menu/capture/11-entry-context-menu*
+            ${{ runner.temp }}/arcforge-packaged-menu/capture/client/11-entry-context-menu*
+            ${{ runner.temp }}/arcforge-packaged-menu/capture/63-restored-workspace-native-window*
+            ${{ runner.temp }}/arcforge-packaged-menu/capture/*.json
+            ${{ runner.temp }}/arcforge-packaged-menu/capture/*.log
+            ${{ runner.temp }}/arcforge-packaged-menu/*.log
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup

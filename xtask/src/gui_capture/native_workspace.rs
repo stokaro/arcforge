@@ -17,6 +17,7 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 | "03-empty-window"
                 | "41-dark-staged-changes"
                 | "61-compact-toolbar"
+                | "63-restored-workspace"
                 // The integrated caption band is transparent in the client
                 // image; the composited window shows the caption DWM draws.
                 | "65-scanned-archive-info"
@@ -62,6 +63,9 @@ fn capture_checked(
         .arg(&png);
     if integrated {
         command.arg("-IntegratedTitleBar");
+    }
+    if scene == "63-restored-workspace" {
+        command.arg("-ActivateOwnedCaption");
     }
     logged_command(&mut command, directory, &stem, Duration::from_secs(25))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;

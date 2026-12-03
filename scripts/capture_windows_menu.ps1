@@ -101,6 +101,7 @@ namespace ArcForge.Capture
         public uint ProcessId;
         public int X, Y, Width, Height;
         public uint Dpi;
+        public int HoverX, HoverY;
         public string[] Items;
         public bool[] Enabled;
         public string Mode;
@@ -322,9 +323,9 @@ namespace ArcForge.Capture
 
         private static void CaptureOpenWith(IntPtr parent, uint appProcessId, string output, MenuCaptureResult result)
         {
-            if (WindowProcess(GetForegroundWindow()) != appProcessId || result.Occluder != null)
+            if (WindowProcess(GetForegroundWindow()) != appProcessId)
             {
-                result.OpenWithBlocked = result.Occluder ?? "ArcForge does not own the foreground window.";
+                result.OpenWithBlocked = "ArcForge does not own the foreground window.";
                 return;
             }
             IntPtr menu = PopupMenu(parent);
@@ -335,8 +336,15 @@ namespace ArcForge.Capture
             IntPtr submenu = GetSubMenu(menu, position);
             if (submenu == IntPtr.Zero || !GetMenuItemRect(parent, menu, (uint)position, out Rect item))
                 throw new InvalidOperationException("The visible menu has no native Open with submenu.");
-            var point = new NativePoint(item.Left + item.Width / 2, item.Top + item.Height / 2);
-            result.OpenWithBlocked = HoverBlocker(parent, appProcessId, point);
+            // The desktop copy requires the whole popup to be visible. A native
+            // hover only requires the actual point inside its enabled row.
+            var point = new NativePoint();
+            foreach (int numerator in new int[] { 2, 1, 3 })
+            {
+                point = new NativePoint(item.Left + item.Width * numerator / 4, item.Top + item.Height / 2);
+                result.OpenWithBlocked = HoverBlocker(parent, appProcessId, point);
+                if (result.OpenWithBlocked == null) break;
+            }
             if (result.OpenWithBlocked != null)
                 return;
             if (!SetCursorPos(point.X, point.Y))
@@ -357,6 +365,8 @@ namespace ArcForge.Capture
                         return;
                     var capture = CapturePopup(window, Bounds(window), appProcessId, output);
                     ReadBitmaps(submenu, capture);
+                    capture.HoverX = point.X;
+                    capture.HoverY = point.Y;
                     capture.MenuHandle = unchecked((ulong)submenu.ToInt64());
                     capture.ParentMenuHandle = unchecked((ulong)menu.ToInt64());
                     result.OpenWith = capture;
@@ -507,6 +517,7 @@ namespace ArcForge.Capture
             capture_mode = $Submenu.Mode
             occlusion_check = $(if ($null -eq $Submenu.Occluder) { 'verified-nine-points' } else { $Submenu.Occluder })
             input = 'pointer-hover'
+            hover_point = [ordered]@{ x = $Submenu.HoverX; y = $Submenu.HoverY }
             window_class = '#32768'
             window_id = $Submenu.WindowId
             parent_window_id = $Captured.WindowId
