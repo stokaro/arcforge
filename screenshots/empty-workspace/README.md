@@ -18,3 +18,9 @@ The local macOS ARM64 `cargo xtask check` at the same application revision compl
 The light 1280 × 800 client capture at 1× shows the workspace after closing the synthetic archive in the normal GUI scenario. Both Open and New Archive remain visible, and the Inspector shows only the empty-state hint. [01 — Empty workspace](ubuntu-x64/01-empty-workspace.png)
 
 Ubuntu 24.04 x64 ran the production Glow backend with Xvfb X11, Openbox, Mesa software OpenGL, and a GTK portal. The clean merge checkout was `d0b612d34bd2703dbc4eb5e8a07b45a44e3adb84` with application head `accd132927cfba15877c91bda1fa1044f733304c`. The later Accessibility adjustment touches only the macOS adapter. The client frame excludes the window manager's title bar. [CI run](https://github.com/stokaro/arcforge/actions/runs/47085571137), [capture runner](../../scripts/run_linux_gui_capture.sh)
+
+## Windows x64
+
+The light 962 × 672 native-window capture at 96 DPI shows the workspace after closing the synthetic archive in the normal GUI scenario. The integrated title bar, command toolbar, Open and New Archive, and the empty Inspector hint are visible. [01 — Empty workspace](windows-x64/01-empty-workspace.png)
+
+Windows Server 2025 x64 (build 26100.33828) ran the production Glow backend with the CI-only Mesa 26.3.1 software WGL driver. The clean merge checkout and application head match the Linux scene. The capture includes the actual window chrome and verified caption-button bounds. [Windows x64 CI job](https://github.com/stokaro/arcforge/actions/runs/47085571137/job/144180870074), [capture helper](../../scripts/capture_windows_workspace.ps1)
