@@ -4609,7 +4609,9 @@ impl ArchiveWorkspace {
     fn empty_workspace(&mut self, ui: &mut egui::Ui) {
         let native_startup = cfg!(target_os = "macos") && self.native_toolbar_attached;
         let content_height = if native_startup { 270.0 } else { 235.0 };
-        ui.add_space(((ui.available_height() - content_height) / 2.0).max(24.0));
+        let compact_startup = native_startup && ui.available_height() < content_height;
+        let minimum_top = if compact_startup { 8.0 } else { 24.0 };
+        ui.add_space(((ui.available_height() - content_height) / 2.0).max(minimum_top));
         ui.vertical_centered(|ui| {
             if self.current.is_some() {
                 ui.spinner();
@@ -4624,7 +4626,12 @@ impl ArchiveWorkspace {
                 );
                 return;
             }
-            let size = ui.available_width().min(132.0);
+            let drop_size = if compact_startup {
+                (ui.available_height() - 112.0).clamp(0.0, 132.0)
+            } else {
+                132.0
+            };
+            let size = ui.available_width().min(drop_size);
             let (target, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
             let highlight = ui.input(|input| !input.raw.hovered_files.is_empty());
             let color = if highlight {
@@ -4633,7 +4640,7 @@ impl ArchiveWorkspace {
                 quiet_color(ui)
             };
             let mut outline = Vec::with_capacity(25);
-            let radius = 10.0;
+            let radius = (size / 2.0).min(10.0);
             for (center, first_angle) in [
                 (
                     target.left_top() + egui::vec2(radius, radius),
@@ -4661,24 +4668,26 @@ impl ArchiveWorkspace {
                 7.0,
                 4.0,
             ));
-            ui.add_space(12.0);
+            ui.add_space(if compact_startup { 4.0 } else { 12.0 });
             ui.label(egui::RichText::new("Drop an archive here to open").color(quiet_color(ui)));
-            ui.add_space(16.0);
+            ui.add_space(if compact_startup { 6.0 } else { 16.0 });
             let open_size = egui::vec2(150.0, 32.0);
             if native_startup {
-                let sense = if self.workspace_idle() && !self.show_open_path {
-                    egui::Sense::focusable_noninteractive()
-                } else {
-                    egui::Sense::hover()
-                };
+                let can_focus = self.workspace_idle() && !self.show_open_path;
+                let button_size = egui::vec2(open_size.x.min(ui.available_width()), open_size.y);
                 for placement in &mut self.native_startup_controls {
-                    let (bounds, response) = ui.allocate_exact_size(open_size, sense);
+                    let (id, bounds) = ui.allocate_space(button_size);
                     if ui.clip_rect().contains_rect(bounds) {
-                        // AppKit owns the button once it receives keyboard focus.
-                        let focus = response.gained_focus();
-                        if focus {
-                            response.surrender_focus();
-                        }
+                        // A clipped AppKit button has no native focus target.
+                        let focus = can_focus && {
+                            let response =
+                                ui.interact(bounds, id, egui::Sense::focusable_noninteractive());
+                            let focus = response.gained_focus();
+                            if focus {
+                                response.surrender_focus();
+                            }
+                            focus
+                        };
                         *placement = Some((bounds, focus));
                     }
                 }
