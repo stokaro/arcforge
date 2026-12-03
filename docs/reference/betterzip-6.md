@@ -582,6 +582,12 @@ use the system-aware slide. [AppKit split-view collapse behavior](https://develo
 [Native first-movement comparison](../../screenshots/sidebar-resize/README.md#first-movement-of-a-held-divider) ·
 [Continuous divider motion traces](../../screenshots/sidebar-resize/README.md#continuous-files-divider-motion-on-macos)
 
+During a drag, AppKit resolves the split layout before ArcForge compares the
+arranged pane edges with the workspace positions. A settled divider avoids a
+position write while the other pane moves. The native replay checks both edges
+when the window itself changes width.
+[Native geometry replay](../../screenshots/sidebar-resize/README.md#appkit-divider-geometry-during-drag-and-window-resize)
+
 The Windows and Linux dividers collapse when pulled below their minimum.
 Pulling the same held divider back past that threshold reopens the pane and
 resumes resizing. Files and Inspector use 160 and 280 logical-point minimums,

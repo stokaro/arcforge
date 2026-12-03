@@ -437,6 +437,47 @@ after release. The Files titlebar and body edges stayed aligned.
 [Windows raw captures](https://github.com/stokaro/arcforge/actions/runs/47153312701/artifacts/15749948912) ·
 [macOS raw captures](https://github.com/stokaro/arcforge/actions/runs/47153312701/artifacts/15750191849)
 
+
+### AppKit divider geometry during drag and window resize
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47167550385)
+built `608f608a2a6bcad8bbb90b91810d854b499d3236` with
+`cargo build --locked --target aarch64-apple-darwin -p arcforge` and drove it
+with Quartz events from [probe `59f034a`](https://github.com/stokaro/arcforge/tree/59f034a71227cb8effc2e9cdbc3a3bea0a8f7737).
+The macOS 26.7.2 (25G332) ARM64 session used a 944 × 628 composed window,
+Light appearance, backing scale 1×, no archive and 32 synthetic pinned folders.
+Files and Inspector start at 230 and 300 points. The captions and content are
+from the same window.
+
+1. Drag Files through 219 and 195 pt, hold it at its 160 pt minimum, cross
+   the 80 pt collapse threshold, and pull back to reopen while still held.
+   Set Files at 195 pt and release. Repeat for Inspector through 291 and
+   285 pt, holding its 280 pt minimum and crossing its 140 pt threshold.
+   Set Inspector at 298 pt and release.
+2. Narrow the window to 900 pt through the native window size and restore it
+   to 944 pt. Inspect both dividers after each size change. Files stays at
+   x = 195 pt in the title bar and workspace. Inspector moves from x = 647
+   to x = 603 and returns to x = 647.
+
+The 18 measurements confirm both sides resize, collapse and reopen during
+one held gesture, with the opposite edge fixed during each pane drag.
+[Files reopened](macos-divider-geometry/files-06-reopened-while-held.png) ·
+[Inspector reopened](macos-divider-geometry/inspector-06-reopened-while-held.png) ·
+[Narrowed window](macos-divider-geometry/window-narrowed.png) ·
+[Restored window](macos-divider-geometry/window-restored.png) ·
+[All transitions](macos-divider-geometry/sidebar.json)
+
+A separate [four-launch release probe](https://github.com/stokaro/arcforge/actions/runs/47166885961)
+compared the same geometry rule in baseline, candidate, candidate, baseline
+order. The baseline wrote two positions in all 282 frames with pointer moves.
+The candidate wrote one position in 314 of 317 frames with pointer moves and
+zero in the remaining three. Median pane sync was 2.724–4.313 ms in baseline
+launches and 2.394–2.604 ms in candidate launches. The corresponding 95th
+percentiles were 6.660–10.056 ms and 5.431–5.618 ms. One baseline composed
+trace failed its capture precondition. Edge detection was incomplete in the
+other three traces. Continuous presentation and a physical Retina display
+still need verification. [Raw release measurements](https://github.com/stokaro/arcforge/actions/runs/47166885961/artifacts/15756721900)
+
 ## Windows Server 2025 x64 and Linux X11 x64
 
 The [native probe](https://github.com/stokaro/arcforge/actions/runs/46883832720) verified and unpacked the two [development bundles](https://github.com/stokaro/arcforge/actions/runs/46882126204) from PR #348. The package source `d8eb729f3291501d6bd5c6daa6a2c08b74143bcd` has the same tree `7a294ceb1856e14b308ead5858c6dd06c2d1d02c` as `c3c6d1a`. The [standalone probe checkout](https://github.com/stokaro/arcforge/tree/b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0) records the source used to operate those packages.
