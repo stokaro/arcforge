@@ -1,0 +1,8 @@
+{
+  "escape_keeps_archive" : true,
+  "escape_keeps_draft" : true,
+  "focused_and_empty_disables_open" : true,
+  "harness_commit" : "abc4770b231f074578f38475fadb911cbba5f47a",
+  "return_opens_archive" : true,
+  "status" : "passed"
+}

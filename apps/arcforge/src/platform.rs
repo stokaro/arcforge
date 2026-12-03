@@ -427,6 +427,9 @@ impl NativeShell {
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
                         }
+                        arcforge_platform_macos::Command::OpenPathAnswered { draft, accepted } => {
+                            workspace.answer_native_open_path(draft, accepted, context);
+                        }
                         arcforge_platform_macos::Command::SettingsCommandAvailability => {
                             shell.show_settings_command_availability(&settings_commands());
                         }
@@ -612,6 +615,9 @@ impl NativeShell {
                     state.can_open,
                 );
                 sync_filename_review(shell, workspace);
+                if let Some(draft) = workspace.native_open_path_draft() {
+                    shell.show_open_path(draft);
+                }
                 if let Some((rect, folders, file)) = workspace.native_archive_path() {
                     let zoom = context.zoom_factor();
                     let bounds = [rect.left(), rect.top(), rect.width(), rect.height()]
@@ -630,20 +636,17 @@ impl NativeShell {
                             (bounds, query, refresh)
                         });
                 shell.update_files_controls(files_controls);
-                let overlay_bounds = |rect: Option<eframe::egui::Rect>| {
-                    rect.filter(|_| state.titlebar_overlays_visible)
-                        .map(|rect| {
-                            [rect.left(), rect.top(), rect.width(), rect.height()]
-                                .map(|point| f64::from(point * zoom))
-                        })
+                let overlay_bounds = |rect: eframe::egui::Rect| {
+                    [rect.left(), rect.top(), rect.width(), rect.height()]
+                        .map(|point| f64::from(point * zoom))
                 };
                 shell.update_preview_window_title(workspace.preview_window_title());
-                shell.update_inspector_preview(overlay_bounds(workspace.native_preview_control()));
-                let startup_controls = workspace.native_startup_controls().map(|placement| {
-                    placement.and_then(|(rect, focus)| {
-                        overlay_bounds(Some(rect)).map(|bounds| (bounds, focus))
-                    })
-                });
+                shell.update_inspector_preview(
+                    workspace.native_preview_control().map(overlay_bounds),
+                );
+                let startup_controls = workspace
+                    .native_startup_controls()
+                    .map(|placement| placement.map(|(rect, focus)| (overlay_bounds(rect), focus)));
                 shell.update_startup_controls(startup_controls, state.can_open);
                 shell.update(
                     &native_state(state, zoom),
@@ -1103,6 +1106,7 @@ fn workspace_command(
     use arcforge_ui_egui::{HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
+        | Native::OpenPathAnswered { .. }
         | Native::FilenameReview(_)
         | Native::SettingsCommandAvailability
         | Native::ResetWorkspaceSettings
@@ -1287,7 +1291,6 @@ fn native_state(
         inspector_in_titlebar: state.inspector_in_titlebar,
         inspector_has_archive: state.inspector_has_archive,
         inspector_tab: state.inspector_tab,
-        titlebar_overlays_visible: state.titlebar_overlays_visible,
         archive_view: {
             use arcforge_core::settings::ListView;
             use arcforge_platform_macos::ArchiveView;
@@ -1323,12 +1326,19 @@ pub(crate) fn native_options(
     restored: Option<arcforge_ui_egui::WindowSize>,
 ) -> eframe::NativeOptions {
     let size = restored.map_or([1280.0, 800.0], |size| [size.width, size.height]);
+    #[cfg(not(target_os = "macos"))]
+    let icon =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/arcforge.png"))
+            .expect("the embedded ArcForge icon is a PNG");
+    // An explicit empty icon lets AppKit use the bundle's native icon assets.
+    #[cfg(target_os = "macos")]
+    let icon = eframe::egui::IconData::default();
     let viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size(size)
         .with_maximized(restored.is_some_and(|size| size.maximized))
         .with_min_inner_size(super::window_size::MIN_INNER_SIZE)
         .with_app_id("org.stokaro.arcforge")
-        .with_icon(eframe::egui::IconData::default())
+        .with_icon(icon)
         .with_decorations(true);
 
     // AppKit owns the controls in the titlebar and toolbar. A full-size content

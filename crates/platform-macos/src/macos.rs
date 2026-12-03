@@ -10,15 +10,16 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions,
-    NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace, NSControl, NSControlSize,
-    NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent, NSEventMask,
-    NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuItem,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSAppearanceCustomization, NSApplication,
+    NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace,
+    NSControl, NSControlSize, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
+    NSEventMask, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuItem,
     NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSScrollView, NSSearchField,
     NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn, NSTableView,
-    NSTableViewDataSource, NSTableViewDelegate, NSTextView, NSTitlebarSeparatorStyle, NSToolbar,
-    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
+    NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSTextView,
+    NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowOrderingMode,
@@ -41,6 +42,7 @@ use crate::{
 
 mod file_icons;
 mod filename_review;
+mod open_path;
 mod settings;
 mod sidebar_surface;
 pub use file_icons::{
@@ -602,6 +604,7 @@ struct TargetIvars {
     search_width: RefCell<Option<Retained<NSLayoutConstraint>>>,
     settings: OnceCell<settings::SettingsPanel>,
     filename_review: OnceCell<filename_review::FilenameReviewSheet>,
+    open_path: RefCell<Option<open_path::OpenPathPrompt>>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
     /// Items built for the customization sheet's palette are not: the sheet
@@ -657,9 +660,19 @@ define_class!(
         }
     }
 
-    // SAFETY: The table never enters text editing. Its delegate and data
-    // source methods use the exact AppKit signatures and bounded row indexes.
-    unsafe impl NSControlTextEditingDelegate for ShellTarget {}
+    // SAFETY: AppKit calls this on the main thread for the delegated text
+    // control. The filename review table never enters text editing.
+    unsafe impl NSControlTextEditingDelegate for ShellTarget {
+        #[unsafe(method(controlTextDidChange:))]
+        fn open_path_text_changed(&self, _notification: &NSNotification) {
+            if let Some(prompt) = self.ivars().open_path.borrow().as_ref() {
+                prompt.update_open_button();
+            }
+        }
+    }
+
+    // SAFETY: The text field delegate inherits the control callbacks above.
+    unsafe impl NSTextFieldDelegate for ShellTarget {}
 
     unsafe impl NSTableViewDataSource for ShellTarget {
         #[unsafe(method(numberOfRowsInTableView:))]
@@ -977,6 +990,7 @@ impl ShellTarget {
             search_width: RefCell::new(None),
             settings: OnceCell::new(),
             filename_review: OnceCell::new(),
+            open_path: RefCell::new(None),
             menu_items: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
             pending_menu: RefCell::new(None),
@@ -2622,6 +2636,28 @@ impl NativeShell {
         }
     }
 
+    pub fn show_open_path(&self, draft: &str) {
+        if self.target.ivars().open_path.borrow().is_some() || self.window.attachedSheet().is_some()
+        {
+            return;
+        }
+        let prompt = open_path::OpenPathPrompt::new(&self.target, draft);
+        let alert = prompt.alert.clone();
+        self.target.ivars().open_path.replace(Some(prompt));
+        let target = Weak::new(&*self.target);
+        let answer = RcBlock::new(move |response: isize| {
+            if let Some(target) = target.load()
+                && let Some(prompt) = target.ivars().open_path.take()
+            {
+                target.enqueue(Command::OpenPathAnswered {
+                    draft: prompt.draft(),
+                    accepted: response == NSAlertFirstButtonReturn,
+                });
+            }
+        });
+        alert.beginSheetModalForWindow_completionHandler(&self.window, Some(&answer));
+    }
+
     pub fn update(&self, state: &State, pane_widths: [f64; 2]) {
         *self.target.ivars().state.borrow_mut() = state.clone();
         if self.window.title().to_string() != state.title {
@@ -2648,6 +2684,7 @@ impl NativeShell {
         // Clone retained handles before native calls so an AppKit callback can
         // enqueue commands without a reentrant borrow of the menu collection.
         let items = self.target.ivars().menu_items.borrow().clone();
+        let open_path_active = self.target.ivars().open_path.borrow().is_some();
         for (action, item) in items {
             // Keep native text editing available in an Open sheet even while
             // the archive workspace itself cannot change its selection.
@@ -2667,11 +2704,13 @@ impl NativeShell {
                     .filename_review
                     .get()
                     .is_some_and(filename_review::FilenameReviewSheet::is_visible);
+            let edits_text = action.edit_selector().is_some();
             item.setEnabled(
                 !customizing
+                    && (!open_path_active || edits_text)
                     && (closes_settings
                         || closes_filename_review
-                        || action.edit_selector().is_some()
+                        || edits_text
                         || action.enabled(state)),
             );
             let checked = match action {
@@ -2786,7 +2825,6 @@ impl NativeShell {
         let tabs_visible = inspector_visible
             && !state.inspector_in_titlebar
             && state.inspector_has_archive
-            && state.titlebar_overlays_visible
             && inspector_width >= 80.0
             && inspector_height >= 48.0;
         self.inspector_tabs.setHidden(!tabs_visible);
@@ -3283,6 +3321,19 @@ impl Drop for NativeShell {
             unsafe { NSEvent::removeMonitor(&monitor) };
         }
         self.update_filename_review(None);
+        let open_path_window = self
+            .target
+            .ivars()
+            .open_path
+            .borrow()
+            .as_ref()
+            .map(open_path::OpenPathPrompt::window);
+        if let Some(sheet) = open_path_window
+            && sheet.sheetParent().is_some()
+        {
+            self.window
+                .endSheet_returnCode(&sheet, NSModalResponseCancel);
+        }
         self.files_search.removeFromSuperview();
         self.files_refresh.removeFromSuperview();
         self.archive_path.removeFromSuperview();

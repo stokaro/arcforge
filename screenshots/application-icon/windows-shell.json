@@ -1,0 +1,10 @@
+{
+  "api": "System.Drawing.Icon.ExtractAssociatedIcon",
+  "icon_pixels": [
+    32,
+    32
+  ],
+  "blue_pixels": 764,
+  "white_pixels": 150,
+  "os": "10.0.26100.0"
+}

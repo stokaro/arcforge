@@ -1,0 +1,8 @@
+{
+  "desktop_entry": "org.stokaro.arcforge.desktop",
+  "icon": "org.stokaro.arcforge.svg",
+  "symbolic_icon": "org.stokaro.arcforge-symbolic.svg",
+  "icon_lookup": "GTK 4 hicolor",
+  "wayland_app_id": "org.stokaro.arcforge",
+  "launch": "GIO desktop entry"
+}

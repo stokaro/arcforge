@@ -167,6 +167,10 @@ pub enum Command {
     NewArchive,
     OpenArchive,
     OpenByPath,
+    OpenPathAnswered {
+        draft: String,
+        accepted: bool,
+    },
     OpenSettings,
     ReviewSettingsFilenameFallback {
         generation: u64,
@@ -386,8 +390,6 @@ pub struct State {
     pub inspector_has_archive: bool,
     /// Selected native Inspector segment: overview, information, or Hex.
     pub inspector_tab: u8,
-    /// AppKit overlays are hidden while an egui-owned modal covers the titlebar.
-    pub titlebar_overlays_visible: bool,
     pub archive_view: ArchiveView,
     pub large_list_icons: bool,
     pub can_change_folder_order: bool,
@@ -447,7 +449,6 @@ impl Default for State {
             inspector_in_titlebar: true,
             inspector_has_archive: false,
             inspector_tab: 0,
-            titlebar_overlays_visible: true,
             archive_view: ArchiveView::Outline,
             large_list_icons: false,
             can_change_folder_order: false,

@@ -1,0 +1,27 @@
+{
+  "fill": {
+    "solid": "extended-srgb:0.72,0.78,0.97,1.0"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "ArcForge-Thaw.png",
+          "name": "Thaw Artwork",
+          "position": {
+            "scale": 1.235,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}
