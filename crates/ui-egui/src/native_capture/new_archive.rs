@@ -8,7 +8,7 @@ use super::{
 const OCCUPIED_DESTINATION: &str = "Occupied.zip";
 const CREATED_ARCHIVE: &str = "Meeting Pack.zip";
 /// The stream the observer's choices produce: XZ at level 0.
-const CREATED_STREAM: &str = "Agenda.txt.xz";
+pub(super) const CREATED_STREAM: &str = "Agenda.txt.xz";
 const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
 /// The folder the harness writes for the RAR walkthrough.
 const RAR_INPUT: &str = "Station Log";

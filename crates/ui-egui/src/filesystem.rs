@@ -171,6 +171,17 @@ pub struct FilesystemBrowser {
 impl FilesystemBrowser {
     /// Starts one independent filesystem worker. No filesystem I/O runs here.
     pub fn new(context: egui::Context) -> std::io::Result<Self> {
+        Self::start(context, discover_roots)
+    }
+
+    /// The same worker without the platform's places, so a test lists only
+    /// the folders it pins and never the user's own.
+    #[cfg(all(test, feature = "native-capture"))]
+    pub(crate) fn without_platform_places(context: egui::Context) -> std::io::Result<Self> {
+        Self::start(context, |_| Roots::default())
+    }
+
+    fn start(context: egui::Context, discover: fn(&AtomicBool) -> Roots) -> std::io::Result<Self> {
         let (requests, incoming) = mpsc::sync_channel::<Request>(1);
         let (outgoing, replies) = mpsc::sync_channel(1);
         let (watches, watch_updates) = mpsc::channel();
@@ -179,7 +190,7 @@ impl FilesystemBrowser {
         let thread = std::thread::Builder::new()
             .name("arcforge-filesystem".into())
             .spawn(move || {
-                let roots = discover_roots(&worker_shutdown);
+                let roots = discover(&worker_shutdown);
                 if worker_shutdown.load(Ordering::Relaxed)
                     || outgoing.send(Reply::Roots(roots)).is_err()
                 {

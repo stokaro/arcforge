@@ -1,4 +1,4 @@
-//! Scenes 70 to 78 reach their ready state with the real RAR fixtures, so a
+//! Scenes 70 to 79 reach their ready state with the real RAR fixtures, so a
 //! native capture run only has to add the pixels.
 
 use std::future::Future;
@@ -10,8 +10,88 @@ use arcforge_core::archive::rar::{RAR_CREATE_POLICY, SOLID_RAR4_WARNING};
 
 use super::open_failure::{Apps, Shown};
 use super::*;
-use crate::native_capture::{ReadyScene, Scene};
+use crate::filesystem::FilesystemBrowser;
+use crate::native_capture::{ReadyFilesSidebar, ReadyScene, Scene};
 use crate::open_failure::FailureAction;
+
+/// A folder for the scenes, outside the temporary folder because Files
+/// does not pin a temporary location: next to the test executable, in the
+/// build directory.
+struct PinnableDirectory(PathBuf);
+
+impl PinnableDirectory {
+    fn new(name: &str) -> Self {
+        let executable = std::env::current_exe().unwrap();
+        let path = executable.parent().unwrap().join(format!(
+            "arcforge-{name}-{}-{}",
+            std::process::id(),
+            NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
+        ));
+        assert!(
+            !path.starts_with(std::env::temp_dir()),
+            "Files does not pin {}: build the tests outside the temporary folder",
+            path.display()
+        );
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for PinnableDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Files with only the folders the test pins, as the desktop starts it.
+fn files_sidebar(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    workspace.filesystem =
+        Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap());
+    workspace.filesystem_initialized = true;
+}
+
+/// The files besides the RAR fixtures that the capture folder holds by
+/// scene 79: the XZ stream and its plain input, ZIP archives, and the
+/// harness's records, images and logs. Files lists by the name alone.
+fn write_capture_folder_files(directory: &Path) {
+    for (name, bytes) in [
+        ("Agenda.txt", &b"Synthetic meeting agenda.\n"[..]),
+        ("Agenda.txt.xz", b"\xfd7zXZ\0"),
+        ("capture-run.json", b"{}\n"),
+        ("app.stderr.log", b""),
+        ("78-rar-saved-copy-native-window.png", b"\x89PNG"),
+    ] {
+        fs::write(directory.join(name), bytes).unwrap();
+    }
+    for name in ["Damaged.zip", "workspace-demo.zip"] {
+        fs::write(directory.join(name), stored_zip(b"unused.txt", b"unused\n")).unwrap();
+    }
+}
+
+/// Drive scene 79 at `size` until it is ready.
+fn files_sidebar_ready(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    size: egui::Vec2,
+    saved_copy: &Path,
+) -> ReadyFilesSidebar {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    for frame in 0.. {
+        native_workspace_frame(context, workspace, size, frame, Vec::new());
+        match workspace.prepare_files_sidebar_capture(context, saved_copy) {
+            Ok(Some(ReadyScene::FilesSidebar(ready))) => return ready,
+            Ok(Some(other)) => panic!("scene 79 reported {other:?}"),
+            Ok(None) => {}
+            Err(error) => panic!("79-files-sidebar-archives: {error}"),
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "scene 79 did not become ready"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    unreachable!()
+}
 
 /// An alert that stays open until the test answers it, as a native one does.
 struct Pending(Arc<Mutex<Option<NativeAlertAnswer>>>);
@@ -38,8 +118,8 @@ fn hex_bytes(text: &str) -> Vec<u8> {
 
 #[test]
 fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
-    let fixture = Fixture::new(b"unused.txt");
-    let directory = &fixture.directory;
+    let folder = PinnableDirectory::new("rar-capture");
+    let directory = &folder.0;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     fs::write(
         directory.join("Field Notes.rar"),
@@ -70,6 +150,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_desktop(Arc::new(Shown::default()));
     workspace.set_applications(Arc::new(Apps::default()));
+    files_sidebar(&mut workspace, &context);
     let answer = Arc::new(Mutex::new(None));
     let asked = Arc::new(Mutex::new(Vec::new()));
     let (slot, recorder) = (answer.clone(), asked.clone());
@@ -91,21 +172,9 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
             );
             frame += 1;
             // The session's order: after the frame, before the native shell.
-            // prepare_native_capture first waits for the Favorites sidebar,
-            // which a test workspace does not have.
-            let prepared = match scene {
-                Scene::NewRarSolid | Scene::NewRarReview => {
-                    workspace.prepare_new_rar_capture(scene, &context, &saved_copy)
-                }
-                Scene::RarStagedEdit
-                | Scene::RarSaveReview
-                | Scene::RarSaveCanceled
-                | Scene::RarSavedCopy => {
-                    workspace.prepare_rar_edit_capture(scene, &context, &saved_copy)
-                }
-                _ => workspace.prepare_rar_capture(scene, &context, &saved_copy),
-            }
-            .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
+            let prepared = workspace
+                .prepare_native_capture(scene, &context, &saved_copy)
+                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
             if let Some(prepared) = prepared {
                 return prepared;
             }
@@ -390,4 +459,108 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         asked.lock().unwrap().last().map(String::as_str),
         Some("Replace this file?")
     );
+
+    write_capture_folder_files(directory);
+    let ReadyScene::FilesSidebar(files) = ready(&mut workspace, Scene::FilesSidebarArchives) else {
+        panic!("scene 79 must report the Files record");
+    };
+    assert_eq!(
+        Some(files.place_label.as_str()),
+        directory.file_name().and_then(|name| name.to_str())
+    );
+    assert!(files.place_pinned && files.place_expanded && files.place_selected);
+    assert_eq!(files.place_status, None);
+    // Plain files, records, images and logs are not listed.
+    let listed = [
+        "Station Log/",
+        "Agenda.txt.xz",
+        "Damaged.zip",
+        "Field Notes copy.rar",
+        "Field Notes edited.rar",
+        "Field Notes.rar",
+        "locked.rar",
+        "workspace-demo.zip",
+    ];
+    assert_eq!(files.rows, listed);
+    // Everything fits below the folder's row in this window.
+    assert!(files.place_row_visible);
+    assert_eq!(files.visible_rows, listed);
+    assert_eq!(files.archive_count, Some(7));
+    assert!(files.listing_complete);
+    assert_eq!(
+        files.archive_name.as_deref(),
+        Some("Field Notes edited.rar")
+    );
+    assert_eq!(files.snapshot_id.as_ref(), Some(&copy.snapshot_id));
+    assert!(!files.dirty);
+    assert_eq!((files.files_error, files.error), (None, None));
+    assert_eq!(fs::read(&source).unwrap(), source_bytes);
+    assert_eq!(fs::read(&review_target).unwrap(), target_bytes);
+}
+
+/// In a short window the pinned folder's rows do not fit below its own
+/// row, so scene 79 scrolls Files until the RAR, XZ and ZIP rows are all
+/// in view.
+#[test]
+fn files_sidebar_scene_scrolls_the_rar_and_xz_rows_into_view() {
+    let folder = PinnableDirectory::new("files-sidebar");
+    let directory = &folder.0;
+    // Folders come first, so forty of them push the archives far below
+    // the folder's row.
+    for index in 1..=40 {
+        fs::create_dir(directory.join(format!("Folder {index:02}"))).unwrap();
+    }
+    for name in [
+        "Field Notes.rar",
+        "Field Notes copy.rar",
+        "Field Notes edited.rar",
+        "locked.rar",
+    ] {
+        fs::write(directory.join(name), b"Rar!\x1a\x07\x01\x00").unwrap();
+    }
+    write_capture_folder_files(directory);
+    let saved_copy = directory.join("workspace-demo-edited.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    files_sidebar(&mut workspace, &context);
+
+    let files = files_sidebar_ready(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 600.0),
+        &saved_copy,
+    );
+    assert_eq!(files.rows.len(), 47);
+    assert_eq!(files.rows[0], "Folder 01/");
+    assert_eq!(
+        files.rows[40..],
+        [
+            "Agenda.txt.xz",
+            "Damaged.zip",
+            "Field Notes copy.rar",
+            "Field Notes edited.rar",
+            "Field Notes.rar",
+            "locked.rar",
+            "workspace-demo.zip",
+        ]
+    );
+    for name in [
+        "Agenda.txt.xz",
+        "Damaged.zip",
+        "Field Notes copy.rar",
+        "Field Notes edited.rar",
+        "Field Notes.rar",
+        "locked.rar",
+    ] {
+        assert!(
+            files.visible_rows.iter().any(|row| row == name),
+            "{name} is not in view: {:?}",
+            files.visible_rows
+        );
+    }
+    // The folder's row and its first folders scrolled out of view.
+    assert!(!files.place_row_visible);
+    assert!(!files.visible_rows.iter().any(|row| row == "Folder 01/"));
+    assert_eq!(files.archive_name, None);
+    assert_eq!(files.archive_count, Some(7));
 }

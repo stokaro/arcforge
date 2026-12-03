@@ -104,6 +104,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("76-rar-save-review", None),
     ("77-rar-save-canceled", None),
     ("78-rar-saved-copy", None),
+    ("79-files-sidebar-archives", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -223,6 +224,10 @@ const RAR_REVIEW_TARGET: &str = "Field Notes copy.rar";
 const RAR_REVIEW_TARGET_SOURCE: &str = "vendor/rars/tests/fixtures/rar50/multifile.rar";
 /// The new file scene 78 saves.
 const RAR_SAVED_COPY: &str = "Field Notes edited.rar";
+/// The plain file scenes 48 to 69 add and compress. Files must not list it.
+const AGENDA_INPUT: &str = "Agenda.txt";
+/// The Station Log folder, as scene 79 records a folder row.
+const RAR_INPUT_ROW: &str = "Station Log/";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
@@ -1139,6 +1144,29 @@ fn capture(
                     recorded["staging_removed"] = json!(true);
                 }
             }
+            if *scene == "79-files-sidebar-archives" {
+                // Files pinned the capture folder itself, with scene 78's
+                // saved copy still open, and its rows name what the folder
+                // holds. Pinning and listing change no file.
+                if observed["files_place"]["label"].as_str()
+                    != directory.file_name().and_then(|name| name.to_str())
+                {
+                    return Err("scene 79 pinned a folder other than the capture folder".into());
+                }
+                let saved = read_json(&clients.join("78-rar-saved-copy.json"))?;
+                if observed["snapshot_id"] != saved["snapshot_id"] {
+                    return Err("scene 79 does not keep scene 78's saved copy open".into());
+                }
+                verify_files_sidebar_rows(directory, &observed)?;
+                recorded["files_rows_match_the_folder"] = json!(true);
+                verify_rar_inputs(directory, &locked_hash, &rar_target_hash, true)?;
+                if fs::read(directory.join(AGENDA_INPUT))? != AGENDA_BYTES {
+                    return Err("scene 79 changed Agenda.txt".into());
+                }
+                recorded["rar_source_and_review_target_unchanged"] = json!(true);
+                reject_save_staging(directory)?;
+                recorded["staging_removed"] = json!(true);
+            }
             captured.push(recorded);
             // The application advances only after the exact scene's native
             // window capture attempt has finished and its outcome is recorded.
@@ -1851,6 +1879,8 @@ fn validate_scene(
         "75-rar-staged-edit" | "77-rar-save-canceled" | "78-rar-saved-copy"
     ) {
         validate_rar_edit_state(value, scene)?;
+    } else if scene == "79-files-sidebar-archives" {
+        validate_files_sidebar_state(value)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -2792,6 +2822,68 @@ fn validate_rar_edit_state(value: &Value, scene: &str) -> Result<()> {
     }
 }
 
+/// Scene 79: Files has the capture folder pinned and expanded, its listing
+/// complete, with scene 78's saved copy still open. The rows in view hold
+/// the four RAR archives, the XZ stream and a ZIP archive; no row names
+/// the plain Agenda.txt, an image, a log or a JSON record.
+fn validate_files_sidebar_state(value: &Value) -> Result<()> {
+    let labels = |key: &str| -> Option<Vec<&str>> {
+        value[key].as_array()?.iter().map(Value::as_str).collect()
+    };
+    let (Some(rows), Some(visible)) = (labels("files_rows"), labels("files_visible_rows")) else {
+        return Err(
+            format!("79-files-sidebar-archives does not record the Files rows: {value}").into(),
+        );
+    };
+    let not_an_archive = |row: &&str| {
+        let lower = row.to_ascii_lowercase();
+        *row == AGENDA_INPUT
+            || [".png", ".log", ".json"]
+                .iter()
+                .any(|extension| lower.ends_with(extension))
+    };
+    let place = &value["files_place"];
+    let valid = value["archive_open"] == true
+        && value["archive_name"] == RAR_SAVED_COPY
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["document_dirty"] == false
+        && value["workspace_error"].is_null()
+        && value["files_error"].is_null()
+        && place["label"]
+            .as_str()
+            .is_some_and(|label| !label.is_empty())
+        && place["pinned"] == true
+        && place["expanded"] == true
+        && place["status"].is_null()
+        && value["files_listing_complete"] == true
+        && value["files_archive_count"] == rows.iter().filter(|row| !row.ends_with('/')).count()
+        && rows.contains(&RAR_INPUT_ROW)
+        && visible.iter().all(|row| rows.contains(row))
+        && [
+            RAR_FIXTURE,
+            RAR_REVIEW_TARGET,
+            RAR_SAVED_COPY,
+            LOCKED_FIXTURE,
+            CREATED_STREAM,
+        ]
+        .iter()
+        .all(|name| visible.contains(name))
+        && visible
+            .iter()
+            .any(|row| row.to_ascii_lowercase().ends_with(".zip"))
+        && !rows.iter().any(not_an_archive);
+    if valid {
+        Ok(())
+    } else {
+        Err(
+            format!("79-files-sidebar-archives does not show the expected Files rows: {value}")
+                .into(),
+        )
+    }
+}
+
 fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
     if value["archive_open"] != true
         || value["archive_name"] != "workspace-demo.zip"
@@ -3021,6 +3113,50 @@ fn verify_rar_inputs(
     for (name, bytes) in RAR_INPUT_FILES {
         if fs::read(directory.join(RAR_INPUT).join(name))? != bytes {
             return Err("the RAR walkthrough changed its input folder".into());
+        }
+    }
+    Ok(())
+}
+
+/// Scene 79's rows name what the capture folder holds: each folder row is
+/// a folder there and each other row a file, and every visible folder and
+/// every ZIP, RAR and XZ file in the folder has a row. A name starting with
+/// a dot need not have one: Files hides it on macOS and Linux.
+fn verify_files_sidebar_rows(directory: &Path, value: &Value) -> Result<()> {
+    let rows = value["files_rows"]
+        .as_array()
+        .and_then(|rows| rows.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+        .ok_or("scene 79 does not record the Files rows")?;
+    for row in &rows {
+        let (name, folder) = row
+            .strip_suffix('/')
+            .map_or((*row, false), |name| (name, true));
+        let metadata = fs::metadata(directory.join(name)).map_err(|error| {
+            format!("Files lists {row}, which the capture folder lacks: {error}")
+        })?;
+        if folder != metadata.is_dir() || (!folder && !metadata.is_file()) {
+            return Err(format!("Files lists {row} as the wrong kind of item").into());
+        }
+    }
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|name| !name.starts_with('.')) else {
+            continue;
+        };
+        let kind = entry.file_type()?;
+        let lower = name.to_ascii_lowercase();
+        let missing = if kind.is_dir() {
+            !rows.contains(&format!("{name}/").as_str())
+        } else {
+            kind.is_file()
+                && [".zip", ".rar", ".xz"]
+                    .iter()
+                    .any(|extension| lower.ends_with(extension))
+                && !rows.contains(&name)
+        };
+        if missing {
+            return Err(format!("Files does not list {name} from the capture folder").into());
         }
     }
     Ok(())
@@ -5259,6 +5395,207 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    /// The rows under the pinned capture folder, as Files sorts them:
+    /// folders first, then names by their bytes.
+    const FILES_ROWS: [&str; 13] = [
+        "Station Log/",
+        "client/",
+        "open-copy-temp/",
+        "Agenda.txt.xz",
+        "Damaged.zip",
+        "Download.zip",
+        "Field Notes copy.rar",
+        "Field Notes edited.rar",
+        "Field Notes.rar",
+        "Meeting Pack.zip",
+        "locked.rar",
+        "workspace-demo-edited.zip",
+        "workspace-demo.zip",
+    ];
+
+    fn files_sidebar_scene() -> Value {
+        let mut files = scene();
+        files["scene"] = json!("79-files-sidebar-archives");
+        for key in ["selected_entry_name", "preview_crc32_verified"] {
+            files.as_object_mut().unwrap().remove(key);
+        }
+        files["archive_name"] = json!(RAR_SAVED_COPY);
+        files["snapshot_id"] = json!("saved-copy");
+        files["document_dirty"] = json!(false);
+        files["files_place"] = json!({
+            "label": "aarch64-apple-darwin",
+            "pinned": true,
+            "expanded": true,
+            "selected": true,
+            "status": null,
+            "row_visible": false,
+        });
+        files["files_rows"] = json!(FILES_ROWS);
+        files["files_visible_rows"] = json!(FILES_ROWS[2..12]);
+        files["files_archive_count"] = json!(10);
+        files["files_listing_complete"] = json!(true);
+        files["files_error"] = json!(null);
+        files["workspace_status"] = json!("Previewed About.txt");
+        files["workspace_error"] = json!(null);
+        files
+    }
+
+    #[test]
+    fn files_sidebar_scene_requires_the_rar_and_xz_rows_and_no_plain_files() {
+        let files = files_sidebar_scene();
+        assert!(!alert_scene("79-files-sidebar-archives"));
+        assert_eq!(expected_theme("79-files-sidebar-archives"), "light");
+        assert!(validate_scene(&files, "79-files-sidebar-archives", None, [1280, 800]).is_ok());
+        // Another scene's checks do not accept the record.
+        assert!(validate_scene(&files, "78-rar-saved-copy", None, [1280, 800]).is_err());
+
+        // Each RAR, the XZ stream and every ZIP must be in view.
+        for hidden in [
+            RAR_FIXTURE,
+            RAR_REVIEW_TARGET,
+            RAR_SAVED_COPY,
+            LOCKED_FIXTURE,
+            CREATED_STREAM,
+        ] {
+            let mut invalid = files.clone();
+            invalid["files_visible_rows"] = json!(
+                FILES_ROWS[2..12]
+                    .iter()
+                    .filter(|row| **row != hidden)
+                    .collect::<Vec<_>>()
+            );
+            assert!(
+                validate_scene(&invalid, "79-files-sidebar-archives", None, [1280, 800]).is_err(),
+                "{hidden}"
+            );
+        }
+        let mut invalid = files.clone();
+        invalid["files_visible_rows"] = json!(
+            FILES_ROWS[2..12]
+                .iter()
+                .filter(|row| !row.ends_with(".zip"))
+                .collect::<Vec<_>>()
+        );
+        assert!(validate_scene(&invalid, "79-files-sidebar-archives", None, [1280, 800]).is_err());
+
+        // A plain file, an image, a log or a record must not be listed,
+        // in view or not.
+        for listed in [
+            AGENDA_INPUT,
+            "79-files-sidebar-archives-native-window.png",
+            "app.stderr.log",
+            "capture-run.json",
+        ] {
+            let mut rows = FILES_ROWS.to_vec();
+            rows.push(listed);
+            let mut invalid = files.clone();
+            invalid["files_rows"] = json!(rows);
+            invalid["files_archive_count"] = json!(11);
+            assert!(
+                validate_scene(&invalid, "79-files-sidebar-archives", None, [1280, 800]).is_err(),
+                "{listed}"
+            );
+        }
+
+        for (pointer, value) in [
+            ("/archive_name", json!(RAR_FIXTURE)),
+            ("/archive_open", json!(false)),
+            ("/document_dirty", json!(true)),
+            ("/workspace_error", json!("refused")),
+            (
+                "/files_error",
+                json!("Temporary and recovery locations are not added to Files."),
+            ),
+            ("/files_place/pinned", json!(false)),
+            ("/files_place/expanded", json!(false)),
+            ("/files_place/status", json!("Checking…")),
+            ("/files_place/label", json!("")),
+            ("/files_listing_complete", json!(false)),
+            ("/files_archive_count", json!(9)),
+            ("/files_archive_count", json!(null)),
+            // A row in view that the folder's rows lack.
+            (
+                "/files_visible_rows",
+                json!([
+                    "Agenda.txt.xz",
+                    "Damaged.zip",
+                    "Field Notes copy.rar",
+                    "Field Notes edited.rar",
+                    "Field Notes.rar",
+                    "locked.rar",
+                    "Other.zip"
+                ]),
+            ),
+            // The Station Log folder is missing.
+            ("/files_rows", json!(FILES_ROWS[1..])),
+            ("/files_rows", json!(null)),
+        ] {
+            let mut invalid = files.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_scene(&invalid, "79-files-sidebar-archives", None, [1280, 800]).is_err(),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn files_sidebar_rows_must_name_what_the_capture_folder_holds() {
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-files-rows-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        for folder in ["Station Log", "client", "open-copy-temp"] {
+            fs::create_dir_all(directory.join(folder)).unwrap();
+        }
+        for name in FILES_ROWS.iter().filter(|row| !row.ends_with('/')) {
+            fs::write(directory.join(name), b"archive").unwrap();
+        }
+        for name in [
+            AGENDA_INPUT,
+            "capture-run.json",
+            "app.stderr.log",
+            ".arcforge-hidden.zip",
+        ] {
+            fs::write(directory.join(name), b"not listed").unwrap();
+        }
+        let files = files_sidebar_scene();
+        verify_files_sidebar_rows(&directory, &files).unwrap();
+
+        // A row the folder lacks, or a folder listed as a file.
+        let mut invalid = files.clone();
+        invalid["files_rows"] = json!([FILES_ROWS.as_slice(), &["Missing.rar"]].concat());
+        assert!(verify_files_sidebar_rows(&directory, &invalid).is_err());
+        let mut invalid = files.clone();
+        invalid["files_rows"] = json!(
+            FILES_ROWS
+                .iter()
+                .map(|row| row.trim_end_matches('/'))
+                .collect::<Vec<_>>()
+        );
+        assert!(verify_files_sidebar_rows(&directory, &invalid).is_err());
+        // A RAR, an XZ stream, a ZIP or a folder in the folder without a
+        // row.
+        for name in ["Other.RAR", "notes.txt.xz", "more.zip", "extract-into"] {
+            let path = directory.join(name);
+            if name.contains('.') {
+                fs::write(&path, b"archive").unwrap();
+            } else {
+                fs::create_dir(&path).unwrap();
+            }
+            assert!(
+                verify_files_sidebar_rows(&directory, &files).is_err(),
+                "{name}"
+            );
+            if name.contains('.') {
+                fs::remove_file(&path).unwrap();
+            } else {
+                fs::remove_dir(&path).unwrap();
+            }
+        }
+        verify_files_sidebar_rows(&directory, &files).unwrap();
+        fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

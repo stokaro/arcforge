@@ -619,6 +619,21 @@ pub struct ArchiveWorkspace {
     capture_rar_copy_requested: bool,
     #[cfg(feature = "native-capture")]
     capture_rar_saved_status: Option<String>,
+    /// Scene 79 has pinned and expanded the capture folder in Files, and
+    /// the scroll position it last asked the sidebar for.
+    #[cfg(feature = "native-capture")]
+    capture_files_pin_requested: bool,
+    #[cfg(feature = "native-capture")]
+    capture_files_scroll: Option<f32>,
+    /// A scroll position for the Files list to apply on its next frame.
+    #[cfg(feature = "native-capture")]
+    capture_favorites_offset: Option<f32>,
+    /// The Files list's visible area and its folder and archive rows drawn
+    /// this frame.
+    #[cfg(feature = "native-capture")]
+    capture_favorites_viewport: Option<egui::Rect>,
+    #[cfg(feature = "native-capture")]
+    capture_favorites_rows: Vec<(PathBuf, egui::Rect)>,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
     #[cfg(feature = "native-capture")]
@@ -864,6 +879,16 @@ impl ArchiveWorkspace {
             capture_rar_copy_requested: false,
             #[cfg(feature = "native-capture")]
             capture_rar_saved_status: None,
+            #[cfg(feature = "native-capture")]
+            capture_files_pin_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_files_scroll: None,
+            #[cfg(feature = "native-capture")]
+            capture_favorites_offset: None,
+            #[cfg(feature = "native-capture")]
+            capture_favorites_viewport: None,
+            #[cfg(feature = "native-capture")]
+            capture_favorites_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_add_requested: false,
             #[cfg(feature = "native-capture")]
@@ -5572,6 +5597,11 @@ impl ArchiveWorkspace {
     }
 
     fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) -> f32 {
+        #[cfg(feature = "native-capture")]
+        {
+            self.capture_favorites_viewport = None;
+            self.capture_favorites_rows.clear();
+        }
         let current = self
             .document
             .as_ref()
@@ -5809,6 +5839,11 @@ impl ArchiveWorkspace {
                 } else {
                     scroll
                 };
+                #[cfg(feature = "native-capture")]
+                let scroll = match self.capture_favorites_offset.take() {
+                    Some(offset) => scroll.vertical_scroll_offset(offset),
+                    None => scroll,
+                };
                 scroll.auto_shrink([false, false]).show_rows(
                     ui,
                     METRICS.sidebar_row,
@@ -5816,6 +5851,10 @@ impl ArchiveWorkspace {
                     |ui, range| {
                         if let Some(style) = row_style {
                             ui.set_style(style);
+                        }
+                        #[cfg(feature = "native-capture")]
+                        {
+                            self.capture_favorites_viewport = Some(ui.clip_rect());
                         }
                         // Shape only the virtualized rows. Keep the widest known
                         // row so vertical scrolling cannot pull the horizontal
@@ -5844,6 +5883,13 @@ impl ArchiveWorkspace {
                                 egui::vec2(content_width, METRICS.sidebar_row),
                                 egui::Sense::click(),
                             );
+                            #[cfg(feature = "native-capture")]
+                            if matches!(
+                                row.kind,
+                                FavoritesRowKind::Directory { .. } | FavoritesRowKind::Archive
+                            ) {
+                                self.capture_favorites_rows.push((row.path.clone(), rect));
+                            }
                             let selected = match row.kind {
                                 FavoritesRowKind::Archive => current.as_ref() == Some(&row.path),
                                 FavoritesRowKind::Directory { .. } => {

@@ -11,7 +11,7 @@ use super::{
 pub(super) const RAR_FIXTURE: &str = "Field Notes.rar";
 const RAR_ENTRY: &str = "Field Notes/Data/readings.csv";
 /// A copy of rars's `rar50/header_encrypted.rar`.
-const LOCKED_FIXTURE: &str = "locked.rar";
+pub(super) const LOCKED_FIXTURE: &str = "locked.rar";
 
 impl ArchiveWorkspace {
     pub(crate) fn prepare_rar_capture(
