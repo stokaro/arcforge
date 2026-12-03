@@ -691,8 +691,21 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 1
-                || value["data"]["supported_archive_formats"] != json!(["zip", "zip64"])
+                || value["data"]["archive_provider_count"] != 2
+                || value["data"]["supported_archive_formats"]
+                    != json!([
+                        "zip",
+                        "zip64",
+                        "gzip",
+                        "zlib",
+                        "bzip2",
+                        "xz",
+                        "lzma-alone",
+                        "zstd",
+                        "brotli",
+                        "lzip",
+                        "compress"
+                    ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
                         "list",
@@ -714,9 +727,15 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][0]["extraction_compression"]
                     != json!(["stored", "deflate"])
                 || value["data"]["providers"][0]["write"] != true
-                || value["data"]["providers"][0]["encrypted_content"] != false)
+                || value["data"]["providers"][0]["encrypted_content"] != false
+                // The single-file stream provider reads and writes one file
+                // and takes no edits.
+                || value["data"]["providers"][1]["name"] != "stream-rs"
+                || value["data"]["providers"][1]["operations"]
+                    != json!(["list", "info", "preview", "create", "extract", "test", "hash"])
+                || value["data"]["providers"][1]["write"] != true)
         {
-            return Err("unpacked CLI violated the ZIP capability contract".into());
+            return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {
             let entries = &value["data"]["entries"];
             let revision = value["data"]["metadata_revision"].as_str().unwrap_or("");

@@ -478,14 +478,19 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
     let doctor = json!({"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":1,
-        "supported_archive_formats":["zip","zip64"],
+        "archive_provider_count":2,
+        "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
+            "brotli","lzip","compress"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","test","add_files","hash"],
             "extraction_compression":["stored","deflate"],
             "write":true,
             "encrypted_content":false,
+        }, {
+            "name":"stream-rs",
+            "operations":["list","info","preview","create","extract","test","hash"],
+            "write":true,
         }],
     }});
     validate_smoke_output(2, &serde_json::to_vec(&doctor)?)?;
@@ -503,6 +508,21 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
     let mut broadened = doctor.clone();
     broadened["data"]["providers"][0]["encrypted_content"] = json!(true);
     assert!(validate_smoke_output(2, &serde_json::to_vec(&broadened)?).is_err());
+    // The stream provider takes no edits, and a build without it fails.
+    let mut editable = doctor.clone();
+    editable["data"]["providers"][1]["operations"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("delete"));
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&editable)?).is_err());
+    let mut zip_only = doctor.clone();
+    zip_only["data"]["archive_provider_count"] = json!(1);
+    zip_only["data"]["supported_archive_formats"] = json!(["zip", "zip64"]);
+    zip_only["data"]["providers"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&zip_only)?).is_err());
     Ok(())
 }
 

@@ -79,7 +79,7 @@ try {
             'ChooseDestination' { $ReviewButtons, 'Choose Destination…' }
             'StreamXz' { 'gzip|XZ|Zstandard|Other Formats…|Cancel', 'XZ' }
             'StreamLevel0' { 'Level 0|Level 1|Level 2|Other Levels…|Cancel', 'Level 0' }
-            'ChooseStreamDestination' { $ReviewButtons, 'Choose Destination…' }
+            'ChooseStreamDestination' { 'Choose Destination…|Compression Options…|Add More Inputs…|Cancel', 'Choose Destination…' }
         }
         if ($Buttons -cne $ExpectedButtons) {
             throw 'The native New Archive action requires the exact review buttons.'

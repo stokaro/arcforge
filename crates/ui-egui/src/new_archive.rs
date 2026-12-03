@@ -72,8 +72,10 @@ impl CreationPlan {
         groups + summary.added + summary.skipped
     }
 
-    fn review_page(&self, start: usize, count: usize, scroll: bool) -> String {
-        fn item_text(item: &PlannedInput, scroll: bool) -> String {
+    /// The review's rows. `zip_metadata` adds what each input's time and
+    /// permissions become in a ZIP record; a stream stores neither.
+    fn review_page(&self, start: usize, count: usize, scroll: bool, zip_metadata: bool) -> String {
+        let item_text = |item: &PlannedInput, scroll: bool| -> String {
             let mut path = if item.path.is_empty() {
                 item.source
                     .as_deref()
@@ -86,11 +88,11 @@ impl CreationPlan {
             if let InputAction::Skip { reason } = &item.action {
                 let _ = write!(path, " · Skip · {reason}");
             }
-            if let Some(metadata) = item.metadata() {
+            if zip_metadata && let Some(metadata) = item.metadata() {
                 let _ = write!(path, " · {metadata}");
             }
             path
-        }
+        };
 
         match self {
             Self::Combined(plan) => plan
@@ -335,7 +337,7 @@ impl NewArchive {
                 if pages > 1 {
                     let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
                 }
-                let rows = plan.review_page(self.page * page_size, page_size, scroll);
+                let rows = plan.review_page(self.page * page_size, page_size, scroll, stream.is_none());
                 if scroll {
                     details = (!rows.is_empty()).then_some(rows);
                 } else if !rows.is_empty() {
@@ -354,7 +356,8 @@ impl NewArchive {
                     ));
                     actions.push(("Compression Options…", 'O', Choice::Options));
                 }
-                if !self.sources.is_empty() {
+                // A stream holds one file; Compression Options leads back to a ZIP.
+                if !self.sources.is_empty() && stream.is_none() {
                     let (label, key) = if plan.separate() {
                         ("Combine in One ZIP…", 'C')
                     } else {
@@ -1347,6 +1350,10 @@ mod tests {
             "{}",
             review.detail
         );
+        // A stream stores no time or permissions, so the row shows neither,
+        // and a stream has no per-input layout.
+        assert_eq!(review.details.as_deref(), Some("notes.txt"));
+        assert!(!names(&workspace).contains(&"One ZIP per Input…"));
         assert_eq!(
             creation.stream_destination(),
             Some((StreamFormat::Xz, "notes.txt.xz".into()))

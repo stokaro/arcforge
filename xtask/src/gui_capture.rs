@@ -2407,22 +2407,22 @@ fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
                 && detail.contains("Level 6, the default, gives the smallest files.")
         }
         "68-new-stream-review" => {
+            let rows = review["details"].as_str().unwrap_or("");
             review["question"] == "Review New Compressed File"
                 && review["actions"]
                     == json!([
                         "Choose Destination…",
                         "Compression Options…",
-                        "One ZIP per Input…",
                         "Add More Inputs…"
                     ])
                 && detail.contains("1 entry")
                 && detail.contains(STREAM_SETTINGS)
                 // The input row is in the detail or, where the platform
-                // scrolls it, in the details.
-                && (detail.contains("Agenda.txt")
-                    || review["details"]
-                        .as_str()
-                        .is_some_and(|rows| rows.contains("Agenda.txt")))
+                // scrolls it, in the details. A stream stores no time or
+                // permissions, so the row names the file only.
+                && (detail.contains("Agenda.txt") || rows.contains("Agenda.txt"))
+                && !detail.contains("ZIP mode")
+                && !rows.contains("ZIP mode")
         }
         "69-new-stream-created" => {
             review.is_null()
@@ -3643,11 +3643,26 @@ mod tests {
             "new_archive_review": {
                 "question": "Review New Compressed File",
                 "detail": format!("1 entry · 26 bytes · {STREAM_SETTINGS}\nEncryption is unavailable."),
-                "details": "Agenda.txt · 26 bytes",
-                "actions": ["Choose Destination…", "Compression Options…", "One ZIP per Input…", "Add More Inputs…"],
+                "details": "Agenda.txt",
+                "actions": ["Choose Destination…", "Compression Options…", "Add More Inputs…"],
             },
         });
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_ok());
+        review["new_archive_review"]["details"] = json!("Agenda.txt · ZIP mode 0644");
+        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
+        review["new_archive_review"]["details"] = json!("Agenda.txt");
+        review["new_archive_review"]["actions"] = json!([
+            "Choose Destination…",
+            "Compression Options…",
+            "One ZIP per Input…",
+            "Add More Inputs…"
+        ]);
+        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
+        review["new_archive_review"]["actions"] = json!([
+            "Choose Destination…",
+            "Compression Options…",
+            "Add More Inputs…"
+        ]);
         review["new_archive_review"]["detail"] =
             json!("1 entry · XZ level 6 · One file, without a ZIP");
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
