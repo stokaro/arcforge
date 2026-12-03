@@ -1,0 +1,45 @@
+{
+  "status": "passed",
+  "source_commit": "287fdbfa8199445d25e93b595bd4939aa2e70db4",
+  "desktop": "KDE",
+  "architecture": "aarch64",
+  "requested_client": [
+    900,
+    700
+  ],
+  "theme": "light",
+  "stages": [
+    {
+      "capture": "01-inferred-folder.png",
+      "inspector_labels": [
+        "compressed",
+        "inferred",
+        "items",
+        "kind",
+        "path",
+        "size"
+      ]
+    },
+    {
+      "capture": "02-saved-file.png",
+      "inspector_labels": [
+        "compressed",
+        "path",
+        "sample."
+      ]
+    },
+    {
+      "capture": "03-staged-copy.png",
+      "inspector_labels": [
+        "compressed",
+        "copy",
+        "kind",
+        "path",
+        "size"
+      ]
+    }
+  ],
+  "staged_copy": "Readme (copy).txt, Copy of Readme.txt, written when you save",
+  "source_unchanged": true,
+  "native_wayland": true
+}

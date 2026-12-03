@@ -505,6 +505,15 @@ The selected archive row clips its fill to the table viewport. The compact
 macOS Outline keeps the highlight and filename visible while the Inspector
 continues showing the selected file. [AppKit resize captures](../../screenshots/macos-archive-table/README.md#selected-row-during-a-compact-resize)
 
+**Inspector properties.** The tabbed Inspector uses the same property card for
+files, folders inferred from archive paths, and items staged for Save. The
+filename remains above the card and the explanation of any staged change sits
+below it. This keeps the labels in the same position as selection moves between
+item types. The card uses the workspace renderer and its selectable, accessible
+labels. [Inspector captures](../../screenshots/inspector-property-layout/README.md) ·
+[Windows content layout](https://learn.microsoft.com/en-us/windows/uwp/design/basics/content-basics) ·
+[GNOME boxed lists](https://developer.gnome.org/hig/patterns/containers/boxed-lists.html)
+
 **Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.
 Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to

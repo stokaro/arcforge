@@ -4885,6 +4885,39 @@ pub(super) fn painted_text_rect(
         .find_map(|shape| find(&shape.shape, expected).map(|rect| (rect, shape.clip_rect)))
 }
 
+#[cfg(any(windows, target_os = "linux", target_os = "freebsd"))]
+#[test]
+fn tabbed_inspector_aligns_folder_and_staged_file_property_labels() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.select_row_key(
+        &RowKey::Folder("Docs/".into()),
+        egui::Modifiers::NONE,
+        &context,
+    );
+    let size = egui::vec2(1280.0, 800.0);
+
+    let check_properties = |workspace: &mut ArchiveWorkspace, frame, item| {
+        let output = native_workspace_frame(&context, workspace, size, frame, vec![]);
+        let (path, _) = painted_text_rect(&output, "Path").expect("Path property label");
+        let (packed, _) =
+            painted_text_rect(&output, "Compressed").expect("Compressed property label");
+        assert!(
+            (path.left() - packed.left()).abs() < 1.0,
+            "{item} property labels should share a left edge: {path:?} versus {packed:?}"
+        );
+    };
+    check_properties(&mut workspace, 1, "folder");
+
+    workspace.copy_items(vec![RowKey::Entry(0)], "Archive".into(), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().expect("opened test archive");
+    assert!(workspace.selected_staged_item(document).is_some());
+    check_properties(&mut workspace, 2, "staged copy");
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_inspector_places_preview_between_filename_and_properties() {
