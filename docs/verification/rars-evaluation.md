@@ -30,6 +30,9 @@ UnRAR and libarchive give back for the corpus (`corpus/expected.json`); both
 need official RAR. `run --save` replaces the recorded summary. Without `RAR`
 or `UNRAR` the checks that need them are skipped, and `--check` compares only
 the results the machine produced.
+`run --only names` runs just the names check of [Writing](#writing);
+`--require-names 7z,bsdtar` makes it fail unless those readers give back
+the names. The section's unit tests run with `cargo test --release --locked`.
 
 | Recorded run | Value |
 | --- | --- |
@@ -139,12 +142,12 @@ Readers on Windows see names differently. In the CI run on windows-2025
 ([run 47125943321](https://github.com/stokaro/arcforge/actions/runs/47125943321)),
 the plans were read by 7-Zip 26.06 and the system `tar.exe` (bsdtar 3.8.9):
 
-- In RAR 1.5, 2.0 and 2.9 archives, both readers show non-ASCII names in the
-  OEM code page: `names/Привет, мир.txt` becomes
-  `names/╨ƒ╤Ç╨╕╨▓╨╡╤é, ╨╝╨╕╤Ç.txt`. rars writes these names as UTF-8 bytes
+- In RAR 1.5, 2.0 and 2.9 archives, both readers showed non-ASCII names in
+  the OEM code page: `names/Привет, мир.txt` became
+  `names/╨ƒ╤Ç╨╕╨▓╨╡╤é, ╨╝╨╕╤Ç.txt`. rars wrote these names as UTF-8 bytes
   without the Unicode name field that RAR 2.9 has, and RAR 1.5 and 2.0 have
   no such field. On macOS and Linux, UnRAR and bsdtar take the bytes as
-  UTF-8 and agree. The RAR 2.9 fix is #410.
+  UTF-8 and agree.
 - `tar.exe` skips RAR 5 members whose names it cannot convert to the system
   code page ("Archive entry has empty or unreadable filename") and exits
   with an error. 7-Zip reads those names correctly. This is a limit of that
@@ -152,6 +155,39 @@ the plans were read by 7-Zip 26.06 and the system `tar.exe` (bsdtar 3.8.9):
 
 The recorded summary keeps the libarchive results from macOS, so CI does not
 compare `tar.exe` with them.
+
+ArcForge's copy now writes the Unicode name field for these names in RAR 2.9
+to 4 archives (#410, see the
+[copy's modifications](../reference/rars.md#unicode-names-in-rar-29-to-4-archives)).
+The plans above contain a link, which 7-Zip on Windows reports as an extra
+file, so the `names` section checks names on their own: one stored archive
+per format (RAR 1.5, 2.0, 2.9, 5 and 7) holding four files and no links,
+named `Straße £½.txt`, `Привет, мир.txt`, `日本語の名前.txt` and
+`😀 smile.txt`. Each reader's names go to `names.json` and to the
+`names/<id>/<reader>` summary keys: `same`, `garbled` (a name not in the
+source), `missing`, `differ` (other contents) or `fails`. On the Windows
+legs a separate step runs it with `tar.exe` and `--require-names 7z,bsdtar`:
+the step fails unless 7-Zip gives back every name of RAR 2.9, 5 and 7, and
+`tar.exe` every name except those it also leaves out of the RAR 5 archive.
+RAR 1.5 and 2.0 results are recorded only; the builder lists those names
+through `Builder::non_ascii_legacy_names()`.
+
+Before CI, on December 3, 2026, the archives this section writes were read
+on these systems:
+
+| Reader | RAR 1.5, 2.0 | RAR 2.9 | RAR 5, 7 |
+| --- | --- | --- | --- |
+| 7-Zip 26.06 x64, Windows Server 2022 container (ACP 1252, OEM 437) | code page 437: `Stra├ƒe ┬ú┬╜.txt` | all four | all four |
+| `tar.exe`, bsdtar 3.8.4, same container | code page 437 | all four | all four |
+| bsdtar 3.5.3 (libarchive 3.7.4), macOS, through the harness | all four | all four | all four |
+| UnRAR 7.23 for Linux, Ubuntu 24.04 container | all four | three; `😀 smile.txt` fails | all four |
+
+UnRAR for Unix does not join the UTF-16 surrogate pair of the RAR 2.9
+field: it lists `?? smile.txt` and cannot create it ("Cannot create ??
+smile.txt", exit 9). The reference explains why the copy writes the pair
+anyway. Only the CI step runs the harness itself on Windows, with the
+runner's `tar.exe` 3.8.9, which treated RAR 5 names differently from 3.8.4
+above.
 
 ## Editing
 
@@ -320,7 +356,9 @@ RAR 1.5 to 4 archives as "RAR 4" where 7.23 says "RAR 1.5". On the other
 targets the checks that need official RAR are skipped, and the reading,
 fault and random-access checks run in full. Other readers a runner has,
 such as 7-Zip on Windows, appear in the uploaded report but are not compared
-with the recorded summary.
+with the recorded summary. On the Windows targets a second step runs the
+`names` section with `tar.exe` and requires its names (see
+[Writing](#writing)); its report is uploaded under `names-windows/`.
 `workflow_dispatch` with `bench` runs the benchmarks on Linux x86-64.
 
 The PR records the run for its final commit.

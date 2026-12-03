@@ -172,6 +172,8 @@ impl Archive {
             }
             if let Some(raw) = legacy_unicode_name {
                 builder.set_legacy_unicode_name_by_id(id, raw)?;
+            } else if legacy_preservation {
+                builder.keep_legacy_name_bytes_by_id(id)?;
             }
             if attr_source == AttrSource::Dos {
                 builder.set_dos_attributes_by_id(id, info.file_attr)?;

@@ -207,7 +207,72 @@ earlier would change which archive opens.
 - Issue: #406.
 - Upstream: to be offered.
 
+### Unicode names in RAR 2.9 to 4 archives
+
+rars 0.13.2 wrote the name of a new RAR 2.9 to 4 member, or of a renamed one
+that had no Unicode name, as its bytes alone, without the Unicode name field
+(`FHD_UNICODE`) the format has. Readers
+on Windows take such a name in the OEM code page, so 7-Zip and `tar.exe`
+showed `Привет, мир.txt` as `╨ƒ╤Ç╨╕╨▓╨╡╤é, ╨╝╨╕╤Ç.txt`; see the
+[evaluation](../verification/rars-evaluation.md#writing).
+
+The builder now writes every UTF-8 name outside ASCII with the field, for
+added and renamed members and in every part of a volume set. Names with
+control characters and names that are not UTF-8 stay bytes alone, as
+before.
+
+- Legacy name: the UTF-8 bytes, as RAR for Unix writes it (checked with
+  RAR 6.24 for Linux). A reader that ignores the field, such as bsdtar or
+  UnRAR on macOS and Linux, still gets the right name; readers on Windows
+  use the field.
+- Field coding: RAR 3's, the reverse of the decoder rars already had. Copy
+  runs are used only where the name's UTF-16 units equal the legacy bytes,
+  so a run never depends on how the legacy name was chosen. The high byte is
+  the nonzero one most units have, the first on a tie, or 1 if none. The
+  fields match RAR 3.93 (two fixtures), WinRAR 4.20 (one fixture, given the
+  same legacy name) and RAR 6.24 for Linux (Latin-1, Cyrillic and CJK names)
+  byte for byte.
+- Characters outside the BMP: written as UTF-16 surrogate pairs, as WinRAR
+  writes them on Windows. rars, 7-Zip and libarchive read them back. UnRAR
+  7.23 for Linux does not join the pair: it lists `😀 smile.txt` as
+  `?? smile.txt` and cannot create the file (exit 9). RAR 6.24 for Linux
+  writes U+1F600 as U+F600, which no reader can repair, so no coding serves
+  every reader. The copy follows Windows, where the field matters.
+- Editing: members copied from the source keep their name bytes and their
+  field, or lack of one, unchanged. Only a renamed member gets a new name.
+- RAR 1.3, 1.5 and 2.0 have no Unicode name field. The builder writes such
+  names as given and reports them instead of refusing them:
+  `Builder::non_ascii_legacy_names()` lists every name of an older format
+  that is not ASCII, and every RAR 2.9 to 4 name outside ASCII that stays
+  bytes alone. These formats exist for old readers, which read UTF-8 names
+  correctly on the system that wrote them, so a refusal would block a
+  working archive; a caller can show the list and let the user decide.
+  ArcForge only reads RAR archives so far; a writer for these formats must
+  show it.
+
+- Files: `src/filename.rs` (`needs_legacy_unicode`, the encoder),
+  `src/builder.rs` (`push`, `rename_by_id`, `non_ascii_legacy_names`,
+  `keep_legacy_name_bytes_by_id`, and the volume-size check that refused
+  Unicode names in volume output), `src/rewrite_plan.rs` (copied members
+  without a field), `src/rar15_40/write/volumes.rs` (the field in volume
+  parts).
+- Tests: `tests/legacy_unicode_names.rs` (round trips of Cyrillic, CJK, Greek
+  and U+1F600 names in RAR 2.9, 3 and 4 archives, fields compared with two
+  RAR 3.93 fixtures, volume sets, renames, the list for the older formats,
+  and an edit that keeps copied names); the encoder tests in
+  `src/filename.rs` (WinRAR 4.20 and RAR 6.24 bytes, surrogates, the header
+  length limit). One test in `src/rar15_40.rs` now builds its field by
+  hand: it checks a field that does not depend on the legacy name, and the
+  encoder's copy runs now do.
+- Evaluation: the `names` section of `research/rars-eval` and a Windows step
+  in `.github/workflows/rars-eval.yml` that requires 7-Zip and `tar.exe` to
+  give back those names; see the
+  [evaluation](../verification/rars-evaluation.md#writing).
+- Issue: #410.
+- Upstream: to be offered; upstream `main` at `0158a56` still writes these
+  names as bytes alone.
+
 ### Manifest
 
-`Cargo.toml` registers the three new test targets, since the published
+`Cargo.toml` registers the four new test targets, since the published
 manifest lists its tests explicitly.

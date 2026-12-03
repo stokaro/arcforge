@@ -110,6 +110,16 @@ jobs:
           key: ${{ steps.corpus-cache.outputs.cache-primary-key }}
       - name: Read, write, repair, fault and adapter checks against the recorded results
         run: cargo run --release --locked -- run --out "$RUNNER_TEMP/rars-eval" --check results/summary.json
+      # #410: Windows readers take a RAR name without a Unicode form in the
+      # OEM code page. One archive per format holds only names outside ASCII
+      # and no links; 7-Zip and the system tar.exe must give back every name
+      # of the formats with a Unicode name field. Only this step uses tar.exe,
+      # whose results for the rest of the corpus differ from the recorded ones.
+      - name: Names outside ASCII through 7-Zip and tar.exe on Windows
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        env:
+          BSDTAR: C:\Windows\System32\tar.exe
+        run: cargo run --release --locked -- run --only names --out "$RUNNER_TEMP/rars-eval/names-windows" --require-names 7z,bsdtar
       - name: Benchmarks against official RAR
         if: matrix.target == 'x86_64-unknown-linux-gnu' && inputs.bench
         run: |
@@ -122,5 +132,6 @@ jobs:
           name: rars-eval-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/rars-eval/*.json
+            ${{ runner.temp }}/rars-eval/names-windows/*.json
           if-no-files-found: warn
           retention-days: 30
