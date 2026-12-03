@@ -7223,6 +7223,16 @@ impl ArchiveWorkspace {
         });
     }
 
+    fn inspector_properties(&self, ui: &mut egui::Ui, rows: &[(&str, String)], row_height: f32) {
+        if cfg!(target_os = "macos") || self.uses_inspector_tabs() {
+            macos_inspector_card_with_height(ui, rows, row_height);
+        } else {
+            for (name, value) in rows {
+                inspector_property(ui, name, value);
+            }
+        }
+    }
+
     fn inspector_info(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         if let Some(entry) = self.selected.and_then(|id| document.entry(id)) {
             let totals = self
@@ -7314,11 +7324,7 @@ impl ArchiveWorkspace {
                 }
             }
             ui.add_space(22.0);
-            if tabbed_overview {
-                macos_inspector_card_with_height(ui, &rows, property_height);
-            } else {
-                inspector_properties(ui, &rows);
-            }
+            self.inspector_properties(ui, &rows, property_height);
             ui.add_space(10.0);
             let issue = matches!(
                 entry.name.state,
@@ -7411,7 +7417,7 @@ impl ArchiveWorkspace {
                     copy.modified.as_deref().unwrap_or("Unknown").into(),
                 ));
             }
-            inspector_properties(ui, &rows);
+            self.inspector_properties(ui, &rows, MACOS_PROPERTY_ROW_HEIGHT);
             ui.add_space(12.0);
             if let Some(input) = document.edits.files().added.get(path) {
                 ui.small("Save verifies this file on disk before adding it.");
@@ -7457,7 +7463,7 @@ impl ArchiveWorkspace {
                 ));
                 rows.push(("Items", totals.entries.to_string()));
             }
-            inspector_properties(ui, &rows);
+            self.inspector_properties(ui, &rows, MACOS_PROPERTY_ROW_HEIGHT);
             ui.add_space(12.0);
             if document.edits.files().added.contains_key(folder.as_str()) {
                 ui.small("Save adds this folder from disk.");
@@ -9727,16 +9733,6 @@ fn centered_heading(ui: &mut egui::Ui, text: &str) {
                 .wrap(),
         );
     });
-}
-
-fn inspector_properties(ui: &mut egui::Ui, rows: &[(&str, String)]) {
-    if cfg!(target_os = "macos") {
-        macos_inspector_card(ui, rows);
-    } else {
-        for (name, value) in rows {
-            inspector_property(ui, name, value);
-        }
-    }
 }
 
 const MACOS_PROPERTY_ROW_HEIGHT: f32 = 36.0;
