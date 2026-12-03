@@ -2486,9 +2486,8 @@ impl ArchiveWorkspace {
         let inspector = self.inspector(ui, workspace_width, inspector);
         let archive = ui.available_width();
         // A held collapse is provisional until the pointer is released.
-        if !cfg!(target_os = "macos")
-            || !(side_pane::SidePane::Favorites.holds_collapsed_drag(ui)
-                || side_pane::SidePane::Inspector.holds_collapsed_drag(ui))
+        if !(side_pane::SidePane::Favorites.holds_collapsed_drag(ui)
+            || side_pane::SidePane::Inspector.holds_collapsed_drag(ui))
         {
             self.save_pane_changes(ui.ctx());
         }
