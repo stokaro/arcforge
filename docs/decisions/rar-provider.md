@@ -69,7 +69,11 @@ drops it when it updates the archive.
   broken. libarchive refuses solid RAR 4 archives, official RAR's included,
   so when the user picks RAR 4 with solid packing, ArcForge says that tools
   built on libarchive (bsdtar, several Linux file managers) will not open
-  the archive. ArcForge reads RAR through rars, not libarchive.
+  the archive. ArcForge reads RAR through rars, not libarchive. Non-ASCII
+  names are a second limit: RAR 1.5 and 2.0 cannot store them portably, and
+  rars writes RAR 2.9 names without the Unicode name field, so Windows
+  readers show them in the OEM code page. ArcForge warns about such names
+  in these formats until #410 fixes RAR 2.9.
 - **The RAR 7 target** matters only for dictionaries over 4 GiB. That is
   untested, so ArcForge does not offer it until a test covers it.
 

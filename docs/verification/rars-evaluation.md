@@ -130,6 +130,24 @@ producer; ArcForge's copy writes `rars/0.13.2+arcforge`. UnRAR and libarchive
 ignore it, and official RAR 7.23 drops it when it updates the archive, as the
 record's skip-if-unknown flag asks. Official RAR writes no such record.
 
+Readers on Windows see names differently. In the CI run on windows-2025
+([run 47125943321](https://github.com/stokaro/arcforge/actions/runs/47125943321)),
+the plans were read by 7-Zip 26.06 and the system `tar.exe` (bsdtar 3.8.9):
+
+- In RAR 1.5, 2.0 and 2.9 archives, both readers show non-ASCII names in the
+  OEM code page: `names/Привет, мир.txt` becomes
+  `names/╨ƒ╤Ç╨╕╨▓╨╡╤é, ╨╝╨╕╤Ç.txt`. rars writes these names as UTF-8 bytes
+  without the Unicode name field that RAR 2.9 has, and RAR 1.5 and 2.0 have
+  no such field. On macOS and Linux, UnRAR and bsdtar take the bytes as
+  UTF-8 and agree. The RAR 2.9 fix is #410.
+- `tar.exe` skips RAR 5 members whose names it cannot convert to the system
+  code page ("Archive entry has empty or unreadable filename") and exits
+  with an error. 7-Zip reads those names correctly. This is a limit of that
+  reader.
+
+The recorded summary keeps the libarchive results from macOS, so CI does not
+compare `tar.exe` with them.
+
 ## Editing
 
 Editing deletes `empty.txt` and renames `text/words.txt`, then checks the
@@ -282,10 +300,15 @@ was faster than UnRAR in wall time in every read operation there.
 
 The `RAR provider evaluation` workflow builds the harness on the six release
 targets, fetches the corpus and runs `run --check results/summary.json`. On
-Linux x86-64 it installs UnRAR, RAR, 7-Zip and bsdtar from Ubuntu's
-archive, so the writing, editing and repair checks run against official
-tools there too. On the other targets the checks that need those tools are
-skipped, and the reading, fault and random-access checks run in full.
+Linux x86-64 it installs official RAR and UnRAR 7.23 for Linux from
+rarlab.com, pinned by SHA-256, and 7-Zip and bsdtar from Ubuntu's archive,
+so the writing, editing and repair checks run against official tools there
+too. The recorded results come from 7.23; RAR 7.00 from Ubuntu describes
+RAR 1.5 to 4 archives as "RAR 4" where 7.23 says "RAR 1.5". On the other
+targets the checks that need official RAR are skipped, and the reading,
+fault and random-access checks run in full. Other readers a runner has,
+such as 7-Zip on Windows, appear in the uploaded report but are not compared
+with the recorded summary.
 `workflow_dispatch` with `bench` runs the benchmarks on Linux x86-64.
 
 The PR records the run for its final commit.

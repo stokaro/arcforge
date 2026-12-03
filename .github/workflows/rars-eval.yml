@@ -70,15 +70,19 @@ jobs:
         with:
           key: rars-eval-${{ matrix.target }}
           workspaces: research/rars-eval
-      - name: Install the independent RAR readers on Linux x86-64
+      # The recorded results come from RAR and UnRAR 7.23; older releases
+      # describe the same archives differently.
+      - name: Install official RAR 7.23 and the independent readers on Linux x86-64
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
+          curl -fsSL -o "$RUNNER_TEMP/rarlinux.tar.gz" https://www.rarlab.com/rar/rarlinux-x64-723.tar.gz
+          echo "759b4b6aa0d9f77131882162951193f3a0e54bf60e1d8dc4255aa308accab588  $RUNNER_TEMP/rarlinux.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/rarlinux.tar.gz" -C "$RUNNER_TEMP"
+          echo "RAR=$RUNNER_TEMP/rar/rar" >> "$GITHUB_ENV"
+          echo "UNRAR=$RUNNER_TEMP/rar/unrar" >> "$GITHUB_ENV"
           sudo add-apt-repository -y multiverse
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends unrar rar 7zip 7zip-rar libarchive-tools
-      - name: Use the system bsdtar on Windows
-        if: runner.os == 'Windows'
-        run: echo "BSDTAR=C:\\Windows\\System32\\tar.exe" >> "$GITHUB_ENV"
+          sudo apt-get install -y -qq --no-install-recommends 7zip 7zip-rar libarchive-tools
       - name: Fetch the pinned third-party corpus
         run: cargo run --release --locked -- fetch
       - name: Read, write, repair, fault and adapter checks against the recorded results
