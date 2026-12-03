@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="paper" x2="0.18" y2="1">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="1" stop-color="#eef4fa"/>
+    </linearGradient>
+    <linearGradient id="fold" x2="0.9" y2="0.75">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="1" stop-color="#dee9f4"/>
+    </linearGradient>
+    <linearGradient id="shadow" x2="0" y2="1">
+      <stop offset="0" stop-color="#617b97" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#617b97" stop-opacity="0"/>
+    </linearGradient>
+    <path id="sheet" d="M182 194H671Q685 194 695 205L824 334Q836 346 836 364V848Q836 892 792 892H182Q138 892 138 848V238Q138 194 182 194Z"/>
+    <filter id="contact-shadow" x="-10%" y="-10%" width="120%" height="125%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+  </defs>
+  <use href="#sheet" fill="#304e72" opacity="0.30" filter="url(#contact-shadow)" transform="translate(10 5)"/>
+  <use href="#sheet" fill="url(#paper)" stroke="#fff" stroke-width="2"/>
+  <path d="M682 198L823 336Q829 342 832 351V381H730Q682 381 682 334Z" fill="url(#shadow)"/>
+  <path d="M682 198Q691 201 696 208L822 333Q829 340 832 348H724Q682 348 682 307Z" fill="url(#fold)"/>
+</svg>

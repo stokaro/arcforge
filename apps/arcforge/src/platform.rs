@@ -1315,12 +1315,19 @@ pub(crate) fn native_options(
     restored: Option<arcforge_ui_egui::WindowSize>,
 ) -> eframe::NativeOptions {
     let size = restored.map_or([1280.0, 800.0], |size| [size.width, size.height]);
+    #[cfg(not(target_os = "macos"))]
+    let icon =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/arcforge.png"))
+            .expect("the embedded ArcForge icon is a PNG");
+    // An explicit empty icon lets AppKit use the bundle's native icon assets.
+    #[cfg(target_os = "macos")]
+    let icon = eframe::egui::IconData::default();
     let viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size(size)
         .with_maximized(restored.is_some_and(|size| size.maximized))
         .with_min_inner_size(super::window_size::MIN_INNER_SIZE)
         .with_app_id("org.stokaro.arcforge")
-        .with_icon(eframe::egui::IconData::default())
+        .with_icon(icon)
         .with_decorations(true);
 
     // AppKit owns the controls in the titlebar and toolbar. A full-size content

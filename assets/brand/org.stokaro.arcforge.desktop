@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ArcForge
+Comment=Browse, preview, and edit archives
+Exec=arcforge
+TryExec=arcforge
+Icon=org.stokaro.arcforge
+Terminal=false
+Categories=Utility;Archiving;
+StartupWMClass=org.stokaro.arcforge

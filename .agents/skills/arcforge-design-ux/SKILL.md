@@ -1,11 +1,11 @@
 ---
 name: arcforge-design-ux
-description: "Design, implement, or review ArcForge interface and UX code: panes, toolbars, tables, selection, navigation, dialogs, themes, shortcuts, and native screenshots. ArcForge's own interface is the baseline and should become the reference archive manager; take ideas from BetterZip 6, OpenZip and other current tools, with macOS as the primary visual target. Apply to visual-only changes and cross-platform capture/review."
+description: "Design, implement, or review ArcForge interface and UX code: panes, toolbars, tables, selection, navigation, dialogs, themes, application icons, shortcuts, and native screenshots. ArcForge's own interface is the baseline and should become the reference archive manager; take ideas from BetterZip 6, OpenZip and other current tools, with macOS as the primary visual target. Apply to visual-only changes and cross-platform capture/review."
 ---
 
 # Design the reference interface
 
-Read [AGENTS.md](../../../AGENTS.md), affected contracts, and the [design reference](../../../docs/reference/betterzip-6.md). **ArcForge should be the best archive manager to use today, not a copy of another one.** The current ArcForge workspace is the baseline the owner likes; improve on it. macOS is the primary visual target; Windows and Linux keep their own platform behavior.
+Read [AGENTS.md](../../../AGENTS.md), affected contracts, and the [design reference](../../../docs/reference/betterzip-6.md). Improve ArcForge's current workspace and follow each platform's conventions. macOS is the primary visual target.
 
 ## Decide from the best available ideas
 
@@ -23,6 +23,8 @@ These are the owner's standing requirements:
 - Draw a control only where native components lack the needed function, match that platform's metrics, fonts, colors and behavior, and state the exception in the docs and PR.
 - Use the system font at the platform's standard sizes (macOS: 13 pt body, 11 pt small; egui sizes are em-based), crisp on high-density displays, with rows and icons no larger than in the platform file manager.
 - Follow the platform guidelines and best practices (Apple HIG, Windows Fluent, GNOME HIG) for layout, wording, shortcuts, menus and dialogs.
+
+See [application icons](references/application-icons.md) for platform artwork, packaging, and launcher checks.
 
 ## Keep the workspace structure
 

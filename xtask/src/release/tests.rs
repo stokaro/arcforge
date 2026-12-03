@@ -56,6 +56,13 @@ fn fixture_root(path: &Path) -> Result<()> {
     ] {
         fs::write(path.join(filename), format!("fixture {filename}\n"))?;
     }
+    for target in ["apple", "linux", "windows"] {
+        for (source, _) in crate::package::application_icon_files(target) {
+            let icon = path.join(source);
+            fs::create_dir_all(icon.parent().unwrap())?;
+            fs::write(icon, format!("fixture {source}\n"))?;
+        }
+    }
     Ok(())
 }
 
@@ -120,6 +127,11 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
     )?;
     fs::write(staging.0.join("DEPENDENCIES.json"), b"{}")?;
     fs::write(staging.0.join("DEVELOPMENT-BUNDLE.txt"), b"fixture")?;
+    for (source, destination) in crate::package::application_icon_files(&target.target) {
+        let destination = staging.0.join(destination);
+        fs::create_dir_all(destination.parent().unwrap())?;
+        fs::copy(root.join(source), destination)?;
+    }
     if target.target.contains("apple") {
         let resources = staging.0.join("ArcForge.app/Contents/Resources");
         fs::create_dir_all(resources.join("licenses"))?;
@@ -139,7 +151,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         )?;
         fs::write(
             staging.0.join("ArcForge.app/Contents/Info.plist"),
-            b"fixture",
+            crate::package::macos_bundle_info_plist(),
         )?;
     }
     fs::create_dir_all(dist)?;

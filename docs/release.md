@@ -17,6 +17,29 @@ cargo xtask verify-package --target x86_64-unknown-linux-gnu
 
 Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations, development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
+### Application icon
+
+The macOS bundle declares the `ArcForge` catalog icon and its
+multi-resolution ICNS fallback in its Info.plist. The Windows
+executable embeds the same nine sizes as the bundled `ArcForge.ico` for
+Explorer and shortcuts. Linux bundles include the desktop entry and scalable
+color icon in `share/`, plus a symbolic icon for themes such as GNOME High
+Contrast. Desktop integration uses the existing `org.stokaro.arcforge` app ID.
+An installation can put the executable on `PATH` and install the contents of
+`share/` under an XDG data directory such as `~/.local/share`. The portable
+archive does not install these files on extraction.
+
+macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
+as the source for both icon assets. [Monolith](../assets/brand/macos/ArcForge-Monolith.png)
+is an alternate macOS design. [Crystal Clear](../assets/brand/macos/experiments/crystal-clear/README.md)
+records the transparent icon experiment. Windows and Linux use the
+owner-supplied [SVG](../assets/brand/arcforge.svg).
+To regenerate the checked-in native assets on macOS, run
+`python3 scripts/generate_app_icons.py` with `rsvg-convert`, `sips`,
+`iconutil`, Xcode 27.2's `actool`, and `llvm-rc` available. Pass
+`--llvm-rc` when LLVM is outside `PATH`. Regular builds use the
+checked-in outputs. [Apple Icon Composer](https://developer.apple.com/icon-composer/)
+
 The packager checks executable architecture before archiving. `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
 
 The current limits are 512 MiB for the archive or any individual file, 2 GiB for the expanded stream/content, and 10,000 entries. ZIP uses stored regular files and a classic bounded central directory; ZIP64 is outside these development-bundle limits. TAR permits regular files and bounded GNU long-name records (up to 1,200 bytes), rejecting PAX, links, and other special records before their payloads can be expanded into metadata buffers. Increasing package size or changing the writer's format requires an explicit matching verifier change.
