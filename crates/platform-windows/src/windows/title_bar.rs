@@ -33,6 +33,7 @@ struct State {
     height: Cell<i32>,
     menu_right: Cell<i32>,
     buttons: Cell<i32>,
+    startup_client_size: Cell<Option<[i32; 2]>>,
 }
 
 /// The title band on a composited Windows 11 window, owned by its UI thread.
@@ -61,6 +62,7 @@ impl TitleBar {
             height: Cell::new(size.height_px),
             menu_right: Cell::new(i32::MAX),
             buttons: Cell::new(size.caption_buttons_px),
+            startup_client_size: Cell::new(None),
         });
         // SAFETY: Registration is on the owner thread. The boxed state has
         // a stable address throughout the subclass's lifetime.
@@ -96,6 +98,11 @@ impl TitleBar {
 
     pub fn set_menu_right(&self, pixels: i32) {
         self.state.menu_right.set(pixels);
+    }
+
+    /// The normal client size in the coordinates Windows uses before this title band attaches.
+    pub fn startup_client_size(&self) -> Option<[i32; 2]> {
+        self.state.startup_client_size.get()
     }
 
     /// Size the extended client using the frame's measured margins.
@@ -227,12 +234,20 @@ unsafe extern "system" fn window_message(
             // SAFETY: Delegate using the original arguments. Keep the
             // system's side and bottom resize borders.
             unsafe { DefSubclassProc(window, message, wparam, lparam) };
-            // SAFETY: The message storage is still valid. Exclude the
-            // invisible frame from the maximized window's top edge.
+            // SAFETY: The message storage is still valid after delegation.
             unsafe {
                 let frame = if IsZoomed(window) != 0 {
+                    // The maximized client still excludes the invisible resize frame.
                     resize_frame_height(window)
                 } else {
+                    // Startup applies the system caption before we extend the
+                    // client into it. Save the normal client's original size
+                    // so another launch does not add that caption again.
+                    let rect = &(*params).rgrc[0];
+                    let size = [rect.right - rect.left, rect.bottom - rect.top];
+                    if size[0] > 0 && size[1] > 0 {
+                        state.startup_client_size.set(Some(size));
+                    }
                     0
                 };
                 (*params).rgrc[0].top = top + frame;

@@ -47,6 +47,21 @@ impl Observation {
             }
         })
     }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn with_startup_client_size(
+        mut self,
+        size_px: Option<[i32; 2]>,
+        display_scale: f32,
+    ) -> Self {
+        if !self.maximized
+            && !self.transient
+            && let Some(size) = size_px
+        {
+            self.inner = Some(size.map(|pixels| pixels as f32 / display_scale));
+        }
+        self
+    }
 }
 
 #[derive(Debug, Default)]
@@ -251,6 +266,24 @@ mod tests {
             keeper.observe(seen(1280.4, 799.6, false), start),
             (None, None)
         );
+    }
+
+    #[test]
+    fn a_windows_caption_does_not_accumulate_when_restoring_the_saved_size() {
+        let start = Instant::now();
+        let mut keeper = WindowSizeKeeper::new(Some(size(920.0, 610.0, false)));
+        let extended = seen(920.0, 641.0, false);
+        assert_eq!(
+            keeper.observe(
+                extended.with_startup_client_size(Some([1380, 915]), 1.5),
+                start
+            ),
+            (None, None)
+        );
+        let resized = seen(1000.0, 731.0, false).with_startup_client_size(Some([1500, 1050]), 1.5);
+        keeper.observe(resized, start);
+        assert_eq!(keeper.flush(), Some(size(1000.0, 700.0, false)));
+        assert_eq!(extended.with_startup_client_size(None, 1.5), extended);
     }
 
     #[test]

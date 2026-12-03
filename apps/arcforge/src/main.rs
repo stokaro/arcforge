@@ -267,6 +267,11 @@ impl eframe::App for DesktopApp {
                 self.native_shell
                     .request_inner_size(ui.ctx(), eframe::egui::vec2(width / zoom, height / zoom));
             }
+            #[cfg(windows)]
+            let observation = observation.with_startup_client_size(
+                self.native_shell.windows_startup_client_size(),
+                ui.ctx().pixels_per_point() / ui.ctx().zoom_factor(),
+            );
             let (save, again) = self
                 .window_size
                 .observe(observation, std::time::Instant::now());
