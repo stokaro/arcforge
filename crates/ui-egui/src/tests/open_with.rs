@@ -476,8 +476,5 @@ fn an_unconfirmed_handoff_keeps_the_file_available_to_the_chosen_app() {
         workspace.status,
         "Could not confirm opening notes.txt · Temporary copy kept"
     );
-    assert_eq!(
-        workspace.error.as_deref(),
-        Some("The desktop stopped responding.")
-    );
+    assert!(workspace.error.is_none());
 }

@@ -2832,7 +2832,7 @@ impl ArchiveWorkspace {
                         format!("Opened {label} in default app · Temporary copy")
                     }
                     open_file::OpenedIn::Unconfirmed(reason) => {
-                        self.error = Some(escape_display(&reason));
+                        eprintln!("arcforge: desktop application chooser: {reason}");
                         format!("Could not confirm opening {label} · Temporary copy kept")
                     }
                 };
