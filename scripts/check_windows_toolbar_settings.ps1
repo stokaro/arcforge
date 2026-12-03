@@ -185,9 +185,9 @@ $report = [ordered]@{
     stages = @(); reason = $null; compact_client = $null
 }
 
-function Wait-For([string]$Name, [scriptblock]$Probe) {
+function Wait-For([string]$Name, [scriptblock]$Probe, [int]$Seconds = 10) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($clock.Elapsed.TotalSeconds -lt 10) {
+    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
         try {
             $observed = & $Probe
             if ($observed) { return $observed }
@@ -222,6 +222,14 @@ function Save-Capture([IntPtr]$Window, [string]$Name) {
 function Read-Layout {
     $data = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json -AsHashtable
     return $data['desktop_toolbar']
+}
+
+function Read-RestoredDefaults {
+    $value = Read-Layout
+    # Restore applies to the current commands. The loader keeps data a newer version can read.
+    if ($value -and $value.labels -eq 'automatic' -and
+        ($value.items.id -join ',') -eq 'files,open,add,extract,save,delete,view,search,inspector,future-command' -and
+        -not ($value.items | Where-Object { -not $_.visible })) { $value }
 }
 
 function Wait-Customized([IntPtr]$Main, [double]$DefaultStart) {
@@ -332,12 +340,17 @@ try {
         [ToolbarDesktop]::ClientPixel($settings, 170, 278) -ne $idleButton
     }
     [ToolbarDesktop]::ClickClient($settings, 214, 280)
-    $layout = Wait-For 'the saved original toolbar defaults' {
-        $value = Read-Layout
-        # Restore applies to the current commands. The loader keeps data a newer version can read.
-        if ($value -and $value.labels -eq 'automatic' -and
-            ($value.items.id -join ',') -eq 'files,open,add,extract,save,delete,view,search,inspector,future-command' -and
-            -not ($value.items | Where-Object { -not $_.visible })) { $value }
+    $report.reset_attempts = 1
+    try {
+        $layout = Wait-For 'the saved original toolbar defaults' { Read-RestoredDefaults } 3
+    } catch {
+        if ((Read-Layout).labels -ne 'text') { throw }
+        [ToolbarDesktop]::Capture($settings, (Join-Path $Output 'compact-first-click-diagnostic.png'))
+        # Record an unconsumed first click separately. Try once more after the client has settled.
+        [ToolbarDesktop]::MoveClient($settings, 214, 255)
+        [ToolbarDesktop]::ClickClient($settings, 234, 280)
+        $report.reset_attempts = 2
+        $layout = Wait-For 'the saved original toolbar defaults after the second click' { Read-RestoredDefaults }
     }
     $report.reset = $layout
     Close-Settings $settings $main
