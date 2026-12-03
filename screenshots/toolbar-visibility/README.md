@@ -34,14 +34,51 @@ rows in composed frames, the saved visibility key, and the original ZIP bytes.
 | [05 · Search with the strip hidden](linux-x64/05-search-with-toolbar-hidden.png) | Ctrl+F opens the search row. Typing `marker` leaves only `marker.txt` in the archive list. |
 | [06 · Restored with search](linux-x64/06-restored-with-search.png) | Show toolbar restores the commands and preserves the query and filtered result. |
 
-The frames cover Openbox X11. GNOME and Plasma Wayland remain separate visual
-and input checks for this feature.
-
 With the GTK companion next to ArcForge, Ctrl+O also displayed an Open archive
 window with the workspace as its X11 transient parent. Escape restored focus
 and left the command strip hidden. The capture taken at map time preceded the
 picker's first painted frame, so the picker observation is recorded in the
 replay report only.
+
+## Plasma Wayland
+
+The [Linux ARM64 bundle](https://github.com/stokaro/arcforge/actions/runs/47157320129/artifacts/15752806968)
+at `e473964` hid the command strip, remembered the setting across a clean
+restart, and preserved the search query when restoring the strip. After
+pressing Alt+V and clicking **Show toolbar**, the next letter reached the
+workspace but did not change the query. The [baseline frame after typing
+x](plasma-wayland/00-baseline-search-lost-focus.png) still shows `marker`
+and its one result.
+
+The fixed binary at `9e260125526a6ef6ea29b80c5adedf0e6d066198` was built
+with Rust 1.100.1 and `CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`.
+The original 1600 × 1000 desktop frames include the 1280 × 780 client and
+KWin window chrome. Debian 13.8 ARM64 ran Plasma and KWin 6.3.6 at 1×,
+with Breeze light and Weston 14.0.2 as the outer compositor. See the
+[replay report](plasma-wayland/replay.json) and
+[package versions](plasma-wayland/versions.txt).
+
+Start empty with fresh portable settings. Press Alt+V and click **Hide
+toolbar**. Close the window using its KWin caption button. Start a new
+process with the same profile and a Stored ZIP named `toolbar-demo.zip`.
+It contains `marker.txt` and `other-file.txt`, with the text
+`ArcForge toolbar fixture: <entry name>\n` in each entry. Press Ctrl+F
+and type `marker`. Press Alt+V, click **Show toolbar**, then type `x`
+without clicking in Search. The replay used XTEST keyboard and mouse events
+through the nested compositor and checked the visible rows, saved setting,
+clean process exits, and original archive bytes.
+
+| Scene | Observed result |
+| --- | --- |
+| [Visible at empty startup](plasma-wayland/01-visible-at-startup.png) | The application menu, command strip, drop target, and both side panes are visible. |
+| [Hidden at empty startup](plasma-wayland/03-hidden-at-startup.png) | The application menu and empty-workspace actions remain available. |
+| [Hidden after restart](plasma-wayland/04-hidden-after-restart.png) | The second process reads the saved setting. Both entries appear in the archive. |
+| [Search while hidden](plasma-wayland/05-search-with-toolbar-hidden.png) | Ctrl+F opens Search and `marker` filters the list to one row. |
+| [Restored with search](plasma-wayland/07-restored-with-search.png) | The toolbar returns. The query and the matching entry stay visible. |
+| [Typing after the menu closes](plasma-wayland/08-search-focus-restored.png) | The next letter changes the query to `markerx` and the table shows **No matching entries**. |
+
+The full GNOME Shell Wayland route and nondefault display scales remain open
+for this scenario.
 
 ## Windows x64
 

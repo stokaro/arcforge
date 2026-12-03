@@ -1,0 +1,30 @@
+{
+  "status": "passed",
+  "desktop": "Debian 13 ARM64, Plasma/KWin Wayland in Weston, Breeze light",
+  "debian_release": "13.8",
+  "source_commit": "9e260125526a6ef6ea29b80c5adedf0e6d066198",
+  "display_scale": 1,
+  "desktop_size": [
+    1600,
+    1000
+  ],
+  "window_client_size": [
+    1280,
+    780
+  ],
+  "visible_at_empty_startup": true,
+  "hide_toolbar_pointer": [
+    287,
+    559
+  ],
+  "hidden_after_clean_restart": true,
+  "show_toolbar_pointer": [
+    290,
+    539
+  ],
+  "restoration_preserves_query_and_filter": true,
+  "search_focus_restored": true,
+  "clean_exit_before_and_after_restart": true,
+  "fixture_unchanged": true,
+  "fixture_sha256": "b2a57ef385c3f5b6db06dbc81e610b06481d2388040b2599b142f49b53ca6417"
+}
