@@ -292,6 +292,9 @@ fn inspect_package(
     for filename in ["DEPENDENCIES.json", "DEVELOPMENT-BUNDLE.txt"] {
         regular_file(&directory.0.join(filename))?;
     }
+    for (source, destination) in crate::package::application_icon_files(&target.target) {
+        same_file(&root.join(source), &directory.0.join(destination))?;
+    }
     if target.target.contains("apple") {
         let resources = directory.0.join("ArcForge.app/Contents/Resources");
         for filename in [
@@ -369,6 +372,11 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
             expected.insert(format!("ArcForge.app/Contents/Resources/{relative}"));
         }
     }
+    expected.extend(
+        crate::package::application_icon_files(&target.target)
+            .iter()
+            .map(|&(_, destination)| destination.to_owned()),
+    );
     let actual = relative_files(delivered, delivered)?;
     if actual != expected {
         return Err(format!(

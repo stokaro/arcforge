@@ -75,6 +75,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         verify_binary(&source, &target)?;
         copy_file(&source, &staging.join(format!("{helper}{suffix}")))?;
     }
+    for (source, destination) in application_icon_files(&target) {
+        copy_file(&root.join(source), &staging.join(destination))?;
+    }
     if target.contains("apple") {
         let app = staging.join("ArcForge.app/Contents");
         fs::create_dir_all(app.join("Resources"))?;
@@ -86,7 +89,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         fs::write(
             app.join("Info.plist"),
             format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>org.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n"
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>org.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>ArcForge.icns</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n"
             ),
         )?;
     }
@@ -165,6 +168,29 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     )?;
     println!("Created {}\nSHA-256 {digest}", archive.display());
     Ok(())
+}
+
+/// Files installed beside the executable or in its native application bundle.
+pub(crate) fn application_icon_files(target: &str) -> &'static [(&'static str, &'static str)] {
+    if target.contains("apple") {
+        &[(
+            "assets/brand/ArcForge.icns",
+            "ArcForge.app/Contents/Resources/ArcForge.icns",
+        )]
+    } else if target.contains("linux") {
+        &[
+            (
+                "assets/brand/org.stokaro.arcforge.desktop",
+                "share/applications/org.stokaro.arcforge.desktop",
+            ),
+            (
+                "assets/brand/arcforge.svg",
+                "share/icons/hicolor/scalable/apps/org.stokaro.arcforge.svg",
+            ),
+        ]
+    } else {
+        &[] // The Windows icon is a linked PE resource.
+    }
 }
 
 pub(crate) fn host_target(root: &Path) -> Result<String> {
