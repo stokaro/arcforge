@@ -48,6 +48,7 @@ public static class ToolbarDesktop
     [DllImport("user32.dll", SetLastError = true)] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
@@ -100,6 +101,26 @@ public static class ToolbarDesktop
     {
         if (!GetClientRect(hwnd, out NativeRect bounds)) throw new Win32Exception(Marshal.GetLastWin32Error());
         return new[] { bounds.Right, bounds.Bottom };
+    }
+
+    public static void MoveWorkspaceIntoCaptureArea(IntPtr hwnd)
+    {
+        if (!SetWindowPos(hwnd, IntPtr.Zero, 12, 12, 0, 0, 0x0015))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    public static bool FrameReady(IntPtr hwnd)
+    {
+        var frame = Frame(hwnd);
+        if (GetForegroundWindow() != hwnd || frame.Left < 0 || frame.Top < 0 ||
+            frame.Right > GetSystemMetrics(0) || frame.Bottom > GetSystemMetrics(1))
+            return false;
+        DwmFlush();
+        using var bitmap = new Bitmap(1, 1);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.CopyFromScreen(frame.Right - 16, frame.Bottom - 14, 0, 0, bitmap.Size);
+        Color pixel = bitmap.GetPixel(0, 0);
+        return pixel.R > 175 && pixel.G > 175 && pixel.B > 175;
     }
 
     static Point ScreenPoint(IntPtr hwnd, int x, int y)
@@ -212,6 +233,7 @@ function Find-Control([IntPtr]$Window, [string]$Name, [switch]$Toolbar) {
 }
 
 function Save-Capture([IntPtr]$Window, [string]$Name) {
+    $null = Wait-For 'a foreground DWM frame inside the capture area' { [ToolbarDesktop]::FrameReady($Window) }
     $frame = [ToolbarDesktop]::Frame($Window)
     $dpi = [ToolbarDesktop]::GetDpiForWindow($Window)
     if ($dpi -ne 96) { throw "Expected 96 DPI, got $dpi." }
@@ -324,6 +346,7 @@ try {
         $handle = [ToolbarDesktop]::Find($second.Id, 'ArcForge')
         if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle) { $handle }
     }
+    [ToolbarDesktop]::MoveWorkspaceIntoCaptureArea($main)
     Wait-Customized $main $defaultStart
     Save-Capture $main '05-persisted-after-restart'
     $settings = Show-Settings $main $second.Id
