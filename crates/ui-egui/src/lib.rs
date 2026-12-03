@@ -2322,6 +2322,7 @@ impl ArchiveWorkspace {
             }
         }
         if self.workspace_idle() && !self.native_toolbar_attached && !self.drawn_menu_open() {
+            self.desktop_close_shortcut(ui);
             let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
             // Shift is matched first: a plain Command pattern also accepts Shift.
             // As commands, so a name being typed is staged first.
