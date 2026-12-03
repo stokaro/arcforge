@@ -121,13 +121,24 @@ public static class ToolbarDesktop
 
     public static bool SelectionPainted(IntPtr hwnd, int x, int y)
     {
+        Color pixel = ClientPixel(hwnd, x, y);
+        return pixel.R < 60 && pixel.G >= 60 && pixel.G < 160 && pixel.B > 160;
+    }
+
+    public static Color ClientPixel(IntPtr hwnd, int x, int y)
+    {
         var point = ScreenPoint(hwnd, x, y);
         DwmFlush();
         using var bitmap = new Bitmap(1, 1);
         using var graphics = Graphics.FromImage(bitmap);
         graphics.CopyFromScreen(point, Point.Empty, bitmap.Size);
-        Color pixel = bitmap.GetPixel(0, 0);
-        return pixel.R < 60 && pixel.G >= 60 && pixel.G < 160 && pixel.B > 160;
+        return bitmap.GetPixel(0, 0);
+    }
+
+    public static void MoveClient(IntPtr hwnd, int x, int y)
+    {
+        var point = ScreenPoint(hwnd, x, y);
+        if (!SetCursorPos(point.X, point.Y)) throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
     public static void Click(IntPtr hwnd, int x, int y)
@@ -315,6 +326,11 @@ try {
     }
     $report.compact_client = [ToolbarDesktop]::ClientSize($settings)
     Save-Capture $settings '06-compact-settings'
+    $idleButton = [ToolbarDesktop]::ClientPixel($settings, 170, 278)
+    [ToolbarDesktop]::MoveClient($settings, 214, 280)
+    $null = Wait-For 'the compact Restore defaults button to show hover' {
+        [ToolbarDesktop]::ClientPixel($settings, 170, 278) -ne $idleButton
+    }
     [ToolbarDesktop]::ClickClient($settings, 214, 280)
     $layout = Wait-For 'the saved original toolbar defaults' {
         $value = Read-Layout
