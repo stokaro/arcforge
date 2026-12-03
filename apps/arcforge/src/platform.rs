@@ -427,6 +427,9 @@ impl NativeShell {
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
                         }
+                        arcforge_platform_macos::Command::OpenPathAnswered { draft, accepted } => {
+                            workspace.answer_native_open_path(draft, accepted, context);
+                        }
                         arcforge_platform_macos::Command::SettingsCommandAvailability => {
                             shell.show_settings_command_availability(&settings_commands());
                         }
@@ -612,6 +615,9 @@ impl NativeShell {
                     state.can_open,
                 );
                 sync_filename_review(shell, workspace);
+                if let Some(draft) = workspace.native_open_path_draft() {
+                    shell.show_open_path(draft);
+                }
                 if let Some((rect, folders, file)) = workspace.native_archive_path() {
                     let zoom = context.zoom_factor();
                     let bounds = [rect.left(), rect.top(), rect.width(), rect.height()]
@@ -630,9 +636,7 @@ impl NativeShell {
                             (bounds, query, refresh)
                         });
                 shell.update_files_controls(files_controls);
-                let preview_control = workspace
-                    .native_preview_control()
-                    .filter(|_| state.titlebar_overlays_visible);
+                let preview_control = workspace.native_preview_control();
                 shell.update_preview_window_title(workspace.preview_window_title());
                 shell.update_inspector_preview(preview_control.map(|rect| {
                     [rect.left(), rect.top(), rect.width(), rect.height()]
@@ -1096,6 +1100,7 @@ fn workspace_command(
     use arcforge_ui_egui::{HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
+        | Native::OpenPathAnswered { .. }
         | Native::FilenameReview(_)
         | Native::SettingsCommandAvailability
         | Native::ResetWorkspaceSettings
@@ -1279,7 +1284,6 @@ fn native_state(
         inspector_fraction_per_mille: state.inspector_fraction_per_mille,
         inspector_in_titlebar: state.inspector_in_titlebar,
         inspector_tab: state.inspector_tab,
-        titlebar_overlays_visible: state.titlebar_overlays_visible,
         archive_view: {
             use arcforge_core::settings::ListView;
             use arcforge_platform_macos::ArchiveView;

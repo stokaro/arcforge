@@ -2927,6 +2927,50 @@ fn native_toolbar_commands_expose_only_available_operations() {
 }
 
 #[test]
+fn open_by_path_does_not_draw_a_second_prompt_in_the_appkit_workspace() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_toolbar_attached(true);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert_eq!(workspace.native_open_path_draft(), Some(""));
+    assert!(!workspace.toolbar_state().can_open);
+    assert!(!frame(&mut workspace).contains("Open by path"));
+}
+
+#[test]
+fn native_open_path_keeps_the_draft_on_cancel_and_opens_it_on_accept() {
+    let first = Fixture::new(b"first.txt");
+    let second = Fixture::new(b"second.txt");
+    let spaced = second.directory.join("second archive.zip");
+    fs::rename(&second.path, &spaced).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&first, &context);
+    workspace.set_native_toolbar_attached(true);
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert_eq!(workspace.native_open_path_draft(), first.path.to_str());
+    workspace.dispatch_command(WorkspaceCommand::OpenArchive, &context);
+    assert!(!workspace.native_picker_pending());
+    assert!(workspace.native_open_path_draft().is_some());
+
+    let draft = spaced.to_str().unwrap();
+    workspace.answer_native_open_path(draft.into(), false, &context);
+    assert!(workspace.native_open_path_draft().is_none());
+    assert!(workspace.current.is_none());
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        first.path
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert_eq!(workspace.native_open_path_draft(), Some(draft));
+    workspace.answer_native_open_path(draft.into(), true, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), spaced);
+    assert!(workspace.native_open_path_draft().is_none());
+}
+
+#[test]
 fn native_settings_opens_existing_controls_and_waits_for_picker_or_extraction() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();

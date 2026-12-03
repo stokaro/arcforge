@@ -246,8 +246,6 @@ pub struct ToolbarState {
     pub inspector_fraction_per_mille: u16,
     pub inspector_in_titlebar: bool,
     pub inspector_tab: u8,
-    /// Native titlebar overlays must not sit above an egui-owned modal.
-    pub titlebar_overlays_visible: bool,
     pub archive_view: arcforge_core::settings::ListView,
     pub large_list_icons: bool,
     pub can_change_folder_order: bool,
@@ -1026,7 +1024,6 @@ impl ArchiveWorkspace {
                 .clamp(0.0, 1_000.0) as u16,
             inspector_in_titlebar: self.native_inspector_in_titlebar,
             inspector_tab: self.inspector_tab,
-            titlebar_overlays_visible: !self.show_open_path,
             archive_view: self.view_mode,
             large_list_icons: self.large_list_icons,
             can_change_folder_order: self.can_change_folder_order(),
@@ -1477,6 +1474,7 @@ impl ArchiveWorkspace {
         if self.write_limits_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.test_alert_on_screen()
+            || self.native_open_path_draft().is_some()
         {
             return;
         }
@@ -2382,6 +2380,7 @@ impl ArchiveWorkspace {
             .as_ref()
             .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
+            && self.native_open_path_draft().is_none()
             && !self.test_alert_on_screen()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
@@ -3116,6 +3115,7 @@ impl ArchiveWorkspace {
     fn open(&mut self, path: PathBuf, context: &egui::Context) {
         if self.edit_pending
             || self.transition.is_some()
+            || self.native_open_path_draft().is_some()
             || self.reject_during_file_job()
             || self.new_archive.is_some()
             || self.cleanup_review.is_some()
@@ -3879,6 +3879,7 @@ impl ArchiveWorkspace {
             // Revert keeps the old document visible until its reload returns.
             && self.reverting.is_none()
             && !self.native_picker_pending()
+            && self.native_open_path_draft().is_none()
             && !self.listing.preparing
             && !self.filename_review.open
             && self.add_review.is_none()
@@ -5239,7 +5240,7 @@ impl ArchiveWorkspace {
                 .add_enabled(idle, egui::Button::new("Open by path…"))
                 .clicked()
             {
-                self.show_open_path = true;
+                self.dispatch_command(WorkspaceCommand::OpenByPath, ui.ctx());
                 ui.close();
             }
         });
@@ -5406,10 +5407,7 @@ impl ArchiveWorkspace {
 
     /// Rectangle reserved by Files for the native search and refresh controls.
     pub fn native_files_controls(&self) -> Option<(egui::Rect, &str, bool)> {
-        if self.show_open_path
-            || self.write_limits_dialog.is_some()
-            || self.reset_settings_dialog.is_some()
-        {
+        if self.write_limits_dialog.is_some() || self.reset_settings_dialog.is_some() {
             return None;
         }
         let bounds = self.native_files_controls?;
@@ -6220,7 +6218,6 @@ impl ArchiveWorkspace {
         if cfg!(target_os = "macos")
             && self.native_toolbar_attached
             && self.document.is_some()
-            && !self.show_open_path
             && !self.extraction.open
         {
             let height = 27.0 / ui.ctx().zoom_factor().max(0.01);
@@ -7763,8 +7760,29 @@ impl ArchiveWorkspace {
         ui.spacing_mut().scroll = scroll;
     }
 
+    /// The draft offered to the attached AppKit window while input is pending.
+    pub fn native_open_path_draft(&self) -> Option<&str> {
+        (self.native_toolbar_attached && self.show_open_path).then_some(&self.path_input)
+    }
+
+    pub fn answer_native_open_path(
+        &mut self,
+        draft: String,
+        accepted: bool,
+        context: &egui::Context,
+    ) {
+        if self.native_open_path_draft().is_none() {
+            return;
+        }
+        self.show_open_path = false;
+        self.path_input = draft;
+        if accepted && !self.path_input.is_empty() && self.workspace_idle() {
+            self.open(PathBuf::from(&self.path_input), context);
+        }
+    }
+
     fn open_path_window(&mut self, context: &egui::Context) {
-        if !self.show_open_path {
+        if !self.show_open_path || self.native_toolbar_attached {
             return;
         }
         let mut visible = true;
