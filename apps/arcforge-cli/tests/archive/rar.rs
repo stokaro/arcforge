@@ -527,7 +527,7 @@ fn an_encrypted_rar_archive_is_not_edited() {
     let message = failure["data"]["error"]["detail"]
         .as_str()
         .unwrap_or_default();
-    assert!(message.contains("#49"), "{failure}");
+    assert!(message.contains("encrypted RAR archives"), "{failure}");
     assert!(!output.exists());
 }
 

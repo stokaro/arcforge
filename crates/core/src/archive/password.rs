@@ -70,6 +70,12 @@ impl ArchivePassword {
         }
     }
 
+    /// Whether `bytes`, such as the confirmation of a new password, are
+    /// this password.
+    pub fn matches(&self, bytes: &[u8]) -> bool {
+        self.expose() == bytes
+    }
+
     /// Another handle to the same bytes, for a session or a reader thread
     /// of the same document. The bytes are not copied.
     pub(crate) fn share(&self) -> Self {

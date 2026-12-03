@@ -13,6 +13,15 @@ pub use windows::{
     replace_open_file, volume_space,
 };
 
+#[cfg(windows)]
+#[allow(unsafe_code)]
+#[path = "../../platform-windows/src/console.rs"]
+mod windows_console;
+
+/// The console, read without echo, for the command-line password prompt.
+#[cfg(windows)]
+pub use windows_console::RawConsole;
+
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 #[path = "../../platform-macos/src/filesystem.rs"]

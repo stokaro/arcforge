@@ -1,0 +1,566 @@
+//! Encrypted RAR archives through the CLI (#49): the password comes from
+//! standard input with --password-stdin or from the terminal with
+//! --ask-password, never from the command line; a missing password exits
+//! 15, a wrong one 14, and neither the password nor what was typed appears
+//! in any output.
+
+use std::io::Write;
+use std::process::Stdio;
+
+use super::*;
+
+/// The password of rars's encrypted fixtures, from their README.
+const FIXTURE_PASSWORD: &str = "password";
+/// The password of archives created here; it must never be printed.
+const SENTINEL: &str = "sentinel-c4e1-Пароль";
+
+fn vendored(name: &str, fixture: &Fixture) -> PathBuf {
+    let path = fixture
+        .0
+        .join(Path::new(name).file_name().expect("a fixture file name"));
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../vendor/rars/tests/fixtures")
+            .join(name),
+        &path,
+    )
+    .unwrap();
+    path
+}
+
+/// Run the CLI with `input` on its standard input.
+fn with_stdin(args: &[&std::ffi::OsStr], input: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(args)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run the CLI");
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn archive_command(command: &str, archive: &Path, flags: &[&str], input: &str) -> Output {
+    let mut args: Vec<&std::ffi::OsStr> = vec![command.as_ref()];
+    args.extend(flags.iter().map(std::ffi::OsStr::new));
+    args.push("--".as_ref());
+    args.push(archive.as_os_str());
+    with_stdin(&args, input.as_bytes())
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+fn encrypted_headers_need_the_password_and_a_wrong_one_exits_14() {
+    let fixture = Fixture::new();
+    let path = vendored("rar50/header_encrypted.rar", &fixture);
+
+    let missing = cli("list", &path, &[]);
+    assert_eq!(missing.status.code(), Some(15), "{}", text(&missing));
+    let message = text(&missing);
+    assert!(message.contains("--ask-password"), "{message}");
+    assert!(message.contains("--password-stdin"), "{message}");
+
+    let wrong = archive_command("list", &path, &["--json", "--password-stdin"], "wrong\n");
+    assert_eq!(wrong.status.code(), Some(14), "{}", text(&wrong));
+    let failure: Value = serde_json::from_slice(&wrong.stderr).unwrap();
+    assert_eq!(failure["data"]["exit_code"], 14);
+    assert_eq!(failure["data"]["open_failure"]["kind"], "wrong_password");
+    assert_eq!(
+        failure["data"]["open_failure"]["evidence"], "check_value",
+        "RAR 5 checks the password before decrypting: {failure}"
+    );
+
+    let listed = archive_command(
+        "list",
+        &path,
+        &["--json", "--password-stdin"],
+        "password\r\n",
+    );
+    assert!(listed.status.success(), "{}", text(&listed));
+    let value: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(!value["data"]["entries"].as_array().unwrap().is_empty());
+
+    let tested = archive_command("test", &path, &["--password-stdin"], FIXTURE_PASSWORD);
+    assert!(tested.status.success(), "{}", text(&tested));
+}
+
+#[test]
+fn encrypted_files_extract_with_the_password_and_not_without() {
+    let fixture = Fixture::new();
+    let path = vendored("rar50/password_aes.rar", &fixture);
+
+    // Listing needs no password: only the file data is encrypted.
+    let listed = success(cli("info", &path, &["--json"]));
+    let details = listed["data"]["properties"]["format_details"]
+        .as_array()
+        .unwrap();
+    let detail = |label: &str| {
+        details
+            .iter()
+            .find(|detail| detail["label"] == label)
+            .and_then(|detail| detail["value"].as_str())
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        detail("Content encryption").as_deref(),
+        Some("1 of 1 entries, AES-256")
+    );
+    assert_eq!(detail("Header encryption").as_deref(), Some("No"));
+    assert_eq!(detail("Password").as_deref(), Some("Not given"));
+
+    let refused = fixture.0.join("refused");
+    let missing = extract(&path, &refused, &[]);
+    assert_eq!(missing.status.code(), Some(15), "{}", text(&missing));
+    assert!(!refused.exists());
+
+    let out = fixture.0.join("out");
+    let wrong = archive_command(
+        "extract",
+        &path,
+        &["--password-stdin", "--output", out.to_str().unwrap()],
+        "wrong\n",
+    );
+    assert_eq!(wrong.status.code(), Some(14), "{}", text(&wrong));
+    assert!(!out.exists());
+
+    let done = archive_command(
+        "extract",
+        &path,
+        &["--password-stdin", "--output", out.to_str().unwrap()],
+        "password\n",
+    );
+    assert!(done.status.success(), "{}", text(&done));
+    assert_eq!(
+        fs::read(out.join("hello.txt")).unwrap(),
+        b"Hello, RAR 5.0 fixture world.\n"
+    );
+}
+
+#[test]
+fn a_rar4_wrong_password_is_reported_as_one_with_damage_as_the_other_cause() {
+    let fixture = Fixture::new();
+    let path = vendored("rar15_40/encrypted/rar4_password.rar", &fixture);
+    // RAR 4 has no password check: the wrong password opens, and the test
+    // finds that it does not decrypt the file.
+    let tested = archive_command("test", &path, &["--password-stdin"], "wrong\n");
+    assert_eq!(tested.status.code(), Some(11), "{}", text(&tested));
+    let report = text(&tested);
+    assert!(report.contains("Wrong password"), "{report}");
+    assert!(report.contains("damaged"), "{report}");
+
+    let previewed = archive_command(
+        "preview",
+        &path,
+        &["--json", "--entry", "0", "--password-stdin"],
+        "wrong\n",
+    );
+    assert_eq!(previewed.status.code(), Some(14), "{}", text(&previewed));
+
+    let right = archive_command("test", &path, &["--password-stdin"], "password\n");
+    assert!(right.status.success(), "{}", text(&right));
+}
+
+#[test]
+fn create_writes_an_encrypted_rar_from_a_password_on_standard_input() {
+    let fixture = Fixture::new();
+    let input = fixture.0.join("notes");
+    fs::create_dir(&input).unwrap();
+    fs::write(input.join("secret.txt"), b"only with the password\n").unwrap();
+    let output = fixture.0.join("secret.rar");
+    let created = with_stdin(
+        &[
+            "create".as_ref(),
+            "--json".as_ref(),
+            "--format".as_ref(),
+            "rar".as_ref(),
+            "--password-stdin".as_ref(),
+            "--encrypt-names".as_ref(),
+            "--output".as_ref(),
+            output.as_os_str(),
+            input.as_os_str(),
+        ],
+        format!("{SENTINEL}\n").as_bytes(),
+    );
+    assert!(created.status.success(), "{}", text(&created));
+    let value: Value = serde_json::from_slice(&created.stdout).unwrap();
+    assert_eq!(value["data"]["encrypted"], true);
+    assert_eq!(value["data"]["names_encrypted"], true);
+    assert!(!text(&created).contains(SENTINEL));
+
+    let locked = cli("list", &output, &["--json"]);
+    assert_eq!(locked.status.code(), Some(15));
+    let listed = archive_command("list", &output, &["--json", "--password-stdin"], SENTINEL);
+    assert!(listed.status.success(), "{}", text(&listed));
+    let value: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(
+        value["data"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["name"]["display"] == "notes/secret.txt"),
+        "{value}"
+    );
+    assert!(!text(&listed).contains(SENTINEL));
+
+    // Only RAR takes a password, and names need one.
+    let zip = with_stdin(
+        &[
+            "create".as_ref(),
+            "--password-stdin".as_ref(),
+            "--output".as_ref(),
+            fixture.0.join("secret.zip").as_os_str(),
+            input.as_os_str(),
+        ],
+        b"x\n",
+    );
+    assert_eq!(zip.status.code(), Some(2), "{}", text(&zip));
+    let names = cli(
+        "create",
+        &input,
+        &[
+            "--format",
+            "rar",
+            "--encrypt-names",
+            "--output",
+            fixture.0.join("names.rar").to_str().unwrap(),
+        ],
+    );
+    assert_eq!(names.status.code(), Some(2), "{}", text(&names));
+}
+
+#[test]
+fn an_empty_or_unreadable_password_on_standard_input_is_refused() {
+    let fixture = Fixture::new();
+    let path = vendored("rar50/header_encrypted.rar", &fixture);
+    let empty = archive_command("list", &path, &["--password-stdin"], "\n");
+    assert_eq!(empty.status.code(), Some(2), "{}", text(&empty));
+    let both = archive_command(
+        "list",
+        &path,
+        &["--password-stdin", "--ask-password"],
+        "password\n",
+    );
+    assert_eq!(both.status.code(), Some(2), "{}", text(&both));
+}
+
+/// The terminal prompt, in a pseudo-terminal that this test binary makes the
+/// CLI's controlling terminal: echo is off, a wrong password is asked
+/// again, and Ctrl+C at the prompt cancels and restores the terminal.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod terminal {
+    use std::io::Read;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::process::CommandExt;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    const SLAVE_ENV: &str = "ARCFORGE_TEST_PASSWORD_TERMINAL";
+    const ARGS_ENV: &str = "ARCFORGE_TEST_PASSWORD_ARGS";
+    /// Between arguments in `ARGS_ENV`, which cannot hold a NUL. The test
+    /// paths never contain it.
+    const SEPARATOR: u8 = 0x1f;
+
+    /// In the re-executed test process: take the terminal named in the
+    /// environment as the controlling terminal, or none at all when it is
+    /// empty, then become the CLI.
+    fn become_cli() {
+        let Some(slave) = std::env::var_os(SLAVE_ENV) else {
+            return;
+        };
+        rustix::process::setsid().unwrap();
+        if !slave.is_empty() {
+            let terminal = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&slave)
+                .unwrap();
+            rustix::process::ioctl_tiocsctty(&terminal).unwrap();
+        }
+        let args = std::env::var_os(ARGS_ENV).unwrap();
+        let args: Vec<&std::ffi::OsStr> = args
+            .as_bytes()
+            .split(|&byte| byte == SEPARATOR)
+            .map(std::ffi::OsStr::from_bytes)
+            .collect();
+        let error = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(args)
+            .env_remove(SLAVE_ENV)
+            .env_remove(ARGS_ENV)
+            .exec();
+        panic!("could not start the CLI: {error}");
+    }
+
+    fn joined(args: &[&std::ffi::OsStr]) -> std::ffi::OsString {
+        let mut bytes = Vec::new();
+        for (index, arg) in args.iter().enumerate() {
+            if index > 0 {
+                bytes.push(SEPARATOR);
+            }
+            bytes.extend_from_slice(arg.as_bytes());
+        }
+        std::ffi::OsString::from(std::ffi::OsStr::from_bytes(&bytes))
+    }
+
+    /// A pseudo-terminal whose output a thread reads all the time: a
+    /// session leader that exits waits until its terminal output is read.
+    struct Pty {
+        master: fs::File,
+        slave: std::ffi::OsString,
+        slave_guard: fs::File,
+        seen: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+        /// How much of `seen` the waits have passed.
+        cursor: std::cell::Cell<usize>,
+    }
+
+    fn pty() -> Pty {
+        use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+        let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+        rustix::io::fcntl_setfd(&master, rustix::io::FdFlags::CLOEXEC).unwrap();
+        grantpt(&master).unwrap();
+        unlockpt(&master).unwrap();
+        let slave = ptsname(&master, Vec::new()).unwrap();
+        let slave = std::ffi::OsStr::from_bytes(slave.as_bytes()).to_owned();
+        // Keep the slave open so the master does not see a hang-up before
+        // the CLI opens it.
+        let slave_guard = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(rustix::fs::OFlags::NOCTTY.bits() as i32)
+            .open(&slave)
+            .unwrap();
+        let master = fs::File::from(master);
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut reader = master.try_clone().unwrap();
+        let shared = std::sync::Arc::clone(&seen);
+        // Ends when the last slave closes and the master reads an error.
+        std::thread::spawn(move || {
+            let mut buffer = [0_u8; 256];
+            while let Ok(count) = reader.read(&mut buffer) {
+                if count == 0 {
+                    break;
+                }
+                shared.lock().unwrap().extend_from_slice(&buffer[..count]);
+            }
+        });
+        Pty {
+            master,
+            slave,
+            slave_guard,
+            seen,
+            cursor: std::cell::Cell::new(0),
+        }
+    }
+
+    impl Pty {
+        /// Wait until the terminal has shown `wanted` since the last call,
+        /// or fail after a while.
+        fn wait_for(&self, wanted: &str) {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                {
+                    let seen = self.seen.lock().unwrap();
+                    let start = self.cursor.get().min(seen.len());
+                    if let Some(at) = seen[start..]
+                        .windows(wanted.len())
+                        .position(|window| window == wanted.as_bytes())
+                    {
+                        self.cursor.set(start + at + wanted.len());
+                        return;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "waited for {wanted:?}; the terminal shows {:?}",
+                        String::from_utf8_lossy(&seen)
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        /// Everything the terminal showed.
+        fn transcript(&self) -> String {
+            String::from_utf8_lossy(&self.seen.lock().unwrap()).into_owned()
+        }
+    }
+
+    fn spawn(
+        test: &str,
+        slave: &std::ffi::OsStr,
+        args: &[&std::ffi::OsStr],
+    ) -> std::process::Child {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env(SLAVE_ENV, slave)
+            .env(ARGS_ENV, joined(args))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn ask_password_retries_a_wrong_password_without_echo() {
+        become_cli();
+        let fixture = Fixture::new();
+        let path = vendored("rar50/header_encrypted.rar", &fixture);
+        let mut pty = pty();
+        let child = spawn(
+            "passwords::terminal::ask_password_retries_a_wrong_password_without_echo",
+            &pty.slave,
+            &[
+                "list".as_ref(),
+                "--json".as_ref(),
+                "--ask-password".as_ref(),
+                "--".as_ref(),
+                path.as_os_str(),
+            ],
+        );
+        pty.wait_for("Password for “header_encrypted.rar”: ");
+        pty.master.write_all(b"wrong-typed\r").unwrap();
+        pty.wait_for("is not correct");
+        pty.wait_for("Password for");
+        // Backspace removes the last character typed.
+        pty.master.write_all(b"passwordx\x7f\r").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let terminal = pty.transcript();
+        assert!(!terminal.contains("wrong-typed"), "echoed: {terminal}");
+        assert!(!terminal.contains("passwordx"), "echoed: {terminal}");
+        // The re-executed test harness prints its header before the CLI
+        // takes over.
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let json = &stdout[stdout.find('{').expect("JSON from the CLI")..];
+        let value: Value = serde_json::from_str(json).unwrap();
+        assert!(!value["data"]["entries"].as_array().unwrap().is_empty());
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("wrong-typed"));
+    }
+
+    #[test]
+    fn ctrl_c_at_the_prompt_cancels_with_the_terminal_restored() {
+        become_cli();
+        let fixture = Fixture::new();
+        let path = vendored("rar50/password_aes.rar", &fixture);
+        let mut pty = pty();
+        let before = rustix::termios::tcgetattr(&pty.slave_guard).unwrap();
+        let out = fixture.0.join("out");
+        let child = spawn(
+            "passwords::terminal::ctrl_c_at_the_prompt_cancels_with_the_terminal_restored",
+            &pty.slave,
+            &[
+                "extract".as_ref(),
+                "--ask-password".as_ref(),
+                "--output".as_ref(),
+                out.as_os_str(),
+                "--".as_ref(),
+                path.as_os_str(),
+            ],
+        );
+        pty.wait_for("Password for “password_aes.rar”: ");
+        pty.master.write_all(b"abc\x03").unwrap();
+        let output = child.wait_with_output().unwrap();
+        // Cancelled: the encrypted file still needs its password.
+        assert_eq!(
+            output.status.code(),
+            Some(15),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!out.exists());
+        // The CLI was the session leader, so its exit revoked the open
+        // slave; a new opening reads the settings it left.
+        let reopened = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(rustix::fs::OFlags::NOCTTY.bits() as i32)
+            .open(&pty.slave)
+            .unwrap();
+        let after = rustix::termios::tcgetattr(&reopened).unwrap();
+        assert_eq!(after.local_modes, before.local_modes);
+    }
+
+    #[test]
+    fn ask_password_without_a_terminal_is_a_usage_error() {
+        become_cli();
+        let fixture = Fixture::new();
+        let path = vendored("rar50/header_encrypted.rar", &fixture);
+        let output = spawn(
+            "passwords::terminal::ask_password_without_a_terminal_is_a_usage_error",
+            std::ffi::OsStr::new(""),
+            &[
+                "list".as_ref(),
+                "--ask-password".as_ref(),
+                "--".as_ref(),
+                path.as_os_str(),
+            ],
+        )
+        .wait_with_output()
+        .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--password-stdin"));
+    }
+
+    #[test]
+    fn create_asks_twice_and_refuses_a_mismatch() {
+        become_cli();
+        let fixture = Fixture::new();
+        let input = fixture.0.join("notes");
+        fs::create_dir(&input).unwrap();
+        fs::write(input.join("a.txt"), b"a\n").unwrap();
+        let output_path = fixture.0.join("new.rar");
+        let mut pty = pty();
+        let child = spawn(
+            "passwords::terminal::create_asks_twice_and_refuses_a_mismatch",
+            &pty.slave,
+            &[
+                "create".as_ref(),
+                "--format".as_ref(),
+                "rar4".as_ref(),
+                "--ask-password".as_ref(),
+                "--output".as_ref(),
+                output_path.as_os_str(),
+                input.as_os_str(),
+            ],
+        );
+        pty.wait_for("Password for the new archive: ");
+        pty.master.write_all(b"first\r").unwrap();
+        pty.wait_for("Enter it again: ");
+        pty.master.write_all(b"other\r").unwrap();
+        pty.wait_for("do not match");
+        pty.wait_for("Password for the new archive: ");
+        pty.master.write_all(b"same-one\r").unwrap();
+        pty.wait_for("Enter it again: ");
+        pty.master.write_all(b"same-one\r").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let reopened = archive_command("test", &output_path, &["--password-stdin"], "same-one\n");
+        assert!(reopened.status.success(), "{}", text(&reopened));
+        assert!(!pty.transcript().contains("same-one"));
+    }
+}

@@ -22,6 +22,8 @@ file that did not open or a test that found damaged entries (#191).
 
 All unsafe code is confined to the private `windows` module, compiled only on Windows.
 Other modules deny unsafe code; other workspace crates continue to forbid it.
+`src/filesystem.rs` and `src/console.rs` are compiled into `arcforge-platform-fs`
+instead, as its private Windows modules; their audit is in that crate's README.
 
 File-type icons call `SHGetFileInfoW` with `SHGFI_USEFILEATTRIBUTES` on a worker.
 The input is a generated suffix or directory hint. The Shell does not need an

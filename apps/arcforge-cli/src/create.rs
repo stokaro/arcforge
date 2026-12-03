@@ -8,11 +8,13 @@ use arcforge_core::archive::rar::{
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::{
-    CancellationToken, CreateCompression, CreateFormat, CreateOptions, InputLimits, StreamLimits,
-    ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation, create_archive,
-    create_archive_batch, escape_display, plan_create_batch, plan_new_archive_inputs,
+    CancellationToken, CreateCompression, CreateFormat, CreateOptions, InputLimits,
+    NewArchiveEncryption, StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch,
+    check_creation, create_archive_batch, create_archive_encrypted, escape_display,
+    plan_create_batch, plan_new_archive_inputs,
 };
 
+use super::password::{self, PasswordSource};
 use super::{
     Output, STREAM_LIMIT_OPTIONS, archive_error, json_output, plan_rows, plan_text,
     set_stream_limit, usage_error, write_metadata_policy,
@@ -25,6 +27,53 @@ struct Request {
     limits: StreamLimits,
     json: bool,
     dry_run: bool,
+    /// Where the new archive's password comes from; none leaves it
+    /// unencrypted.
+    password: PasswordSource,
+    /// Encrypt the list of entries too.
+    encrypt_names: bool,
+}
+
+impl Request {
+    /// "Encrypted with a password; the names too.", for an encrypted RAR.
+    fn encryption_text(&self) -> Option<&'static str> {
+        match (self.password, self.encrypt_names) {
+            (PasswordSource::None, _) => None,
+            (_, false) => {
+                Some("Encrypted with a password; the names of the entries stay readable.")
+            }
+            (_, true) => Some("Encrypted with a password, the names of the entries too."),
+        }
+    }
+
+    /// The password and choices for the new archive, read now.
+    fn encryption(&self) -> Result<Option<NewArchiveEncryption>, Output> {
+        let password = match self.password {
+            PasswordSource::None => return Ok(None),
+            PasswordSource::Stdin => password::read_stdin().map_err(|error| usage_error(&error))?,
+            PasswordSource::Terminal => {
+                if !password::terminal_available() {
+                    return Err(usage_error(
+                        "--ask-password needs a terminal; in a script use --password-stdin",
+                    ));
+                }
+                match password::ask_new().map_err(|error| usage_error(&error))? {
+                    password::Typed::Password(password) => password,
+                    password::Typed::Nothing => {
+                        return Err(Output {
+                            code: 4,
+                            text: "arcforge-cli: no password was given; nothing was created.\n"
+                                .into(),
+                        });
+                    }
+                }
+            }
+        };
+        Ok(Some(NewArchiveEncryption {
+            password,
+            encrypt_names: self.encrypt_names,
+        }))
+    }
 }
 
 enum Destination {
@@ -82,6 +131,8 @@ fn combined(request: &Request, output: &Path) -> Output {
                 "data": {
                     "destination": output.to_string_lossy(),
                     "options": request.options,
+                    "encrypted": request.password != PasswordSource::None,
+                    "names_encrypted": request.encrypt_names,
                     "blocked": blocked,
                     "plan": plan_json,
                     "metadata_policy": policy,
@@ -102,6 +153,9 @@ fn combined(request: &Request, output: &Path) -> Output {
             if let CreateFormat::Rar(options) = request.options.format {
                 let _ = writeln!(text, "A {} archive.", options.summary());
             }
+            if let Some(encryption) = request.encryption_text() {
+                let _ = writeln!(text, "{encryption}");
+            }
             for warning in warnings(&request.options) {
                 let _ = writeln!(text, "Warning: {warning}");
             }
@@ -112,10 +166,15 @@ fn combined(request: &Request, output: &Path) -> Output {
             Output { code: 0, text }
         };
     }
-    match create_archive(
+    let encryption = match request.encryption() {
+        Ok(encryption) => encryption,
+        Err(output) => return output,
+    };
+    match create_archive_encrypted(
         &sources,
         output,
         &request.options,
+        encryption.as_ref(),
         &request.limits,
         &cancel,
         &mut |_| {},
@@ -125,6 +184,8 @@ fn combined(request: &Request, output: &Path) -> Output {
             "data": {
                 "snapshot_id": created.snapshot.id,
                 "metadata_revision": created.snapshot.metadata_revision,
+                "encrypted": encryption.is_some(),
+                "names_encrypted": request.encrypt_names,
                 "report": created.report,
                 "metadata_policy": created.metadata_policy,
                 "warnings": warnings(&request.options),
@@ -156,6 +217,9 @@ fn combined(request: &Request, output: &Path) -> Output {
                     report.bytes_written
                 ),
             };
+            if let Some(encryption) = request.encryption_text() {
+                let _ = writeln!(text, "{encryption}");
+            }
             for warning in warnings(&request.options) {
                 let _ = writeln!(text, "Warning: {warning}");
             }
@@ -272,6 +336,8 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut solid = false;
     let mut json = false;
     let mut dry_run = false;
+    let mut password = PasswordSource::None;
+    let mut encrypt_names = false;
     let mut seen = BTreeSet::new();
     while let Some(argument) = args.next() {
         if argument == "--" {
@@ -299,6 +365,10 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
             "--dry-run" => dry_run = true,
             "--skip-problems" => options.skip_problems = true,
             "--solid" => solid = true,
+            "--encrypt-names" => encrypt_names = true,
+            "--ask-password" | "--password-stdin" => {
+                password.choose(PasswordSource::from_flag(flag).expect("a password flag"))?;
+            }
             "--output" | "--separate-into" => {
                 if output.is_some() {
                     return Err("choose either --output ZIP or --separate-into DIR".into());
@@ -344,6 +414,17 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
 
     if solid && !matches!(format, Some(Requested::Rar(_))) {
         return Err("--solid applies to RAR only".into());
+    }
+    if password != PasswordSource::None && !matches!(format, Some(Requested::Rar(_))) {
+        return Err(
+            "ArcForge writes passwords only into RAR archives (--format rar or rar4); ZIP encryption is #77"
+                .into(),
+        );
+    }
+    if encrypt_names && password == PasswordSource::None {
+        return Err(
+            "--encrypt-names needs a password: add --ask-password or --password-stdin".into(),
+        );
     }
     match format {
         None | Some(Requested::Zip) => {
@@ -443,6 +524,8 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         limits,
         json,
         dry_run,
+        password,
+        encrypt_names,
     })
 }
 
