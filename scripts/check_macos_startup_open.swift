@@ -140,7 +140,9 @@ do {
                 "Could not position ArcForge")
 
     func startupButton() -> AXUIElement? {
-        find(window, role: "AXButton", label: "Open Archive…")
+        descendants(window).first {
+            attribute($0, "AXIdentifier") as? String == "ArcForge.StartupOpenArchive"
+        } ?? find(window, role: "AXButton", label: "Open Archive…")
     }
     func openPanel() -> AXUIElement? {
         let sheet = (attribute(window, "AXSheets") as? [AXUIElement])?.first ?? find(window, role: "AXSheet")
@@ -153,7 +155,19 @@ do {
         }
     }
 
-    let button = try enabledStartupButton()
+    let button: AXUIElement
+    do {
+        button = try enabledStartupButton()
+    } catch {
+        report["exposed_buttons"] = descendants(window).filter {
+            attribute($0, "AXRole") as? String == "AXButton"
+        }.map { node in
+            ["AXTitle", "AXDescription", "AXIdentifier", "AXEnabled"].reduce(into: [String: String]()) { entry, key in
+                if let value = attribute(node, key) { entry[key] = String(describing: value) }
+            }
+        }
+        throw error
+    }
     try capture("01-empty-workspace")
     try click(button)
     _ = try awaitState("Clicking Open Archive did not show an AppKit file chooser", openPanel)
