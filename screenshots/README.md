@@ -8,6 +8,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows title band and Windows Server 2025 clean-start Files toggle, and Linux light and dark client scenes |
 | [Inspector property layout](inspector-property-layout/README.md) | Folder and staged-item properties on macOS, Windows Server, GNOME Wayland, and Plasma Wayland |
 | [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Plasma Wayland |
+| [Archive path bar](archive-path-bar/README.md) | The selected path below the contents and one-click navigation to its ancestors |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Menu labels, Search, and Close Archive on Windows and Linux X11, the GTK unsaved-changes prompt, and AppKit File → Close Archive |
 | [Close archive search](close-archive-search/README.md) | Clear a filter, hide Search, and reopen it with the command strip shown or hidden |

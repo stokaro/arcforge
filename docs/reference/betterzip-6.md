@@ -166,6 +166,18 @@ open archive in Files brings that overview forward without reopening it.
 The AppKit path bar navigates on one click. Mouse Back and Forward follow
 the folder history.
 
+On Windows and Linux, the archive content surface draws its selected-item
+path above the status strip. The window backend has no host control for this
+in-archive path. The path uses the same selection and folder history as
+AppKit. A single click on a parent moves there, and folders take the same
+move or copy drops as the navigation row. A folder change keeps only
+selections that remain visible in the destination. Chevron separators follow the
+[Windows breadcrumb guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/breadcrumbbar).
+The compact path scrolls toward the selected item when it overflows and
+lets the user scroll back to earlier levels. The
+[path captures](../../screenshots/archive-path-bar/README.md) show a selected
+file and navigation to its parent and the archive root.
+
 Space on a single selected file, **Preview** in the archive row context menu,
 and the inspector's **Open Preview Window** button open a native secondary
 window on all three desktop platforms.
