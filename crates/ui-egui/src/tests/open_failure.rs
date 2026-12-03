@@ -196,6 +196,42 @@ fn each_case_offers_only_the_actions_that_can_work() {
 }
 
 #[test]
+fn the_owned_open_failure_blocks_the_workspace_until_cancelled() {
+    let context = egui::Context::default();
+    let (_fixture, mut workspace, _) = failed_open(&incomplete(), None, &context);
+    let response = Arc::new(std::sync::Mutex::new(None));
+    let presenter_response = Arc::clone(&response);
+    workspace.set_native_alerts(Box::new(move |_, _| {
+        let response = Arc::clone(&presenter_response);
+        Box::pin(std::future::poll_fn(move |_| {
+            response
+                .lock()
+                .unwrap()
+                .take()
+                .map_or_else(|| std::task::Poll::Pending, std::task::Poll::Ready)
+        }))
+    }));
+    workspace.service_native_picker(&NoNativeParent, &context);
+
+    workspace.request_open_archive();
+    assert!(
+        workspace.native_picker_request.is_none(),
+        "Open must not queue a picker behind the modal alert"
+    );
+    assert!(!workspace.toolbar_state().can_open);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert!(!workspace.show_open_path);
+    assert!(workspace.hold_window_close());
+
+    *response.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.document.is_none());
+    assert!(workspace.toolbar_state().can_open);
+    workspace.request_open_archive();
+    assert!(workspace.native_picker_request.is_some());
+}
+
+#[test]
 fn scan_for_entries_opens_a_read_only_recovered_listing() {
     let context = egui::Context::default();
     let (fixture, mut workspace, _) = failed_open(&incomplete(), None, &context);

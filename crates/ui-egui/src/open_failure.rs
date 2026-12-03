@@ -199,7 +199,6 @@ impl ArchiveWorkspace {
     }
 
     /// The alert has been presented and has not closed yet.
-    #[cfg(feature = "native-capture")]
     pub(super) fn open_failure_on_screen(&self) -> bool {
         matches!(self.open_failure, Some(Pending::Asking { .. }))
     }
