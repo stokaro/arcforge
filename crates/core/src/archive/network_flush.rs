@@ -97,11 +97,15 @@ fn linux_volume(filesystem: u32) -> Volume {
     const ORANGEFS_SUPER_MAGIC: u32 = 0x2003_0528;
     const LUSTRE_SUPER_MAGIC: u32 = 0x0bd0_0bd0;
     const GPFS_SUPER_MAGIC: u32 = 0x4750_4653;
+    // Host folders shared into a VirtualBox or Parallels guest: the host
+    // may report a write error only when the guest flushes.
+    const VBOXSF_MAGIC: u32 = 0x786f_4256;
+    const PRL_FS_MAGIC: u32 = 0x7c7c_6673;
     match filesystem {
         NFS_SUPER_MAGIC | SMB_SUPER_MAGIC | CIFS_SUPER_MAGIC | SMB2_SUPER_MAGIC
         | FUSE_SUPER_MAGIC | V9FS_MAGIC | CEPH_SUPER_MAGIC | CODA_SUPER_MAGIC | AFS_SUPER_MAGIC
         | AFS_FS_MAGIC | NCP_SUPER_MAGIC | ORANGEFS_SUPER_MAGIC | LUSTRE_SUPER_MAGIC
-        | GPFS_SUPER_MAGIC => Volume::Network,
+        | GPFS_SUPER_MAGIC | VBOXSF_MAGIC | PRL_FS_MAGIC => Volume::Network,
         _ => Volume::Local,
     }
 }
@@ -224,6 +228,8 @@ mod tests {
             0x6573_5546, // FUSE, including sshfs and davfs2
             0x0102_1997, // 9P
             0x00c3_6400, // Ceph
+            0x786f_4256, // VirtualBox shared folder
+            0x7c7c_6673, // Parallels shared folder
         ] {
             assert_eq!(linux_volume(network), Volume::Network, "{network:#x}");
         }
