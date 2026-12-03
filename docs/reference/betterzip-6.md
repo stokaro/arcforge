@@ -235,6 +235,13 @@ settings reset use sheets owned by the Settings panel. Cancel dismisses the
 reset sheet and returns to Settings. The archive window keeps its own toolbar
 and document commands.
 
+### Open by Path on macOS — 2026-12-03
+
+`File → Open by Path…` presents an AppKit sheet attached to the archive
+window. The focused field scrolls horizontally for long paths. Return opens
+the entered path, and Escape preserves the current archive and the draft.
+[Native path sheet captures and keyboard verification](../../screenshots/macos-open-by-path/README.md)
+
 ### macOS filename review — 2026-12-01
 
 **File > Filename Encoding…** and **Convert Filenames to UTF-8…** open
