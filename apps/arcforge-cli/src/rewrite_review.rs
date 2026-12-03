@@ -1,4 +1,4 @@
-//! Shared CLI output for the provider's destination-aware ZIP rewrite review.
+//! Shared CLI output for the provider's destination-aware rewrite review.
 
 use std::fmt::Write as _;
 
@@ -36,13 +36,18 @@ pub(super) fn parse_id(value: &str) -> Result<String, String> {
     }
 }
 
-pub(super) fn output(preview: &RewriteMetadataPreview, json: bool) -> Output {
+/// The review of a save of `snapshot`'s archive.
+pub(super) fn output(
+    snapshot: &ArchiveSnapshot,
+    preview: &RewriteMetadataPreview,
+    json: bool,
+) -> Output {
     if json {
         json_output(&serde_json::json!({"kind": "rewrite_metadata_preview", "data": preview}))
     } else {
         Output {
             code: 0,
-            text: text(preview),
+            text: text(snapshot, preview),
         }
     }
 }
@@ -62,9 +67,10 @@ pub(super) fn plan_json(
     json_output(&serde_json::json!({"kind": kind, "data": Preview { plan, rewrite }}))
 }
 
-pub(super) fn text(preview: &RewriteMetadataPreview) -> String {
+pub(super) fn text(snapshot: &ArchiveSnapshot, preview: &RewriteMetadataPreview) -> String {
     let mut text = format!(
-        "ZIP metadata review\n{}\n",
+        "{} metadata review\n{}\n",
+        snapshot.capabilities().format.label,
         escape_display(&preview.destination)
     );
     let publication = match preview.publication {

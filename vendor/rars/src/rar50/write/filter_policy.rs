@@ -286,30 +286,55 @@ pub(super) fn tuned_encode_options(
     dictionary_size: u64,
 ) -> Result<EncodeOptions> {
     let rars = encode_options_for_level(level, dictionary_size)?;
-    let Some((candidates, nice, passes)) = rar_like_effort(resolved_level(level), tuning) else {
+    let Some(effort) = rar_like_effort(resolved_level(level), tuning) else {
         return Ok(rars);
     };
-    let mut options = rars.with_nice_match_length(nice).with_parse_passes(passes);
-    options.max_match_candidates = candidates;
+    let mut options = rars
+        .with_nice_match_length(effort.nice)
+        .with_parse_passes(effort.passes)
+        .with_tree_impatience(effort.impatience);
+    options.max_match_candidates = effort.candidates;
     Ok(options)
 }
 
-/// The search depth, nice length and passes of the optimal parse at levels 3
-/// to 5 when tuned like rar, or `None` where the level is rars's own.
+/// How hard the optimal parse searches at a rar-like level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RarLikeEffort {
+    candidates: usize,
+    nice: usize,
+    passes: usize,
+    /// See [`EncodeOptions::tree_impatience`].
+    impatience: u8,
+}
+
+/// The search of the optimal parse at levels 3 to 5 when tuned like rar, or
+/// `None` where the level is rars's own.
 ///
 /// Measured on 68 MiB of text, random bytes, x86 code and small files against
-/// RAR 7.23, where each lands within 0.9% of rar's size at that level: 4
-/// candidates and two passes for `-m3`, 8 and two for `-m4`, 8 and three with
-/// a nice length of 128 for `-m5`. With at most 8 candidates these levels also
-/// judge filters by byte statistics, as levels 1 and 2 do (see
-/// [`estimated_search`]); the measurement includes that.
-fn rar_like_effort(level: u8, tuning: CompressionTuning) -> Option<(usize, usize, usize)> {
-    match (tuning, level) {
-        (CompressionTuning::Rars, _) | (_, 0..=2) => None,
-        (_, 3) => Some((4, 32, 2)),
-        (_, 4) => Some((8, 64, 2)),
-        (_, _) => Some((8, 128, 3)),
-    }
+/// RAR 7.23 (#403). Where RAR spends its time is on text and machine code, and
+/// it packs text smaller and code larger than rars does. The parse at these
+/// levels prices once, or twice at `-m5`, with flat prices on the first pass,
+/// and searches a tree that gives up early on positions whose matches stay
+/// short. That leaves text a little larger and code still smaller than
+/// RAR's, each level within 1% of RAR's size in all: 8 candidates and the
+/// hash-collision cutoff for `-m3`, 12 candidates for `-m4`, 12 with a nice
+/// length of 128 and two passes for `-m5`. `-m3` also judges filters by byte
+/// statistics, as levels 1 and 2 do, and `-m4` and `-m5` by sample encodes,
+/// since they search past level 2's depth (see [`estimated_search`]); the
+/// measurement includes that.
+fn rar_like_effort(level: u8, tuning: CompressionTuning) -> Option<RarLikeEffort> {
+    let (candidates, nice, passes, impatience) = match (tuning, level) {
+        (CompressionTuning::Rars, _) | (_, 0..=2) => return None,
+        (_, 3) => (8, 32, 1, 2),
+        (_, 4) => (12, 64, 1, 1),
+        (_, _) => (12, 128, 2, 1),
+    };
+    Some(RarLikeEffort {
+        candidates,
+        nice,
+        passes,
+        impatience,
+    })
 }
 
 pub(super) fn rar50_algorithm_version(options: WriterOptions, dictionary_size: u64) -> Result<u8> {
@@ -864,9 +889,9 @@ fn choose_owned_filter(
 
 /// Whether the search at these settings judges filters by byte statistics
 /// rather than sample encodes (see [`OwnedSearch::estimates`]): levels 1 and
-/// 2, and the rar-like levels 3 to 5. There the sample encodes cost about as
-/// much as packing the member, and on the bench classes the statistics pick
-/// filters that pack as small.
+/// 2, and rar-like level 3. There the sample encodes cost about as much as
+/// packing the member, and on the bench classes the statistics pick filters
+/// that pack as small.
 fn estimated_search(options: EncodeOptions) -> bool {
     options.max_match_candidates <= match_candidates_for_level(2).expect("level 2 is a level")
 }
@@ -1834,9 +1859,15 @@ mod tuning_tests {
     }
 
     #[test]
-    fn rar_like_levels_judge_filters_by_statistics() {
-        for level in 1..=5 {
+    fn rar_like_levels_judge_filters_by_statistics_up_to_level_three() {
+        for level in 1..=3 {
             assert!(estimated_search(options(level, CompressionTuning::RarLike)));
+        }
+        for level in 4..=5 {
+            assert!(!estimated_search(options(
+                level,
+                CompressionTuning::RarLike
+            )));
         }
         for level in 3..=5 {
             assert!(!estimated_search(options(level, CompressionTuning::Rars)));
@@ -1859,6 +1890,10 @@ mod tuning_tests {
             assert!(rar_like.max_match_candidates < rars.max_match_candidates);
             assert!(rar_like.parse_passes <= rars.parse_passes);
             assert!(rar_like.nice_match_length <= rars.nice_match_length);
+            // rars's own levels search the whole cut; the rar-like ones give
+            // up early, and the quickest of them soonest.
+            assert_eq!(rars.tree_impatience, 0);
+            assert!(rar_like.tree_impatience > 0);
             assert!(
                 fitted_dictionary_cap(level, CompressionTuning::RarLike)
                     <= fitted_dictionary_cap(level, CompressionTuning::Rars)
@@ -1868,6 +1903,7 @@ mod tuning_tests {
                 rar_like.max_match_candidates,
                 rar_like.parse_passes,
                 rar_like.nice_match_length,
+                std::cmp::Reverse(rar_like.tree_impatience),
             );
             if let Some(previous) = previous {
                 assert!(effort > previous, "level {level}");

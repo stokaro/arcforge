@@ -273,31 +273,94 @@ pub fn encode_rar50(name: &[u8]) -> Cow<'_, [u8]> {
     Cow::Owned(out.into_bytes())
 }
 
-/// Encode a renamed legacy Unicode entry without relying on a code page.
-/// Full UTF-16 units make the Unicode stream independent of the ASCII fallback.
+/// Whether a RAR 2.9-4.x name needs a Unicode name field: UTF-8 outside
+/// ASCII. Names with control characters, which no Windows name holds and the
+/// reader refuses in that field, stay legacy bytes, as other bytes do.
+#[cfg(any(test, feature = "write"))]
+pub(crate) fn needs_legacy_unicode(name: &[u8]) -> bool {
+    !name.is_ascii() && std::str::from_utf8(name).is_ok_and(|text| !text.contains(|ch| ch < ' '))
+}
+
+/// The `FHD_UNICODE` name field for a UTF-8 name, as RAR for Unix writes it:
+/// the name itself as the legacy name, then the Unicode name coded as RAR 3
+/// codes it. Readers on Unix that ignore the field still see the right name.
 #[cfg(any(test, feature = "write"))]
 pub(crate) fn encode_legacy_unicode(name: &[u8]) -> Result<Vec<u8>> {
     validate_relative(name)?;
     let text = std::str::from_utf8(name)
         .map_err(|_| Error::InvalidArgument("renaming a Unicode entry requires a UTF-8 name"))?;
-    let mut raw: Vec<u8> = text
-        .chars()
-        .map(|ch| if ch.is_ascii() { ch as u8 } else { b'_' })
-        .collect();
-    raw.extend_from_slice(&[0, 0]);
-    let units: Vec<u16> = text.encode_utf16().collect();
-    for group in units.chunks(4) {
-        raw.push(0xaa); // Four full UTF-16 commands; unused low bits are ignored.
-        for unit in group {
-            raw.extend_from_slice(&unit.to_le_bytes());
-        }
-    }
+    let raw = encode_unicode_field(name, text);
     if raw.len() > usize::from(u16::MAX) - 32 {
         return Err(Error::InvalidArgument(
             "legacy Unicode filename is too long",
         ));
     }
     Ok(raw)
+}
+
+/// `legacy`, a NUL, then `text` in UTF-16 in the coding the RAR 1.5-4.x reader
+/// decodes: a high byte, then a flag byte ahead of every four commands. A
+/// command gives a unit whose high byte is zero (one byte), a unit with that
+/// high byte (one byte), any unit (two bytes), or a run of 2 to 129 units
+/// equal to the legacy bytes at the same positions (one byte). The high byte
+/// is the nonzero one most units have, the first on a tie, or 1 if no unit
+/// has one, as in the names RAR wrote in the test fixtures and RAR 6.24 for
+/// Linux writes.
+#[cfg(any(test, feature = "write"))]
+fn encode_unicode_field(legacy: &[u8], text: &str) -> Vec<u8> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut counts = [0usize; 256];
+    for unit in &units {
+        counts[usize::from(unit >> 8)] += 1;
+    }
+    counts[0] = 0;
+    let mut high = 0u8;
+    for unit in &units {
+        if counts[usize::from(unit >> 8)] > counts[usize::from(high)] {
+            high = (unit >> 8) as u8;
+        }
+    }
+    if high == 0 {
+        high = 1;
+    }
+    let mut raw = legacy.to_vec();
+    raw.extend_from_slice(&[0, high]);
+    let (mut flags_at, mut shift) = (0, 0);
+    let mut pos = 0;
+    while pos < units.len() {
+        if shift == 0 {
+            flags_at = raw.len();
+            raw.push(0);
+            shift = 8;
+        }
+        shift -= 2;
+        let run = units[pos..]
+            .iter()
+            .zip(legacy.get(pos..).unwrap_or_default())
+            .take_while(|(unit, byte)| **unit == u16::from(**byte))
+            .take(129)
+            .count();
+        let [low, unit_high] = units[pos].to_le_bytes();
+        let mode = if run >= 2 {
+            raw.push((run - 2) as u8);
+            pos += run;
+            3
+        } else {
+            pos += 1;
+            if unit_high == 0 {
+                raw.push(low);
+                0
+            } else if unit_high == high {
+                raw.push(low);
+                1
+            } else {
+                raw.extend_from_slice(&[low, unit_high]);
+                2
+            }
+        };
+        raw[flags_at] |= mode << shift;
+    }
+    raw
 }
 
 /// Restore a RAR5 Unix mapped name to filename bytes. Call only for Unix-host
@@ -813,13 +876,13 @@ mod tests {
 
     #[test]
     fn legacy_unicode_names_respect_the_header_length_limit() {
-        // ASCII fallback plus full UTF-16 units and one command per four
-        // units: 20154 characters produce the largest fitting field.
-        let name = vec![b'a'; 20_154];
+        // A two-byte UTF-8 legacy name, one byte per unit and one flag byte
+        // per four units: 20154 characters produce the largest fitting field.
+        let name = "é".repeat(20_154).into_bytes();
         let encoded = encode_legacy_unicode(&name).unwrap();
         assert_eq!(encoded.len(), 65_503);
         crate::rar15_40::validate_unicode_name(&encoded, &name).unwrap();
-        let too_long = vec![b'a'; 20_155];
+        let too_long = "é".repeat(20_155).into_bytes();
         assert_eq!(
             encode_legacy_unicode(&too_long),
             Err(Error::InvalidArgument(
@@ -830,9 +893,67 @@ mod tests {
 
     #[test]
     fn legacy_unicode_commands_preserve_supplementary_characters_and_group_tails() {
-        for name in ["a", "abcd", "abcde", "notes/🦀/é.txt"] {
+        let long_run = format!("{}/ж.txt", "x".repeat(300));
+        for name in [
+            "a",
+            "abcd",
+            "abcde",
+            "notes/🦀/é.txt",
+            "😀",
+            "names/😀 smile.txt",
+            "Привет, мир.txt",
+            "日本語の名前.txt",
+            &long_run,
+        ] {
             let encoded = encode_legacy_unicode(name.as_bytes()).unwrap();
+            assert!(encoded.starts_with(name.as_bytes()), "{name}");
             crate::rar15_40::validate_unicode_name(&encoded, name.as_bytes()).unwrap();
+        }
+    }
+
+    #[test]
+    fn legacy_unicode_commands_match_winrar_for_the_same_legacy_name() {
+        // WinRAR 4.20 wrote this field for "2中文.txt", with the legacy name
+        // in its code page, in
+        // tests/fixtures/rar15_40/encrypted/rar4_mixed_visible_names_password.rar.
+        assert_eq!(
+            encode_unicode_field(b"2??.txt", "2中文.txt"),
+            b"2??.txt\0N\x1b2-\x87e\x02"
+        );
+    }
+
+    #[test]
+    fn legacy_unicode_fields_match_what_rar_for_linux_writes() {
+        // RAR 6.24 for Linux, `rar a -ma4 -m0` in a UTF-8 locale. It writes
+        // U+1F600 as U+F600, so that name is not compared.
+        for (name, field) in [
+            (
+                "Straße £½.txt",
+                &b"Stra\xc3\x9fe \xc2\xa3\xc2\xbd.txt\0\x01\xc0\x02\xdfe \0\xa3\xbd.t\0xt"[..],
+            ),
+            (
+                "Привет, мир.txt",
+                b"\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82, \xd0\xbc\xd0\xb8\xd1\x80.txt\0\x04U\x1f@82P5B, T<8@.\0txt",
+            ),
+            (
+                "日本語の名前.txt",
+                b"\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe3\x81\xae\xe5\x90\x8d\xe5\x89\x8d.txt\0ej\xe5,g\x9e\x8an0\xa0\rTMR.t\0xt",
+            ),
+        ] {
+            assert_eq!(encode_legacy_unicode(name.as_bytes()).unwrap(), field, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_utf8_names_outside_ascii_need_a_legacy_unicode_field() {
+        for (name, needs) in [
+            (&b"plain.txt"[..], false),
+            ("тест.txt".as_bytes(), true),
+            ("😀".as_bytes(), true),
+            (b"caf\x82.txt", false),
+            ("tab\there/é".as_bytes(), false),
+        ] {
+            assert_eq!(needs_legacy_unicode(name), needs, "{name:?}");
         }
     }
 

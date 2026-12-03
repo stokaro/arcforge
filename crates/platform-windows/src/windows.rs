@@ -1109,6 +1109,44 @@ fn association_icon(handler: &Com, icon_pixels: u16) -> Option<std::sync::Arc<[u
     file_icons::application_icon(&location, index, icon_pixels).map(Into::into)
 }
 
+fn shell_item_from_file(file: &std::path::Path) -> Result<Com, String> {
+    use std::os::windows::ffi::OsStrExt;
+
+    // Archive paths use forward slashes. The Shell needs native separators
+    // even when the file system APIs can already open the temporary copy.
+    let native_path = std::path::absolute(file)
+        .map_err(|error| format!("The file path could not be resolved: {error}"))?;
+    let path: Vec<u16> = native_path
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    // SAFETY: `path` is NUL-terminated and outlives the call, which hands
+    // back an IShellItem reference on success.
+    unsafe {
+        Com::receive(|item| {
+            SHCreateItemFromParsingName(path.as_ptr(), std::ptr::null_mut(), &IID_ISHELLITEM, item)
+        })
+    }
+    .map_err(|result| format!("The file could not be found ({result:#010x})"))
+}
+
+#[cfg(test)]
+#[test]
+fn shell_opens_a_file_with_mixed_path_separators() {
+    // Use this test binary as a real file without starting a handler.
+    let file = std::env::current_exe().unwrap();
+    let parent = file.parent().unwrap();
+    let mut relative = parent.file_name().unwrap().to_os_string();
+    relative.push("/");
+    relative.push(file.file_name().unwrap());
+    let mixed = parent.parent().unwrap().join(relative);
+    assert!(mixed.is_file());
+
+    let _apartment = ComApartment::enter().unwrap();
+    assert!(shell_item_from_file(&mixed).is_ok());
+}
+
 pub(super) fn open_with(
     file: &std::path::Path,
     listed_for: &str,
@@ -1122,15 +1160,7 @@ pub(super) fn open_with(
         .into_iter()
         .find(|(_, id, _)| id == application)
         .ok_or("The application no longer opens this type")?;
-    let path = wide(&file.to_string_lossy());
-    // SAFETY: `path` is NUL-terminated and outlives the call, which hands
-    // back an IShellItem reference on success.
-    let item = unsafe {
-        Com::receive(|item| {
-            SHCreateItemFromParsingName(path.as_ptr(), std::ptr::null_mut(), &IID_ISHELLITEM, item)
-        })
-    }
-    .map_err(|result| format!("The file could not be found ({result:#010x})"))?;
+    let item = shell_item_from_file(file)?;
     // SAFETY: `item` is an IShellItem; BindToHandler hands back an
     // IDataObject reference for it on success.
     let data = unsafe {

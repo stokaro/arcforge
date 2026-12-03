@@ -601,6 +601,42 @@ pub struct ArchiveWorkspace {
     /// Scene 65 has scanned the cut-off fixture.
     #[cfg(feature = "native-capture")]
     capture_scan_requested: bool,
+    /// Scene 70 has opened the RAR fixture.
+    #[cfg(feature = "native-capture")]
+    capture_rar_open_requested: bool,
+    /// Scene 74 has opened the RAR whose headers are encrypted.
+    #[cfg(feature = "native-capture")]
+    capture_encrypted_open_requested: bool,
+    /// Scene 75 has opened the RAR it edits.
+    #[cfg(feature = "native-capture")]
+    capture_rar_edit_open_requested: bool,
+    /// Scene 76 has started Save As over the existing RAR.
+    #[cfg(feature = "native-capture")]
+    capture_rar_review_requested: bool,
+    /// Scene 78 has started Save As to a new RAR, and the status its save
+    /// reported.
+    #[cfg(feature = "native-capture")]
+    capture_rar_copy_requested: bool,
+    #[cfg(feature = "native-capture")]
+    capture_rar_saved_status: Option<String>,
+    /// Scene 79 has pinned and expanded the capture folder in Files, and
+    /// the scroll position it last asked the sidebar for.
+    #[cfg(feature = "native-capture")]
+    capture_files_pin_requested: bool,
+    #[cfg(feature = "native-capture")]
+    capture_files_scroll: Option<f32>,
+    /// A scroll position for the Files list to apply on its next frame.
+    #[cfg(feature = "native-capture")]
+    capture_favorites_offset: Option<f32>,
+    /// The Files list's visible area and its folder and archive rows drawn
+    /// this frame.
+    #[cfg(feature = "native-capture")]
+    capture_favorites_viewport: Option<egui::Rect>,
+    #[cfg(feature = "native-capture")]
+    capture_favorites_rows: Vec<(PathBuf, egui::Rect)>,
+    /// Scene 80 has opened the self-extracting RAR.
+    #[cfg(feature = "native-capture")]
+    capture_sfx_open_requested: bool,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
     #[cfg(feature = "native-capture")]
@@ -835,6 +871,30 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_scan_requested: false,
             #[cfg(feature = "native-capture")]
+            capture_rar_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_encrypted_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_edit_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_review_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_copy_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_saved_status: None,
+            #[cfg(feature = "native-capture")]
+            capture_files_pin_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_files_scroll: None,
+            #[cfg(feature = "native-capture")]
+            capture_favorites_offset: None,
+            #[cfg(feature = "native-capture")]
+            capture_favorites_viewport: None,
+            #[cfg(feature = "native-capture")]
+            capture_favorites_rows: Vec::new(),
+            #[cfg(feature = "native-capture")]
+            capture_sfx_open_requested: false,
+            #[cfg(feature = "native-capture")]
             capture_add_requested: false,
             #[cfg(feature = "native-capture")]
             capture_copies_paste_requested: false,
@@ -894,7 +954,7 @@ impl ArchiveWorkspace {
             current: None,
             blocks_selection: false,
             source_changed: false,
-            status: "Open a ZIP or drop one file into the workspace.".into(),
+            status: "Open an archive or drop one file into the workspace.".into(),
             error: None,
         }
     }
@@ -1487,7 +1547,7 @@ impl ArchiveWorkspace {
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
         if self.write_limits_dialog.is_some()
             || self.reset_settings_dialog.is_some()
-            || self.file_report_on_screen()
+            || self.modal_archive_alert_pending()
             || self.native_open_path_draft().is_some()
         {
             return;
@@ -1836,7 +1896,7 @@ impl ArchiveWorkspace {
             && let Some(purpose) = self.native_picker_request.take()
         {
             if self.file_job_active()
-                || self.file_report_on_screen()
+                || self.modal_archive_alert_pending()
                 || self.edit_pending
                 || self
                     .transition
@@ -1894,14 +1954,12 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::CreateSources { folders: true } => {
                     "Choose Folders for New Archive".into()
                 }
-                NativePickerPurpose::CreateDestination { separate: false } => self
-                    .new_archive
-                    .as_ref()
-                    .and_then(new_archive::NewArchive::stream_destination)
-                    .map_or_else(
+                NativePickerPurpose::CreateDestination { separate: false } => {
+                    self.new_archive.as_ref().map_or_else(
                         || "Create ZIP Archive".into(),
-                        |(format, _)| format!("Create {} File", format.name()),
-                    ),
+                        |creation| creation.destination_panel().0,
+                    )
+                }
                 NativePickerPurpose::CreateDestination { separate: true } => {
                     "Choose Folder for New ZIP Archives".into()
                 }
@@ -1968,22 +2026,15 @@ impl ArchiveWorkspace {
                     Files { multiple: false }
                 }
                 NativePickerPurpose::CreateDestination { separate: false } => {
-                    match self
+                    let (_, label, extension, name) = self
                         .new_archive
                         .as_ref()
-                        .and_then(new_archive::NewArchive::stream_destination)
-                    {
-                        Some((format, name)) => {
-                            filter = Some((format.label().into(), format.extension().into()));
-                            Save { name }
-                        }
-                        None => {
-                            filter = Some(("ZIP archive".into(), "zip".into()));
-                            Save {
-                                name: "Untitled.zip".into(),
-                            }
-                        }
-                    }
+                        .map(new_archive::NewArchive::destination_panel)
+                        .unwrap_or_else(|| {
+                            (String::new(), "ZIP archive", "zip", "Untitled.zip".into())
+                        });
+                    filter = Some((label.into(), extension.into()));
+                    Save { name }
                 }
                 NativePickerPurpose::SaveAs => {
                     let (Some(document), Some(format)) = (&self.document, save_format) else {
@@ -2232,7 +2283,7 @@ impl ArchiveWorkspace {
             self.dispatch_command(WorkspaceCommand::OpenSettings, ui.ctx());
         }
         if !self.native_toolbar_attached
-            && !self.file_report_on_screen()
+            && !self.modal_archive_alert_pending()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::B))
         {
             self.show_sidebar = !self.show_sidebar;
@@ -2432,7 +2483,7 @@ impl ArchiveWorkspace {
             .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
             && self.native_open_path_draft().is_none()
-            && !self.file_report_on_screen()
+            && !self.modal_archive_alert_pending()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             if self.marquee.is_some() {
@@ -2528,6 +2579,7 @@ impl ArchiveWorkspace {
         self.settings_window(ui.ctx());
         self.commands_window(ui.ctx());
         self.show_preview_window(ui.ctx());
+        desktop_menu::finish_menu_keyboard_focus(ui.ctx());
     }
 
     /// The measured Files and Inspector widths of this frame, in egui points.
@@ -2844,6 +2896,7 @@ impl ArchiveWorkspace {
                 );
                 self.rows = rows;
                 if changed_only
+                    || (folder != self.applied_folder && self.selection_count() != 0)
                     || matches!(mode, ViewMode::Columns | ViewMode::Icons)
                     || matches!(self.applied_view_mode, ViewMode::Columns | ViewMode::Icons)
                 {
@@ -2864,7 +2917,7 @@ impl ArchiveWorkspace {
                     self.preview_hex = preview.text_rows.is_none();
                     self.preview_show_image = preview.pdf || preview.image.is_some();
                     self.preview_texture = None;
-                    self.status = format!("Previewed {}", preview_summary(&preview.preview));
+                    self.status = preview_status(&preview.preview);
                     self.preview = Some(preview);
                 }
             }
@@ -3204,7 +3257,7 @@ impl ArchiveWorkspace {
                 mode: self.view_mode,
             },
             true,
-            "Reading ZIP metadata…",
+            "Reading archive metadata…",
             context,
         );
     }
@@ -3517,7 +3570,12 @@ impl ArchiveWorkspace {
     fn clear_preview(&mut self) {
         self.pdf_preview = None;
         self.preview_hex_copy = None;
-        self.preview = None;
+        // The status describes the preview until something else replaces it.
+        if let Some(preview) = self.preview.take()
+            && self.status == preview_status(&preview.preview)
+        {
+            self.status.clear();
+        }
         self.preview_pages = [0; 2];
         self.preview_request = None;
         self.preview_texture = None;
@@ -3937,14 +3995,14 @@ impl ArchiveWorkspace {
         self.workspace_idle() && !self.blocks_selection
     }
 
-    /// Some compositors still route input to the workspace behind a native report.
-    fn file_report_on_screen(&self) -> bool {
-        self.open_failure_on_screen() || self.test_alert_on_screen()
+    /// Some compositors still route input to the workspace behind a native alert.
+    fn modal_archive_alert_pending(&self) -> bool {
+        self.alert_pending() || self.open_failure_on_screen() || self.test_alert_on_screen()
     }
 
     fn workspace_idle(&self) -> bool {
         !self.file_job_active()
-            && !self.file_report_on_screen()
+            && !self.modal_archive_alert_pending()
             && !self.edit_pending
             // A transition's save or Save panel is busy on its own account.
             && self
@@ -3972,7 +4030,7 @@ impl ArchiveWorkspace {
             || self.reset_settings_dialog.is_some()
             || self.extraction.metadata_review.is_some()
             || self.save_review.is_some()
-            || self.file_report_on_screen()
+            || self.modal_archive_alert_pending()
         {
             true
         } else if self.filename_review.applying {
@@ -4379,8 +4437,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Drop selected items that the staged-changes list hides, so Delete,
-    /// Copy or Extract never act on an item the user cannot see.
+    /// Drop selected items hidden by a change of folder or view.
     fn keep_visible_selection(&mut self) {
         let Some(document) = self.document.clone() else {
             return;
@@ -4922,7 +4979,7 @@ impl ArchiveWorkspace {
                             if state.can_save {
                                 "Save changes to this archive"
                             } else {
-                                "Save changes to a new ZIP"
+                                "Save changes to a new archive"
                             },
                             state.can_save || state.can_save_as,
                             false,
@@ -5454,6 +5511,15 @@ impl ArchiveWorkspace {
                         }
                     }
                     let mut toggle_changes = false;
+                    // A separator goes between two items, never after the
+                    // last one: the status may be empty.
+                    let mut items = 0_usize;
+                    let mut separate = |ui: &mut egui::Ui| {
+                        if items > 0 {
+                            ui.separator();
+                        }
+                        items += 1;
+                    };
                     if let Some(document) = &self.document {
                         // Counts of changes that rows show open the list of
                         // them, as View > Show Staged Changes does.
@@ -5479,6 +5545,7 @@ impl ArchiveWorkspace {
                                     "{count} pending {}",
                                     if count == 1 { singular } else { plural }
                                 );
+                                separate(ui);
                                 if rows {
                                     let response = ui
                                         .add(egui::Label::new(egui::RichText::new(text).small()).sense(egui::Sense::click()))
@@ -5492,12 +5559,11 @@ impl ArchiveWorkspace {
                                 } else {
                                     ui.small(text);
                                 }
-                                ui.separator();
                             }
                         }
                         if document.edits.archive_comment().is_some() {
+                            separate(ui);
                             ui.small("Comment changed");
-                            ui.separator();
                         }
                     }
                     if toggle_changes {
@@ -5505,11 +5571,14 @@ impl ArchiveWorkspace {
                     }
                     let selection = self.selection_count();
                     if selection > 0 {
+                        separate(ui);
                         ui.small(format!("{selection} selected"));
-                        ui.separator();
                     }
-                    ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
-                        .on_hover_text(&self.status);
+                    if !self.status.is_empty() {
+                        separate(ui);
+                        ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
+                            .on_hover_text(&self.status);
+                    }
                     if matches!(
                         self.extraction.state,
                         ExtractionState::Finished(_) | ExtractionState::Interrupted(_)
@@ -5555,6 +5624,11 @@ impl ArchiveWorkspace {
     }
 
     fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) -> f32 {
+        #[cfg(feature = "native-capture")]
+        {
+            self.capture_favorites_viewport = None;
+            self.capture_favorites_rows.clear();
+        }
         let current = self
             .document
             .as_ref()
@@ -5792,6 +5866,11 @@ impl ArchiveWorkspace {
                 } else {
                     scroll
                 };
+                #[cfg(feature = "native-capture")]
+                let scroll = match self.capture_favorites_offset.take() {
+                    Some(offset) => scroll.vertical_scroll_offset(offset),
+                    None => scroll,
+                };
                 scroll.auto_shrink([false, false]).show_rows(
                     ui,
                     METRICS.sidebar_row,
@@ -5799,6 +5878,10 @@ impl ArchiveWorkspace {
                     |ui, range| {
                         if let Some(style) = row_style {
                             ui.set_style(style);
+                        }
+                        #[cfg(feature = "native-capture")]
+                        {
+                            self.capture_favorites_viewport = Some(ui.clip_rect());
                         }
                         // Shape only the virtualized rows. Keep the widest known
                         // row so vertical scrolling cannot pull the horizontal
@@ -5827,6 +5910,13 @@ impl ArchiveWorkspace {
                                 egui::vec2(content_width, METRICS.sidebar_row),
                                 egui::Sense::click(),
                             );
+                            #[cfg(feature = "native-capture")]
+                            if matches!(
+                                row.kind,
+                                FavoritesRowKind::Directory { .. } | FavoritesRowKind::Archive
+                            ) {
+                                self.capture_favorites_rows.push((row.path.clone(), rect));
+                            }
                             let selected = match row.kind {
                                 FavoritesRowKind::Archive => current.as_ref() == Some(&row.path),
                                 FavoritesRowKind::Directory { .. } => {
@@ -6021,8 +6111,9 @@ impl ArchiveWorkspace {
                                         count: Some(count), ..
                                     } => {
                                         format!(
-                                            "{}\n{count} ZIP archives in this folder",
-                                            native_path::display(&row.path)
+                                            "{}\n{} in this folder",
+                                            native_path::display(&row.path),
+                                            counted(count as u64, "archive", "archives")
                                         )
                                     }
                                     FavoritesRowKind::Directory { count: None, .. }
@@ -6288,7 +6379,7 @@ impl ArchiveWorkspace {
 
     fn archive_path_focus(&self) -> (Option<&str>, Option<&str>) {
         if self.selection_count() == 1 {
-            if let Some(folder) = self.selected_folder.as_deref() {
+            if let Some(folder) = self.selected_folders.first() {
                 return (Some(folder), None);
             }
             let path = self
@@ -6298,7 +6389,7 @@ impl ArchiveWorkspace {
                 .or_else(|| {
                     self.document
                         .as_ref()?
-                        .entry(self.selected?)
+                        .entry(*self.selected_entries.first()?)
                         .map(|entry| entry.name.display.as_str())
                 });
             if let Some(path) = path {
@@ -6353,6 +6444,108 @@ impl ArchiveWorkspace {
         self.navigate(Some(target), context);
     }
 
+    fn portable_archive_path(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        let (folder, leaf) = self.archive_path_focus();
+        let focus_id = ui.make_persistent_id("archive_path_focus");
+        let focus = focus_id.with((self.generation, folder, leaf));
+        let reveal_tail = ui.data_mut(|data| {
+            if data.get_temp::<egui::Id>(focus_id) == Some(focus) {
+                return false;
+            }
+            data.insert_temp(focus_id, focus);
+            true
+        });
+        let folder = folder.unwrap_or_default().trim_end_matches('/').to_owned();
+        let leaf = leaf.map(bounded_display);
+        let name = archive_label(document.snapshot.path());
+        let max_crumb_width = (ui.available_width() * 0.65).clamp(60.0, 248.0);
+        let can_navigate = self.workspace_idle();
+        let button = |ui: &mut egui::Ui, label: &str| {
+            ui.scope(|ui| {
+                ui.set_max_width(max_crumb_width);
+                ui.add_enabled(
+                    can_navigate,
+                    egui::Button::new(egui::RichText::new(label).small())
+                        .frame(false)
+                        .truncate(),
+                )
+            })
+            .inner
+            .on_hover_text(label)
+        };
+        egui::ScrollArea::horizontal()
+            .id_salt("archive_path_scroll")
+            .stick_to_right(true)
+            .animated(false)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let root = button(ui, &name);
+                    let mut tail = root.rect;
+                    let mut dropped = self.folder_drop(ui, &root, "");
+                    if root.clicked() {
+                        self.navigate(None, ui.ctx());
+                    }
+                    let mut start = 0;
+                    if !folder.is_empty() {
+                        let ends = folder
+                            .match_indices('/')
+                            .map(|(index, _)| index)
+                            .chain(std::iter::once(folder.len()));
+                        for (index, mut end) in
+                            ends.take(Self::MAX_DISPLAYED_ARCHIVE_FOLDERS).enumerate()
+                        {
+                            if index + 1 == Self::MAX_DISPLAYED_ARCHIVE_FOLDERS
+                                && end < folder.len()
+                            {
+                                ui.weak("› …")
+                                    .on_hover_text(escape_display(&folder[start..]));
+                                start = folder.rfind('/').map_or(start, |slash| slash + 1);
+                                end = folder.len();
+                            }
+                            ui.weak("›");
+                            let response = button(ui, &bounded_display(&folder[start..end]));
+                            tail = response.rect;
+                            dropped =
+                                dropped.or_else(|| self.folder_drop(ui, &response, &folder[..end]));
+                            if response.clicked() {
+                                self.navigate(Some(format!("{}/", &folder[..end])), ui.ctx());
+                            }
+                            start = end + 1;
+                        }
+                    }
+                    if let Some(leaf) = &leaf {
+                        ui.weak("›");
+                        tail = ui
+                            .scope(|ui| {
+                                ui.set_max_width(max_crumb_width);
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(leaf).small()).truncate(),
+                                )
+                                .on_hover_text(leaf)
+                            })
+                            .inner
+                            .rect;
+                    }
+                    ui.add_space(3.0);
+                    if reveal_tail {
+                        ui.scroll_to_rect(
+                            tail.expand2(egui::vec2(2.0, 0.0)),
+                            Some(egui::Align::RIGHT),
+                        );
+                    }
+                    if let Some((payload, folder)) = dropped {
+                        self.drop_payload(
+                            payload,
+                            folder,
+                            moving::copy_modifier(ui.ctx()),
+                            ui.ctx(),
+                        );
+                    }
+                });
+            });
+    }
+
     fn entries(&mut self, ui: &mut egui::Ui) {
         self.marquee_lanes.clear();
         if cfg!(target_os = "macos")
@@ -6389,6 +6582,22 @@ impl ArchiveWorkspace {
             self.capture_drop_group.clear();
         }
         let document = self.document.clone();
+        if !cfg!(target_os = "macos")
+            && !self.extraction.open
+            && let Some(document) = &document
+        {
+            egui::Panel::bottom("archive_path")
+                .exact_size(27.0)
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE.fill(content_color(ui)))
+                .show(ui, |ui| {
+                    let rect = ui.max_rect();
+                    side_pane::paint_horizontal_hairline(ui, rect.top(), rect.x_range(), false);
+                    egui::Frame::NONE
+                        .inner_margin(egui::Margin::symmetric(6, 2))
+                        .show(ui, |ui| self.portable_archive_path(ui, document));
+                });
+        }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6)).show(ui, |ui| {
             let Some(document) = document else {
                 self.marquee = None;
@@ -6688,7 +6897,7 @@ impl ArchiveWorkspace {
                                     } else {
                                         Cow::Borrowed(name.as_str())
                                     };
-                                    let _text = paint_cell(ui, name_rect, &visible_name, color, false);
+                                    let _text = paint_name_cell(ui, name_rect, &visible_name, color);
                                     #[cfg(feature = "native-capture")]
                                     self.capture_names.push((row_full_path(&document, row), _text));
                                 }
@@ -7351,6 +7560,15 @@ impl ArchiveWorkspace {
             if let Some(totals) = totals {
                 rows.push(("Items", totals.entries.to_string()));
             }
+            // Facts only this format records for the entry, such as a RAR
+            // entry's dictionary or link target.
+            let properties = arcforge_core::archive::entry_properties(&document.snapshot, entry);
+            rows.extend(
+                properties
+                    .format_details
+                    .iter()
+                    .map(|detail| (detail.label, bounded_display(&detail.value))),
+            );
             if totals.is_none()
                 && let Some(verdict) = self.test_verdict(entry.id)
             {
@@ -7439,7 +7657,6 @@ impl ArchiveWorkspace {
                 ui.label(format!("Entry ID: {}", entry.id));
                 ui.label(format!("Method: {}", method_label(entry)));
                 ui.label(format!("Encrypted: {}", if entry.encrypted { "Yes" } else { "No" }));
-                let properties = arcforge_core::archive::entry_properties(&document.snapshot, entry);
                 ui.label(format!("Payload reading: {}", if properties.payload_read_supported { "Supported, subject to validation and limits" } else { "Unavailable" }));
                 if let Some(reason) = properties.payload_limitation { ui.weak(reason); }
                 if let Some(comment) = properties.comment.text { ui.label(format!("Comment: {}", bounded_display(&comment))); }
@@ -7448,12 +7665,17 @@ impl ArchiveWorkspace {
                 ui.label(format!("Evidence: {:?}", entry.name.provenance));
                 ui.label(format!("Encoding: {}", entry.name.encoding.map(FilenameEncoding::label).unwrap_or("Unresolved")));
                 show_diagnostics(ui, &entry.name.diagnostics);
-                ui.collapsing("Central directory filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
-                ui.collapsing("Local header filename bytes (hex)", |ui| show_hex(ui, ("raw_local_name", entry.id), &entry.raw_local_name_hex));
-                ui.collapsing("Central directory extra fields (hex)", |ui| show_hex(ui, ("raw_extra", entry.id), &entry.raw_extra_hex));
-                ui.collapsing("Local header extra fields (hex)", |ui| show_hex(ui, ("raw_local_extra", entry.id), &entry.raw_local_extra_hex));
-                ui.small(format!("Header flags: central 0x{:04x}; local 0x{:04x}", entry.flags, entry.local_flags));
-                ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
+                // Two copies of each header exist only in ZIP.
+                if document.snapshot.capabilities().format.id.starts_with("zip") {
+                    ui.collapsing("Central directory filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
+                    ui.collapsing("Local header filename bytes (hex)", |ui| show_hex(ui, ("raw_local_name", entry.id), &entry.raw_local_name_hex));
+                    ui.collapsing("Central directory extra fields (hex)", |ui| show_hex(ui, ("raw_extra", entry.id), &entry.raw_extra_hex));
+                    ui.collapsing("Local header extra fields (hex)", |ui| show_hex(ui, ("raw_local_extra", entry.id), &entry.raw_local_extra_hex));
+                    ui.small(format!("Header flags: central 0x{:04x}; local 0x{:04x}", entry.flags, entry.local_flags));
+                    ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
+                } else {
+                    ui.collapsing("Filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
+                }
                 show_diagnostics(ui, &entry.warnings);
             });
             #[cfg(feature = "native-capture")]
@@ -7635,7 +7857,7 @@ impl ArchiveWorkspace {
         let controls = |ui: &mut egui::Ui| {
             ui.add_enabled_ui(entry.is_some(), |ui| {
                 ui.menu_button(egui::RichText::new("CRC32").font(typography::regular(METRICS.body)), |ui| {
-                    ui.selectable_label(true, "CRC32").on_hover_text("Checksum recorded in the ZIP directory; verified when the complete preview is loaded.");
+                    ui.selectable_label(true, "CRC32").on_hover_text("Checksum recorded in the archive; verified when the complete preview is loaded.");
                     disabled_action(ui, "SHA-1");
                     disabled_action(ui, "SHA-256");
                 });
@@ -8560,7 +8782,7 @@ fn build_favorites_rows(
                 if listing.truncated {
                     "Could not finish scanning. Click to retry."
                 } else {
-                    "No ZIP archives"
+                    "No archives"
                 }
                 .into(),
             ));
@@ -9657,6 +9879,69 @@ fn fit_list_path<'a>(ui: &egui::Ui, width: f32, path: &'a str) -> Cow<'a, str> {
     }
 }
 
+/// Where a list cuts text that does not fit its cell.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Elision {
+    Middle,
+    End,
+}
+
+/// Finder cuts a long name in the middle, which keeps its extension; the
+/// Explorer and GTK file lists cut it at the end.
+const NAME_ELISION: Elision = if cfg!(target_os = "macos") {
+    Elision::Middle
+} else {
+    Elision::End
+};
+
+/// `text` cut with an ellipsis so that it fits `width` points, or whole
+/// when it fits. Cuts fall between characters.
+fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<'a, str> {
+    let measure = |text: String| {
+        ui.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(
+                    text,
+                    typography::regular(METRICS.body),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x
+        })
+    };
+    if measure(text.to_owned()) <= width {
+        return Cow::Borrowed(text);
+    }
+    let bounds: Vec<usize> = text
+        .char_indices()
+        .map(|(index, _)| index)
+        .chain([text.len()])
+        .collect();
+    let characters = bounds.len() - 1;
+    let cut = |keep: usize| match elision {
+        Elision::End => format!("{}…", &text[..bounds[keep]]),
+        Elision::Middle => {
+            let tail = keep / 2;
+            format!(
+                "{}…{}",
+                &text[..bounds[keep - tail]],
+                &text[bounds[characters - tail]..]
+            )
+        }
+    };
+    // The most characters that fit with the ellipsis.
+    let (mut fits, mut over) = (0, characters);
+    while over - fits > 1 {
+        let keep = fits + (over - fits) / 2;
+        if measure(cut(keep)) <= width {
+            fits = keep;
+        } else {
+            over = keep;
+        }
+    }
+    Cow::Owned(cut(fits))
+}
+
 /// Paint one cell's text and return where the text is drawn.
 fn paint_cell(
     ui: &egui::Ui,
@@ -9665,7 +9950,29 @@ fn paint_cell(
     color: egui::Color32,
     right: bool,
 ) -> egui::Rect {
+    paint_elided_cell(ui, rect, text, color, right, Elision::End)
+}
+
+/// A file name in its cell, cut as the platform's file list cuts it.
+fn paint_name_cell(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    text: &str,
+    color: egui::Color32,
+) -> egui::Rect {
+    paint_elided_cell(ui, rect, text, color, false, NAME_ELISION)
+}
+
+fn paint_elided_cell(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    text: &str,
+    color: egui::Color32,
+    right: bool,
+    elision: Elision,
+) -> egui::Rect {
     let rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
+    let text = elide(ui, text, rect.width(), elision);
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
         .text(
@@ -10027,6 +10334,11 @@ fn sentences(warnings: &[String]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The status line while `preview` is shown.
+fn preview_status(preview: &arcforge_core::archive::EntryPreviewPayload) -> String {
+    format!("Previewed {}", preview_summary(preview))
 }
 
 fn counted(count: u64, singular: &str, plural: &str) -> String {

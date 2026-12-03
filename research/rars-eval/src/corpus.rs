@@ -90,11 +90,33 @@ fn local_name(path: &str) -> String {
     path.strip_suffix(".uu").unwrap_or(path).to_string()
 }
 
-/// Download the third-party files with curl and check their hashes. With
-/// `update`, record hashes that the manifest does not have yet.
+/// curl options for one corpus file, so that a dead network fails in about
+/// a minute instead of hanging. A connection that is not open in 15 seconds
+/// and a transfer that stays under 1 KiB/s for 30 seconds count as timeouts.
+/// curl retries timeouts and unknown hosts three times, 1, 2 and 4 seconds
+/// apart; a refused connection fails at once.
+const CURL_ARGS: &[&str] = &[
+    "-sSfL",
+    "--connect-timeout",
+    "15",
+    "--speed-limit",
+    "1024",
+    "--speed-time",
+    "30",
+    "--max-time",
+    "120",
+    "--retry",
+    "3",
+];
+
+/// Download the third-party files with curl and check their hashes. A file
+/// already on disk is downloaded again only when its hash does not match, so
+/// a restored cache makes no requests. With `update`, record hashes that the
+/// manifest does not have yet.
 pub fn fetch(update: bool) -> Result<()> {
     let mut manifest = load()?;
     let mut changed = false;
+    let (mut checked, mut third_party, mut downloaded) = (0, 0, 0);
     for case in &mut manifest.cases {
         if case.source == "reference" {
             for file in &case.files {
@@ -102,6 +124,7 @@ pub fn fetch(update: bool) -> Result<()> {
                 if actual != file.sha256 {
                     return Err(format!("{}: {} has sha256 {actual}", case.id, file.path).into());
                 }
+                checked += 1;
             }
             continue;
         }
@@ -125,13 +148,15 @@ pub fn fetch(update: bool) -> Result<()> {
                     source.repository, source.commit, source.prefix, file.path
                 );
                 let status = std::process::Command::new("curl")
-                    .args(["-sSfL", "--retry", "3", "--max-time", "120", "-o"])
+                    .args(CURL_ARGS)
+                    .arg("-o")
                     .arg(&raw)
                     .arg(&url)
                     .status()?;
                 if !status.success() {
                     return Err(format!("download failed: {url}").into());
                 }
+                downloaded += 1;
                 let bytes = fs::read(&raw)?;
                 fs::remove_file(&raw)?;
                 let bytes = if file.path.ends_with(".uu") {
@@ -150,11 +175,17 @@ pub fn fetch(update: bool) -> Result<()> {
                     return Err(format!("{}: {} has sha256 {actual}", case.id, file.path).into());
                 }
             }
+            checked += 1;
+            third_party += 1;
         }
     }
     if changed {
         write_json(&manifest_path(), &manifest)?;
     }
+    println!(
+        "checked {checked} corpus files against cases.json; \
+         downloaded {downloaded} of {third_party} third-party files"
+    );
     Ok(())
 }
 

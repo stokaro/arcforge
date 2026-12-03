@@ -1,8 +1,13 @@
-//! Preflight evidence for the ZIP record and filesystem effects of Save.
+//! Preflight evidence for the record and filesystem effects of Save.
+//!
+//! [`FileReview`] and the review binding describe what a save does to files
+//! on disk, for any format. [`ReviewedMetadata`] adds the ZIP records.
 
 mod binding;
 
 use std::mem::size_of;
+
+pub(in crate::archive) use binding::{ReviewBinding, review_id};
 
 use super::super::super::RewriteFileMetadata;
 #[cfg(unix)]
@@ -10,23 +15,22 @@ use super::super::super::RewriteFileMode;
 use super::super::resolve_record_name;
 use super::*;
 
-pub(super) struct ReviewedMetadata {
-    pub report: RewriteMetadataPreview,
+/// The archive file's metadata as a save will leave it, and the stamps of
+/// the source and of the file being replaced, captured before anything is
+/// written and checked again before publication.
+pub(in crate::archive) struct FileReview {
+    metadata: RewriteFileMetadata,
     source: file_metadata::RewriteFileStamp,
     existing: Option<file_metadata::RewriteFileStamp>,
 }
 
-impl ReviewedMetadata {
-    pub(super) fn capture(
-        source: &SourceState,
-        request: SaveRequest<'_>,
-        plan: &RewritePreparation<'_>,
-        reader: &BudgetReader,
+impl FileReview {
+    pub(in crate::archive) fn capture(
+        (source_file, source_path): (&std::fs::File, &Path),
+        target: &DestinationParent,
+        existing: Option<&ExistingTarget>,
     ) -> Result<Self, ArchiveError> {
-        let target = &plan.target;
-        let existing = plan.existing.as_ref();
-        let source_file = source.identity.as_file();
-        let source_stamp = file_metadata::RewriteFileStamp::read(source_file, &source.path)?;
+        let source = file_metadata::RewriteFileStamp::read(source_file, source_path)?;
         let replaced = existing.map(|target| target.identity.as_file());
         let existing_stamp = replaced
             .map(|file| file_metadata::RewriteFileStamp::read(file, &target.path))
@@ -37,7 +41,7 @@ impl ReviewedMetadata {
         {
             return Err(target.changed());
         }
-        let file_metadata = RewriteFileMetadata {
+        let metadata = RewriteFileMetadata {
             #[cfg(unix)]
             mode: existing.map(|target| RewriteFileMode {
                 original: target.mode & 0o7777,
@@ -50,13 +54,65 @@ impl ReviewedMetadata {
                 existing.is_some(),
             ),
             download_mark: file_metadata::review_download_mark(
-                (source_file, &source.path),
+                (source_file, source_path),
                 replaced.map(|file| (file, target.path.as_path())),
                 existing.is_some_and(|target| target.is_source),
             ),
             stage_verified: false,
             stage_warnings: Vec::new(),
         };
+        Ok(Self {
+            metadata,
+            source,
+            existing: existing_stamp,
+        })
+    }
+
+    /// The review's file metadata, before the stage is verified.
+    pub(in crate::archive) fn metadata(&self) -> RewriteFileMetadata {
+        self.metadata.clone()
+    }
+
+    /// Fail if the source, the destination folder or the file being replaced
+    /// changed since the capture.
+    pub(in crate::archive) fn verify(
+        &self,
+        (source_file, source_path): (&std::fs::File, &Path),
+        target: &DestinationParent,
+        existing: Option<&ExistingTarget>,
+    ) -> Result<(), ArchiveError> {
+        target.verify_parent()?;
+        if self.source != file_metadata::RewriteFileStamp::read(source_file, source_path)? {
+            return Err(ArchiveError::SourceChanged);
+        }
+        if let Some(existing) = existing {
+            existing.verify_unchanged(target)?;
+            let current =
+                file_metadata::RewriteFileStamp::read(existing.identity.as_file(), &target.path)?;
+            if self.existing.as_ref() != Some(&current) {
+                return Err(existing.changed());
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct ReviewedMetadata {
+    pub report: RewriteMetadataPreview,
+    file: FileReview,
+}
+
+impl ReviewedMetadata {
+    pub(super) fn capture(
+        source: &SourceState,
+        request: SaveRequest<'_>,
+        plan: &RewritePreparation<'_>,
+        reader: &BudgetReader,
+    ) -> Result<Self, ArchiveError> {
+        let target = &plan.target;
+        let existing = plan.existing.as_ref();
+        let file =
+            FileReview::capture((source.identity.as_file(), &source.path), target, existing)?;
         let mut entries = Vec::new();
         let mut bytes = 0;
         let edits = request.edits;
@@ -135,12 +191,23 @@ impl ReviewedMetadata {
                 },
                 archive_comment: comment_change(&source.footer.comment, plan.footer_comment),
                 entries,
-                file_metadata,
+                file_metadata: file.metadata(),
             },
-            source: source_stamp,
-            existing: existing_stamp,
+            file,
         };
-        review.report.review_id = binding::id(source, request, plan, &review, reader)?;
+        review.report.review_id = review_id(
+            ReviewBinding {
+                format: "zip",
+                source: (&source.path, source.identity.as_file(), &source.stamp),
+                target,
+                existing,
+                file: &review.file,
+                report: &review.report,
+                policy: request.policy,
+                edits,
+            },
+            &|| reader.check(),
+        )?;
         review.verify(source, target, existing)?;
         reader.check()?;
         Ok(review)
@@ -152,21 +219,8 @@ impl ReviewedMetadata {
         target: &DestinationParent,
         existing: Option<&ExistingTarget>,
     ) -> Result<(), ArchiveError> {
-        target.verify_parent()?;
-        if self.source
-            != file_metadata::RewriteFileStamp::read(source.identity.as_file(), &source.path)?
-        {
-            return Err(ArchiveError::SourceChanged);
-        }
-        if let Some(existing) = existing {
-            existing.verify_unchanged(target)?;
-            let current =
-                file_metadata::RewriteFileStamp::read(existing.identity.as_file(), &target.path)?;
-            if self.existing.as_ref() != Some(&current) {
-                return Err(existing.changed());
-            }
-        }
-        Ok(())
+        self.file
+            .verify((source.identity.as_file(), &source.path), target, existing)
     }
 }
 

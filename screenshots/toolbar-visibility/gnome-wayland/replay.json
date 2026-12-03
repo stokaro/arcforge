@@ -1,0 +1,64 @@
+{
+  "baseline": {
+    "status": "passed",
+    "desktop": "Ubuntu ARM64, GNOME Shell Wayland at 1x, light ArcForge",
+    "os_release": "Ubuntu 24.04.5 LTS",
+    "source_commit": "e47396401fe1ed3100358c109eabf75f3e92dd7d",
+    "display_scale": 1,
+    "desktop_size": [
+      1600,
+      1000
+    ],
+    "window_client_size": [
+      1280,
+      780
+    ],
+    "visible_at_empty_startup": true,
+    "hide_toolbar_pointer": [
+      183,
+      514
+    ],
+    "hidden_after_clean_restart": true,
+    "show_toolbar_pointer": [
+      186,
+      521
+    ],
+    "restoration_preserves_query_and_filter": true,
+    "search_focus_restored": false,
+    "search_key_received_by_wayland": true,
+    "clean_exit_before_and_after_restart": true,
+    "fixture_unchanged": true,
+    "fixture_sha256": "b2a57ef385c3f5b6db06dbc81e610b06481d2388040b2599b142f49b53ca6417"
+  },
+  "fixed": {
+    "status": "passed",
+    "desktop": "Ubuntu ARM64, GNOME Shell Wayland at 1x, light ArcForge",
+    "os_release": "Ubuntu 24.04.5 LTS",
+    "source_commit": "9e260125526a6ef6ea29b80c5adedf0e6d066198",
+    "display_scale": 1,
+    "desktop_size": [
+      1600,
+      1000
+    ],
+    "window_client_size": [
+      1280,
+      780
+    ],
+    "visible_at_empty_startup": true,
+    "hide_toolbar_pointer": [
+      183,
+      514
+    ],
+    "hidden_after_clean_restart": true,
+    "show_toolbar_pointer": [
+      186,
+      521
+    ],
+    "restoration_preserves_query_and_filter": true,
+    "search_focus_restored": true,
+    "search_key_received_by_wayland": true,
+    "clean_exit_before_and_after_restart": true,
+    "fixture_unchanged": true,
+    "fixture_sha256": "b2a57ef385c3f5b6db06dbc81e610b06481d2388040b2599b142f49b53ca6417"
+  }
+}

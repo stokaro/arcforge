@@ -350,7 +350,7 @@ fn provisional_names_require_an_explicit_choice_before_writing_paths() {
 
 #[test]
 fn links_special_files_and_existing_destinations_are_never_overwritten() {
-    for mode in [0o120777, 0o010600, 0o020600] {
+    for mode in [0o010600, 0o020600] {
         let fixture = Fixture::new(&[Entry {
             mode,
             ..Entry::file("link", b"../outside")
@@ -361,6 +361,44 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
         ));
         assert!(!fixture.output().exists());
     }
+    // A link out of the destination is refused for itself, and nothing is
+    // written in its place.
+    let fixture = Fixture::new(&[
+        Entry {
+            mode: 0o120777,
+            ..Entry::file("link", b"../outside")
+        },
+        Entry::file("file", b"kept"),
+    ]);
+    let report = fixture.extract(ExtractionSelection::All).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert!(fs::symlink_metadata(fixture.output().join("link")).is_err());
+    assert_eq!(fs::read(fixture.output().join("file")).unwrap(), b"kept");
+    assert_eq!(
+        report.skipped,
+        [SkippedOutput {
+            entry_id: Some(0),
+            path: "link".into(),
+            reason: SkipReason::LinkTargetOutside,
+        }]
+    );
+    assert_eq!(report.links_created, 0);
+    assert!(report.warnings[0].contains("outside the destination"));
+    assert!(!fixture.0.join("outside").exists());
+
+    // An entry below a link is refused with the whole plan.
+    let fixture = Fixture::new(&[
+        Entry {
+            mode: 0o120777,
+            ..Entry::file("link", b".")
+        },
+        Entry::file("LINK/file", b"through"),
+    ]);
+    assert!(matches!(
+        fixture.extract(ExtractionSelection::All),
+        Err(ArchiveError::PathCollision { .. })
+    ));
+    assert!(!fixture.output().exists());
     for directory in [false, true] {
         let fixture = Fixture::new(&[Entry::file("file", b"new")]);
         if directory {
@@ -380,6 +418,48 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
         };
         assert_eq!(fs::read(sentinel).unwrap(), b"keep");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn zip_links_follow_the_same_rules_as_rar_links() {
+    let link = |name, target| Entry {
+        mode: 0o120777,
+        ..Entry::file(name, target)
+    };
+    let fixture = Fixture::new(&[
+        link("top", b"dir/link"),
+        Entry::file("dir/file.txt", b"zip"),
+        link("dir/link", b"file.txt"),
+        link("dir/up", b"../dir/file.txt"),
+        link("dir/around", b"link/../../x"),
+        link("dir/text", b"\xff\xfe"),
+    ]);
+    let report = fixture.extract(ExtractionSelection::All).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    let output = fixture.output();
+    let target = |path: &str| fs::read_link(output.join(path)).unwrap();
+    assert_eq!(target("top"), Path::new("dir/link"));
+    assert_eq!(target("dir/link"), Path::new("file.txt"));
+    assert_eq!(target("dir/up"), Path::new("../dir/file.txt"));
+    assert_eq!(fs::read(output.join("top")).unwrap(), b"zip");
+    let skipped: Vec<_> = report
+        .skipped
+        .iter()
+        .map(|skipped| (skipped.path.as_str(), skipped.reason))
+        .collect();
+    assert_eq!(
+        skipped,
+        [
+            ("dir/around", SkipReason::LinkTargetUnsupported),
+            ("dir/text", SkipReason::LinkTargetUnsupported),
+        ]
+    );
+    assert!(fs::symlink_metadata(output.join("dir/around")).is_err());
+    assert_eq!((report.files_written, report.links_created), (1, 3));
+    // The targets were read and checked, and count as no file's bytes.
+    assert!(report.crc32_verified);
+    assert_eq!(report.bytes_written, 3);
 }
 
 #[test]
@@ -661,6 +741,151 @@ fn extraction_has_no_size_limit_and_keeps_the_disk_reserve_free() {
     );
     assert_eq!(fs::read(fixture.output().join("a.txt")).unwrap(), [7; 4096]);
     assert_eq!(fs::read(fixture.archive()).unwrap(), source);
+}
+
+/// Extract `fixture` with the volume set to `volume`, failing the flush of
+/// `failing`. Returns the report and the entries flushed, in order.
+fn extract_flushing(
+    fixture: &Fixture,
+    options: &ExtractionOptions,
+    volume: Volume,
+    failing: Option<EntryId>,
+) -> (ExtractionReport, Vec<EntryId>) {
+    let _volume = network_flush::test_volume::set(volume);
+    let flushed = std::cell::RefCell::new(Vec::new());
+    let destination = match options.placement {
+        Placement::NewDirectory => fixture.output(),
+        Placement::ExistingDirectory => fixture.0.join("existing"),
+    };
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &destination,
+        options,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::Flush(entry_id) = stage {
+                flushed.borrow_mut().push(entry_id);
+                if Some(entry_id) == failing {
+                    return Err(io::Error::other("Disk quota exceeded"));
+                }
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    (report, flushed.into_inner())
+}
+
+#[test]
+fn a_file_whose_flush_fails_on_a_network_destination_is_failed_not_completed() {
+    let fixture = Fixture::new(&[
+        Entry::file("a.txt", b"first"),
+        Entry::file("b.txt", b"second"),
+        Entry::file("c.txt", b"third"),
+    ]);
+    let (report, flushed) = extract_flushing(
+        &fixture,
+        &ExtractionOptions::default(),
+        Volume::Network,
+        Some(1),
+    );
+    // Each file is flushed before it counts; the failed flush stops the job.
+    assert_eq!(flushed, [0, 1]);
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert!(
+        matches!(&report.error, Some(ArchiveError::Io(message)) if message.contains("b.txt") && message.contains("Disk quota exceeded")),
+        "{report:?}"
+    );
+    assert_eq!(report.completed_entries, [0]);
+    assert_eq!(report.files_written, 1);
+    assert!(!report.crc32_verified);
+    let incomplete = report.incomplete.expect("the failed file is reported");
+    assert_eq!(incomplete.entry_id, 1);
+    assert_eq!(incomplete.path, "b.txt");
+    assert_eq!(incomplete.bytes_written, 6);
+    assert!(!incomplete.replacing);
+    assert!(!fixture.output().join("c.txt").exists());
+}
+
+#[test]
+fn only_a_network_destination_flushes_each_new_file() {
+    // Entry 1 is the folder, which has no data to flush.
+    for (volume, expected) in [(Volume::Local, &[][..]), (Volume::Network, &[0, 2][..])] {
+        let fixture = Fixture::new(&[
+            Entry::file("a.txt", b"first"),
+            Entry::directory("folder/"),
+            Entry::file("folder/b.txt", b"second"),
+        ]);
+        let (report, flushed) =
+            extract_flushing(&fixture, &ExtractionOptions::default(), volume, None);
+        assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+        assert!(report.crc32_verified);
+        assert_eq!(flushed, expected, "{volume:?}");
+        assert_eq!(
+            fs::read(fixture.output().join("folder/b.txt")).unwrap(),
+            b"second"
+        );
+    }
+}
+
+#[test]
+fn a_network_destination_flushes_kept_both_and_replacing_files_too() {
+    let fixture = Fixture::new(&[
+        Entry::file("keep.txt", b"new keep"),
+        Entry::file("replace.txt", b"new replace"),
+    ]);
+    let existing = fixture.0.join("existing");
+    fs::create_dir(&existing).unwrap();
+    fs::write(existing.join("keep.txt"), b"old").unwrap();
+    fs::write(existing.join("replace.txt"), b"old").unwrap();
+    let options = ExtractionOptions {
+        placement: Placement::ExistingDirectory,
+        choices: BTreeMap::from([
+            ("keep.txt".to_owned(), ConflictChoice::KeepBoth),
+            ("replace.txt".to_owned(), ConflictChoice::Replace),
+        ]),
+        ..ExtractionOptions::default()
+    };
+    let (report, flushed) = extract_flushing(&fixture, &options, Volume::Network, None);
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(flushed, [0, 1]);
+    assert_eq!(report.kept_both.len(), 1);
+    assert_eq!(report.replaced.len(), 1);
+    assert_eq!(fs::read(existing.join("keep.txt")).unwrap(), b"old");
+    assert_eq!(
+        fs::read(existing.join("replace.txt")).unwrap(),
+        b"new replace"
+    );
+
+    // A failed flush keeps the file being replaced.
+    fs::write(existing.join("replace.txt"), b"old again").unwrap();
+    let (report, flushed) = extract_flushing(
+        &fixture,
+        &ExtractionOptions {
+            files: ConflictChoice::Replace,
+            choices: BTreeMap::new(),
+            ..options
+        },
+        Volume::Network,
+        Some(1),
+    );
+    assert_eq!(flushed, [0, 1]);
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.completed_entries, [0]);
+    assert!(
+        report
+            .incomplete
+            .as_ref()
+            .is_some_and(|entry| entry.replacing)
+    );
+    assert_eq!(
+        fs::read(existing.join("replace.txt")).unwrap(),
+        b"old again"
+    );
+    assert_eq!(fs::read(existing.join("keep.txt")).unwrap(), b"new keep");
 }
 
 #[test]
@@ -973,3 +1198,46 @@ fn oversized_darwin_download_mark_stops_review_and_extraction_before_writing() {
 mod mc_temporary;
 #[path = "extraction_tests/placement.rs"]
 mod placement;
+
+#[test]
+fn metadata_order_keeps_each_folder_together_and_archive_order_among_siblings() {
+    // RAR sorts a solid archive by extension, so a folder's files are spread
+    // through it. Path order would put "b/w.c" before "b/y.txt" and
+    // "flat-a.c" before "flat-b.txt", the reverse of the archive.
+    let archived = [
+        (0, "a/x.txt", EntryKind::File),
+        (1, "b/y.txt", EntryKind::File),
+        (2, "a/z.c", EntryKind::File),
+        (3, "b/w.c", EntryKind::File),
+        (4, "a", EntryKind::Directory),
+        (5, "b", EntryKind::Directory),
+        (6, "top.txt", EntryKind::File),
+        (7, "flat-b.txt", EntryKind::File),
+        (8, "flat-a.c", EntryKind::File),
+    ];
+    let mut entries: Vec<_> = archived
+        .iter()
+        .map(|&(entry_id, path, kind)| PlannedExtractionEntry {
+            entry_id,
+            path: path.to_owned(),
+            kind,
+            size: 0,
+        })
+        .collect();
+    subtree_order(&mut entries);
+    let order: Vec<_> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    assert_eq!(
+        order,
+        [
+            "a",
+            "a/x.txt",
+            "a/z.c",
+            "b",
+            "b/y.txt",
+            "b/w.c",
+            "top.txt",
+            "flat-b.txt",
+            "flat-a.c"
+        ]
+    );
+}

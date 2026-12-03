@@ -8,8 +8,9 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows title band and Windows Server 2025 clean-start Files toggle, and Linux light and dark client scenes |
 | [Inspector property layout](inspector-property-layout/README.md) | Folder and staged-item properties on macOS, Windows Server, GNOME Wayland, and Plasma Wayland |
 | [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Plasma Wayland |
+| [Archive path bar](archive-path-bar/README.md) | The selected path below the contents and one-click navigation to its ancestors |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
-| [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Menu labels, Search, and Close Archive on Windows and Linux X11, the GTK unsaved-changes prompt, and AppKit File → Close Archive |
+| [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Menu labels, Search, and Close Archive on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
 | [Close archive search](close-archive-search/README.md) | Clear a filter, hide Search, and reopen it with the command strip shown or hidden |
 | [Linux application menu keyboard access](desktop-menu-keyboard/README.md) | F10, Alt access keys, pointer switching, Search focus, and archive row menu priority |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
@@ -19,7 +20,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Linux Open With application chooser](linux-open-with/README.md) | Owned application dialogs on GNOME and Plasma Wayland, confirmed handoff, cancellation, and Stop |
 | [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Toolbar settings](toolbar-settings/README.md) | Linux X11, Mutter Wayland, and Plasma Wayland Settings, customization after restart, and Restore defaults |
-| [Toolbar visibility](toolbar-visibility/README.md) | Windows and Openbox X11 command-strip toggles, Linux restart and independent search, and the macOS AppKit regression |
+| [Toolbar visibility](toolbar-visibility/README.md) | Command-strip visibility on Windows, Openbox X11, GNOME Shell, and Plasma, with restart and Search focus on Wayland. AppKit visibility on macOS |
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |
 | [Archive workspace in Plasma Wayland](plasma-wayland/README.md) | View menu, pane motion, outside-window selection, compact Outline, and detached preview clipboard replay |
@@ -32,7 +33,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native unsaved-changes alert: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux x64 and ARM64 |
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
 | [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
-| [Archive context menus](archive-context-menu/README.md) | The AppKit and Win32 menus for a row, for the open folder and for a row outside the selection (the macOS ring), and the drawn Linux menu |
+| [Archive context menus](archive-context-menu/README.md) | AppKit, Win32, and Linux menus for archive rows and the open folder. Windows ARM64 and x64 Open with icons |
 | [ZIP rename](zip-rename/README.md) | Inline filename editing and the staged result on macOS 26, Windows and Linux |
 | [ZIP filename evidence](zip-name-evidence/README.md) | Verified conflict and explicit local-name selection across seven OS/architecture variants; representative macOS 26 native windows and Windows/Linux client scenes, with artifact/source/fixture provenance and the full verification matrix |
 | [ZIP filename decisions and UTF-8 copies](zip-filename-workflow/README.md) | 30 committed original PNGs from PR #131 covering ten reviewed scenes on macOS 26, Windows and Linux, including actual native Save As panels; all seven native variants have source-bound manifests and scene metadata |
@@ -64,6 +65,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Test an archive](archive-test/README.md) | The native alert for a damaged entry after Test Archive, with OK as the default and Select Damaged Entries: the AppKit sheet on macOS 26, the TaskDialog with the error icon on Windows and the libadwaita message dialog with Details on Linux |
 | [Copy items inside the archive](zip-copy-entries/README.md) | A staged copy with its marker, selected, with the platform copy name on macOS 26, Windows and Linux |
 | [Format support records in the inspector](format-support/README.md) | A scanned archive's Info tab with the provider's implementation and the reason saving is off, on macOS 26, Windows and Linux |
+| [Browse, create and edit RAR archives](rar-support/README.md) | RAR entry details and Info, the solid RAR 4 warning and review, the encrypted-archive alert, a staged deletion and rename, the canceled Replace review and the saved copy, on macOS 26, Windows and Linux |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Add or update a scene

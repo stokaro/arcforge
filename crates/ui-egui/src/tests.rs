@@ -856,6 +856,248 @@ fn save_as_replaces_the_existing_file_after_a_native_review() {
     assert_ne!(fs::read(&existing).unwrap(), b"older file");
 }
 
+/// A RAR 5 archive official RAR wrote, with three files, opened in a
+/// workspace from the fixture's folder.
+fn opened_rar(fixture: &Fixture, context: &egui::Context) -> (ArchiveWorkspace, PathBuf) {
+    let path = fixture.directory.join("fixture.rar");
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/rars/tests/fixtures/rar50/multifile.rar"
+        ),
+        &path,
+    )
+    .unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path.clone(), context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    (workspace, path)
+}
+
+fn entry_names(workspace: &ArchiveWorkspace) -> Vec<String> {
+    workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.clone())
+        .collect()
+}
+
+fn select_entry(workspace: &mut ArchiveWorkspace, name: &str) {
+    let index = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .entries
+        .iter()
+        .position(|entry| entry.name.display == name)
+        .unwrap();
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry == Some(index))
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+}
+
+#[test]
+fn a_rar_entry_is_deleted_and_saved_in_place() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, path) = opened_rar(&fixture, &context);
+    assert_eq!(
+        entry_names(&workspace),
+        ["hello.txt", "tiny.txt", "random_4k.bin"]
+    );
+    select_entry(&mut workspace, "tiny.txt");
+    let state = workspace.toolbar_state();
+    assert!(state.can_delete && !state.dirty && !state.can_save);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    let state = workspace.toolbar_state();
+    assert!(state.dirty && state.can_save && state.can_save_as);
+
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    assert!(workspace.native_picker_request.is_none());
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(workspace.status, "Saved fixture.rar · 1 removed");
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), path);
+    assert_eq!(document.snapshot.capabilities().format.id, "rar");
+    assert_eq!(entry_names(&workspace), ["hello.txt", "random_4k.bin"]);
+    let state = workspace.toolbar_state();
+    assert!(!state.dirty && !state.can_undo && !state.can_save);
+
+    // The saved file is an ordinary RAR archive, and nothing else is left
+    // beside it.
+    let reopened = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let names: Vec<_> = reopened
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["hello.txt", "random_4k.bin"]);
+    let mut files: Vec<_> = fs::read_dir(&fixture.directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    files.sort();
+    assert_eq!(files, ["fixture.rar", "fixture.zip"]);
+}
+
+#[test]
+fn a_rar_save_as_over_an_existing_file_waits_for_the_native_review() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, path) = opened_rar(&fixture, &context);
+    let original = fs::read(&path).unwrap();
+    select_entry(&mut workspace, "hello.txt");
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    let existing = fixture.directory.join("existing.rar");
+    fs::write(&existing, b"older file").unwrap();
+
+    workspace.start_save_as(existing.clone(), &context);
+    wait_for_save_review(&mut workspace);
+    assert_eq!(fs::read(&existing).unwrap(), b"older file");
+    assert_eq!(workspace.status, "Review the RAR metadata before saving.");
+    workspace.answer_save_review(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        existing
+    );
+    assert_eq!(entry_names(&workspace), ["tiny.txt", "random_4k.bin"]);
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(fs::read(&path).unwrap(), original);
+}
+
+/// A self-extracting RAR (#423) opens like the archive alone, and Info
+/// says that it is self-extracting and where the archive starts.
+#[test]
+fn a_self_extracting_rar_opens_and_info_shows_where_the_archive_starts() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let path = fixture.directory.join("setup.exe");
+    // The first bytes of a Windows program, not a RAR self-extractor module.
+    let mut bytes = b"MZ".to_vec();
+    bytes.resize(4_096, 0x90);
+    bytes.extend_from_slice(
+        &fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/rars/tests/fixtures/rar50/multifile.rar"
+        ))
+        .unwrap(),
+    );
+    fs::write(&path, &bytes).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(
+        entry_names(&workspace),
+        ["hello.txt", "tiny.txt", "random_4k.bin"]
+    );
+    let document = workspace.document.as_ref().unwrap();
+    let rows: Vec<_> = document
+        .properties
+        .format_details
+        .iter()
+        .map(|detail| format!("{}: {}", detail.label, detail.value))
+        .collect();
+    assert_eq!(
+        rows[..3],
+        [
+            "Version: RAR 5",
+            "Self-extracting: Yes",
+            "Archive starts at: byte 4,096"
+        ]
+    );
+    // It can be edited: a save keeps the program in front of the archive.
+    select_entry(&mut workspace, "tiny.txt");
+    assert!(workspace.toolbar_state().can_delete);
+}
+
+/// RAR names a folder without the trailing slash. Its record shares the
+/// folder's row instead of showing the folder a second time.
+#[test]
+fn a_rar_folder_record_shares_the_folder_row() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let path = fixture.directory.join("Field Notes.rar");
+    let hex: String = include_str!("../../../tests/fixtures/rar-field-notes.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    fs::write(&path, bytes).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    let document = workspace.document.clone().unwrap();
+    let expanded = ["Field Notes/", "Field Notes/Data/", "Field Notes/Journal/"]
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    let rows = document
+        .view_rows(
+            "",
+            None,
+            ViewMode::Outline,
+            &expanded,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let paths: Vec<_> = rows
+        .iter()
+        .map(|row| row_full_path(&document, *row))
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "Field Notes/",
+            "Field Notes/Data/",
+            "Field Notes/Data/readings.csv",
+            "Field Notes/Journal/",
+            "Field Notes/Journal/2026-11-28.txt",
+            "Field Notes/Journal/2026-11-29.txt",
+            "Field Notes/README.txt",
+        ]
+    );
+    let records: Vec<_> = rows
+        .iter()
+        .filter(|row| row.folder.is_some())
+        .map(|row| {
+            row.entry
+                .map(|index| document.row_entry(index).name.display.as_str())
+        })
+        .collect();
+    assert_eq!(
+        records,
+        [
+            Some("Field Notes"),
+            Some("Field Notes/Data"),
+            Some("Field Notes/Journal")
+        ]
+    );
+}
+
 fn wait_for_save_review(workspace: &mut ArchiveWorkspace) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while workspace.current.is_some() && workspace.save_review.is_none() {
@@ -1854,6 +2096,53 @@ fn archive_path_follows_the_selected_file_and_opens_its_parent_folder() {
     finish_job(&mut workspace);
     workspace.open_archive_path_level(0, &context);
     assert!(workspace.folder.is_none());
+}
+
+#[test]
+fn opening_an_archive_path_ancestor_clears_a_selection_hidden_in_that_folder() {
+    let fixture = Fixture::new(b"Documents/Notes/Guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.navigate(Some("Documents/Notes/".into()), &context);
+    finish_job(&mut workspace);
+    workspace.native_archive_path_bounds = Some(egui::Rect::ZERO);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+
+    workspace.open_archive_path_level(1, &context);
+    finish_job(&mut workspace);
+
+    assert!(matches!(workspace.rows.as_slice(), [row] if row.folder.is_some()));
+    assert_eq!(workspace.selection_count(), 0);
+    let (_, folders, file) = workspace.native_archive_path().unwrap();
+    assert_eq!(folders, ["fixture.zip", "Documents"]);
+    assert_eq!(file, None);
+}
+
+#[test]
+fn archive_path_keeps_the_sole_selection_after_additive_deselect() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Documents/Notes/Guide.txt", b"guide"),
+            (b"Other.txt", b"other"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::List, &context);
+    finish_job(&mut workspace);
+
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::COMMAND, &context);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::COMMAND, &context);
+
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    assert_eq!(
+        workspace.archive_path_focus(),
+        (Some("Documents/Notes"), Some("Guide.txt"))
+    );
 }
 
 #[test]
@@ -3457,6 +3746,35 @@ fn stale_preview_and_cancelled_error_cannot_overwrite_current_selection() {
 }
 
 #[test]
+fn clearing_the_selection_removes_the_preview_from_the_status() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    assert!(workspace.preview.is_some());
+    assert!(
+        workspace.status.starts_with("Previewed "),
+        "{}",
+        workspace.status
+    );
+    workspace.clear_selection();
+    assert!(workspace.preview.is_none());
+    assert_eq!(workspace.status, "");
+
+    // A status set after the preview stays when the preview goes.
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    workspace.status = "Copied 1 item".into();
+    workspace.clear_selection();
+    assert_eq!(workspace.status, "Copied 1 item");
+}
+
+#[test]
 fn choosing_name_evidence_preserves_selection_staged_edits_and_original_bytes() {
     let fixture = Fixture::name_evidence();
     let before = fs::read(&fixture.path).unwrap();
@@ -3798,6 +4116,7 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         entries_planned: 1,
         completed_entries: vec![0],
         files_written: 1,
+        links_created: 0,
         directories_created: 0,
         directories_merged: 0,
         replaced: Vec::new(),
@@ -5608,6 +5927,77 @@ fn desktop_view_menu_hides_and_restores_the_toolbar_across_restarts() {
     let restored = render(&mut workspace);
     assert!(painted_text_rect(&restored, "Open").is_some());
     assert!(painted_text_rect(&restored, "Close search").is_some());
+}
+
+#[test]
+fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
+    use egui::{Event, Key, Modifiers, PointerButton};
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_desktop_toolbar = false;
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 780.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                workspace.show_desktop_menu_bar(ui);
+                workspace.desktop_toolbar(ui);
+                desktop_menu::finish_menu_keyboard_focus(ui.ctx());
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(&mut workspace, vec![Event::Text("guide".into())]);
+    assert_eq!(workspace.query, "guide");
+
+    render(
+        &mut workspace,
+        vec![
+            Event::ModifiersChanged(Modifiers::ALT),
+            Event::Key {
+                key: Key::V,
+                physical_key: Some(Key::V),
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::ALT,
+            },
+            Event::ModifiersChanged(Modifiers::NONE),
+        ],
+    );
+    render(&mut workspace, vec![]);
+    let menu = render(&mut workspace, vec![]);
+    let (label, _) = painted_text_rect(&menu, "Show toolbar").expect("visible View action");
+    let position = label.center();
+    render(&mut workspace, vec![Event::PointerMoved(position)]);
+    for pressed in [true, false] {
+        render(
+            &mut workspace,
+            vec![Event::PointerButton {
+                pos: position,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+
+    assert!(workspace.show_desktop_toolbar);
+    assert!(!egui::Popup::is_any_open(&context));
+    render(&mut workspace, vec![Event::Text("x".into())]);
+    assert_eq!(workspace.query, "guidex");
 }
 
 #[test]
@@ -7843,6 +8233,8 @@ mod native_paths;
 mod open_failure;
 mod open_with;
 mod palette;
+#[cfg(feature = "native-capture")]
+mod rar_capture;
 mod relocation;
 mod staged_changes;
 mod support;
@@ -8859,4 +9251,56 @@ fn progress_shows_bytes_alone_when_the_total_is_unknown() {
     );
     // A recorded size that the data passes is not a total either.
     assert_eq!(bytes_progress(2048, 1024), "2.0 KiB");
+}
+
+#[test]
+fn cell_text_that_does_not_fit_ends_or_breaks_with_an_ellipsis() {
+    let context = egui::Context::default();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        let measure = |text: &str| {
+            ui.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(
+                        text.to_owned(),
+                        typography::regular(METRICS.body),
+                        egui::Color32::WHITE,
+                    )
+                    .size()
+                    .x
+            })
+        };
+        let name = "2026-11-29.txt";
+        let full = measure(name);
+        assert_eq!(elide(ui, name, full, Elision::End), name);
+        assert_eq!(elide(ui, name, full + 10.0, Elision::Middle), name);
+
+        let width = full * 0.7;
+        let end = elide(ui, name, width, Elision::End);
+        assert!(
+            end.ends_with('…') && name.starts_with(end.trim_end_matches('…')),
+            "{end}"
+        );
+        assert!(measure(&end) <= width, "{end}");
+        let middle = elide(ui, name, width, Elision::Middle);
+        let (head, tail) = middle.split_once('…').expect("ellipsis");
+        assert!(name.starts_with(head) && name.ends_with(tail), "{middle}");
+        assert!(
+            tail.ends_with(".txt") || tail.len() >= head.len() - 1,
+            "{middle}"
+        );
+        assert!(measure(&middle) <= width, "{middle}");
+        // One more character would no longer fit.
+        assert!(measure(&format!("{}…", &name[..end.len() - '…'.len_utf8() + 1])) > width);
+
+        // Cuts fall between characters, never inside one.
+        let wide = "Привет 𐐷 мир.txt";
+        for share in [0.2, 0.5, 0.8] {
+            for elision in [Elision::End, Elision::Middle] {
+                let cut = elide(ui, wide, measure(wide) * share, elision);
+                assert!(cut.contains('…'), "{cut}");
+            }
+        }
+        assert_eq!(elide(ui, name, 0.0, Elision::Middle), "…");
+    });
+    output.textures_delta.clear();
 }

@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::rar::RarWriteOptions;
 use super::stream::{StreamFormat, StreamWriteOptions};
 use super::{ArchiveError, ArchiveSnapshot, CancellationToken, NewArchiveInputs, StreamLimits};
 
@@ -41,6 +42,8 @@ pub enum CreateFormat {
     Zip,
     /// One file as a single-file compressed stream (#80).
     Stream(StreamWriteOptions),
+    /// A RAR archive (#83).
+    Rar(RarWriteOptions),
 }
 
 impl CreateFormat {
@@ -57,6 +60,7 @@ impl CreateFormat {
         match self {
             Self::Zip => "zip",
             Self::Stream(options) => options.format.extension(),
+            Self::Rar(_) => "rar",
         }
     }
 }
@@ -131,6 +135,11 @@ pub fn check_creation_options(
         CreateFormat::Stream(stream) => {
             super::stream::check_stream_creation(inputs, stream, options.skip_problems, cancel)
         }
+        // Nor to a RAR archive: it has no time or size limit, reports
+        // progress and stops when cancelled.
+        CreateFormat::Rar(rar) => {
+            super::rar::check_rar_creation(inputs, rar, options.skip_problems, cancel)
+        }
     }
 }
 
@@ -147,10 +156,11 @@ pub fn check_creation(
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
         CreateFormat::Stream(_) => super::stream::new_stream_destination(destination).map(|_| ()),
+        CreateFormat::Rar(_) => super::rar::new_rar_destination(destination).map(|_| ()),
     }
 }
 
-/// Create a ZIP or a stream at an unused destination, rechecking each
+/// Create a ZIP, a stream or a RAR archive at an unused destination, rechecking each
 /// selected file against the input plan and verifying the output before
 /// publication. Progress bytes are uncompressed and are counted separately
 /// in each phase.
@@ -170,6 +180,14 @@ pub fn create_archive(
             inputs,
             destination,
             stream,
+            options.skip_problems,
+            cancel,
+            progress,
+        ),
+        CreateFormat::Rar(rar) => super::rar::create_rar(
+            inputs,
+            destination,
+            rar,
             options.skip_problems,
             cancel,
             progress,

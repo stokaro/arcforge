@@ -219,7 +219,7 @@ pub(super) fn convert(
         }
         write_metadata_policy(&mut text, plan.metadata_policy);
         if let Some(rewrite) = rewrite {
-            text.push_str(&rewrite_review::text(&rewrite));
+            text.push_str(&rewrite_review::text(snapshot, &rewrite));
         }
         text.push_str("No output was created. Reuse the same policy and metadata revision to save the conversion.\n");
         return Output { code: 0, text };
