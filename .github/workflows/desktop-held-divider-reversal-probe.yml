@@ -1,0 +1,110 @@
+name: Desktop held divider reversal probe
+
+on:
+  push:
+    branches: [probe/desktop-held-divider-reversal]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 18
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: aarch64-apple-darwin
+          save-if: false
+      - name: Build ArcForge
+        run: cargo build --locked --target "$TARGET" -p arcforge
+      - name: Collapse and reopen both dividers in one held gesture
+        run: |
+          out="$RUNNER_TEMP/sidebar-visual"
+          mkdir -p "$out/settings"
+          python3 - "$out" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          places = []
+          for number in range(1, 33):
+              label = f"Saved folder {number:02}"
+              folder = out / "locations" / label
+              folder.mkdir(parents=True)
+              places.append({"label": label, "path": {"encoding": "unix-bytes-hex", "value": os.fsencode(folder).hex()}})
+          (out / "settings" / "settings.json").write_text(json.dumps({
+              "appearance": "light", "pane_sizes": {"favorites": 230, "inspector": 300},
+              "favorite_places": places,
+          }))
+          PY
+          swiftc scripts/check_macos_reversible_dividers.swift -o "$RUNNER_TEMP/arcforge-sidebar-probe"
+          export ARCFORGE_PROBE_SOURCE="$(git rev-parse HEAD^)"
+          "$RUNNER_TEMP/arcforge-sidebar-probe" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" "$out"
+      - name: Upload composed frames
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-reversible-dividers
+          path: |
+            ${{ runner.temp }}/sidebar-visual/*.png
+            ${{ runner.temp }}/sidebar-visual/sidebar.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: x86_64-pc-windows-msvc
+          save-if: false
+      - name: Verify the application source and build ArcForge
+        shell: pwsh
+        run: |
+          $source = git rev-parse HEAD^
+          git diff --exit-code $source HEAD -- apps crates Cargo.toml Cargo.lock vendor
+          if ($LASTEXITCODE -ne 0) { throw 'The replay checkout changed the application source.' }
+          $source | Set-Content -LiteralPath "$env:RUNNER_TEMP/application-source.txt" -Encoding ascii
+          cargo build --locked --target $env:TARGET -p arcforge
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Reverse both held divider drags
+        shell: pwsh
+        run: |
+          ./scripts/check_windows_divider_reversal.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
+            -Output "$env:RUNNER_TEMP/divider"
+      - name: Upload composed frames
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-reversible-dividers
+          path: |
+            ${{ runner.temp }}/divider/*.png
+            ${{ runner.temp }}/divider/divider.json
+            ${{ runner.temp }}/application-source.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Remove the Windows capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
