@@ -222,12 +222,13 @@ function Wait-For([string]$Name, [scriptblock]$Probe, [int]$Seconds = 10) {
     throw "Timed out waiting for $Name."
 }
 
-function Find-Control([IntPtr]$Window, [string]$Name, [switch]$Toolbar) {
+function Find-Control([IntPtr]$Window, [string]$Name, [switch]$Toolbar, [switch]$AutomationOnly) {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
     $frame = [ToolbarDesktop]::Frame($Window)
     foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
+        if ($AutomationOnly) { return $item }
         $bounds = $item.Current.BoundingRectangle
         if ($bounds.IsEmpty -or $bounds.Width -le 0 -or $bounds.Height -le 0 -or $item.Current.IsOffscreen) { continue }
         if ($Toolbar -and ($bounds.Top -gt ($frame.Top + 86) -or $bounds.Top -lt ($frame.Top + 25))) { continue }
@@ -238,7 +239,7 @@ function Find-Control([IntPtr]$Window, [string]$Name, [switch]$Toolbar) {
 
 function Activate-AccessibleControl([IntPtr]$Window, [string]$Name) {
     $item = Wait-For "the Settings accessibility control named $Name" {
-        $control = Find-Control $Window $Name
+        $control = Find-Control $Window $Name -AutomationOnly
         if ($control -and $control.Current.IsEnabled) { $control }
     }
     $action = $null
@@ -307,6 +308,13 @@ function Show-Settings([IntPtr]$Main, [int]$ProcessId) {
         $children = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
         $report.settings_uia_initial.root_name = $root.Current.Name
         $report.settings_uia_initial.descendant_count = $children.Count
+        $report.settings_uia_initial.controls = @($children | ForEach-Object {
+            $current = $_.Current
+            @{
+                name = $current.Name; role = $current.ControlType.ProgrammaticName
+                enabled = $current.IsEnabled; offscreen = $current.IsOffscreen
+            }
+        })
         try {
             Activate-AccessibleControl $window 'Toolbar'
         } catch {
@@ -315,7 +323,7 @@ function Show-Settings([IntPtr]$Main, [int]$ProcessId) {
         }
         $exposed = @{}
         foreach ($name in @('Toolbar', 'Text only', 'Open', 'Show Files', 'Restore defaults')) {
-            $item = Wait-For "the Settings accessibility control named $name" { Find-Control $window $name }
+            $item = Wait-For "the Settings accessibility control named $name" { Find-Control $window $name -AutomationOnly }
             $exposed[$name] = $item.Current.ControlType.ProgrammaticName
         }
         $report.settings_control_types = $exposed
