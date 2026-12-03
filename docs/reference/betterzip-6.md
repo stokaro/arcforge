@@ -530,8 +530,10 @@ fit move into the More commands menu, retaining split menus and disabled state.
 View > Hide toolbar removes the entire command strip and saves the choice.
 View > Show toolbar restores the customized buttons in their previous order.
 The application menu and its command routes stay available when the strip is
-hidden. Ctrl+F or Edit > Search archive opens an independent search row with
-its own Close search action. An active search stays open through either toggle.
+hidden. Ctrl+F or Edit > Search archive opens an independent search row. Its
+Close search button clears the active filter and hides the row. Hiding or
+showing the command strip preserves the open search and its query.
+[Close search captures](../../screenshots/close-archive-search/README.md)
 The workspace's existing renderer supplies the Settings content because the
 current Windows and Linux shells expose no native preferences page. The OS
 provides the secondary window frame. Mac toolbar customization stays with AppKit.

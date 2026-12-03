@@ -1,0 +1,107 @@
+{
+  "status": "failed",
+  "stages": [
+    {
+      "stage": "01-active-filter",
+      "present": [
+        "close",
+        "readmetxt"
+      ],
+      "absent": [
+        "guidetxt"
+      ],
+      "frame_pixels": [
+        946,
+        652
+      ]
+    },
+    {
+      "stage": "02-search-closed",
+      "present": [
+        "readmetxt",
+        "guidetxt"
+      ],
+      "absent": [
+        "close"
+      ],
+      "frame_pixels": [
+        946,
+        652
+      ]
+    }
+  ],
+  "fixture_sha256": "90bedfc9f3f023c97a88e97888537a8e16e9281360bc5c7c87a8a9c26a60f1a3",
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "harness_commit": "4c4e890255074561cd9b197c091b87da59e6b843",
+  "input": "Win32 keyboard and pointer events",
+  "source_commit": "919bb22e3527a24ae4116d3f204ce69cf917056d",
+  "observation": "Composed DWM window, Search row and archive table",
+  "last_ocr": [
+    "-",
+    "010-dev",
+    "100%",
+    "10:30:00",
+    "14",
+    "2",
+    "2026-01-15",
+    "7b",
+    "9d",
+    "<p",
+    ">",
+    "@",
+    "[f)",
+    "a",
+    "an",
+    "and",
+    "arcforge",
+    "archive",
+    "archives",
+    "bytes",
+    "comment",
+    "compressed",
+    "desktop",
+    "documents",
+    "downloads",
+    "dp",
+    "e]",
+    "edit",
+    "entries",
+    "file",
+    "files",
+    "go",
+    "guidetxt",
+    "help",
+    "hex",
+    "info",
+    "item",
+    "its",
+    "kind",
+    "metadata",
+    "modified",
+    "name",
+    "no",
+    "outline",
+    "plain",
+    "preview",
+    "properties",
+    "ratic",
+    "readmetxt",
+    "rows",
+    "s",
+    "search",
+    "searchzip",
+    "see",
+    "select",
+    "size",
+    "text",
+    "ti",
+    "to",
+    "view",
+    "visible",
+    "vv",
+    "y",
+    "zip",
+    "\u00a9",
+    "\u00bb"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "source_commit": "919bb22e3527a24ae4116d3f204ce69cf917056d",
+  "desktop": "KDE",
+  "architecture": "aarch64",
+  "requested_client": [
+    900,
+    700
+  ],
+  "theme": "light",
+  "toolbar_visible": false,
+  "stages": [
+    "01-active-filter.png",
+    "02-search-closed.png",
+    "03-search-reopened.png"
+  ],
+  "source_unchanged": true,
+  "native_wayland": true
+}
