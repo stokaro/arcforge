@@ -280,63 +280,93 @@ the table.
 The run below was on a quiet Linux machine: Intel Xeon E-2276G, 6 logical
 CPUs, 15 GiB, Ubuntu 24.04.4 (Linux 7.0), in a Debian 12 container
 (`rust:1.100-bookworm` with Rust 1.100.1), with RAR 7.23 and UnRAR 7.23 for
-Linux x64 from rarlab.com. The load average was 1.8 when it started; the
-rest is the benchmark's own threads. Report:
+Linux x64 from rarlab.com, on 3 December 2026 with no other work on the
+machine. The copy with #403 ran twice back to back; the load average was
+0.9 when the first run started, and the rest is the benchmark's own
+threads. The table is the first of those runs. Report:
 `research/rars-eval/results/bench-linux-x86_64.json`.
 
 | Create | Tool | Wall | CPU | Size | vs RAR size | Peak memory |
 | --- | --- | --- | --- | --- | --- | --- |
-| m1 | RAR 7.23 | 0.94 s | 2.4 s | 39.84 MB | | 268 MiB |
-| m1 | rars | 0.69 s | 2.1 s | 40.19 MB | +0.9 % | 66 MiB |
-| m2 | RAR 7.23 | 2.02 s | 7.1 s | 38.34 MB | | 295 MiB |
-| m2 | rars | 1.81 s | 8.0 s | 38.44 MB | +0.3 % | 60 MiB |
-| m3 | RAR 7.23 | 2.57 s | 9.4 s | 37.53 MB | | 295 MiB |
-| m3 | rars, RAR-like | 4.52 s | 19.4 s | 37.76 MB | +0.6 % | 409 MiB |
-| m3 | rars, own ladder | 10.5 s | 55.0 s | 35.62 MB | −5.1 % | 492 MiB |
-| m4 | RAR 7.23 | 5.56 s | 22.5 s | 36.74 MB | | 569 MiB |
-| m4 | rars, RAR-like | 7.21 s | 29.0 s | 36.83 MB | +0.3 % | 436 MiB |
-| m4 | rars, own ladder | 18.7 s | 77.1 s | 35.50 MB | −3.4 % | 503 MiB |
-| m5 | RAR 7.23 | 6.45 s | 27.6 s | 36.70 MB | | 569 MiB |
-| m5 | rars, RAR-like | 10.1 s | 37.1 s | 36.79 MB | +0.2 % | 489 MiB |
-| m5 | rars, own ladder | 23.3 s | 106 s | 35.45 MB | −3.4 % | 583 MiB |
-| m3 solid | RAR 7.23 | 2.91 s | 11.6 s | 36.93 MB | | 291 MiB |
-| m3 solid | rars, RAR-like | 6.26 s | 25.3 s | 37.21 MB | +0.8 % | 467 MiB |
-| m3 solid | rars, own ladder | 15.5 s | 66.9 s | 34.99 MB | −5.3 % | 529 MiB |
+| m1 | RAR 7.23 | 0.93 s | 2.4 s | 39.84 MB | | 268 MiB |
+| m1 | rars | 0.61 s | 1.9 s | 40.19 MB | +0.9 % | 68 MiB |
+| m2 | RAR 7.23 | 1.92 s | 6.7 s | 38.34 MB | | 295 MiB |
+| m2 | rars | 1.69 s | 7.6 s | 38.44 MB | +0.3 % | 63 MiB |
+| m3 | RAR 7.23 | 2.55 s | 9.1 s | 37.53 MB | | 295 MiB |
+| m3 | rars, RAR-like | 2.39 s | 11.8 s | 37.68 MB | +0.4 % | 374 MiB |
+| m3 | rars, own ladder | 9.63 s | 51.2 s | 35.62 MB | −5.1 % | 497 MiB |
+| m4 | RAR 7.23 | 5.10 s | 20.8 s | 36.74 MB | | 569 MiB |
+| m4 | rars, RAR-like | 3.74 s | 18.8 s | 36.88 MB | +0.4 % | 406 MiB |
+| m4 | rars, own ladder | 16.7 s | 71.2 s | 35.50 MB | −3.4 % | 530 MiB |
+| m5 | RAR 7.23 | 6.03 s | 25.7 s | 36.70 MB | | 569 MiB |
+| m5 | rars, RAR-like | 6.56 s | 27.6 s | 36.68 MB | −0.1 % | 523 MiB |
+| m5 | rars, own ladder | 21.2 s | 99.0 s | 35.45 MB | −3.4 % | 577 MiB |
+| m3 solid | RAR 7.23 | 2.86 s | 10.9 s | 36.93 MB | | 291 MiB |
+| m3 solid | rars, RAR-like | 3.34 s | 12.7 s | 37.09 MB | +0.4 % | 313 MiB |
+| m3 solid | rars, own ladder | 13.8 s | 51.7 s | 34.99 MB | −5.3 % | 387 MiB |
 
 Levels 1 and 2 are the same in both tunings. With the RAR-like tuning each
-level packs within 0.9 percent of RAR's size at that level. rars is faster
-than RAR in wall time at levels 1 and 2, and uses 0.9 and 1.1 times its CPU
-time there. At levels 3 to 5 it takes 1.3 to 2.2 times RAR's wall time and
-1.3 to 2.2 times its CPU time; solid level 3 is the slowest case. It uses
-less memory than RAR except at level 3. rars's own ladder packs 3 to 5
-percent smaller than RAR at 3.4 to 5.9 times its CPU time. Stock 0.13.2 had
-only its own ladder; in its recorded run, level 3 took 8.8 times RAR's wall
-time. Closing the remaining gap needs encoder work on the match finder and a
-parallel lazy parse (#403).
+level packs within 0.9 percent of RAR's size at that level, and levels 3 to
+5 within 0.5 percent. rars is faster than RAR in wall time at levels 1 to
+4, 9 percent slower at level 5 and 17 percent slower at solid level 3. It
+uses 0.8 to 1.16 times RAR's CPU time at every level but non-solid level 3,
+where it uses 1.3 times. It uses less memory than RAR except at level 3.
+rars's own ladder packs 3 to 5 percent smaller than RAR at 3.4 to 5.6 times
+its CPU time. Stock 0.13.2 had only its own ladder; in its recorded run,
+level 3 took 8.8 times RAR's wall time.
+
+#403 set a target of 1.2 times RAR's wall and CPU time for levels 3 to 5
+and solid level 3, at sizes within 1 percent of RAR's. The ratios to RAR,
+wall / CPU, before #403 (one run of the copy at the parent commit, the same
+day) and in both runs with it:
+
+| Level | Before #403 | With #403, run 1 | With #403, run 2 |
+| --- | --- | --- | --- |
+| m3 | 1.61 / 2.01 | 0.94 / 1.30 | 1.00 / 1.36 |
+| m4 | 1.30 / 1.24 | 0.73 / 0.90 | 0.78 / 0.91 |
+| m5 | 1.56 / 1.34 | 1.09 / 1.08 | 1.09 / 1.07 |
+| m3 solid | 2.18 / 2.22 | 1.17 / 1.16 | 1.17 / 1.17 |
+
+Every case but non-solid level 3 meets it. Non-solid level 3 is as fast as
+RAR in wall time but uses 1.3 times its CPU time; in two earlier runs of the
+same non-solid code it used 1.25 times, so the miss is not noise. rars
+spends that time on the 32 MiB of text: 8.0 s against RAR's 3.2 s when the
+subsets are packed one at a time, while RAR spends 2.6 s on the random data
+that rars stores almost for free. Of rars's 8.0 s, 1.5 s seed the trees of
+the jobs that run side by side, which a single thread does not need
+(6.1 s); the rest is the tree search and pricing. The 1,000 small files cost
+1.1 s against RAR's 0.4 s; on one thread they cost 0.84 s, so 0.3 s goes
+into coding them in groups of six across the threads. Official UnRAR 7.23
+tests every archive rars made in the second run without an error. The
+RAR-like archives of levels 3 to 5 and solid level 3 come out byte for byte
+the same on 1, 2 and 3 threads as on 6, and those of level 3, solid or not,
+on 4 and 5 threads too.
 
 | Read | Tool | Wall | CPU | Peak memory |
 | --- | --- | --- | --- | --- |
-| List (m3) | rars / UnRAR | 2.3 / 5.6 ms | 2 / 6 ms | 4.8 / 3.4 MiB |
-| Test (m3) | rars / UnRAR | 162 / 219 ms | 294 / 362 ms | 67 / 43 MiB |
-| Extract all (m3) | rars / UnRAR | 321 / 304 ms | 391 / 448 ms | 67 / 42 MiB |
-| Extract one file (m3) | rars / UnRAR | 3.2 / 7.1 ms | 3 / 7 ms | 6.7 / 7.7 MiB |
-| List (m3 solid) | rars / UnRAR | 2.3 / 5.1 ms | 2 / 5 ms | 4.8 / 3.4 MiB |
-| Test (m3 solid) | rars / UnRAR | 177 / 303 ms | 409 / 525 ms | 122 / 43 MiB |
-| Extract all (m3 solid) | rars / UnRAR | 232 / 325 ms | 570 / 544 ms | 131 / 43 MiB |
-| Extract one file (m3 solid) | rars / UnRAR | 123 / 177 ms | 301 / 330 ms | 116 / 41 MiB |
+| List (m3) | rars / UnRAR | 2.6 / 5.2 ms | 2 / 5 ms | 6.5 / 3.7 MiB |
+| Test (m3) | rars / UnRAR | 172 / 221 ms | 309 / 373 ms | 68 / 43 MiB |
+| Extract all (m3) | rars / UnRAR | 279 / 282 ms | 339 / 432 ms | 69 / 43 MiB |
+| Extract one file (m3) | rars / UnRAR | 2.8 / 6.7 ms | 3 / 7 ms | 8.3 / 7.6 MiB |
+| List (m3 solid) | rars / UnRAR | 2.0 / 5.4 ms | 2 / 5 ms | 6.3 / 3.8 MiB |
+| Test (m3 solid) | rars / UnRAR | 156 / 242 ms | 392 / 462 ms | 126 / 43 MiB |
+| Extract all (m3 solid) | rars / UnRAR | 218 / 303 ms | 528 / 517 ms | 129 / 42 MiB |
+| Extract one file (m3 solid) | rars / UnRAR | 145 / 172 ms | 299 / 321 ms | 120 / 41 MiB |
 
 rars is faster than UnRAR in wall time in every read operation but one:
-extracting the whole non-solid archive takes 6 percent longer. It uses more
-memory, up to 131 MiB against UnRAR's 43 MiB on the solid archive. The
-archives read here were made by RAR.
+extracting the whole non-solid archive takes about as long in both, and
+rars took up to 5 percent longer there in other runs. It uses more memory,
+up to 129 MiB against UnRAR's 42 MiB on the solid archive. The archives
+read here were made by RAR.
 
 The same benchmark ran on the Apple M3 Pro of the recorded run
 (`results/bench-macos-arm64.json`) while that machine was shared with other
 work (load average above 50 on 11 cores), so only its sizes and CPU times
-are worth comparing. rars's archives had the same sizes as on Linux. Against RAR 7.23
-for macOS, the RAR-like tuning used 0.7 times RAR's CPU time at level 1 and
-1.3 to 2.8 times at levels 2 to 5, and the own ladder 3.8 to 9.1 times. rars
-was faster than UnRAR in wall time in every read operation there.
+are worth comparing. That run predates #403. rars's archives had the same
+sizes as on Linux. Against RAR 7.23 for macOS, the RAR-like tuning used 0.7
+times RAR's CPU time at level 1 and 1.3 to 2.8 times at levels 2 to 5, and
+the own ladder 3.8 to 9.1 times. rars was faster than UnRAR in wall time in
+every read operation there.
 
 ## CI evidence
 

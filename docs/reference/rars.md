@@ -88,6 +88,68 @@ level lands within 0.9 percent of RAR 7.23's size at that level; see the
   UnRAR reads.
 - Issue: #399.
 - Upstream: [bitplane/rars#1001](https://github.com/bitplane/rars/pull/1001).
+- Later: #403 changed the settings of levels 3 to 5 and the filter choice
+  of levels 4 and 5; see
+  [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5).
+
+### Faster RAR-like levels 3 to 5
+
+The `RarLike` levels 3 to 5 took 1.3 to 2.2 times RAR 7.23's wall and CPU
+time on the benchmark set. Most of that time went into the optimal parse:
+the binary-tree search, mostly at positions of text whose matches stay
+short; pricing every position two or three times; and, on several threads,
+seeding each job's tree from the dictionary before it, which costs about as
+much as parsing the run. Three changes bring the levels close to RAR's
+time at about the same sizes:
+
+- The tree search can give up early (`EncodeOptions::tree_impatience`, the
+  `Cut` of `TreeMatchFinder`). At 1, a node that leaves the longest match
+  shorter than six bytes counts as four of the descent's budget; at 2, a
+  hash collision also ends the descent. On the benchmark set, leaving out
+  what the rest of such a descent would find costs little in size. The
+  rule depends only on the nodes a descent has visited, so a tree seeded
+  for a run still holds what the parse before it built, and the output is
+  the same at any thread count. The default, 0, is the old search, and the
+  `Rars` levels keep it.
+- New `RarLike` settings: level 3 searches 8 candidates at impatience 2,
+  level 4 12 candidates and level 5 12 with a nice length of 128, both at
+  impatience 1. Levels 3 and 4 price once and level 5 twice, with flat
+  prices on the first pass. Level 3 still judges filters from byte
+  statistics. Levels 4 and 5 search more than 8 candidates, so they run
+  sample encodes again; on the benchmark set that packs 0.13 percent
+  smaller for about 4 percent more time.
+- A solid archive joins runs into one job while every thread still has a
+  job, the windows fit the budget, and the chain still takes at least two
+  waves (`solid_runs_per_job`), as independent members already joined runs.
+  A job of several runs seeds once and parses straight on. The two waves
+  keep the first members reaching the output before the last are read. Each
+  run still starts its own filter segment, and a run joins a job only where
+  it starts on the job's grid of noise cells, so the archive is the same as
+  with one run a job.
+
+On the benchmark set each level now lands within 0.5 percent of RAR's size
+and takes 0.73 to 1.17 times its wall time and 0.90 to 1.17 times its CPU
+time, except non-solid level 3, which uses 1.25 to 1.36 times RAR's CPU
+time over four runs, short of #403's target of 1.2; see the
+[evaluation](../verification/rars-evaluation.md#benchmarks).
+
+- Files: `src/codec/match_finder.rs` (`Cut`, the impatient descent),
+  `src/codec/rar50/encoder.rs` (`EncodeOptions::tree_impatience`),
+  `src/codec/rar20/encoder.rs` (the new cut type),
+  `src/rar50/write/filter_policy.rs` (the settings),
+  `src/rar50/write/compress.rs` (`solid_runs_per_job`, joined solid jobs).
+- Tests: in `src/codec/match_finder.rs`,
+  `an_impatient_descent_counts_a_node_that_leaves_the_match_short_as_four`,
+  `the_most_impatient_descent_ends_at_a_hash_collision`, and
+  `a_seed_tree_hands_each_run_the_tree_it_would_have_seeded` at impatience 0
+  to 2; in `src/rar50/write/compress.rs`,
+  `solid_runs_are_joined_only_while_every_thread_keeps_a_job` and
+  `solid_runs_code_alike_on_any_thread_count` with impatient trees and 1, 2,
+  3 and 8 threads; the settings in `tuning_tests` of
+  `src/rar50/write/filter_policy.rs`. No golden archive changed: they use
+  the `Rars` levels or older formats.
+- Issue: #403.
+- Upstream: not offered yet.
 
 ### Start a solid stream where RAR does
 

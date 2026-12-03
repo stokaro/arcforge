@@ -78,8 +78,10 @@ drops it when it updates the archive.
   untested, so ArcForge does not offer it until a test covers it.
 
 With the RAR-like tuning, levels 1 and 2 create archives as fast as official
-RAR, and levels 3 to 5 take 1.3 to 2.2 times its wall and CPU time on a quiet
-machine. That is acceptable for adoption; the encoder work is a follow-up.
+RAR. At adoption levels 3 to 5 took 1.3 to 2.2 times its wall and CPU time
+on a quiet machine. Since #403 they take 0.73 to 1.17 times its wall time
+and 0.90 to 1.17 times its CPU time, except non-solid level 3, which uses
+1.25 to 1.36 times its CPU time.
 
 ### Editing: adopt, through ArcForge's copy
 

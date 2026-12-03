@@ -444,7 +444,7 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 | rar15 | partial | unsupported |  | RAR 1.5 compression; no current RAR writes it. |
 | rar20 | partial | unsupported |  | RAR 2.0 compression, with audio and multimedia filters; no current RAR writes it. |
 | rar29 | partial | partial |  | RAR 2.9 to 4 compression: LZ with RarVM filters, and PPMd. New RAR 4 archives use it. |
-| rar5 | partial | partial | #403 | RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes; levels 3 to 5 still take longer than RAR (#403). |
+| rar5 | partial | partial | #403 | RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes; levels 3 to 5 take within 1.2 times RAR's time, except the CPU time of non-solid level 3, about 1.3 times (#403). |
 | rar7 | partial | planned | #83, #405 | RAR 7 compression. Dictionaries up to 4 GiB are read, as official RAR allows by default; a larger one is refused for its entry (#405). |
 
 ## Pending formats
