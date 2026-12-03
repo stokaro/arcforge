@@ -9,7 +9,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 BRAND = Path(__file__).resolve().parents[1] / "assets" / "brand"
-MACOS_ARTWORK = BRAND / "macos" / "ArcForge-Thaw.png"
+MACOS_ICON = BRAND / "macos" / "ArcForge.icon"
+MACOS_ARTWORK = MACOS_ICON / "Assets" / "ArcForge-Thaw.png"
 
 
 def render(size):
@@ -31,7 +32,7 @@ def write_ico(path, images):
     )
 
 
-def write_icns(directory):
+def write_macos_icons(directory):
     iconset = directory / "ArcForge.iconset"
     iconset.mkdir()
     for size in (16, 32, 128, 256, 512):
@@ -44,6 +45,16 @@ def write_icns(directory):
                 stdout=subprocess.DEVNULL,
             )
     subprocess.run(["iconutil", "-c", "icns", str(iconset)], check=True)
+    catalog = directory / "catalog"
+    catalog.mkdir()
+    subprocess.run(
+        [
+            "xcrun", "actool", str(MACOS_ICON), "--compile", str(catalog),
+            "--platform", "macosx", "--minimum-deployment-target", "13.0",
+            "--app-icon", "ArcForge", "--output-partial-info-plist", str(directory / "Icon.plist"),
+        ],
+        check=True,
+    )
 
 
 def main():
@@ -58,13 +69,14 @@ def main():
     rendered = {size: render(size) for size in windows_sizes}
     with TemporaryDirectory(prefix="arcforge-icons-") as directory:
         temporary = Path(directory)
-        write_icns(temporary)
+        write_macos_icons(temporary)
         write_ico(temporary / "ArcForge.ico", [(size, rendered[size]) for size in windows_sizes])
         (temporary / "arcforge.rc").write_text('1 ICON "ArcForge.ico"\n', encoding="utf-8")
         subprocess.run(
             [resource_compiler, "/fo", "arcforge.res", "arcforge.rc"], cwd=temporary, check=True
         )
         shutil.copyfile(temporary / "ArcForge.icns", BRAND / "ArcForge.icns")
+        shutil.copyfile(temporary / "catalog" / "Assets.car", BRAND / "Assets.car")
         shutil.copyfile(temporary / "ArcForge.ico", BRAND / "ArcForge.ico")
         shutil.copyfile(temporary / "arcforge.res", BRAND / "arcforge.res")
     (BRAND / "arcforge.png").write_bytes(rendered[256])

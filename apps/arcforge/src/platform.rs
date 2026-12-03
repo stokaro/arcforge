@@ -1319,7 +1319,7 @@ pub(crate) fn native_options(
     let icon =
         eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/arcforge.png"))
             .expect("the embedded ArcForge icon is a PNG");
-    // An explicit empty icon lets AppKit use the bundle's multi-resolution ICNS.
+    // An explicit empty icon lets AppKit use the bundle's native icon assets.
     #[cfg(target_os = "macos")]
     let icon = eframe::egui::IconData::default();
     let viewport = eframe::egui::ViewportBuilder::default()

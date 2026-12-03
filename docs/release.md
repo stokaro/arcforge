@@ -19,7 +19,8 @@ Packaging always uses the release profile. Each archive has one root directory n
 
 ### Application icon
 
-The macOS bundle declares `ArcForge.icns` in its Info.plist. The Windows
+The macOS bundle declares the `ArcForge` catalog icon and its
+multi-resolution ICNS fallback in its Info.plist. The Windows
 executable embeds the same nine sizes as the bundled `ArcForge.ico` for
 Explorer and shortcuts. Linux bundles include the desktop entry and scalable
 color icon in `share/`, plus a symbolic icon for themes such as GNOME High
@@ -28,14 +29,15 @@ An installation can put the executable on `PATH` and install the contents of
 `share/` under an XDG data directory such as `~/.local/share`. The portable
 archive does not install these files on extraction.
 
-macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge-Thaw.png) as the
-source for the ICNS. [Monolith](../assets/brand/macos/ArcForge-Monolith.png)
+macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
+as the source for both icon assets. [Monolith](../assets/brand/macos/ArcForge-Monolith.png)
 is an alternate macOS design stored in the repository. Windows and Linux
 use the owner-supplied [SVG](../assets/brand/arcforge.svg).
 To regenerate the checked-in native assets on macOS, run
 `python3 scripts/generate_app_icons.py` with `rsvg-convert`, `sips`,
-`iconutil`, and `llvm-rc` available. Pass `--llvm-rc` when LLVM is
-outside `PATH`. Regular builds use the checked-in outputs.
+`iconutil`, Xcode 27.2's `actool`, and `llvm-rc` available. Pass
+`--llvm-rc` when LLVM is outside `PATH`. Regular builds use the
+checked-in outputs. [Apple Icon Composer](https://developer.apple.com/icon-composer/)
 
 The packager checks executable architecture before archiving. `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
 
