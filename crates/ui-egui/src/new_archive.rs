@@ -168,6 +168,9 @@ pub(super) struct NewArchive {
     alert: Option<(NativeAlertFuture, Waker, Vec<Choice>)>,
     batch_result: Option<BatchResult>,
     pub cancel_requested: bool,
+    /// The plan was made without the ZIP write limits, for a RAR archive or
+    /// a stream.
+    planned_unlimited: bool,
 }
 
 /// The formats a single file can be written as, the most widely read first,
@@ -217,6 +220,17 @@ fn stream_level_detail(format: StreamFormat) -> String {
 impl NewArchive {
     pub(super) fn write_profile(&self) -> ZipWriteProfile {
         self.write_profile
+    }
+
+    /// The chosen output has no write limits: a RAR archive or a stream is
+    /// work the user started, with progress and Stop, as extraction is.
+    fn unlimited(&self) -> bool {
+        !self.separate && self.options.format != CreateFormat::Zip
+    }
+
+    /// The plan was made for other limits than the chosen output has.
+    fn needs_new_plan(&self) -> bool {
+        self.inputs.is_some() && self.planned_unlimited != self.unlimited()
     }
 
     /// The reviewed plan holds exactly one file, so it can become a stream.
@@ -780,6 +794,9 @@ impl ArchiveWorkspace {
                     | Step::Size(_)
                     | Step::Format(_)
                     | Step::StreamLevel(..)
+                    | Step::RarFormat
+                    | Step::RarLevel(..)
+                    | Step::RarSolid(..)
             );
             if creation.step == Step::WriteLimits {
                 creation.step = Step::Sources;
@@ -875,6 +892,11 @@ impl ArchiveWorkspace {
                 creation.problem = None;
                 creation.step = Step::Review;
             }
+            // A plan made for the ZIP write limits can leave out files a RAR
+            // archive takes, and the other way round.
+            Choice::Destination if creation.needs_new_plan() => {
+                self.start_creation_plan(false, context);
+            }
             Choice::Destination => {
                 let Some(inputs) = &creation.inputs else {
                     return;
@@ -897,6 +919,16 @@ impl ArchiveWorkspace {
                 }
             }
         }
+        // Choosing a RAR archive or a stream after a plan made for a ZIP, or
+        // a ZIP after one of those, plans again, so the review counts what
+        // the chosen output will hold.
+        if self
+            .new_archive
+            .as_ref()
+            .is_some_and(|creation| creation.step == Step::Review && creation.needs_new_plan())
+        {
+            self.start_creation_plan(false, context);
+        }
     }
 
     fn start_creation_plan(&mut self, toggle_layout: bool, context: &egui::Context) {
@@ -909,9 +941,11 @@ impl ArchiveWorkspace {
         }
         creation.step = Step::Planning;
         creation.problem = None;
+        creation.planned_unlimited = creation.unlimited();
         let task = Task::PlanCreation {
             sources: creation.sources.clone(),
             separate: creation.separate,
+            unlimited: creation.planned_unlimited,
         };
         let previous = self.current;
         self.submit(task, true, "Checking archive inputs…", context);
@@ -1501,7 +1535,12 @@ mod tests {
         choose(&mut workspace, &context, "Other Levels…");
         assert_eq!(names(&workspace), ["Level 6", "Other Levels…"]);
         choose(&mut workspace, &context, "Level 6");
+        // A stream has no write limits, so the inputs are planned again
+        // without the ZIP ones.
+        assert!(workspace.new_archive.as_ref().unwrap().step == Step::Planning);
+        finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(creation.planned_unlimited);
         let (review, _) = creation.offer(workspace.appearance, true).unwrap();
         assert_eq!(review.question, "Review New Compressed File");
         assert!(
@@ -1541,6 +1580,7 @@ mod tests {
         choose(&mut workspace, &context, "Compression Options…");
         choose(&mut workspace, &context, "Single-File Formats…");
         choose(&mut workspace, &context, "Zstandard");
+        finish_job(&mut workspace);
         assert!(workspace.new_archive.as_ref().unwrap().stream().is_some());
         choose(&mut workspace, &context, "Add More Inputs…");
         workspace.creation_sources_picked(Some(vec![other]));
@@ -1554,6 +1594,15 @@ mod tests {
             "{}",
             review.detail
         );
+        // That plan had no write limits; the ZIP is planned again with them
+        // before a destination is chosen.
+        assert!(creation.planned_unlimited);
+        choose(&mut workspace, &context, "Choose Destination…");
+        assert!(workspace.new_archive.as_ref().unwrap().step == Step::Planning);
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(!creation.planned_unlimited);
+        assert!(creation.step == Step::Review);
         choose(&mut workspace, &context, "Compression Options…");
         assert!(!names(&workspace).contains(&"Single-File Formats…"));
     }
@@ -1584,6 +1633,23 @@ mod tests {
         workspace.creation_sources_picked(Some(vec![source.clone()]));
         choose(&mut workspace, &context, "Review Contents…");
         finish_job(&mut workspace);
+        // Cancel in each RAR dialog goes back to the review and keeps the
+        // plan, as in the ZIP and stream dialogs.
+        for path in [
+            &["RAR Archive…"][..],
+            &["RAR Archive…", "RAR 5…"],
+            &["RAR Archive…", "RAR 5…", "Normal"],
+        ] {
+            choose(&mut workspace, &context, "Compression Options…");
+            for label in path {
+                choose(&mut workspace, &context, label);
+            }
+            workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+            let creation = workspace.new_archive.as_ref().expect("still planned");
+            assert!(creation.step == Step::Review, "{path:?}");
+            let (review, _) = creation.offer(workspace.appearance, true).unwrap();
+            assert_eq!(review.question, "Review New ZIP Archive", "{path:?}");
+        }
         choose(&mut workspace, &context, "Compression Options…");
         // Several inputs cannot become a stream, but they can become a RAR.
         assert_eq!(names(&workspace), ["Deflate…", "Store", "RAR Archive…"]);
@@ -1615,7 +1681,11 @@ mod tests {
         );
         assert!(matches!(solid.kind, AlertKind::Warning));
         choose(&mut workspace, &context, "Solid");
+        // A RAR archive has no write limits, so the inputs are planned again
+        // without the ZIP ones.
+        finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(creation.planned_unlimited);
         let (review, _) = creation.offer(workspace.appearance, true).unwrap();
         assert_eq!(review.question, "Review New RAR Archive");
         assert!(
@@ -1669,6 +1739,7 @@ mod tests {
         choose(&mut workspace, &context, "RAR 5…");
         choose(&mut workspace, &context, "Other Levels…");
         choose(&mut workspace, &context, "Store");
+        finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
         let (review, _) = creation.offer(workspace.appearance, true).unwrap();
         assert!(

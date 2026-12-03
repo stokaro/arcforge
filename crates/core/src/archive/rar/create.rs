@@ -267,7 +267,14 @@ struct Shared {
     finished: AtomicU64,
     /// The CRC-32 of each planned file, from its first complete read.
     crc32: Mutex<Vec<Option<u32>>>,
+    /// The change time each planned file had when rars first opened it.
+    /// Every later opening must find the same one, so all the bytes rars
+    /// read come from one unchanged file, however it seeks.
+    opened: Mutex<Vec<Option<ChangeTime>>>,
 }
+
+/// A file's change time where the platform has one.
+type ChangeTime = Option<(i64, i64)>;
 
 impl Shared {
     fn fail(&self, error: ArchiveError) -> io::Error {
@@ -282,6 +289,18 @@ impl Shared {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
+    }
+
+    /// Check that `file` is the same unchanged file as at the first opening.
+    fn opened(&self, index: usize, file: &VerifiedFile, input: &StagedInput) -> io::Result<()> {
+        let mut values = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        let first = values[index].get_or_insert(file.change_time());
+        if *first == file.change_time() {
+            Ok(())
+        } else {
+            drop(values);
+            Err(self.fail(changed(input)))
+        }
     }
 
     /// Keep the CRC-32 of a complete read. Reading the file again must give
@@ -310,8 +329,9 @@ fn changed(input: &StagedInput) -> ArchiveError {
     }
 }
 
-/// A planned file as rars reads it: from its start to its end, once per
-/// opening.
+/// A planned file as rars reads it. A read from the start to the end in order
+/// gives the file's CRC-32; rars also samples large files to see whether
+/// they compress, which seeks.
 struct InputReader {
     file: VerifiedFile,
     input: Arc<StagedInput>,
@@ -321,9 +341,8 @@ struct InputReader {
     shared: Arc<Shared>,
 }
 
-impl InputReader {
-    /// Read the next bytes without counting them as progress.
-    fn read_skipped(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+impl Read for InputReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if let Err(error) = self.shared.cancel.check() {
             return Err(self.shared.fail(error));
         }
@@ -338,44 +357,31 @@ impl InputReader {
             self.shared.finish(self.index, crc32, &self.input)?;
         }
         self.position += count as u64;
-        Ok(count)
-    }
-}
-
-impl Read for InputReader {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let count = self.read_skipped(buffer)?;
         self.shared.read.fetch_add(count as u64, Ordering::Relaxed);
         Ok(count)
     }
 }
 
 impl Seek for InputReader {
-    /// Seeking forward reads the skipped bytes, so the file is still read in
-    /// order and checked as a whole; rars does this when the start of a file
-    /// is already held in memory. Seeking back is refused.
+    /// Reading on after a seek is checked at the end as any read is, but
+    /// gives no CRC-32; the file's change time ties it to the other reads.
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         let target = match to {
             SeekFrom::Start(offset) => Some(offset),
             SeekFrom::Current(delta) => self.position.checked_add_signed(delta),
-            SeekFrom::End(_) => None,
+            SeekFrom::End(delta) => self.input.size.checked_add_signed(delta),
         };
-        let Some(target) = target.filter(|&target| target >= self.position) else {
+        let Some(target) = target else {
             return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "a file being added is read from its start to its end",
+                io::ErrorKind::InvalidInput,
+                "seek before the start of a file being added",
             ));
         };
-        let mut scratch = [0_u8; 64 * 1024];
-        while self.position < target {
-            let wanted = scratch
-                .len()
-                .min(usize::try_from(target - self.position).unwrap_or(usize::MAX));
-            if self.read_skipped(&mut scratch[..wanted])? == 0 {
-                return Err(self.shared.fail(changed(&self.input)));
-            }
-        }
-        Ok(self.position)
+        self.file
+            .seek_to(&self.input, target)
+            .map_err(|error| self.shared.fail(error))?;
+        self.position = target;
+        Ok(target)
     }
 }
 
@@ -420,6 +426,7 @@ fn builder(
             let shared = Arc::clone(shared);
             let source = EntrySource::from_opener(input.size, move || {
                 let file = VerifiedFile::open(&staged).map_err(|error| shared.fail(error))?;
+                shared.opened(index, &file, &staged)?;
                 Ok(Box::new(InputReader {
                     file,
                     input: Arc::clone(&staged),
@@ -467,6 +474,7 @@ pub fn create_rar(
         read: AtomicU64::new(0),
         finished: AtomicU64::new(0),
         crc32: Mutex::new(vec![None; planned.len()]),
+        opened: Mutex::new(vec![None; planned.len()]),
     });
     let builder = builder(&planned, options, &shared)?;
     let bytes_total = inputs.preview().summary().bytes;
@@ -597,20 +605,32 @@ fn expected_files(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    for (entry, value) in planned.iter().zip(&mut values) {
+    let opened = shared
+        .opened
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    for ((entry, value), first) in planned.iter().zip(&mut values).zip(opened) {
         cancel.check()?;
         if entry.input.directory || value.is_some() {
             continue;
         }
-        if entry.input.size != 0 {
+        if entry.input.size != 0 && first.is_none() {
             return Err(ArchiveError::Io(format!(
                 "the RAR writer did not read {}",
                 entry.name
             )));
         }
+        // An empty file, or one rars read only in parts, is read here once
+        // more; it must still be the file rars read.
         let mut file = VerifiedFile::open(entry.input)?;
-        let mut buffer = [0_u8; 1];
-        while file.read(entry.input, &mut buffer)? != 0 {}
+        if first.is_some_and(|first| first != file.change_time()) {
+            return Err(changed(entry.input));
+        }
+        while file.read(entry.input, &mut buffer)? != 0 {
+            cancel.check()?;
+        }
         *value = file.crc32();
     }
     Ok(values)
@@ -747,7 +767,17 @@ fn open_created(
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     let path = source.path.clone();
-    let limits = ArchiveLimits::default();
+    // ArcForge wrote and decoded this archive itself, so the listing limits
+    // for archives from elsewhere would only refuse a large one after all
+    // the work was done.
+    let limits = ArchiveLimits {
+        max_entries: u64::MAX,
+        max_central_directory_bytes: u64::MAX,
+        max_metadata_bytes: u64::MAX,
+        max_read_bytes: u64::MAX,
+        operation_timeout: std::time::Duration::MAX,
+        ..ArchiveLimits::default()
+    };
     let policy = FilenamePolicy::default();
     let opened = RarProvider.open(source, &policy, &limits, cancel)?;
     let descriptor = RarProvider.descriptor();

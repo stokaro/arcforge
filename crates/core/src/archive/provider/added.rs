@@ -249,8 +249,13 @@ pub(in crate::archive) fn copy_verified(
 pub(in crate::archive) struct VerifiedFile {
     file: File,
     opened: Option<(i64, i64)>,
+    /// The offset of the next read.
     read: u64,
     hasher: Hasher,
+    /// Read from the start to here in order, with no seek, so the hasher
+    /// covers every byte before `read`.
+    whole: bool,
+    ended: bool,
     finished: Option<u32>,
 }
 
@@ -262,8 +267,38 @@ impl VerifiedFile {
             opened,
             read: 0,
             hasher: Hasher::new(),
+            whole: true,
+            ended: false,
             finished: None,
         })
+    }
+
+    /// The change time when the file was opened, where the platform has one.
+    /// Any write changes it.
+    pub(in crate::archive) fn change_time(&self) -> Option<(i64, i64)> {
+        self.opened
+    }
+
+    /// Continue reading at `offset`. A file read after a seek is still
+    /// checked at its end, but gives no CRC-32 of the whole file.
+    pub(in crate::archive) fn seek_to(
+        &mut self,
+        input: &StagedInput,
+        offset: u64,
+    ) -> Result<(), ArchiveError> {
+        if offset == self.read && !self.ended {
+            return Ok(());
+        }
+        if offset > input.size {
+            return Err(changed(input));
+        }
+        self.file
+            .seek(io::SeekFrom::Start(offset))
+            .map_err(|error| unreadable(input, &error))?;
+        self.read = offset;
+        self.whole = false;
+        self.ended = false;
+        Ok(())
     }
 
     /// Read the next bytes into `buffer`. At the end, which must come at
@@ -274,7 +309,7 @@ impl VerifiedFile {
         input: &StagedInput,
         buffer: &mut [u8],
     ) -> Result<usize, ArchiveError> {
-        if self.finished.is_some() || buffer.is_empty() {
+        if self.ended || buffer.is_empty() {
             return Ok(0);
         }
         // One byte more than staged shows a file that grew.
@@ -299,14 +334,20 @@ impl VerifiedFile {
             {
                 return Err(changed(input));
             }
-            self.finished = Some(self.hasher.clone().finalize());
+            self.ended = true;
+            if self.whole {
+                self.finished = Some(self.hasher.clone().finalize());
+            }
             return Ok(0);
         }
-        self.hasher.update(&buffer[..count]);
+        if self.whole {
+            self.hasher.update(&buffer[..count]);
+        }
         Ok(count)
     }
 
-    /// The CRC-32 of the whole file, once it has been read to its checked end.
+    /// The CRC-32 of the whole file, once it has been read in order from its
+    /// start to its checked end.
     pub(in crate::archive) fn crc32(&self) -> Option<u32> {
         self.finished
     }

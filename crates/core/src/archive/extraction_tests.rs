@@ -973,3 +973,46 @@ fn oversized_darwin_download_mark_stops_review_and_extraction_before_writing() {
 mod mc_temporary;
 #[path = "extraction_tests/placement.rs"]
 mod placement;
+
+#[test]
+fn metadata_order_keeps_each_folder_together_and_archive_order_among_siblings() {
+    // RAR sorts a solid archive by extension, so a folder's files are spread
+    // through it. Path order would put "b/w.c" before "b/y.txt" and
+    // "flat-a.c" before "flat-b.txt", the reverse of the archive.
+    let archived = [
+        (0, "a/x.txt", EntryKind::File),
+        (1, "b/y.txt", EntryKind::File),
+        (2, "a/z.c", EntryKind::File),
+        (3, "b/w.c", EntryKind::File),
+        (4, "a", EntryKind::Directory),
+        (5, "b", EntryKind::Directory),
+        (6, "top.txt", EntryKind::File),
+        (7, "flat-b.txt", EntryKind::File),
+        (8, "flat-a.c", EntryKind::File),
+    ];
+    let mut entries: Vec<_> = archived
+        .iter()
+        .map(|&(entry_id, path, kind)| PlannedExtractionEntry {
+            entry_id,
+            path: path.to_owned(),
+            kind,
+            size: 0,
+        })
+        .collect();
+    subtree_order(&mut entries);
+    let order: Vec<_> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    assert_eq!(
+        order,
+        [
+            "a",
+            "a/x.txt",
+            "a/z.c",
+            "b",
+            "b/y.txt",
+            "b/w.c",
+            "top.txt",
+            "flat-b.txt",
+            "flat-a.c"
+        ]
+    );
+}

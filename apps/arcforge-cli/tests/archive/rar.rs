@@ -219,6 +219,10 @@ fn create_refuses_rar_options_it_cannot_honor_before_writing() {
         ),
         (vec!["--solid"], "--solid applies to RAR only"),
         (
+            vec!["--format", "rar", "--level", "0", "--solid"],
+            "--solid needs --level 1 to 5",
+        ),
+        (
             vec!["--format", "gzip", "--solid"],
             "--solid applies to RAR only",
         ),

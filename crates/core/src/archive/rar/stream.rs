@@ -18,8 +18,9 @@
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};
-use std::sync::PoisonError;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::{Arc, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
@@ -103,11 +104,7 @@ impl Producer {
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         let archive = session.archive.clone();
-        let names: Vec<Vec<u8>> = session
-            .members
-            .iter()
-            .map(|member| member.meta.name.clone())
-            .collect();
+        let members = session.members.clone();
         let last = wanted.last().copied().unwrap_or(0);
         let own = ReadCancellation::from_flag(cancel.shared_flag()).child();
         let token = own.clone();
@@ -116,48 +113,60 @@ impl Producer {
         let thread = thread::Builder::new()
             .name("rar-extract".into())
             .spawn(move || {
+                let errors = sender.clone();
+                // rars raises member errors in archive order, but possibly
+                // after it has selected later members, so the failed member
+                // is found in the listing from just after the last failure.
+                let failed_after = AtomicUsize::new(0);
+                let on_error = |member: &rars::ArchiveMember, error: &rars::Error| {
+                    let from = failed_after.load(Ordering::Relaxed);
+                    let at = members
+                        .iter()
+                        .skip(from)
+                        .position(|listed| listed == member)
+                        .map_or(from, |offset| from + offset);
+                    failed_after.store(at + 1, Ordering::Relaxed);
+                    let failure = map_error(error, Some(at as EntryId));
+                    if errors.send(Message::Failed(at, failure)).is_err() {
+                        return Ok(ExtractionErrorAction::Abort);
+                    }
+                    Ok(ExtractionErrorAction::Continue)
+                };
+                // The handler in the read options, unlike a handler passed
+                // with the selector, lets rars go on past a damaged member of
+                // a solid archive with the solid state it has, as UnRAR does.
                 let options = ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     // Skipping a solid member means decoding it; the user
                     // started this work and can cancel it.
                     .with_solid_skip_budget(u64::MAX)
-                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
+                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT)
+                    .with_member_error_handler(&on_error);
                 let mut next = 0usize;
                 let current = std::cell::Cell::new(0usize);
-                let errors = sender.clone();
-                let result = archive.extract_with_control_and_errors(
-                    options,
-                    |member| {
-                        let index = next;
-                        next += 1;
-                        current.set(index);
-                        if index > last {
-                            return Ok(ExtractionDecision::Stop);
-                        }
-                        if names.get(index) != Some(&member.meta.name) {
-                            return Err(rars::Error::InvalidHeader(
-                                "member order differs from the opened listing",
-                            ));
-                        }
-                        if set.contains(&index) && member_kind(member) == MemberKind::File {
-                            Ok(ExtractionDecision::Extract(Box::new(ChannelWriter {
-                                index,
-                                buffer: Vec::new(),
-                                sender: sender.clone(),
-                            })))
-                        } else {
-                            Ok(ExtractionDecision::Skip)
-                        }
-                    },
-                    |_member, error| {
-                        let at = current.get();
-                        let failure = map_error(error, Some(at as EntryId));
-                        if errors.send(Message::Failed(at, failure)).is_err() {
-                            return Ok(ExtractionErrorAction::Abort);
-                        }
-                        Ok(ExtractionErrorAction::Continue)
-                    },
-                );
+                let result = archive.extract_with_control(options, |member| {
+                    let index = next;
+                    next += 1;
+                    current.set(index);
+                    if index > last {
+                        return Ok(ExtractionDecision::Stop);
+                    }
+                    if members.get(index).map(|listed| &listed.meta.name) != Some(&member.meta.name)
+                    {
+                        return Err(rars::Error::InvalidHeader(
+                            "member order differs from the opened listing",
+                        ));
+                    }
+                    if set.contains(&index) && member_kind(member) == MemberKind::File {
+                        Ok(ExtractionDecision::Extract(Box::new(ChannelWriter {
+                            index,
+                            buffer: Vec::new(),
+                            sender: sender.clone(),
+                        })))
+                    } else {
+                        Ok(ExtractionDecision::Skip)
+                    }
+                });
                 let at = current.get();
                 let result = result
                     .map(|_| ())
@@ -216,6 +225,8 @@ pub(in crate::archive) struct RarEntries<'a> {
     /// Whether the last entry failed on its own data, so the stream may
     /// go on with others.
     resumable: bool,
+    /// The session's read count when the stream began.
+    read_before: u64,
 }
 
 impl<'a> RarEntries<'a> {
@@ -234,7 +245,17 @@ impl<'a> RarEntries<'a> {
             pending: BTreeSet::new(),
             producer: None,
             resumable: false,
+            read_before: session.read.load(Ordering::Relaxed),
         }
+    }
+
+    /// Archive bytes rars has read for this stream, decoding skipped solid
+    /// data included.
+    fn bytes_read(&self) -> u64 {
+        self.session
+            .read
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.read_before)
     }
 
     fn check(&self) -> Result<(), ArchiveError> {
@@ -244,6 +265,9 @@ impl<'a> RarEntries<'a> {
         self.cancel.check()?;
         if self.started.elapsed() >= self.limits.operation_timeout {
             return Err(ArchiveError::LimitExceeded("extraction time".into()));
+        }
+        if self.bytes_read() > self.limits.max_read_bytes {
+            return Err(ArchiveError::LimitExceeded("archive bytes read".into()));
         }
         Ok(())
     }
@@ -274,11 +298,19 @@ impl<'a> RarEntries<'a> {
             let mut wanted: BTreeSet<usize> = if self.pending.contains(&index) {
                 self.pending.range(index..).copied().collect()
             } else {
+                // A later file that cannot be read, such as one that needs a
+                // larger dictionary, would stop the producer for the others.
                 (index..self.session.members.len())
-                    .filter(|&later| member_kind(&self.session.members[later]) == MemberKind::File)
+                    .filter(|&later| {
+                        member_kind(&self.session.members[later]) == MemberKind::File
+                            && self.session.check_readable(later as EntryId).is_ok()
+                    })
                     .collect()
             };
             wanted.insert(index);
+            // The producer reads through the handle the archive was opened
+            // with; the path must still name that file.
+            self.session.reopen()?;
             self.producer = Some(Producer::spawn(self.session, wanted, &self.cancel)?);
         }
         Ok(())
@@ -292,7 +324,11 @@ impl<'a> RarEntries<'a> {
     ) -> Result<StreamedEntry, ArchiveError> {
         self.resumable = false;
         self.check()?;
-        let member = self.session.check_readable(entry)?;
+        // Refusing one entry, such as a link or an encrypted file, leaves
+        // the producer as it was.
+        let member = self.session.check_readable(entry).inspect_err(|_| {
+            self.resumable = true;
+        })?;
         let size = member.meta.unpacked_size;
         if self.totals.entries >= self.limits.max_entries {
             return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
@@ -323,6 +359,8 @@ impl<'a> RarEntries<'a> {
                 size,
                 before: self.totals.bytes_written,
                 deadline: self.started.checked_add(self.limits.operation_timeout),
+                read: Arc::clone(&self.session.read),
+                read_limit: self.read_before.saturating_add(self.limits.max_read_bytes),
             },
             &self.cancel,
             sink,
@@ -337,7 +375,9 @@ impl<'a> RarEntries<'a> {
                 Ok(StreamedEntry {
                     entry_id: entry,
                     bytes_written: pumped.written,
-                    crc32_verified: true,
+                    // rars accepts a RAR 5 member with no checksum, or one
+                    // of a kind it does not know, without checking it.
+                    crc32_verified: super::data_is_checked(member),
                 })
             }
             Verdict::EntryFailed(error) => {
@@ -358,6 +398,9 @@ struct Wanted {
     /// Bytes the stream wrote before this entry, for progress.
     before: u64,
     deadline: Option<Instant>,
+    /// The session's read count, and the count at which reading must stop.
+    read: Arc<AtomicU64>,
+    read_limit: u64,
 }
 
 enum Verdict {
@@ -386,6 +429,8 @@ fn pump(
         size,
         before,
         deadline,
+        read,
+        read_limit,
     } = wanted;
     let mut written = 0u64;
     let fatal = |written, error| Pumped {
@@ -408,6 +453,12 @@ fn pump(
                     return fatal(
                         written,
                         ArchiveError::LimitExceeded("extraction time".into()),
+                    );
+                }
+                if read.load(Ordering::Relaxed) > read_limit {
+                    return fatal(
+                        written,
+                        ArchiveError::LimitExceeded("archive bytes read".into()),
                     );
                 }
                 if written.saturating_add(chunk.len() as u64) > size {
@@ -488,7 +539,8 @@ impl EntryStream for RarEntries<'_> {
                     usize::try_from(entry).map_err(|_| ArchiveError::EntryNotFound(entry))?;
                 self.pending.insert(index);
             }
-            self.session.check_unchanged()
+            self.session.check_unchanged()?;
+            self.session.reopen().map(drop)
         })();
         self.poison(result)
     }
@@ -551,7 +603,10 @@ impl EntryStream for RarEntries<'_> {
     }
 
     fn totals(&self) -> StreamTotals {
-        self.totals
+        StreamTotals {
+            bytes_read: self.bytes_read(),
+            ..self.totals
+        }
     }
 
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
@@ -567,6 +622,7 @@ impl EntryStream for RarEntries<'_> {
         self.producer = None;
         self.check()?;
         self.session.check_unchanged()?;
-        Ok(self.totals)
+        self.session.reopen()?;
+        Ok(self.totals())
     }
 }

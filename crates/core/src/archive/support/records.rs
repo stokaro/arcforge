@@ -144,7 +144,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: RAR_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: opening a file whose first bytes are a RAR signature, also after a self-extractor stub",
+        entry_point: "registered: opening a file whose first bytes are a RAR signature",
     },
 ];
 
@@ -853,7 +853,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 RAR_PROVIDER,
-                "The RAR 1.3, RAR 1.5 to 4 and RAR 5 signatures at the start of the file or after a self-extractor stub.",
+                "The RAR 1.3, RAR 1.5 to 4 and RAR 5 signatures at the start of the file. A self-extracting RAR, which starts with a program, is not recognized yet.",
             ),
             offered(
                 O::List,
@@ -865,7 +865,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Metadata,
                 S::Partial,
                 RAR_PROVIDER,
-                "Info shows the version, solid and locked flags, recovery record, self-extractor stub, comment and each entry's method, dictionary, host, times, attributes, CRC32 or BLAKE2sp and link target.",
+                "Info shows the version, solid and locked flags, recovery record, comment and each entry's method, dictionary, host, times, attributes, CRC32 or BLAKE2sp and link target.",
             ),
             offered(
                 O::ReadStream,

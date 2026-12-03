@@ -1116,6 +1116,9 @@ pub(super) enum Task {
     PlanCreation {
         sources: Vec<PathBuf>,
         separate: bool,
+        /// Plan for a RAR archive or a stream, which has no write limits,
+        /// rather than for a ZIP.
+        unlimited: bool,
     },
     CheckCreation {
         inputs: CreationPlan,
@@ -1539,8 +1542,16 @@ fn execute(
             &request.cancel,
         )
         .map(Completed::CleanupPlanned),
-        Task::PlanCreation { sources, separate } => {
-            let input_limits = InputLimits::from(&write_limits);
+        Task::PlanCreation {
+            sources,
+            separate,
+            unlimited,
+        } => {
+            let input_limits = if *unlimited {
+                InputLimits::from(&StreamLimits::user_started())
+            } else {
+                InputLimits::from(&write_limits)
+            };
             let (plan, summary) = if *separate {
                 let batch = plan_create_batch(sources, &input_limits, &request.cancel)?;
                 let mut summary = PlanSummary::default();

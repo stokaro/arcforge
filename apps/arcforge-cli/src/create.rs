@@ -264,7 +264,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut sources = Vec::new();
     let mut output = None;
     let mut options = CreateOptions::default();
-    let mut limits = StreamLimits::default();
+    let mut limit_flags = Vec::new();
     let mut stored = None;
     let mut level = None;
     let mut format = None;
@@ -337,9 +337,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     _ => return Err("--size must be classic or auto".into()),
                 };
             }
-            _ if STREAM_LIMIT_OPTIONS.contains(&flag) => {
-                set_stream_limit(&mut limits, flag, value()?)?
-            }
+            _ if STREAM_LIMIT_OPTIONS.contains(&flag) => limit_flags.push((flag, value()?)),
             _ => return Err(format!("unknown create option {flag:?}")),
         }
     }
@@ -388,6 +386,11 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                         )
                     })?,
             };
+            if solid && level == 0 {
+                return Err(
+                    "--solid needs --level 1 to 5; level 0 stores each file as it is".into(),
+                );
+            }
             options.format = CreateFormat::Rar(RarWriteOptions {
                 version,
                 level,
@@ -420,6 +423,17 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 level,
             });
         }
+    }
+    // A RAR archive or a stream has no write limits unless the command sets
+    // them: like extraction, it is work the user started, with progress, and
+    // it stops when interrupted.
+    let mut limits = if options.format == CreateFormat::Zip {
+        StreamLimits::default()
+    } else {
+        StreamLimits::user_started()
+    };
+    for (flag, value) in limit_flags {
+        set_stream_limit(&mut limits, flag, value)?;
     }
     Ok(Request {
         sources,
@@ -468,5 +482,39 @@ fn create_format(text: Option<&str>) -> Result<Requested, String> {
                 .collect::<Vec<_>>()
                 .join(", ")
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn limits(args: &[&str]) -> StreamLimits {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        parse(&args).unwrap().limits
+    }
+
+    #[test]
+    fn rar_and_streams_have_no_write_limits_unless_the_command_sets_them() {
+        let zip = limits(&["--output", "a.zip", "--", "a"]);
+        assert_eq!(zip.max_entry_bytes, StreamLimits::default().max_entry_bytes);
+        for format in ["rar", "rar4", "gzip"] {
+            let open = limits(&["--output", "a.out", "--format", format, "--", "a"]);
+            assert_eq!(open.max_entry_bytes, u64::MAX, "{format}");
+            assert_eq!(open.max_total_bytes, u64::MAX, "{format}");
+            assert_eq!(open.max_entries, u64::MAX, "{format}");
+        }
+        let set = limits(&[
+            "--max-entry-bytes",
+            "4",
+            "--output",
+            "a.rar",
+            "--format",
+            "rar",
+            "--",
+            "a",
+        ]);
+        assert_eq!(set.max_entry_bytes, 4);
+        assert_eq!(set.max_total_bytes, u64::MAX);
     }
 }

@@ -1710,8 +1710,7 @@ fn extract_impl(
     if options.preserve_metadata {
         // Complete each subtree before setting its directory metadata. The
         // open directory handles are then bounded by the existing depth limit.
-        plan.entries
-            .sort_by(|left, right| left.path.split('/').cmp(right.path.split('/')));
+        subtree_order(&mut plan.entries);
     }
     let new_target = match options.placement {
         Placement::NewDirectory => Some(DestinationParent::open(
@@ -2164,6 +2163,42 @@ fn open_output_directory(
         None => return Err(ArchiveError::DestinationChanged),
     };
     open_path(&parent.directory, relative)
+}
+
+/// Order `entries` so that each folder's contents come together, right after
+/// the folder. Siblings keep archive order, by the first entry each one
+/// holds: a solid archive is then read in one pass wherever its layout
+/// allows, instead of from its start for each entry that comes earlier in
+/// path order than in the archive.
+fn subtree_order(entries: &mut [PlannedExtractionEntry]) {
+    fn ends(path: &str) -> impl Iterator<Item = usize> + '_ {
+        path.match_indices('/')
+            .map(|(at, _)| at)
+            .chain(std::iter::once(path.len()))
+    }
+    let mut first: HashMap<&str, EntryId> = HashMap::new();
+    for entry in entries.iter() {
+        for end in ends(&entry.path) {
+            first
+                .entry(&entry.path[..end])
+                .and_modify(|id| *id = (*id).min(entry.entry_id))
+                .or_insert(entry.entry_id);
+        }
+    }
+    let keys: HashMap<EntryId, Vec<EntryId>> = entries
+        .iter()
+        .map(|entry| {
+            let key = ends(&entry.path)
+                .map(|end| first[&entry.path[..end]])
+                .collect();
+            (entry.entry_id, key)
+        })
+        .collect();
+    entries.sort_by(|left, right| {
+        keys[&left.entry_id]
+            .cmp(&keys[&right.entry_id])
+            .then(left.entry_id.cmp(&right.entry_id))
+    });
 }
 
 fn finish_directory_metadata(

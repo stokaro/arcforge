@@ -31,9 +31,13 @@ pub use create::{
 
 use std::fmt::Write as _;
 use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
+
+use same_file::Handle;
 
 use rars::filename::LegacyNameEncoding;
 use rars::{
@@ -148,7 +152,13 @@ impl ArchiveProvider for RarProvider {
             .with_cancellation(&token)
             .with_max_header_count(limits.max_entries.saturating_add(16))
             .with_max_header_bytes(limits.max_metadata_bytes);
-        let archive = ArchiveReader::read_reader_with_options(file.try_clone()?, options)
+        let identity = Handle::from_file(file.try_clone()?)?;
+        let read = Arc::new(AtomicU64::new(0));
+        let source = Counted {
+            file: file.try_clone()?,
+            read: Arc::clone(&read),
+        };
+        let archive = ArchiveReader::read_reader_with_options(source, options)
             .map_err(|error| map_error(&error, None))?;
         cancel.check()?;
         if archive.is_volume() {
@@ -163,7 +173,13 @@ impl ArchiveProvider for RarProvider {
         let detected = archive
             .detect_legacy_name_encoding()
             .and_then(filename_encoding);
-        let comment = match archive.comment(None) {
+        let mut warnings = Vec::new();
+        let comment = match archive.comment_with_options(
+            ArchiveReadOptions::new()
+                .with_cancellation(&token)
+                .with_max_member_output_bytes(COMMENT_LIMIT)
+                .with_rar50_dictionary_size_limit(COMMENT_DICTIONARY_LIMIT),
+        ) {
             // RAR's own comment editor ends the text with a NUL, which is
             // not part of what the user wrote.
             Ok(comment) => comment.map(|mut comment| {
@@ -174,7 +190,22 @@ impl ArchiveProvider for RarProvider {
             }),
             // An encrypted comment needs the password; the archive still opens.
             Err(error) if is_password_error(&error) => None,
-            Err(error) => return Err(map_error(&error, None)),
+            Err(error) if error.kind() == ErrorKind::Cancelled => {
+                return Err(ArchiveError::Cancelled);
+            }
+            // The comment is not part of any file: one that is damaged or
+            // larger than RAR writes leaves the files readable.
+            Err(error) if error.kind() == ErrorKind::ResourceLimit => {
+                warnings.push(format!(
+                    "The archive comment is larger than {} and is not shown.",
+                    size_text(COMMENT_LIMIT)
+                ));
+                None
+            }
+            Err(error) => {
+                warnings.push(format!("The archive comment cannot be read: {error}."));
+                None
+            }
         };
         cancel.check()?;
         let facts = ArchiveFacts::of(&archive, &members);
@@ -185,7 +216,6 @@ impl ArchiveProvider for RarProvider {
             .filter(|member| !member.meta.is_directory)
             .map(|member| member.meta.unpacked_size)
             .fold(0u64, u64::saturating_add);
-        let mut warnings = Vec::new();
         if archive.truncation().is_some() {
             warnings.push(
                 "The archive ends before its last header; the entries after it are missing.".into(),
@@ -207,6 +237,8 @@ impl ArchiveProvider for RarProvider {
             detected,
             comment,
             facts,
+            read,
+            identity,
         };
         Ok(OpenedArchive {
             format: RAR_FORMAT.into(),
@@ -232,14 +264,12 @@ struct ArchiveFacts {
     locked: bool,
     recovery_record: bool,
     headers_encrypted: bool,
-    sfx_offset: usize,
     encrypted_members: usize,
 }
 
 impl ArchiveFacts {
     fn of(archive: &Archive, members: &[ArchiveMember]) -> Self {
         let mut facts = Self {
-            sfx_offset: archive.sfx_offset(),
             encrypted_members: members
                 .iter()
                 .filter(|member| member.meta.is_encrypted)
@@ -562,6 +592,18 @@ fn member_crc32(member: &ArchiveMember) -> Option<u32> {
     }
 }
 
+/// rars checks the data it decodes against the member's checksum: the
+/// 16-bit checksum of RAR 1.3, the CRC32 of RAR 1.5 to 4, and the CRC32 or
+/// BLAKE2sp hash of RAR 5, where both are optional.
+pub(super) fn data_is_checked(member: &ArchiveMember) -> bool {
+    match &member.detail {
+        ArchiveMemberDetail::Rar50Plus { crc32, hash, .. } => {
+            crc32.is_some() || matches!(hash, Some(ArchiveMemberHash::Blake2sp(_)))
+        }
+        _ => true,
+    }
+}
+
 fn member_checksums(member: &ArchiveMember) -> Vec<EntryChecksum> {
     let mut checksums: Vec<EntryChecksum> = member_crc32(member)
         .filter(|_| !member.meta.is_directory)
@@ -696,12 +738,18 @@ fn is_password_error(error: &rars::Error) -> bool {
     )
 }
 
-/// The ArcForge error for a rars error, for `entry` when it belongs to one.
 /// The largest RAR 5 and 7 dictionary a read allocates, as official RAR
 /// allows by default ("RAR refuses to unpack archives with dictionary
 /// exceeding 4 GB", rar.txt, `-md`). A larger one is refused per entry.
 pub(super) const DICTIONARY_LIMIT: u64 = 4 << 30;
 
+/// The longest archive comment opening decodes. RAR itself writes at most
+/// 256 KiB; a crafted header can declare gigabytes packed from a few bytes.
+const COMMENT_LIMIT: u64 = 1 << 20;
+/// The largest dictionary a RAR 5 comment may ask for while opening.
+const COMMENT_DICTIONARY_LIMIT: u64 = 64 << 20;
+
+/// The ArcForge error for a rars error, for `entry` when it belongs to one.
 pub(super) fn map_error(error: &rars::Error, entry: Option<EntryId>) -> ArchiveError {
     let message = error.to_string();
     if let rars::Error::Rar50DictionaryLimitExceeded { limit, required } = error.root_cause() {
@@ -757,6 +805,31 @@ pub(super) struct RarSession {
     detected: Option<FilenameEncoding>,
     comment: Option<Vec<u8>>,
     facts: ArchiveFacts,
+    /// Bytes rars has read from the archive file, for the read totals and
+    /// the read limit of a stream.
+    read: Arc<AtomicU64>,
+    /// The opened file, to check that the path still names it.
+    identity: Handle,
+}
+
+/// The archive file as rars reads it, counting the bytes.
+struct Counted {
+    file: File,
+    read: Arc<AtomicU64>,
+}
+
+impl Read for Counted {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.file.read(buffer)?;
+        self.read.fetch_add(count as u64, Ordering::Relaxed);
+        Ok(count)
+    }
+}
+
+impl Seek for Counted {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.file.seek(to)
+    }
 }
 
 impl RarSession {
@@ -767,6 +840,17 @@ impl RarSession {
         } else {
             Err(ArchiveError::SourceChanged)
         }
+    }
+
+    /// Open the archive's path again and check that it still names the
+    /// opened, unchanged file. The new handle has a file offset of its own.
+    fn reopen(&self) -> Result<File, ArchiveError> {
+        let file = File::open(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+        if Handle::from_file(file.try_clone()?)? != self.identity || Stamp::of(&file)? != self.stamp
+        {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Ok(file)
     }
 
     fn member(&self, id: EntryId) -> Result<&ArchiveMember, ArchiveError> {
@@ -823,12 +907,6 @@ impl RarSession {
         );
         if facts.locked {
             push("Locked", "Yes".to_owned());
-        }
-        if facts.sfx_offset > 0 {
-            push(
-                "Self-extracting",
-                format!("archive starts at byte {}", facts.sfx_offset),
-            );
         }
         if facts.encrypted_members > 0 {
             push("Encrypted entries", facts.encrypted_members.to_string());
@@ -977,11 +1055,7 @@ impl ArchiveSession for RarSession {
     ) -> Result<(), ArchiveError> {
         self.check_unchanged()?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
-        let file = self
-            .file
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .try_clone()?;
+        let file = self.reopen()?;
         let archive = ArchiveReader::read_reader_with_options(
             file,
             ArchiveReadOptions::new()
