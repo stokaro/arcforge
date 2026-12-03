@@ -53,7 +53,9 @@ can appear as `Projects/September/Report.txt` and
 `Projects/October/Report.txt`. Auto sizing uses these paths. When one
 exceeds the available width, the cell shortens the parent path and
 the row tooltip shows the full path. In **Outline**, the tree shows
-the folder hierarchy and each row shows its own name.
+the folder hierarchy and each row shows its own name. A folder's
+directory record shares the folder's row, also when the format names
+the folder without a trailing slash, as RAR does.
 
 Click a column heading to sort. Click it again to reverse the order. Turn on
 **Folders First** from **View** or the column header menu to put folders

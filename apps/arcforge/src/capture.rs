@@ -1455,6 +1455,39 @@ fn scene_metadata(
             value["workspace_status"] = json!(rar.status);
             value["workspace_error"] = json!(rar.error);
         }
+        ReadyScene::RarEdit(edit) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(edit.archive_name);
+            value["snapshot_id"] = json!(edit.snapshot_id);
+            value["metadata_revision"] = json!(edit.metadata_revision);
+            value["provider"] = json!(edit.provider);
+            value["format"] = json!(edit.format);
+            value["entry_count"] = json!(edit.entries);
+            value["outline_rows"] = json!(edit.rows);
+            value["marked_rows"] = json!(edit.marked_rows);
+            value["pending_deletions"] = json!(edit.pending_deletions);
+            value["pending_renames"] = json!(edit.pending_renames);
+            value["selected_entry_name"] = json!(edit.selected_entry);
+            value["preview_bytes"] = json!(edit.preview_bytes);
+            value["preview_crc32_verified"] = json!(edit.preview_bytes.is_some());
+            value["inspector_tab"] = json!(edit.inspector_tab);
+            value["inspector_visible"] = json!(edit.inspector_visible);
+            value["archive_comment"] = json!(edit.comment);
+            value["saved_status"] = json!(edit.saved_status);
+            value["document_dirty"] = json!(edit.dirty);
+            value["workspace_status"] = json!(edit.status);
+            value["workspace_error"] = json!(edit.error);
+            // The key the Windows and Linux observers read the buttons from.
+            if let Some(alert) = &edit.alert {
+                value["save_review"] = json!({
+                    "question": alert.question,
+                    "detail": alert.detail,
+                    "details": alert.details,
+                    "actions": alert.actions,
+                    "kind": alert.kind,
+                });
+            }
+        }
         ReadyScene::Add(add) => {
             value["archive_open"] = json!(true);
             value["archive_name"] = json!("workspace-demo.zip");

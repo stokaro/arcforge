@@ -607,6 +607,18 @@ pub struct ArchiveWorkspace {
     /// Scene 74 has opened the RAR whose headers are encrypted.
     #[cfg(feature = "native-capture")]
     capture_encrypted_open_requested: bool,
+    /// Scene 75 has opened the RAR it edits.
+    #[cfg(feature = "native-capture")]
+    capture_rar_edit_open_requested: bool,
+    /// Scene 76 has started Save As over the existing RAR.
+    #[cfg(feature = "native-capture")]
+    capture_rar_review_requested: bool,
+    /// Scene 78 has started Save As to a new RAR, and the status its save
+    /// reported.
+    #[cfg(feature = "native-capture")]
+    capture_rar_copy_requested: bool,
+    #[cfg(feature = "native-capture")]
+    capture_rar_saved_status: Option<String>,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
     #[cfg(feature = "native-capture")]
@@ -844,6 +856,14 @@ impl ArchiveWorkspace {
             capture_rar_open_requested: false,
             #[cfg(feature = "native-capture")]
             capture_encrypted_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_edit_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_review_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_copy_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_rar_saved_status: None,
             #[cfg(feature = "native-capture")]
             capture_add_requested: false,
             #[cfg(feature = "native-capture")]

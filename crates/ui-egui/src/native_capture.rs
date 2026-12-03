@@ -9,6 +9,7 @@ use std::path::Path;
 mod filename_workflow;
 mod new_archive;
 mod rar;
+mod rar_edit;
 
 use super::lifecycle::{Decision, Transition};
 use super::{
@@ -139,6 +140,18 @@ pub enum Scene {
     /// Opening a RAR whose headers are encrypted asks the native alert that
     /// says it is encrypted.
     EncryptedOpenFailure,
+    /// The RAR of scene 70 again, with one file deleted and another renamed
+    /// but not saved.
+    RarStagedEdit,
+    /// Save As of those edits over an existing RAR asks the native review;
+    /// the observer cancels it.
+    RarSaveReview,
+    /// The review is gone, the edits are still staged and nothing was
+    /// written.
+    RarSaveCanceled,
+    /// Save As to a new name writes the edits, and the saved copy opens in
+    /// their place.
+    RarSavedCopy,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -223,6 +236,10 @@ impl Scene {
         Self::NewRarSolid,
         Self::NewRarReview,
         Self::EncryptedOpenFailure,
+        Self::RarStagedEdit,
+        Self::RarSaveReview,
+        Self::RarSaveCanceled,
+        Self::RarSavedCopy,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -305,6 +322,10 @@ impl Scene {
             Self::NewRarSolid => "72-new-rar-solid",
             Self::NewRarReview => "73-new-rar-review",
             Self::EncryptedOpenFailure => "74-encrypted-open-alert",
+            Self::RarStagedEdit => "75-rar-staged-edit",
+            Self::RarSaveReview => "76-rar-save-review",
+            Self::RarSaveCanceled => "77-rar-save-canceled",
+            Self::RarSavedCopy => "78-rar-saved-copy",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -356,6 +377,7 @@ impl Scene {
                 | Self::NewRarSolid
                 | Self::NewRarReview
                 | Self::EncryptedOpenFailure
+                | Self::RarSaveReview
         )
     }
 
@@ -416,6 +438,7 @@ pub enum ReadyScene {
     SaveReview(ReadySaveReview),
     NewArchive(ReadyNewArchive),
     Rar(ReadyRar),
+    RarEdit(ReadyRarEdit),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
 }
@@ -527,6 +550,39 @@ pub struct ReadyRar {
     /// draws.
     pub implementation: Option<String>,
     pub reasons: Vec<String>,
+    pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Scenes 75 to 78: the RAR with a staged deletion and rename, the native
+/// review of Save As over an existing file, the canceled review, and the
+/// saved copy.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyRarEdit {
+    pub archive_name: String,
+    pub snapshot_id: String,
+    pub metadata_revision: String,
+    pub provider: String,
+    pub format: String,
+    pub entries: usize,
+    /// The Outline's rows, by full path.
+    pub rows: Vec<String>,
+    /// The rows with a staged-change marker, as "path · kind".
+    pub marked_rows: Vec<String>,
+    pub pending_deletions: usize,
+    pub pending_renames: usize,
+    /// The selected file and the size of its CRC-checked text preview.
+    pub selected_entry: Option<String>,
+    pub preview_bytes: Option<usize>,
+    pub inspector_tab: u8,
+    pub inspector_visible: bool,
+    /// The archive comment as the document has it.
+    pub comment: Option<String>,
+    /// The status the save reported, before the capture expanded folders.
+    pub saved_status: Option<String>,
+    /// The native save review, while it is on screen.
+    pub alert: Option<ReadyInputAlert>,
     pub dirty: bool,
     pub status: String,
     pub error: Option<String>,
@@ -1411,6 +1467,12 @@ impl ArchiveWorkspace {
             }
             Scene::NewRarSolid | Scene::NewRarReview => {
                 return self.prepare_new_rar_capture(scene, context, saved_copy);
+            }
+            Scene::RarStagedEdit
+            | Scene::RarSaveReview
+            | Scene::RarSaveCanceled
+            | Scene::RarSavedCopy => {
+                return self.prepare_rar_edit_capture(scene, context, saved_copy);
             }
             _ => {}
         }

@@ -985,6 +985,73 @@ fn a_rar_save_as_over_an_existing_file_waits_for_the_native_review() {
     assert_eq!(fs::read(&path).unwrap(), original);
 }
 
+/// RAR names a folder without the trailing slash. Its record shares the
+/// folder's row instead of showing the folder a second time.
+#[test]
+fn a_rar_folder_record_shares_the_folder_row() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let path = fixture.directory.join("Field Notes.rar");
+    let hex: String = include_str!("../../../tests/fixtures/rar-field-notes.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    fs::write(&path, bytes).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    let document = workspace.document.clone().unwrap();
+    let expanded = ["Field Notes/", "Field Notes/Data/", "Field Notes/Journal/"]
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    let rows = document
+        .view_rows(
+            "",
+            None,
+            ViewMode::Outline,
+            &expanded,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let paths: Vec<_> = rows
+        .iter()
+        .map(|row| row_full_path(&document, *row))
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "Field Notes/",
+            "Field Notes/Data/",
+            "Field Notes/Data/readings.csv",
+            "Field Notes/Journal/",
+            "Field Notes/Journal/2026-11-28.txt",
+            "Field Notes/Journal/2026-11-29.txt",
+            "Field Notes/README.txt",
+        ]
+    );
+    let records: Vec<_> = rows
+        .iter()
+        .filter(|row| row.folder.is_some())
+        .map(|row| {
+            row.entry
+                .map(|index| document.row_entry(index).name.display.as_str())
+        })
+        .collect();
+    assert_eq!(
+        records,
+        [
+            Some("Field Notes"),
+            Some("Field Notes/Data"),
+            Some("Field Notes/Journal")
+        ]
+    );
+}
+
 fn wait_for_save_review(workspace: &mut ArchiveWorkspace) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while workspace.current.is_some() && workspace.save_review.is_none() {

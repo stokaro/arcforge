@@ -100,6 +100,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("72-new-rar-solid", None),
     ("73-new-rar-review", None),
     ("74-encrypted-open-alert", None),
+    ("75-rar-staged-edit", None),
+    ("76-rar-save-review", None),
+    ("77-rar-save-canceled", None),
+    ("78-rar-saved-copy", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -129,6 +133,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "72-new-rar-solid"
             | "73-new-rar-review"
             | "74-encrypted-open-alert"
+            | "76-rar-save-review"
     )
 }
 
@@ -198,6 +203,26 @@ const RAR_INPUT_FILES: [(&str, &[u8]); 2] = [
 const RAR_SETTINGS: &str = "RAR 4 · Normal · Solid · RAR archive";
 const SOLID_RAR4_WARNING: &str =
     "Programs built on libarchive, such as tar on Windows, cannot open solid RAR 4 archives.";
+/// Scenes 75 to 78 delete one file of the RAR and rename another.
+const RAR_REMOVED: &str = "Field Notes/Journal/2026-11-28.txt";
+const RAR_RENAMED_FROM: &str = "Field Notes/README.txt";
+const RAR_RENAMED: &str = "Field Notes/About.txt";
+const RAR_RENAMED_BYTES: u64 = 368;
+/// The Outline with every folder expanded, the same before and after Save.
+const RAR_EDIT_ROWS: [&str; 6] = [
+    "Field Notes/",
+    "Field Notes/About.txt",
+    "Field Notes/Data/",
+    "Field Notes/Data/readings.csv",
+    "Field Notes/Journal/",
+    "Field Notes/Journal/2026-11-29.txt",
+];
+const RAR_COMMENT: &str = "Field Notes: a sample made by RAR for ArcForge's screenshots.\n";
+/// The existing file scene 76's Save As would replace.
+const RAR_REVIEW_TARGET: &str = "Field Notes copy.rar";
+const RAR_REVIEW_TARGET_SOURCE: &str = "vendor/rars/tests/fixtures/rar50/multifile.rar";
+/// The new file scene 78 saves.
+const RAR_SAVED_COPY: &str = "Field Notes edited.rar";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
@@ -514,6 +539,17 @@ fn capture(
         "copied_from": LOCKED_SOURCE,
         "sha256": locked_hash,
     });
+    let rar_review_target = directory.join(RAR_REVIEW_TARGET);
+    fs::copy(root.join(RAR_REVIEW_TARGET_SOURCE), &rar_review_target)?;
+    let rar_target_hash = file_sha256(&rar_review_target)?;
+    if rar_target_hash == RAR_FIXTURE_SHA256 {
+        return Err("the RAR Save review target must differ from its source".into());
+    }
+    evidence["rar_save_review_target"] = json!({
+        "file": RAR_REVIEW_TARGET,
+        "copied_from": RAR_REVIEW_TARGET_SOURCE,
+        "sha256": rar_target_hash,
+    });
     let rar_input = directory.join(RAR_INPUT);
     fs::create_dir(&rar_input)?;
     for (name, bytes) in RAR_INPUT_FILES {
@@ -618,7 +654,7 @@ fn capture(
                 "metadata": format!("client/{scene}.json"),
                 "metadata_sha256": file_sha256(&scene_json)?,
             });
-            if *scene == "50-save-review" {
+            if matches!(*scene, "50-save-review" | "76-rar-save-review") {
                 if !has_save_staging(directory)? {
                     return Err("the Save review did not have a private stage while open".into());
                 }
@@ -1071,8 +1107,37 @@ fn capture(
                         );
                     }
                 }
-                verify_rar_inputs(directory, &locked_hash)?;
+                verify_rar_inputs(directory, &locked_hash, &rar_target_hash, false)?;
                 recorded["rar_fixtures_and_input_unchanged_and_no_rar_written"] = json!(true);
+            }
+            if matches!(
+                *scene,
+                "75-rar-staged-edit"
+                    | "76-rar-save-review"
+                    | "77-rar-save-canceled"
+                    | "78-rar-saved-copy"
+            ) {
+                // Scenes 76 and 77 keep the edits scene 75 staged; scene 78
+                // shows the saved copy in their place.
+                let saved = *scene == "78-rar-saved-copy";
+                if *scene != "75-rar-staged-edit" {
+                    let staged = read_json(&clients.join("75-rar-staged-edit.json"))?;
+                    if (observed["snapshot_id"] == staged["snapshot_id"]) == saved {
+                        return Err(format!(
+                            "{scene} does not show the document it should after scene 75"
+                        )
+                        .into());
+                    }
+                }
+                // The review target and the source keep their bytes, and only
+                // scene 78 publishes a RAR.
+                verify_rar_inputs(directory, &locked_hash, &rar_target_hash, saved)?;
+                recorded["rar_source_and_review_target_unchanged"] = json!(true);
+                // Scene 76's stage was observed before the observer canceled.
+                if *scene != "76-rar-save-review" {
+                    reject_save_staging(directory)?;
+                    recorded["staging_removed"] = json!(true);
+                }
             }
             captured.push(recorded);
             // The application advances only after the exact scene's native
@@ -1129,9 +1194,10 @@ fn capture(
         return Err("native filename workflow changed its source ZIPs".into());
     }
     evidence["filename_workflow_fixture"]["unchanged_after_capture"] = json!(true);
-    verify_rar_inputs(directory, &locked_hash)?;
+    verify_rar_inputs(directory, &locked_hash, &rar_target_hash, true)?;
     evidence["rar_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["encrypted_rar_fixture"]["unchanged_after_capture"] = json!(true);
+    evidence["rar_save_review_target"]["unchanged_after_capture"] = json!(true);
     verify_filename_conversion(root, directory, evidence)?;
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
@@ -1145,6 +1211,7 @@ fn capture(
         evidence,
     )?;
     verify_new_stream(root, target, target_directory, directory, evidence)?;
+    verify_rar_saved_copy(root, target, target_directory, directory, evidence)?;
     #[cfg(target_os = "macos")]
     if std::env::var("ARCFORGE_VERIFY_OUTLINE_SCROLL").as_deref() == Ok("1") {
         outline_scroll::capture(root, &binary, directory, &mac_helper, evidence)?;
@@ -1779,6 +1846,11 @@ fn validate_scene(
         validate_new_stream_state(value, scene)?;
     } else if matches!(scene, "70-rar-entry-details" | "71-rar-archive-info") {
         validate_rar_state(value, scene)?;
+    } else if matches!(
+        scene,
+        "75-rar-staged-edit" | "77-rar-save-canceled" | "78-rar-saved-copy"
+    ) {
+        validate_rar_edit_state(value, scene)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -2360,6 +2432,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "74-encrypted-open-alert" {
         return validate_encrypted_open_state(value);
     }
+    if scene == "76-rar-save-review" {
+        return validate_rar_edit_state(value, scene);
+    }
     if scene != "42-dark-discard-prompt" {
         return validate_edit_state(value, scene);
     }
@@ -2650,6 +2725,73 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
     Ok(())
 }
 
+/// Scenes 75 to 78: the RAR of scene 70 with one file deleted and another
+/// renamed. Scene 76 asks the native review for Save As over an existing
+/// RAR, the observer cancels it, and scene 77 still has both edits staged;
+/// scene 78 opens the copy Save As wrote to a new name. Every scene shows
+/// the expanded Outline and the renamed file's CRC-checked preview.
+fn validate_rar_edit_state(value: &Value, scene: &str) -> Result<()> {
+    let saved = scene == "78-rar-saved-copy";
+    let staged = u8::from(!saved);
+    let marked = if saved {
+        json!([])
+    } else {
+        json!([format!("{RAR_RENAMED} · renamed")])
+    };
+    let common = value["archive_open"] == true
+        && value["archive_name"] == if saved { RAR_SAVED_COPY } else { RAR_FIXTURE }
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["provider"] == "rars"
+        && value["format"] == "rar"
+        && value["entry_count"] == if saved { 6 } else { 7 }
+        && value["outline_rows"] == json!(RAR_EDIT_ROWS)
+        && value["marked_rows"] == marked
+        && value["pending_deletions"] == staged
+        && value["pending_renames"] == staged
+        && value["document_dirty"] == !saved
+        && value["selected_entry_name"] == RAR_RENAMED
+        && value["preview_bytes"] == RAR_RENAMED_BYTES
+        && value["preview_crc32_verified"] == true
+        && value["inspector_visible"] == true
+        && value["inspector_tab"] == 0
+        && value["archive_comment"] == RAR_COMMENT
+        && value["workspace_error"].is_null();
+    let review = &value["save_review"];
+    let valid = common
+        && match scene {
+            "75-rar-staged-edit" => review.is_null(),
+            "76-rar-save-review" => {
+                review["question"] == "Replace this file?"
+                    && review["actions"] == json!(["Replace File"])
+                    && review["kind"] == "warning"
+                    && review["detail"].as_str().is_some_and(|detail| {
+                        detail.contains(RAR_REVIEW_TARGET)
+                            && detail
+                                .contains("This save replaces the existing file at this location.")
+                    })
+                    && value["workspace_status"] == "Review the RAR metadata before saving."
+            }
+            "77-rar-save-canceled" => {
+                review.is_null()
+                    && value["workspace_status"] == "Save cancelled. Your changes are still staged."
+            }
+            "78-rar-saved-copy" => {
+                review.is_null()
+                    && value["saved_status"]
+                        == format!("Saved {RAR_SAVED_COPY} · 1 renamed or moved · 1 removed")
+                            .as_str()
+            }
+            _ => false,
+        };
+    if valid {
+        Ok(())
+    } else {
+        Err(format!("{scene} does not show the expected RAR edit: {value}").into())
+    }
+}
+
 fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
     if value["archive_open"] != true
         || value["archive_name"] != "workspace-demo.zip"
@@ -2836,9 +2978,20 @@ fn decode_hex(text: &str) -> Result<Vec<u8>> {
         .collect::<std::result::Result<_, _>>()?)
 }
 
-/// Scenes 70 to 74 leave both RAR fixtures and the planned folder as they
-/// were, and write no RAR archive: scene 73's review is canceled.
-fn verify_rar_inputs(directory: &Path, locked_hash: &str) -> Result<()> {
+/// The RAR scenes leave the RAR fixtures, the planned folder and the Save
+/// review target as they were. Scene 73's review and scene 76's review are
+/// canceled, so the only RAR they write is scene 78's saved copy.
+fn verify_rar_inputs(
+    directory: &Path,
+    locked_hash: &str,
+    target_hash: &str,
+    saved: bool,
+) -> Result<()> {
+    let mut expected = vec![RAR_FIXTURE, LOCKED_FIXTURE, RAR_REVIEW_TARGET];
+    if saved {
+        expected.push(RAR_SAVED_COPY);
+    }
+    expected.sort_unstable();
     let mut archives = Vec::new();
     for entry in fs::read_dir(directory)? {
         let name = entry?.file_name();
@@ -2851,9 +3004,10 @@ fn verify_rar_inputs(directory: &Path, locked_hash: &str) -> Result<()> {
         }
     }
     archives.sort_unstable();
-    if archives != [RAR_FIXTURE, LOCKED_FIXTURE]
+    if archives != expected
         || file_sha256(&directory.join(RAR_FIXTURE))? != RAR_FIXTURE_SHA256
         || file_sha256(&directory.join(LOCKED_FIXTURE))? != locked_hash
+        || file_sha256(&directory.join(RAR_REVIEW_TARGET))? != target_hash
     {
         return Err("the RAR scenes changed a fixture or wrote a RAR archive".into());
     }
@@ -3199,6 +3353,134 @@ assert lzma.decompress(stream, format=lzma.FORMAT_XZ) == payload, 'the stream do
         "destination_path": "synthetic native picker callback",
     });
     Ok(())
+}
+
+/// Scene 78's RAR reopens with the source's entries less the deleted file
+/// and with README.txt renamed, each with the same kind, size, CRC32 and
+/// time. It tests as verified and keeps the archive comment, the RAR 5
+/// format, solid mode and the recovery record.
+fn verify_rar_saved_copy(
+    root: &Path,
+    target: &str,
+    target_directory: &Path,
+    directory: &Path,
+    evidence: &mut Value,
+) -> Result<()> {
+    // verify_new_archive built the CLI.
+    let cli = target_directory
+        .join(target)
+        .join("debug")
+        .join(if cfg!(windows) {
+            "arcforge-cli.exe"
+        } else {
+            "arcforge-cli"
+        });
+    let saved = directory.join(RAR_SAVED_COPY);
+    let entries = |path: &Path| -> Result<Vec<Value>> {
+        let listing = agenda_cli_json(
+            Command::new(&cli)
+                .current_dir(root)
+                .args(["list", "--container", "--json", "--"])
+                .arg(path),
+            "container",
+        )?;
+        Ok(listing["data"]["entries"]
+            .as_array()
+            .ok_or("the CLI listing has no entries")?
+            .iter()
+            .map(|entry| {
+                json!({
+                    "path": entry["path"],
+                    "kind": entry["kind"],
+                    "size": entry["size"],
+                    "checksums": entry["checksums"],
+                    "modified": entry["modified"],
+                })
+            })
+            .collect())
+    };
+    let expected = expected_rar_edit(entries(&directory.join(RAR_FIXTURE))?)?;
+    if entries(&saved)? != expected {
+        return Err(format!("{RAR_SAVED_COPY} does not hold the edited entries").into());
+    }
+    let tested = agenda_cli_json(
+        Command::new(&cli)
+            .current_dir(root)
+            .args(["test", "--json", "--"])
+            .arg(&saved),
+        "test",
+    )?;
+    if tested["data"]["report"]["outcome"] != "verified" || tested["data"]["report"]["damaged"] != 0
+    {
+        return Err(format!("{RAR_SAVED_COPY} did not test as verified").into());
+    }
+    let info = agenda_cli_json(
+        Command::new(&cli)
+            .current_dir(root)
+            .args(["info", "--json", "--"])
+            .arg(&saved),
+        "info",
+    )?;
+    let properties = &info["data"]["properties"];
+    let details = properties["format_details"]
+        .as_array()
+        .map(|details| {
+            details
+                .iter()
+                .map(|detail| {
+                    format!(
+                        "{}: {}",
+                        detail["label"].as_str().unwrap_or_default(),
+                        detail["value"].as_str().unwrap_or_default()
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    if info["data"]["format"] != "rar"
+        || properties["comment"]["text"] != RAR_COMMENT
+        || !["Version: RAR 5", "Solid: Yes", "Recovery record: Yes"]
+            .iter()
+            .all(|row| details.iter().any(|detail| detail == row))
+    {
+        return Err(format!(
+            "{RAR_SAVED_COPY} lost the comment, format, solid mode or recovery record"
+        )
+        .into());
+    }
+    evidence["rar_saved_copy"] = json!({
+        "file": RAR_SAVED_COPY,
+        "sha256": file_sha256(&saved)?,
+        "source": RAR_FIXTURE,
+        "removed_entry": RAR_REMOVED,
+        "renamed_entry": {"from": RAR_RENAMED_FROM, "to": RAR_RENAMED},
+        "entries": expected.len(),
+        "reopened_with": "arcforge-cli list --container, test and info",
+    });
+    Ok(())
+}
+
+/// The source RAR's entries as scenes 75 to 78 edit them: without the
+/// deleted file, with README.txt renamed, the rest in their order.
+fn expected_rar_edit(source: Vec<Value>) -> Result<Vec<Value>> {
+    let count = source.len();
+    let expected: Vec<Value> = source
+        .into_iter()
+        .filter(|entry| entry["path"] != RAR_REMOVED)
+        .map(|mut entry| {
+            if entry["path"] == RAR_RENAMED_FROM {
+                entry["path"] = json!(RAR_RENAMED);
+            }
+            entry
+        })
+        .collect();
+    if count != 7
+        || expected.len() != 6
+        || !expected.iter().any(|entry| entry["path"] == RAR_RENAMED)
+    {
+        return Err("the RAR fixture does not hold the entries the edit scenes change".into());
+    }
+    Ok(expected)
 }
 
 fn verify_agenda_plan(command: &mut Command, kind: &str) -> Result<Value> {
@@ -4784,21 +5066,240 @@ mod tests {
         );
         fs::write(directory.join(LOCKED_FIXTURE), b"locked").unwrap();
         let locked = file_sha256(&directory.join(LOCKED_FIXTURE)).unwrap();
+        fs::write(directory.join(RAR_REVIEW_TARGET), b"older").unwrap();
+        let target = file_sha256(&directory.join(RAR_REVIEW_TARGET)).unwrap();
         for (name, data) in RAR_INPUT_FILES {
             fs::write(directory.join(RAR_INPUT).join(name), data).unwrap();
         }
-        verify_rar_inputs(&directory, &locked).unwrap();
-        // A published RAR or a changed input fails the scene.
+        verify_rar_inputs(&directory, &locked, &target, false).unwrap();
+        // Scene 78's copy is expected only once it is saved.
+        assert!(verify_rar_inputs(&directory, &locked, &target, true).is_err());
+        fs::write(directory.join(RAR_SAVED_COPY), b"saved").unwrap();
+        assert!(verify_rar_inputs(&directory, &locked, &target, false).is_err());
+        verify_rar_inputs(&directory, &locked, &target, true).unwrap();
+        fs::remove_file(directory.join(RAR_SAVED_COPY)).unwrap();
+        // A published RAR, a replaced target or a changed input fails the
+        // scene.
         fs::write(directory.join("Station Log.RAR"), b"output").unwrap();
-        assert!(verify_rar_inputs(&directory, &locked).is_err());
+        assert!(verify_rar_inputs(&directory, &locked, &target, false).is_err());
         fs::remove_file(directory.join("Station Log.RAR")).unwrap();
+        fs::write(directory.join(RAR_REVIEW_TARGET), b"replaced").unwrap();
+        assert!(verify_rar_inputs(&directory, &locked, &target, false).is_err());
+        fs::write(directory.join(RAR_REVIEW_TARGET), b"older").unwrap();
         fs::write(directory.join(RAR_INPUT).join("notes.txt"), b"changed").unwrap();
-        assert!(verify_rar_inputs(&directory, &locked).is_err());
+        assert!(verify_rar_inputs(&directory, &locked, &target, false).is_err());
         fs::remove_dir_all(&directory).unwrap();
 
         assert!(decode_hex("0").is_err());
         assert!(decode_hex("zz").is_err());
         assert_eq!(decode_hex("52 61\n72").unwrap(), b"Rar");
+    }
+
+    #[test]
+    fn rar_edit_scenes_require_the_staged_edits_the_review_and_the_saved_copy() {
+        let mut staged = scene();
+        staged["scene"] = json!("75-rar-staged-edit");
+        staged["archive_name"] = json!(RAR_FIXTURE);
+        staged["snapshot_id"] = json!("rar");
+        staged["provider"] = json!("rars");
+        staged["format"] = json!("rar");
+        staged["entry_count"] = json!(7);
+        staged["outline_rows"] = json!(RAR_EDIT_ROWS);
+        staged["marked_rows"] = json!(["Field Notes/About.txt · renamed"]);
+        staged["pending_deletions"] = json!(1);
+        staged["pending_renames"] = json!(1);
+        staged["document_dirty"] = json!(true);
+        staged["selected_entry_name"] = json!(RAR_RENAMED);
+        staged["preview_bytes"] = json!(368);
+        staged["inspector_visible"] = json!(true);
+        staged["inspector_tab"] = json!(0);
+        staged["archive_comment"] = json!(RAR_COMMENT);
+        staged["saved_status"] = json!(null);
+        staged["workspace_status"] = json!("Previewed About.txt");
+        staged["workspace_error"] = json!(null);
+        assert!(validate_scene(&staged, "75-rar-staged-edit", None, [1280, 800]).is_ok());
+        for (key, value) in [
+            ("archive_name", json!(RAR_SAVED_COPY)),
+            ("provider", json!("zip-rs")),
+            (
+                "outline_rows",
+                json!([
+                    "Field Notes",
+                    "Field Notes/",
+                    "Field Notes/About.txt",
+                    "Field Notes/Data",
+                    "Field Notes/Data/",
+                    "Field Notes/Data/readings.csv",
+                    "Field Notes/Journal",
+                    "Field Notes/Journal/",
+                    "Field Notes/Journal/2026-11-29.txt"
+                ]),
+            ),
+            ("marked_rows", json!([])),
+            ("pending_deletions", json!(0)),
+            ("pending_renames", json!(2)),
+            ("document_dirty", json!(false)),
+            ("selected_entry_name", json!(RAR_RENAMED_FROM)),
+            ("preview_crc32_verified", json!(false)),
+            ("inspector_tab", json!(1)),
+            ("archive_comment", json!(null)),
+            ("workspace_error", json!("refused")),
+            ("save_review", json!({"question": "Replace this file?"})),
+        ] {
+            let mut invalid = staged.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "75-rar-staged-edit", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+
+        let mut review = staged.clone();
+        review["scene"] = json!("76-rar-save-review");
+        review["workspace_status"] = json!("Review the RAR metadata before saving.");
+        review["save_review"] = json!({
+            "question": "Replace this file?",
+            "detail": format!("Destination\n/capture/{RAR_REVIEW_TARGET}\n\nThis save replaces the existing file at this location."),
+            "details": null,
+            "actions": ["Replace File"],
+            "kind": "warning",
+        });
+        assert!(alert_scene("76-rar-save-review"));
+        assert_eq!(expected_theme("76-rar-save-review"), "light");
+        assert!(validate_alert_state(&review, "76-rar-save-review").is_ok());
+        for (pointer, value) in [
+            ("/save_review/question", json!("Save this RAR copy?")),
+            ("/save_review/actions", json!(["Save Copy"])),
+            ("/save_review/kind", json!("question")),
+            (
+                "/save_review/detail",
+                json!(format!("Destination\n/capture/{RAR_SAVED_COPY}")),
+            ),
+            (
+                "/workspace_status",
+                json!("Review the ZIP metadata before saving."),
+            ),
+            ("/pending_renames", json!(0)),
+        ] {
+            let mut invalid = review.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_alert_state(&invalid, "76-rar-save-review").is_err(),
+                "{pointer}"
+            );
+        }
+
+        let mut canceled = staged.clone();
+        canceled["scene"] = json!("77-rar-save-canceled");
+        canceled["workspace_status"] = json!("Save cancelled. Your changes are still staged.");
+        assert!(!alert_scene("77-rar-save-canceled"));
+        assert!(validate_scene(&canceled, "77-rar-save-canceled", None, [1280, 800]).is_ok());
+        for (key, value) in [
+            (
+                "workspace_status",
+                json!("The archive was not saved. Your changes are still staged."),
+            ),
+            ("save_review", review["save_review"].clone()),
+            ("document_dirty", json!(false)),
+            (
+                "workspace_error",
+                json!("The save review expired. Repeat the original save command."),
+            ),
+        ] {
+            let mut invalid = canceled.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "77-rar-save-canceled", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+
+        let mut copy = staged.clone();
+        copy["scene"] = json!("78-rar-saved-copy");
+        copy["archive_name"] = json!(RAR_SAVED_COPY);
+        copy["entry_count"] = json!(6);
+        copy["marked_rows"] = json!([]);
+        copy["pending_deletions"] = json!(0);
+        copy["pending_renames"] = json!(0);
+        copy["document_dirty"] = json!(false);
+        copy["saved_status"] =
+            json!("Saved Field Notes edited.rar · 1 renamed or moved · 1 removed");
+        assert!(validate_scene(&copy, "78-rar-saved-copy", None, [1280, 800]).is_ok());
+        assert!(validate_scene(&copy, "75-rar-staged-edit", None, [1280, 800]).is_err());
+        for (key, value) in [
+            ("archive_name", json!(RAR_FIXTURE)),
+            ("entry_count", json!(7)),
+            ("marked_rows", json!(["Field Notes/About.txt · renamed"])),
+            ("document_dirty", json!(true)),
+            (
+                "saved_status",
+                json!("Saved Field Notes edited.rar · 1 removed"),
+            ),
+            ("saved_status", json!(null)),
+            ("archive_comment", json!("")),
+        ] {
+            let mut invalid = copy.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "78-rar-saved-copy", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_saved_rar_must_hold_the_source_entries_as_edited() {
+        let entry = |path: &str, kind: &str, size: u64, crc: Option<&str>| {
+            json!({
+                "path": path,
+                "kind": kind,
+                "size": size,
+                "checksums": crc.map_or_else(Vec::new, |crc| vec![json!({"algorithm": "crc32", "value": crc})]),
+                "modified": {"dos_seconds": null, "utc_seconds": 1_795_950_000},
+            })
+        };
+        let source = vec![
+            entry(
+                "Field Notes/Data/readings.csv",
+                "file",
+                1629,
+                Some("e9e84636"),
+            ),
+            entry(RAR_REMOVED, "file", 147, Some("63f48b36")),
+            entry(
+                "Field Notes/Journal/2026-11-29.txt",
+                "file",
+                153,
+                Some("45562e83"),
+            ),
+            entry(RAR_RENAMED_FROM, "file", 368, Some("9f77fa25")),
+            entry("Field Notes/Data", "directory", 0, None),
+            entry("Field Notes/Journal", "directory", 0, None),
+            entry("Field Notes", "directory", 0, None),
+        ];
+        let expected = expected_rar_edit(source.clone()).unwrap();
+        assert_eq!(
+            expected
+                .iter()
+                .map(|entry| entry["path"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "Field Notes/Data/readings.csv",
+                "Field Notes/Journal/2026-11-29.txt",
+                RAR_RENAMED,
+                "Field Notes/Data",
+                "Field Notes/Journal",
+                "Field Notes",
+            ]
+        );
+        // The renamed file keeps its size, CRC32 and time.
+        assert_eq!(expected[2]["checksums"], source[3]["checksums"]);
+        assert_eq!(expected[2]["modified"], source[3]["modified"]);
+        // A source without the edited files is not the fixture.
+        assert!(expected_rar_edit(source[..3].to_vec()).is_err());
+        let mut renamed = source.clone();
+        renamed[3]["path"] = json!("Field Notes/Other.txt");
+        assert!(expected_rar_edit(renamed).is_err());
     }
 
     #[test]

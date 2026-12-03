@@ -444,8 +444,11 @@ impl PreparedDocument {
             if edits.removed.contains(&entry.id) {
                 continue;
             }
+            // Some formats, such as RAR, name a folder without the trailing
+            // slash; its record still belongs to the folder's row.
             if entry.is_directory
-                && let Ok(folder) = folders.binary_search(&entry.name.display)
+                && let Ok(folder) =
+                    folders.binary_search(&format!("{}/", entry.name.display.trim_end_matches('/')))
                 && outline[folder].entry.is_none()
             {
                 outline[folder].entry = Some(index);
