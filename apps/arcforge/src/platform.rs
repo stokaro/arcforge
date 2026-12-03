@@ -1315,9 +1315,13 @@ pub(crate) fn native_options(
     restored: Option<arcforge_ui_egui::WindowSize>,
 ) -> eframe::NativeOptions {
     let size = restored.map_or([1280.0, 800.0], |size| [size.width, size.height]);
+    #[cfg(not(target_os = "macos"))]
     let icon =
         eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/arcforge.png"))
             .expect("the embedded ArcForge icon is a PNG");
+    // An explicit empty icon lets AppKit use the bundle's multi-resolution ICNS.
+    #[cfg(target_os = "macos")]
+    let icon = eframe::egui::IconData::default();
     let viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size(size)
         .with_maximized(restored.is_some_and(|size| size.maximized))

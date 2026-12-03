@@ -311,7 +311,11 @@ fn inspect_package(
             &directory.0.join(&target.cli),
             &directory.0.join("ArcForge.app/Contents/MacOS/arcforge-cli"),
         )?;
-        regular_file(&directory.0.join("ArcForge.app/Contents/Info.plist"))?;
+        let plist = directory.0.join("ArcForge.app/Contents/Info.plist");
+        regular_file(&plist)?;
+        if fs::read_to_string(plist)? != crate::package::macos_bundle_info_plist() {
+            return Err("macOS application Info.plist differs from the package contract".into());
+        }
     }
     Ok((directory, digest))
 }

@@ -151,7 +151,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         )?;
         fs::write(
             staging.0.join("ArcForge.app/Contents/Info.plist"),
-            b"fixture",
+            crate::package::macos_bundle_info_plist(),
         )?;
     }
     fs::create_dir_all(dist)?;

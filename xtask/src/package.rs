@@ -85,13 +85,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             &staging.join("arcforge-cli"),
             &app.join("MacOS/arcforge-cli"),
         )?;
-        let numeric_version = version.split('-').next().ok_or("invalid version")?;
-        fs::write(
-            app.join("Info.plist"),
-            format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>org.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>ArcForge.icns</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n"
-            ),
-        )?;
+        fs::write(app.join("Info.plist"), macos_bundle_info_plist())?;
     }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
         copy_file(&root.join(filename), &staging.join(filename))?;
@@ -168,6 +162,16 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     )?;
     println!("Created {}\nSHA-256 {digest}", archive.display());
     Ok(())
+}
+
+pub(crate) fn macos_bundle_info_plist() -> String {
+    let version = crate::release::VERSION;
+    let numeric_version = version
+        .split_once('-')
+        .map_or(version, |(number, _)| number);
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>org.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>ArcForge.icns</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n"
+    )
 }
 
 /// Files installed beside the executable or in its native application bundle.
