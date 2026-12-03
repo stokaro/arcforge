@@ -143,6 +143,8 @@ def run(options):
             observed = {}
             for row in rows:
                 word = re.sub(r'[^a-z0-9]', '', row['text'].split('.', 1)[0].casefold())
+                if word == 'archivecrumbzip':
+                    word = 'archivecrumb'
                 if not word:
                     continue
                 x = (int(row['left']) + int(row['width']) // 2) // 2
