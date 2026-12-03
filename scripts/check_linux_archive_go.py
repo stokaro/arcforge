@@ -33,6 +33,7 @@ def run(binary, output):
                            env={**os.environ, 'ARCFORGE_PORTABLE_HOME': str(settings)})
     screenshots = []
     last_frame = output / 'last-frame.png'
+    ocr_image = output / 'ocr.png'
     report = {'status': 'failed', 'source_commit': os.environ['PRODUCT_SHA'],
               'platform': platform.platform(), 'os_release': platform.freedesktop_os_release()['PRETTY_NAME'],
               'desktop': subprocess.check_output(['openbox', '--version'], text=True).splitlines()[0],
@@ -45,7 +46,8 @@ def run(binary, output):
             if app.poll() is not None:
                 raise RuntimeError(f'ArcForge exited {app.returncode}')
             subprocess.run(['import', '-window', 'root', last_frame], check=True, timeout=5)
-            result = subprocess.run(['tesseract', last_frame, 'stdout', '--psm', '11', 'tsv'],
+            subprocess.run(['convert', last_frame, '-resize', '200%', '-colorspace', 'Gray', '-threshold', '78%', ocr_image], check=True, timeout=5)
+            result = subprocess.run(['tesseract', ocr_image, 'stdout', '--psm', '11', 'tsv'],
                                     check=True, capture_output=True, text=True, timeout=6)
             words = list(csv.DictReader(result.stdout.splitlines(), delimiter='\t'))
             text = ' '.join(word['text'].lower() for word in words if word['text'])
@@ -64,12 +66,12 @@ def run(binary, output):
 
     def click(label, min_x=0):
         tokens = wait_frame((rf'\b{label}\b',))
-        hits = [token for token in tokens if token['text'].casefold() == label and int(token['left']) >= min_x]
+        hits = [token for token in tokens if token['text'].casefold() == label and int(token['left']) // 2 >= min_x]
         if not hits:
             raise AssertionError(f'No clickable {label} label after x={min_x}')
         row = hits[-1]
-        x = int(row['left']) + int(row['width']) // 2
-        y = int(row['top']) + int(row['height']) // 2
+        x = (int(row['left']) + int(row['width']) // 2) // 2
+        y = (int(row['top']) + int(row['height']) // 2) // 2
         subprocess.run(['xdotool', 'mousemove', '--sync', str(x), str(y), 'click', '1'], check=True, timeout=5)
 
     try:
