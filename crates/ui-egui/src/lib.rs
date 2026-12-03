@@ -1836,6 +1836,7 @@ impl ArchiveWorkspace {
             && let Some(purpose) = self.native_picker_request.take()
         {
             if self.file_job_active()
+                || self.file_report_on_screen()
                 || self.edit_pending
                 || self
                     .transition
@@ -2064,6 +2065,9 @@ impl ArchiveWorkspace {
         });
         if let Some((generation, purpose, paths)) = completed {
             self.native_picker = None;
+            if matches!(self.open_failure, Some(open_failure::Pending::Ask(_))) {
+                context.request_repaint();
+            }
             // A later drop/open/close takes precedence over an older chooser.
             // Cancellation leaves the document, selection, preview and worker untouched.
             if generation == self.generation && !self.file_job_active() {

@@ -211,7 +211,17 @@ fn the_owned_open_failure_blocks_the_workspace_until_cancelled() {
                 .map_or_else(|| std::task::Poll::Pending, std::task::Poll::Ready)
         }))
     }));
+    let diagnosis = workspace.error.clone();
+    // Open may be requested after the worker reports failure but before the
+    // native window has been presented.
+    workspace.request_open_archive();
+    assert!(workspace.native_picker_request.is_some());
     workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(
+        workspace.error, diagnosis,
+        "an already queued picker must not try to present behind the report"
+    );
+    assert!(workspace.native_picker_request.is_none());
 
     workspace.request_open_archive();
     assert!(
@@ -229,6 +239,33 @@ fn the_owned_open_failure_blocks_the_workspace_until_cancelled() {
     assert!(workspace.toolbar_state().can_open);
     workspace.request_open_archive();
     assert!(workspace.native_picker_request.is_some());
+}
+
+#[test]
+fn the_open_failure_waits_for_an_existing_native_picker() {
+    let context = egui::Context::default();
+    let (_fixture, mut workspace, _) = failed_open(&incomplete(), None, &context);
+    let shown = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let presented = Arc::clone(&shown);
+    workspace.set_native_alerts(Box::new(move |_, _| {
+        presented.store(true, std::sync::atomic::Ordering::Relaxed);
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.native_picker = Some(PendingNativePicker {
+        generation: workspace.generation,
+        purpose: NativePickerPurpose::OpenArchive,
+        future: Box::pin(std::future::ready(Ok(None))),
+        waker: Waker::noop().clone(),
+    });
+
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!shown.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(matches!(workspace.open_failure, Some(Pending::Ask(_))));
+    assert!(!workspace.native_picker_pending());
+
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(shown.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(workspace.open_failure.is_none());
 }
 
 #[test]
