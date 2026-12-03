@@ -32,8 +32,8 @@ archive does not install these files on extraction.
 macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
 as the source for the asset catalog and ICNS bundle icon displayed by Finder.
 The macOS bundle also includes [Crystal Clear](../assets/brand/macos/experiments/crystal-clear/README.md)
-as `ArcForge-Running.png`. AppKit uses that RGBA image for the Dock tile while
-ArcForge runs. [AppKit application icon](https://developer.apple.com/documentation/appkit/nsapplication/applicationiconimage)
+as `ArcForge-Running.png`. AppKit uses that RGBA image for the Dock tile
+and Cmd+Tab while ArcForge runs. [AppKit application icon](https://developer.apple.com/documentation/appkit/nsapplication/applicationiconimage) · [Native macOS captures](../screenshots/application-icon/README.md#thaw-in-finder-and-crystal-clear-while-running)
 [Monolith](../assets/brand/macos/ArcForge-Monolith.png) is an alternate macOS
 design. Windows and Linux use the owner-supplied [SVG](../assets/brand/arcforge.svg).
 To regenerate the checked-in native assets on macOS, run
