@@ -9,7 +9,7 @@ use super::{
     relocation,
 };
 
-const HISTORY_ITEMS: [(&str, egui::KeyboardShortcut, Command); 2] = [
+const GO_ITEMS: [(&str, egui::KeyboardShortcut, Command); 4] = [
     (
         "Back",
         egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::ArrowLeft),
@@ -19,6 +19,16 @@ const HISTORY_ITEMS: [(&str, egui::KeyboardShortcut, Command); 2] = [
         "Forward",
         egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::ArrowRight),
         Command::GoForward,
+    ),
+    (
+        "Open Folder",
+        egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter),
+        Command::OpenSelectedFolder,
+    ),
+    (
+        "Enclosing Folder",
+        egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::ArrowUp),
+        Command::GoToEnclosingFolder,
     ),
 ];
 
@@ -305,9 +315,14 @@ impl ArchiveWorkspace {
             submenu(
                 "Go",
                 true,
-                HISTORY_ITEMS
+                GO_ITEMS
                     .into_iter()
-                    .zip([state.can_go_back, state.can_go_forward])
+                    .zip([
+                        state.can_go_back,
+                        state.can_go_forward,
+                        state.can_open_selected_folder,
+                        state.can_go_to_enclosing_folder,
+                    ])
                     .map(|((title, shortcut, command), enabled)| {
                         super::row_menu::item(
                             title,
@@ -322,11 +337,18 @@ impl ArchiveWorkspace {
         ]
     }
 
-    pub(super) fn desktop_history_shortcut(&mut self, ui: &egui::Ui) {
+    pub(super) fn desktop_go_shortcut(&mut self, ui: &egui::Ui) {
         if ui.ctx().os().is_mac() || !self.history_input_available(ui.ctx()) {
             return;
         }
-        let directions = [self.history_index(true), self.history_index(false)];
+        let can_browse = self.can_browse_folders();
+        let available = [
+            self.history_index(true).is_some(),
+            self.history_index(false).is_some(),
+            can_browse && self.selected_folder_to_open().is_some(),
+            can_browse && self.folder.is_some(),
+        ];
+        let another_control_has_focus = ui.ctx().egui_wants_keyboard_input();
         let command = ui.input_mut(|input| {
             let mut action = None;
             input.events.retain(|event| {
@@ -340,17 +362,23 @@ impl ArchiveWorkspace {
                 else {
                     return true;
                 };
-                let Some(((_, _, command), destination)) = HISTORY_ITEMS
-                    .iter()
-                    .zip(directions)
-                    .find(|((_, shortcut, _), _)| {
-                        *key == shortcut.logical_key && modifiers.matches_exact(shortcut.modifiers)
-                    })
+                // Let Enter activate a focused widget before interpreting it as Open Folder.
+                if *key == egui::Key::Enter && another_control_has_focus {
+                    return true;
+                }
+                let Some(((_, _, command), enabled)) =
+                    GO_ITEMS
+                        .iter()
+                        .zip(available)
+                        .find(|((_, shortcut, _), _)| {
+                            *key == shortcut.logical_key
+                                && modifiers.matches_exact(shortcut.modifiers)
+                        })
                 else {
                     return true;
                 };
                 // Ignore repeats and unavailable directions, even if they precede a valid press.
-                if !repeat && destination.is_some() && action.is_none() {
+                if !repeat && enabled && action.is_none() {
                     action = Some(command.clone());
                 }
                 false

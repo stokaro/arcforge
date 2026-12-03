@@ -613,6 +613,23 @@ Plain arrows still navigate archive rows. A focused editor, menu, settings windo
 or separate preview keeps its own input. macOS gets the history commands through
 AppKit's **Command+[** and **Command+]** menu equivalents. See the [native history captures](../../screenshots/desktop-history/README.md).
 
+#### Open and ascend archive folders
+
+| Go command | macOS | Windows and Linux | Available when |
+| --- | --- | --- | --- |
+| Open Folder | Command+↓ | Enter | Exactly one folder is selected and differs from the current folder |
+| Enclosing Folder | Command+↑ | Alt+↑ | The archive is open below its root |
+
+Both commands browse inside the archive and record a new history step.
+Enclosing Folder follows the current archive location even if the selected
+row is elsewhere in an expanded outline. The separate Back and Forward
+commands revisit earlier locations. Enter activates focused controls, and
+the archive shortcuts leave text editors and the detached preview in control
+of their keys. Unmodified arrows keep their existing row and outline behavior.
+[Apple's Finder shortcuts](https://support.apple.com/en-us/102650) ·
+[Microsoft's File Explorer shortcuts](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows) ·
+[Dolphin's Go menu](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/command-reference.html)
+
 #### Linux application menu access
 
 The portable Linux window has no native menu bar host. The menu drawn in the

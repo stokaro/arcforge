@@ -226,6 +226,8 @@ pub enum Command {
     ToggleStagedChanges,
     GoBack,
     GoForward,
+    OpenSelectedFolder,
+    GoToEnclosingFolder,
     /// A horizontal AppKit swipe, or a device button mapped to one.
     SwipeHistory {
         back: bool,
@@ -379,6 +381,8 @@ pub struct State {
     pub can_change_view: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
+    pub can_open_selected_folder: bool,
+    pub can_go_to_enclosing_folder: bool,
     pub favorites_visible: bool,
     pub inspector_visible: bool,
     pub window_width: u16,
@@ -439,6 +443,8 @@ impl Default for State {
             can_change_view: false,
             can_go_back: false,
             can_go_forward: false,
+            can_open_selected_folder: false,
+            can_go_to_enclosing_folder: false,
             favorites_visible: true,
             inspector_visible: true,
             window_width: 0,

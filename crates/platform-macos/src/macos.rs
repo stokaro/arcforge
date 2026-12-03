@@ -336,6 +336,8 @@ enum Action {
     EntryIcons,
     FlatList,
     FoldersFirst,
+    OpenSelectedFolder,
+    GoToEnclosingFolder,
 }
 
 impl Action {
@@ -416,6 +418,8 @@ impl Action {
             72 => Self::EntryIcons,
             73 => Self::FlatList,
             74 => Self::FoldersFirst,
+            75 => Self::OpenSelectedFolder,
+            76 => Self::GoToEnclosingFolder,
             _ => return None,
         })
     }
@@ -468,6 +472,8 @@ impl Action {
             Self::SelectAll => true,
             Self::Back => state.can_go_back,
             Self::Forward => state.can_go_forward,
+            Self::OpenSelectedFolder => state.can_open_selected_folder,
+            Self::GoToEnclosingFolder => state.can_go_to_enclosing_folder,
             Self::Cancel => state.can_cancel,
             Self::Favorites
             | Self::Inspector
@@ -546,6 +552,8 @@ impl Action {
             Self::FoldersFirst => Command::ToggleFoldersFirst,
             Self::Back => Command::GoBack,
             Self::Forward => Command::GoForward,
+            Self::OpenSelectedFolder => Command::OpenSelectedFolder,
+            Self::GoToEnclosingFolder => Command::GoToEnclosingFolder,
             Self::Favorites => Command::ToggleFavorites,
             Self::Inspector => Command::ToggleInspector,
             Self::Search => Command::FocusSearch,
@@ -1663,6 +1671,14 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let go = new_menu(mtm, "Go");
     target.add_menu_item(&go, "Back", "[", Action::Back);
     target.add_menu_item(&go, "Forward", "]", Action::Forward);
+    // AppKit represents the Down and Up function keys by U+F701 and U+F700.
+    target.add_menu_item(&go, "Open Folder", "\u{f701}", Action::OpenSelectedFolder);
+    target.add_menu_item(
+        &go,
+        "Enclosing Folder",
+        "\u{f700}",
+        Action::GoToEnclosingFolder,
+    );
     add_submenu(&main, "Go", &go, mtm);
 
     let window = new_menu(mtm, "Window");

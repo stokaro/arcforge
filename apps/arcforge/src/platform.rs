@@ -649,7 +649,7 @@ impl NativeShell {
                     .map(|placement| placement.map(|(rect, focus)| (overlay_bounds(rect), focus)));
                 shell.update_startup_controls(startup_controls, state.can_open);
                 shell.update(
-                    &native_state(state, zoom),
+                    &native_state(state, zoom, context.text_edit_focused()),
                     workspace
                         .native_side_pane_widths()
                         .map(|width| f64::from(width * zoom)),
@@ -1197,6 +1197,8 @@ fn workspace_command(
         Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
         Native::GoBack => Workspace::GoBack,
         Native::GoForward => Workspace::GoForward,
+        Native::OpenSelectedFolder => Workspace::OpenSelectedFolder,
+        Native::GoToEnclosingFolder => Workspace::GoToEnclosingFolder,
         Native::SwipeHistory { .. } => return None,
         Native::ToggleFavorites => Workspace::ToggleFavorites,
         Native::ToggleInspector => Workspace::ToggleInspector,
@@ -1250,6 +1252,7 @@ fn egui_to_native_points(points: u16, zoom: f32) -> u16 {
 fn native_state(
     state: arcforge_ui_egui::ToolbarState,
     zoom: f32,
+    text_edit_focused: bool,
 ) -> arcforge_platform_macos::State {
     arcforge_platform_macos::State {
         title: state.title,
@@ -1281,6 +1284,8 @@ fn native_state(
         can_change_view: state.can_change_view,
         can_go_back: state.can_go_back,
         can_go_forward: state.can_go_forward,
+        can_open_selected_folder: state.can_open_selected_folder && !text_edit_focused,
+        can_go_to_enclosing_folder: state.can_go_to_enclosing_folder && !text_edit_focused,
         favorites_visible: state.favorites_visible,
         inspector_visible: state.inspector_visible,
         window_width: egui_to_native_points(state.window_width, zoom),
