@@ -1,0 +1,2278 @@
+{
+  "sources": {
+    "legacy": {
+      "repository": "https://github.com/bitplane/rars",
+      "commit": "c5fafb98ffe7655494f2e278dab0bb8ffba410ce",
+      "license": "Apache-2.0",
+      "prefix": "crates/rars/tests/fixtures/"
+    },
+    "libarchive": {
+      "repository": "https://github.com/libarchive/libarchive",
+      "commit": "03036ffa409a2aa1c5bbad35be2202641a040fda",
+      "license": "BSD-2-Clause",
+      "prefix": "libarchive/test/"
+    }
+  },
+  "cases": [
+    {
+      "id": "legacy-rar13-comment",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/COMMENT.RAR",
+          "sha256": "142351fdd885c94884bcfbe66e23f1a42d1d798189d8278321cd1677db5207d8"
+        }
+      ],
+      "features": [
+        "rar13",
+        "comment"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar13-empty",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/EMPTY.RAR",
+          "sha256": "118b7982e9e2019a29cc55b6501f704d8085c92131d20e4ad947e3695b77bef3"
+        }
+      ],
+      "features": [
+        "rar13",
+        "empty-file"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar13-multifile",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/MULTIFIL.RAR",
+          "sha256": "9793edfd9b2793f599c758d041eb5d352a0d81ba701770f159714bf7c13d4ee4"
+        }
+      ],
+      "features": [
+        "rar13",
+        "compressed"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar13-password",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/README_password=password.rar",
+          "sha256": "3d8b607ce9741a8e8fab9a66550a68c1069fbada704e64f67c4b452c8771b855"
+        }
+      ],
+      "password": "password",
+      "features": [
+        "rar13",
+        "compressed",
+        "encrypted"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar13-readme",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/README.RAR",
+          "sha256": "8fcd1095985d105828bd45fe40459a69db10690660b91d8aab68de3676d42229"
+        }
+      ],
+      "features": [
+        "rar13",
+        "compressed"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar13-repeat",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/REPEATB.RAR",
+          "sha256": "18682a1f6fbadf63a72f5cbfcf76ba55ad4a8110c4a5c1363fac7682eea8ff08"
+        }
+      ],
+      "features": [
+        "rar13",
+        "compressed"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar13-solid",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/SOLID.RAR",
+          "sha256": "7b9a9b0e4bdd6cd143fa649522779bf04aa84bd215933d685482d9dc67938ba0"
+        }
+      ],
+      "features": [
+        "rar13",
+        "compressed",
+        "solid"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar13-store",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/README_store.rar",
+          "sha256": "189895563d11f841ea202e260e46e83c29208b4df6a87000766206452f5ea0de"
+        }
+      ],
+      "features": [
+        "rar13",
+        "stored"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar13-stored-password",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/STOREPWD.RAR",
+          "sha256": "3c6504220be05fe2921bf3c7079e1bf90de67c64b2aeb3a2912cef6a52cdf5a3"
+        }
+      ],
+      "password": "password",
+      "features": [
+        "rar13",
+        "stored",
+        "encrypted"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar13-volumes",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/MULTIVOL.RAR",
+          "sha256": "3509cf6925c4da6333750348953d51fa890a0c2b9d5e9ece74c395fe2197c963"
+        },
+        {
+          "path": "rar13/MULTIVOL.R00",
+          "sha256": "63dfe29a36b3de5df4fc4211eb614a407df1f458697945e23872b7b93be54e7e"
+        },
+        {
+          "path": "rar13/MULTIVOL.R01",
+          "sha256": "ff367a69922561eb0cccb33fd0a6107a55171ba0ed90fa60e9f6f2cac0ff9168"
+        },
+        {
+          "path": "rar13/MULTIVOL.R02",
+          "sha256": "1f6eca30bbb7b5fedaaa772782fe6552b50b515509891beb6d123b9ec60492f6"
+        }
+      ],
+      "features": [
+        "rar13",
+        "volumes"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar13-window-wrap",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar13/BIG80K.RAR",
+          "sha256": "db612f84fb266205560781404118cb732db471a26f5d79f67dbebae9dd4e8320"
+        }
+      ],
+      "features": [
+        "rar13",
+        "compressed",
+        "window"
+      ],
+      "encoder": "RAR 1.402 (DOS)"
+    },
+    {
+      "id": "legacy-rar15-audio-dos-names",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar154/audio_dos_names_unpack15.rar",
+          "sha256": "5f64849bae948f68fcf1fca1b3a76feb6efe846329551f36fd52b8724eedee6b"
+        }
+      ],
+      "features": [
+        "rar15",
+        "compressed"
+      ],
+      "encoder": "WinRAR 1.54 (DOS)"
+    },
+    {
+      "id": "legacy-rar15-audio-win-names",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar154/audio_win_names_unpack15.rar",
+          "sha256": "17223901562849197cd55e8374a3222b58b8021295df24a41c45c905ece8c2ed"
+        }
+      ],
+      "features": [
+        "rar15",
+        "compressed"
+      ],
+      "encoder": "WinRAR 1.54 (DOS)"
+    },
+    {
+      "id": "legacy-rar15-best",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar154/doc_154_best.rar",
+          "sha256": "faa2b922d3ac7ae5bb4d7660e2b7da5169ab79295574f1ba63bd72b59d2c407a"
+        }
+      ],
+      "features": [
+        "rar15",
+        "compressed",
+        "level-5"
+      ],
+      "encoder": "WinRAR 1.54 (DOS)"
+    },
+    {
+      "id": "legacy-rar15-readme",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar154/readme_154_normal.rar",
+          "sha256": "d9d504970d565c784cf9146715f2c68885fd7b4ce825b35e0023ea1cf3c26445"
+        }
+      ],
+      "features": [
+        "rar15",
+        "compressed"
+      ],
+      "encoder": "WinRAR 1.54 (DOS)"
+    },
+    {
+      "id": "legacy-rar15-volumes",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar154/random.rar",
+          "sha256": "ee311322dd9a650ce027346e9886199666516bb80296cc534c5205a4f6dc0a8c"
+        },
+        {
+          "path": "rar15_40/rar154/random.r00",
+          "sha256": "fcb20f59a99d4a7458ccd0d65c5c2503ccce79c06c3fb59f35f2e4c7a9f268ab"
+        },
+        {
+          "path": "rar15_40/rar154/random.r01",
+          "sha256": "3fb7deabfdae35b89cddc7dc6ba11e0d9723051d029a9d91bb81c6c926e495da"
+        }
+      ],
+      "features": [
+        "rar15",
+        "volumes"
+      ],
+      "encoder": "WinRAR 1.54 (DOS)"
+    },
+    {
+      "id": "legacy-rar20-audio-rejected",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar250/AUTOREJ.RAR",
+          "sha256": "5c4ddd621c1d20b034575af975bfb439f8caf30254d9315a4d5563ecdfb4d020"
+        }
+      ],
+      "features": [
+        "rar20",
+        "compressed"
+      ],
+      "encoder": "RAR 2.50 (DOS)"
+    },
+    {
+      "id": "legacy-rar20-audio-switch",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar250/AUDIO.RAR",
+          "sha256": "da2fae3d029ad656f6aba78bf31bc8411404c71548aa4d8d6e4f5f815afa3856"
+        }
+      ],
+      "features": [
+        "rar20",
+        "compressed"
+      ],
+      "encoder": "RAR 2.50 (DOS)"
+    },
+    {
+      "id": "legacy-rar20-big-lz",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar250/BIGLZ.RAR",
+          "sha256": "0582b2e3dc35959e510391f7708b5953a1ace6b4e436115ffc47fbaf038a8631"
+        }
+      ],
+      "features": [
+        "rar20",
+        "compressed"
+      ],
+      "encoder": "RAR 2.50 (DOS)"
+    },
+    {
+      "id": "legacy-rar20-solid",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar250/SOLID.RAR",
+          "sha256": "de2a9a528350dbaa33acce814021d860cc750c0defe28c8376ab278dce5e36d7"
+        }
+      ],
+      "features": [
+        "rar20",
+        "compressed",
+        "solid"
+      ],
+      "encoder": "RAR 2.50 (DOS)"
+    },
+    {
+      "id": "legacy-rar20-winrar290",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar250/unpack20_audio_text.rar",
+          "sha256": "9c53162ed1b8b3b4276ac0747e5b00e1204ae0a843b1e3b7be980d25b4dff7e7"
+        }
+      ],
+      "features": [
+        "rar20",
+        "compressed"
+      ],
+      "encoder": "WinRAR 2.90"
+    },
+    {
+      "id": "legacy-rar29-encrypted-volumes",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/encrypted_newnaming_rar300.part01.rar",
+          "sha256": "c5cc1b31de251f3d70a7a0278d51483d41f52771aa055517a49bdc01e21c5ce6"
+        },
+        {
+          "path": "rar15_40/rar300/encrypted_newnaming_rar300.part02.rar",
+          "sha256": "c27cc7a58529a3269d00e36000bd8cc79abfa881d55160195214acdac8b983a1"
+        }
+      ],
+      "password": "password",
+      "features": [
+        "rar29",
+        "volumes",
+        "encrypted"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-ext-time",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar420/ext_time_rar420.rar",
+          "sha256": "2ee63b6882b5d215ef496dad9d3035bd25251639a1afa7e6c3ff59450cf7a7a2"
+        }
+      ],
+      "features": [
+        "rar29",
+        "timestamps"
+      ],
+      "encoder": "WinRAR 4.20"
+    },
+    {
+      "id": "legacy-rar29-filter-audio",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/rarvm_audio_stereo_rar300.rar",
+          "sha256": "62df7b593a465181b157af53035c5e8bc108e0ad275786eea31e078f5360970b"
+        }
+      ],
+      "features": [
+        "rar29",
+        "filter",
+        "filter-audio"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-filter-delta",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/rarvm_delta_4ch_rar300.rar",
+          "sha256": "c2a4b7a7acd8c83670ad2aada27b6e6519dab925a574dea26224cb0b0fe1045b"
+        }
+      ],
+      "features": [
+        "rar29",
+        "filter",
+        "filter-delta"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-filter-e8",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/rarvm_x86_e8_rar300.rar",
+          "sha256": "96d63e59c5534a15530e7c6799f31723f4207abffcbd1a4cd65a4ab237589261"
+        }
+      ],
+      "features": [
+        "rar29",
+        "filter",
+        "filter-e8"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-filter-e8e9",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/rarvm_x86_e8e9_rar300.rar",
+          "sha256": "8458579840e24ade4423e93790088e9ca7887b829c274faf243c29ecb91b2ca2"
+        }
+      ],
+      "features": [
+        "rar29",
+        "filter",
+        "filter-e8e9"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-filter-itanium",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/rarvm_itanium_synthetic_rar300.rar",
+          "sha256": "4287ed06a7aab1563c1c0359f222192211af69447cc6c59a48c74dfd883ae6c1"
+        }
+      ],
+      "features": [
+        "rar29",
+        "filter",
+        "filter-itanium"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-filter-rgb",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/rarvm_rgb_gradient_rar300.rar",
+          "sha256": "4ebe1f4d500f4b2aa092fe2f8718776a01b5afd8c9e001669159dc617988a6d3"
+        }
+      ],
+      "features": [
+        "rar29",
+        "filter",
+        "filter-rgb"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-header-encrypted",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/encrypted/header_rar300_password.rar",
+          "sha256": "f560d78873b44e05951aae16b6b92d654997a271d121c36689df460309de0e57"
+        }
+      ],
+      "password": "password",
+      "features": [
+        "rar29",
+        "encrypted",
+        "header-encrypted"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-header-encrypted-420",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/encrypted/header_rar420_password.rar",
+          "sha256": "2980638102e0e62df257b112d16ee94cc8cdbd82f5bf4e44036c31c31b65c85c"
+        }
+      ],
+      "password": "password",
+      "features": [
+        "rar29",
+        "encrypted",
+        "header-encrypted"
+      ],
+      "encoder": "WinRAR 4.20"
+    },
+    {
+      "id": "legacy-rar29-header-encrypted-volumes",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/header_encrypted_newnaming_rar300.part01.rar",
+          "sha256": "5cd41cd5e4506612b484164f1f77b50c080e234d6836186bab8ba585a3bd1a80"
+        },
+        {
+          "path": "rar15_40/rar300/header_encrypted_newnaming_rar300.part02.rar",
+          "sha256": "7c43607a871dfd285e0e00b2efbd3b713666827416e72644888c89c4ef941991"
+        }
+      ],
+      "password": "password",
+      "features": [
+        "rar29",
+        "volumes",
+        "encrypted",
+        "header-encrypted"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-password",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/encrypted/per_file_rar300_password.rar",
+          "sha256": "8e942f4cf7f6042b92e7a300522c9f47aaff6cf2d99e1db92f2abf1b2680bbfb"
+        }
+      ],
+      "password": "password",
+      "features": [
+        "rar29",
+        "encrypted"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-text",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/compressed_text_rar300.rar",
+          "sha256": "bff978fb61b9db31635ce6b31a56afe98d1dcc5e922a60df63f47ec77e326f34"
+        }
+      ],
+      "features": [
+        "rar29",
+        "compressed"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-volumes-new-naming",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/multivol_newnaming_rar300.part01.rar",
+          "sha256": "02fbb1c2800ac0215bccd9c0ba62692dfbb53aac5ff75686099a8cb1b7b35754"
+        },
+        {
+          "path": "rar15_40/rar300/multivol_newnaming_rar300.part02.rar",
+          "sha256": "9ee9337463fc16e09c3613976f7c8a2713de5046aaa46e48cdd0b92fcb82e02d"
+        }
+      ],
+      "features": [
+        "rar29",
+        "volumes"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "legacy-rar29-volumes-old-naming",
+      "source": "legacy",
+      "files": [
+        {
+          "path": "rar15_40/rar300/multivol_oldnaming_rar300.rar",
+          "sha256": "e1745f67455fdde7eb49864f774430ade66fc82349db9631fda4c4b1ebe66d7d"
+        },
+        {
+          "path": "rar15_40/rar300/multivol_oldnaming_rar300.r00",
+          "sha256": "265121ab73732354bd015507780b0e57f1a14209b3f55bf7496ab8f2f33fd8d8"
+        }
+      ],
+      "features": [
+        "rar29",
+        "volumes"
+      ],
+      "encoder": "WinRAR 3.00"
+    },
+    {
+      "id": "la-rar",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar.rar.uu",
+          "sha256": "d421b86f6290aefad61b2a36737253b2b30fe27c156bd95abfc230f24fe0307e"
+        }
+      ],
+      "features": [
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-binary-data",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_binary_data.rar.uu",
+          "sha256": "fccf458e9a70e1d5b814cfbad81de52092ff865c07c82471b9ef68d8f1bc129f"
+        }
+      ],
+      "features": [
+        "binary",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-compress-best",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_compress_best.rar.uu",
+          "sha256": "7005b3c6e169ae559f0183c5f0640fdd201b329cf61838c1ca45725949fe0e06"
+        }
+      ],
+      "features": [
+        "compress",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-compress-normal",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_compress_normal.rar.uu",
+          "sha256": "7d32e2ef511d0ade372345440838165df828197eff4d7816880dafde690cce03"
+        }
+      ],
+      "features": [
+        "compress",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-encryption-data",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_encryption_data.rar.uu",
+          "sha256": "84ba9afcf0673aab0d1421d931e76a19294b12117483879c4b58598d3d71e83e"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-encryption-header",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_encryption_header.rar.uu",
+          "sha256": "67fa99d6f1d07d6dce56da85d22cd6271c16fbc7aad5efc6046b30425cc799b0"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-encryption-partially",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_encryption_partially.rar.uu",
+          "sha256": "144ab2270d4f28a61a857d5ae6248e90ab3be5ed46dc2fc59f9c0a98c7f49407"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-endarc-huge",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_endarc_huge.rar.uu",
+          "sha256": "3c450b494747b9c302e33825204d56346fcc2bac92e5089089d91aa369374259"
+        }
+      ],
+      "features": [
+        "endarc",
+        "huge",
+        "malformed",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-filter",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_filter.rar.uu",
+          "sha256": "b058412adcd3329a868cb66561a224eb0acf22ad2d380ef5d9e17e432a47d6a8"
+        }
+      ],
+      "features": [
+        "filter",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-filter-incomplete-block",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_filter_incomplete_block.rar.uu",
+          "sha256": "1200a2ea4a31e36edea13bd3b5b5c6e471e8779da924863b8c1fc02e5979bbd4"
+        }
+      ],
+      "features": [
+        "filter",
+        "incomplete",
+        "malformed",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-invalid1",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_invalid1.rar.uu",
+          "sha256": "f4de1dd1618c48ca91c8a0f0b0353cba7a26fd7182153de54ba83a8c7007e6fe"
+        }
+      ],
+      "features": [
+        "invalid",
+        "malformed",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-multi-lzss-blocks",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_multi_lzss_blocks.rar.uu",
+          "sha256": "232593586009149311a21c2a3e509ce32c726322a9d971aee6f55676a4caebf1"
+        }
+      ],
+      "features": [
+        "multi_lzss",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-multivolume",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_multivolume.part0001.rar.uu",
+          "sha256": "6c4d7f55cbf0a44aa0cafb283b0fd954ef625c9afc2fbe1cce4f201fc2508c63"
+        },
+        {
+          "path": "test_read_format_rar_multivolume.part0002.rar.uu",
+          "sha256": "d1c3d9558671095c2876a958201fbcc6f5722f866ef9e2cf87d9913de82b31e1"
+        },
+        {
+          "path": "test_read_format_rar_multivolume.part0003.rar.uu",
+          "sha256": "98872418a02ad45e09c93b08d8418981fa33c77bdbefcdd1f033de9371c5f96e"
+        },
+        {
+          "path": "test_read_format_rar_multivolume.part0004.rar.uu",
+          "sha256": "229fb3c528593895f63c220843a0c4d2b88170407adc28f12b988e8f27695801"
+        }
+      ],
+      "features": [
+        "multivolume",
+        "rar4",
+        "volumes"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-newsub-huge",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_newsub_huge.rar.uu",
+          "sha256": "1a6058b85f1a8ab122c62cf0877de5aee4dc275cdc4ae07842463ce651322af1"
+        }
+      ],
+      "features": [
+        "huge",
+        "malformed",
+        "newsub",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-newsub-rr-over-1m",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_newsub_rr_over_1m.rar.uu",
+          "sha256": "94dbf0ce24aa0f70427cd4ce96f2d8503cc8e3590bfbbdb17e9e692fee5849c9"
+        }
+      ],
+      "features": [
+        "newsub",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-noeof",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_noeof.rar.uu",
+          "sha256": "b42c3bdfd96eac9c3ab336b04b3b65d01a26aca099de4fae2b7d77372b83b4cc"
+        }
+      ],
+      "features": [
+        "malformed",
+        "noeof",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-overflow",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_overflow.rar.uu",
+          "sha256": "d80f10d57fb9dd578389b755668f0c84560090088b338036b2f6c7ece46e029a"
+        }
+      ],
+      "features": [
+        "malformed",
+        "overflow",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-ppmd-lzss-conversion",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_ppmd_lzss_conversion.rar.uu",
+          "sha256": "1c75b4b35d0f381b46918b4ff26b6579cbfc18b8e3c78d39ce3b5a97af606183"
+        }
+      ],
+      "features": [
+        "ppmd",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-ppmd-use-after-free",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_ppmd_use_after_free.rar.uu",
+          "sha256": "bf15290f29b3fcdc48018b52100cfa80b52dc04e978b2c5f54ee19237cb739ad"
+        }
+      ],
+      "features": [
+        "malformed",
+        "ppmd",
+        "rar4",
+        "use_after_free"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-ppmd-use-after-free2",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_ppmd_use_after_free2.rar.uu",
+          "sha256": "80164bedbdec5b9b0841014a989a6d4d355d66fe118f60a0cb0134a5c316195f"
+        }
+      ],
+      "features": [
+        "malformed",
+        "ppmd",
+        "rar4",
+        "use_after_free"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-seek-data-cursor0",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_seek_data_cursor0.rar.uu",
+          "sha256": "e14f93f1ca17e0090bceeaaf1fbad1c0d0611b30de0df5714dc12afc382fae7f"
+        }
+      ],
+      "features": [
+        "rar4",
+        "seek"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-sfx-sfx-exe",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_sfx.exe.uu",
+          "sha256": "0a413b8fbd2242a2cf94e7c4bc998726bff3ea949182afa764b725227155cd4f"
+        }
+      ],
+      "features": [
+        "rar4",
+        "sfx"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-subblock",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_subblock.rar.uu",
+          "sha256": "e871277670529329cc2c06f178ced453c560d03fd26c76614f42ef9c06b50af0"
+        }
+      ],
+      "features": [
+        "rar4",
+        "subblock"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-symlink-huge",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_symlink_huge.rar.uu",
+          "sha256": "ce88dbf2ed0c33c81d32265214c9b1038766bf1b33bd51a9eaebc1b7a8e187d4"
+        }
+      ],
+      "features": [
+        "huge",
+        "malformed",
+        "rar4",
+        "symlink"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-unbound-staticdata",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_unbound_staticdata.rar.uu",
+          "sha256": "8b1c1c2e19c9d84d7a7a9b30c36dcea09323c14164a747fc05b8cb1c3ca2cd9a"
+        }
+      ],
+      "features": [
+        "malformed",
+        "rar4",
+        "unbound"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-unicode",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_unicode.rar.uu",
+          "sha256": "3dc3d2a8f3f6cbfeeb6f45b3bb09fa7b2bf4b52e10e80df29217fdeaa9dbda45"
+        }
+      ],
+      "features": [
+        "rar4",
+        "unicode"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar-windows",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar_windows.rar.uu",
+          "sha256": "8d689455e9ecd92c19426604e2360b5ef8eb023890fe46aabbe2864260b70fc9"
+        }
+      ],
+      "features": [
+        "rar4",
+        "window",
+        "windows"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar3-lowdist-reset",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar3_lowdist_reset.rar.uu",
+          "sha256": "45ca17d52b91a6f24c48fe5d79b04cb26052f7e1d732d8bf8e459c433540f916"
+        }
+      ],
+      "features": [
+        "lowdist",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar4-encrypted",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar4_encrypted.rar.uu",
+          "sha256": "c30dc6d10e59aaab1c863afa469d188c644a22d67d6e50ac7ca887e520f5fc8b"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar4-encrypted-filenames",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar4_encrypted_filenames.rar.uu",
+          "sha256": "0201a8cd86c15c117c7541d841c36c0dbabb4824396f19889db5f7d5364e7ef9"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar4"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar4-solid-encrypted",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar4_solid_encrypted.rar.uu",
+          "sha256": "428d44a21042069bbc1891c30a66c48f55540aa37dd8b7ff92c39c5914e3a4a6"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar4",
+        "solid"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar4-solid-encrypted-filenames",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar4_solid_encrypted_filenames.rar.uu",
+          "sha256": "867341376d5b9a922ec3283c8111821b0435e4cbc493efde8b5083ae3b5ed340"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar4",
+        "solid"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-arm",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_arm.rar.uu",
+          "sha256": "c5b149097c4f3e17239d80d6c9897c1a5aa98608d4f2e74e711bea5ef8ca85dd"
+        }
+      ],
+      "features": [
+        "arm",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-arm-filter-on-window-boundary",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_arm_filter_on_window_boundary.rar.uu",
+          "sha256": "2053e80b74636afcf979c684fe288bd0fd29ce212694776d84c6dfd3f8e5122e"
+        }
+      ],
+      "features": [
+        "arm",
+        "filter",
+        "rar5",
+        "window"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-bad-tables",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_bad_tables.rar.uu",
+          "sha256": "a5368fced1d7e0740221699bac2ec2c7f53f6a0f87d6d6eec93ff7b5bb296554"
+        }
+      ],
+      "features": [
+        "bad",
+        "malformed",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-bad-window-sz-in-mltarc-file",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_bad_window_sz_in_mltarc_file.rar.uu",
+          "sha256": "0675df4d1d43f16d962c7aa080398b0954862e7a265a0651b57e4033a02bbbc2"
+        }
+      ],
+      "features": [
+        "bad",
+        "malformed",
+        "rar5",
+        "window"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-blake2",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_blake2.rar.uu",
+          "sha256": "e2889c7498cb8065b9fd2338b142a135b906576a30d24acaf44850cca6fb845a"
+        }
+      ],
+      "features": [
+        "blake2",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-block-size-is-too-small",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_block_size_is_too_small.rar.uu",
+          "sha256": "50722e647132c1bc8e5cae346f35933069b551e6c405580c26f29929d82450ea"
+        }
+      ],
+      "features": [
+        "block_size",
+        "malformed",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-bytes-remaining-underflow",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_bytes_remaining_underflow.rar.uu",
+          "sha256": "baeaed90bd949a7285f9cc97fca6d0f98d74bd7601ecdd1cf0a7ed0729dad3c3"
+        }
+      ],
+      "features": [
+        "bytes_remaining",
+        "malformed",
+        "rar5",
+        "underflow"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-compressed",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_compressed.rar.uu",
+          "sha256": "68f9d7e2662cd5bc5607ba9c6bf1edbf121cf3b08011a7d8643091791750a7c8"
+        }
+      ],
+      "features": [
+        "compress",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-data-ready-pointer-leak",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_data_ready_pointer_leak.rar.uu",
+          "sha256": "37c3c664a46b0ee8b1b0cd52e0c402c9a84c45cd6accd4c20dea70e2da411237"
+        }
+      ],
+      "features": [
+        "leak",
+        "malformed",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-decode-number-out-of-bounds-read",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_decode_number_out_of_bounds_read.rar.uu",
+          "sha256": "d019c3780fe660fc4be057bda4129ba3480f317d83e52c804b033c17a30c7b76"
+        }
+      ],
+      "features": [
+        "malformed",
+        "out_of_bounds",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-different-solid-window-size",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_different_solid_window_size.rar.uu",
+          "sha256": "a22a9c8e5e0d3a9d35248d9ead8a74e502bdc0e38c49a6775910e93b563b84f2"
+        }
+      ],
+      "features": [
+        "rar5",
+        "solid",
+        "window"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-different-window-size",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_different_window_size.rar.uu",
+          "sha256": "481894f7ca0cd3840598675b0b974fe202899e45c0dff2af14148793d38fe963"
+        }
+      ],
+      "features": [
+        "rar5",
+        "window"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-different-winsize-on-merge",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_different_winsize_on_merge.rar.uu",
+          "sha256": "12de6470b0b6e2d3925b7e126736c72726b6c0068b3e28661da5d45d0be731e4"
+        }
+      ],
+      "features": [
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-dirdata",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_dirdata.rar.uu",
+          "sha256": "9dfa5916170815debc97a8d96414205798c60e62b938c737f4ec62ff94e468d0"
+        }
+      ],
+      "features": [
+        "dirdata",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-distance-overflow",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_distance_overflow.rar.uu",
+          "sha256": "65f8ef887536d4fad152f6d8dc1be54118cc2c1d9e7d3d325fdc4a219233da27"
+        }
+      ],
+      "features": [
+        "distance",
+        "malformed",
+        "overflow",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-encrypted",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_encrypted.rar.uu",
+          "sha256": "72b69a1d5f5757511e683a9207166c60e91ce0846ae446b8b332b085f9e0ba48"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-encrypted-filenames",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_encrypted_filenames.rar.uu",
+          "sha256": "b2b98004c9cbf4f2a4000380ad47a16dea99f2d50835b1602c40d724eb82c300"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-extra-field-underflow",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_extra_field_underflow.rar.uu",
+          "sha256": "290d9365248738e62834ebc27ac46a40878c309c7ddf8bbc6ea2cff68d1cc121"
+        }
+      ],
+      "features": [
+        "extra",
+        "malformed",
+        "rar5",
+        "underflow"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-extra-field-version",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_extra_field_version.rar.uu",
+          "sha256": "2c061625979537702f0d6d39f90801476330ee13e7820fe377e76989ed3e2d43"
+        }
+      ],
+      "features": [
+        "extra",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-fileattr",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_fileattr.rar.uu",
+          "sha256": "9bf9042149764b96dedaab105bb13782f2f01bf74ac13b727fa37cec33fe28af"
+        }
+      ],
+      "features": [
+        "fileattr",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-group-name-toolong",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_group_name_toolong.rar.uu",
+          "sha256": "6c32f982f893d10d8ceb85930b7f39aba470fccbb94fe547ddc5bb2beb822cb0"
+        }
+      ],
+      "features": [
+        "malformed",
+        "rar5",
+        "toolong"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-hardlink",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_hardlink.rar.uu",
+          "sha256": "2a0494afad63dcf7a5522afd593bde0cb42f53744888397febf112c00853f3d0"
+        }
+      ],
+      "features": [
+        "hardlink",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-invalid-dict-reference",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_invalid_dict_reference.rar.uu",
+          "sha256": "3c86264d0a80b9b4524be465a8a2dd9725c252aaf5284f9eb592aa9d4fad8123"
+        }
+      ],
+      "features": [
+        "dict",
+        "invalid",
+        "malformed",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-invalid-hash-valid-htime-exfld",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_invalid_hash_valid_htime_exfld.rar.uu",
+          "sha256": "ece752ff32df7394be0048eba7becbad17df964d0893f4c747df27f0bf9f2972"
+        }
+      ],
+      "features": [
+        "invalid",
+        "malformed",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-leftshift1",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_leftshift1.rar.uu",
+          "sha256": "c7a18acb4f0bad082aefb3cb40a0234266f6f7946d46600e5e7bda944f43936a"
+        }
+      ],
+      "features": [
+        "leftshift",
+        "malformed",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-leftshift2",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_leftshift2.rar.uu",
+          "sha256": "22d583a17ac10f9cc0db31628f043c69cc012bbcd8b613726500c25bbfd9e2f2"
+        }
+      ],
+      "features": [
+        "leftshift",
+        "malformed",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-loop-bug",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_loop_bug.rar.uu",
+          "sha256": "4f58fb95901362c3ccd407cd9e80a1c500424d8c5bfd6e62714dc6d1f1a68116"
+        }
+      ],
+      "features": [
+        "loop",
+        "malformed",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-main-block-extra-bytes",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_main_block_extra_bytes.rar.uu",
+          "sha256": "9607d0f7ee1768bda82e9c38039f2b05da3de5fc30cb42ae4f2af95c8ea2a6fc"
+        }
+      ],
+      "features": [
+        "extra",
+        "main_block",
+        "malformed",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-multiarchive",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_multiarchive.part01.rar.uu",
+          "sha256": "2f3894dc4b8a1bba90830ef1f89f457b0295b6f9030c70febd57283721bc2ce3"
+        },
+        {
+          "path": "test_read_format_rar5_multiarchive.part02.rar.uu",
+          "sha256": "0a5b7a8923beb5747d67f708f17bdc4ebfc8cf2c3010523332e1a1633d7a4c72"
+        },
+        {
+          "path": "test_read_format_rar5_multiarchive.part03.rar.uu",
+          "sha256": "31699cbed68297245347911910743c3cb0c6075d28336a7dd4864d4019b8208a"
+        },
+        {
+          "path": "test_read_format_rar5_multiarchive.part04.rar.uu",
+          "sha256": "c2d0d72b7c4dd229a944986eee95f802e487e4570e41f7ca7e77b9e82ca4119c"
+        },
+        {
+          "path": "test_read_format_rar5_multiarchive.part05.rar.uu",
+          "sha256": "cc69c161ec00e2deeec263fb24f704d1f0d90ccc6b2aeb3baed2539878b5240d"
+        },
+        {
+          "path": "test_read_format_rar5_multiarchive.part06.rar.uu",
+          "sha256": "86b7efeacaf2443564220c683eec0880b999dbfe27ae1bc2645f0fffe4646d8c"
+        },
+        {
+          "path": "test_read_format_rar5_multiarchive.part07.rar.uu",
+          "sha256": "0b2c9bc7b5679069f9cbe68a9e08351868a3309bf24a5534d8207cf14d41b8b7"
+        },
+        {
+          "path": "test_read_format_rar5_multiarchive.part08.rar.uu",
+          "sha256": "b86fa56607d4ee98e0374f84040a0e11ab18bc726a8b772151a1feee9c7045a3"
+        }
+      ],
+      "features": [
+        "multiarchive",
+        "rar5",
+        "volumes"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-multiarchive-solid",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_multiarchive_solid.part01.rar.uu",
+          "sha256": "6607f575dad0b28aaeb02298b4c04a0e5a606e77f952127d2d9e346f60616a26"
+        },
+        {
+          "path": "test_read_format_rar5_multiarchive_solid.part02.rar.uu",
+          "sha256": "eb119ed53511905ca6f1844c164b6246d8fcdca0d1f38a8e3fb13da9c0932fbd"
+        },
+        {
+          "path": "test_read_format_rar5_multiarchive_solid.part03.rar.uu",
+          "sha256": "e814c3dbdaf3f613fd25c840065d25543f31e6b6c95505e7e25f47867a4812bd"
+        },
+        {
+          "path": "test_read_format_rar5_multiarchive_solid.part04.rar.uu",
+          "sha256": "9ff5a4e633b0e82a2ce6e022f3d389654dbb77a0906a34f107676d6673989c9f"
+        }
+      ],
+      "features": [
+        "multiarchive",
+        "rar5",
+        "solid",
+        "volumes"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-multiple-files",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_multiple_files.rar.uu",
+          "sha256": "65305723965a55a89b7e120d54807c6ae30b69532712aa20d3934296799e923b"
+        }
+      ],
+      "features": [
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-multiple-files-solid",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_multiple_files_solid.rar.uu",
+          "sha256": "0aa2c652c06304dedd93019663c1d52d5e85055d5fdb8045bfcc4345b90b4a0f"
+        }
+      ],
+      "features": [
+        "rar5",
+        "solid"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-nonempty-dir-stream",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_nonempty_dir_stream.rar.uu",
+          "sha256": "158021dce591260812b7cabc4f835ae7a9a6a30ec4cb7b42dd844b49f5c884de"
+        }
+      ],
+      "features": [
+        "nonempty",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-only-crypt-exfld",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_only_crypt_exfld.rar.uu",
+          "sha256": "aca859abe6c663e85c4d493b17dbfe0534aaa56a233cacdbc9f9f59f08b457db"
+        }
+      ],
+      "features": [
+        "malformed",
+        "only_crypt",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-owner",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_owner.rar.uu",
+          "sha256": "d01b465c54c7a212853087436d4cb6e0a70d059f1653f66fc73eb85182dce662"
+        }
+      ],
+      "features": [
+        "owner",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-owner-name-toolong",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_owner_name_toolong.rar.uu",
+          "sha256": "0d64aaa84901c7005ea253854b15eec7c077be2c7342fd55a882915f1b9d6003"
+        }
+      ],
+      "features": [
+        "malformed",
+        "owner",
+        "rar5",
+        "toolong"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-readtables-overflow",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_readtables_overflow.rar.uu",
+          "sha256": "5bf245d433e32409a1e4c943b7f2528ecda0305119a83ac7f0682cefcef0581a"
+        }
+      ],
+      "features": [
+        "malformed",
+        "overflow",
+        "rar5",
+        "readtables"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-redir-overflow",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_redir_overflow.rar.uu",
+          "sha256": "47f06fbd84d91d7a28a85dbc0df87fd462ef0d300bc47ef7b2314c91140fe56e"
+        }
+      ],
+      "features": [
+        "malformed",
+        "overflow",
+        "rar5",
+        "redir"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-redir-varint-2byte",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_redir_varint_2byte.rar.uu",
+          "sha256": "e1f74dc6e8db8ca26cdd77bb0e8ee138aea83cc183d638a280d684ce7dbbc9e1"
+        }
+      ],
+      "features": [
+        "rar5",
+        "redir"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-sfx-sfx-exe",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_sfx.exe.uu",
+          "sha256": "797bf511b5b280efeb0a452965b0f2d3f89e7beeca326ae6633312067917d1b5"
+        }
+      ],
+      "features": [
+        "rar5",
+        "sfx"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-skip-block-extra-bytes",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_skip_block_extra_bytes.rar.uu",
+          "sha256": "1fcc6d1e7be79389e34c34235050037a2851c0e575b94509b8afeceb3c496079"
+        }
+      ],
+      "features": [
+        "extra",
+        "malformed",
+        "rar5",
+        "skip_block"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-solid",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_solid.rar.uu",
+          "sha256": "1149dda288494ab6c954d0e3f2a8831318aaf9c69e7da741729bb0c681f924b5"
+        }
+      ],
+      "features": [
+        "rar5",
+        "solid"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-solid-encrypted",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_solid_encrypted.rar.uu",
+          "sha256": "307de6b76f6b7cc3a221975e14b8a6d7a6b87a30fd1ee7a0e08e4333724e5657"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar5",
+        "solid"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-solid-encrypted-filenames",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_solid_encrypted_filenames.rar.uu",
+          "sha256": "61bcc1272cc827fe607f0388d19f8d48c54af9b2cdb7bc0e32ebd2e369c0847e"
+        }
+      ],
+      "features": [
+        "encrypt",
+        "rar5",
+        "solid"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-stored",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_stored.rar.uu",
+          "sha256": "35d75e315d164d2e329afc28f7d844f013271b4fcffd4ddd78efcdd114a383a7"
+        }
+      ],
+      "features": [
+        "rar5",
+        "stored"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-stored-manyfiles",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_stored_manyfiles.rar.uu",
+          "sha256": "62687f5b5050c71a754f479dda3803cb06359fdfa7af4e62287ed4ac4ed38e8d"
+        }
+      ],
+      "features": [
+        "rar5",
+        "stored"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-symlink",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_symlink.rar.uu",
+          "sha256": "a7336968564786ea5ff106fff2f6ef8dfd8ad5ecca86fbd1db3d63ba42bcd29a"
+        }
+      ],
+      "features": [
+        "rar5",
+        "symlink"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-truncated-huff",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_truncated_huff.rar.uu",
+          "sha256": "e0b828fb606b4b3844423e8c346e1f77f77bf271dc8794346900c7370d700291"
+        }
+      ],
+      "features": [
+        "malformed",
+        "rar5",
+        "truncated"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-unicode",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_unicode.rar.uu",
+          "sha256": "062c77fb1d47efbd5a468609a9c283ecb0b4cae43b0f6778935c41a975cedee9"
+        }
+      ],
+      "features": [
+        "rar5",
+        "unicode"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-unpacked-size-exceeds-declared",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_unpacked_size_exceeds_declared.rar.uu",
+          "sha256": "75eb12f9d431a7dea179ca5a23d003b1f4cecce0f77d82c3246cc6e0d480bfd6"
+        }
+      ],
+      "features": [
+        "exceeds",
+        "malformed",
+        "rar5"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-unsupported-exfld",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_unsupported_exfld.rar.uu",
+          "sha256": "991862f1298abe7b31e5f351ef0adedaa1998e61aa8ba22d87682131746e827a"
+        }
+      ],
+      "features": [
+        "rar5",
+        "unsupported"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-win32",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_win32.rar.uu",
+          "sha256": "f33f17c7b3f1a623bba4f81b41565860ae9f1589dfaf7386e62a520543390c49"
+        }
+      ],
+      "features": [
+        "rar5",
+        "win32"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-window-buf-and-size-desync",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_window_buf_and_size_desync.rar.uu",
+          "sha256": "1729c8c8b45afa219465fe84c3634d7667898ce7d1a7e402f0e2ed7dcac7be69"
+        }
+      ],
+      "features": [
+        "desync",
+        "malformed",
+        "rar5",
+        "window"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "la-rar5-zip-in-rar",
+      "source": "libarchive",
+      "files": [
+        {
+          "path": "test_read_format_rar5_zip_in_rar.rar.uu",
+          "sha256": "4d0735b083c85575d19585cb2ae629267a046689b3ecacac6c1ee03902edef86"
+        }
+      ],
+      "features": [
+        "rar5",
+        "zip_in_rar"
+      ],
+      "encoder": "libarchive test suite (RAR or crafted)"
+    },
+    {
+      "id": "ref-blake2",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-blake2.rar",
+          "sha256": "f9b945a6c74f7a14b13b3ac31f13da5870feb725ae65fe190213c729e3ee97e6"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "blake2sp"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-comment",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-comment.rar",
+          "sha256": "eec836980340da6aa27507799990e69fdea3b47121ac9c1934205339a9d123d3"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "comment"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-dict-128k",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-dict-128k.rar",
+          "sha256": "c71983be5ccc9401d058e3e5db4a04f80329130484fb4347ab4196c045d16f91"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "dictionary-128k"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-header-encrypted",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-header-encrypted.rar",
+          "sha256": "c3ec1b8a7cb1db7eb6decafbf1fa47e2231bd6a4b22173f9a37e68a88a45538c"
+        }
+      ],
+      "password": "secret",
+      "features": [
+        "rar5",
+        "compressed",
+        "encrypted",
+        "header-encrypted"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-m0",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-m0.rar",
+          "sha256": "9f2696d5807cf75369b51413e4c4b6de8521f36d378eef35ad311337766b0285"
+        }
+      ],
+      "features": [
+        "rar5",
+        "stored"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-m1",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-m1.rar",
+          "sha256": "d018222d9d4567e92d90beb36e80c3e6dd367ad3c2fd64292f61e1c5e4982b6c"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "level-1"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-m3",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-m3.rar",
+          "sha256": "c71983be5ccc9401d058e3e5db4a04f80329130484fb4347ab4196c045d16f91"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "level-3"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-m5",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-m5.rar",
+          "sha256": "e498b6e16bac85bf5446ca29c48b7794ec92f4195c8cc6ce23b4d5c6a8506668"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "level-5"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-password",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-password.rar",
+          "sha256": "2bccd369986a06918c41da5e9f191625253003e0e2664253b7df5c82d90dd135"
+        }
+      ],
+      "password": "secret",
+      "features": [
+        "rar5",
+        "compressed",
+        "encrypted"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-quick-open",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-quick-open.rar",
+          "sha256": "206f48ff69daf8655758a91f2dc277e49b751aaea2fe1d75c570407ae4ced3e5"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "quick-open"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-recovery",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-recovery.rar",
+          "sha256": "6415d8d491f908a9fe5b83146c3159ed60efdea4bfc2abb91f54c7f97d2aa09a"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "recovery-record"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-solid",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-solid.rar",
+          "sha256": "00ebf9efa1e868abe4716b2e14f7d6242a72bbddfb0b3470bfa11ac09ff88f58"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "solid"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-solid-volumes",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-solid-volumes.part1.rar",
+          "sha256": "8ab0f2fef170310b4c2d9fdf0aa854745e92621e654a028e1afe3f7194b0518b"
+        },
+        {
+          "path": "reference/ref-solid-volumes.part2.rar",
+          "sha256": "0a4c2920bdad5ef003a7700af327371d832233ad06763e72ecb93c1034dc833f"
+        },
+        {
+          "path": "reference/ref-solid-volumes.part3.rar",
+          "sha256": "cf8040be6dded17c01ad1b7e92f1871865d089fbb5f947b47778a8a4fbdffbd5"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "solid",
+        "volumes"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-times",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-times.rar",
+          "sha256": "1cd00b161a94796e91e055c1577400a28765a65b0ca4925930b3b0d2b6f3eada"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "timestamps"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "id": "ref-volumes",
+      "source": "reference",
+      "files": [
+        {
+          "path": "reference/ref-volumes.part1.rar",
+          "sha256": "69fb94cf18a9d135445dc097cad3c78dcbc8147c1deab33625b1a5eefe9851e4"
+        },
+        {
+          "path": "reference/ref-volumes.part2.rar",
+          "sha256": "78a8c00d8cc91d202b9114247ce6867243a664921e800cab6fb5bb6fd68dd8e7"
+        },
+        {
+          "path": "reference/ref-volumes.part3.rar",
+          "sha256": "373347891715ed9e5e1bcef7b7e0241cbb28a9b30842c27ed8bea2fd608bd762"
+        }
+      ],
+      "features": [
+        "rar5",
+        "compressed",
+        "volumes"
+      ],
+      "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    }
+  ]
+}

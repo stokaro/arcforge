@@ -1,0 +1,21 @@
+{
+  "commands": [
+    "rar a -ma5 -r -ol -idq -y -m0 ref-m0.rar *",
+    "rar a -ma5 -r -ol -idq -y -m1 ref-m1.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 ref-m3.rar *",
+    "rar a -ma5 -r -ol -idq -y -m5 ref-m5.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -s ref-solid.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -psecret ref-password.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -hpsecret ref-header-encrypted.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -htb ref-blake2.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -v32k ref-volumes.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -s -v32k ref-solid-volumes.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -rr10% ref-recovery.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -zCOMMENT ref-comment.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -qo+ ref-quick-open.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -tsm4 -tsc4 -tsa4 ref-times.rar *",
+    "rar a -ma5 -r -ol -idq -y -m3 -md128k ref-dict-128k.rar *"
+  ],
+  "encoder": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026",
+  "source_tree": "src/source.rs, with the symlink created on disk"
+}

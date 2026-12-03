@@ -1,0 +1,4898 @@
+{
+  "unrar": "UNRAR 7.23 freeware      Copyright (c) 1993-2026 Alexander Roshal",
+  "bsdtar": "bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8",
+  "cases": {
+    "la-rar": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testlink": {
+            "kind": "link",
+            "target": "test.txt"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testlink": {
+            "kind": "link",
+            "target": "test.txt"
+          }
+        }
+      }
+    },
+    "la-rar-binary-data": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "LibarchiveAddingTest.odt": {
+            "kind": "file",
+            "size": 32618,
+            "sha256": "98ac49056753603b742f6b44687cad88d45221386530ffa645df410e06f727c2"
+          },
+          "random_data.bin": {
+            "kind": "file",
+            "size": 1048576,
+            "sha256": "345e8b8e0c8a0f050ecd1d65557b291e7247b472f2b0995503df64f5915c68a4"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "LibarchiveAddingTest.odt": {
+            "kind": "file",
+            "size": 32618,
+            "sha256": "98ac49056753603b742f6b44687cad88d45221386530ffa645df410e06f727c2"
+          },
+          "random_data.bin": {
+            "kind": "file",
+            "size": 1048576,
+            "sha256": "345e8b8e0c8a0f050ecd1d65557b291e7247b472f2b0995503df64f5915c68a4"
+          }
+        }
+      }
+    },
+    "la-rar-compress-best": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "ee16390e87152d7dec632ae2b37566da6135966e46b5166e6f40a1c827fa61ad"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "ee16390e87152d7dec632ae2b37566da6135966e46b5166e6f40a1c827fa61ad"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testlink": {
+            "kind": "link",
+            "target": "LibarchiveAddingTest.html"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "ee16390e87152d7dec632ae2b37566da6135966e46b5166e6f40a1c827fa61ad"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "ee16390e87152d7dec632ae2b37566da6135966e46b5166e6f40a1c827fa61ad"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testlink": {
+            "kind": "link",
+            "target": "LibarchiveAddingTest.html"
+          }
+        }
+      }
+    },
+    "la-rar-compress-normal": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "ee16390e87152d7dec632ae2b37566da6135966e46b5166e6f40a1c827fa61ad"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "ee16390e87152d7dec632ae2b37566da6135966e46b5166e6f40a1c827fa61ad"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testlink": {
+            "kind": "link",
+            "target": "LibarchiveAddingTest.html"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "ee16390e87152d7dec632ae2b37566da6135966e46b5166e6f40a1c827fa61ad"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "ee16390e87152d7dec632ae2b37566da6135966e46b5166e6f40a1c827fa61ad"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testlink": {
+            "kind": "link",
+            "target": "LibarchiveAddingTest.html"
+          }
+        }
+      }
+    },
+    "la-rar-encryption-data": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Checksum error in the encrypted file foo.txt. Corrupt file or wrong password. | Checksum error in the encrypted file bar.txt. Corrupt file or wrong password.",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): foo.txt: Prefix found: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "foo.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+          }
+        }
+      }
+    },
+    "la-rar-encryption-header": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Checksum error in the encrypted file /Users/buster/Work/denis/arcforge/research/rars-eval/target/corpus/libarchive/test_read_format_rar_encryption_header.rar. Corrupt file or wrong password.",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: RAR encryption support unavailable. | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar-encryption-partially": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Checksum error in the encrypted file foo.txt. Corrupt file or wrong password.",
+        "entries": {
+          "bar.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "7113d093a90b4a5cbac15a3bc8e85efbac50556c2a1f58f70a283cb2c373f1d5"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): foo.txt: Invalid location to Huffman tree specified.: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "foo.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+          }
+        }
+      }
+    },
+    "la-rar-endarc-huge": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Main archive header is corrupt",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Bad RAR file | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar-filter": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bsdcat.exe": {
+            "kind": "file",
+            "size": 204288,
+            "sha256": "a961532b3a196e0b2c0126ad6f35d511c9fdfeadacbe78a1b15dc221251ad9a2"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bsdcat.exe": {
+            "kind": "file",
+            "size": 204288,
+            "sha256": "a961532b3a196e0b2c0126ad6f35d511c9fdfeadacbe78a1b15dc221251ad9a2"
+          }
+        }
+      }
+    },
+    "la-rar-filter-incomplete-block": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "f2500.bin": {
+            "kind": "file",
+            "size": 10000,
+            "sha256": "0aa5515fef1e70bf15fc5ec629771a9ee6029e49782df8bee9791add8690d020"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): f2500.bin: (null): Undefined error: 0 | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "f2500.bin": {
+            "kind": "file",
+            "size": 10000,
+            "sha256": "95b532cc4381affdff0d956e12520a04129ed49d37e154228368fe5621f0b9a2"
+          }
+        }
+      }
+    },
+    "la-rar-invalid1": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): test                 - checksum error | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): test: Bad RAR file data: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "test": {
+            "kind": "file",
+            "size": 3,
+            "sha256": "709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c"
+          }
+        }
+      }
+    },
+    "la-rar-multi-lzss-blocks": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "multi_lzss_blocks_test.txt": {
+            "kind": "file",
+            "size": 20131111,
+            "sha256": "49a84a381599f749f93beaf486f3d661883d45659d9f46bfde9d34f72644f208"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "multi_lzss_blocks_test.txt": {
+            "kind": "file",
+            "size": 20131111,
+            "sha256": "49a84a381599f749f93beaf486f3d661883d45659d9f46bfde9d34f72644f208"
+          }
+        }
+      }
+    },
+    "la-rar-multivolume": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "ee16390e87152d7dec632ae2b37566da6135966e46b5166e6f40a1c827fa61ad"
+          },
+          "ppmd_lzss_conversion_test.txt": {
+            "kind": "file",
+            "size": 241647978,
+            "sha256": "a0b8a5130c56577e61620f3f51ae29478a4c5251f1ed575cec73455fc9b485ea"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "ee16390e87152d7dec632ae2b37566da6135966e46b5166e6f40a1c827fa61ad"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testlink": {
+            "kind": "link",
+            "target": "LibarchiveAddingTest.html"
+          }
+        }
+      }
+    },
+    "la-rar-newsub-huge": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(1): Unexpected end of archive | Main archive header is corrupt | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Failed to read extended header data. | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar-newsub-rr-over-1m": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(10): ",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {}
+      }
+    },
+    "la-rar-noeof": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          }
+        }
+      }
+    },
+    "la-rar-overflow": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(10): Main archive header is corrupt",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): 0: Bad RAR file data: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "0": {
+            "kind": "file",
+            "size": 48,
+            "sha256": "17b0761f87b081d5cf10757ccc89f12be355c70e2e29df288b65b30710dcbcd1"
+          }
+        }
+      }
+    },
+    "la-rar-ppmd-lzss-conversion": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "ppmd_lzss_conversion_test.txt": {
+            "kind": "file",
+            "size": 241647978,
+            "sha256": "a0b8a5130c56577e61620f3f51ae29478a4c5251f1ed575cec73455fc9b485ea"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "ppmd_lzss_conversion_test.txt": {
+            "kind": "file",
+            "size": 241647978,
+            "sha256": "a0b8a5130c56577e61620f3f51ae29478a4c5251f1ed575cec73455fc9b485ea"
+          }
+        }
+      }
+    },
+    "la-rar-ppmd-use-after-free": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(1): Unexpected end of archive | Main archive header is corrupt | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Archive entry has empty or unreadable filename ... skipping. | bsdtar: Truncated input file (needed 119 bytes, only 0 available) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar-ppmd-use-after-free2": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(1): Unexpected end of archive | Main archive header is corrupt | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Archive entry has empty or unreadable filename ... skipping. | bsdtar: Truncated input file (needed 119 bytes, only 0 available) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar-seek-data-cursor0": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(6): Main archive header is corrupt | ERROR: Bad archive /Users/buster/Work/denis/arcforge/research/rars-eval/target/corpus/libarchive/test_read_format_rar_seek_data_cursor0.rar | Cannot find volume /Users/buster/Work/denis/arcforge/research/rars-eval/target/corpus/libarchive/test_read_format_rar_seek_data_cursor1.rar",
+        "entries": {
+          "testdir": {
+            "kind": "dir"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): LibarchiveAddingTest.html: Truncated RAR file data: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "LibarchiveAddingTest.html": {
+            "kind": "file",
+            "size": 20111,
+            "sha256": "e99330c33f63114c5cfbcaae326fbcdab7d332615afad72caf88a8e5ee6d3ccb"
+          }
+        }
+      }
+    },
+    "la-rar-sfx-sfx-exe": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "2d45c5f87d1b6cef59a1d67a0ddeea9c75a7df81e5b64d30ecff39199b411bd9"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "2d45c5f87d1b6cef59a1d67a0ddeea9c75a7df81e5b64d30ecff39199b411bd9"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testshortcut.lnk": {
+            "kind": "file",
+            "size": 441,
+            "sha256": "08b633f146f22534956b11bbc92e85f3f975e2820ecb892f958db5ae7bd7cf1f"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "2d45c5f87d1b6cef59a1d67a0ddeea9c75a7df81e5b64d30ecff39199b411bd9"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "2d45c5f87d1b6cef59a1d67a0ddeea9c75a7df81e5b64d30ecff39199b411bd9"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testshortcut.lnk": {
+            "kind": "file",
+            "size": 441,
+            "sha256": "08b633f146f22534956b11bbc92e85f3f975e2820ecb892f958db5ae7bd7cf1f"
+          }
+        }
+      }
+    },
+    "la-rar-subblock": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test.txt": {
+            "kind": "file",
+            "size": 20,
+            "sha256": "5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2"
+          }
+        }
+      }
+    },
+    "la-rar-symlink-huge": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(1): Unexpected end of archive | Main archive header is corrupt | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Failed to read link. | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar-unbound-staticdata": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): poc_b76.txt          - checksum error",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "poc_b76.txt": {
+            "kind": "file",
+            "size": 4,
+            "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119"
+          }
+        }
+      }
+    },
+    "la-rar-unicode": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "abcdefghijklmnopqrsテスト.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "84674f2bcd7325f909505e1532c6a07fdd33d441168618f5aa24f8346f6bec6e"
+          },
+          "表だよ": {
+            "kind": "dir"
+          },
+          "表だよ/ファイル": {
+            "kind": "link",
+            "target": "漢字長いファイル名long-filename-in-漢字.txt"
+          },
+          "表だよ/新しいフォルダ": {
+            "kind": "dir"
+          },
+          "表だよ/新しいフォルダ/新規テキスト ドキュメント.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "表だよ/漢字長いファイル名long-filename-in-漢字.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "7faabe854be71defacd1fd3b0403f2c54f446dd60a46db60b7d823cf988a6deb"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "abcdefghijklmnopqrsテスト.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "84674f2bcd7325f909505e1532c6a07fdd33d441168618f5aa24f8346f6bec6e"
+          },
+          "表だよ": {
+            "kind": "dir"
+          },
+          "表だよ/ファイル": {
+            "kind": "link",
+            "target": "漢字長いファイル名long-filename-in-漢字.txt"
+          },
+          "表だよ/新しいフォルダ": {
+            "kind": "dir"
+          },
+          "表だよ/新しいフォルダ/新規テキスト ドキュメント.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "表だよ/漢字長いファイル名long-filename-in-漢字.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "7faabe854be71defacd1fd3b0403f2c54f446dd60a46db60b7d823cf988a6deb"
+          }
+        }
+      }
+    },
+    "la-rar-windows": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "2d45c5f87d1b6cef59a1d67a0ddeea9c75a7df81e5b64d30ecff39199b411bd9"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "2d45c5f87d1b6cef59a1d67a0ddeea9c75a7df81e5b64d30ecff39199b411bd9"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testshortcut.lnk": {
+            "kind": "file",
+            "size": 441,
+            "sha256": "08b633f146f22534956b11bbc92e85f3f975e2820ecb892f958db5ae7bd7cf1f"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "2d45c5f87d1b6cef59a1d67a0ddeea9c75a7df81e5b64d30ecff39199b411bd9"
+          },
+          "testdir": {
+            "kind": "dir"
+          },
+          "testdir/test.txt": {
+            "kind": "file",
+            "size": 16,
+            "sha256": "2d45c5f87d1b6cef59a1d67a0ddeea9c75a7df81e5b64d30ecff39199b411bd9"
+          },
+          "testemptydir": {
+            "kind": "dir"
+          },
+          "testshortcut.lnk": {
+            "kind": "file",
+            "size": 441,
+            "sha256": "08b633f146f22534956b11bbc92e85f3f975e2820ecb892f958db5ae7bd7cf1f"
+          }
+        }
+      }
+    },
+    "la-rar3-lowdist-reset": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "lowdist-reset.bin": {
+            "kind": "file",
+            "size": 64,
+            "sha256": "353d5f7a0789034186922e5834f666f36fa1f98e18f53fb4140b336ba090a923"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): lowdist-reset.bin: Bad RAR file data: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "lowdist-reset.bin": {
+            "kind": "file",
+            "size": 64,
+            "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+          }
+        }
+      }
+    },
+    "la-rar4-encrypted": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Checksum error in the encrypted file b.txt. Corrupt file or wrong password. | Checksum error in the encrypted file d.txt. Corrupt file or wrong password.",
+        "entries": {
+          "a.txt": {
+            "kind": "file",
+            "size": 18,
+            "sha256": "02dc86d8b326a1cd07526f75b66bb7207c43376b21d9ac2c20bfedf510898861"
+          },
+          "c.txt": {
+            "kind": "file",
+            "size": 18,
+            "sha256": "0b8a3f12dc4e493b99fb5e0699c96006b51b05c0461c2e048f25d86a50a58eb8"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): b.txt: Invalid PPMd sequence: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "a.txt": {
+            "kind": "file",
+            "size": 18,
+            "sha256": "02dc86d8b326a1cd07526f75b66bb7207c43376b21d9ac2c20bfedf510898861"
+          },
+          "b.txt": {
+            "kind": "file",
+            "size": 18,
+            "sha256": "60daa3a5f7dbfa200f8c82840ecf5b42640b70f3b7218a4c6bbd67db542e75a4"
+          }
+        }
+      }
+    },
+    "la-rar4-encrypted-filenames": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Checksum error in the encrypted file /Users/buster/Work/denis/arcforge/research/rars-eval/target/corpus/libarchive/test_read_format_rar4_encrypted_filenames.rar. Corrupt file or wrong password.",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: RAR encryption support unavailable. | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar4-solid-encrypted": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Checksum error in the encrypted file b.txt. Corrupt file or wrong password. | Checksum error in the encrypted file c.txt. Corrupt file or wrong password. | Checksum error in the encrypted file d.txt. Corrupt file or wrong password.",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): a.txt: Invalid PPMd sequence: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "a.txt": {
+            "kind": "file",
+            "size": 18,
+            "sha256": "60daa3a5f7dbfa200f8c82840ecf5b42640b70f3b7218a4c6bbd67db542e75a4"
+          }
+        }
+      }
+    },
+    "la-rar4-solid-encrypted-filenames": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Checksum error in the encrypted file /Users/buster/Work/denis/arcforge/research/rars-eval/target/corpus/libarchive/test_read_format_rar4_solid_encrypted_filenames.rar. Corrupt file or wrong password.",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: RAR encryption support unavailable. | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-arm": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "elf-Linux-ARMv7-ls": {
+            "kind": "file",
+            "size": 90808,
+            "sha256": "e68c62b49184ed764f324fb4722481d60e1bf321b722238d95247f391960605c"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "elf-Linux-ARMv7-ls": {
+            "kind": "file",
+            "size": 90808,
+            "sha256": "e68c62b49184ed764f324fb4722481d60e1bf321b722238d95247f391960605c"
+          }
+        }
+      }
+    },
+    "la-rar5-arm-filter-on-window-boundary": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Main archive header is corrupt | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-bad-tables": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bad_tables.txt": {
+            "kind": "file",
+            "size": 34,
+            "sha256": "eb142b0cae0baa72a767ebc0823d1be94e14c5bfc52d8e417fc4302fceb6240c"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bad_tables.txt: Unsupported block header size (was 7, max is 2): Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "bad_tables.txt": {
+            "kind": "file",
+            "size": 64,
+            "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+          }
+        }
+      }
+    },
+    "la-rar5-bad-window-sz-in-mltarc-file": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Corrupt header is found | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit None: bsdtar: Archive entry has empty or unreadable filename ... skipping. | bsdtar: Can't decompress an entry marked as a directory | timed out after 30 s",
+        "entries": {
+          " ": {
+            "kind": "file",
+            "size": 32,
+            "sha256": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925"
+          }
+        }
+      }
+    },
+    "la-rar5-blake2": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "cebula.txt": {
+            "kind": "file",
+            "size": 814,
+            "sha256": "1e98540238b2b13d1a22f4f4fa8e2eb6c66e24d46115ffdfafd3f3f981b212e7"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "cebula.txt": {
+            "kind": "file",
+            "size": 814,
+            "sha256": "1e98540238b2b13d1a22f4f4fa8e2eb6c66e24d46115ffdfafd3f3f981b212e7"
+          }
+        }
+      }
+    },
+    "la-rar5-block-size-is-too-small": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Main archive header is corrupt | Corrupt header is found | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-bytes-remaining-underflow": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(6): Cannot find volume /Users/buster/Work/denis/arcforge/research/rars-eval/target/corpus/libarchive/test_read_format_rar6_bytes_remaining_underflow.rar | poc.txt              - checksum error",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: (null) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "poc.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "01d448afd928065458cf670b60f5a594d735af0172c8d67f22a81680132681ca"
+          }
+        }
+      }
+    },
+    "la-rar5-compressed": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test.bin": {
+            "kind": "file",
+            "size": 1200,
+            "sha256": "588870a2dade35c2650fbb7898c9a9c7f21fce7c281198604e8d0c9737f2c375"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test.bin": {
+            "kind": "file",
+            "size": 1200,
+            "sha256": "588870a2dade35c2650fbb7898c9a9c7f21fce7c281198604e8d0c9737f2c375"
+          }
+        }
+      }
+    },
+    "la-rar5-data-ready-pointer-leak": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Corrupt header is found | Corrupt header is found",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Archive entry has empty or unreadable filename ... skipping. | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "    ": {
+            "kind": "special"
+          }
+        }
+      }
+    },
+    "la-rar5-decode-number-out-of-bounds-read": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Main archive header is corrupt | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): : Failed to decode the code length: Invalid argument | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "    ": {
+            "kind": "file",
+            "size": 32,
+            "sha256": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925"
+          }
+        }
+      }
+    },
+    "la-rar5-different-solid-window-size": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Main archive header is corrupt | Corrupt header is found",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-different-window-size": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Main archive header is corrupt | Corrupt header is found",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-different-winsize-on-merge": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Corrupt header is found | Corrupt header is found",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-dirdata": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Corrupt header is found",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit None: bsdtar: Can't decompress an entry marked as a directory | bsdtar: | timed out after 30 s",
+        "entries": {}
+      }
+    },
+    "la-rar5-distance-overflow": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Corrupt header is found | Corrupt header is found",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-encrypted": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(11): Incorrect password for b.txt | Incorrect password for d.txt",
+        "entries": {
+          "a.txt": {
+            "kind": "file",
+            "size": 18,
+            "sha256": "02dc86d8b326a1cd07526f75b66bb7207c43376b21d9ac2c20bfedf510898861"
+          },
+          "c.txt": {
+            "kind": "file",
+            "size": 18,
+            "sha256": "0b8a3f12dc4e493b99fb5e0699c96006b51b05c0461c2e048f25d86a50a58eb8"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): b.txt: Unsupported block header size (was 4, max is 2): Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "a.txt": {
+            "kind": "file",
+            "size": 18,
+            "sha256": "02dc86d8b326a1cd07526f75b66bb7207c43376b21d9ac2c20bfedf510898861"
+          },
+          "b.txt": {
+            "kind": "file",
+            "size": 18,
+            "sha256": "60daa3a5f7dbfa200f8c82840ecf5b42640b70f3b7218a4c6bbd67db542e75a4"
+          }
+        }
+      }
+    },
+    "la-rar5-encrypted-filenames": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(11): Incorrect password for /Users/buster/Work/denis/arcforge/research/rars-eval/target/corpus/libarchive/test_read_format_rar5_encrypted_filenames.rar",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Encryption is not supported | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-extra-field-underflow": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "a": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "b": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "a": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "b": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      }
+    },
+    "la-rar5-extra-field-version": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/2to3": {
+            "kind": "file",
+            "size": 95,
+            "sha256": "b2672f8304a45f633267966c282924c955f189463ddc728657924d01832a1c0c"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/2to3": {
+            "kind": "file",
+            "size": 95,
+            "sha256": "b2672f8304a45f633267966c282924c955f189463ddc728657924d01832a1c0c"
+          },
+          "bin/2to3;1": {
+            "kind": "file",
+            "size": 95,
+            "sha256": "b2672f8304a45f633267966c282924c955f189463ddc728657924d01832a1c0c"
+          }
+        }
+      }
+    },
+    "la-rar5-fileattr": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "dir_hidden": {
+            "kind": "dir"
+          },
+          "dir_readonly": {
+            "kind": "dir"
+          },
+          "dir_rohidden": {
+            "kind": "dir"
+          },
+          "dir_system": {
+            "kind": "dir"
+          },
+          "hidden.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "584a84848d6ae5412ff2b65fdf339da7a2f55b7d0fcddf8469a2bca27c030252"
+          },
+          "readonly.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "6122e0000f6b1f252db8481f26f336503e4e9e6e9206d2449ff703de08465d92"
+          },
+          "ro_hidden.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "eb03adb08b732ed996e9062acf6ed5b3e4b0177a60f49eddf3c8bd6d45b7ff96"
+          },
+          "system.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "6291dc33445cfe4b80f5d4903929d264291a82ad14b515ea04108a6d90e61300"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "dir_hidden": {
+            "kind": "dir"
+          },
+          "dir_readonly": {
+            "kind": "dir"
+          },
+          "dir_rohidden": {
+            "kind": "dir"
+          },
+          "dir_system": {
+            "kind": "dir"
+          },
+          "hidden.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "584a84848d6ae5412ff2b65fdf339da7a2f55b7d0fcddf8469a2bca27c030252"
+          },
+          "readonly.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "6122e0000f6b1f252db8481f26f336503e4e9e6e9206d2449ff703de08465d92"
+          },
+          "ro_hidden.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "eb03adb08b732ed996e9062acf6ed5b3e4b0177a60f49eddf3c8bd6d45b7ff96"
+          },
+          "system.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "6291dc33445cfe4b80f5d4903929d264291a82ad14b515ea04108a6d90e61300"
+          }
+        }
+      }
+    },
+    "la-rar5-group-name-toolong": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(1): Unexpected end of archive",
+        "entries": {
+          "a": {
+            "kind": "dir"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: no data found in file/service block | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-hardlink": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "file.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "a883dafc480d466ee04e0d6da986bd78eb1fdd2178d04693723da3a8f95d42f4"
+          },
+          "hardlink.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "a883dafc480d466ee04e0d6da986bd78eb1fdd2178d04693723da3a8f95d42f4"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "file.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "a883dafc480d466ee04e0d6da986bd78eb1fdd2178d04693723da3a8f95d42f4"
+          },
+          "hardlink.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "a883dafc480d466ee04e0d6da986bd78eb1fdd2178d04693723da3a8f95d42f4"
+          }
+        }
+      }
+    },
+    "la-rar5-invalid-dict-reference": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Main archive header is corrupt | Corrupt header is found",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-invalid-hash-valid-htime-exfld": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "file.txt": {
+            "kind": "file",
+            "size": 49,
+            "sha256": "7ea0deda699c273a9bcc067d3b044e65ab8917780bef1a116f37dbd71c97e7bc"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "file.txt": {
+            "kind": "file",
+            "size": 49,
+            "sha256": "7ea0deda699c273a9bcc067d3b044e65ab8917780bef1a116f37dbd71c97e7bc"
+          }
+        }
+      }
+    },
+    "la-rar5-leftshift1": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Main archive header is corrupt | Corrupt header is found | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-leftshift2": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Main archive header is corrupt | Corrupt header is found | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-loop-bug": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "a": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit None: timed out after 30 s",
+        "entries": {
+          "a": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      }
+    },
+    "la-rar5-main-block-extra-bytes": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "helloworld.txt": {
+            "kind": "file",
+            "size": 29,
+            "sha256": "fef9ad8cf601b43f76c6320075f62267c6e5c0a526d750a70b80c919a4a0aad8"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-multiarchive": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "home": {
+            "kind": "dir"
+          },
+          "home/antek": {
+            "kind": "dir"
+          },
+          "home/antek/temp": {
+            "kind": "dir"
+          },
+          "home/antek/temp/build": {
+            "kind": "dir"
+          },
+          "home/antek/temp/build/unrar5": {
+            "kind": "dir"
+          },
+          "home/antek/temp/build/unrar5/libarchive": {
+            "kind": "dir"
+          },
+          "home/antek/temp/build/unrar5/libarchive/bin": {
+            "kind": "dir"
+          },
+          "home/antek/temp/build/unrar5/libarchive/bin/bsdcat_test": {
+            "kind": "file",
+            "size": 144608,
+            "sha256": "b858933c12f1b907dac93a9428ae266c9fcb95df5cb88586fcd752a05305e1eb"
+          },
+          "home/antek/temp/build/unrar5/libarchive/bin/bsdtar_test": {
+            "kind": "file",
+            "size": 365672,
+            "sha256": "30e80423a3ed56cfc27d6fd79e3b40c087d42829aecaec01262e3727762bb2eb"
+          }
+        }
+      }
+    },
+    "la-rar5-multiarchive-solid": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "cebula.txt": {
+            "kind": "file",
+            "size": 814,
+            "sha256": "1e98540238b2b13d1a22f4f4fa8e2eb6c66e24d46115ffdfafd3f3f981b212e7"
+          },
+          "elf-Linux-ARMv7-ls": {
+            "kind": "file",
+            "size": 90808,
+            "sha256": "e68c62b49184ed764f324fb4722481d60e1bf321b722238d95247f391960605c"
+          },
+          "test.bin": {
+            "kind": "file",
+            "size": 1200,
+            "sha256": "588870a2dade35c2650fbb7898c9a9c7f21fce7c281198604e8d0c9737f2c375"
+          },
+          "test1.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0"
+          },
+          "test2.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2"
+          },
+          "test3.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d"
+          },
+          "test4.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd"
+          },
+          "test5.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "b0622b648b174abd9c5f3965155bbcc82c642f997ab8949add0a8632bf94e636"
+          },
+          "test6.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "0b79ce23670b7c2e5a0d4b62f0de7b0c745522be9ed6a9ec70da6991c2f010f2"
+          }
+        }
+      }
+    },
+    "la-rar5-multiple-files": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test1.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0"
+          },
+          "test2.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2"
+          },
+          "test3.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d"
+          },
+          "test4.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test1.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0"
+          },
+          "test2.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2"
+          },
+          "test3.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d"
+          },
+          "test4.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd"
+          }
+        }
+      }
+    },
+    "la-rar5-multiple-files-solid": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test1.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0"
+          },
+          "test2.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2"
+          },
+          "test3.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d"
+          },
+          "test4.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test1.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0"
+          },
+          "test2.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2"
+          },
+          "test3.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d"
+          },
+          "test4.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd"
+          }
+        }
+      }
+    },
+    "la-rar5-nonempty-dir-stream": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Corrupt header is found | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-only-crypt-exfld": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Checksum error in the encrypted file file.txt. Corrupt file or wrong password.",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "file.txt": {
+            "kind": "file",
+            "size": 46,
+            "sha256": "bc80cbd929936b9d3579c4f35b67cb1371630a32ce1731a4e8f8ee9ee9d0e80e"
+          }
+        }
+      }
+    },
+    "la-rar5-owner": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "nobody.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "5b503791b99ba19bba0a35fb9e1ba735a4ce20bd59b9bf3e1b624722d3fb4f9d"
+          },
+          "numeric.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "c41c64ef407bf222968822b03205813b0d987ae05c06b7c1a765957ed5e02661"
+          },
+          "root.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "a883dafc480d466ee04e0d6da986bd78eb1fdd2178d04693723da3a8f95d42f4"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "nobody.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "5b503791b99ba19bba0a35fb9e1ba735a4ce20bd59b9bf3e1b624722d3fb4f9d"
+          },
+          "numeric.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "c41c64ef407bf222968822b03205813b0d987ae05c06b7c1a765957ed5e02661"
+          },
+          "root.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "a883dafc480d466ee04e0d6da986bd78eb1fdd2178d04693723da3a8f95d42f4"
+          }
+        }
+      }
+    },
+    "la-rar5-owner-name-toolong": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(1): Unexpected end of archive",
+        "entries": {
+          "a": {
+            "kind": "dir"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: no data found in file/service block | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-readtables-overflow": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Main archive header is corrupt | Corrupt header is found | Corrupt header is found",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-redir-overflow": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(1): Unexpected end of archive | Main archive header is corrupt | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {}
+      }
+    },
+    "la-rar5-redir-varint-2byte": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "link.txt": {
+            "kind": "link",
+            "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {}
+      }
+    },
+    "la-rar5-sfx-sfx-exe": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test.txt.txt": {
+            "kind": "file",
+            "size": 3,
+            "sha256": "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test.txt.txt": {
+            "kind": "file",
+            "size": 3,
+            "sha256": "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3"
+          }
+        }
+      }
+    },
+    "la-rar5-skip-block-extra-bytes": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "helloworld.txt": {
+            "kind": "file",
+            "size": 29,
+            "sha256": "fef9ad8cf601b43f76c6320075f62267c6e5c0a526d750a70b80c919a4a0aad8"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-solid": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test.bin": {
+            "kind": "file",
+            "size": 1200,
+            "sha256": "588870a2dade35c2650fbb7898c9a9c7f21fce7c281198604e8d0c9737f2c375"
+          },
+          "test1.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0"
+          },
+          "test2.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2"
+          },
+          "test3.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d"
+          },
+          "test4.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd"
+          },
+          "test5.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "b0622b648b174abd9c5f3965155bbcc82c642f997ab8949add0a8632bf94e636"
+          },
+          "test6.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "0b79ce23670b7c2e5a0d4b62f0de7b0c745522be9ed6a9ec70da6991c2f010f2"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test.bin": {
+            "kind": "file",
+            "size": 1200,
+            "sha256": "588870a2dade35c2650fbb7898c9a9c7f21fce7c281198604e8d0c9737f2c375"
+          },
+          "test1.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0"
+          },
+          "test2.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2"
+          },
+          "test3.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d"
+          },
+          "test4.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd"
+          },
+          "test5.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "b0622b648b174abd9c5f3965155bbcc82c642f997ab8949add0a8632bf94e636"
+          },
+          "test6.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "0b79ce23670b7c2e5a0d4b62f0de7b0c745522be9ed6a9ec70da6991c2f010f2"
+          }
+        }
+      }
+    },
+    "la-rar5-solid-encrypted": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(11): Incorrect password for b.txt | Incorrect password for c.txt | Incorrect password for d.txt",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): a.txt: Unsupported block header size (was 6, max is 2): Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "a.txt": {
+            "kind": "file",
+            "size": 18,
+            "sha256": "60daa3a5f7dbfa200f8c82840ecf5b42640b70f3b7218a4c6bbd67db542e75a4"
+          }
+        }
+      }
+    },
+    "la-rar5-solid-encrypted-filenames": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(11): Incorrect password for /Users/buster/Work/denis/arcforge/research/rars-eval/target/corpus/libarchive/test_read_format_rar5_solid_encrypted_filenames.rar",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Encryption is not supported | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-stored": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "helloworld.txt": {
+            "kind": "file",
+            "size": 29,
+            "sha256": "fef9ad8cf601b43f76c6320075f62267c6e5c0a526d750a70b80c919a4a0aad8"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "helloworld.txt": {
+            "kind": "file",
+            "size": 29,
+            "sha256": "fef9ad8cf601b43f76c6320075f62267c6e5c0a526d750a70b80c919a4a0aad8"
+          }
+        }
+      }
+    },
+    "la-rar5-stored-manyfiles": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "cebula.txt": {
+            "kind": "file",
+            "size": 814,
+            "sha256": "1e98540238b2b13d1a22f4f4fa8e2eb6c66e24d46115ffdfafd3f3f981b212e7"
+          },
+          "make_uue.tcl": {
+            "kind": "file",
+            "size": 405,
+            "sha256": "41f7ec23f892c8d4f18f72b01c8748572514475a902d818b92af048c3cb87422"
+          },
+          "test.bin": {
+            "kind": "file",
+            "size": 1200,
+            "sha256": "588870a2dade35c2650fbb7898c9a9c7f21fce7c281198604e8d0c9737f2c375"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "cebula.txt": {
+            "kind": "file",
+            "size": 814,
+            "sha256": "1e98540238b2b13d1a22f4f4fa8e2eb6c66e24d46115ffdfafd3f3f981b212e7"
+          },
+          "make_uue.tcl": {
+            "kind": "file",
+            "size": 405,
+            "sha256": "41f7ec23f892c8d4f18f72b01c8748572514475a902d818b92af048c3cb87422"
+          },
+          "test.bin": {
+            "kind": "file",
+            "size": 1200,
+            "sha256": "588870a2dade35c2650fbb7898c9a9c7f21fce7c281198604e8d0c9737f2c375"
+          }
+        }
+      }
+    },
+    "la-rar5-symlink": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "dir": {
+            "kind": "dir"
+          },
+          "dirlink": {
+            "kind": "link",
+            "target": "dir"
+          },
+          "file.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "a883dafc480d466ee04e0d6da986bd78eb1fdd2178d04693723da3a8f95d42f4"
+          },
+          "symlink.txt": {
+            "kind": "link",
+            "target": "file.txt"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "dir": {
+            "kind": "dir"
+          },
+          "dirlink": {
+            "kind": "link",
+            "target": "dir"
+          },
+          "file.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "a883dafc480d466ee04e0d6da986bd78eb1fdd2178d04693723da3a8f95d42f4"
+          },
+          "symlink.txt": {
+            "kind": "link",
+            "target": "file.txt"
+          }
+        }
+      }
+    },
+    "la-rar5-truncated-huff": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Main archive header is corrupt | Corrupt header is found",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Too small block encountered (0 bytes) | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-unicode": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "Ⓗⓐⓡⓓ Ⓛⓘⓝⓚ.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "315f5bdb76d078c43b8ac0064e4a0164612b1fce77c869345bfc94c75894edd3"
+          },
+          "𝒮𝓎𝓂𝒷𝑜𝓁𝒾𝒸 𝐿𝒾𝓃𝓀.txt": {
+            "kind": "link",
+            "target": "👋🌎.txt"
+          },
+          "👋🌎.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "315f5bdb76d078c43b8ac0064e4a0164612b1fce77c869345bfc94c75894edd3"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "Ⓗⓐⓡⓓ Ⓛⓘⓝⓚ.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "315f5bdb76d078c43b8ac0064e4a0164612b1fce77c869345bfc94c75894edd3"
+          },
+          "𝒮𝓎𝓂𝒷𝑜𝓁𝒾𝒸 𝐿𝒾𝓃𝓀.txt": {
+            "kind": "link",
+            "target": "👋🌎.txt"
+          },
+          "👋🌎.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "315f5bdb76d078c43b8ac0064e4a0164612b1fce77c869345bfc94c75894edd3"
+          }
+        }
+      }
+    },
+    "la-rar5-unpacked-size-exceeds-declared": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Main archive header is corrupt | Unexpected end of archive",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): seed: Failed to decode the distance slot: Invalid argument | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "seed": {
+            "kind": "file",
+            "size": 109,
+            "sha256": "b58a85e1f384420431f8db86e05ec571dfc7870195ea1b05b8a5fe1b8143f634"
+          }
+        }
+      }
+    },
+    "la-rar5-unsupported-exfld": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "file.txt": {
+            "kind": "file",
+            "size": 48,
+            "sha256": "33c11d06a2a1e3f04c0671c9921ade320f0e4ae552ac475c0aeb1d5bf7b0764d"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "file.txt": {
+            "kind": "file",
+            "size": 48,
+            "sha256": "33c11d06a2a1e3f04c0671c9921ade320f0e4ae552ac475c0aeb1d5bf7b0764d"
+          }
+        }
+      }
+    },
+    "la-rar5-win32": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "test.bin": {
+            "kind": "file",
+            "size": 1200,
+            "sha256": "588870a2dade35c2650fbb7898c9a9c7f21fce7c281198604e8d0c9737f2c375"
+          },
+          "test1.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0"
+          },
+          "test2.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2"
+          },
+          "test3.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d"
+          },
+          "test4.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd"
+          },
+          "test5.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "b0622b648b174abd9c5f3965155bbcc82c642f997ab8949add0a8632bf94e636"
+          },
+          "test6.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "0b79ce23670b7c2e5a0d4b62f0de7b0c745522be9ed6a9ec70da6991c2f010f2"
+          },
+          "testdir": {
+            "kind": "dir"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "test.bin": {
+            "kind": "file",
+            "size": 1200,
+            "sha256": "588870a2dade35c2650fbb7898c9a9c7f21fce7c281198604e8d0c9737f2c375"
+          },
+          "test1.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0"
+          },
+          "test2.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2"
+          },
+          "test3.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d"
+          },
+          "test4.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd"
+          },
+          "test5.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "b0622b648b174abd9c5f3965155bbcc82c642f997ab8949add0a8632bf94e636"
+          },
+          "test6.bin": {
+            "kind": "file",
+            "size": 4096,
+            "sha256": "0b79ce23670b7c2e5a0d4b62f0de7b0c745522be9ed6a9ec70da6991c2f010f2"
+          },
+          "testdir": {
+            "kind": "dir"
+          }
+        }
+      }
+    },
+    "la-rar5-window-buf-and-size-desync": {
+      "unrar": {
+        "ok": false,
+        "error": "exit Some(3): Corrupt header is found | Corrupt header is found | Corrupt header is found",
+        "entries": {}
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Archive entry has empty or unreadable filename ... skipping. | bsdtar: Block checksum error: got 0x0, expected 0x5a | bsdtar: Error exit delayed from previous errors.",
+        "entries": {}
+      }
+    },
+    "la-rar5-zip-in-rar": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "payload": {
+            "kind": "dir"
+          },
+          "payload/inner.zip": {
+            "kind": "file",
+            "size": 165,
+            "sha256": "98bc6fa21849be095380e778f92677d81a04dca604ba38ae1d7393dae0fb8b17"
+          },
+          "payload/real_after.txt": {
+            "kind": "file",
+            "size": 21,
+            "sha256": "c70b2aeb60e6e3759a38ce3f2c8b2fb36e522d040b94967f4aa51cb5d96327b1"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "THIS_IS_INSIDE_THE_ZIP.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "26266747cd7668d5810f420c8b55739d6e52ecaa81dad6f4e314cd1f14df4cd7"
+          }
+        }
+      }
+    },
+    "legacy-rar13-comment": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "HELLO.TXT": {
+            "kind": "file",
+            "size": 25,
+            "sha256": "f6f9317e7e0a26ac5776a8c3ec48c764d7ef8d78c7ee2783f9b9af7e80b559f7"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Error opening archive: Unrecognized archive format",
+        "entries": {}
+      }
+    },
+    "legacy-rar13-empty": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "EMPTY.BIN": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Error opening archive: Unrecognized archive format",
+        "entries": {}
+      }
+    },
+    "legacy-rar13-multifile": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "HELLO.TXT": {
+            "kind": "file",
+            "size": 33,
+            "sha256": "f04a81f40cf9f9523a368dd16166e79dca9701b4f91dbd18e339c3b8106f07e0"
+          },
+          "TINY.TXT": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "d206dc60246d939acc46587b8aa30421d8331c98b7142673efda41f94cfa3655"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Error opening archive: Unrecognized archive format",
+        "entries": {}
+      }
+    },
+    "legacy-rar13-password": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "README": {
+            "kind": "file",
+            "size": 1514,
+            "sha256": "c676bb3ef0a3a7c4d2ad91d137b88d6d5c5e373e2e76978b109438552a187cb4"
+          }
+        }
+      }
+    },
+    "legacy-rar13-readme": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "README": {
+            "kind": "file",
+            "size": 1514,
+            "sha256": "c676bb3ef0a3a7c4d2ad91d137b88d6d5c5e373e2e76978b109438552a187cb4"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Error opening archive: Unrecognized archive format",
+        "entries": {}
+      }
+    },
+    "legacy-rar13-repeat": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "REPEATB.BIN": {
+            "kind": "file",
+            "size": 8192,
+            "sha256": "dc404a613fedaeb54034514bc6505f56b933caa5250299ba7d094377a51caa46"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Error opening archive: Unrecognized archive format",
+        "entries": {}
+      }
+    },
+    "legacy-rar13-solid": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "BIG80K.TXT": {
+            "kind": "file",
+            "size": 81920,
+            "sha256": "00c17390322bed4ba19a0b208a133be120891e6e64426838928e211b14ee3e23"
+          },
+          "HELLO.TXT": {
+            "kind": "file",
+            "size": 33,
+            "sha256": "f04a81f40cf9f9523a368dd16166e79dca9701b4f91dbd18e339c3b8106f07e0"
+          },
+          "TINY.TXT": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "d206dc60246d939acc46587b8aa30421d8331c98b7142673efda41f94cfa3655"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Error opening archive: Unrecognized archive format",
+        "entries": {}
+      }
+    },
+    "legacy-rar13-store": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "README": {
+            "kind": "file",
+            "size": 1514,
+            "sha256": "c676bb3ef0a3a7c4d2ad91d137b88d6d5c5e373e2e76978b109438552a187cb4"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Error opening archive: Unrecognized archive format",
+        "entries": {}
+      }
+    },
+    "legacy-rar13-stored-password": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "SECRET.TXT": {
+            "kind": "file",
+            "size": 27,
+            "sha256": "576d7f62397081b85cd4430e9db714b6d84a0196bebe43802ab0df7d119a933c"
+          }
+        }
+      }
+    },
+    "legacy-rar13-volumes": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "RANDOM.BIN": {
+            "kind": "file",
+            "size": 65536,
+            "sha256": "604d957094f7cb1f98f50d7408f64e7720e5ae5d4acab8d1047a9a081645d637"
+          }
+        }
+      }
+    },
+    "legacy-rar13-window-wrap": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "BIG80K.TXT": {
+            "kind": "file",
+            "size": 81920,
+            "sha256": "00c17390322bed4ba19a0b208a133be120891e6e64426838928e211b14ee3e23"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): bsdtar: Error opening archive: Unrecognized archive format",
+        "entries": {}
+      }
+    },
+    "legacy-rar15-audio-dos-names": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "NOTES.TXT": {
+            "kind": "file",
+            "size": 69,
+            "sha256": "7444ee01eb6751f4546a19b2fa350eca350399898500f473817e7d3d075b0ddf"
+          },
+          "SYNTHE~1.WAV": {
+            "kind": "file",
+            "size": 56464,
+            "sha256": "bfcd07060c111264b5b0d76c14e6e4ffc15b43b15e6e019d70fafe84f8a23515"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): SYNTHE~1.WAV: Invalid location to Huffman tree specified.: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "SYNTHE~1.WAV": {
+            "kind": "file",
+            "size": 56464,
+            "sha256": "9949c5381dffc9d93df874dd7d629c0070b15b38dde413e4dcbea9407e5b4b97"
+          }
+        }
+      }
+    },
+    "legacy-rar15-audio-win-names": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "NOTES.txt": {
+            "kind": "file",
+            "size": 69,
+            "sha256": "7444ee01eb6751f4546a19b2fa350eca350399898500f473817e7d3d075b0ddf"
+          },
+          "SyntheticSpeech.wav": {
+            "kind": "file",
+            "size": 56464,
+            "sha256": "bfcd07060c111264b5b0d76c14e6e4ffc15b43b15e6e019d70fafe84f8a23515"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): SyntheticSpeech.wav: Invalid location to Huffman tree specified.: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "SyntheticSpeech.wav": {
+            "kind": "file",
+            "size": 56464,
+            "sha256": "9949c5381dffc9d93df874dd7d629c0070b15b38dde413e4dcbea9407e5b4b97"
+          }
+        }
+      }
+    },
+    "legacy-rar15-best": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "ARCH~Y3X.MD": {
+            "kind": "file",
+            "size": 53262,
+            "sha256": "a3d263d847b52b0441a81ddd5f85084a3a6c4be85e51573e6d37dbd4bca8d61d"
+          },
+          "CRC3~F4U.MD": {
+            "kind": "file",
+            "size": 5271,
+            "sha256": "3b7d4254e9f6cbcf6f335ea0cc4edb4d74d568ce2e0bec96968d58f0d6ad0f39"
+          },
+          "ENCR~BXO.MD": {
+            "kind": "file",
+            "size": 30796,
+            "sha256": "87402af869a8c6104c45218156de72138cb5bf4b89c40048dad31f7970872614"
+          },
+          "FILT~XX0.MD": {
+            "kind": "file",
+            "size": 27069,
+            "sha256": "c6c00a82d26c0e2558b08cbf3ae0c165ce45814bfaae25d4369dcddf335315be"
+          },
+          "HUFF~BID.MD": {
+            "kind": "file",
+            "size": 11958,
+            "sha256": "43614d72283a318837b8b8c617294a18b022caa015b4401cfaf4bfc9d9b64fa5"
+          },
+          "IMPL~KS0.MD": {
+            "kind": "file",
+            "size": 8846,
+            "sha256": "5669606badd038adde14f185deb90b8b3c843a5acb4453a0147971584179f05b"
+          },
+          "INTE~BSL.MD": {
+            "kind": "file",
+            "size": 32722,
+            "sha256": "dfbb6838bd77a80aef202fc580b2bd55b4937db33d68e8ea75f60aa0db2ad663"
+          },
+          "LZ_M~HYW.MD": {
+            "kind": "file",
+            "size": 14181,
+            "sha256": "7820933b60e593d695d793bc1c8c8e65ebaf0f9055970ad734534396d96fcf5a"
+          },
+          "PATH~EJS.MD": {
+            "kind": "file",
+            "size": 13819,
+            "sha256": "52122eed1556fe7e4a29ac2d525d044cd4bd793065e9b9725f52fb4c4f271c87"
+          },
+          "PPMD~D4Q.MD": {
+            "kind": "file",
+            "size": 38140,
+            "sha256": "602a686462992646583d69794d36927dabf43ea088633d3734a4c87520f4f0e7"
+          },
+          "RAR1~FHU.MD": {
+            "kind": "file",
+            "size": 40371,
+            "sha256": "d3f32d4f20b5ea64ad5debd76643d421c07ba8b53780df94acbb7358aa19cfe5"
+          },
+          "RAR1~OEK.MD": {
+            "kind": "file",
+            "size": 101788,
+            "sha256": "eb6e6b0812df6da30816951d089e34aa31e5e2a8b6a30fb9a8bd88aadf12548c"
+          },
+          "RAR5~YP0.MD": {
+            "kind": "file",
+            "size": 71276,
+            "sha256": "c736a94051e8168581af47e5838e2ae190aaf7ef7c61fcdb3c64ebf8f6873ad8"
+          },
+          "RARV~0F3.MD": {
+            "kind": "file",
+            "size": 12429,
+            "sha256": "db274b0e9a751f83299982ceacb2ba7004c5a54d32fbe11f93323e5db58a208d"
+          },
+          "README.md": {
+            "kind": "file",
+            "size": 4198,
+            "sha256": "f3d51f2d627fdb20b876e61f9e7772d7b8bf869ca03aeea49d8a9b3153de6eff"
+          },
+          "READ~0WB.MD": {
+            "kind": "file",
+            "size": 22024,
+            "sha256": "83e6e9a5f17a99c242b021552c7f22971c89267f820b78c80a81ef2b0de6cc83"
+          },
+          "TEST~FAD.MD": {
+            "kind": "file",
+            "size": 14811,
+            "sha256": "02956ad935e2445f1fce2773dc43462f25b1f38ad87774cbfff5d1327b95fabf"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): ARCH~Y3X.MD: Prefix found: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "ARCH~Y3X.MD": {
+            "kind": "file",
+            "size": 53262,
+            "sha256": "3d43f049b71027302763a6f147a882f52f40e89e0e98c108400217477ee28f35"
+          }
+        }
+      }
+    },
+    "legacy-rar15-readme": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "README.md": {
+            "kind": "file",
+            "size": 4198,
+            "sha256": "f3d51f2d627fdb20b876e61f9e7772d7b8bf869ca03aeea49d8a9b3153de6eff"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): README.md: Invalid location to Huffman tree specified.: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "README.md": {
+            "kind": "file",
+            "size": 4198,
+            "sha256": "c1fbdcf1d56fa45413d327ee4e929cacbfac794a64f0abb141249e322f2f0568"
+          }
+        }
+      }
+    },
+    "legacy-rar15-volumes": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "random.bin": {
+            "kind": "file",
+            "size": 2097152,
+            "sha256": "cf97c557eb454f527fbc1bcc7f3f004c88970d344ce59894aedfcd2631b933c0"
+          }
+        }
+      }
+    },
+    "legacy-rar20-audio-rejected": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "PLAIN.TXT": {
+            "kind": "file",
+            "size": 2300,
+            "sha256": "dfa78453a790fcfd9ccb70b8363b0a6f5376371082a78127d8281ec4fb6156db"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): PLAIN.TXT: Prefix found: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "PLAIN.TXT": {
+            "kind": "file",
+            "size": 2300,
+            "sha256": "dec9d7d549b235f140075fe31dc857874d1b4abe699c21c8472bbf0b1a02e705"
+          }
+        }
+      }
+    },
+    "legacy-rar20-audio-switch": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "PCM_LR.WAV": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "f05349da7dda900dca87ef9e197a3732196454e0be4b12c0ab409b527fa4afa9"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): PCM_LR.WAV: Prefix found: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "PCM_LR.WAV": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479"
+          }
+        }
+      }
+    },
+    "legacy-rar20-big-lz": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "BIGLZ.BIN": {
+            "kind": "file",
+            "size": 167936,
+            "sha256": "fad63818082f34d397d046a6f1d6b8123dd524ac0d17380151570cd493bad914"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): BIGLZ.BIN: Prefix found: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "BIGLZ.BIN": {
+            "kind": "file",
+            "size": 167936,
+            "sha256": "8c3e3138985ffc730fe68c1b53f215cb6f363fcd55c56763f6761b0dd7bcd1ee"
+          }
+        }
+      }
+    },
+    "legacy-rar20-solid": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "SOLID1.TXT": {
+            "kind": "file",
+            "size": 15840,
+            "sha256": "728a75735f7b98ed13c6416c03a60c6436593944ba47b91deee84771ce5619f2"
+          },
+          "SOLID2.TXT": {
+            "kind": "file",
+            "size": 13800,
+            "sha256": "548a9e748a8a7ced5c4872a87a4e47e12902c9f1f634e21952a7424b0b67a209"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): SOLID1.TXT: Prefix found: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "SOLID1.TXT": {
+            "kind": "file",
+            "size": 15840,
+            "sha256": "b2de6f97cdf05687452d4270728cc92a7aede415603a6a2ce3cef6105096306b"
+          }
+        }
+      }
+    },
+    "legacy-rar20-winrar290": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "NOTES.txt": {
+            "kind": "file",
+            "size": 69,
+            "sha256": "7444ee01eb6751f4546a19b2fa350eca350399898500f473817e7d3d075b0ddf"
+          },
+          "SyntheticSpeech.wav": {
+            "kind": "file",
+            "size": 56464,
+            "sha256": "bfcd07060c111264b5b0d76c14e6e4ffc15b43b15e6e019d70fafe84f8a23515"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": false,
+        "error": "exit Some(1): SyntheticSpeech.wav: Prefix found: Inappropriate file type or format | bsdtar: Error exit delayed from previous errors.",
+        "entries": {
+          "SyntheticSpeech.wav": {
+            "kind": "file",
+            "size": 56464,
+            "sha256": "9949c5381dffc9d93df874dd7d629c0070b15b38dde413e4dcbea9407e5b4b97"
+          }
+        }
+      }
+    },
+    "legacy-rar29-encrypted-volumes": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bigtext_64k.bin": {
+            "kind": "file",
+            "size": 65536,
+            "sha256": "ed70a3812333daa70dfdbc167cb009049fd6aed3aeef0902ad5326d245892209"
+          }
+        }
+      }
+    },
+    "legacy-rar29-ext-time": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "hello.txt": {
+            "kind": "file",
+            "size": 30,
+            "sha256": "71c66fb47aa972a496cce5ea8be77f28ceb6733a7687d3247472350dec3b0120"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "hello.txt": {
+            "kind": "file",
+            "size": 30,
+            "sha256": "71c66fb47aa972a496cce5ea8be77f28ceb6733a7687d3247472350dec3b0120"
+          }
+        }
+      }
+    },
+    "legacy-rar29-filter-audio": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "audio_stereo_pcm.wav": {
+            "kind": "file",
+            "size": 705644,
+            "sha256": "a8b0c328d34bd22585b0332fb7e5deb8b76f1318497a6ac6dbbe98903420129c"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "audio_stereo_pcm.wav": {
+            "kind": "file",
+            "size": 705644,
+            "sha256": "a8b0c328d34bd22585b0332fb7e5deb8b76f1318497a6ac6dbbe98903420129c"
+          }
+        }
+      }
+    },
+    "legacy-rar29-filter-delta": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "delta_4ch_ramp.bin": {
+            "kind": "file",
+            "size": 262144,
+            "sha256": "6cfed042719f3b10399ac389b340993f4653b498a9ce2a0c89e13724f5b9ccf8"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "delta_4ch_ramp.bin": {
+            "kind": "file",
+            "size": 262144,
+            "sha256": "6cfed042719f3b10399ac389b340993f4653b498a9ce2a0c89e13724f5b9ccf8"
+          }
+        }
+      }
+    },
+    "legacy-rar29-filter-e8": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "x86_e8_stream.bin": {
+            "kind": "file",
+            "size": 196608,
+            "sha256": "7efff592ab2da266eae9d09d5805dd2820fbb5794f6c7d3b5d48278cf83ba0ba"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "x86_e8_stream.bin": {
+            "kind": "file",
+            "size": 196608,
+            "sha256": "7efff592ab2da266eae9d09d5805dd2820fbb5794f6c7d3b5d48278cf83ba0ba"
+          }
+        }
+      }
+    },
+    "legacy-rar29-filter-e8e9": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "x86_e8e9_stream.bin": {
+            "kind": "file",
+            "size": 196608,
+            "sha256": "5bf15ef0f2df7c777610ad9813200527325a0e60e2d7339388e0023923b7acf8"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "x86_e8e9_stream.bin": {
+            "kind": "file",
+            "size": 196608,
+            "sha256": "5bf15ef0f2df7c777610ad9813200527325a0e60e2d7339388e0023923b7acf8"
+          }
+        }
+      }
+    },
+    "legacy-rar29-filter-itanium": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "itanium_synthetic_bundles.bin": {
+            "kind": "file",
+            "size": 1048576,
+            "sha256": "0b345c7a7c5978dbbbf79c5cc7fcc5b2092ed5dc018cff0d626bd740481c98d4"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "itanium_synthetic_bundles.bin": {
+            "kind": "file",
+            "size": 1048576,
+            "sha256": "0b345c7a7c5978dbbbf79c5cc7fcc5b2092ed5dc018cff0d626bd740481c98d4"
+          }
+        }
+      }
+    },
+    "legacy-rar29-filter-rgb": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "rgb_gradient_24bit.bmp": {
+            "kind": "file",
+            "size": 196662,
+            "sha256": "211a7a298a4b9eb8b72f5e8a052782f865d4fb8788920c578744e9b512fd3c68"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "rgb_gradient_24bit.bmp": {
+            "kind": "file",
+            "size": 196662,
+            "sha256": "211a7a298a4b9eb8b72f5e8a052782f865d4fb8788920c578744e9b512fd3c68"
+          }
+        }
+      }
+    },
+    "legacy-rar29-header-encrypted": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "hello.txt": {
+            "kind": "file",
+            "size": 30,
+            "sha256": "71c66fb47aa972a496cce5ea8be77f28ceb6733a7687d3247472350dec3b0120"
+          }
+        }
+      }
+    },
+    "legacy-rar29-header-encrypted-420": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "hello.txt": {
+            "kind": "file",
+            "size": 30,
+            "sha256": "71c66fb47aa972a496cce5ea8be77f28ceb6733a7687d3247472350dec3b0120"
+          }
+        }
+      }
+    },
+    "legacy-rar29-header-encrypted-volumes": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bigtext_64k.bin": {
+            "kind": "file",
+            "size": 65536,
+            "sha256": "ed70a3812333daa70dfdbc167cb009049fd6aed3aeef0902ad5326d245892209"
+          }
+        }
+      }
+    },
+    "legacy-rar29-password": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "hello.txt": {
+            "kind": "file",
+            "size": 30,
+            "sha256": "71c66fb47aa972a496cce5ea8be77f28ceb6733a7687d3247472350dec3b0120"
+          }
+        }
+      }
+    },
+    "legacy-rar29-text": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "text.txt": {
+            "kind": "file",
+            "size": 2400,
+            "sha256": "2397d3a533cf0ff3bacf43ada6bf304d7d0711f60bfea36bfa9b9e9fc6d937f3"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "text.txt": {
+            "kind": "file",
+            "size": 2400,
+            "sha256": "2397d3a533cf0ff3bacf43ada6bf304d7d0711f60bfea36bfa9b9e9fc6d937f3"
+          }
+        }
+      }
+    },
+    "legacy-rar29-volumes-new-naming": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bigtext_64k.bin": {
+            "kind": "file",
+            "size": 65536,
+            "sha256": "ed70a3812333daa70dfdbc167cb009049fd6aed3aeef0902ad5326d245892209"
+          }
+        }
+      }
+    },
+    "legacy-rar29-volumes-old-naming": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bigtext_64k.bin": {
+            "kind": "file",
+            "size": 65536,
+            "sha256": "ed70a3812333daa70dfdbc167cb009049fd6aed3aeef0902ad5326d245892209"
+          }
+        }
+      }
+    },
+    "ref-blake2": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-comment": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-dict-128k": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-header-encrypted": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-m0": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-m1": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-m3": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-m5": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-password": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-quick-open": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-recovery": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-solid": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-solid-volumes": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-times": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      },
+      "bsdtar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    },
+    "ref-volumes": {
+      "unrar": {
+        "ok": true,
+        "entries": {
+          "bin": {
+            "kind": "dir"
+          },
+          "bin/random.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "a795fe9a615c29f0ebb5ac0e810fd3e49b9d01ac109ed32a9b1810d6c2577869"
+          },
+          "bin/table.bin": {
+            "kind": "file",
+            "size": 16384,
+            "sha256": "4e7836569bd72c52d7e6197367604840972630aa6ec1ec67e4f90786d2a1fad7"
+          },
+          "bin/x86.bin": {
+            "kind": "file",
+            "size": 32768,
+            "sha256": "7f76039e8730d6d0c1d1905f5f4162d01edec89049c98288bbb10e82f846f050"
+          },
+          "empty.txt": {
+            "kind": "file",
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "emptydir": {
+            "kind": "dir"
+          },
+          "link-to-small": {
+            "kind": "link",
+            "target": "nested/deeper/small.txt"
+          },
+          "names": {
+            "kind": "dir"
+          },
+          "names/long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-long-name-.txt": {
+            "kind": "file",
+            "size": 5,
+            "sha256": "bbdbb75b415ee9a40f0b3796a8b41a0b7723afe5726b870474ad220a4886d06d"
+          },
+          "names/Привет, мир.txt": {
+            "kind": "file",
+            "size": 13,
+            "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"
+          },
+          "names/日本語の名前.txt": {
+            "kind": "file",
+            "size": 10,
+            "sha256": "a43d56ae90ff2daebd847bf06f9c0a7b416f48f89b6e9dbefe7886540c94b550"
+          },
+          "nested": {
+            "kind": "dir"
+          },
+          "nested/deeper": {
+            "kind": "dir"
+          },
+          "nested/deeper/small.txt": {
+            "kind": "file",
+            "size": 11,
+            "sha256": "e72b406542ea33182ad1ca541db73fd8dfacb96a6af0ae0cc2cc76434283ad3f"
+          },
+          "text": {
+            "kind": "dir"
+          },
+          "text/words.txt": {
+            "kind": "file",
+            "size": 98304,
+            "sha256": "c1b01940cd479e371b86fbb203664a579ac4b67f42f1ddcbf8ec94317e277878"
+          }
+        }
+      }
+    }
+  }
+}

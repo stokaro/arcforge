@@ -1,0 +1,91 @@
+[package]
+name = "rars"
+version = "0.13.2"
+description = "High-level Rust API for reading, extracting, writing, and repairing RAR archives."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme.workspace = true
+homepage.workspace = true
+repository.workspace = true
+documentation.workspace = true
+keywords.workspace = true
+categories.workspace = true
+exclude = ["tests/fixtures/rar13/SFXSRC.EXE"]
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+# Default builds retain all capabilities; each optional feature is independent.
+default = ["write", "parallel", "recovery", "encryption", "cjk-names"]
+# Deprecated: does nothing beyond enabling `write`. Kept so 0.13.x stays
+# compatible with 0.13.0; removed in 0.14.0 (#536).
+experimental-ring-state = ["write"]
+parallel = ["dep:rayon"]
+recovery = ["dep:getrandom"]
+# `write` also enables libc: the write-only test in `builder.rs` still names
+# an errno constant from it, so without `write` the library takes no direct
+# libc dependency on the platforms it builds for. Extraction's in-place open,
+# which also needs flags and errno constants, uses rustix where it is built.
+write = ["dep:getrandom", "dep:libc"]
+encryption = ["dep:aes", "dep:hmac", "dep:sha1", "dep:sha2", "dep:zeroize"]
+cjk-names = ["dep:chardetng", "dep:encoding_rs"]
+
+[dependencies]
+aes = { workspace = true, optional = true }
+aho-corasick.workspace = true
+blake2s_simd.workspace = true
+crc32fast.workspace = true
+chardetng = { workspace = true, optional = true }
+encoding_rs = { workspace = true, optional = true }
+getrandom = { workspace = true, optional = true }
+hmac = { workspace = true, optional = true }
+memchr.workspace = true
+sha1 = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
+
+# Bare WebAssembly cannot start a thread, so rayon's pool panics rather than
+# running sequentially. `parallel.rs` has a single-threaded path for that target
+# and rayon is left out of the build entirely.
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+rayon = { workspace = true, optional = true }
+
+# `getrandom` has no default entropy source on bare WebAssembly. RAR 5 header
+# encryption needs one, so point it at the host's `crypto.getRandomValues`. The
+# matching `--cfg getrandom_backend="wasm_js"` lives in `.cargo/config.toml`.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, optional = true, features = ["wasm_js"] }
+
+# In-place extraction opens without following links or waiting on FIFOs. On the
+# platforms rustix is built for (`output_tree::AVAILABLE`) it supplies the flags
+# and errno constants. Elsewhere on Unix libc still must, so it is kept there
+# unconditionally; on those platforms `write` turning it on too changes nothing.
+[target.'cfg(all(unix, not(any(target_vendor = "apple", target_os = "linux", target_os = "android"))))'.dependencies]
+libc.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true, optional = true }
+
+# Windows has no zone database for `tzif` to read, so a legacy timestamp's
+# offset comes from the system's own time zone settings through chrono's
+# `Local`, which wraps them without `unsafe` here.
+[target.'cfg(windows)'.dependencies]
+chrono.workspace = true
+
+# The PPMd model's pool is an anonymous mapping, so pages it never touches are
+# never committed. Other targets keep a zeroed `Vec`.
+[target.'cfg(any(unix, windows))'.dependencies]
+memmap2.workspace = true
+
+# Publishes a staged output with one rename that refuses an existing destination.
+[target.'cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+# Tests ask the global pool how many threads extraction can really use.
+rayon = { workspace = true }

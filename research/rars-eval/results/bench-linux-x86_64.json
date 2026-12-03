@@ -1,0 +1,254 @@
+{
+  "arch": "x86_64",
+  "input": "32 MiB generated text, 16 MiB random, 16 MiB x86-like code, 1,000 text files of 4 KiB",
+  "input_bytes": 71204864,
+  "os": "linux",
+  "rar": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026",
+  "rows": [
+    {
+      "median_cpu_ms": 2114.3,
+      "median_ms": 689.7,
+      "operation": "create m1",
+      "output_bytes": 40188280,
+      "peak_rss_mib": 66.2,
+      "tool": "rars (rar-like)"
+    },
+    {
+      "median_cpu_ms": 2449.0,
+      "median_ms": 935.1,
+      "operation": "create m1",
+      "output_bytes": 39839910,
+      "peak_rss_mib": 267.8,
+      "tool": "RAR 7.23"
+    },
+    {
+      "median_cpu_ms": 7960.2,
+      "median_ms": 1805.9,
+      "operation": "create m2",
+      "output_bytes": 38442434,
+      "peak_rss_mib": 59.9,
+      "tool": "rars (rar-like)"
+    },
+    {
+      "median_cpu_ms": 7110.0,
+      "median_ms": 2022.6,
+      "operation": "create m2",
+      "output_bytes": 38339403,
+      "peak_rss_mib": 294.5,
+      "tool": "RAR 7.23"
+    },
+    {
+      "median_cpu_ms": 19427.0,
+      "median_ms": 4519.3,
+      "operation": "create m3",
+      "output_bytes": 37762282,
+      "peak_rss_mib": 409.2,
+      "tool": "rars (rar-like)"
+    },
+    {
+      "median_cpu_ms": 55019.4,
+      "median_ms": 10483.6,
+      "operation": "create m3",
+      "output_bytes": 35620248,
+      "peak_rss_mib": 492.0,
+      "tool": "rars (own ladder)"
+    },
+    {
+      "median_cpu_ms": 9372.2,
+      "median_ms": 2568.8,
+      "operation": "create m3",
+      "output_bytes": 37532154,
+      "peak_rss_mib": 294.6,
+      "tool": "RAR 7.23"
+    },
+    {
+      "median_cpu_ms": 28979.0,
+      "median_ms": 7214.8,
+      "operation": "create m4",
+      "output_bytes": 36834200,
+      "peak_rss_mib": 436.1,
+      "tool": "rars (rar-like)"
+    },
+    {
+      "median_cpu_ms": 77066.2,
+      "median_ms": 18740.3,
+      "operation": "create m4",
+      "output_bytes": 35496889,
+      "peak_rss_mib": 502.5,
+      "tool": "rars (own ladder)"
+    },
+    {
+      "median_cpu_ms": 22544.6,
+      "median_ms": 5562.7,
+      "operation": "create m4",
+      "output_bytes": 36740171,
+      "peak_rss_mib": 568.6,
+      "tool": "RAR 7.23"
+    },
+    {
+      "median_cpu_ms": 37054.8,
+      "median_ms": 10092.6,
+      "operation": "create m5",
+      "output_bytes": 36787404,
+      "peak_rss_mib": 489.4,
+      "tool": "rars (rar-like)"
+    },
+    {
+      "median_cpu_ms": 105619.6,
+      "median_ms": 23331.7,
+      "operation": "create m5",
+      "output_bytes": 35445147,
+      "peak_rss_mib": 582.6,
+      "tool": "rars (own ladder)"
+    },
+    {
+      "median_cpu_ms": 27617.0,
+      "median_ms": 6453.8,
+      "operation": "create m5",
+      "output_bytes": 36700467,
+      "peak_rss_mib": 568.5,
+      "tool": "RAR 7.23"
+    },
+    {
+      "median_cpu_ms": 25306.6,
+      "median_ms": 6263.2,
+      "operation": "create m3-solid",
+      "output_bytes": 37209162,
+      "peak_rss_mib": 467.4,
+      "tool": "rars (rar-like)"
+    },
+    {
+      "median_cpu_ms": 66867.1,
+      "median_ms": 15476.8,
+      "operation": "create m3-solid",
+      "output_bytes": 34987750,
+      "peak_rss_mib": 528.9,
+      "tool": "rars (own ladder)"
+    },
+    {
+      "median_cpu_ms": 11625.3,
+      "median_ms": 2914.7,
+      "operation": "create m3-solid",
+      "output_bytes": 36930700,
+      "peak_rss_mib": 291.1,
+      "tool": "RAR 7.23"
+    },
+    {
+      "median_cpu_ms": 2.1,
+      "median_ms": 2.3,
+      "operation": "list m3",
+      "peak_rss_mib": 4.8,
+      "tool": "rars"
+    },
+    {
+      "median_cpu_ms": 294.0,
+      "median_ms": 162.3,
+      "operation": "test m3",
+      "peak_rss_mib": 66.6,
+      "tool": "rars"
+    },
+    {
+      "median_cpu_ms": 390.8,
+      "median_ms": 321.0,
+      "operation": "extract all m3",
+      "peak_rss_mib": 67.4,
+      "tool": "rars"
+    },
+    {
+      "bytes_read": 1066342,
+      "median_cpu_ms": 3.0,
+      "median_ms": 3.2,
+      "operation": "extract one file m3",
+      "peak_rss_mib": 6.7,
+      "tool": "rars"
+    },
+    {
+      "median_cpu_ms": 5.5,
+      "median_ms": 5.6,
+      "operation": "list m3",
+      "peak_rss_mib": 3.4,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_cpu_ms": 361.8,
+      "median_ms": 218.9,
+      "operation": "test m3",
+      "peak_rss_mib": 42.6,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_cpu_ms": 448.5,
+      "median_ms": 304.0,
+      "operation": "extract all m3",
+      "peak_rss_mib": 42.4,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_cpu_ms": 7.1,
+      "median_ms": 7.1,
+      "operation": "extract one file m3",
+      "peak_rss_mib": 7.7,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_cpu_ms": 2.1,
+      "median_ms": 2.3,
+      "operation": "list m3-solid",
+      "peak_rss_mib": 4.8,
+      "tool": "rars"
+    },
+    {
+      "median_cpu_ms": 408.8,
+      "median_ms": 176.9,
+      "operation": "test m3-solid",
+      "peak_rss_mib": 122.0,
+      "tool": "rars"
+    },
+    {
+      "median_cpu_ms": 569.9,
+      "median_ms": 232.0,
+      "operation": "extract all m3-solid",
+      "peak_rss_mib": 130.6,
+      "tool": "rars"
+    },
+    {
+      "bytes_read": 31464148,
+      "median_cpu_ms": 301.0,
+      "median_ms": 122.9,
+      "operation": "extract one file m3-solid",
+      "peak_rss_mib": 115.6,
+      "tool": "rars"
+    },
+    {
+      "median_cpu_ms": 5.1,
+      "median_ms": 5.1,
+      "operation": "list m3-solid",
+      "peak_rss_mib": 3.4,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_cpu_ms": 524.6,
+      "median_ms": 303.3,
+      "operation": "test m3-solid",
+      "peak_rss_mib": 42.6,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_cpu_ms": 543.6,
+      "median_ms": 325.1,
+      "operation": "extract all m3-solid",
+      "peak_rss_mib": 42.5,
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "median_cpu_ms": 330.4,
+      "median_ms": 176.5,
+      "operation": "extract one file m3-solid",
+      "peak_rss_mib": 40.5,
+      "tool": "UnRAR 7.23"
+    }
+  ],
+  "runs": 3,
+  "threads_available": 6,
+  "unrar": "UNRAR 7.23 freeware      Copyright (c) 1993-2026 Alexander Roshal"
+}

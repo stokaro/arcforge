@@ -1,0 +1,36 @@
+RARS TEST FIXTURE
+=================
+
+This file is a plain-text payload written for the rars test suite. It is
+archived three times by the DOS RAR 1.402 command-line archiver: once stored,
+once with normal compression and once with a password, so the reader can be
+checked against the same bytes along three different paths.
+
+Nothing here comes from any other product. The text only needs to be long
+enough to give the RAR 1.3 compressor some repetition to work with, and
+short enough to keep the fixtures small.
+
+What the three archives cover
+-----------------------------
+
+1. The stored archive keeps these bytes unchanged after the file header, so
+   a test can compare the packed data directly with this file.
+
+2. The compressed archive runs the bytes through the adaptive Huffman and
+   LZ coder that RAR 1.3 and RAR 1.4 share. Decoding it proves the coder,
+   the sliding window and the rolling checksum together.
+
+3. The password archive encrypts the same compressed stream, which checks
+   the RAR 1.3 cipher on top of the decoder.
+
+Some repetition for the matcher
+-------------------------------
+
+The quick brown fox jumps over the lazy dog. The quick brown fox jumps over
+the lazy dog again. Pack my box with five dozen liquor jugs. Pack my box
+with five dozen liquor jugs once more. Sphinx of black quartz, judge my vow.
+
+0123456789 0123456789 0123456789 0123456789 0123456789 0123456789
+ABCDEFGHIJ ABCDEFGHIJ ABCDEFGHIJ ABCDEFGHIJ ABCDEFGHIJ ABCDEFGHIJ
+
+End of file.

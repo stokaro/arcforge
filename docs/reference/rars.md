@@ -1,0 +1,135 @@
+# rars: ArcForge's copy
+
+ArcForge carries the [rars](https://github.com/bitplane/rars) crate in
+[`vendor/rars`](../../vendor/rars) so it can fix what blocks ArcForge without
+waiting for a release. Each fix is also offered upstream; when a release
+contains it, the copy goes back to the published crate or to a smaller diff.
+
+| | |
+| --- | --- |
+| Crate | `rars` 0.13.2, as published on crates.io; built as `0.13.2+arcforge` |
+| Archive checksum | `1847bb2911a4a532744c10fd7a4eb9c94a287c0e0ae8abb374586993b45cf1e5` (the `Cargo.lock` entry) |
+| Upstream commit | [`c5fafb98ffe7655494f2e278dab0bb8ffba410ce`](https://github.com/bitplane/rars/tree/c5fafb98ffe7655494f2e278dab0bb8ffba410ce/crates/rars), path `crates/rars` |
+| License | Apache-2.0, full text in [`vendor/rars/COPYING`](../../vendor/rars/COPYING) |
+| Fixture licenses | [`vendor/rars/tests/fixtures/LICENSES.md`](../../vendor/rars/tests/fixtures/LICENSES.md) |
+| Users | `research/rars-eval` through `[patch.crates-io]`; the product does not depend on it yet (#83) |
+
+The first commit that adds the directory holds the unpacked archive
+unchanged, so `git diff <that commit> -- vendor/rars` shows every ArcForge
+change. `.gitattributes` keeps the directory byte-identical, CRLF fixtures
+included. The root workspace excludes it; build and test it from its own
+directory:
+
+```sh
+cd vendor/rars
+cargo test --locked --config 'profile.dev.package."*".opt-level=3' \
+  --config 'profile.dev.package.rars.opt-level=1'
+```
+
+The two `--config` flags stand in for the profile settings of the upstream
+workspace, which a published crate does not carry. Without them the crypto
+tests run unoptimized and take very long.
+
+## Modifications
+
+### Edit archives that RAR for Unix wrote
+
+rars 0.13.2 refused to delete or rename members in any RAR 5 archive made by
+RAR for macOS or Linux. RAR 7.23 sets the skip-if-unknown header flag
+(`0x0004`) on its main header, its quick-open (`QO`) and recovery (`RR`)
+service headers and its end header, and records Unix as the host of `QO`,
+`RR` and the comment (`CMT`). The preservation preflight accepted only the
+values rars writes itself, so it reported "main header metadata",
+"unsupported derived service" and "end header flags" for every such archive.
+
+The writer regenerates those headers and records on a rewrite. The flag only
+tells an updater what to do with a block it does not know, and the host of a
+service record is not metadata a user sees. The preflight now accepts the
+flag on the main and end headers and on the three regenerated services, and
+a Windows or Unix host on those services. RAR does not set the flag on `CMT`;
+accepting it there loses nothing, since the comment is regenerated too. Other
+flags and hosts are still refused.
+
+- Files: `src/rar50.rs` (`HFL_SKIP_IF_UNKNOWN`), `src/rewrite.rs`.
+- Tests: `tests/rewrite_rar7_sources.rs` with two RAR 7.23 fixtures and
+  their provenance note `tests/fixtures/rar50/README-rar723-unix.md`; two
+  expectations in `tests/rewrite_settings.rs` now use values that stay
+  refused (split-before and host 2).
+- Still refused: RAR 5 archives with encrypted headers *and* a quick-open
+  record, because the rars writer cannot write quick-open data under header
+  encryption, and volume sets.
+- Issue: #398.
+- Upstream: [bitplane/rars#996](https://github.com/bitplane/rars/pull/996).
+
+### Levels tuned like RAR
+
+rars's levels 3 to 5 pack 3 to 5 percent smaller than RAR at the same level,
+in several times RAR's time: the optimal parse searches 32 to 128 tree
+candidates. A new `CompressionTuning` setting keeps that ladder as `Rars`,
+the default, and adds `RarLike`, where levels 3 to 5 search 4, 8 and 8
+candidates with fewer passes and smaller dictionaries (4, 4 and 8 MiB).
+With at most 8 candidates those levels also choose filters from byte
+statistics instead of trial encodes, as levels 1 and 2 do. Levels 0 to 2 and
+the older formats are the same in both. On the benchmark set each `RarLike`
+level lands within 0.9 percent of RAR 7.23's size at that level; see the
+[evaluation](../verification/rars-evaluation.md#benchmarks).
+
+- Files: `src/filter.rs` (`CompressionTuning`), `src/lib.rs` (export),
+  `src/builder.rs` (`Builder::compression_tuning`), `src/rar50/write/mod.rs`
+  (`WriterOptions::tuning`), `src/rar50/write/filter_policy.rs` (the
+  settings and dictionary caps per tuning), `src/rar50/extract.rs` (test
+  constructors).
+- Tests: `tuning_tests` in `src/rar50/write/filter_policy.rs` (settings,
+  statistics-based filter choice), the dictionary caps in
+  `the_cap_on_a_fitted_dictionary_climbs_with_the_level`,
+  `tests/builder_tuning.rs` (round trips, and output that differs from the
+  `Rars` tuning only at levels 3 to 5), and the `w-rar50-rar-like-*` and
+  `w-rar70-rar-like-*` plans of the evaluation harness, which official
+  UnRAR reads.
+- Issue: #399.
+- Upstream: [bitplane/rars#1001](https://github.com/bitplane/rars/pull/1001).
+
+### Start a solid stream where RAR does
+
+The RAR 5 writer marked every member after the first as a solid
+continuation, so a solid archive that began with a directory or an empty file
+had its first member with data marked solid. UnRAR accepts that, but
+libarchive refuses it ("Declared solid file, but no window buffer initialized
+yet"). RAR marks a member solid only once an earlier member has put data into
+the stream, and the copy now does the same. The packed data does not change:
+nothing came before that member in the stream.
+
+- Files: `src/rar50/write/compress.rs` (the flag, and the hand-off of a member
+  packed in place), `src/rar50/write/engine.rs` (the headers of members packed
+  in place).
+- Tests: `tests/solid_first_member.rs`;
+  `an_in_place_member_after_an_empty_one_starts_the_solid_stream` in
+  `src/rar50/write/in_place_tests.rs` for a member packed in place;
+  `a_solid_volume_set_starts_its_stream_at_the_first_member_with_data` in
+  `src/rar50/write/volume_body_tests.rs`; and the four solid plans of the
+  evaluation harness, which libarchive now reads.
+- Issue: #400.
+- Upstream: [bitplane/rars#1000](https://github.com/bitplane/rars/pull/1000).
+
+### Producer record names ArcForge
+
+Every archive rars writes carries a small `RARS` service record naming its
+producer, `rars/<version>`. The copy's version is `0.13.2+arcforge`, so
+ArcForge's archives say `rars/0.13.2+arcforge`. The record keeps rars's
+format, so stock rars still recognizes it and can edit those archives. Its
+skip-if-unknown flag now uses the named constant (`src/rar50/producer.rs`).
+
+- Files: `Cargo.toml` and `Cargo.lock` (the version).
+- Tests: the existing `producer_marker*` tests, which build the expected
+  record from the package version. The record is 9 bytes longer in every
+  format, so the golden archives in `tests/fixtures/golden` were regenerated
+  with `RARS_BLESS_GOLDEN=1`, and two tests that fix volume sizes in bytes
+  were adjusted: `tests/extraction_links.rs` (141 to 150, the same split)
+  and `tests/legacy_compressed_volumes.rs` (the last volume, 1610 to 1637).
+- Issue: #401.
+- Upstream: not offered; the version suffix is ArcForge's own.
+
+### Manifest
+
+`Cargo.toml` registers the three new test targets, since the published
+manifest lists its tests explicitly.
