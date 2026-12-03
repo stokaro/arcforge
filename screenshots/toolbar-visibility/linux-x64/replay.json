@@ -1,0 +1,21 @@
+{
+  "display": "1280x900 Xvfb, 96 dpi, Openbox X11",
+  "theme": "light",
+  "window_client_px": [
+    1060,
+    756
+  ],
+  "os": "12.15",
+  "architecture": "x86_64",
+  "source_commit": "c8f69d8e4b6aaddddc31ab443266b044b42e42d2",
+  "input": "XTEST pointer clicks and keyboard",
+  "observations": [
+    "Hide toolbar on the empty workspace",
+    "Show toolbar remains reachable",
+    "Ctrl+O opens a GTK dialog transient for ArcForge and Escape returns focus",
+    "Hidden choice survives reopen with an archive",
+    "Ctrl+F opens search without the strip",
+    "Show toolbar restores commands and keeps the query",
+    "ZIP source is byte-identical"
+  ]
+}

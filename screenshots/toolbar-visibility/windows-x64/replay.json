@@ -1,0 +1,37 @@
+{
+  "status": "captured",
+  "source_commit": "c8f69d8e4b6aaddddc31ab443266b044b42e42d2",
+  "os_version": "10.0.26100.0",
+  "input": "SetCursorPos and SendInput on the interactive Windows desktop",
+  "capture": "Composed ArcForge window using Desktop CopyFromScreen",
+  "pixel_dimensions": [
+    902,
+    572
+  ],
+  "dpi": 96,
+  "startup_pane": [
+    {
+      "Action": "initial",
+      "PaneWidths": [
+        162,
+        297
+      ]
+    },
+    {
+      "Action": "view-hide",
+      "PaneWidths": [
+        162,
+        297
+      ]
+    },
+    {
+      "Action": "view-show",
+      "PaneWidths": [
+        162,
+        297
+      ]
+    }
+  ],
+  "os_edition": "Windows Server 2025 Datacenter",
+  "theme": "light"
+}
