@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][uint32]$AppProcessId,
     [Parameter(Mandatory)][string]$Title,
     [Parameter(Mandatory)][string]$Output,
-    [switch]$IntegratedTitleBar
+    [switch]$IntegratedTitleBar,
+    [switch]$ActivateOwnedCaption
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,6 +42,19 @@ public static class ArcForgeWorkspaceCapture
 {
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr ExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Input { public uint Type; public MouseInput Mouse; }
+
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, Input[] events, int size);
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
@@ -99,6 +113,43 @@ public static class ArcForgeWorkspaceCapture
             ? 0 : hit.ToInt32();
     }
 
+    static bool IsOwnedCaption(IntPtr window, uint process, Point point)
+    {
+        return GetAncestor(WindowFromPoint(point), 2) == window &&
+            GetWindowThreadProcessId(window, out uint owner) != 0 && owner == process &&
+            CaptionHit(window, point.X, point.Y) == 2;
+    }
+
+    static bool ClickOwnedCaption(IntPtr window, uint process)
+    {
+        if (GetForegroundWindow() == window || !GetWindowRect(window, out NativeRect frame) ||
+            DwmGetWindowAttribute(window, 5, out NativeRect buttons, Marshal.SizeOf<NativeRect>()) != 0)
+            return false;
+        int y = frame.Top + (buttons.Top + buttons.Bottom) / 2;
+        int left = frame.Left + (frame.Right - frame.Left) / 4;
+        int right = frame.Left + buttons.Left - 16;
+        for (int x = left; x < right; x += 24)
+        {
+            var candidate = new Point { X = x, Y = y };
+            if (!IsOwnedCaption(window, process, candidate))
+                continue;
+            if (!SetCursorPos(x, y) || !GetCursorPos(out Point pointer) ||
+                pointer.X != x || pointer.Y != y || !IsOwnedCaption(window, process, pointer))
+                continue;
+            var input = new[] {
+                new Input { Mouse = new MouseInput { Flags = 0x0002 } },
+                new Input { Mouse = new MouseInput { Flags = 0x0004 } }
+            };
+            int size = Marshal.SizeOf<Input>();
+            uint sent = SendInput(2, input, size);
+            if (sent == 1) SendInput(1, new[] { input[1] }, size);
+            if (sent != 2)
+                throw new InvalidOperationException("Could not send both caption activation events.");
+            return true;
+        }
+        return false;
+    }
+
     static bool CaptionHasContrast(Bitmap bitmap, int x, int y, int radius)
     {
         if (x - radius < 0 || y - radius < 0 ||
@@ -128,7 +179,7 @@ public static class ArcForgeWorkspaceCapture
         int width = buttons.Right - buttons.Left;
         int dpi = (int)GetDpiForWindow(window);
         var centers = new [] { x + width / 6, x + width / 2, x + 5 * width / 6 };
-        var report = new [] { bounds.Width, bounds.Height, dpi, 0, 0, 0, 0, 0, 0 };
+        var report = new [] { bounds.Width, bounds.Height, dpi, 0, 0, 0, 0, 0, 0, 0 };
         for (int i = 0; i < centers.Length; i++)
         {
             report[3 + i] = CaptionHit(window, centers[i], y);
@@ -138,7 +189,7 @@ public static class ArcForgeWorkspaceCapture
         return report;
     }
 
-    public static int[] Capture(uint process, string title, string output, bool integrated)
+    public static int[] Capture(uint process, string title, string output, bool integrated, bool activateOwnedCaption)
     {
         if (!Environment.UserInteractive)
             throw new InvalidOperationException("An interactive Windows desktop is required.");
@@ -157,6 +208,9 @@ public static class ArcForgeWorkspaceCapture
                 var window = IntPtr.Zero;
                 var deadline = Stopwatch.StartNew();
                 var activationRequested = false;
+                var captionClicked = false;
+                var captionAttempted = false;
+                var requestedWindow = IntPtr.Zero;
                 while (!app.HasExited && deadline.ElapsedMilliseconds < 5000)
                 {
                     var foreground = GetForegroundWindow();
@@ -173,8 +227,15 @@ public static class ArcForgeWorkspaceCapture
                             candidateTitle.ToString() == title)
                         {
                             activationRequested = true;
+                            requestedWindow = candidate;
                             SetForegroundWindow(candidate);
                         }
+                    }
+                    if (activateOwnedCaption && activationRequested && !captionAttempted &&
+                        bounds.IsEmpty && requestedWindow != IntPtr.Zero && deadline.ElapsedMilliseconds >= 350)
+                    {
+                        captionAttempted = true;
+                        captionClicked = ClickOwnedCaption(requestedWindow, process);
                     }
                     if (!bounds.IsEmpty && previous == bounds && foreground == window &&
                         DwmFlush() == 0 && Observe(window, process, title, integrated, out reason) == bounds)
@@ -186,7 +247,9 @@ public static class ArcForgeWorkspaceCapture
                             if (Observe(window, process, title, integrated, out reason) != bounds)
                                 throw new InvalidOperationException("The archive window moved or lost focus during capture.");
                             bitmap.Save(output, ImageFormat.Png);
-                            return InspectCaptionButtons(window, bounds, bitmap);
+                            var report = InspectCaptionButtons(window, bounds, bitmap);
+                            report[9] = captionClicked ? 1 : 0;
+                            return report;
                         }
                     }
                     previous = bounds;
@@ -194,13 +257,16 @@ public static class ArcForgeWorkspaceCapture
                     Thread.Sleep(100);
                 }
             }
-            throw new TimeoutException("The Windows workspace did not settle: " + reason + ".");
+            var foregroundClass = new StringBuilder(128);
+            GetClassName(GetForegroundWindow(), foregroundClass, foregroundClass.Capacity);
+            throw new TimeoutException("The Windows workspace did not settle: " + reason +
+                ". Foreground class: " + foregroundClass + ".");
         }
         finally { SetThreadDpiAwarenessContext(previousDpi); }
     }
 }
 '@
-$Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output, $IntegratedTitleBar.IsPresent)
+$Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output, $IntegratedTitleBar.IsPresent, $ActivateOwnedCaption.IsPresent)
 @{
     status = 'captured'
     os = 'windows'
@@ -212,6 +278,7 @@ $Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output, $
     window_title = $Title
     integrated_title_bar = $IntegratedTitleBar.IsPresent
     native_caption_bounds_verified = $true
+    activated_by_owned_caption_click = ($Capture[9] -eq 1)
     native_caption_hit_tests = @($Capture[3], $Capture[4], $Capture[5])
     native_caption_contrast = @($Capture[6], $Capture[7], $Capture[8])
     native_menu_present = -not $IntegratedTitleBar.IsPresent

@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Verify unchanged application source outside the capture feature
         run: git diff --exit-code e47396401fe1ed3100358c109eabf75f3e92dd7d HEAD -- apps crates Cargo.toml Cargo.lock vendor ":(exclude)apps/arcforge/src/capture.rs"
@@ -39,7 +39,13 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'arcforge-arm64-menu'
           $scene = '11-entry-context-menu'
-          $report = Get-Content -Raw (Join-Path $root "$scene-native-menu.stdout.log") | ConvertFrom-Json
+          $reportPath = Join-Path $root "$scene-native-menu.stdout.log"
+          if (-not (Test-Path -LiteralPath $reportPath)) {
+            $appLog = Join-Path $root 'app.stderr.log'
+            if (Test-Path -LiteralPath $appLog) { Get-Content -LiteralPath $appLog }
+            throw 'The capture application never reached the context-menu observer.'
+          }
+          $report = Get-Content -Raw $reportPath | ConvertFrom-Json
           $popup = $report.open_with
           $bitmap = Get-Content -Raw (Join-Path $root "client/$scene-bitmaps.json") | ConvertFrom-Json
           if ($popup.status -ne 'captured' -or $popup.capture_mode -ne 'desktop-copy' -or
@@ -67,6 +73,7 @@ jobs:
           path: |
             ${{ runner.temp }}/arcforge-arm64-menu/11-entry-context-menu*
             ${{ runner.temp }}/arcforge-arm64-menu/client/11-entry-context-menu*
+            ${{ runner.temp }}/arcforge-arm64-menu/63-restored-workspace-native-window*
             ${{ runner.temp }}/arcforge-arm64-menu/*.json
             ${{ runner.temp }}/arcforge-arm64-menu/*.log
           retention-days: 7
