@@ -628,7 +628,8 @@ clears the archive's search row and query. Holding the key does not repeat
 the close action. AppKit provides the corresponding
 Command+W action on macOS.
 [Windows keyboard accelerators](https://learn.microsoft.com/en-us/windows/apps/develop/input/keyboard-accelerators) ·
-[GNOME standard keyboard shortcuts](https://developer.gnome.org/hig/reference/keyboard.html)
+[GNOME standard keyboard shortcuts](https://developer.gnome.org/hig/reference/keyboard.html) ·
+[Desktop archive shortcut captures](../../screenshots/desktop-menu-shortcuts/README.md)
 
 #### Linux application menu access
 

@@ -1,0 +1,44 @@
+{
+  "source_commit": "b0507a919866634ecfd14c3be10e806a5c70a400",
+  "display_server": "X11",
+  "desktop": "Openbox 3.6.1",
+  "outer_resolution": "1600x1000 at 96dpi",
+  "os": "Debian 12.15 x86-64",
+  "theme": "light",
+  "inputs": "XTEST into Openbox",
+  "source_unchanged": true,
+  "observations": [
+    {
+      "scene": "01-file-shortcuts",
+      "verified": "File shows Open, Close Archive and both Save chords"
+    },
+    {
+      "scene": "02-edit-shortcuts",
+      "verified": "Edit shows the Copy and Search chords"
+    },
+    {
+      "scene": "03-view-shortcuts",
+      "verified": "View shows shortcuts next to archive view modes"
+    },
+    {
+      "scene": "04-search-shortcut",
+      "verified": "Ctrl+F focused Search and filtered the archive"
+    },
+    {
+      "scene": "05-archive-closed",
+      "verified": "Ctrl+W closed the clean document and kept the application window"
+    },
+    {
+      "scene": "06-open-picker",
+      "verified": "Ctrl+O opened the GTK file picker"
+    },
+    {
+      "scene": "07-unsaved-alert",
+      "verified": "Ctrl+W on staged edits opened the native Save question"
+    },
+    {
+      "scene": "08-undo-after-cancel",
+      "verified": "Undo restored the removed entry after cancellation"
+    }
+  ]
+}

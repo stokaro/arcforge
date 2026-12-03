@@ -1,0 +1,82 @@
+{
+  "status": "captured",
+  "stages": [
+    {
+      "stage": "01-file-shortcuts",
+      "search": "outline info hex",
+      "present": [
+        "ctrl+w",
+        "ctrl+s"
+      ],
+      "absent": [],
+      "frame_pixels": [
+        946,
+        652
+      ]
+    },
+    {
+      "stage": "02-edit-shortcuts",
+      "search": "outline info hex",
+      "present": [
+        "ctrl+f",
+        "ctrl+c"
+      ],
+      "absent": [],
+      "frame_pixels": [
+        946,
+        652
+      ]
+    },
+    {
+      "stage": "03-view-shortcuts",
+      "search": "outline info hex",
+      "present": [
+        "ctrl+2",
+        "ctrl+5"
+      ],
+      "absent": [],
+      "frame_pixels": [
+        946,
+        652
+      ]
+    },
+    {
+      "stage": "04-search-shortcut",
+      "search": "marke}",
+      "present": [
+        "marker.txt",
+        "search"
+      ],
+      "absent": [
+        "notes.txt"
+      ],
+      "frame_pixels": [
+        946,
+        652
+      ]
+    },
+    {
+      "stage": "05-archive-closed",
+      "search": "",
+      "present": [
+        "drop",
+        "archive"
+      ],
+      "absent": [
+        "marker.txt",
+        "notes.txt",
+        "close"
+      ],
+      "frame_pixels": [
+        946,
+        652
+      ]
+    }
+  ],
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "harness_commit": "ac324302cf99f7bee9acd43f222e103b9c47c6d1",
+  "input": "Win32 keyboard event injection",
+  "source_commit": "b0507a919866634ecfd14c3be10e806a5c70a400",
+  "observation": "Visible menu shortcut labels, archive results, and the empty workspace in the composed Windows window",
+  "tesseract": "tesseract v5.5.3.20260724"
+}
