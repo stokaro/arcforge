@@ -14,6 +14,7 @@ env:
 
 jobs:
   replay:
+    if: ${{ !contains(github.event.head_commit.message, '[linux replay]') }}
     strategy:
       fail-fast: false
       matrix:

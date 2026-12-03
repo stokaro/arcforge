@@ -107,8 +107,10 @@ def run(application, output):
             ))
             write_capture(output, "03-workspace-after-settings")
             key("ctrl+comma")
-            restore = wait("the recreated Settings tree", lambda: find(app, "Restore defaults"))
+            toolbar = wait("Toolbar in the recreated Settings tree", lambda: find(app, "Toolbar"))
             assert window_id() != settings_id, "Settings reopened in the old native window"
+            report["reopened_toolbar_actions"] = push(toolbar, "Toolbar")
+            restore = wait("Restore defaults in the recreated Settings tree", lambda: find(app, "Restore defaults"))
             report["restore_actions"] = push(restore, "Restore defaults")
             wait("Automatic in the saved preferences", lambda: (
                 json.loads(preferences.read_text()).get("desktop_toolbar", {}).get("labels") == "automatic"
