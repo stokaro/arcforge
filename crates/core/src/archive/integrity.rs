@@ -9,8 +9,8 @@ use sha2::{Digest, Sha256};
 
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, ArchiveStream,
-    CancellationToken, EntryAccess, EntryId, EntryKind, EntryLink, StreamLimits, StreamProgress,
-    StreamTotals,
+    CancellationToken, EntryAccess, EntryId, EntryKind, EntryLink, PasswordEvidence,
+    PasswordStatus, StreamLimits, StreamProgress, StreamTotals,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,6 +29,10 @@ pub enum EntryVerdict {
     Damaged { reason: String },
     /// Encrypted, and no password was given.
     Encrypted,
+    /// Encrypted, and the session's password does not decrypt it: the
+    /// format's check value refused it, or the decrypted data failed its
+    /// checksum, which damage would also cause.
+    WrongPassword { evidence: PasswordEvidence },
     /// ArcForge cannot read this kind of entry or its compression.
     Unsupported { reason: String },
     /// Larger than the test's limit for one entry.
@@ -57,7 +61,16 @@ impl EntryVerdict {
                 Some(reason.clone())
             }
             Self::Unreadable { reason } => Some(reason.clone()),
-            Self::Encrypted => Some("encrypted; ArcForge cannot read encrypted entries yet".into()),
+            Self::Encrypted => Some("encrypted, and no password was given".into()),
+            Self::WrongPassword {
+                evidence: PasswordEvidence::CheckValue,
+            } => Some("the password does not open this entry".into()),
+            Self::WrongPassword {
+                evidence: PasswordEvidence::Checksum,
+            } => Some(
+                "it fails its checksum after decryption: the password is wrong or the data is damaged"
+                    .into(),
+            ),
             Self::NotTested => Some("not tested: the test stopped first".into()),
         }
     }
@@ -376,7 +389,14 @@ impl<'a> TestRun<'a> {
                 None,
             ));
         }
-        if entry.encrypted {
+        // An entry the session has a password for is read like any other;
+        // a wrong password shows as its own verdict.
+        if entry.encrypted
+            && !matches!(
+                self.snapshot.password_status(),
+                PasswordStatus::Checked | PasswordStatus::Unchecked
+            )
+        {
             return Ok((EntryVerdict::Encrypted, None));
         }
         if entry.size > self.limits.max_entry_bytes {
@@ -505,6 +525,7 @@ fn verdict(encrypted: bool, error: ArchiveError) -> Result<EntryVerdict, Stop> {
         ArchiveError::LimitExceeded(limit) => return Err(Stop::Limit(limit)),
         ArchiveError::Unsupported(_) if encrypted => EntryVerdict::Encrypted,
         ArchiveError::PasswordRequired { .. } => EntryVerdict::Encrypted,
+        ArchiveError::WrongPassword { evidence, .. } => EntryVerdict::WrongPassword { evidence },
         ArchiveError::Unsupported(reason) => EntryVerdict::Unsupported { reason },
         ArchiveError::InvalidArchive(reason) => EntryVerdict::Damaged { reason },
         ArchiveError::Io(reason) => EntryVerdict::Unreadable { reason },

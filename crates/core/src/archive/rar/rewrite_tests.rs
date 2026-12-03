@@ -803,7 +803,7 @@ fn a_dry_run_reviews_the_save_and_its_id_approves_it() {
 #[test]
 fn encrypted_locked_rar13_and_rar7_archives_have_editing_turned_off() {
     for (archive, reason) in [
-        ("rar50/password_aes.rar", "#49"),
+        ("rar50/password_aes.rar", "encrypted RAR archives"),
         ("rar13/README.RAR", "RAR 1.3"),
         ("rar50/algorithm_version_2.rar", "RAR 7"),
     ] {

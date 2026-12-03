@@ -374,6 +374,28 @@ fn a_self_extracting_rar_with_encrypted_headers_asks_for_its_password() {
         "{error:?}"
     );
     assert_eq!(failure, OpenFailure::PasswordRequired { format: None });
+
+    let with = |text: &str| {
+        crate::archive::open_archive_with_password(
+            &path,
+            &crate::archive::FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+            Some(&crate::archive::ArchivePassword::new(text.into()).unwrap()),
+        )
+    };
+    assert!(
+        matches!(
+            with("wrong").unwrap_err(),
+            ArchiveError::WrongPassword {
+                entry_id: None,
+                evidence: crate::archive::PasswordEvidence::CheckValue
+            }
+        ),
+        "a wrong password is named as one, not as damage"
+    );
+    let snapshot = with("password").unwrap();
+    assert!(!names(&snapshot).is_empty());
 }
 
 #[test]

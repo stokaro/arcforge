@@ -141,8 +141,19 @@ fn provider_unavailable_and_wrong_password_are_their_own_open_failures() {
     );
     assert_eq!(unavailable.failure.exit_code(), 13);
     assert!(unavailable.failure.explanation().contains("not installed"));
-    let password = diagnose_open(&file.path, &ArchiveError::WrongPassword { entry_id: None });
-    assert_eq!(password.failure, OpenFailure::WrongPassword);
+    let password = diagnose_open(
+        &file.path,
+        &ArchiveError::WrongPassword {
+            entry_id: None,
+            evidence: crate::archive::PasswordEvidence::CheckValue,
+        },
+    );
+    assert_eq!(
+        password.failure,
+        OpenFailure::WrongPassword {
+            evidence: crate::archive::PasswordEvidence::CheckValue
+        }
+    );
     assert_eq!(password.failure.exit_code(), 14);
     // Neither is a limit, corrupt input or an unsupported format.
     let limit = diagnose_open(&file.path, &ArchiveError::LimitExceeded("read".into()));

@@ -41,9 +41,9 @@ use super::super::metadata_policy::{
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
 use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
 use super::super::{
-    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
-    CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy, InputAction,
-    NewArchiveInputs, StagedInput,
+    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
+    CancellationToken, CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy,
+    InputAction, NewArchiveEncryption, NewArchiveInputs, StagedInput,
 };
 use super::{DICTIONARY_LIMIT, RarProvider, map_error};
 
@@ -403,6 +403,7 @@ fn modified(time: Option<SystemTime>) -> Option<Timestamp> {
 fn builder(
     planned: &[Planned<'_>],
     options: &RarWriteOptions,
+    encryption: Option<&NewArchiveEncryption>,
     shared: &Arc<Shared>,
 ) -> Result<Builder, ArchiveError> {
     let mut builder = Builder::new(options.version.archive_version())
@@ -411,6 +412,15 @@ fn builder(
         .solid(options.solid_stream())
         // RAR's own trade of size for time at each level (#399).
         .compression_tuning(CompressionTuning::RarLike);
+    if let Some(encryption) = encryption {
+        // rars keeps its own copy of the bytes while it writes; it drops
+        // the builder, and that copy, when the write ends. RAR 5 encrypts
+        // with AES-256 and RAR 4 with AES-128, each with a password check
+        // value only in RAR 5.
+        builder = builder
+            .password(Some(encryption.password.expose().to_vec()))
+            .header_encryption(encryption.encrypt_names);
+    }
     for (index, entry) in planned.iter().enumerate() {
         let input = entry.input;
         let name = entry.name.as_bytes().to_vec();
@@ -454,10 +464,12 @@ pub fn create_rar(
     inputs: &NewArchiveInputs,
     destination: &Path,
     options: &RarWriteOptions,
+    encryption: Option<&NewArchiveEncryption>,
     skip_problems: bool,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
+    let password = encryption.map(|encryption| &encryption.password);
     let planned = planned(inputs, options, skip_problems, cancel)?;
     let target = new_rar_destination(destination)?;
     for entry in planned.iter().filter(|entry| entry.input.directory) {
@@ -476,7 +488,7 @@ pub fn create_rar(
         crc32: Mutex::new(vec![None; planned.len()]),
         opened: Mutex::new(vec![None; planned.len()]),
     });
-    let builder = builder(&planned, options, &shared)?;
+    let builder = builder(&planned, options, encryption, &shared)?;
     let bytes_total = inputs.preview().summary().bytes;
     let staging = StagingZip::new(&target)?;
     let (file, written_identity) = staging.create_file()?;
@@ -504,6 +516,8 @@ pub fn create_rar(
         let (done, finished) = mpsc::channel::<()>();
         let writer = scope.spawn(|| {
             let result = builder.write_to_file(&mut file, &resources, Some(&watch));
+            // The builder holds rars's copy of the password; drop it now.
+            drop(builder);
             drop(done);
             result
         });
@@ -549,11 +563,18 @@ pub fn create_rar(
     if Handle::from_file(staged.try_clone()?)? != identity {
         return Err(ArchiveError::DestinationChanged);
     }
-    verify(&staged, &planned, &expected, cancel, &mut |done, bytes| {
-        sample.entries_done = done;
-        sample.bytes_done = bytes;
-        progress(sample);
-    })?;
+    verify(
+        &staged,
+        &planned,
+        &expected,
+        password,
+        cancel,
+        &mut |done, bytes| {
+            sample.entries_done = done;
+            sample.bytes_done = bytes;
+            progress(sample);
+        },
+    )?;
     // Open the verified stage under its new name before publishing, as the
     // ZIP writer does, so nothing after publication can fail or be cancelled.
     staged.rewind()?;
@@ -562,6 +583,7 @@ pub fn create_rar(
             path: target.path.clone(),
             file: staged,
         },
+        password,
         cancel,
     )?;
 
@@ -668,17 +690,26 @@ fn verify(
     staged: &File,
     planned: &[Planned<'_>],
     expected: &[Option<u32>],
+    password: Option<&ArchivePassword>,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), ArchiveError> {
     let mismatch =
         |what: String| ArchiveError::InvalidArchive(format!("the written RAR archive {what}"));
     let token = ReadCancellation::from_flag(cancel.shared_flag());
-    let archive = ArchiveReader::read_reader_with_options(
-        staged.try_clone()?,
-        ArchiveReadOptions::new().with_cancellation(&token),
-    )
-    .map_err(|error| map_error(&error, None))?;
+    let mut read = ArchiveReadOptions::new().with_cancellation(&token);
+    read.password = password.map(ArchivePassword::expose);
+    let archive = ArchiveReader::read_reader_with_options(staged.try_clone()?, read)
+        .map_err(|error| map_error(&error, None))?;
+    if let Some(member) = archive
+        .members()
+        .find(|member| member.meta.is_encrypted != password.is_some() && !member.meta.is_directory)
+    {
+        return Err(mismatch(format!(
+            "does not encrypt {} as planned",
+            String::from_utf8_lossy(&member.meta.name)
+        )));
+    }
     let members: Vec<_> = archive.members().collect();
     if members.len() != planned.len() {
         return Err(mismatch(format!(
@@ -721,11 +752,13 @@ fn verify(
         *bytes += entry.input.size;
         Ok(())
     };
+    let mut extract = ArchiveReadOptions::new()
+        .with_cancellation(&token)
+        .with_solid_skip_budget(u64::MAX)
+        .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
+    extract.password = password.map(ArchivePassword::expose);
     let result = archive.extract_with_control_and_errors(
-        ArchiveReadOptions::new()
-            .with_cancellation(&token)
-            .with_solid_skip_budget(u64::MAX)
-            .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+        extract,
         |member| {
             if let Err(error) = check(&mut current.borrow_mut(), &mut done, &mut bytes) {
                 failure.get_or_insert(error);
@@ -764,6 +797,7 @@ fn verify(
 /// Open the verified stage as the document the caller shows.
 fn open_created(
     source: ProviderSource,
+    password: Option<&ArchivePassword>,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     let path = source.path.clone();
@@ -779,7 +813,7 @@ fn open_created(
         ..ArchiveLimits::default()
     };
     let policy = FilenamePolicy::default();
-    let opened = RarProvider.open(source, &policy, &limits, cancel)?;
+    let opened = RarProvider.open(source, &policy, &limits, cancel, password)?;
     let descriptor = RarProvider.descriptor();
     let format = descriptor
         .variants

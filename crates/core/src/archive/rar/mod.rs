@@ -22,6 +22,8 @@
 //! writing the archive again with rars; see [`rewrite`].
 
 mod create;
+#[cfg(test)]
+mod password_tests;
 mod rewrite;
 #[cfg(test)]
 mod rewrite_tests;
@@ -60,11 +62,12 @@ use super::registry::{
 };
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED, EXTRACT_SHARED};
 use super::{
-    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
-    CancellationToken, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryLink,
-    FilenameChoice, FilenameEncoding, FilenamePolicy, FormatCapabilities, FormatDetail,
-    ModifiedTime, NameProvenance, NameResolution, NameState, ProviderDescriptor,
-    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, StreamLimits,
+    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
+    ArchiveStream, CancellationToken, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind,
+    EntryLink, FilenameChoice, FilenameEncoding, FilenamePolicy, FormatCapabilities, FormatDetail,
+    ModifiedTime, NameProvenance, NameResolution, NameState, PasswordEvidence, PasswordStatus,
+    ProviderDescriptor, ProviderMetadataProperties, Publication, ReviewRewrite,
+    RewriteMetadataPreview, StreamLimits,
 };
 
 /// The provider ID in descriptors and support records.
@@ -123,10 +126,12 @@ fn variant() -> FormatCapabilities {
         write_compression: ["stored", RarVersion::Rar4.codec(), RarVersion::Rar5.codec()]
             .map(str::to_owned)
             .to_vec(),
-        // Encrypted entries are listed and refused until passwords (#49).
-        encrypted_content: false,
+        // Encrypted entries and headers open with the session's password
+        // (#49).
+        encrypted_content: true,
         // A volume set is refused until #84 resolves its parts.
         multi_disk: false,
+        encrypted_headers: true,
         solid_streams: true,
         metadata_policies: vec![
             RAR_CREATE_POLICY,
@@ -165,8 +170,9 @@ impl ArchiveProvider for RarProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
-        self.open_at(source, policy, limits, cancel, None)
+        self.open_at(source, policy, limits, cancel, None, password)
     }
 
     fn open_after_program(
@@ -175,8 +181,9 @@ impl ArchiveProvider for RarProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        self.open_found(source, policy, limits, cancel, None)
+        self.open_found(source, policy, limits, cancel, None, password)
     }
 }
 
@@ -190,18 +197,33 @@ const SCAN_CHUNK: u64 = 1 << 20;
 
 /// The archive rars reads from `file` when it starts at `start`, the bytes
 /// before it hidden.
+///
+/// The headers are read without the password first. Only when they are
+/// encrypted, and a password was given, are they read again with it: rars
+/// checks every encrypted file's password check value while it parses with
+/// a password, so a password given for the files alone would otherwise
+/// refuse the whole archive when one file has another password.
 fn parse_at(
     file: &File,
     start: u64,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
 ) -> Result<Archive, rars::Error> {
-    let source = Counted {
-        file: file.try_clone()?,
-        read: Arc::clone(read),
-        start,
+    let source = |file: &File| -> io::Result<Counted> {
+        Ok(Counted {
+            file: file.try_clone()?,
+            read: Arc::clone(read),
+            start,
+        })
     };
-    ArchiveReader::read_reader_with_options(source, options)
+    let mut plain = options;
+    plain.password = None;
+    match ArchiveReader::read_reader_with_options(source(file)?, plain) {
+        Err(error) if error.kind() == ErrorKind::PasswordRequired && options.password.is_some() => {
+            ArchiveReader::read_reader_with_options(source(file)?, options)
+        }
+        result => result,
+    }
 }
 
 /// The archive in `file` and where it starts: at the start of the file, or
@@ -224,7 +246,8 @@ fn locate(
     if rars::detect_archive_family(&head).is_some() {
         // As before #423: after a RAR 1.3 signature at the start, rars still
         // looks for a later RAR 1.5 or RAR 5 one, which takes precedence.
-        let archive = parse_at(file, 0, read, options).map_err(|error| map_error(&error, None))?;
+        let archive = parse_at(file, 0, read, options)
+            .map_err(|error| header_password_error(file, 0, &error))?;
         return Ok(Some((archive, 0)));
     }
     after_program(file, read, options, limits, cancel)
@@ -301,7 +324,7 @@ fn after_program(
                         ErrorKind::Cancelled | ErrorKind::ResourceLimit
                     ) =>
             {
-                return Err(map_error(&error, None));
+                return Err(header_password_error(file, start as u64, &error));
             }
             Err(_) => {}
         }
@@ -331,8 +354,9 @@ impl RarProvider {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         start: Option<u64>,
+        password: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
-        self.open_found(source, policy, limits, cancel, start)?
+        self.open_found(source, policy, limits, cancel, start, password)?
             .ok_or_else(no_archive_after_program)
     }
 
@@ -346,20 +370,22 @@ impl RarProvider {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         start: Option<u64>,
+        password: Option<&ArchivePassword>,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
         let ProviderSource { path, file } = source;
         let stamp = Stamp::of(&file)?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
-        let options = ArchiveReadOptions::new()
+        let mut options = ArchiveReadOptions::new()
             .with_cancellation(&token)
             .with_max_header_count(limits.max_entries.saturating_add(16))
             .with_max_header_bytes(limits.max_metadata_bytes);
+        options.password = password.map(ArchivePassword::expose);
         let identity = Handle::from_file(file.try_clone()?)?;
         let read = Arc::new(AtomicU64::new(0));
         let (archive, start) = match start {
             Some(start) => {
                 let archive = parse_at(&file, start, &read, options)
-                    .map_err(|error| map_error(&error, None))?;
+                    .map_err(|error| header_password_error(&file, start, &error))?;
                 if start != 0 && archive.sfx_offset() != 0 {
                     return Err(ArchiveError::InvalidArchive(
                         "the RAR archive does not start where it was written".into(),
@@ -387,12 +413,12 @@ impl RarProvider {
             .and_then(filename_encoding);
         let mut warnings = Vec::new();
         let mut comment_read = CommentRead::Read;
-        let comment = match archive.comment_with_options(
-            ArchiveReadOptions::new()
-                .with_cancellation(&token)
-                .with_max_member_output_bytes(COMMENT_LIMIT)
-                .with_rar50_dictionary_size_limit(COMMENT_DICTIONARY_LIMIT),
-        ) {
+        let mut comment_options = ArchiveReadOptions::new()
+            .with_cancellation(&token)
+            .with_max_member_output_bytes(COMMENT_LIMIT)
+            .with_rar50_dictionary_size_limit(COMMENT_DICTIONARY_LIMIT);
+        comment_options.password = options.password;
+        let comment = match archive.comment_with_options(comment_options) {
             // RAR's own comment editor ends the text with a NUL, which is
             // not part of what the user wrote.
             Ok(comment) => comment.map(|mut comment| {
@@ -401,9 +427,14 @@ impl RarProvider {
                 }
                 comment
             }),
-            // An encrypted comment needs the password; the archive still opens.
+            // An encrypted comment needs the password; the archive still
+            // opens. A wrong password shows when an entry is read.
             Err(error) if is_password_error(&error) => {
                 comment_read = CommentRead::Encrypted;
+                warnings.push(
+                    "The archive comment is encrypted; it shows when the archive is opened with its password."
+                        .into(),
+                );
                 None
             }
             Err(error) if error.kind() == ErrorKind::Cancelled => {
@@ -427,7 +458,7 @@ impl RarProvider {
             }
         };
         cancel.check()?;
-        let facts = ArchiveFacts::of(&archive, &members);
+        let facts = ArchiveFacts::of(&archive, &members, comment_read);
         let (sources, data) = resolve_references(&members);
         let entries = build_entries(&members, &sources, policy, detected, cancel)?;
         let compressed_size = members.iter().map(|member| member.meta.packed_size).sum();
@@ -459,6 +490,15 @@ impl RarProvider {
                 .any(|member| member.meta.name_bytes().contains(separator))
         });
         let revision = metadata_revision(&stamp, start, &members, comment.as_deref());
+        // Encrypted headers were read with the password, and rars checked
+        // each encrypted file's check value as it parsed them.
+        let checked = facts.headers_encrypted
+            && members
+                .iter()
+                .enumerate()
+                .any(|(index, member)| has_check_value(&archive, index, member));
+        let needs_password = facts.needs_password();
+        let headers_encrypted = facts.headers_encrypted;
         let session = RarSession {
             path,
             file: Mutex::new(file),
@@ -476,7 +516,17 @@ impl RarProvider {
             revision: revision.clone(),
             edit_blocker,
             legacy_separator,
+            password: Mutex::new(None),
         };
+        if let Some(password) = password {
+            if headers_encrypted {
+                session.keep_password(password, checked);
+            } else if needs_password {
+                // The headers were read without it: check it as Enter
+                // Password would, so a wrong one is refused here.
+                session.unlock(password, None, cancel)?;
+            }
+        }
         Ok(Some(OpenedArchive {
             format: RAR_FORMAT.into(),
             metadata_revision: revision,
@@ -502,15 +552,17 @@ struct ArchiveFacts {
     recovery_record: bool,
     headers_encrypted: bool,
     encrypted_members: usize,
+    comment_encrypted: bool,
 }
 
 impl ArchiveFacts {
-    fn of(archive: &Archive, members: &[ArchiveMember]) -> Self {
+    fn of(archive: &Archive, members: &[ArchiveMember], comment: CommentRead) -> Self {
         let mut facts = Self {
             encrypted_members: members
                 .iter()
                 .filter(|member| member.meta.is_encrypted)
                 .count(),
+            comment_encrypted: comment == CommentRead::Encrypted,
             ..Self::default()
         };
         match archive {
@@ -539,6 +591,113 @@ impl ArchiveFacts {
             _ => facts.version = "RAR",
         }
         facts
+    }
+
+    /// Whether anything in the archive needs a password to be read.
+    fn needs_password(&self) -> bool {
+        self.headers_encrypted || self.encrypted_members > 0 || self.comment_encrypted
+    }
+}
+
+/// The RAR 5 file header of member `index`, when it is one.
+fn rar5_file<'a>(
+    archive: &'a Archive,
+    index: usize,
+    member: &ArchiveMember,
+) -> Option<&'a rars::rar50::FileHeader> {
+    let Archive::Rar50Plus(inner) = archive else {
+        return None;
+    };
+    inner
+        .files()
+        .nth(index)
+        .filter(|file| file.name == member.meta.name)
+}
+
+/// Whether member `index` is a RAR 5 file whose encryption record carries a
+/// password check value. WinRAR 5.21 and earlier wrote an all-zero value,
+/// which proves nothing and does not count.
+fn has_check_value(archive: &Archive, index: usize, member: &ArchiveMember) -> bool {
+    member.meta.is_encrypted
+        && rar5_file(archive, index, member).is_some_and(|file| {
+            file.encryption
+                .as_ref()
+                .and_then(|encryption| encryption.check_value)
+                .is_some_and(|value| value[..8] != [0; 8])
+        })
+}
+
+/// The cipher a member is encrypted with, from the version that packed it.
+fn cipher_name(member: &ArchiveMember) -> &'static str {
+    match &member.detail {
+        ArchiveMemberDetail::Rar50Plus { .. } => "AES-256",
+        ArchiveMemberDetail::Rar15To40 { unpack_version, .. } => match unpack_version {
+            0..=14 => "RAR 1.3 cipher",
+            15..=19 => "RAR 1.5 cipher",
+            20..=28 => "RAR 2.0 cipher",
+            _ => "AES-128",
+        },
+        _ => "RAR 1.3 cipher",
+    }
+}
+
+/// Whether a RAR 5 archive's encryption header, at `start` in `file`,
+/// carries a password check value. RAR 5.21 and later write one; without it
+/// a wrong password shows only as a header checksum failure. `None` when
+/// the bytes there are not a RAR 5 archive encryption header.
+fn rar5_header_check_value(file: &File, start: u64) -> Option<bool> {
+    fn vint(bytes: &[u8], at: &mut usize) -> Option<u64> {
+        let mut value = 0u64;
+        for shift in (0..64).step_by(7) {
+            let byte = *bytes.get(*at)?;
+            *at += 1;
+            value |= u64::from(byte & 0x7f).checked_shl(shift)?;
+            if byte & 0x80 == 0 {
+                return Some(value);
+            }
+        }
+        None
+    }
+    let mut head = [0u8; 64];
+    let mut reader = file.try_clone().ok()?;
+    reader.seek(SeekFrom::Start(start)).ok()?;
+    let count = reader.read(&mut head).ok()?;
+    let head = &head[..count];
+    if !head.starts_with(SIGNATURE_RAR5) {
+        return None;
+    }
+    // CRC32, header size, header type 4, header flags, then the
+    // encryption version and its flags, whose bit 0 is the check value.
+    let mut at = SIGNATURE_RAR5.len() + 4;
+    let _size = vint(head, &mut at)?;
+    if vint(head, &mut at)? != 4 {
+        return None;
+    }
+    let flags = vint(head, &mut at)?;
+    if flags & 1 != 0 {
+        vint(head, &mut at)?;
+    }
+    if flags & 2 != 0 {
+        vint(head, &mut at)?;
+    }
+    let _version = vint(head, &mut at)?;
+    Some(vint(head, &mut at)? & 1 != 0)
+}
+
+/// The ArcForge error for a failure to read the headers at `start`: a
+/// wrong password says whether RAR 5's check value refused it, or only the
+/// decrypted headers' checksum did, which damage would also cause.
+fn header_password_error(file: &File, start: u64, error: &rars::Error) -> ArchiveError {
+    match map_error(error, None) {
+        ArchiveError::WrongPassword { entry_id, .. } => ArchiveError::WrongPassword {
+            entry_id,
+            evidence: if rar5_header_check_value(file, start) == Some(true) {
+                PasswordEvidence::CheckValue
+            } else {
+                PasswordEvidence::Checksum
+            },
+        },
+        other => other,
     }
 }
 
@@ -1035,7 +1194,10 @@ fn build_entries(
         let mode = unix_mode(member);
         let mut warnings = Vec::new();
         if member.meta.is_encrypted {
-            warnings.push("Encrypted; ArcForge cannot ask for RAR passwords yet (#49).".to_owned());
+            warnings.push(format!(
+                "Encrypted with {}; reading it needs the archive's password.",
+                cipher_name(member)
+            ));
         }
         if member.meta.is_split_before || member.meta.is_split_after {
             warnings.push("Continues in another volume of a volume set (#84).".to_owned());
@@ -1154,7 +1316,13 @@ pub(super) fn map_error(error: &rars::Error, entry: Option<EntryId>) -> ArchiveE
     }
     match error.kind() {
         ErrorKind::PasswordRequired => ArchiveError::PasswordRequired { entry_id: entry },
-        ErrorKind::BadPassword => ArchiveError::WrongPassword { entry_id: entry },
+        // rars reports a password its check value refused, and decrypted
+        // data that fails its checksum, alike. A session that knows the
+        // member tells them apart (`RarSession::password_failure`).
+        ErrorKind::BadPassword => ArchiveError::WrongPassword {
+            entry_id: entry,
+            evidence: PasswordEvidence::Checksum,
+        },
         ErrorKind::Cancelled => ArchiveError::Cancelled,
         ErrorKind::SourceChanged => ArchiveError::SourceChanged,
         ErrorKind::ResourceLimit => ArchiveError::LimitExceeded(message),
@@ -1228,6 +1396,17 @@ pub(super) struct RarSession {
     /// The folder separator RAR 1.5 to 4 names in this archive use, if any
     /// name has one.
     legacy_separator: Option<u8>,
+    /// The password the user gave for this document, and whether a check
+    /// value accepted it. Shared with the snapshots and reader threads of
+    /// this document only; zeroed when the last of them drops it.
+    password: Mutex<Option<SessionPassword>>,
+}
+
+/// The password a session keeps.
+#[derive(Debug)]
+struct SessionPassword {
+    password: ArchivePassword,
+    checked: bool,
 }
 
 /// The archive file as rars reads it, counting the bytes. Positions count
@@ -1331,7 +1510,7 @@ impl RarSession {
                 )
             })?;
         let member = &self.members[index];
-        Self::check_data(member, id)?;
+        self.check_data(member, id)?;
         Ok((index, member))
     }
 
@@ -1346,10 +1525,10 @@ impl RarSession {
     }
 
     /// Whether this provider reads the data of `member`, for entry `id`:
-    /// not encrypted, not split across volumes and within the dictionary
-    /// limit.
-    fn check_data(member: &ArchiveMember, id: EntryId) -> Result<(), ArchiveError> {
-        if member.meta.is_encrypted {
+    /// encrypted only when the session has a password, not split across
+    /// volumes and within the dictionary limit.
+    fn check_data(&self, member: &ArchiveMember, id: EntryId) -> Result<(), ArchiveError> {
+        if member.meta.is_encrypted && self.password().is_none() {
             return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
         }
         if member.meta.is_split_before || member.meta.is_split_after {
@@ -1365,6 +1544,63 @@ impl RarSession {
             )));
         }
         Ok(())
+    }
+
+    /// Another handle to the session's password, for one read.
+    pub(super) fn password(&self) -> Option<ArchivePassword> {
+        self.password
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|kept| kept.password.share())
+    }
+
+    fn keep_password(&self, password: &ArchivePassword, checked: bool) {
+        *self.password.lock().unwrap_or_else(PoisonError::into_inner) = Some(SessionPassword {
+            password: password.share(),
+            checked,
+        });
+    }
+
+    /// The error for a member that failed with `error` while it was read
+    /// with the session's password. rars reports a password its check
+    /// value refused and decrypted data that fails its checksum alike; for
+    /// a RAR 5 file with a check value, checking the password again tells
+    /// them apart, so a right password with damaged data is reported as
+    /// damage, not as a wrong password.
+    pub(super) fn password_failure(&self, error: ArchiveError) -> ArchiveError {
+        let ArchiveError::WrongPassword {
+            entry_id: Some(id),
+            evidence: PasswordEvidence::Checksum,
+        } = error
+        else {
+            return error;
+        };
+        let (Ok(index), Some(password)) = (self.data_index_unchecked(id), self.password()) else {
+            return error;
+        };
+        let Some(file) = rar5_file(&self.archive, index, &self.members[index]) else {
+            return error;
+        };
+        match file.password_matches(password.expose()) {
+            Ok(Some(false)) => ArchiveError::WrongPassword {
+                entry_id: Some(id),
+                evidence: PasswordEvidence::CheckValue,
+            },
+            Ok(Some(true)) => ArchiveError::InvalidArchive(format!(
+                "entry {id} is damaged: the password is right, but its decrypted data fails its checksum"
+            )),
+            _ => error,
+        }
+    }
+
+    /// The index of the member whose data `id` reads, without checking
+    /// that it can be read.
+    fn data_index_unchecked(&self, id: EntryId) -> Result<usize, ArchiveError> {
+        usize::try_from(id)
+            .ok()
+            .and_then(|index| self.data.get(index).copied().flatten())
+            .ok_or(ArchiveError::EntryNotFound(id))
     }
 
     /// Where the archive starts in the file: after the program of a
@@ -1391,8 +1627,52 @@ impl RarSession {
         if facts.locked {
             push("Locked", "Yes".to_owned());
         }
-        if facts.encrypted_members > 0 {
-            push("Encrypted entries", facts.encrypted_members.to_string());
+        let mut ciphers: Vec<&str> = self
+            .members
+            .iter()
+            .filter(|member| member.meta.is_encrypted)
+            .map(cipher_name)
+            .collect();
+        ciphers.dedup();
+        push(
+            "Content encryption",
+            if ciphers.is_empty() {
+                "No".to_owned()
+            } else {
+                format!(
+                    "{} of {} entries, {}",
+                    facts.encrypted_members,
+                    self.members.len(),
+                    ciphers.join(", ")
+                )
+            },
+        );
+        push(
+            "Header encryption",
+            if facts.headers_encrypted {
+                "Yes; names and the list of entries are encrypted"
+            } else {
+                "No"
+            }
+            .to_owned(),
+        );
+        if facts.needs_password() {
+            push(
+                "Password",
+                match self.password_status() {
+                    PasswordStatus::Checked => {
+                        "Given for this session; the archive's check values accept it"
+                    }
+                    PasswordStatus::Unchecked if facts.headers_encrypted => {
+                        "Given for this session; it opened the encrypted headers"
+                    }
+                    PasswordStatus::Unchecked => {
+                        "Given for this session; checked as each file is read"
+                    }
+                    _ => "Not given",
+                }
+                .to_owned(),
+            );
         }
         if let Some(largest) = self.members.iter().filter_map(dictionary_bytes).max() {
             push("Dictionary", size_text(largest));
@@ -1552,16 +1832,14 @@ impl ArchiveSession for RarSession {
         self.check_unchanged()?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let file = self.reopen()?;
-        let archive = parse_at(
-            &file,
-            self.start,
-            &Arc::default(),
-            ArchiveReadOptions::new()
-                .with_cancellation(&token)
-                .with_max_header_count(limits.max_entries.saturating_add(16))
-                .with_max_header_bytes(limits.max_metadata_bytes),
-        )
-        .map_err(|error| map_error(&error, None))?;
+        let password = self.password();
+        let mut options = ArchiveReadOptions::new()
+            .with_cancellation(&token)
+            .with_max_header_count(limits.max_entries.saturating_add(16))
+            .with_max_header_bytes(limits.max_metadata_bytes);
+        options.password = password.as_ref().map(ArchivePassword::expose);
+        let archive = parse_at(&file, self.start, &Arc::default(), options)
+            .map_err(|error| header_password_error(&file, self.start, &error))?;
         let members: Vec<ArchiveMember> = archive.members().collect();
         if members != self.members {
             return Err(ArchiveError::SourceChanged);
@@ -1586,6 +1864,59 @@ impl ArchiveSession for RarSession {
                 MemberKind::Directory | MemberKind::Link { header: true, .. } => Ok(()),
                 _ => self.data_member(id).map(|_| ()),
             },
+        }
+    }
+
+    fn unlock(
+        &self,
+        password: &ArchivePassword,
+        entry: Option<EntryId>,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        if !self.facts.needs_password() {
+            return Ok(());
+        }
+        // The file the user asked for, else the first encrypted file whose
+        // check value can say whether the password is right.
+        let wanted = entry
+            .and_then(|id| self.data_index_unchecked(id).ok())
+            .filter(|&index| has_check_value(&self.archive, index, &self.members[index]));
+        let candidate = wanted.or_else(|| {
+            (0..self.members.len())
+                .find(|&index| has_check_value(&self.archive, index, &self.members[index]))
+        });
+        cancel.check()?;
+        let checked = match candidate
+            .and_then(|index| rar5_file(&self.archive, index, &self.members[index]))
+        {
+            Some(file) => match file
+                .password_matches(password.expose())
+                .map_err(|error| map_error(&error, entry))?
+            {
+                Some(true) => true,
+                Some(false) => {
+                    return Err(ArchiveError::WrongPassword {
+                        entry_id: entry,
+                        evidence: PasswordEvidence::CheckValue,
+                    });
+                }
+                None => false,
+            },
+            None => false,
+        };
+        cancel.check()?;
+        self.keep_password(password, checked);
+        Ok(())
+    }
+
+    fn password_status(&self) -> PasswordStatus {
+        if !self.facts.needs_password() {
+            return PasswordStatus::NotNeeded;
+        }
+        match &*self.password.lock().unwrap_or_else(PoisonError::into_inner) {
+            None => PasswordStatus::Missing,
+            Some(kept) if kept.checked => PasswordStatus::Checked,
+            Some(_) => PasswordStatus::Unchecked,
         }
     }
 
@@ -1615,9 +1946,10 @@ impl ArchiveSession for RarSession {
         }
         self.check_unchanged()?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
+        let password = self.password();
         // A solid member needs the members before it decoded; that work
         // counts against the compressed preview budget.
-        let options = ArchiveReadOptions::new()
+        let mut options = ArchiveReadOptions::new()
             .with_cancellation(&token)
             .with_max_member_output_bytes(limits.max_preview_bytes)
             .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT)
@@ -1626,10 +1958,11 @@ impl ArchiveSession for RarSession {
                     .max_preview_compressed_bytes
                     .max(limits.max_read_bytes),
             );
+        options.password = password.as_ref().map(ArchivePassword::expose);
         let bytes = self
             .archive
             .read_member_at_with_options(index, options)
-            .map_err(|error| map_error(&error, Some(entry)))?
+            .map_err(|error| self.password_failure(map_error(&error, Some(entry))))?
             .ok_or(ArchiveError::EntryNotFound(entry))?;
         self.check_unchanged()?;
         cancel.check()?;

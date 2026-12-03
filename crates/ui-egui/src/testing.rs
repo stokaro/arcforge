@@ -18,8 +18,8 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveError, EntryId, EntryVerdict, TestOutcome, TestProgress, TestReport,
-    escape_display,
+    ArchiveCapability, ArchiveError, EntryId, EntryVerdict, PasswordEvidence, TestOutcome,
+    TestProgress, TestReport, escape_display,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -119,7 +119,7 @@ fn unchecked_kinds(report: &TestReport) -> String {
     let mut skipped = 0;
     for entry in report.problems() {
         match entry.verdict {
-            EntryVerdict::Encrypted => encrypted += 1,
+            EntryVerdict::Encrypted | EntryVerdict::WrongPassword { .. } => encrypted += 1,
             EntryVerdict::Unsupported { .. } => unsupported += 1,
             EntryVerdict::Skipped { .. } => skipped += 1,
             _ => {}
@@ -289,6 +289,12 @@ pub(super) fn verdict_text(verdict: &EntryVerdict) -> String {
         EntryVerdict::Damaged { reason } => format!("Damaged: {reason}"),
         EntryVerdict::Unreadable { reason } => format!("Could not be read: {reason}"),
         EntryVerdict::Encrypted => "Not checked: encrypted".into(),
+        EntryVerdict::WrongPassword {
+            evidence: PasswordEvidence::CheckValue,
+        } => "Not checked: the password does not open it".into(),
+        EntryVerdict::WrongPassword {
+            evidence: PasswordEvidence::Checksum,
+        } => "Not checked: wrong password or damaged data".into(),
         EntryVerdict::Unsupported { reason } | EntryVerdict::Skipped { reason } => {
             format!("Not checked: {reason}")
         }

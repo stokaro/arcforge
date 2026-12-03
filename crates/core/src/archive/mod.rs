@@ -20,6 +20,7 @@ mod mc_tree;
 mod metadata_policy;
 mod names;
 mod network_flush;
+mod password;
 mod placement;
 mod portable_cleanup;
 mod preview_model;
@@ -74,6 +75,7 @@ pub use listing::*;
 pub use mc_tree::McArchiveTree;
 pub use metadata_policy::*;
 pub use names::*;
+pub use password::{ArchivePassword, PasswordEvidence, PasswordInputError, PasswordStatus};
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
 pub use preview_model::*;
@@ -522,9 +524,12 @@ pub enum ArchiveError {
         reason: String,
     },
     /// A password was given and the provider rejected it. The input may
-    /// still be intact.
+    /// still be intact. `evidence` says whether the format's own check
+    /// rejected the password, or only a checksum failed after decryption,
+    /// which damaged data would also cause.
     WrongPassword {
         entry_id: Option<EntryId>,
+        evidence: PasswordEvidence,
     },
     /// The data is encrypted and no password was given. `None` means the
     /// archive's headers are encrypted, so nothing can be listed without one.
@@ -622,10 +627,29 @@ impl fmt::Display for ArchiveError {
             Self::ProviderUnavailable { provider, reason } => {
                 write!(f, "the {provider} provider is not available: {reason}")
             }
-            Self::WrongPassword { entry_id: Some(id) } => {
-                write!(f, "the password was rejected for entry {id}")
+            Self::WrongPassword {
+                entry_id: Some(id),
+                evidence: PasswordEvidence::CheckValue,
+            } => {
+                write!(f, "the password is wrong for entry {id}")
             }
-            Self::WrongPassword { entry_id: None } => f.write_str("the password was rejected"),
+            Self::WrongPassword {
+                entry_id: Some(id),
+                evidence: PasswordEvidence::Checksum,
+            } => write!(
+                f,
+                "entry {id} failed its checksum after decryption: the password is wrong or the data is damaged"
+            ),
+            Self::WrongPassword {
+                entry_id: None,
+                evidence: PasswordEvidence::CheckValue,
+            } => f.write_str("the password is wrong"),
+            Self::WrongPassword {
+                entry_id: None,
+                evidence: PasswordEvidence::Checksum,
+            } => f.write_str(
+                "the archive's headers failed their checksum after decryption: the password is wrong or the archive is damaged",
+            ),
             Self::PasswordRequired { entry_id: Some(id) } => {
                 write!(f, "entry {id} is encrypted and needs a password")
             }

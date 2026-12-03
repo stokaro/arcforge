@@ -25,6 +25,7 @@ fn results(report: &TestReport) -> Vec<(&str, &str)> {
                 EntryVerdict::Verified { .. } => "verified",
                 EntryVerdict::Damaged { .. } => "damaged",
                 EntryVerdict::Encrypted => "encrypted",
+                EntryVerdict::WrongPassword { .. } => "wrong password",
                 EntryVerdict::Unsupported { .. } => "unsupported",
                 EntryVerdict::Skipped { .. } => "skipped",
                 EntryVerdict::Unreadable { .. } => "unreadable",

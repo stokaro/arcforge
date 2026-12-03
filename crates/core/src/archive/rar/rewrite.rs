@@ -111,7 +111,7 @@ pub(super) fn editing_blocker(
 ) -> Option<String> {
     if facts.encrypted_members > 0 || facts.headers_encrypted || comment == CommentRead::Encrypted {
         return Some(
-            "the archive is encrypted, and saving it needs the password, which ArcForge cannot ask for yet (#49)"
+            "the archive is encrypted, and ArcForge does not write encrypted RAR archives again yet (#49)"
                 .into(),
         );
     }
@@ -622,7 +622,7 @@ fn rewrite_error(error: &rars::Error) -> ArchiveError {
             String::from_utf8_lossy(name)
         )),
         rars::Error::NeedPassword => ArchiveError::Unsupported(
-            "saving this RAR archive needs its password, which ArcForge cannot ask for yet (#49)"
+            "this RAR archive is encrypted, and ArcForge does not write encrypted RAR archives again yet (#49)"
                 .into(),
         ),
         _ => match map_error(error, None) {
@@ -779,6 +779,7 @@ pub(super) fn save(
             },
             cancel,
             Some(session.start),
+            None,
         )
         .map_err(|error| match error {
             ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
@@ -1042,7 +1043,7 @@ fn verify(
             expected.len()
         )));
     }
-    let facts = ArchiveFacts::of(&archive, &members);
+    let facts = ArchiveFacts::of(&archive, &members, CommentRead::Read);
     if facts.version != source.version
         || facts.solid != source.solid
         || facts.recovery_record != source.recovery_record

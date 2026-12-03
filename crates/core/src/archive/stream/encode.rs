@@ -584,7 +584,7 @@ fn open_created(
     let path = source.path.clone();
     let limits = ArchiveLimits::default();
     let policy = FilenamePolicy::default();
-    let opened = StreamProvider.open(source, &policy, &limits, cancel)?;
+    let opened = StreamProvider.open(source, &policy, &limits, cancel, None)?;
     let descriptor = StreamProvider.descriptor();
     let format = descriptor
         .variants
