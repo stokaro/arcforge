@@ -1,5 +1,5 @@
 {
-  "source": "8622e3206930e6d9e2dac78ad63296a844d5b5e9",
+  "source": "4e9727d4c4c6045494ca0ce4ffd57a4952c76bcb",
   "architecture": "aarch64",
   "desktop": "GNOME",
   "wayland_display": "arcforge-gnome-shell",
@@ -21,6 +21,7 @@
     "keyboard_focus": true,
     "decoration_mode": null
   },
+  "settings_closed_with_caption": true,
   "empty_workspace": {
     "title": "ArcForge",
     "surface": "23",

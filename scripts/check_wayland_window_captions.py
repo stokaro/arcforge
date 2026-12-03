@@ -130,10 +130,20 @@ def run(args):
             assert settings["surface"] != archive["surface"]
             report["settings"] = {"title": title, **settings}
             capture(output, "02-settings")
-            key("Escape")
+            if args.settings_close_at is None:
+                key("Escape")
+            else:
+                trace_offset = trace.stat().st_size
+                x, y = map(str, args.settings_close_at)
+                subprocess.run(["xdotool", "mousemove", x, y, "click", "1"], check=True, timeout=5)
             wait("destroying Settings and refocusing archive", lambda: (
                 SETTINGS not in window_state(trace) and focused_title(lambda title: ARCHIVE in title)
             ))
+            if args.settings_close_at is not None:
+                with trace.open("rb") as events:
+                    events.seek(trace_offset)
+                    assert re.search(rb"wl_pointer[@#]\d+\.button\([^,]+, [^,]+, 272, 0\)", events.read())
+                report["settings_closed_with_caption"] = True
             key("ctrl+w")
             title, empty = wait("restoring the empty workspace caption", lambda: focused_title(
                 lambda value: value == ROOT
@@ -160,4 +170,5 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--source", required=True)
     parser.add_argument("--appearance", choices=("light", "dark"), default="light")
+    parser.add_argument("--settings-close-at", type=int, nargs=2, metavar=("X", "Y"))
     run(parser.parse_args())

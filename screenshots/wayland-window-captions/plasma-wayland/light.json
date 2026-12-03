@@ -1,5 +1,5 @@
 {
-  "source": "8622e3206930e6d9e2dac78ad63296a844d5b5e9",
+  "source": "4e9727d4c4c6045494ca0ce4ffd57a4952c76bcb",
   "architecture": "aarch64",
   "desktop": "KDE",
   "wayland_display": "arcforge-atspi-kwin",
@@ -17,7 +17,7 @@
   },
   "settings": {
     "title": "ArcForge Settings",
-    "surface": "46",
+    "surface": "47",
     "keyboard_focus": true,
     "decoration_mode": 2
   },

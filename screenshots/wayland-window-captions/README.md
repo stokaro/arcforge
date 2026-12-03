@@ -9,7 +9,7 @@ rendered frames verify each path independently.
 ## Source and session
 
 The control is `58435a5c90d203fab01c7485d9974903fa48c0af`. The updated
-build is `8622e3206930e6d9e2dac78ad63296a844d5b5e9`. Build both with the
+build is `4e9727d4c4c6045494ca0ce4ffd57a4952c76bcb`. Build both with the
 pinned Rust 1.100.1 on Linux ARM64 using
 `CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`.
 The original fully composed images are 1600 × 1000 pixels with both
@@ -34,7 +34,10 @@ from the application's environment.
 
 1. Wait until the archive window has focus and sends its archive title.
 2. Open Settings with Ctrl+, and wait for its own focused Wayland surface.
-   Escape destroys that window and restores focus to the archive.
+   Escape destroys that window and restores focus to the archive. For the
+   GNOME candidate, use `--settings-close-at 482 49` on this fixture to
+   activate its caption close button instead. The trace confirms the
+   mouse release, Settings destruction, and restored archive focus.
 3. Close the archive with Ctrl+W. The same workspace surface sends
    `ArcForge` as its title. Inspect each frame once the composed pixels settle.
 
@@ -55,5 +58,5 @@ to both surfaces on the control and updated builds.
 This capture covers the Linux Wayland desktop change. Cargo's macOS and
 Windows target graphs exclude the added frame package. The macOS ARM64
 workspace gate passed. No updated build was captured on Windows or
-macOS in this replay. Pointer-driven title-bar controls and Wayland
-fractional scales also need separate verification.
+macOS in this replay. Title-bar dragging, maximize and restore, and
+Wayland fractional scales also need separate verification.
