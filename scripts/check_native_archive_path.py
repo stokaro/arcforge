@@ -142,7 +142,7 @@ def run(options):
             rows = csv.DictReader(tsv.splitlines(), delimiter='\t')
             observed = {}
             for row in rows:
-                word = re.sub(r'[^a-z0-9.]', '', row['text'].casefold())
+                word = re.sub(r'[^a-z0-9]', '', row['text'].split('.', 1)[0].casefold())
                 if not word:
                     continue
                 x = (int(row['left']) + int(row['width']) // 2) // 2
@@ -168,13 +168,13 @@ def run(options):
     path = 'path'
     parent = 'crumbparent'
     branch = 'crumbbranch'
-    leaf = 'leafmarker.txt'
-    marker = 'parentmarker.txt'
-    archive = 'archivecrumb.zip'
+    leaf = 'leafmarker'
+    marker = 'parentmarker'
+    archive = 'archivecrumb'
     try:
-        observe(((table, 'rootmarker.txt'), (table, parent), (path, archive)))
+        observe(((table, 'rootmarker'), (table, parent), (path, archive)))
         click(table, parent, 2)
-        observe(((table, marker), (table, branch), (path, parent)), ((table, 'rootmarker.txt'),))
+        observe(((table, marker), (table, branch), (path, parent)), ((table, 'rootmarker'),))
         click(table, branch, 2)
         observe(((table, leaf), (path, parent), (path, branch)), ((table, marker),))
         click(table, leaf)
@@ -184,7 +184,7 @@ def run(options):
         observe(((table, marker), (table, branch), (path, parent)),
                 ((table, leaf), (path, leaf), (path, branch)), '02-after-one-parent-click')
         click(path, archive)
-        observe(((table, 'rootmarker.txt'), (table, parent), (path, archive)),
+        observe(((table, 'rootmarker'), (table, parent), (path, archive)),
                 ((table, marker), (path, parent)), '03-after-one-root-click')
         assert hashlib.sha256(fixture.read_bytes()).hexdigest() == checksum
         report['source_unchanged'] = True

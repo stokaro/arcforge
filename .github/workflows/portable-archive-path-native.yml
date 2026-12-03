@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  PRODUCT_SHA: 4ee40d46eed90476e1ac8304d608fd65a5f0a109
+  PRODUCT_SHA: b9c4c84446d879d3b35711581f6fa97ea35634c0
   CARGO_PROFILE_DEV_DEBUG: '0'
 
 jobs:
@@ -93,11 +93,13 @@ jobs:
             timeout 10 bash -c "until xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 0x; do sleep .1; done"
             /usr/bin/python3 -B scripts/check_native_archive_path.py "target/$TARGET/debug/arcforge" "$ARCFORGE_CAPTURE_ROOT"
           '
-      - name: Verify the drag scroll regression test
+      - name: Verify the archive path and drag regressions
         if: ${{ !cancelled() }}
         working-directory: product
         shell: bash
-        run: cargo test --locked --target "$TARGET" -p arcforge-ui-egui --lib tests::drag_targets
+        run: |
+          cargo test --locked --target "$TARGET" -p arcforge-ui-egui --lib archive_path
+          cargo test --locked --target "$TARGET" -p arcforge-ui-egui --lib tests::drag_targets
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
