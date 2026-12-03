@@ -17,9 +17,9 @@ come from `arcforge_core::archive::support`, the same records that
 ## Capture details
 
 The images come from
-[native CI run 46978972885](https://github.com/stokaro/arcforge/actions/runs/46978972885),
-attempt 1. That run built `077b20eb2f7e`, GitHub's merge checkout of PR #368 head
-[`ffc2c703c24c`](https://github.com/stokaro/arcforge/tree/ffc2c703c24c01f788d1a06a58f38251f5cf9c4d)
+[native CI run 46988933216](https://github.com/stokaro/arcforge/actions/runs/46988933216),
+attempt 1. That run built `32cc394de0fa`, GitHub's merge checkout of PR #368 head
+[`abb4b1cd3d18`](https://github.com/stokaro/arcforge/tree/abb4b1cd3d181f16574713b546e6c6b2d1fee6ee)
 into `main` at `6debea0a428e`. Every leg of the run passed. The capture
 build uses the production Glow renderer with the development-only
 `native-capture` feature. Each image is in light mode at scale 1.
@@ -27,7 +27,7 @@ build uses the production Glow renderer with the development-only
 | Platform | Rendered area | Provenance |
 | --- | --- | --- |
 | macOS 26 ARM64 | 1280 × 800, the AppKit window with its titlebar, toolbar and inspector tabs | [JSON](macos-26-aarch64-apple-darwin/capture-provenance.json) |
-| Windows x64 | 960 × 671 client area | [JSON](x86_64-pc-windows-msvc/capture-provenance.json) |
+| Windows x64 | 962 × 672, the foreground window with its DWM caption buttons, integrated menu bar and toolbar | [JSON](x86_64-pc-windows-msvc/capture-provenance.json) |
 | Linux x64 | 1280 × 800 X11 client area | [JSON](x86_64-unknown-linux-gnu/capture-provenance.json) |
 
 Scene 65 follows scene 45, whose open-failure alert the harness cancels. It
@@ -36,6 +36,12 @@ chooses the inspector's Info tab. Its validator requires the `zip-scan` provider
 the `zip-recovered` format, the Implementation value "Native Rust, bundled" and
 a reason saying that saving is not supported. The fixture is cut from the
 generated demo archive; its SHA-256 is in each provenance record.
+
+The Windows window draws its menu bar in the caption band, and DWM paints that
+band's background and the caption buttons. A client-area image leaves the band
+transparent, so the Windows image is the composited window that the harness
+copies from the screen. The macOS image is the AppKit window from
+`screencapture`; only its rounded corners are transparent.
 
 ## Review
 

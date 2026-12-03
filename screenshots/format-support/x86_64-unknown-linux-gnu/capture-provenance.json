@@ -1,11 +1,11 @@
 {
   "target": "x86_64-unknown-linux-gnu",
-  "source_commit": "077b20eb2f7e4426fbe3094c75c7c2ca0b903a0a",
-  "source_note": "GitHub merge checkout of PR #368 head ffc2c703c24c01f788d1a06a58f38251f5cf9c4d into main",
-  "pr_head": "ffc2c703c24c01f788d1a06a58f38251f5cf9c4d",
-  "github_actions_run": 46978972885,
+  "source_commit": "32cc394de0fac3380f35bd2b7ce5c75c32315c11",
+  "source_note": "GitHub merge checkout of PR #368 head abb4b1cd3d181f16574713b546e6c6b2d1fee6ee into main",
+  "pr_head": "abb4b1cd3d181f16574713b546e6c6b2d1fee6ee",
+  "github_actions_run": 46988933216,
   "source_dirty": false,
-  "capture_run_sha256": "99782f693b442bfa9ed932f72a56339dd04df1e4676c3197279642cbcf82cb68",
+  "capture_run_sha256": "bb7ca77f34b5375a65647bf18cc24a985cbb8490a6e1015a685deb5a7b436b2c",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -13,16 +13,16 @@
       "DISPLAY": ":99",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46978972885",
-      "GITHUB_SHA": "077b20eb2f7e4426fbe3094c75c7c2ca0b903a0a",
+      "GITHUB_RUN_ID": "46988933216",
+      "GITHUB_SHA": "32cc394de0fac3380f35bd2b7ce5c75c32315c11",
       "ImageOS": "ubuntu24",
-      "ImageVersion": "20261122.23.1",
+      "ImageVersion": "20261129.29.1",
       "LIBGL_ALWAYS_SOFTWARE": "1",
       "RUNNER_ARCH": "X64",
       "RUNNER_OS": "Linux"
     },
     "os": "linux",
-    "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "os_version": "Linux runnervmdxvd2 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
     "renderer": "production Glow backend; no offscreen or alternate renderer",
     "window": "actual native eframe window with shared platform::native_options"
   },
@@ -44,7 +44,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "ec594143bede3e96317d503bb6c98e35840121723e3e966d510f83c28163b74f",
+  "binary_sha256": "60ac6d16cfbbc9098c42c438fedca42daf2632b6850d9987bbec7a4e55753ba7",
   "fixture": {
     "derived_from": "workspace-demo.zip",
     "file": "Download.zip",
@@ -57,13 +57,13 @@
       "source_file": "client/65-scanned-archive-info.png",
       "capture_kind": "native application client area",
       "sha256": "126bf6c316a1560444a357dde776d3f1a2b99a72525451d464c95d278599d82a",
-      "metadata_sha256": "783a91c17c16c0cd7a779e5229d2b7b7f51f5a170b85a467a6a0fccba3a8ffba",
-      "scene": "65-scanned-archive-info",
-      "native_window_chrome": false,
+      "metadata_sha256": "cf0cca1682ced689adf8c39526085260718af5b2253ad467ef1a0a8d16ffedda",
       "pixel_dimensions": [
         1280,
         800
       ],
+      "scene": "65-scanned-archive-info",
+      "native_window_chrome": false,
       "pixels_per_point": 1.0,
       "theme": "light",
       "archive_name": "Download.zip",
@@ -123,7 +123,7 @@
           825.0
         ]
       },
-      "process_id": 9773
+      "process_id": 21885
     }
   ]
 }
