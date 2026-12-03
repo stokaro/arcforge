@@ -704,11 +704,12 @@ impl PreparedDocument {
         if changed_only {
             matches.retain(|&index| self.row_changed(index));
         }
-        // Staged directory records have no file row to match. Their own
-        // paths and parent folders still appear in the list. So does a moved or renamed folder when only
-        // changed rows are shown.
+        // Staged directory records and their parents still appear in the list.
+        // The changes filter also shows moved and renamed folders. One folder
+        // can qualify through both its staged record and a move.
         let lowered = query.to_lowercase();
         let mut new_folders = Vec::new();
+        let mut seen_folders = BTreeSet::new();
         let copied_folders = self
             .edits
             .files()
@@ -744,6 +745,7 @@ impl PreparedDocument {
                 && let Ok(index) = self
                     .folders
                     .binary_search_by(|candidate| candidate.as_str().cmp(new_folder))
+                && seen_folders.insert(index)
             {
                 new_folders.push((new_folder, index));
             }

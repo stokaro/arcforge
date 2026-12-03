@@ -527,6 +527,32 @@ fn a_renamed_folder_with_its_own_record_is_listed_once() {
 }
 
 #[test]
+fn an_added_destination_of_a_whole_folder_move_is_listed_once() {
+    let fixture = Fixture::new(b"Source/one.txt");
+    let destination = fixture.directory.join("Dest");
+    fs::create_dir(&destination).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.add_dropped_inputs(vec![destination], &context);
+    finish_job(&mut workspace);
+    workspace.answer_add_alert(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    stage(
+        &mut workspace,
+        moved(vec![RowKey::Entry(0)], "Dest"),
+        &context,
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    finish_job(&mut workspace);
+
+    for mode in [ViewMode::List, ViewMode::FlatList] {
+        workspace.set_view(mode, &context);
+        finish_job(&mut workspace);
+        assert_eq!(visible_paths(&workspace), ["Dest/"], "{mode:?}");
+    }
+}
+
+#[test]
 fn closing_the_archive_ends_the_filter() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
