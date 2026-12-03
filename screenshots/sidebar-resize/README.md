@@ -75,6 +75,36 @@ folders.
 
 [Ten-stage measurement report](macos-files-collapse/sidebar.json) · [Full capture artifact](https://github.com/stokaro/arcforge/actions/runs/46999125115/artifacts/15668773532)
 
+### Reversing a held drag on either divider
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47001871175)
+built the ordinary application at `a8ba75d2f8f102eb6d25bbfc8cba97eafd675ea1`.
+The [probe source](https://github.com/stokaro/arcforge/tree/a5b58a41d9662e0b5b0ab33c7a52d17762acb679)
+adds the driver and workflow. The session ran macOS 26.7.2 (25G332)
+ARM64 at 1×. The original 944 × 628 composed PNGs include the native
+window chrome. The Light workspace starts without an archive and
+with Files at 230 points, Inspector at 300, and 32 synthetic pinned
+folders.
+
+1. Grab the Files divider. Move to 219 and 195 points to verify the
+   grab, then toward the edge to 125 points. The sidebar holds 160.
+   Move to 72 points, below the 80-point threshold. The pane closes.
+   With the same press still held, move back to 86 points and then
+   195. The pane reopens at 160 and tracks the pointer to 195.
+2. Repeat from the opposite edge. Inspector holds 280 points,
+   collapses when the pointer reaches 130, and reopens when pulled
+   back to 154. Continue to 298 and release.
+3. The other pane's divider stays at the same coordinate during
+   each gesture. The Files divider and titlebar boundary stay
+   aligned in the captured states.
+
+| State while the original press is held | Files | Inspector |
+| --- | --- | --- |
+| Collapsed beyond the midpoint | [Files](macos-reversible-dividers/files-05-collapsed-while-held.png) | [Inspector](macos-reversible-dividers/inspector-05-collapsed-while-held.png) |
+| Reopened while moving back | [Files](macos-reversible-dividers/files-06-reopened-while-held.png) | [Inspector](macos-reversible-dividers/inspector-06-reopened-while-held.png) |
+
+[Sixteen-stage measurement report](macos-reversible-dividers/sidebar.json)
+
 ## Windows Server 2025 x64 and Linux X11 x64
 
 The [native probe](https://github.com/stokaro/arcforge/actions/runs/46883832720) verified and unpacked the two [development bundles](https://github.com/stokaro/arcforge/actions/runs/46882126204) from PR #348. The package source `d8eb729f3291501d6bd5c6daa6a2c08b74143bcd` has the same tree `7a294ceb1856e14b308ead5858c6dd06c2d1d02c` as `c3c6d1a`. The [standalone probe checkout](https://github.com/stokaro/arcforge/tree/b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0) records the source used to operate those packages.
