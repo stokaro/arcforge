@@ -545,7 +545,7 @@ The visible knob stays 6 pt wide while idle, hovered, or dragged. The track
 stays transparent, and hover and drag increase the knob's contrast. In the
 persistent style, the 11 pt gutter keeps the rows clear of the scrollbar. Use
 neutral contrast appropriate to the active appearance and preserve the Files
-rows' text and selection colors. See [the composed scrollbar and divider captures](../../screenshots/sidebar-resize/README.md).
+rows' text and selection colors. See [the composed scrollbar captures](../../screenshots/sidebar-resize/README.md#fixed-width-files-scrollbar).
 
 On macOS, the native titlebar backing and AppKit split view use the pane
 widths measured after the workspace lays out both panes in the current
