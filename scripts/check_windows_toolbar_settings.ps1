@@ -48,6 +48,8 @@ public static class ToolbarDesktop
     [DllImport("user32.dll", SetLastError = true)] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
@@ -107,6 +109,12 @@ public static class ToolbarDesktop
         if (!GetWindowRect(hwnd, out NativeRect outer)
             || !SetWindowPos(hwnd, IntPtr.Zero, 0, 0, outer.Right - outer.Left + width,
                              outer.Bottom - outer.Top + height, 0x0016))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    public static void MoveWorkspaceIntoCaptureArea(IntPtr hwnd)
+    {
+        if (!SetWindowPos(hwnd, IntPtr.Zero, 12, 12, 0, 0, 0x0015))
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
@@ -227,6 +235,28 @@ function Save-Capture([IntPtr]$Window, [string]$Name) {
     $report.stages += @{ name = $Name; pixels = @($frame.Width, $frame.Height); dpi = $dpi }
 }
 
+function Start-Workspace {
+    $process = Start-Process -FilePath $Application -PassThru
+    try {
+        $window = Wait-For 'the launched foreground workspace' {
+            $handle = [ToolbarDesktop]::Find($process.Id, 'ArcForge')
+            if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle -and
+                (Find-Control $handle 'Open' -Toolbar)) { $handle }
+        }
+        return $process, $window
+    } catch {
+        if (-not $process.HasExited) { $process.Kill($true); $process.WaitForExit() }
+        throw
+    }
+}
+
+function Close-Workspace([IntPtr]$Window, $Process) {
+    [ToolbarDesktop]::Key($Window, 0x73, 0x12)
+    if (-not $Process.WaitForExit(8000) -or $Process.ExitCode -ne 0) {
+        throw 'The workspace did not close normally.'
+    }
+}
+
 function Read-Layout {
     $data = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json -AsHashtable
     return $data['desktop_toolbar']
@@ -299,6 +329,9 @@ try {
         $initialClient = [ToolbarDesktop]::ClientSize($main)
         $initialFrame = [ToolbarDesktop]::Frame($main)
         $report.launches += @{ client = $initialClient; frame = @($initialFrame.Width, $initialFrame.Height) }
+        if (($initialClient -join 'x') -ne '920x610') {
+            throw "Launch from existing settings opened a $($initialClient -join 'x') client instead of 920x610."
+        }
         [ToolbarDesktop]::Grow($main, 40, 30)
         $savedSize = Wait-For 'the resized normal window size in portable settings' {
             $data = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json -AsHashtable
@@ -311,17 +344,10 @@ try {
 
         $process = $first
         foreach ($attempt in 1, 2) {
-            [ToolbarDesktop]::Key($main, 0x73, 0x12)
-            if (-not $process.WaitForExit(8000) -or $process.ExitCode -ne 0) {
-                throw 'The workspace did not close normally.'
-            }
-            $second = Start-Process -FilePath $Application -PassThru
+            Close-Workspace $main $process
+            $second, $main = Start-Workspace
             $process = $second
-            $main = Wait-For 'the relaunched foreground workspace' {
-                $handle = [ToolbarDesktop]::Find($second.Id, 'ArcForge')
-                if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle -and
-                    (Find-Control $handle 'Open' -Toolbar)) { $handle }
-            }
+            [ToolbarDesktop]::MoveWorkspaceIntoCaptureArea($main)
             $client = [ToolbarDesktop]::ClientSize($main)
             $frame = [ToolbarDesktop]::Frame($main)
             $report.launches += @{ client = $client; frame = @($frame.Width, $frame.Height) }
@@ -330,6 +356,24 @@ try {
                 $frame.Width -ne $expectedFrame.Width -or $frame.Height -ne $expectedFrame.Height) {
                 throw "Relaunch $attempt changed client or visible frame geometry."
             }
+        }
+        Close-Workspace $main $process
+        $saved = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json -AsHashtable
+        $saved.window.maximized = $true
+        [IO.File]::WriteAllText($settingsFile, ($saved | ConvertTo-Json -Depth 20))
+        $second, $main = Start-Workspace
+        $null = Wait-For 'the saved maximized startup' { [ToolbarDesktop]::IsZoomed($main) }
+        Save-Capture $main '05-maximized-relaunch'
+        $null = [ToolbarDesktop]::ShowWindow($main, 9)
+        $null = Wait-For 'the window to leave maximized state' { -not [ToolbarDesktop]::IsZoomed($main) }
+        [ToolbarDesktop]::MoveWorkspaceIntoCaptureArea($main)
+        $client = [ToolbarDesktop]::ClientSize($main)
+        $frame = [ToolbarDesktop]::Frame($main)
+        $report.restored_from_maximized = @{ client = $client; frame = @($frame.Width, $frame.Height) }
+        Save-Capture $main '06-restored-from-maximized'
+        if (($client -join 'x') -ne ($expectedClient -join 'x') -or
+            $frame.Width -ne $expectedFrame.Width -or $frame.Height -ne $expectedFrame.Height) {
+            throw 'Restoring the maximized workspace changed client or visible frame geometry.'
         }
         $report.status = 'captured'
         return

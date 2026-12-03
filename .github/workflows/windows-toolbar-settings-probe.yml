@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE: c5a63dc38981953c076b5660c7946c3c0486f46d
+  SOURCE: bd579e69e353e474b09c9a7219d680bbb01a7053
   VERIFY_WINDOW_SIZE: 'true'
 
 jobs:
@@ -61,8 +61,8 @@ jobs:
             throw 'The Windows toolbar Settings probe failed.'
           }
           $report = Get-Content -LiteralPath (Join-Path $output 'capture/replay.json') -Raw | ConvertFrom-Json
-          if ($report.status -ne 'captured' -or $report.stages.Count -ne 4 -or $report.source -ne $env:SOURCE) {
-            throw 'The Settings replay did not reach its four verified stages.'
+          if ($report.status -ne 'captured' -or $report.stages.Count -ne 6 -or $report.source -ne $env:SOURCE) {
+            throw 'The window replay did not reach its six verified stages.'
           }
       - name: Upload the original native frames and observation
         if: always()
