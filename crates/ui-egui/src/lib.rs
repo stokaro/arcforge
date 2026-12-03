@@ -3221,7 +3221,7 @@ impl ArchiveWorkspace {
                 mode: self.view_mode,
             },
             true,
-            "Reading ZIP metadata…",
+            "Reading archive metadata…",
             context,
         );
     }
@@ -7666,7 +7666,7 @@ impl ArchiveWorkspace {
         let controls = |ui: &mut egui::Ui| {
             ui.add_enabled_ui(entry.is_some(), |ui| {
                 ui.menu_button(egui::RichText::new("CRC32").font(typography::regular(METRICS.body)), |ui| {
-                    ui.selectable_label(true, "CRC32").on_hover_text("Checksum recorded in the ZIP directory; verified when the complete preview is loaded.");
+                    ui.selectable_label(true, "CRC32").on_hover_text("Checksum recorded in the archive; verified when the complete preview is loaded.");
                     disabled_action(ui, "SHA-1");
                     disabled_action(ui, "SHA-256");
                 });
