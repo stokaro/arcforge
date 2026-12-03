@@ -92,16 +92,18 @@ func width(_ bitmap: NSBitmapImageRep, _ rows: ClosedRange<Int>, below cutoff: D
     }
 }
 
-for y in [380, 405, 430, 455] {
-    try post(.mouseMoved, CGPoint(x: 120, y: y))
+for y in [380, 405, 430, 455, 425] {
+    try post(.mouseMoved, CGPoint(x: 210, y: y))
     pause(0.105)
 }
 let idle = try capture("01-idle")
 let idleColumns = width(idle, 228...260, below: 0.75)
 try require(idleColumns.count == 6, "Idle thumb columns: \(idleColumns)")
 let x = idleColumns[idleColumns.count / 2]
-let restingTrack = luminance(idle, x, 510)
-try require(restingTrack > 0.76, "The idle track is visible")
+func trackMatchesBackground(_ bitmap: NSBitmapImageRep, _ y: Int) -> Bool {
+    abs(luminance(bitmap, x, y) - luminance(bitmap, divider - 24, y)) < 0.03
+}
+try require(trackMatchesBackground(idle, 420), "The idle track is visible")
 
 let start = CGPoint(x: x, y: 245)
 try post(.mouseMoved, start)
@@ -109,7 +111,7 @@ pause(0.42)
 let hover = try capture("02-hovered")
 let hoverColumns = width(hover, 228...260, below: 0.55)
 try require(hoverColumns == idleColumns, "Hovered thumb columns: \(hoverColumns)")
-try require(abs(luminance(hover, x, 510) - restingTrack) < 0.03, "Hover changed the track")
+try require(trackMatchesBackground(hover, 420), "Hover changed the track")
 guard let oldTop = (56...245).first(where: { luminance(hover, x, $0) < 0.55 }) else {
     throw ProbeFailure(description: "Cannot locate the start of the hovered thumb")
 }
@@ -127,7 +129,7 @@ guard let newTop = (56...305).first(where: { luminance(drag, x, $0) < 0.55 }) el
     throw ProbeFailure(description: "Cannot locate the start of the dragged thumb")
 }
 try require(newTop >= oldTop + 40, "Dragging the thumb moved it from \(oldTop) to \(newTop)")
-try require(abs(luminance(drag, x, 590) - luminance(idle, x, 590)) < 0.03, "Dragging changed the track")
+try require(trackMatchesBackground(drag, 110), "Dragging changed the track")
 
 let evidence: [String: Any] = [
     "status": "captured", "source_commit": env["ARCFORGE_PROBE_SOURCE"] ?? "unknown",
