@@ -540,10 +540,10 @@ use the system-aware slide. [AppKit split-view collapse behavior](https://develo
 
 The other desktop divider paths collapse past their existing minimum.
 Files and Inspector use 160 and 280 logical-point minimums, capped for
-smaller workspaces. The toolbar and View menu reopen the pane at its last usable
-width, including after a restart. The opposite pane keeps its size and the
-archive keeps its selection. A temporary window or zoom limit preserves
-the wider saved width.
+smaller workspaces. When a drag ends with the pane closed, the toolbar and
+View menu restore its preferred width from the start of the drag, including
+after a restart. The opposite pane keeps its size and the archive keeps its
+selection. A temporary window or zoom limit preserves the wider saved width.
 
 The macOS Files list uses the workspace renderer to virtualize large trees and
 scroll them horizontally and vertically. Its scrollbar follows the AppKit
