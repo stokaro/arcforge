@@ -97,16 +97,58 @@ was removed after the report and frames were copied.
 [Openbox replay report](linux-openbox-x64/replay.json) ·
 [Mutter replay report](linux-mutter-x64/replay.json)
 
-Full GNOME Shell and Plasma Wayland remain unverified. GNOME Shell 46.0
-exited during session initialization after `org.gnome.SessionManager` timed
-out. Plasma Shell 6.3.6 failed to load glibc with a memory-protection error in
-the container. Its KWin-only control reached a Wayland socket but never
-produced a readable ArcForge frame. Consumer Windows, ARM64 Windows,
-HiDPI, and dark appearance remain unverified for this slice.
+The x64 full-shell attempts were inconclusive. GNOME Shell 46.0 timed out
+during session initialization. Plasma Shell 6.3.6 hit a glibc memory-protection
+error in the container. A KWin-only control started a Wayland socket but did
+not produce a readable application frame. The ARM64 replays below used
+working sessions with both shells.
 
-The captures use the application source above. The branch also incorporates
+## GNOME Shell and Plasma Wayland ARM64
+
+The replays built [`05e23dd`](https://github.com/stokaro/arcforge/commit/05e23dd8bed0f9f817aa0bdcac82c8be4ef92ff6)
+with `CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`. GNOME Shell
+46.0 and Mutter 46.2 ran on Ubuntu 24.04.5. Plasma Shell and KWin 6.3.6 ran on
+Debian 13.8, nested inside Weston 14.0.2 with software rendering. Both used
+a 1440 × 900 Wayland output on a separate 1600 × 1000 Xvfb screen at 96 DPI.
+The application used light appearance at 1×. Its Wayland viewport was
+900 × 700. GNOME's client-side decoration extended the window geometry to
+908 × 732. Plasma provided server-side decoration. The original frames
+include the composed desktops and the actual window chrome.
+
+| State | GNOME Shell | Plasma |
+| --- | --- | --- |
+| Go shows Open Folder when `Shelf` is selected | [Frame](gnome-wayland-arm64/01-go-with-folder-selected.png) | [Frame](plasma-wayland-arm64/01-go-with-folder-selected.png) |
+| Go returns to `Shelf` with the `only` query intact | [Frame](gnome-wayland-arm64/05-menu-ascended-during-search.png) | [Frame](plasma-wayland-arm64/05-menu-ascended-during-search.png) |
+| `ShelfOnly.txt` is selected and its preview is visible after clearing the query | [Frame](gnome-wayland-arm64/06-inspector-after-navigation.png) | [Frame](plasma-wayland-arm64/06-inspector-after-navigation.png) |
+| Alt+Left returns to `Shelf` after Alt+Up moved to the root | [Frame](gnome-wayland-arm64/08-back-revisited-shelf.png) | [Frame](plasma-wayland-arm64/08-back-revisited-shelf.png) |
+
+Both sessions also passed Enter to open `Branch` and confirmed that Alt+Up
+leaves focus with the Search editor during typing. AT-SPI supplied table and
+editor state. The Wayland client trace recorded pointer and keyboard input,
+and the fixture remained byte-identical. At this compact width the table
+scrolls horizontally to reach trailing columns. The toolbar, selected row,
+Inspector tabs, preview text and preview-window icon are visible.
+[GNOME replay](gnome-wayland-arm64/replay.json) · [GNOME package versions](gnome-wayland-arm64/versions.txt) ·
+[Plasma replay](plasma-wayland-arm64/replay.json) · [Plasma package versions](plasma-wayland-arm64/versions.txt)
+
+Use the [Wayland desktop setup](../desktop-history/README.md#gnome-shell-and-plasma-wayland-arm64)
+with AT-SPI enabled, the outer `DISPLAY` for XTEST and screen capture, and the
+inner `WAYLAND_DISPLAY` for the application. The replay creates its own
+`FolderNav.zip` with three Stored text files and saves all eight frames in a
+fresh output directory. Set `PRODUCT_SHA` to the built revision.
+
+```sh
+python3 scripts/check_wayland_archive_go.py /path/to/arcforge /path/to/go-capture --width 900
+```
+
+Consumer Windows, ARM64 Windows, HiDPI, and dark appearance remain unverified
+for this slice.
+
+The branch also incorporates
 [#394](https://github.com/stokaro/arcforge/pull/394) and
 [#395](https://github.com/stokaro/arcforge/pull/395). The former adds separate
 toolbar visibility settings with the toolbar shown by default, as in these
 fresh profiles. The latter adds README screenshots. `cargo xtask check`
-passed again on the combined source.
+passed again after those two changes. [#396](https://github.com/stokaro/arcforge/pull/396)
+then added shortcut labels, Ctrl+W and archive-close search reset. The ARM64
+replays use the source after that merge.
