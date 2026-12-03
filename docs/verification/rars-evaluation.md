@@ -50,10 +50,15 @@ the results the machine produced.
 | rars legacy fixtures, commit `c5fafb98ffe7` | 36 | RAR 1.402 (DOS), WinRAR 1.54 (DOS), RAR 2.50 (DOS), WinRAR 2.90, 3.00, 4.20 | Apache-2.0 |
 | ArcForge references, `corpus/reference` | 15 | RAR 7.23 from data the harness generates; the commands are in `commands.json` | ArcForge |
 
-`fetch` downloads the first two by commit and checks each file's SHA-256 from
-`corpus/cases.json`. The references cover levels 0, 1, 3 and 5, a 128 KiB
-dictionary, solid, volumes, solid volumes, a password, encrypted headers,
-BLAKE2, a comment, quick open, a recovery record and high-precision times.
+`fetch` downloads the first two by commit into `target/corpus` and checks each
+file's SHA-256 from `corpus/cases.json`. A file already there is downloaded
+again only when its hash differs, so a second `fetch` makes no requests. On a
+dead network curl gives up within about a minute and `fetch` stops with
+`download failed`.
+
+The references cover levels 0, 1, 3 and 5, a 128 KiB dictionary, solid,
+volumes, solid volumes, a password, encrypted headers, BLAKE2, a comment,
+quick open, a recovery record and high-precision times.
 
 ## Capability matrix
 
@@ -299,7 +304,13 @@ was faster than UnRAR in wall time in every read operation there.
 ## CI evidence
 
 The `RAR provider evaluation` workflow builds the harness on the six release
-targets, fetches the corpus and runs `run --check results/summary.json`. On
+targets, fetches the corpus and runs `run --check results/summary.json`. The
+fetched corpus is cached per runner OS under a key made from
+`corpus/cases.json`, and `fetch` checks every restored file like a downloaded
+one, so a run with a warm cache makes no corpus requests. A PR's later runs
+and reruns use the cache its first run saved; a `workflow_dispatch` run on
+`main` saves one that every PR can use. The fetch step has a 10-minute
+timeout, well inside the job's 40 minutes. On
 Linux x86-64 it installs official RAR and UnRAR 7.23 for Linux from
 rarlab.com, pinned by SHA-256, and 7-Zip and bsdtar from Ubuntu's archive,
 so the writing, editing and repair checks run against official tools there
