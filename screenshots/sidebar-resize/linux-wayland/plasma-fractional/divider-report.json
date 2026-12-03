@@ -1,0 +1,181 @@
+{
+  "status": "passed",
+  "source_commit": "e80b564f785adeda7e6120399c84976aa1360a75",
+  "output_scale": 1.25,
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "requested_client": [
+    900,
+    600
+  ],
+  "stages": [
+    {
+      "stage": "initial",
+      "widths_px": [
+        136,
+        206
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "files-drag-1",
+      "widths_px": [
+        118,
+        206
+      ],
+      "held_at_outer_px": [
+        191,
+        260
+      ]
+    },
+    {
+      "stage": "files-drag-2",
+      "widths_px": [
+        140,
+        206
+      ],
+      "held_at_outer_px": [
+        227,
+        260
+      ]
+    },
+    {
+      "stage": "files-drag-3",
+      "widths_px": [
+        116,
+        206
+      ],
+      "held_at_outer_px": [
+        189,
+        260
+      ]
+    },
+    {
+      "stage": "files-collapsed-while-held",
+      "widths_px": [
+        0,
+        206
+      ],
+      "held_at_outer_px": [
+        121,
+        260
+      ]
+    },
+    {
+      "stage": "files-released",
+      "widths_px": [
+        0,
+        206
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "files-reopened",
+      "widths_px": [
+        136,
+        206
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "inspector-drag-1",
+      "widths_px": [
+        136,
+        190
+      ],
+      "held_at_outer_px": [
+        597,
+        260
+      ]
+    },
+    {
+      "stage": "inspector-drag-2",
+      "widths_px": [
+        136,
+        222
+      ],
+      "held_at_outer_px": [
+        546,
+        260
+      ]
+    },
+    {
+      "stage": "inspector-drag-3",
+      "widths_px": [
+        136,
+        194
+      ],
+      "held_at_outer_px": [
+        591,
+        260
+      ]
+    },
+    {
+      "stage": "inspector-collapsed-while-held",
+      "widths_px": [
+        136,
+        0
+      ],
+      "held_at_outer_px": [
+        676,
+        260
+      ]
+    },
+    {
+      "stage": "inspector-released",
+      "widths_px": [
+        136,
+        0
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "inspector-reopened",
+      "widths_px": [
+        136,
+        206
+      ],
+      "held_at_outer_px": null
+    }
+  ],
+  "outer_pixels_per_point": 0.625,
+  "surface_edges": [
+    1,
+    563
+  ],
+  "sample_y": 198,
+  "toolbar": {
+    "Files": [
+      28,
+      79
+    ],
+    "Inspector": [
+      525,
+      79
+    ]
+  },
+  "pointer_calibration": {
+    "outer_points": [
+      [
+        220,
+        240
+      ],
+      [
+        390,
+        300
+      ]
+    ],
+    "wayland_points": [
+      [
+        219.19921875,
+        180.0
+      ],
+      [
+        389.19921875,
+        240.0
+      ]
+    ]
+  }
+}
