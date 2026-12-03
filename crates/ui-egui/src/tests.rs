@@ -2365,6 +2365,7 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
     workspace.dispatch_command(open, &context);
     finish_job(&mut workspace);
     assert_eq!(workspace.applied_folder.as_deref(), Some("Documents/"));
+    assert_eq!(workspace.selection_count(), 0);
 
     let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let (nested, _) = painted_text_rect(&frame, "Nested").expect("Nested folder row");
@@ -2403,6 +2404,7 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
     );
     press(&mut workspace, 7, Key::ArrowUp, Modifiers::ALT);
     assert_eq!(workspace.applied_folder.as_deref(), Some("Documents/"));
+    assert_eq!(workspace.selection_count(), 0);
     press(&mut workspace, 8, Key::ArrowLeft, Modifiers::ALT);
     assert_eq!(
         workspace.applied_folder.as_deref(),

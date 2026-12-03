@@ -620,7 +620,8 @@ AppKit's **Command+[** and **Command+]** menu equivalents. See the [native histo
 | Open Folder | Command+↓ | Enter | Exactly one folder is selected and differs from the current folder |
 | Enclosing Folder | Command+↑ | Alt+↑ | The archive is open below its root |
 
-Both commands browse inside the archive and record a new history step.
+Both commands browse inside the archive, record a new history step, and
+clear the selection from the previous location.
 Enclosing Folder follows the current archive location even if the selected
 row is elsewhere in an expanded outline. The separate Back and Forward
 commands revisit earlier locations. Enter activates focused controls, and

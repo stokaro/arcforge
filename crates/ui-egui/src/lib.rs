@@ -1666,12 +1666,14 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::OpenSelectedFolder => {
                 if let Some(folder) = self.selected_folder_to_open().map(str::to_owned) {
+                    self.clear_selection();
                     self.navigate(Some(folder), context);
                 }
             }
             WorkspaceCommand::GoToEnclosingFolder => {
-                if let Some(folder) = self.folder.as_deref() {
-                    self.navigate(enclosing_archive_folder(folder), context);
+                if let Some(parent) = self.folder.as_deref().map(enclosing_archive_folder) {
+                    self.clear_selection();
+                    self.navigate(parent, context);
                 }
             }
             WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
