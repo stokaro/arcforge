@@ -34,12 +34,36 @@ impl MemberCoding {
         matches!(self, Self::Filtered(_))
     }
 
+    /// The coding a member gets at `level`. Level 0 stores every member, as
+    /// `--store` does, whether or not the archive is solid, so it is written
+    /// as a stored member is: from the caller's bytes or its source, never
+    /// from a copy of them.
+    pub(crate) fn at_level(&self, level: Option<u8>) -> &Self {
+        match self {
+            Self::Compressed if level == Some(0) => &Self::Stored,
+            coding => coding,
+        }
+    }
+
     /// The shape of archive this coding produces, so validation and the
     /// capability table are asked the same question the writer will answer.
     pub fn shape(&self) -> PlanShape {
         PlanShape::new()
             .compressed(self.compresses())
             .filtered(self.is_filtered())
+    }
+}
+
+/// How far back a writer's window has to reach to cover the members it holds
+/// when the caller names no dictionary. A solid run is one stream, so its
+/// window reaches back across every member; an independent member only looks
+/// inside itself. A member of unknown length counts as `u64::MAX`.
+pub(crate) fn dictionary_reach(sizes: impl IntoIterator<Item = u64>, solid: bool) -> u64 {
+    let sizes = sizes.into_iter();
+    if solid {
+        sizes.fold(0, u64::saturating_add)
+    } else {
+        sizes.max().unwrap_or(0)
     }
 }
 
@@ -169,8 +193,19 @@ pub fn supports(target: ArchiveVersion, option: WriterOption, shape: PlanShape) 
                     | ArchiveVersion::Rar20
             ) && (family == ArchiveFamily::Rar50Plus || !shape.volumes)
         }
+        // RAR 2.0 takes a PROTECT_HEAD block and the 2.9 format an `RR`
+        // record. Each volume of a set would need its own, sized into the
+        // volume, which the legacy volume writer does not do.
         WriterOption::RecoveryRecord => {
-            cfg!(feature = "recovery") && family == ArchiveFamily::Rar50Plus
+            cfg!(feature = "recovery")
+                && (family == ArchiveFamily::Rar50Plus
+                    || (matches!(
+                        target,
+                        ArchiveVersion::Rar20
+                            | ArchiveVersion::Rar29
+                            | ArchiveVersion::Rar30
+                            | ArchiveVersion::Rar40
+                    ) && !shape.volumes))
         }
         WriterOption::VolumeSize => true,
         // A CMT block goes in the first volume. An old-style comment has no
@@ -394,13 +429,13 @@ mod tests {
             rar14 volumes solid -------- --- -------- ------ temp\n\
             rar15 single  solid password --- -------- memory temp\n\
             rar15 volumes solid password --- -------- ------ ----\n\
-            rar20 single  solid password --- -------- memory temp\n\
+            rar20 single  solid password --- recovery memory temp\n\
             rar20 volumes solid password --- -------- ------ ----\n\
-            rar29 single  solid password -hp -------- memory temp\n\
+            rar29 single  solid password -hp recovery memory temp\n\
             rar29 volumes solid password -hp -------- ------ ----\n\
-            rar30 single  solid password -hp -------- memory temp\n\
+            rar30 single  solid password -hp recovery memory temp\n\
             rar30 volumes solid password -hp -------- ------ ----\n\
-            rar40 single  solid password -hp -------- memory temp\n\
+            rar40 single  solid password -hp recovery memory temp\n\
             rar40 volumes solid password -hp -------- ------ ----\n\
             rar50 single  solid password -hp recovery memory temp\n\
             rar50 volumes solid password -hp recovery memory temp\n\

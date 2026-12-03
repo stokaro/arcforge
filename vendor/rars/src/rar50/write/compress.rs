@@ -37,6 +37,7 @@ use crate::codec::workspace::{Allowance, Buffer};
 use crate::crc32::Crc32;
 use crate::rar50::blake2sp;
 use crate::streaming::Spool;
+use crate::MemberCoding;
 use crate::{EntrySource, Error, Result, WriterResources};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -842,53 +843,6 @@ fn runs_per_job(
     1
 }
 
-/// How many runs one job of a solid chain of `total` bytes codes back to back.
-///
-/// As for independent members ([`runs_per_job`]), a job's first run seeds a
-/// tree from the dictionary before it, which takes about as long as parsing
-/// the run, and a job of several runs parses straight on instead. A tree that
-/// has parsed up to a run holds what one seeded there would, and each run
-/// keeps its own filter search, so the archive is the same whatever this
-/// returns. Runs are joined up only as far as every thread still has a job
-/// and the jobs' windows fit the budget side by side. A chain still takes at
-/// least two waves, so its first members reach the output before its last
-/// are read, as they do one run a job. One thread keeps a run a job, since it
-/// hands each job's tree on to the next.
-fn solid_runs_per_job(
-    plan: &CompressPlan,
-    total: u64,
-    admission: u64,
-    memory_limit: u64,
-    threads: usize,
-) -> usize {
-    if threads <= 1 || !plan.encode_options.optimal_parse {
-        return 1;
-    }
-    let run = run_size(plan) as u64;
-    let runs = total.div_ceil(run).max(1);
-    let threads = threads as u64;
-    // A window this long is what the finders are known to hold.
-    let longest = (SHARED_WINDOW_LIMIT as u64 / run).max(1);
-    for waves in 2u64.. {
-        let joined = runs.div_ceil(threads.saturating_mul(waves));
-        if joined <= 1 {
-            return 1;
-        }
-        if joined > longest {
-            continue;
-        }
-        let concurrent = threads.min(runs.div_ceil(joined));
-        // Each further run is held by the coordinator while it is read and
-        // its filters are searched, and then by the job's window.
-        let further = (joined - 1).saturating_mul(run).saturating_mul(2);
-        let admitted = admission.saturating_add(further).max(1);
-        if memory_limit / admitted >= concurrent {
-            return usize::try_from(joined).unwrap_or(1);
-        }
-    }
-    1
-}
-
 /// What a job of `joined` runs is admitted for, beside `admission` for one:
 /// each further run is held by the coordinator while it is read and its
 /// filters are searched, and then by the job's window.
@@ -1185,6 +1139,76 @@ pub(super) fn compress_members_in_order(
     )
 }
 
+/// As [`compress_members_in_order`], but the members marked in `copied` are
+/// handed on in their places as [`Handed::Copied`], and the rest are planned
+/// and coded as if they were not there: nothing about one non-solid member
+/// depends on another. A copied member's source gives its packed length.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compress_members_around_copies(
+    sources: &[EntrySource],
+    copied: &[bool],
+    plan: &CompressPlan,
+    resources: &WriterResources,
+    advance: &dyn CompressionProgress,
+    error_context: &(dyn Fn(usize, Error) -> Error + Sync),
+    stored_hashed_later: bool,
+    straight: &Straight<'_>,
+    consume: &mut Consume<'_>,
+) -> Result<()> {
+    if !copied.contains(&true) {
+        return compress_members_in_order(
+            sources,
+            plan,
+            resources,
+            advance,
+            error_context,
+            stored_hashed_later,
+            straight,
+            consume,
+        );
+    }
+    let coded: Vec<usize> = (0..sources.len()).filter(|&index| !copied[index]).collect();
+    let coded_sources: Vec<EntrySource> =
+        coded.iter().map(|&index| sources[index].clone()).collect();
+    let mut next = 0;
+    let mut hand_on_copied = |before: usize, consume: &mut Consume<'_>| -> Result<()> {
+        while next < before {
+            let index = next;
+            next += 1;
+            if !copied[index] {
+                continue;
+            }
+            let size = sources[index]
+                .len()
+                .map_err(|error| error_context(index, error))?;
+            advance.started(index, size);
+            consume(index, Handed::Copied)?;
+            if !advance.advance(size) {
+                return Err(Error::Cancelled);
+            }
+            advance.finished(index, size);
+        }
+        Ok(())
+    };
+    if !coded.is_empty() {
+        compress_members_in_order(
+            &coded_sources,
+            plan,
+            resources,
+            &Remapped::new(&coded, advance),
+            &|member, error| error_context(coded[member], error),
+            stored_hashed_later,
+            &|member, size| straight(coded[member], size),
+            &mut |member, handed| {
+                let index = coded[member];
+                hand_on_copied(index, consume)?;
+                consume(index, handed)
+            },
+        )?;
+    }
+    hand_on_copied(sources.len(), consume)
+}
+
 fn hand_on_stored(
     stored: &[usize],
     checksums: &[Integrity],
@@ -1241,11 +1265,9 @@ impl CompressionProgress for Remapped<'_> {
 /// Which members to store without coding them, judged from samples of each
 /// (#481), or `None` when there are none.
 ///
-/// Only independent members are sampled. A member in a solid chain is coded
-/// against the ones before it, so a sample coded alone says nothing about what
-/// it packs to there, and a stored member would leave a gap in the dictionary
-/// the next one is decoded against. A filter the caller named is applied
-/// whatever it does to the size, as it is when the comparison comes after.
+/// [`crate::incompressible::screens`] says which members are sampled. A stored
+/// member in a solid chain would also leave a gap in the dictionary the next
+/// one is decoded against.
 fn probe_members(
     sources: &[EntrySource],
     plan: &CompressPlan,
@@ -1253,19 +1275,16 @@ fn probe_members(
     advance: &dyn CompressionProgress,
     error_context: &(dyn Fn(usize, Error) -> Error + Sync),
 ) -> Result<Option<Vec<bool>>> {
-    if plan.method == 0 || plan.solid || matches!(plan.filter_policy, FilterPolicy::Explicit(_)) {
-        return Ok(None);
-    }
+    let coding = MemberCoding::Filtered(plan.filter_policy.clone());
     let mut candidates = Vec::with_capacity(sources.len());
     for (index, source) in sources.iter().enumerate() {
-        // A rewrite's sources are staged one window at a time, in order, and
-        // held until written, so opening one ahead to sample it can need
-        // staging that the members before it still hold.
-        if source.max_preparation_window() != usize::MAX {
-            continue;
-        }
-        let size = source.len().map_err(|error| error_context(index, error))?;
-        if crate::incompressible::sample_ranges(size).is_some() {
+        if let Some(size) = crate::incompressible::screens(
+            &coding,
+            Some(plan.method),
+            plan.solid,
+            Some(source),
+            || source.len().map_err(|error| error_context(index, error)),
+        )? {
             candidates.push((index, size));
         }
     }
@@ -1281,7 +1300,8 @@ fn probe_members(
     let charge = super::streaming_lz_workspace(sample as u64, sample, false) + sample as u64;
     crate::parallel::map_slice_windowed(
         &candidates,
-        crate::parallel::default_window(),
+        crate::parallel::sliding_window(),
+        false,
         |_, opens| {
             if opens {
                 resources
@@ -1485,6 +1505,8 @@ pub(super) enum Handed<'b> {
     },
     Packed(&'b [u8]),
     Closed(ClosedMember),
+    /// Its packed data is copied from elsewhere, not coded here.
+    Copied,
 }
 
 pub(super) struct ClosedMember {
@@ -1553,7 +1575,8 @@ fn hash_stored_members(
     .collect::<Result<Vec<_>>>()?;
     crate::parallel::map_slice_windowed(
         &jobs,
-        crate::parallel::default_window().min(source_preparation_window(sources)),
+        crate::parallel::sliding_window().min(source_preparation_window(sources)),
+        false,
         |&(index, size), opens| {
             let block = super::stored_block_len(size) as u64;
             let permit = if opens {
@@ -1608,15 +1631,7 @@ fn compress_streaming_members(
     }
     let batch_capacity = crate::parallel::threads();
     let runs_per_job = if plan.solid {
-        solid_runs_per_job(
-            plan,
-            integrity
-                .iter()
-                .fold(0u64, |total, &(size, ..)| total.saturating_add(size)),
-            admission,
-            resources.memory_limit(),
-            batch_capacity,
-        )
+        1
     } else {
         runs_per_job(
             plan,
@@ -1636,7 +1651,6 @@ fn compress_streaming_members(
             integrity,
             plan,
             run_filters,
-            runs_per_job,
             batch_capacity,
             resources,
             advance,
@@ -2766,7 +2780,6 @@ fn compress_solid_chain(
     integrity: &[Integrity],
     plan: &CompressPlan,
     filter_runs: bool,
-    runs_per_job: usize,
     batch_capacity: usize,
     resources: &WriterResources,
     advance: &dyn CompressionProgress,
@@ -2830,7 +2843,7 @@ fn compress_solid_chain(
                 break;
             }
             let dictionary = plan.encode_options.max_match_distance as u64;
-            let len = job_size_bound(plan, runs_per_job, remaining);
+            let len = job_size_bound(plan, 1, remaining);
             let admitted = loop {
                 let admitted = wave.admit(
                     plan,
@@ -2867,32 +2880,7 @@ fn compress_solid_chain(
                 carry.take().filter(|_| jobs.is_empty()),
                 allowance,
             )?;
-            // Where the job's last run starts, and how many runs it holds.
-            let mut run_start = 0;
-            let mut runs = 1;
-            loop {
-                if job.data().len() - run_start >= run_size(plan) {
-                    // A whole run. The next joins the job unless the job has
-                    // its runs, or this one opens a member, where the wave
-                    // ends, or the next would walk chains, or would start off
-                    // the job's grid of noise cells: a member's short last
-                    // block moves it, and a run coded alone counts its cells
-                    // from its own start.
-                    let read = job.data().len() as u64;
-                    if runs >= runs_per_job
-                        || opens
-                        || !job.data().len().is_multiple_of(crate::codec::noise::CELL)
-                        || !next_solid_run_searches_tree(
-                            plan,
-                            placed.saturating_add(read),
-                            remaining.saturating_sub(read),
-                        )
-                    {
-                        break;
-                    }
-                    run_start = job.data().len();
-                    runs += 1;
-                }
+            while job.data().len() < run_size(plan) {
                 while next < streams.len() && !streams[next].has_more() {
                     next += 1;
                 }
@@ -2910,12 +2898,7 @@ fn compress_solid_chain(
                 if filter_runs {
                     let block = job.data().len() - start;
                     match job.segments.last_mut() {
-                        // A run starts a segment of its own, so its filters
-                        // are searched on the grid they are when the run is a
-                        // job of its own.
-                        Some((segment, _))
-                            if stream.placed != 0 && segment.end == start && start != run_start =>
-                        {
+                        Some((segment, _)) if stream.placed != 0 && segment.end == start => {
                             segment.end += block;
                         }
                         _ => job.segments.push((start..start + block, stream.placed)),
@@ -3929,7 +3912,6 @@ mod tests {
             integrity,
             plan,
             filter_runs,
-            1,
             batch_capacity,
             resources,
             advance,
@@ -4573,7 +4555,9 @@ mod tests {
                     .into_iter()
                     .map(|mut spool| {
                         let mut bytes = Vec::new();
-                        spool.copy_to(&mut bytes).unwrap();
+                        spool
+                            .copy_to(&mut bytes, &crate::WriterResources::default())
+                            .unwrap();
                         bytes
                     })
                     .collect()
@@ -4706,8 +4690,12 @@ mod tests {
             for (mut expected, mut actual) in expected.into_iter().zip(actual) {
                 let mut expected_bytes = Vec::new();
                 let mut actual_bytes = Vec::new();
-                expected.copy_to(&mut expected_bytes).unwrap();
-                actual.copy_to(&mut actual_bytes).unwrap();
+                expected
+                    .copy_to(&mut expected_bytes, &crate::WriterResources::default())
+                    .unwrap();
+                actual
+                    .copy_to(&mut actual_bytes, &crate::WriterResources::default())
+                    .unwrap();
                 assert_eq!(actual_bytes, expected_bytes);
             }
         }
@@ -4761,7 +4749,10 @@ mod tests {
                     .into_iter()
                     .map(|mut member| {
                         let mut bytes = Vec::new();
-                        member.packed.copy_to(&mut bytes).unwrap();
+                        member
+                            .packed
+                            .copy_to(&mut bytes, &crate::WriterResources::default())
+                            .unwrap();
                         (
                             bytes,
                             member.crc32,
@@ -5032,7 +5023,10 @@ mod tests {
             assert_eq!(opens.load(Ordering::Relaxed), 4);
             for mut member in result {
                 let mut bytes = Vec::new();
-                member.packed.copy_to(&mut bytes).unwrap();
+                member
+                    .packed
+                    .copy_to(&mut bytes, &crate::WriterResources::default())
+                    .unwrap();
                 assert_eq!(&*expected, bytes);
             }
             assert_eq!(ledger.used(), 0);
@@ -5208,7 +5202,10 @@ mod tests {
         )
         .unwrap();
         let mut bytes = Vec::new();
-        packed.packed.copy_to(&mut bytes).unwrap();
+        packed
+            .packed
+            .copy_to(&mut bytes, &crate::WriterResources::default())
+            .unwrap();
         assert_eq!(&*expected, bytes);
         drop(packed);
 
@@ -5445,7 +5442,10 @@ mod tests {
                 }
                 assert_eq!(members[1].hash, Some(blake2sp::hash(&data)));
                 let mut fallback_bytes = Vec::new();
-                members[1].packed.copy_to(&mut fallback_bytes).unwrap();
+                members[1]
+                    .packed
+                    .copy_to(&mut fallback_bytes, &crate::WriterResources::default())
+                    .unwrap();
                 let mut plain = compress_members_reporting(
                     &sources[1..2],
                     CompressPlan {
@@ -5458,7 +5458,10 @@ mod tests {
                 )
                 .unwrap();
                 let mut plain_bytes = Vec::new();
-                plain[0].packed.copy_to(&mut plain_bytes).unwrap();
+                plain[0]
+                    .packed
+                    .copy_to(&mut plain_bytes, &crate::WriterResources::default())
+                    .unwrap();
                 assert_eq!(fallback_bytes, plain_bytes);
             }
             assert_eq!(std::fs::read_dir(&*scratch).unwrap().count(), 0);
@@ -5504,7 +5507,10 @@ mod tests {
 
         let bytes = |member: &mut CompressedMember| {
             let mut bytes = Vec::new();
-            member.packed.copy_to(&mut bytes).unwrap();
+            member
+                .packed
+                .copy_to(&mut bytes, &crate::WriterResources::default())
+                .unwrap();
             bytes
         };
         let mut together =
@@ -5598,7 +5604,10 @@ mod tests {
         ];
         for ((_, member), expected) in handed.iter_mut().zip(fingerprints) {
             let mut bytes = Vec::new();
-            member.packed.copy_to(&mut bytes).unwrap();
+            member
+                .packed
+                .copy_to(&mut bytes, &crate::WriterResources::default())
+                .unwrap();
             assert_eq!(
                 (bytes.len(), crate::crc32::crc32(&bytes), member.store),
                 expected
@@ -5704,7 +5713,10 @@ mod tests {
                 assert_eq!(member.hash, Some(blake2sp::hash(&data)));
                 let mut bytes = Vec::new();
                 assert_eq!(
-                    member.packed.copy_to(&mut bytes).unwrap(),
+                    member
+                        .packed
+                        .copy_to(&mut bytes, &crate::WriterResources::default())
+                        .unwrap(),
                     member.packed.len()
                 );
                 if method != 0 {
@@ -5867,7 +5879,10 @@ mod tests {
                     .into_iter()
                     .map(|mut member| {
                         let mut bytes = Vec::new();
-                        member.packed.copy_to(&mut bytes).unwrap();
+                        member
+                            .packed
+                            .copy_to(&mut bytes, &crate::WriterResources::default())
+                            .unwrap();
                         bytes
                     })
                     .collect::<Vec<_>>()
@@ -6191,7 +6206,10 @@ mod tests {
                             .unwrap();
                             let adopted = crate::codec::rar50::adopted_trees() - adopted;
                             let mut packed = Vec::new();
-                            members[0].packed.copy_to(&mut packed).unwrap();
+                            members[0]
+                                .packed
+                                .copy_to(&mut packed, &crate::WriterResources::default())
+                                .unwrap();
                             drop(members);
                             assert_eq!(resources.workspace_in_use(), 0);
                             (packed, adopted)
@@ -6232,25 +6250,9 @@ mod tests {
     #[test]
     fn solid_runs_code_alike_on_any_thread_count() {
         const MIB: usize = 1024 * 1024;
-        for impatience in [0, 2] {
-            let options = EncodeOptions::new(8)
-                .with_max_match_distance(MIB)
-                .with_optimal_parse(true)
-                .with_tree_impatience(impatience);
-            solid_runs_code_alike_at(options);
-        }
-    }
-
-    /// [`solid_runs_code_alike_on_any_thread_count`] at `options`. Two
-    /// threads join the six runs in pairs ([`solid_runs_per_job`]), where the
-    /// members' cuts leave the next run on the grid of noise cells, with
-    /// members and the filtered code crossing the runs' ends.
-    #[cfg(all(
-        feature = "parallel",
-        not(all(target_arch = "wasm32", target_os = "unknown"))
-    ))]
-    fn solid_runs_code_alike_at(options: EncodeOptions) {
-        const MIB: usize = 1024 * 1024;
+        let options = EncodeOptions::new(8)
+            .with_max_match_distance(MIB)
+            .with_optimal_parse(true);
         let data = joined_runs_input(MIB, 300 * 1024);
         let mut noisy = data.clone();
         let mut state = 7u64;
@@ -6304,7 +6306,10 @@ mod tests {
                             .iter_mut()
                             .map(|member| {
                                 let mut packed = Vec::new();
-                                member.packed.copy_to(&mut packed).unwrap();
+                                member
+                                    .packed
+                                    .copy_to(&mut packed, &crate::WriterResources::default())
+                                    .unwrap();
                                 packed
                             })
                             .collect();
@@ -6315,11 +6320,10 @@ mod tests {
                 };
                 let (one, adopted) = code(1);
                 assert_eq!(adopted, expected, "{cuts:?} {filter_policy:?}");
-                for threads in [2, 3, 8] {
+                for threads in [2, 8] {
                     assert!(
                         code(threads).0 == one,
-                        "{threads} threads changed the members, {cuts:?} {filter_policy:?} \
-                         {options:?}"
+                        "{threads} threads changed the members, {cuts:?} {filter_policy:?}"
                     );
                 }
             }
@@ -6392,7 +6396,10 @@ mod tests {
                     let cut = TAILS_CUT.load(Ordering::Relaxed) - cut;
                     let adopted = crate::codec::rar50::adopted_trees() - adopted;
                     let mut packed = Vec::new();
-                    members[0].packed.copy_to(&mut packed).unwrap();
+                    members[0]
+                        .packed
+                        .copy_to(&mut packed, &crate::WriterResources::default())
+                        .unwrap();
                     drop(members);
                     assert_eq!(resources.workspace_in_use(), 0);
                     (packed, cut, adopted)
@@ -6481,7 +6488,9 @@ mod tests {
                         .unwrap();
                         let cut = TAILS_CUT.load(Ordering::Relaxed) - cut;
                         let mut packed = Vec::new();
-                        spools[0].copy_to(&mut packed).unwrap();
+                        spools[0]
+                            .copy_to(&mut packed, &crate::WriterResources::default())
+                            .unwrap();
                         drop(spools);
                         assert_eq!(resources.workspace_in_use(), 0);
                         (packed, cut)
@@ -6548,7 +6557,9 @@ mod tests {
                 })
                 .unwrap();
                 let mut packed = Vec::new();
-                spools[0].copy_to(&mut packed).unwrap();
+                spools[0]
+                    .copy_to(&mut packed, &crate::WriterResources::default())
+                    .unwrap();
                 packed
             };
             let alone = code(1, 1);
@@ -6618,68 +6629,6 @@ mod tests {
                 let budget = budget(threads as u64);
                 let admitted = budget / joined_admission(&plan, 159 * MIB, runs, budget);
                 assert!(admitted >= jobs, "{size} MiB at {threads} threads");
-            }
-        }
-    }
-
-    #[test]
-    fn solid_runs_are_joined_only_while_every_thread_keeps_a_job() {
-        const MIB: u64 = 1024 * 1024;
-        let solid = |optimal_parse: bool| {
-            let options = EncodeOptions::new(8)
-                .with_max_match_distance(4 * MIB as usize)
-                .with_optimal_parse(optimal_parse);
-            CompressPlan {
-                algorithm_version: 0,
-                encode_options: options,
-                dictionary_size: 4 * MIB,
-                block_size: crate::codec::rar50::LZ_BLOCK_SIZE,
-                solid: true,
-                method: 1,
-                filter_policy: FilterPolicy::Auto,
-                candidates: vec![options],
-                blake2sp: true,
-            }
-        };
-        let plan = solid(true);
-        let budget = |threads: u64| 256 * MIB + 160 * MIB * (threads - 1);
-        let joined = |total: u64, threads: usize| {
-            solid_runs_per_job(&plan, total, 151 * MIB, budget(threads as u64), threads)
-        };
-        // One thread hands each run's tree on to the next instead.
-        assert_eq!(joined(71 * MIB, 1), 1);
-        // Eighteen runs, the last of them short, in two waves: a job of two
-        // runs a thread each wave, or of five on two threads.
-        assert_eq!(joined(71 * MIB, 6), 2);
-        assert_eq!(joined(71 * MIB, 2), 5);
-        assert_eq!(joined(71 * MIB, 9), 1);
-        assert_eq!(joined(71 * MIB, 18), 1);
-        // A chain that two waves of single runs cover keeps them.
-        assert_eq!(joined(12 * MIB, 2), 1);
-        assert_eq!(joined(20 * MIB, 2), 2);
-        assert_eq!(joined(71 * MIB, 32), 1);
-        assert_eq!(joined(4 * MIB, 6), 1);
-        // Chains are seeded with one store a byte, so a lazy parse keeps its runs.
-        assert_eq!(
-            solid_runs_per_job(&solid(false), 71 * MIB, 151 * MIB, budget(6), 6),
-            1
-        );
-        // A tight budget takes more waves of shorter jobs before fewer jobs
-        // than threads.
-        assert_eq!(
-            solid_runs_per_job(&plan, 71 * MIB, 151 * MIB, 6 * 151 * MIB, 6),
-            1
-        );
-        // However many jobs run at once, the budget holds them all.
-        for threads in 2..=32 {
-            for size in [4, 8, 12, 20, 71, 1024] {
-                let runs = joined(size * MIB, threads) as u64;
-                let jobs = (size.div_ceil(4)).div_ceil(runs).min(threads as u64);
-                let admitted = 151 * MIB + (runs - 1) * 4 * MIB * 2;
-                assert!(
-                    budget(threads as u64) / admitted >= jobs,
-                    "{size} MiB at {threads} threads"
-                );
             }
         }
     }

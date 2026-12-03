@@ -1,9 +1,9 @@
+use crate::extraction_links::Links;
 use crate::output_links::{MakeLink, OpenOutput};
-use crate::{Archive, ArchiveReadOptions, Error, ExtractedEntryMeta, Result};
+use crate::{Archive, ArchiveReadOptions, Error, ExtractedEntryMeta, ExtractionDecision, Result};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 pub type LaterVolumes<'a> = dyn Iterator<Item = Result<Archive>> + Send + 'a;
 
@@ -14,6 +14,11 @@ pub type OpenMember<'a> = dyn FnMut(usize, &ExtractedEntryMeta) -> Result<Box<dy
 /// [`VolumeSet`] when which is only known at run time. A build links only the walks its callers
 /// name.
 pub trait Volumes {
+    /// The volumes, when every one is open already.
+    fn opened(&self) -> Option<&[Archive]> {
+        None
+    }
+
     fn walk(
         self,
         read: ArchiveReadOptions<'_>,
@@ -25,6 +30,10 @@ pub trait Volumes {
 /// Every volume, in order from the first. Nothing more is waited for, so a salvaged set may end
 /// early.
 impl Volumes for &[Archive] {
+    fn opened(&self) -> Option<&[Archive]> {
+        Some(self)
+    }
+
     fn walk(
         self,
         read: ArchiveReadOptions<'_>,
@@ -50,7 +59,7 @@ impl Volumes for Arriving<'_> {
         link: &mut MakeLink<'_>,
     ) -> Result<()> {
         self.first
-            .extract_arriving(self.later, read, open, Some(link))
+            .extract_arriving(self.later, read, open, Links::Emit(link))
     }
 }
 
@@ -60,6 +69,13 @@ pub enum VolumeSet<'a> {
 }
 
 impl Volumes for VolumeSet<'_> {
+    fn opened(&self) -> Option<&[Archive]> {
+        match self {
+            Self::Opened(volumes) => Some(volumes),
+            Self::Arriving(_) => None,
+        }
+    }
+
     fn walk(
         self,
         read: ArchiveReadOptions<'_>,
@@ -77,10 +93,7 @@ impl Volumes for VolumeSet<'_> {
 #[derive(Debug, Clone)]
 pub struct VolumeSelection<'a> {
     pub members: &'a HashSet<usize>,
-    /// The last chosen member's stored name, when known before the walk.
-    pub last_name: Option<Vec<u8>>,
-    /// How many volumes the last chosen member reaches into; without it, a first-volume member
-    /// ends where a volume's first member stops continuing.
+    /// Unused: the walk ends where the last chosen member does.
     pub last_volume: Option<usize>,
 }
 
@@ -100,8 +113,9 @@ pub fn walk_volumes(
     set.walk(read, &mut open, &mut link)
 }
 
-/// [`walk_volumes`] for the members `select` chooses: the rest decode into a sink, and the walk
-/// stops once the last chosen member verifies, without asking `later` for volumes past it.
+/// [`walk_volumes`] for the members `select` chooses. The rest are skipped, or decoded into a sink
+/// where solid history or a split member needs them. The walk stops once the last chosen member
+/// verifies, without asking `later` for volumes past it.
 pub fn walk_selected_volumes(
     set: VolumeSet<'_>,
     read: ArchiveReadOptions<'_>,
@@ -132,69 +146,110 @@ fn walk_selected(
     link: &mut MakeLink<'_>,
 ) -> Result<()> {
     let selected = select.members;
-    let last = selected.iter().copied().max().unwrap_or_default();
-    let finished = AtomicBool::new(false);
-    let mut last_volume_seen = false;
-    let mut pulled = 0;
-    let mut volumes = std::iter::from_fn(|| {
-        // Asking past the volume where the last chosen member ends means it has verified.
-        if last_volume_seen {
-            finished.store(true, Ordering::Relaxed);
-            return None;
-        }
-        let volume = volumes.next()?;
-        pulled += 1;
-        last_volume_seen = match select.last_volume {
-            Some(last_volume) => pulled >= last_volume,
-            None => volume.as_ref().is_ok_and(|volume| {
-                volume
-                    .members()
-                    .next()
-                    .is_some_and(|member| !member.meta.is_split_after)
-            }),
-        };
-        Some(volume)
-    });
-    // The extractor calls `open` or `link` once per member, in archive order.
-    let next = Cell::new(0);
-    let advance = || {
-        let index = next.replace(next.get() + 1);
-        if index > last {
-            // A later member is asked for only once the earlier ones verified.
-            finished.store(true, Ordering::Relaxed);
-            return Err(Error::InvalidArgument("selection is complete"));
-        }
-        Ok(index)
+    let Some(&last) = selected.iter().max() else {
+        return Ok(());
     };
-    let result = first.extract_arriving(
-        &mut volumes as &mut LaterVolumes<'_>,
-        read,
-        &mut |meta| {
-            let index = advance()?;
-            if selected.contains(&index) {
-                open(index, meta)
+    let solid = first.is_solid();
+    let emitting = Cell::new(false);
+    let mut next = 0;
+    let mut selector = |member: &crate::ArchiveMember| {
+        let index = next;
+        next += 1;
+        let meta = &member.meta;
+        let chosen = selected.contains(&index);
+        emitting.set(chosen);
+        if !chosen {
+            // Solid history and a split member's later volumes are read regardless.
+            let carried = (solid || meta.is_split_after) && !meta.is_directory;
+            return Ok(if carried && !meta.is_redirection {
+                ExtractionDecision::Extract(Box::new(std::io::sink()))
             } else {
-                Ok(Box::new(std::io::sink()))
-            }
-        },
-        Some(&mut |meta, made| {
-            if selected.contains(&advance()?) {
-                link(meta, made)
-            } else {
-                Ok(())
-            }
-        }),
-    );
-    match result {
-        _ if finished.load(Ordering::Relaxed) => Ok(()),
-        // A later member's admission checks run before it opens, once the last chosen one verified.
-        Err(error)
-            if next.get() > last
-                && crate::output_staging::failed_entry_name(&error)
-                    .is_some_and(|name| Some(name) != select.last_name.as_deref()) =>
-        {
-            Ok(())
+                ExtractionDecision::Skip
+            });
         }
-        result => result,
+        if meta.is_redirection || crate::output_links::is_legacy_symlink_member(meta) {
+            // The family makes it through `link` and never writes here.
+            return Ok(ExtractionDecision::Extract(Box::new(std::io::sink())));
+        }
+        open(index, &crate::output_links::member_meta(member)).map(ExtractionDecision::Extract)
+    };
+    first.extract_volume_feed(
+        volumes,
+        read,
+        &mut |_| unreachable!("the selector supplies every writer"),
+        Links::EmitChosen(link, &emitting),
+        Some(&mut selector),
+        crate::volume_extract::VolumeInput::ArrivingUpTo(last + 1),
+    )
+}
+
+/// A stretch of an opened volume set that is extracted in one call.
+pub(crate) enum Segment {
+    /// The members lying wholly inside one volume, as an archive of their own.
+    Whole(Box<Archive>),
+    /// The member starting at `file` in `volume` and continuing into later ones.
+    Split { volume: usize, file: usize },
+}
+
+/// A non-solid set cut where members cross volumes, so the members between can decode side by
+/// side as a single archive's do. None leaves the set to one walk: one solid, salvaged, or
+/// limited in total output, which per-call budgets would reset, one whose split members don't
+/// line up, which the walk reports, and one with no volume holding two whole members.
+pub(crate) fn segments(volumes: &[Archive], read: &ArchiveReadOptions<'_>) -> Option<Vec<Segment>> {
+    if read.salvage
+        || read.max_total_output_bytes.is_some()
+        || volumes.len() < 2
+        || volumes.iter().any(Archive::is_solid)
+        || crate::check_volume_set(volumes).is_err()
+    {
+        return None;
     }
+    let mut segments = Vec::new();
+    let mut continuing = false;
+    let mut worthwhile = false;
+    for (index, volume) in volumes.iter().enumerate() {
+        let files: Vec<_> = volume.member_refs().collect();
+        let last = files.len().checked_sub(1)?;
+        let mut whole = 0;
+        for (file, member) in files.iter().enumerate() {
+            if member.is_split_before() != (continuing && file == 0)
+                || (member.is_split_after() && file != last)
+            {
+                return None;
+            }
+            whole += usize::from(!member.is_split_before() && !member.is_split_after());
+        }
+        if whole > 0 {
+            segments.push(Segment::Whole(Box::new(without_split_members(volume))));
+        }
+        worthwhile |= whole > 1;
+        let ends_split = files[last].is_split_after();
+        if ends_split && !(continuing && last == 0) {
+            segments.push(Segment::Split {
+                volume: index,
+                file: last,
+            });
+        }
+        continuing = ends_split;
+    }
+    (!continuing && worthwhile).then_some(segments)
+}
+
+fn without_split_members(volume: &Archive) -> Archive {
+    let split = |before: bool, after: bool| before || after;
+    let mut volume = volume.clone();
+    match &mut volume {
+        Archive::Rar13(archive) => archive
+            .entries
+            .retain(|entry| !split(entry.is_split_before(), entry.is_split_after())),
+        Archive::Rar15To40(archive) => archive.blocks.retain(|block| {
+            !matches!(block, crate::rar15_40::Block::File(file)
+                if split(file.is_split_before(), file.is_split_after()))
+        }),
+        Archive::Rar50Plus(archive) => archive.blocks.retain(|block| {
+            !matches!(block, crate::rar50::Block::File(file)
+                if split(file.is_split_before(), file.is_split_after()))
+        }),
+    }
+    volume
 }

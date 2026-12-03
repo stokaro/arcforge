@@ -1,3 +1,7 @@
+use crate::extraction_control::{finish_member, finish_split_member, Resume};
+use crate::extraction_links::Links;
+use crate::member_batches::{extract_member, OpenOn, Sequential};
+use crate::output_limit::OutputBudget;
 use crate::source::RangeReader;
 use std::io::{Read, Result, Write};
 
@@ -20,7 +24,10 @@ pub(crate) struct VolumeSelection {
 }
 
 pub(crate) enum VolumeInput<'a> {
+    Complete,
     Arriving(Option<Box<VolumeCompletion<'a>>>),
+    /// Arriving, and ending after this many members without asking for a volume past them.
+    ArrivingUpTo(usize),
     Selected(VolumeSelection),
 }
 
@@ -34,13 +41,25 @@ impl<'a> VolumeInput<'a> {
         'a: 'p,
     {
         match self {
+            Self::Complete => VolumeFeed::complete(volumes, options),
             Self::Arriving(completion) => {
                 VolumeFeed::arriving(volumes, options).with_completion(completion)
+            }
+            Self::ArrivingUpTo(members) => {
+                VolumeFeed::arriving(volumes, options).with_selection(VolumeSelection {
+                    volume: 0,
+                    first_file: 0,
+                    members,
+                })
             }
             Self::Selected(selection) => {
                 VolumeFeed::complete(volumes, options).with_selection(selection)
             }
         }
+    }
+
+    pub(crate) fn is_arriving(&self) -> bool {
+        matches!(self, Self::Arriving(_) | Self::ArrivingUpTo(_))
     }
 }
 
@@ -75,23 +94,43 @@ pub(crate) fn flush_split<A>(
     Ok(last)
 }
 
+/// Where a volume's headers place it in its set.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum VolumeNumber {
+    /// RAR 1.5-4's end block: one more than the volume before's, wrapping at 16 bits.
+    Relative(u16),
+    /// RAR 5's main header: the volume's place counting the set's first as 0, which records none.
+    Absolute(u64),
+}
+
 /// A volume that may record its place in its set.
 pub(crate) trait PlacedVolume {
-    /// The number the volume records, if any. Each is one more than the one
-    /// before, wrapping at 65,536 as the 16-bit RAR 3.x field does.
-    fn volume_number(&self) -> Option<u16> {
+    fn volume_number(&self) -> Option<VolumeNumber> {
         None
     }
 }
 
 impl PlacedVolume for crate::rar13::Archive {}
 
-// RAR 5 checks its main header's number with `volume_order` instead.
-impl PlacedVolume for crate::rar50::Archive {}
+impl PlacedVolume for crate::rar50::Archive {
+    fn volume_number(&self) -> Option<VolumeNumber> {
+        self.main.volume_number.map(VolumeNumber::Absolute)
+    }
+}
 
 impl PlacedVolume for crate::rar15_40::Archive {
-    fn volume_number(&self) -> Option<u16> {
-        self.end_volume_number()
+    fn volume_number(&self) -> Option<VolumeNumber> {
+        self.end_volume_number().map(VolumeNumber::Relative)
+    }
+}
+
+impl PlacedVolume for crate::Archive {
+    fn volume_number(&self) -> Option<VolumeNumber> {
+        match self {
+            Self::Rar13(archive) => archive.volume_number(),
+            Self::Rar15To40(archive) => archive.volume_number(),
+            Self::Rar50Plus(archive) => archive.volume_number(),
+        }
     }
 }
 
@@ -99,8 +138,8 @@ impl PlacedVolume for crate::rar15_40::Archive {
 pub(crate) struct VolumeFeed<'p, 'o, A> {
     volumes: &'p mut Volumes<'p, A>,
     index: usize,
-    /// The number the last volume handed out recorded.
-    previous_number: Option<u16>,
+    /// Checks each volume handed out after the first.
+    order: Option<crate::volume_order::VolumeOrder>,
     stop_at_last: bool,
     ended: bool,
     options: crate::ArchiveReadOptions<'o>,
@@ -127,7 +166,7 @@ impl<'p, 'o, A: PlacedVolume> VolumeFeed<'p, 'o, A> {
         Self {
             volumes,
             index: 0,
-            previous_number: None,
+            order: None,
             stop_at_last: false,
             ended: false,
             options,
@@ -201,18 +240,20 @@ impl<'p, 'o, A: PlacedVolume> VolumeFeed<'p, 'o, A> {
         self.ended = !matches!(volume, Ok(Some(_)));
         let volume = volume?;
         self.index += 1;
-        // Relative to the volume before, so a run that starts later in a set,
-        // or follows other archives, still reads; a swap or a gap breaks it.
-        let number = volume.as_ref().and_then(PlacedVolume::volume_number);
-        let previous = std::mem::replace(&mut self.previous_number, number);
-        if matches!((previous, number), (Some(previous), Some(number))
-            if number != previous.wrapping_add(1))
-        {
-            self.ended = true;
-            return Err(crate::Error::InVolume {
-                index: self.index - 1,
-                source: Box::new(crate::Error::VolumeOutOfOrder),
-            });
+        if let Some(volume) = &volume {
+            let number = volume.volume_number();
+            match &mut self.order {
+                None => self.order = Some(crate::volume_order::VolumeOrder::starting(number)),
+                Some(order) => {
+                    if let Err(error) = order.follows(number) {
+                        self.ended = true;
+                        return Err(crate::Error::InVolume {
+                            index: self.index - 1,
+                            source: Box::new(error),
+                        });
+                    }
+                }
+            }
         }
         self.options.check_cancelled()?;
         Ok(volume)
@@ -261,6 +302,184 @@ pub(crate) enum VolumeEnd {
     More,
     /// Volumes without an end record; the iterator ending ends the set.
     Unknown,
+}
+
+impl VolumeEnd {
+    /// From whether the archive is a volume and its end record's next-volume flag, if it has one.
+    pub(crate) fn of(volume: bool, next: Option<bool>) -> Self {
+        match (volume, next) {
+            (false, _) => Self::Last,
+            (true, Some(true)) => Self::More,
+            (true, Some(false)) => Self::Last,
+            (true, None) => Self::Unknown,
+        }
+    }
+}
+
+/// What reading a volume set adds to a family's sequential driver.
+pub(crate) trait VolumeFamily: Sequential + PlacedVolume + Clone + Send + Sync {
+    const EMPTY: &'static str;
+    /// A set's first member continuing from a volume before it.
+    const SPLIT_BEFORE: &'static str;
+    /// A split member followed by another in its volume.
+    const INTERRUPTED: &'static str;
+    fn of(archive: crate::Archive) -> Option<Self>;
+    fn split_before(file: &Self::File) -> bool;
+    fn split_after(file: &Self::File) -> bool;
+    /// What [`finish_member`] calls solid for one member.
+    fn solid_member(&self, file: &Self::File) -> bool;
+    /// Admission ahead of a split member's structural errors.
+    fn check_split(
+        &self,
+        _file: &Self::File,
+        _options: &crate::ArchiveReadOptions<'_>,
+    ) -> crate::Result<()> {
+        Ok(())
+    }
+    fn volume_end(&self) -> VolumeEnd;
+    fn end_volume(_session: &mut Self::Session<'_>) {}
+    /// Decodes a split member while its later volumes arrive; returns the volume holding its end.
+    #[allow(clippy::too_many_arguments)]
+    fn extract_split<'o>(
+        &self,
+        first: &Self::File,
+        feed: &mut VolumeFeed<'_, 'o, Self>,
+        session: &mut Self::Session<'o>,
+        budget: &mut OutputBudget,
+        open: &mut OpenOn<'_, Self::Meta>,
+        links: &mut Links<'_>,
+    ) -> std::result::Result<Self, SplitFailure<Self>>;
+}
+
+/// Extracts a volume set's members in order, through the members' own sequential driver.
+pub(crate) fn extract<'o, F: VolumeFamily>(
+    feed: &mut VolumeFeed<'_, 'o, F>,
+    options: crate::ArchiveReadOptions<'o>,
+    open: &mut OpenOn<'_, F::Meta>,
+    mut links: Links<'_>,
+    mut selector: Option<&mut crate::extraction_control::Selector<'_>>,
+) -> crate::Result<()> {
+    use crate::ExtractionDecision;
+    options.check_cancelled()?;
+    let allowance = options.reader_allowance();
+    let Some(mut volume) = feed.next()? else {
+        return Err(crate::Error::InvalidHeader(F::EMPTY));
+    };
+    let mut budget = OutputBudget::new(options);
+    let mut session = volume.session(&options, &allowance, &budget.control);
+    let mut skip = feed.first_file();
+    loop {
+        let mut resume = None;
+        let files = volume.files();
+        let count = files.len();
+        for (index, &file) in files.iter().enumerate().skip(skip) {
+            options.check_cancelled()?;
+            if !feed.take_member() {
+                return Ok(());
+            }
+            let solid = volume.solid_member(file);
+            let mut selected = match crate::extraction_control::select(
+                &mut selector,
+                options,
+                &mut budget,
+                || F::member(file),
+                solid,
+            )? {
+                // A split member's later volumes are walked whether or not it is wanted.
+                Some(ExtractionDecision::Skip) if F::split_after(file) => {
+                    Some(Box::new(std::io::sink()) as Box<dyn Write>)
+                }
+                Some(ExtractionDecision::Skip) => continue,
+                Some(ExtractionDecision::Stop) => return Ok(()),
+                Some(ExtractionDecision::Extract(writer)) => Some(writer),
+                None => None,
+            };
+            if F::is_split(file) {
+                volume.check_split(file, &options)?;
+            }
+            if F::split_before(file) {
+                return Err(crate::Error::InvalidHeader(F::SPLIT_BEFORE));
+            }
+            let resumed = if F::split_after(file) {
+                if index + 1 != count {
+                    return Err(crate::Error::InvalidHeader(F::INTERRUPTED));
+                }
+                let mut open = |meta: &F::Meta| match selected.take() {
+                    Some(writer) => Ok(writer),
+                    None => open(meta),
+                };
+                match volume.extract_split(
+                    file,
+                    feed,
+                    &mut session,
+                    &mut budget,
+                    &mut open,
+                    &mut links,
+                ) {
+                    Ok(last) => {
+                        resume = Some(last);
+                        break;
+                    }
+                    Err(SplitFailure { error, last: None }) => return Err(error),
+                    // The member's last volume is in hand, so a member error
+                    // handler can carry on past it, as for any other member.
+                    Err(SplitFailure {
+                        error,
+                        last: Some(last),
+                    }) => {
+                        resume = Some(*last);
+                        Some(finish_split_member(
+                            options,
+                            || F::member(file),
+                            solid,
+                            error,
+                        )?)
+                    }
+                }
+            } else {
+                if !feed.selection_finished() {
+                    volume.read_ahead(&mut session, &files, index);
+                }
+                let result = extract_member(
+                    &volume,
+                    file,
+                    options,
+                    &mut budget,
+                    &mut session,
+                    &mut links,
+                    selected,
+                    open,
+                );
+                finish_member(&mut None, options, || F::member(file), solid, result)?
+            };
+            match resumed {
+                Some(Resume::Fresh) => {
+                    session = volume.session(&options, &allowance, &budget.control);
+                }
+                Some(Resume::Solid) => F::passed_over(&mut session),
+                None => {}
+            }
+            if resume.is_some() {
+                break;
+            }
+        }
+        F::end_volume(&mut session);
+        if let Some(last) = resume {
+            feed.finished_split();
+            // A continuation is always the first member of its volume.
+            volume = last;
+            skip = 1;
+            continue;
+        }
+        match feed.after(volume.volume_end())? {
+            Some(next) => {
+                volume = next;
+                skip = 0;
+            }
+            None => break,
+        }
+    }
+    options.check_cancelled()
 }
 
 /// Yields a split member's packed fragments, fetching later volumes on demand.

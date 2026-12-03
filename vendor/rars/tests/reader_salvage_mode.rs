@@ -6,6 +6,9 @@
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[path = "support/scratch.rs"]
 mod scratch;
+#[path = "support/sinks.rs"]
+mod sinks;
+use sinks::SyncCapture;
 #[path = "support/vint.rs"]
 mod vint;
 use vint::{read_vint, vint};
@@ -196,18 +199,6 @@ impl Failures {
     }
 }
 
-struct Shared(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Shared {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 /// Extracts every member, returning each output opened, by name.
 fn extract(
     archive: &Archive,
@@ -222,7 +213,7 @@ fn extract(
                 .lock()
                 .unwrap()
                 .push((meta.name.clone(), Arc::clone(&buffer)));
-            Ok(Box::new(Shared(buffer)) as Box<dyn Write>)
+            Ok(Box::new(SyncCapture(buffer)) as Box<dyn Write>)
         },
         |_, _| Ok(()),
     )?;
@@ -1432,4 +1423,57 @@ fn quick_open_copies_are_unused_without_salvage() {
     let handler = |member: &ArchiveMember, error: &Error| failures.handle(member, error);
     let options = ArchiveReadOptions::new().with_member_error_handler(&handler);
     assert!(ArchiveReader::read_with_options(&bytes, options).is_err());
+}
+
+/// A RAR 5 main header that fails its checksum and then doesn't parse, here
+/// because a flipped flag claims an extra area it hasn't got, is lost too:
+/// salvage reads on to the members after it.
+#[test]
+fn a_rar50_main_header_whose_flags_claim_a_missing_area_is_read_past() {
+    let members = members(6000);
+    let mut bytes = build(ArchiveVersion::Rar50, false, &members);
+    // The main header's flags: after its CRC, size and type.
+    assert_eq!(bytes[13], 1, "main header type");
+    bytes[14] ^= 1;
+    assert!(ArchiveReader::read(&bytes).is_err());
+
+    let (archive, outputs, failed) = salvage(&bytes, None);
+    assert!(
+        archive
+            .header_damage()
+            .iter()
+            .any(|damage| damage.offset == 8
+                && matches!(damage.kind, HeaderDamageKind::Checksum { .. })),
+        "{:?}",
+        archive.header_damage()
+    );
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(outputs, members);
+}
+
+/// A RAR 1.3 main header whose size is under 7 is read past from 7 bytes
+/// in, as unrar reads it, and reported. Without salvage it still fails.
+#[test]
+fn a_rar13_main_header_shorter_than_its_fields_is_read_past() {
+    let mut builder = Builder::new(ArchiveVersion::Rar14).store(true);
+    builder
+        .add_bytes(b"a.txt".to_vec(), b"hello\n".to_vec(), None, None)
+        .unwrap();
+    let bytes = builder.to_bytes().unwrap();
+    let size = usize::from(u16::from_le_bytes([bytes[4], bytes[5]]));
+    let short = [&b"RE~^\x03\x00\x00"[..], &bytes[size..]].concat();
+    assert!(ArchiveReader::read(&short).is_err());
+
+    let (archive, outputs, failed) = salvage(&short, None);
+    assert!(
+        matches!(
+            archive.header_damage(),
+            [damage] if damage.offset == 0
+                && matches!(damage.kind, HeaderDamageKind::Unreadable { .. })
+        ),
+        "{:?}",
+        archive.header_damage()
+    );
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(outputs, vec![(b"a.txt".to_vec(), b"hello\n".to_vec())]);
 }

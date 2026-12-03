@@ -25,10 +25,14 @@ use standard_filters::{
 };
 use standard_filters::{apply_standard_filter_with_allowance, identify_standard_filter};
 
-use super::cached_bits::CachedBits;
+use super::bit_reader::{self, fill_levels, BitFormat};
 use super::filters::DeltaErrorMessages;
 #[cfg(all(test, feature = "write"))]
 use super::filters::MAX_DELTA_CHANNELS;
+use super::lz_copy::{self, LITERAL_BURST};
+use super::lz_slots::{
+    LENGTH_BASES, LENGTH_BITS, LENGTH_COUNT, OFFSET_BASES, OFFSET_BITS, SHORT_BASES, SHORT_BITS,
+};
 use super::packed_window::DRAINED;
 use super::ppmd::{Ppmd7, PpmdByteReader};
 use super::rarvm;
@@ -40,18 +44,10 @@ use std::io::{Read, Write};
 const MAIN_COUNT: usize = 299;
 const OFFSET_COUNT: usize = 60;
 const LOW_OFFSET_COUNT: usize = 17;
-const LENGTH_COUNT: usize = 28;
 const LEVEL_COUNT: usize = 20;
 const TABLE_COUNT: usize = MAIN_COUNT + OFFSET_COUNT + LOW_OFFSET_COUNT + LENGTH_COUNT;
 const MAX_HISTORY: usize = 4 * 1024 * 1024;
-// Matches up to this long are copied without a call to `memcpy` (see
-// `copy_match`).
-const SHORT_MATCH: usize = 64;
-// Matches at least this far back are copied in blocks of this width.
-const COPY_WIDTH: usize = 16;
 const STREAM_CHUNK: usize = 1024 * 1024;
-// Literals decoded per burst before the loop polls again.
-const LITERAL_BURST: usize = 256;
 // The most history a streamed member holds: the window, up to a quarter
 // window not yet trimmed, and the chunk being decoded.
 const STREAM_HISTORY: usize = MAX_HISTORY + MAX_HISTORY / 4 + STREAM_CHUNK;
@@ -69,27 +65,6 @@ const MAX_VM_FILTERS: usize = 8193;
 // A filter holds output until its block is decoded; a block larger than RARVM memory cannot be filtered.
 const MAX_VM_BLOCK_SIZE: usize = rarvm::MEMORY_SIZE;
 
-const LENGTH_BASES: [usize; LENGTH_COUNT] = [
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128,
-    160, 192, 224,
-];
-const LENGTH_BITS: [u8; LENGTH_COUNT] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5,
-];
-const OFFSET_BASES: [usize; OFFSET_COUNT] = [
-    0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536,
-    2048, 3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072, 196608,
-    262144, 327680, 393216, 458752, 524288, 589824, 655360, 720896, 786432, 851968, 917504, 983040,
-    1048576, 1310720, 1572864, 1835008, 2097152, 2359296, 2621440, 2883584, 3145728, 3407872,
-    3670016, 3932160,
-];
-const OFFSET_BITS: [u8; OFFSET_COUNT] = [
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
-    13, 14, 14, 15, 15, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 18, 18, 18, 18, 18,
-    18, 18, 18, 18, 18, 18, 18,
-];
-const SHORT_BASES: [usize; 8] = [0, 4, 8, 16, 32, 64, 128, 192];
-const SHORT_BITS: [u8; 8] = [2, 2, 3, 4, 5, 6, 6, 6];
 const INVALID_MATCH_OFFSET: usize = usize::MAX;
 
 pub fn unpack29_decode(input: &[u8], output_size: usize) -> Result<Vec<u8>> {
@@ -760,7 +735,7 @@ impl Reader29State {
                     }
                     let count = 3 + self.bits.read_bits(3)? as usize;
                     let value = new_levels[pos - 1];
-                    fill_levels(&mut new_levels, &mut pos, count, value)?;
+                    fill_levels::<Rar29Bits>(&mut new_levels, &mut pos, count, value)?;
                 }
                 17 => {
                     if pos == 0 {
@@ -768,15 +743,15 @@ impl Reader29State {
                     }
                     let count = 11 + self.bits.read_bits(7)? as usize;
                     let value = new_levels[pos - 1];
-                    fill_levels(&mut new_levels, &mut pos, count, value)?;
+                    fill_levels::<Rar29Bits>(&mut new_levels, &mut pos, count, value)?;
                 }
                 18 => {
                     let count = 3 + self.bits.read_bits(3)? as usize;
-                    fill_levels(&mut new_levels, &mut pos, count, 0)?;
+                    fill_levels::<Rar29Bits>(&mut new_levels, &mut pos, count, 0)?;
                 }
                 _ => {
                     let count = 11 + self.bits.read_bits(7)? as usize;
-                    fill_levels(&mut new_levels, &mut pos, count, 0)?;
+                    fill_levels::<Rar29Bits>(&mut new_levels, &mut pos, count, 0)?;
                 }
             }
         }
@@ -834,16 +809,17 @@ impl Reader29State {
                     self.output.try_push(symbol as u8)?;
                     // Setting up the burst costs more than a match-heavy
                     // stream gains from it when no literal follows.
-                    if !self.main.literal_follows(&self.bits) {
+                    if !lz_copy::literal_follows(&self.main.state, &self.bits) {
                         continue;
                     }
-                    // Past `top_up` at least the packed window's low-water
-                    // mark lies ahead, far more than a burst reads.
-                    let room = (output_size - self.current_pos()).min(LITERAL_BURST);
-                    let mut bits = CachedBits::at(&self.bits.input, self.bits.bit_pos);
-                    let count = bits.quick_literals(&self.main.state, &mut literals[..room]);
-                    self.bits.bit_pos = bits.position();
-                    self.output.extend_from_slice(&literals[..count])?;
+                    let room = output_size - self.current_pos();
+                    lz_copy::literal_burst(
+                        &self.main.state,
+                        &mut self.bits,
+                        &mut literals,
+                        room,
+                        &mut self.output,
+                    )?;
                 }
                 256 => {
                     self.read_end_of_block()?;
@@ -1138,11 +1114,7 @@ impl Reader29State {
     }
 
     fn parse_vm_code_owned(&mut self, first_byte: u32, data: Buffer<u8>) -> Result<()> {
-        let mut vm = BitReader {
-            input: data,
-            bit_pos: 0,
-            refill_at: DRAINED,
-        };
+        let mut vm = BitReader::from_buffer(data);
         let program_index = if first_byte & 0x80 != 0 {
             let value = vm.read_encoded_u32()?;
             if value == 0 {
@@ -1458,53 +1430,12 @@ impl Reader29State {
                 // RAR 2.9's window is 4 MiB. A longer distance is refused
                 // here, not by whether its bytes have been trimmed yet:
                 // `trim_history` keeps some slack, so they may still be held.
-                let out_of_range = Error::InvalidData("RAR 2.9 match distance is out of range");
-                if offset == 0 || offset > MAX_HISTORY {
-                    return Err(out_of_range);
+                // No stream reaches offset 0: old offsets start out of range
+                // and every coded distance is at least 1.
+                if offset == 0 || offset > MAX_HISTORY || offset > self.output.len() {
+                    return Err(Error::InvalidData("RAR 2.9 match distance is out of range"));
                 }
-                let start = (self.current_pos() - offset)
-                    .checked_sub(self.base_offset)
-                    .ok_or(out_of_range)?;
-                let at = self.output.len();
-                if offset >= COPY_WIDTH
-                    && now <= SHORT_MATCH
-                    && self.output.capacity() - at >= now.next_multiple_of(COPY_WIDTH)
-                {
-                    // Fixed-width copies into spare capacity, cut back to the
-                    // match: cheaper than a loop or a variable-length memcpy.
-                    // Each reads bytes at least `COPY_WIDTH` back, already
-                    // in place.
-                    let mut from = start;
-                    while self.output.len() < at + now {
-                        let bytes: [u8; COPY_WIDTH] = self.output[from..from + COPY_WIDTH]
-                            .try_into()
-                            .expect("fixed-width slice");
-                        self.output.extend_from_slice(&bytes)?;
-                        from += COPY_WIDTH;
-                    }
-                    self.output.truncate(at + now);
-                } else if offset == 1 {
-                    let byte = self.output[start];
-                    self.output.resize(at + now, byte)?;
-                } else if now <= SHORT_MATCH {
-                    // Most matches are a few bytes: room once, then a plain
-                    // loop, which also repeats an overlapping run correctly.
-                    // A call to `memmove` per match cost more than the copy.
-                    self.output.resize(at + now, 0)?;
-                    for i in 0..now {
-                        self.output[at + i] = self.output[start + i];
-                    }
-                } else {
-                    // Each run repeats the bytes `offset` back, which are
-                    // already in place, so a short distance doubles what one
-                    // copy moves.
-                    let mut remaining = now;
-                    while remaining > 0 {
-                        let take = remaining.min(self.output.len() - start);
-                        self.output.extend_from_within(start..start + take)?;
-                        remaining -= take;
-                    }
-                }
+                lz_copy::append_match(&mut self.output, offset, now)?;
             }
         }
         if now < length {
@@ -1603,18 +1534,6 @@ impl Reader29State {
             .map(Buffer::into_vec)
     }
 }
-fn fill_levels(levels: &mut [u8], pos: &mut usize, count: usize, value: u8) -> Result<()> {
-    let end = pos
-        .checked_add(count)
-        .ok_or(Error::InvalidData("RAR 2.9 table run overflows"))?;
-    let end = end.min(levels.len());
-    for item in &mut levels[*pos..end] {
-        *item = value;
-    }
-    *pos = end;
-    Ok(())
-}
-
 #[derive(Debug)]
 struct Huffman {
     state: super::canonical::Huffman,
@@ -1662,11 +1581,6 @@ impl Huffman {
         bits.bit_pos += len;
         Ok(symbol)
     }
-    #[inline(always)]
-    fn literal_follows(&self, bits: &BitReader) -> bool {
-        let entry = self.state.quick_entry(bits.peek15().0);
-        entry != 0 && entry < 256 << 4
-    }
 }
 
 #[cfg(all(test, feature = "write"))]
@@ -1681,76 +1595,16 @@ fn validate_huffman_counts(count: &[u16; 16]) -> Result<()> {
 }
 
 #[derive(Debug)]
-struct BitReader {
-    input: Buffer<u8>,
-    bit_pos: usize,
-    // Bit position to refill the window at; `usize::MAX` once the source is drained.
-    refill_at: usize,
+struct Rar29Bits;
+
+impl BitFormat for Rar29Bits {
+    const TOO_WIDE: &'static str = "RAR 2.9 bit read is too wide";
+    const TABLE_RUN_OVERFLOWS: &'static str = "RAR 2.9 table run overflows";
 }
 
+type BitReader = bit_reader::BitReader<Rar29Bits>;
+
 impl BitReader {
-    fn with_allowance(allowance: &Allowance) -> Self {
-        Self {
-            input: Buffer::new(allowance),
-            bit_pos: 0,
-            refill_at: DRAINED,
-        }
-    }
-
-    fn streaming(allowance: &Allowance) -> Self {
-        Self {
-            refill_at: 0,
-            ..Self::with_allowance(allowance)
-        }
-    }
-
-    fn from_bytes_with_allowance(input: &[u8], allowance: &Allowance) -> Result<Self> {
-        Ok(Self {
-            input: Buffer::copied(input, allowance)?,
-            bit_pos: 0,
-            refill_at: DRAINED,
-        })
-    }
-    fn try_clone(&self) -> Result<Self> {
-        Ok(Self {
-            input: Buffer::copied(&self.input, &self.input.allowance())?,
-            bit_pos: self.bit_pos,
-            refill_at: self.refill_at,
-        })
-    }
-
-    #[inline]
-    fn top_up(&mut self, src: &mut dyn Read) -> Result<()> {
-        if self.bit_pos < self.refill_at {
-            return Ok(());
-        }
-        self.refill(src)
-    }
-
-    #[cold]
-    fn refill(&mut self, src: &mut dyn Read) -> Result<()> {
-        self.refill_at = super::packed_window::refill(&mut self.input, &mut self.bit_pos, src)?;
-        Ok(())
-    }
-
-    #[cfg(all(test, feature = "write"))]
-    fn append(&mut self, input: &[u8]) {
-        self.compact();
-        self.input
-            .extend_from_slice(input)
-            .expect("test input allowance");
-    }
-
-    #[cfg(all(test, feature = "write"))]
-    fn compact(&mut self) {
-        let bytes = self.bit_pos / 8;
-        if bytes == 0 {
-            return;
-        }
-        self.input.discard_prefix(bytes);
-        self.bit_pos -= bytes * 8;
-    }
-
     /// Whether all that is left of the packed data is zero bits. Reads on
     /// through the source only while the window holds nothing but zeros. A
     /// `false` after a refill has consumed those zeros (at least the 128 KiB
@@ -1781,81 +1635,6 @@ impl BitReader {
         self.peek_bits(1).map(|value| value as u8)
     }
 
-    fn read_bit(&mut self) -> Result<u8> {
-        self.read_bits(1).map(|value| value as u8)
-    }
-
-    #[inline]
-    fn read_bits(&mut self, count: u8) -> Result<u32> {
-        let value = self.peek_bits(count)?;
-        self.bit_pos += count as usize;
-        Ok(value)
-    }
-
-    #[inline]
-    fn peek_bits(&self, count: u8) -> Result<u32> {
-        if count > 24 {
-            return Err(Error::InvalidData("RAR 2.9 bit read is too wide"));
-        }
-        if count == 0 {
-            return Ok(0);
-        }
-        let byte_pos = self.bit_pos / 8;
-        let bit_offset = self.bit_pos % 8;
-        // At most 24 bits from a bit offset below 8 lie in one 32-bit word.
-        if let Some(bytes) = self.word_at(byte_pos) {
-            return Ok((u32::from_be_bytes(bytes) << bit_offset) >> (32 - u32::from(count)));
-        }
-        // Near the end of the input: the at most four bytes the bits span,
-        // read at once and shifted into place.
-        let needed = (bit_offset + usize::from(count)).div_ceil(8);
-        let bytes = self
-            .input
-            .get(byte_pos..byte_pos + needed)
-            .ok_or(Error::NeedMoreInput)?;
-        let word = bytes.iter().fold(0u32, |w, &b| (w << 8) | u32::from(b));
-        let shift = needed * 8 - bit_offset - usize::from(count);
-        Ok((word >> shift) & ((1u32 << count) - 1))
-    }
-
-    /// The next 15 bits, most significant first, with zeros past the end of
-    /// the input, and how many of them are real (at most 15).
-    #[inline(always)]
-    fn peek15(&self) -> (u32, usize) {
-        let byte_pos = self.bit_pos / 8;
-        let bit_offset = self.bit_pos % 8;
-        if let Some(bytes) = self.word_at(byte_pos) {
-            return ((u32::from_be_bytes(bytes) << bit_offset) >> 17, 15);
-        }
-        self.peek15_near_end(byte_pos, bit_offset)
-    }
-
-    #[inline(always)]
-    fn word_at(&self, byte_pos: usize) -> Option<[u8; 4]> {
-        self.input
-            .get(byte_pos..)
-            .and_then(|rest| rest.first_chunk::<4>())
-            .copied()
-    }
-
-    #[cold]
-    fn peek15_near_end(&self, byte_pos: usize, bit_offset: usize) -> (u32, usize) {
-        let rest = self.input.get(byte_pos..).unwrap_or_default();
-        let word = match rest {
-            [a, b, c, ..] => u32::from_be_bytes([0, *a, *b, *c]),
-            [a, b] => u32::from_be_bytes([0, *a, *b, 0]),
-            [a] => u32::from_be_bytes([0, *a, 0, 0]),
-            [] => 0,
-        };
-        let peek = (word >> (24 - bit_offset - 15)) & 0x7fff;
-        let available = rest
-            .len()
-            .saturating_mul(8)
-            .saturating_sub(bit_offset)
-            .min(15);
-        (peek, available)
-    }
-
     fn read_encoded_u32(&mut self) -> Result<u32> {
         match self.read_bits(2)? {
             0 => self.read_bits(4),
@@ -1876,13 +1655,6 @@ impl BitReader {
 impl PpmdByteReader for BitReader {
     fn read_ppmd_byte(&mut self) -> Result<u8> {
         self.read_bits(8).map(|value| value as u8)
-    }
-}
-
-#[cfg(all(test, feature = "write"))]
-impl BitReader {
-    fn from_bytes(input: &[u8]) -> Self {
-        Self::from_bytes_with_allowance(input, &Allowance::default()).expect("unlimited RAR3 input")
     }
 }
 

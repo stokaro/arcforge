@@ -31,8 +31,6 @@ pub(crate) mod producer;
 #[cfg(feature = "write")]
 pub(crate) mod write;
 
-pub(crate) use extract::test_volumes_to;
-pub(crate) use extract::{extract_from_feed, Redirections};
 pub use extract::{extract_volumes_to, extract_volumes_to_with_redirections};
 pub(crate) use extract::{packed_bytes, CommentChecksum};
 #[cfg(feature = "write")]
@@ -70,6 +68,7 @@ const EFL_NEXT_VOLUME: u64 = 0x0001;
 const MHFL_VOLUME: u64 = 0x0001;
 const MHFL_VOLUME_NUMBER: u64 = 0x0002;
 const MHFL_SOLID: u64 = 0x0004;
+const COMPRESSION_SOLID: u64 = 0x40;
 const MHFL_RECOVERY: u64 = 0x0008;
 const MHFL_LOCKED: u64 = 0x0010;
 
@@ -422,6 +421,14 @@ pub struct ExtractedEntryMeta {
 }
 
 impl FileHeader {
+    /// Whether this member continues the decoded history of the one before.
+    ///
+    /// This is the header's solid bit, whether or not the rest of the
+    /// compression info decodes.
+    pub fn is_solid(&self) -> bool {
+        self.compression_info & COMPRESSION_SOLID != 0
+    }
+
     /// Declared logical output size, unless the format marks it unknown.
     /// Early split fragments can have unknown sizes while the final one is known.
     /// This does not imply that the decoder supports unknown-size streams.
@@ -573,6 +580,33 @@ impl FileHeader {
 }
 
 impl Archive {
+    /// A copy holding only the member at `index`, which a non-solid archive needs alone to decode.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub(crate) fn with_only_member(&self, index: usize) -> Self {
+        let mut files = 0;
+        let blocks = self
+            .blocks
+            .iter()
+            .filter(|block| {
+                let Block::File(_) = block else {
+                    return false;
+                };
+                files += 1;
+                files - 1 == index
+            })
+            .cloned()
+            .collect();
+        Self {
+            sfx_offset: self.sfx_offset,
+            main: self.main.clone(),
+            blocks,
+            source: self.source.clone(),
+            key_cache: Arc::clone(&self.key_cache),
+            truncation: self.truncation.clone(),
+            damage: self.damage.clone(),
+        }
+    }
+
     pub fn parse(input: &[u8]) -> Result<Self> {
         Self::parse_with_options(input, crate::ArchiveReadOptions::default())
     }
@@ -708,6 +742,39 @@ impl Archive {
             options,
             key_cache,
         )
+    }
+
+    pub(crate) fn parse_source(
+        signature: ArchiveSignature,
+        source: crate::parse_source::ParseSource<'_>,
+        options: crate::ArchiveReadOptions<'_>,
+        key_cache: Arc<KeyCache>,
+    ) -> Result<Self> {
+        use crate::parse_source::ParseSource;
+        match source {
+            ParseSource::Borrowed(input) => {
+                options.check_cancelled()?;
+                Self::parse_shared(Arc::from(input.to_vec()), options, key_cache)
+            }
+            ParseSource::Owned(input) => Self::parse_owned_cached(input, options, key_cache),
+            // The legacy parsers bound headers by the source length; RAR 5
+            // bounds them by the archive's own length, past any SFX prefix.
+            ParseSource::Reader {
+                mut cursor,
+                len,
+                source,
+            } => Self::parse_file_backed_cached(
+                &mut cursor,
+                len.checked_sub(signature.offset).ok_or(Error::TooShort)?,
+                signature.offset,
+                source,
+                options,
+                key_cache,
+            ),
+            ParseSource::Path(path) => {
+                Self::parse_path_with_signature_cached(path, signature, options, key_cache)
+            }
+        }
     }
 
     fn parse_shared(
@@ -886,6 +953,14 @@ impl Archive {
 
     pub fn truncation(&self) -> Option<&Truncation> {
         self.truncation.as_ref()
+    }
+
+    /// The end block's next-volume flag, if there is an end block.
+    pub(crate) fn end_has_next_volume(&self) -> Option<bool> {
+        self.blocks.iter().find_map(|block| match block {
+            Block::End(end) => Some(end.has_next_volume()),
+            _ => None,
+        })
     }
 
     pub fn files(&self) -> impl Iterator<Item = &FileHeader> {
@@ -2600,6 +2675,15 @@ where
         {
             Err("it is not a main header")
         }
+        // A main header that fails its checksum and then doesn't parse, as
+        // when a flipped flag claims an area it hasn't got, is lost too.
+        Ok(first)
+            if first.damaged
+                && first.block.header_type == HEAD_MAIN
+                && parse_main_header_bytes(&first).is_err() =>
+        {
+            Err("its checksum fails and its fields do not parse")
+        }
         first => Ok(first.map_err(|error| at_offset(error, pos))?),
     };
     let (mut main, header_keys, main_end) = match first {
@@ -3048,7 +3132,7 @@ impl Salvage {
             if file.is_stored() {
                 continue;
             }
-            if file.compression_info & 0x40 != 0 {
+            if file.is_solid() {
                 file.history_lost = broken;
             } else {
                 broken = false;
@@ -3982,7 +4066,7 @@ fn decode_compression_info(raw: u64) -> Result<CompressionInfo> {
 
     Ok(CompressionInfo {
         algorithm_version,
-        solid: raw & 0x40 != 0,
+        solid: raw & COMPRESSION_SOLID != 0,
         method: ((raw >> 7) & 0x07) as u8,
         dictionary_power,
         dictionary_fraction,

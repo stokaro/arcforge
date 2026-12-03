@@ -17,6 +17,11 @@ mod history_tests;
 #[cfg(test)]
 mod match_copy_tests;
 
+use super::bit_reader::{self, fill_levels, BitFormat};
+use super::lz_copy::{self, LITERAL_BURST};
+use super::lz_slots::{
+    LENGTH_BASES, LENGTH_BITS, LENGTH_COUNT, OFFSET_BASES, OFFSET_BITS, SHORT_BASES, SHORT_BITS,
+};
 use super::packed_window::DRAINED;
 use super::workspace::{Allowance, Buffer};
 use super::{Error, Result, RAR20_ENDED_EARLY};
@@ -24,7 +29,6 @@ use std::io::{Read, Write};
 
 const MAIN_COUNT: usize = 298;
 const OFFSET_COUNT: usize = 48;
-const LENGTH_COUNT: usize = 28;
 const LEVEL_COUNT: usize = 19;
 const TABLE_COUNT: usize = MAIN_COUNT + OFFSET_COUNT + LENGTH_COUNT;
 const AUDIO_COUNT: usize = 257;
@@ -33,8 +37,6 @@ const OLD_LEVEL_COUNT: usize = AUDIO_COUNT * MAX_CHANNELS;
 const MAX_HISTORY: usize = 1024 * 1024;
 // Maximum obsolete history retained between successful unlimited member reads.
 const HISTORY_TRIM_BATCH: usize = 64 * 1024;
-// Longest match that stays on the scalar copy path.
-const SHORT_MATCH: usize = 64;
 // Reader-based decoding writes and trims its history this often, so its
 // memory does not grow with the member.
 const STREAM_CHUNK: usize = 256 * 1024;
@@ -42,24 +44,10 @@ const STREAM_CHUNK: usize = 256 * 1024;
 // window not yet trimmed, and the chunk being decoded.
 const STREAM_HISTORY: usize = MAX_HISTORY + MAX_HISTORY / 4 + STREAM_CHUNK;
 
-const LENGTH_BASES: [usize; LENGTH_COUNT] = [
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128,
-    160, 192, 224,
-];
-const LENGTH_BITS: [u8; LENGTH_COUNT] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5,
-];
-const OFFSET_BASES: [usize; OFFSET_COUNT] = [
-    0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536,
-    2048, 3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072, 196608,
-    262144, 327680, 393216, 458752, 524288, 589824, 655360, 720896, 786432, 851968, 917504, 983040,
-];
-const OFFSET_BITS: [u8; OFFSET_COUNT] = [
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
-    13, 14, 14, 15, 15, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16,
-];
-const SHORT_BASES: [usize; 8] = [0, 4, 8, 16, 32, 64, 128, 192];
-const SHORT_BITS: [u8; 8] = [2, 2, 3, 4, 5, 6, 6, 6];
+// RAR 7.12 and UnRAR 7.20 read an old offset never set as a distance past
+// every adjustment and before the stream: a repeat of it zero-fills a match
+// three bytes longer than its length slot says.
+const UNSET_OLD_OFFSET: usize = usize::MAX;
 
 pub fn unpack20_decode(input: &[u8], output_size: usize) -> Result<Vec<u8>> {
     let mut decoder = Unpack20::new();
@@ -157,7 +145,7 @@ impl Reader20State {
             cur_channel: 0,
             audio: [AudioState::default(); MAX_CHANNELS],
             channel_delta: 0,
-            old_offsets: [0; 4],
+            old_offsets: [UNSET_OLD_OFFSET; 4],
             last_offset: 0,
             last_length: 0,
             pending_match: None,
@@ -398,16 +386,16 @@ impl Reader20State {
                     }
                     let count = 3 + self.bits.read_bits(2)? as usize;
                     let value = new_levels[pos - 1];
-                    fill_levels(&mut new_levels, &mut pos, count, value)?;
+                    fill_levels::<Rar20Bits>(&mut new_levels, &mut pos, count, value)?;
                 }
                 17 => {
                     let count = 3 + self.bits.read_bits(3)? as usize;
-                    fill_levels(&mut new_levels, &mut pos, count, 0)?;
+                    fill_levels::<Rar20Bits>(&mut new_levels, &mut pos, count, 0)?;
                 }
                 _ => {
                     // 18: the pre-table contains exactly 19 symbols.
                     let count = 11 + self.bits.read_bits(7)? as usize;
-                    fill_levels(&mut new_levels, &mut pos, count, 0)?;
+                    fill_levels::<Rar20Bits>(&mut new_levels, &mut pos, count, 0)?;
                 }
             }
         }
@@ -449,6 +437,7 @@ impl Reader20State {
 
     fn decode_lz(&mut self, output_size: usize, src: &mut dyn Read) -> Result<()> {
         let mut poller = self.read_control.poller();
+        let mut literals = [0u8; LITERAL_BURST];
         while self.current_pos() < output_size {
             poller.check_codec(self.current_pos())?;
             self.bits.top_up(src)?;
@@ -461,7 +450,20 @@ impl Reader20State {
             }
             let symbol = self.main.decode(&mut self.bits)?;
             match symbol {
-                0..=255 => self.output.try_push(symbol as u8)?,
+                0..=255 => {
+                    self.output.try_push(symbol as u8)?;
+                    if !lz_copy::literal_follows(&self.main.state, &self.bits) {
+                        continue;
+                    }
+                    let room = output_size - self.current_pos();
+                    lz_copy::literal_burst(
+                        &self.main.state,
+                        &mut self.bits,
+                        &mut literals,
+                        room,
+                        &mut self.output,
+                    )?;
+                }
                 256 => {
                     if self.last_length != 0 {
                         let length = self.last_length;
@@ -617,7 +619,6 @@ impl Reader20State {
     }
 
     fn copy_match(&mut self, length: usize, offset: usize, output_size: usize) -> Result<()> {
-        let offset = if offset == 0 { 1 } else { offset };
         // A match reaching past the start of the stream writes zeroes rather
         // than failing. WinRAR never clears its window and guards the copy
         // with a first-wrap flag instead, so those bytes read as zero there,
@@ -629,7 +630,6 @@ impl Reader20State {
         self.copy_match_with_window(length, offset, output_size, before_window)
     }
 
-    #[inline]
     fn copy_match_with_window(
         &mut self,
         length: usize,
@@ -637,40 +637,14 @@ impl Reader20State {
         output_size: usize,
         before_window: bool,
     ) -> Result<()> {
-        if length <= SHORT_MATCH {
-            for index in 0..length {
-                if self.current_pos() >= output_size {
-                    self.pending_match = Some((length - index, offset, before_window));
-                    break;
-                }
-                let byte = if before_window {
-                    0
-                } else {
-                    let src = self.current_pos() - offset;
-                    self.raw_byte(src)
-                };
-                self.output.try_push(byte)?;
-            }
-            return Ok(());
-        }
-
         let now = length.min(output_size.saturating_sub(self.current_pos()));
         if now > 0 {
             if before_window {
                 self.output.resize(self.output.len() + now, 0)?;
             } else {
-                // Encoded offsets fit the retained window. Offset zero has
-                // already been normalized to one by copy_match.
-                debug_assert!(offset <= self.output.len());
-                let start = self.output.len() - offset;
-                // Newly appended bytes extend the repeating pattern, so
-                // overlapping matches can copy successively larger runs.
-                let mut remaining = now;
-                while remaining > 0 {
-                    let take = remaining.min(self.output.len() - start);
-                    self.output.extend_from_within(start..start + take)?;
-                    remaining -= take;
-                }
+                // Coded distances reach at most the window, which trimming
+                // keeps.
+                lz_copy::append_match(&mut self.output, offset, now)?;
             }
         }
         if now < length {
@@ -735,11 +709,6 @@ impl Reader20State {
         self.base_offset + self.output.len()
     }
 
-    fn raw_byte(&self, position: usize) -> u8 {
-        // Decoder offsets are at most MAX_HISTORY; trimming retains that window.
-        self.output[position - self.base_offset]
-    }
-
     fn raw_range(&self, start: usize, end: usize) -> &[u8] {
         // Callers take the range before trimming the completed member.
         let rel_start = start - self.base_offset;
@@ -793,18 +762,6 @@ struct AudioState {
     dif: [u32; 11],
 }
 
-fn fill_levels(levels: &mut [u8], pos: &mut usize, count: usize, value: u8) -> Result<()> {
-    let end = pos
-        .checked_add(count)
-        .ok_or(Error::InvalidData("RAR 2.0 table run overflows"))?;
-    let end = end.min(levels.len());
-    for item in &mut levels[*pos..end] {
-        *item = value;
-    }
-    *pos = end;
-    Ok(())
-}
-
 #[derive(Debug)]
 struct Huffman<const LOOKUP: bool = true> {
     state: super::canonical::Huffman,
@@ -852,7 +809,7 @@ impl<const LOOKUP: bool> Huffman<LOOKUP> {
     fn decode(&self, bits: &mut BitReader) -> Result<usize> {
         if !LOOKUP {
             return self.state.decode(
-                || bits.read_bit(),
+                || bits.read_bit().map(u16::from),
                 "RAR 2.0 empty Huffman table",
                 "RAR 2.0 invalid Huffman code",
             );
@@ -892,116 +849,16 @@ fn validate_huffman_counts(count: &[u16; 16]) -> Result<()> {
 }
 
 #[derive(Debug)]
-struct BitReader {
-    input: Buffer<u8>,
-    bit_pos: usize,
-    // Bit position to refill the window at; `DRAINED` once the source is.
-    refill_at: usize,
+struct Rar20Bits;
+
+impl BitFormat for Rar20Bits {
+    const TOO_WIDE: &'static str = "RAR 2.0 bit read is too wide";
+    const TABLE_RUN_OVERFLOWS: &'static str = "RAR 2.0 table run overflows";
 }
 
+type BitReader = bit_reader::BitReader<Rar20Bits>;
+
 impl BitReader {
-    fn with_allowance(allowance: &Allowance) -> Self {
-        Self {
-            input: Buffer::new(allowance),
-            bit_pos: 0,
-            refill_at: DRAINED,
-        }
-    }
-
-    fn streaming(allowance: &Allowance) -> Self {
-        Self {
-            refill_at: 0,
-            ..Self::with_allowance(allowance)
-        }
-    }
-
-    #[inline]
-    fn top_up(&mut self, src: &mut dyn Read) -> Result<()> {
-        if self.bit_pos >= self.refill_at {
-            self.refill_at = super::packed_window::refill(&mut self.input, &mut self.bit_pos, src)?;
-        }
-        Ok(())
-    }
-
-    fn try_clone(&self) -> Result<Self> {
-        Ok(Self {
-            input: Buffer::copied(&self.input, &self.input.allowance())?,
-            bit_pos: self.bit_pos,
-            refill_at: self.refill_at,
-        })
-    }
-    fn append(&mut self, input: &[u8]) -> Result<()> {
-        self.compact();
-        self.input.extend_from_slice(input)
-    }
-
-    fn compact(&mut self) {
-        let bytes = self.bit_pos / 8;
-        if bytes == 0 {
-            return;
-        }
-        self.input.discard_prefix(bytes);
-        self.bit_pos -= bytes * 8;
-    }
-
-    #[inline]
-    fn read_bit(&mut self) -> Result<u16> {
-        let byte = *self
-            .input
-            .get(self.bit_pos / 8)
-            .ok_or(Error::NeedMoreInput)?;
-        let bit = (byte >> (7 - self.bit_pos % 8)) & 1;
-        self.bit_pos += 1;
-        Ok(u16::from(bit))
-    }
-
-    fn read_bits(&mut self, count: u8) -> Result<u32> {
-        let value = self.peek_bits(count)?;
-        self.bit_pos += count as usize;
-        Ok(value)
-    }
-
-    fn peek_bits(&self, count: u8) -> Result<u32> {
-        if count > 24 {
-            return Err(Error::InvalidData("RAR 2.0 bit read is too wide"));
-        }
-        if count == 0 {
-            return Ok(0);
-        }
-        // The at most four bytes the bits span, read at once and shifted
-        // into place.
-        let byte_pos = self.bit_pos / 8;
-        let bit_offset = self.bit_pos % 8;
-        let needed = (bit_offset + usize::from(count)).div_ceil(8);
-        let bytes = self
-            .input
-            .get(byte_pos..byte_pos + needed)
-            .ok_or(Error::NeedMoreInput)?;
-        let word = bytes.iter().fold(0u32, |w, &b| (w << 8) | u32::from(b));
-        let shift = needed * 8 - bit_offset - usize::from(count);
-        Ok((word >> shift) & ((1u32 << count) - 1))
-    }
-
-    /// The next 15 bits, most significant first, with zeros past the end of
-    /// the input, and how many of them are real (at most 15).
-    #[inline]
-    fn peek15(&self) -> (u32, usize) {
-        let byte_pos = self.bit_pos / 8;
-        let bit_offset = self.bit_pos % 8;
-        let rest = self.input.get(byte_pos..).unwrap_or_default();
-        let (word, available) = match rest {
-            [a, b, c, ..] => (u32::from_be_bytes([0, *a, *b, *c]), 15),
-            [a, b] => (
-                u32::from_be_bytes([0, *a, *b, 0]),
-                (16 - bit_offset).min(15),
-            ),
-            [a] => (u32::from_be_bytes([0, *a, 0, 0]), 8 - bit_offset),
-            [] => (0, 0),
-        };
-        let peek = (word >> (24 - bit_offset - 15)) & 0x7fff;
-        (peek, available)
-    }
-
     fn remaining_bytes_from_current(&self) -> usize {
         self.input.len().saturating_sub(self.bit_pos / 8)
     }
@@ -1011,13 +868,6 @@ impl BitReader {
     fn only_zero_padding_left(&self) -> bool {
         let left = (self.input.len() * 8).saturating_sub(self.bit_pos);
         self.refill_at == DRAINED && left < 8 && self.peek_bits(left as u8) == Ok(0)
-    }
-}
-
-#[cfg(all(test, feature = "write"))]
-impl BitReader {
-    fn new() -> Self {
-        Self::with_allowance(&Allowance::default())
     }
 }
 

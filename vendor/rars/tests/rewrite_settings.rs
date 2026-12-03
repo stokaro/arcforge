@@ -313,9 +313,7 @@ fn preserving_builder_requires_password_for_encrypted_legacy_archive_comment() {
 fn preserving_builder_keeps_rar7_compression_version() {
     use rars::{rar50, EntrySource, FeatureSet};
 
-    // More than 128 KiB, so the 192 KiB dictionary is not fitted down to it
-    // and the member is written as v70.
-    let payload = b"RAR7 compression payload ".repeat(5300);
+    let payload = b"RAR7 compression payload ".repeat(256);
     let entry = rar50::ArchiveEntry::new(
         b"source".to_vec(),
         EntrySource::from_bytes(std::sync::Arc::<[u8]>::from(payload.clone())),

@@ -2,14 +2,9 @@ use super::plan::filter_search_bytes;
 use super::*;
 use crate::codec::rar50::EncodeOptions;
 #[cfg(test)]
-use crate::codec::rar50::{
-    encode_lz_member_with_options, encode_lz_member_with_options_and_progress, Unpack50Encoder,
-};
-#[cfg(test)]
 use crate::codec::workspace::Allowance;
 use crate::codec::workspace::Buffer;
 use crate::filter_search::{encode_pass, EncodeProgress, OwnedSearch};
-use crate::CompressionTuning;
 
 fn borrow_progress<'a>(
     progress: &'a mut Option<&mut dyn FnMut(EncodeProgress) -> bool>,
@@ -172,17 +167,20 @@ pub(super) fn should_store_compressed_payload(
 /// How hard each level looks for a match, and where the default sits.
 ///
 /// Each rung packs smaller than the one below. Level 1 is the greedy parse over
-/// four chain candidates, the quick rung. Level 3 is the default because it is
-/// the knee. Level 5 searches no deeper than level 4: past 128 candidates the
-/// time grows faster than the output shrinks. Its 16 MiB window and longer
-/// parse ([`parse_effort_for_level`]) are what it buys.
+/// four chain candidates, the quick rung. Level 3, the default, runs the
+/// shortest-path parse over eight candidates and judges filters by statistics,
+/// which packs about as small as rar's default. Level 4 searches four times as
+/// deep and trial-encodes its filters. Level 5 is the smallest this writer
+/// packs: past 128 candidates the time grows faster than the output shrinks,
+/// so its 16 MiB window and longer parse ([`parse_effort_for_level`]) are what
+/// it buys.
 fn match_candidates_for_level(level: u8) -> Result<usize> {
     match level {
         0 => Ok(0),
         1 => Ok(4),
         2 => Ok(8),
-        3 => Ok(32),
-        4 => Ok(128),
+        3 => Ok(8),
+        4 => Ok(32),
         5 => Ok(128),
         _ => Err(Error::InvalidArgument(
             "RAR 5 compression level must be in the range 0..5",
@@ -237,9 +235,9 @@ pub(super) fn encode_options_for_level(
         .with_lazy_lookahead(2)
         // Everything above level 2 parses by shortest path. Search depth is
         // worth far less than the parse, so no setting of the other knobs
-        // makes a lazy rung competitive there. What the depth still buys is
-        // the ordering: at 32, 128 and 512 candidates the parse packs steadily
-        // smaller for steadily more time, which is what a level is.
+        // makes a lazy rung competitive there. Depth, nice length, passes and
+        // window together still order the rungs: each packs smaller for more
+        // time, which is what a level is.
         //
         // Level 2 keeps the lazy parse. It is the place to go when the
         // shortest-path parse is too slow for the job and the greedy one packs
@@ -260,8 +258,7 @@ pub(super) fn encode_options_for_level(
 /// three passes; text keeps gaining to about five.
 fn parse_effort_for_level(level: u8) -> (usize, usize) {
     match level {
-        3 => (64, 2),
-        4 => (256, 3),
+        3 | 4 => (64, 2),
         5.. => (512, 5),
         _ => (512, 3),
     }
@@ -273,68 +270,9 @@ fn parse_effort_for_level(level: u8) -> (usize, usize) {
 /// search depth.
 pub(super) fn encode_option_candidates_for_level(
     level: Option<u8>,
-    tuning: CompressionTuning,
     dictionary_size: u64,
 ) -> Result<[EncodeOptions; 1]> {
-    Ok([tuned_encode_options(level, tuning, dictionary_size)?])
-}
-
-/// The encoder settings for a level in either tuning.
-pub(super) fn tuned_encode_options(
-    level: Option<u8>,
-    tuning: CompressionTuning,
-    dictionary_size: u64,
-) -> Result<EncodeOptions> {
-    let rars = encode_options_for_level(level, dictionary_size)?;
-    let Some(effort) = rar_like_effort(resolved_level(level), tuning) else {
-        return Ok(rars);
-    };
-    let mut options = rars
-        .with_nice_match_length(effort.nice)
-        .with_parse_passes(effort.passes)
-        .with_tree_impatience(effort.impatience);
-    options.max_match_candidates = effort.candidates;
-    Ok(options)
-}
-
-/// How hard the optimal parse searches at a rar-like level.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RarLikeEffort {
-    candidates: usize,
-    nice: usize,
-    passes: usize,
-    /// See [`EncodeOptions::tree_impatience`].
-    impatience: u8,
-}
-
-/// The search of the optimal parse at levels 3 to 5 when tuned like rar, or
-/// `None` where the level is rars's own.
-///
-/// Measured on 68 MiB of text, random bytes, x86 code and small files against
-/// RAR 7.23 (#403). Where RAR spends its time is on text and machine code, and
-/// it packs text smaller and code larger than rars does. The parse at these
-/// levels prices once, or twice at `-m5`, with flat prices on the first pass,
-/// and searches a tree that gives up early on positions whose matches stay
-/// short. That leaves text a little larger and code still smaller than
-/// RAR's, each level within 1% of RAR's size in all: 8 candidates and the
-/// hash-collision cutoff for `-m3`, 12 candidates for `-m4`, 12 with a nice
-/// length of 128 and two passes for `-m5`. `-m3` also judges filters by byte
-/// statistics, as levels 1 and 2 do, and `-m4` and `-m5` by sample encodes,
-/// since they search past level 2's depth (see [`estimated_search`]); the
-/// measurement includes that.
-fn rar_like_effort(level: u8, tuning: CompressionTuning) -> Option<RarLikeEffort> {
-    let (candidates, nice, passes, impatience) = match (tuning, level) {
-        (CompressionTuning::Rars, _) | (_, 0..=2) => return None,
-        (_, 3) => (8, 32, 1, 2),
-        (_, 4) => (12, 64, 1, 1),
-        (_, _) => (12, 128, 2, 1),
-    };
-    Some(RarLikeEffort {
-        candidates,
-        nice,
-        passes,
-        impatience,
-    })
+    Ok([encode_options_for_level(level, dictionary_size)?])
 }
 
 pub(super) fn rar50_algorithm_version(options: WriterOptions, dictionary_size: u64) -> Result<u8> {
@@ -373,13 +311,10 @@ pub(super) fn compression_method_for_level(level: Option<u8>) -> Result<u8> {
 /// 16.
 ///
 /// The two chain-walking levels below the default keep to 1 MiB.
-fn fitted_dictionary_cap(level: u8, tuning: CompressionTuning) -> u64 {
-    let megabytes = match (tuning, level) {
-        (_, 0..=2) => 1,
-        (_, 3) => 4,
-        (CompressionTuning::RarLike, 4) => 4,
-        (CompressionTuning::RarLike, _) => 8,
-        (_, 4) => 8,
+fn fitted_dictionary_cap(level: u8) -> u64 {
+    let megabytes = match level {
+        0..=2 => 1,
+        3 | 4 => 4,
         _ => 16,
     };
     megabytes * 1024 * 1024
@@ -390,24 +325,13 @@ fn fitted_dictionary_cap(level: u8, tuning: CompressionTuning) -> u64 {
 /// A window larger than the data cannot match anything extra, so a small member
 /// keeps a small window and stays as quick as it was. Sizes are the format's
 /// own: 128 KiB doubled.
-pub(super) fn fitted_dictionary_size(content: u64, level: u8, tuning: CompressionTuning) -> u64 {
-    let cap = fitted_dictionary_cap(level, tuning);
+pub(super) fn fitted_dictionary_size(content: u64, level: u8) -> u64 {
+    let cap = fitted_dictionary_cap(level);
     let mut size = DEFAULT_RAR50_DICTIONARY_SIZE;
     while size < cap && size <= content {
         size *= 2;
     }
     size
-}
-
-/// A dictionary named for the RAR 7 target, fitted to what one window has to
-/// reach: the smallest of the format's power-of-two sizes that reaches past
-/// `content`, or the named size if that is smaller.
-fn named_rar7_dictionary_size(named: u64, content: u64) -> u64 {
-    let mut size = DEFAULT_RAR50_DICTIONARY_SIZE;
-    while size < named && size <= content {
-        size *= 2;
-    }
-    size.min(named)
 }
 
 /// The dictionary to write with, either the caller's or one fitted to the data.
@@ -416,37 +340,22 @@ fn named_rar7_dictionary_size(named: u64, content: u64) -> u64 {
 /// members share a dictionary, otherwise the largest member. `memory_limit` is
 /// the workspace budget the write has to stay inside.
 ///
-/// A dictionary the caller named is validated and, for the RAR 5 target, used
-/// as given: if it does not fit the budget the write fails saying so, which is
-/// the answer to a request that cannot be met. A fitted one is shrunk to fit
-/// instead, because it has no business failing a write that the smaller default
-/// would have finished.
-///
-/// For the RAR 7 target a named dictionary is the most the writer uses, and it
-/// is fitted to the data as RAR fits its `-md` size. A size fitted below the
-/// named one is a power of two, and up to 4 GiB RAR 5 can declare it, so such
-/// a member is written in RAR 5's format, which every RAR 5 reader takes. A
-/// dictionary over 4 GiB, which UnRAR and RAR refuse unless they are told its
-/// size, is then declared only for data that reaches past 4 GiB, as RAR 7
-/// declares it.
+/// A dictionary the caller named is validated and used as given: if it does not
+/// fit the budget the write fails saying so, which is the answer to a request
+/// that cannot be met. A fitted one is shrunk to fit instead, because it has no
+/// business failing a write that the smaller default would have finished.
 pub(super) fn dictionary_size_for_options(
     options: WriterOptions,
     content: u64,
     memory_limit: u64,
 ) -> Result<u64> {
     let size = match options.dictionary_size {
-        Some(named) => {
-            validate_dictionary_size(options.target, named)?;
-            match options.target {
-                crate::ArchiveVersion::Rar70 => named_rar7_dictionary_size(named, content),
-                _ => named,
-            }
-        }
+        Some(size) => size,
         None => {
             let level = resolved_level(options.compression_level);
-            let mut fitted = fitted_dictionary_size(content, level, options.tuning);
+            let mut fitted = fitted_dictionary_size(content, level);
             while fitted > DEFAULT_RAR50_DICTIONARY_SIZE
-                && tuned_dictionary_workspace(level, options.tuning, fitted)? > memory_limit
+                && fitted_dictionary_workspace(level, fitted)? > memory_limit
             {
                 fitted /= 2;
             }
@@ -457,18 +366,9 @@ pub(super) fn dictionary_size_for_options(
     Ok(size)
 }
 
-#[cfg(test)]
-pub(super) fn fitted_dictionary_workspace(level: u8, dictionary: u64) -> Result<u64> {
-    tuned_dictionary_workspace(level, CompressionTuning::Rars, dictionary)
-}
-
 /// Reserve for a full block job, including room for per-run filters.
-fn tuned_dictionary_workspace(
-    level: u8,
-    tuning: CompressionTuning,
-    dictionary: u64,
-) -> Result<u64> {
-    let options = tuned_encode_options(Some(level), tuning, dictionary)?;
+pub(super) fn fitted_dictionary_workspace(level: u8, dictionary: u64) -> Result<u64> {
+    let options = encode_options_for_level(Some(level), dictionary)?;
     let code = if options.optimal_parse {
         super::streaming_lz_workspace(dictionary, crate::codec::rar50::MAX_LZ_BLOCK_SIZE, true)
     } else {
@@ -681,6 +581,26 @@ mod dictionary_encoding_tests {
                 .kind(),
             crate::ErrorKind::ResourceLimit
         );
+    }
+
+    #[test]
+    fn a_filter_screen_does_not_pay_for_the_optimal_parse() {
+        use crate::filter_search::OwnedSearch;
+
+        let search = Rar50OwnedSearch {
+            algorithm_version: 0,
+            file_offset: 0,
+            piece: false,
+            exhaustive: false,
+            estimates: false,
+            allowance: Allowance::default(),
+        };
+        let five = encode_options_for_level(Some(5), DEFAULT_RAR50_DICTIONARY_SIZE).unwrap();
+        let screen = search.screen_options(five);
+
+        assert!(!screen.optimal_parse);
+        assert_eq!(screen.max_match_candidates, five.max_match_candidates);
+        assert_eq!(screen.max_match_distance, five.max_match_distance);
     }
 }
 
@@ -914,12 +834,11 @@ fn choose_owned_filter(
 }
 
 /// Whether the search at these settings judges filters by byte statistics
-/// rather than sample encodes (see [`OwnedSearch::estimates`]): levels 1 and
-/// 2, and rar-like level 3. There the sample encodes cost about as much as
-/// packing the member, and on the bench classes the statistics pick filters
-/// that pack as small.
+/// rather than sample encodes (see [`OwnedSearch::estimates`]): levels 1 to 3.
+/// There the sample encodes cost about as much as packing the member, and on
+/// the bench classes the statistics pick filters that pack as small.
 fn estimated_search(options: EncodeOptions) -> bool {
-    options.max_match_candidates <= match_candidates_for_level(2).expect("level 2 is a level")
+    options.max_match_candidates <= match_candidates_for_level(3).expect("level 3 is a level")
 }
 
 /// The filters for one run of a member too large to search whole, ranged over
@@ -982,7 +901,7 @@ fn piece_filters(
 }
 
 /// The parse a run's filter search measures with: the member's own, but no
-/// more than level 3's.
+/// more than level 4's.
 ///
 /// The search only ranks filters. Its encodes are thrown away, and the run is
 /// coded again later against its history.
@@ -990,13 +909,13 @@ fn run_search_options(options: EncodeOptions) -> EncodeOptions {
     if !options.optimal_parse {
         return options;
     }
-    let (nice, passes) = parse_effort_for_level(3);
+    let (nice, passes) = parse_effort_for_level(4);
     let mut search = options
         .with_nice_match_length(options.nice_match_length.min(nice))
         .with_parse_passes(options.parse_passes.min(passes));
     search.max_match_candidates = options
         .max_match_candidates
-        .min(match_candidates_for_level(3).expect("level 3 is a level"));
+        .min(match_candidates_for_level(4).expect("level 4 is a level"));
     search
 }
 
@@ -1068,81 +987,6 @@ fn policy_with_allowance(
             allowance,
         ),
         _ => specs_with_allowance(data, algorithm_version, &[], options, progress, allowance),
-    }
-}
-
-/// How RAR 5 measures a filter candidate, for the shared search.
-#[cfg(test)]
-#[derive(Clone, Copy)]
-pub(crate) struct Rar50Search {
-    pub(crate) algorithm_version: u8,
-}
-
-#[cfg(test)]
-impl crate::filter_search::FilterSearch for Rar50Search {
-    type Options = EncodeOptions;
-
-    fn screened_kinds(&self, _data: &[u8]) -> Vec<FilterKind> {
-        SCREENED_KINDS.to_vec()
-    }
-
-    fn max_delta_channels(&self) -> usize {
-        crate::codec::rar50::MAX_DELTA_CHANNELS
-    }
-    fn table_scan_window(&self) -> usize {
-        RAR50_TABLE_SCAN_WINDOW
-    }
-
-    fn filtered_bytes(&self, data: &[u8], filters: &[FilterSpec]) -> Result<Vec<u8>> {
-        crate::codec::rar50::filtered_lz_member(data, filters)
-            .map(|(filtered, _)| filtered)
-            .map_err(Error::from)
-    }
-
-    /// Screens rank filters against each other, and the optimal parse costs six
-    /// encodes' worth of time to sharpen a ranking that the same parse on both
-    /// sides already gets right. Everything else about the settings stays, so a
-    /// screen still measures what the writer will do.
-    fn screen_options(&self, options: EncodeOptions) -> EncodeOptions {
-        options.with_optimal_parse(false)
-    }
-
-    fn encode_plain(
-        &self,
-        data: &[u8],
-        options: EncodeOptions,
-        progress: Option<&mut dyn FnMut(usize) -> bool>,
-    ) -> Result<Vec<u8>> {
-        match progress {
-            Some(progress) => encode_lz_member_with_options_and_progress(
-                data,
-                self.algorithm_version,
-                options,
-                progress,
-            ),
-            None => encode_lz_member_with_options(data, self.algorithm_version, options),
-        }
-        .map_err(Error::from)
-    }
-
-    fn encode_filtered(
-        &self,
-        data: &[u8],
-        filters: &[FilterSpec],
-        options: EncodeOptions,
-        progress: Option<&mut dyn FnMut(usize) -> bool>,
-    ) -> Result<Vec<u8>> {
-        let mut encoder = Unpack50Encoder::with_options(options);
-        match progress {
-            Some(progress) => encoder.encode_member_with_filters_and_progress(
-                data,
-                self.algorithm_version,
-                filters,
-                progress,
-            ),
-            None => encoder.encode_member_with_filters(data, self.algorithm_version, filters),
-        }
-        .map_err(Error::from)
     }
 }
 
@@ -1820,14 +1664,14 @@ mod run_search_tests {
     }
 
     #[test]
-    fn run_searches_parse_no_harder_than_level_three() {
+    fn run_searches_parse_no_harder_than_level_four() {
         let dictionary = 4 << 20;
-        let three = encode_options_for_level(Some(3), dictionary).unwrap();
-        for level in 3..=5 {
+        let four = encode_options_for_level(Some(4), dictionary).unwrap();
+        for level in 4..=5 {
             let options = encode_options_for_level(Some(level), dictionary).unwrap();
-            assert_eq!(run_search_options(options), three);
+            assert_eq!(run_search_options(options), four);
         }
-        for level in 1..=2 {
+        for level in 1..=3 {
             let options = encode_options_for_level(Some(level), dictionary).unwrap();
             assert_eq!(run_search_options(options), options);
         }
@@ -1857,84 +1701,5 @@ mod store_decision_tests {
             false,
             &auto
         ));
-    }
-}
-
-#[cfg(test)]
-mod tuning_tests {
-    use super::*;
-
-    const DICTIONARY: u64 = 4 << 20;
-
-    fn options(level: u8, tuning: CompressionTuning) -> EncodeOptions {
-        tuned_encode_options(Some(level), tuning, DICTIONARY).unwrap()
-    }
-
-    #[test]
-    fn the_rars_tuning_is_the_level_ladder_itself() {
-        for level in 0..=5 {
-            assert_eq!(
-                options(level, CompressionTuning::Rars),
-                encode_options_for_level(Some(level), DICTIONARY).unwrap()
-            );
-            assert_eq!(
-                options(level, CompressionTuning::default()),
-                options(level, CompressionTuning::Rars)
-            );
-        }
-    }
-
-    #[test]
-    fn rar_like_levels_judge_filters_by_statistics_up_to_level_three() {
-        for level in 1..=3 {
-            assert!(estimated_search(options(level, CompressionTuning::RarLike)));
-        }
-        for level in 4..=5 {
-            assert!(!estimated_search(options(
-                level,
-                CompressionTuning::RarLike
-            )));
-        }
-        for level in 3..=5 {
-            assert!(!estimated_search(options(level, CompressionTuning::Rars)));
-        }
-    }
-
-    #[test]
-    fn rar_like_levels_share_the_quick_rungs_and_search_less_above_them() {
-        for level in 0..=2 {
-            assert_eq!(
-                options(level, CompressionTuning::RarLike),
-                options(level, CompressionTuning::Rars)
-            );
-        }
-        let mut previous = None;
-        for level in 3..=5 {
-            let rar_like = options(level, CompressionTuning::RarLike);
-            let rars = options(level, CompressionTuning::Rars);
-            assert!(rar_like.optimal_parse);
-            assert!(rar_like.max_match_candidates < rars.max_match_candidates);
-            assert!(rar_like.parse_passes <= rars.parse_passes);
-            assert!(rar_like.nice_match_length <= rars.nice_match_length);
-            // rars's own levels search the whole cut; the rar-like ones give
-            // up early, and the quickest of them soonest.
-            assert_eq!(rars.tree_impatience, 0);
-            assert!(rar_like.tree_impatience > 0);
-            assert!(
-                fitted_dictionary_cap(level, CompressionTuning::RarLike)
-                    <= fitted_dictionary_cap(level, CompressionTuning::Rars)
-            );
-            // Each rung searches at least as hard as the one below.
-            let effort = (
-                rar_like.max_match_candidates,
-                rar_like.parse_passes,
-                rar_like.nice_match_length,
-                std::cmp::Reverse(rar_like.tree_impatience),
-            );
-            if let Some(previous) = previous {
-                assert!(effort > previous, "level {level}");
-            }
-            previous = Some(effort);
-        }
     }
 }

@@ -27,7 +27,7 @@ use rars::rar50::repair_inline_recovery_bytes;
 use rars::rar50::repair_rev5_volumes_to;
 #[cfg(any(feature = "write", feature = "encryption"))]
 use rars::rar50::Block;
-use rars::rar50::{extract_volumes_to, Archive, Rev5Volume, Rev5VolumeMeta};
+use rars::rar50::{extract_volumes_to, Archive, ExtractedEntryMeta, Rev5Volume, Rev5VolumeMeta};
 #[cfg(feature = "write")]
 use rars::rar50::{ArchiveMetadataEntry, FilterKind, FilterPolicy, ServiceEntry};
 use rars::recovery::rar5::crc64_xz;
@@ -160,6 +160,19 @@ struct CollectedEntry {
     is_directory: bool,
 }
 
+impl CollectedEntry {
+    fn new((meta, data): (ExtractedEntryMeta, Vec<u8>)) -> Self {
+        Self {
+            name: meta.name,
+            data,
+            file_time: meta.file_time.unwrap_or(0),
+            attr: meta.attr,
+            host_os: meta.host_os,
+            is_directory: meta.is_directory,
+        }
+    }
+}
+
 fn collect_extract(archive: &Archive) -> Result<Vec<CollectedEntry>, Error> {
     collect_extract_with_password(archive, None)
 }
@@ -218,39 +231,14 @@ fn collect_extract_with_password(
     archive: &Archive,
     password: Option<&[u8]>,
 ) -> Result<Vec<CollectedEntry>, Error> {
-    let entries = RefCell::new(Vec::new());
-    archive.extract_to(read_options(password), |meta| {
-        let data = Rc::new(RefCell::new(Vec::new()));
-        entries.borrow_mut().push((meta.clone(), Rc::clone(&data)));
-        Ok(Box::new(Capture(data)))
-    })?;
-    Ok(entries
-        .into_inner()
-        .into_iter()
-        .map(|(meta, data)| CollectedEntry {
-            name: meta.name,
-            data: data.borrow().clone(),
-            file_time: meta.file_time.unwrap_or(0),
-            attr: meta.attr,
-            host_os: meta.host_os,
-            is_directory: meta.is_directory,
-        })
-        .collect())
+    let entries = sinks::collect(|open| archive.extract_to(read_options(password), open))?;
+    Ok(entries.into_iter().map(CollectedEntry::new).collect())
 }
 
 fn collect_file(archive: &Archive, file: &rar50::FileHeader) -> Result<CollectedEntry, Error> {
-    let meta = file.metadata();
     let data = Rc::new(RefCell::new(Vec::new()));
     file.write_to(archive, None, &mut Capture(Rc::clone(&data)))?;
-    let data = data.borrow().clone();
-    Ok(CollectedEntry {
-        name: meta.name,
-        data,
-        file_time: meta.file_time.unwrap_or(0),
-        attr: meta.attr,
-        host_os: meta.host_os,
-        is_directory: meta.is_directory,
-    })
+    Ok(CollectedEntry::new((file.metadata(), data.take())))
 }
 
 fn collect_extract_volumes(archives: &[Archive]) -> Result<Vec<CollectedEntry>, Error> {
@@ -261,24 +249,9 @@ fn collect_extract_volumes_with_password(
     archives: &[Archive],
     password: Option<&[u8]>,
 ) -> Result<Vec<CollectedEntry>, Error> {
-    let entries = RefCell::new(Vec::new());
-    extract_volumes_to(archives, read_options(password), |meta| {
-        let data = Rc::new(RefCell::new(Vec::new()));
-        entries.borrow_mut().push((meta.clone(), Rc::clone(&data)));
-        Ok(Box::new(Capture(data)))
-    })?;
-    Ok(entries
-        .into_inner()
-        .into_iter()
-        .map(|(meta, data)| CollectedEntry {
-            name: meta.name,
-            data: data.borrow().clone(),
-            file_time: meta.file_time.unwrap_or(0),
-            attr: meta.attr,
-            host_os: meta.host_os,
-            is_directory: meta.is_directory,
-        })
-        .collect())
+    let entries =
+        sinks::collect(|open| extract_volumes_to(archives, read_options(password), open))?;
+    Ok(entries.into_iter().map(CollectedEntry::new).collect())
 }
 
 fn read_options(password: Option<&[u8]>) -> ArchiveReadOptions<'_> {
@@ -2781,7 +2754,7 @@ fn a_recovery_record_is_asked_for_by_percentage_alone() {
 
     // And a format with no recovery record at all says which one to use.
     assert!(!rars::supports(
-        ArchiveVersion::Rar29,
+        ArchiveVersion::Rar15,
         rars::WriterOption::RecoveryRecord,
         rars::PlanShape::new(),
     ));
@@ -6763,42 +6736,16 @@ fn extracts_rar50_match_that_reaches_past_the_start_of_the_window() {
 fn streams_rar50_match_that_reaches_past_the_start_of_the_window() {
     let bytes = std::fs::read(fixture("rar50/zero_fill_out_of_window.rar")).unwrap();
     let archive = Archive::parse(&bytes).unwrap();
-    let entries = RefCell::new(Vec::new());
-
-    archive
-        .extract_to(
-            ArchiveReadOptions::default().with_rar50_buffered_decode_limit(0),
-            |meta| {
-                let data = Rc::new(RefCell::new(Vec::new()));
-                entries
-                    .borrow_mut()
-                    .push((meta.name.clone(), Rc::clone(&data)));
-                Ok(Box::new(Capture(data)))
-            },
-        )
-        .unwrap();
-    assert_eq!(entries.borrow().len(), 1);
-    assert_eq!(entries.borrow()[0].0, b"zerofill.bin");
-    assert_eq!(*entries.borrow()[0].1.borrow(), zero_fill_payload());
-    entries.borrow_mut().clear();
-
-    extract_volumes_to(
-        std::slice::from_ref(&archive),
-        ArchiveReadOptions::default().with_rar50_buffered_decode_limit(0),
-        |meta| {
-            let data = Rc::new(RefCell::new(Vec::new()));
-            entries
-                .borrow_mut()
-                .push((meta.name.clone(), Rc::clone(&data)));
-            Ok(Box::new(Capture(data)))
-        },
-    )
-    .unwrap();
-
-    let entries = entries.into_inner();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].0, b"zerofill.bin");
-    assert_eq!(*entries[0].1.borrow(), zero_fill_payload());
+    let options = || ArchiveReadOptions::default().with_rar50_buffered_decode_limit(0);
+    for entries in [
+        sinks::collect(|open| archive.extract_to(options(), open)).unwrap(),
+        sinks::collect(|open| extract_volumes_to(std::slice::from_ref(&archive), options(), open))
+            .unwrap(),
+    ] {
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].0.name, b"zerofill.bin");
+        assert_eq!(entries[0].1, zero_fill_payload());
+    }
 }
 
 /// The KDF count byte from the archive encryption header, which sits in the
@@ -6852,23 +6799,15 @@ fn final_match_past_the_declared_size_truncates_and_feeds_the_solid_member() {
         .collect();
     assert_final_match_overrun_members(&buffered);
 
-    let streamed = RefCell::new(Vec::new());
-    archive
-        .extract_to(
+    let streamed: Vec<_> = sinks::collect(|open| {
+        archive.extract_to(
             ArchiveReadOptions::default().with_rar50_buffered_decode_limit(0),
-            |meta| {
-                let data = Rc::new(RefCell::new(Vec::new()));
-                streamed
-                    .borrow_mut()
-                    .push((meta.name.clone(), Rc::clone(&data)));
-                Ok(Box::new(Capture(data)))
-            },
+            open,
         )
-        .unwrap();
-    let streamed: Vec<_> = streamed
-        .into_inner()
-        .into_iter()
-        .map(|(name, data)| (name, data.take()))
-        .collect();
+    })
+    .unwrap()
+    .into_iter()
+    .map(|(meta, data)| (meta.name, data))
+    .collect();
     assert_final_match_overrun_members(&streamed);
 }

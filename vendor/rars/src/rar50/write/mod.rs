@@ -40,7 +40,6 @@ pub struct WriterOptions {
     pub features: crate::FeatureSet,
     pub compression_level: Option<u8>,
     pub dictionary_size: Option<u64>,
-    pub tuning: crate::CompressionTuning,
 }
 
 impl WriterOptions {
@@ -50,14 +49,7 @@ impl WriterOptions {
             features,
             compression_level: None,
             dictionary_size: None,
-            tuning: crate::CompressionTuning::Rars,
         }
-    }
-
-    /// What levels 3 to 5 trade for speed; see [`crate::CompressionTuning`].
-    pub const fn with_tuning(mut self, tuning: crate::CompressionTuning) -> Self {
-        self.tuning = tuning;
-        self
     }
 
     pub const fn with_compression_level(mut self, level: u8) -> Self {
@@ -78,7 +70,6 @@ impl Default for WriterOptions {
             features: crate::FeatureSet::store_only(),
             compression_level: None,
             dictionary_size: None,
-            tuning: crate::CompressionTuning::Rars,
         }
     }
 }
@@ -106,6 +97,93 @@ pub struct ArchiveEntry {
     pub password: Option<Vec<u8>>,
     /// Service records attached to this member, such as a file comment.
     pub services: Vec<ServiceEntry>,
+    /// Packed data carried over from another archive as it is. The source
+    /// then gives the packed data's length and is never opened.
+    pub(crate) copied: Option<CopiedPayload>,
+}
+
+/// A member's packed data in another RAR 5 or RAR 7 archive, with the header
+/// fields that describe it. The checksums and encryption record are the
+/// source header's own: MACed checksums stay valid under the same salt.
+#[derive(Debug, Clone)]
+pub(crate) struct CopiedPayload {
+    pub(crate) compression_info: u64,
+    pub(crate) unpacked_size: u64,
+    pub(crate) data_crc32: Option<u32>,
+    pub(crate) hash: Option<[u8; 32]>,
+    pub(crate) encryption: Option<super::FileEncryption>,
+    pub(crate) source: crate::source::ArchiveSource,
+    pub(crate) range: std::ops::Range<usize>,
+}
+
+impl CopiedPayload {
+    pub(crate) fn len(&self) -> u64 {
+        self.range.len() as u64
+    }
+
+    /// `file`'s packed data and the header fields that go with it, when it
+    /// decodes on its own and its header carries nothing a rewritten header
+    /// would lose. An encrypted file needs `password` to pass its check value,
+    /// so a copy never keeps data that the rest of the archive's password
+    /// would not open.
+    pub(crate) fn of_file(
+        archive: &super::Archive,
+        file: &super::FileHeader,
+        password: Option<&[u8]>,
+    ) -> Result<Option<Self>> {
+        let Some(packed_size) = file.block.data_size else {
+            return Ok(None);
+        };
+        if archive.main.is_solid()
+            || archive.main.is_volume()
+            || file.is_solid()
+            || file.is_split_before()
+            || file.is_split_after()
+            || file.is_cut_short()
+            || file.history_lost
+            || file.is_directory()
+            || file.redirection.is_some()
+            || file.service_data.is_some()
+            || file.version.is_some()
+            || file.known_unpacked_size().is_none()
+            || file.block.data_range.len() as u64 != packed_size
+            || file.decoded_compression_info().is_err()
+        {
+            return Ok(None);
+        }
+        let hash = match &file.hash {
+            None => None,
+            Some(hash) => match <[u8; 32]>::try_from(hash.data.as_slice()) {
+                Ok(data) if hash.hash_type == 0 => Some(data),
+                _ => return Ok(None),
+            },
+        };
+        let encryption = match (&file.encryption, file.encrypted) {
+            (None, false) => None,
+            (Some(encryption), true) if encryption.version == 0 && encryption.flags & !3 == 0 => {
+                let Some(password) = password else {
+                    return Ok(None);
+                };
+                let Some(check) = super::PasswordCheckValue::of_file(encryption) else {
+                    return Ok(None);
+                };
+                if !check.matches(password, &archive.key_cache)? {
+                    return Ok(None);
+                }
+                Some(encryption.clone())
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(Self {
+            compression_info: file.compression_info,
+            unpacked_size: file.unpacked_size,
+            data_crc32: file.data_crc32,
+            hash,
+            encryption,
+            source: archive.source.clone(),
+            range: file.block.data_range.clone(),
+        }))
+    }
 }
 
 /// A small named record attached to an archive or a member.
@@ -148,6 +226,7 @@ impl ArchiveEntry {
             host_os: 0,
             password: None,
             services: Vec::new(),
+            copied: None,
         }
     }
 
@@ -238,116 +317,64 @@ pub fn write_streaming_volumes_with_progress(
     resources: &WriterResources,
     progress: Option<&dyn WriteProgress>,
 ) -> Result<()> {
-    write_volumes_above(
-        entries,
-        options,
-        extras,
-        volume_size,
-        sink,
-        resources,
-        progress,
-        crate::write_stream::STREAM_MEMBERS_ABOVE,
-    )
-}
-
-/// A compressed member larger than `stream_above` is packed straight into
-/// volumes the sink can read back.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn write_volumes_above(
-    entries: &[ArchiveEntry],
-    options: WriterOptions,
-    extras: ArchiveExtras<'_>,
-    volume_size: u64,
-    sink: &mut dyn VolumeSink,
-    resources: &WriterResources,
-    progress: Option<&dyn WriteProgress>,
-    stream_above: u64,
-) -> Result<()> {
-    let control =
-        crate::write_progress::ResourceProgress::new(resources, progress.map(ProgressReporter));
-    let progress: Option<&dyn WriteProgress> =
-        (progress.is_some() || resources.has_cancellation()).then_some(&control);
-    crate::write_progress::check_cancelled(progress.map(ProgressReporter))?;
-    let encrypted = entries.iter().any(|entry| entry.password.is_some());
-    if encrypted && !entries.iter().all(|entry| entry.password.is_some()) {
-        return Err(Error::UnsupportedFeature {
-            version: options.target,
-            feature: "RAR 5 writer mixing encrypted and plain members",
-        });
-    }
     let shape = PlanShape::new()
         .compressed(true)
         .volumes(true)
         .filtered(extras.filter_policy != FilterPolicy::None);
-    // One option at a time, so a refusal names the one that was asked for.
-    // Quick open rides on the feature set, so `validate_plan` catches that one.
-    validate_plan(
-        options,
-        shape,
-        matches!(extras.filter_policy, FilterPolicy::Explicit(_)),
-    )?;
-    if extras.locked {
-        return Err(Error::InvalidArgument(
-            "archive lock flag is not supported in volume output",
-        ));
-    }
-    if extras.comment.is_some() {
-        crate::write_plan::validate_option(options.target, WriterOption::ArchiveComment, shape)?;
-    }
-    if extras.metadata.is_some() || extras.metadata_record.is_some() {
-        crate::write_plan::validate_option(options.target, WriterOption::ArchiveMetadata, shape)?;
-    }
-    // The volume preparation path does not carry redirection metadata.
-    if entries.iter().any(|entry| entry.redirection.is_some()) {
-        return Err(Error::InvalidArgument(
-            "symbolic links are not supported in volume output",
-        ));
-    }
-    // `prepare_volume_member` never reads a member's services, so a file
-    // comment asked for on a split set is refused here rather than dropped.
-    if entries.iter().any(|entry| !entry.services.is_empty()) {
-        crate::write_plan::validate_option(options.target, WriterOption::FileComment, shape)?;
-    }
-    // A set with no members produces no volumes at all: the writer would
-    // return success having never asked the sink for a single one.
-    if entries.is_empty() {
-        return Err(Error::InvalidArgument(
-            "RAR 5 volume writer needs at least one member",
-        ));
-    }
-    if let Some(percent) = extras.recovery_percent {
-        validate_recovery_percent(percent)?;
-    }
-    if options.features.header_encryption && !encrypted && extras.header_password.is_none() {
-        return Err(Error::NeedPassword);
-    }
-
-    engine::write_volumes_above(
+    let checks = || {
+        if extras.locked {
+            return Err(Error::InvalidArgument(
+                "archive lock flag is not supported in volume output",
+            ));
+        }
+        if extras.comment.is_some() {
+            crate::write_plan::validate_option(
+                options.target,
+                WriterOption::ArchiveComment,
+                shape,
+            )?;
+        }
+        if extras.metadata.is_some() || extras.metadata_record.is_some() {
+            crate::write_plan::validate_option(
+                options.target,
+                WriterOption::ArchiveMetadata,
+                shape,
+            )?;
+        }
+        if entries.iter().any(|entry| entry.copied.is_some()) {
+            return Err(Error::InvalidArgument(
+                "copied members are not supported in volume output",
+            ));
+        }
+        // The volume preparation path does not carry redirection metadata.
+        if entries.iter().any(|entry| entry.redirection.is_some()) {
+            return Err(Error::InvalidArgument(
+                "symbolic links are not supported in volume output",
+            ));
+        }
+        // `prepare_volume_member` never reads a member's services, so a file
+        // comment asked for on a split set is refused here rather than dropped.
+        if entries.iter().any(|entry| !entry.services.is_empty()) {
+            crate::write_plan::validate_option(options.target, WriterOption::FileComment, shape)?;
+        }
+        // A set with no members produces no volumes at all: the writer would
+        // return success having never asked the sink for a single one.
+        if entries.is_empty() {
+            return Err(Error::InvalidArgument(
+                "RAR 5 volume writer needs at least one member",
+            ));
+        }
+        Ok(())
+    };
+    write_planned(
         entries,
-        engine::EnginePlan {
-            compress: compression_plan(
-                options,
-                extras.filter_policy,
-                dictionary_reach(entries, options.features.solid),
-                resources.planning_memory_limit(),
-            )?,
-            recovery_percent: extras.recovery_percent,
-            header_encrypted: options.features.header_encryption,
-            header_password: extras.header_password,
-            archive_comment: None,
-            archive_metadata: None,
-            metadata_record: None,
-            locked: extras.locked,
-            // No volume writer emits the index, and `validate_plan` refuses a
-            // set that asks for one, so this is the only value that can get
-            // here rather than a decision taken quietly on the caller's behalf.
-            quick_open: false,
-            progress: progress.map(ProgressReporter),
-        },
-        volume_size,
-        sink,
+        options,
+        extras.clone(),
         resources,
-        stream_above,
+        progress.map(ProgressReporter),
+        shape,
+        checks,
+        |plan| engine::write_volumes(entries, plan, volume_size, sink, resources),
     )
 }
 
@@ -468,7 +495,7 @@ pub fn write_seekable_archive_with_progress<W: Write + Seek>(
         resources,
         progress.map(ProgressReporter),
         crate::write_stream::CallerOutput::seekable(output)
-            .streaming_above(crate::write_stream::STREAM_MEMBERS_ABOVE),
+            .streaming_above(crate::write_stream::stream_members_above()),
     )
 }
 
@@ -499,7 +526,7 @@ pub fn write_readable_archive_with_progress<W: Read + Write + Seek>(
         resources,
         progress.map(ProgressReporter),
         crate::write_stream::CallerOutput::readable(output)
-            .streaming_above(crate::write_stream::STREAM_MEMBERS_ABOVE),
+            .streaming_above(crate::write_stream::stream_members_above()),
     )
 }
 
@@ -529,58 +556,89 @@ fn write_archive_reporting(
     progress: Option<ProgressReporter<'_>>,
     output: crate::write_stream::CallerOutput<'_>,
 ) -> Result<()> {
+    let shape = PlanShape::new()
+        .compressed(true)
+        .filtered(extras.filter_policy != FilterPolicy::None);
+    write_planned(
+        entries,
+        options,
+        extras,
+        resources,
+        progress,
+        shape,
+        || Ok(()),
+        |plan| engine::write_archive(entries, plan, resources, output),
+    )
+}
+
+/// Checks a write and plans it, then hands the plan to `write`. A single
+/// archive and a volume set differ only in `shape`, the `checks` a set adds
+/// and what `write` sends the members to.
+#[allow(clippy::too_many_arguments)]
+fn write_planned(
+    entries: &[ArchiveEntry],
+    options: WriterOptions,
+    extras: ArchiveExtras<'_>,
+    resources: &WriterResources,
+    progress: Option<ProgressReporter<'_>>,
+    shape: PlanShape,
+    checks: impl FnOnce() -> Result<()>,
+    write: impl FnOnce(engine::EnginePlan<'_>) -> Result<()>,
+) -> Result<()> {
     let control = crate::write_progress::ResourceProgress::new(resources, progress);
     let progress =
         (progress.is_some() || resources.has_cancellation()).then_some(ProgressReporter(&control));
     crate::write_progress::check_cancelled(progress)?;
-    let encrypted = entries.iter().any(|entry| entry.password.is_some());
     if extras.metadata.is_some() && extras.metadata_record.is_some() {
         return Err(Error::InvalidArgument(
             "duplicate archive metadata settings",
         ));
     }
-    let recovery_percent = extras.recovery_percent;
+    // One option at a time, so a refusal names the one that was asked for.
+    // Quick open rides on the feature set, so `validate_plan` catches that one.
     validate_plan(
         options,
-        PlanShape::new()
-            .compressed(true)
-            .filtered(extras.filter_policy != FilterPolicy::None),
+        shape,
         matches!(extras.filter_policy, FilterPolicy::Explicit(_)),
     )?;
-    if let Some(percent) = recovery_percent {
+    checks()?;
+    if let Some(percent) = extras.recovery_percent {
         validate_recovery_percent(percent)?;
     }
+    // A solid member continues the dictionary of the one before it, which a
+    // copied member's packed data never filled.
+    if options.features.solid && entries.iter().any(|entry| entry.copied.is_some()) {
+        return Err(Error::InvalidArgument(
+            "copied members cannot be written into a solid archive",
+        ));
+    }
+    let encrypted = entries.iter().any(|entry| entry.password.is_some());
     if options.features.header_encryption && !encrypted && extras.header_password.is_none() {
         return Err(Error::NeedPassword);
     }
-    engine::write_archive(
-        entries,
-        engine::EnginePlan {
-            compress: compression_plan(
-                options,
-                extras.filter_policy,
-                dictionary_reach(entries, options.features.solid),
-                resources.planning_memory_limit(),
-            )?,
-            recovery_percent,
-            header_encrypted: options.features.header_encryption,
-            header_password: extras.header_password,
-            archive_comment: match (extras.comment, extras.comment_password) {
-                (Some(data), Some(password)) => {
-                    Some(engine::ArchiveCommentPlan::Encrypted { data, password })
-                }
-                (Some(data), None) => Some(engine::ArchiveCommentPlan::Plain(data)),
-                (None, _) => None,
-            },
-            archive_metadata: extras.metadata,
-            metadata_record: extras.metadata_record,
-            locked: extras.locked,
-            quick_open: options.features.quick_open,
-            progress,
+    write(engine::EnginePlan {
+        compress: compression_plan(
+            options,
+            extras.filter_policy,
+            dictionary_reach(entries, options.features.solid),
+            resources.planning_memory_limit(),
+        )?,
+        recovery_percent: extras.recovery_percent,
+        header_encrypted: options.features.header_encryption,
+        header_password: extras.header_password,
+        archive_comment: match (extras.comment, extras.comment_password) {
+            (Some(data), Some(password)) => {
+                Some(engine::ArchiveCommentPlan::Encrypted { data, password })
+            }
+            (Some(data), None) => Some(engine::ArchiveCommentPlan::Plain(data)),
+            (None, _) => None,
         },
-        resources,
-        output,
-    )
+        archive_metadata: extras.metadata,
+        metadata_record: extras.metadata_record,
+        locked: extras.locked,
+        quick_open: options.features.quick_open,
+        progress,
+    })
 }
 
 /// How far one dictionary has to reach for these members.
@@ -591,14 +649,13 @@ fn write_archive_reporting(
 /// source that cannot say how long it is takes the largest window the writer
 /// fits on its own, rather than the smallest.
 fn dictionary_reach(entries: &[ArchiveEntry], solid: bool) -> u64 {
-    let sizes = entries
-        .iter()
-        .map(|entry| entry.source.len().unwrap_or(u64::MAX));
-    if solid {
-        sizes.fold(0u64, u64::saturating_add)
-    } else {
-        sizes.max().unwrap_or(0)
-    }
+    crate::write_plan::dictionary_reach(
+        entries
+            .iter()
+            .filter(|entry| entry.copied.is_none())
+            .map(|entry| entry.source.len().unwrap_or(u64::MAX)),
+        solid,
+    )
 }
 
 fn compression_plan(
@@ -614,11 +671,8 @@ fn compression_plan(
     // claims.
     let reach = if method == 0 { 0 } else { content };
     let dictionary_size = dictionary_size_for_options(options, reach, memory_limit)?;
-    let candidates = encode_option_candidates_for_level(
-        options.compression_level,
-        options.tuning,
-        dictionary_size,
-    )?;
+    let candidates =
+        encode_option_candidates_for_level(options.compression_level, dictionary_size)?;
     let encode_options = *candidates.first().ok_or(Error::WriterFailure(
         "RAR 5 compression level has no encoder options",
     ))?;
@@ -635,12 +689,7 @@ fn compression_plan(
     })
 }
 
-/// Large enough to cut read syscalls and let BLAKE2sp split across two threads.
-const STORED_BLOCK: u64 = 1024 * 1024;
-
-fn stored_block_len(len: u64) -> usize {
-    len.clamp(1, STORED_BLOCK) as usize
-}
+use crate::write_stream::stored_block_len;
 
 /// The source's CRC32, and its BLAKE2sp hash when `blake2sp` asks for one.
 fn source_integrity(
@@ -1130,6 +1179,14 @@ fn validate_entry(entry: &ArchiveEntry) -> Result<()> {
             "directory entries cannot carry file contents",
         ));
     }
+    if let Some(copied) = &entry.copied {
+        if entry.is_directory || entry.redirection.is_some() || entry.source.len()? != copied.len()
+        {
+            return Err(Error::InvalidArgument(
+                "a copied member must be a file whose source is its packed data",
+            ));
+        }
+    }
     if let Some(times) = entry.file_times {
         times.encode()?;
         if entry.mtime_nanoseconds.is_some() || (entry.mtime.is_some() && times.modified.is_some())
@@ -1393,17 +1450,6 @@ mod tests {
         }
 
         let plain = simple_entry(b"payload");
-        let encrypted = simple_entry(b"payload").with_password(b"secret");
-        assert_eq!(
-            reject(
-                &[encrypted, plain.clone()],
-                super::WriterOptions::default(),
-                super::ArchiveExtras::default(),
-            )
-            .kind(),
-            crate::ErrorKind::UnsupportedFeature
-        );
-
         let locked = super::ArchiveExtras {
             locked: true,
             ..Default::default()
@@ -1971,48 +2017,6 @@ mod tests {
     }
 
     #[test]
-    fn a_named_rar7_dictionary_is_the_most_the_writer_uses() {
-        const MIB: u64 = 1024 * 1024;
-        const GIB: u64 = 1024 * MIB;
-        let options = |named: u64| {
-            WriterOptions::new(ArchiveVersion::Rar70, FeatureSet::store_only())
-                .with_compression_level(3)
-                .with_dictionary_size(named)
-        };
-        let fitted = |named: u64, content: u64| {
-            dictionary_size_for_options(options(named), content, u64::MAX).unwrap()
-        };
-
-        // Fitted as the RAR 5 path fits its own choice, without the level's cap.
-        assert_eq!(fitted(4224 * MIB, 0), 128 * 1024);
-        assert_eq!(fitted(4224 * MIB, 64 * 1024), 128 * 1024);
-        assert_eq!(fitted(4224 * MIB, 200_000), 256 * 1024);
-        assert_eq!(fitted(4224 * MIB, 64 * MIB), 128 * MIB);
-        assert_eq!(fitted(4224 * MIB, 3 * GIB), 4 * GIB);
-        // Only data that reaches past 4 GiB keeps a dictionary over it, and a
-        // source of unknown length keeps the named size.
-        assert_eq!(fitted(4224 * MIB, 4 * GIB), 4224 * MIB);
-        assert_eq!(fitted(4224 * MIB, u64::MAX), 4224 * MIB);
-        // A size between two powers of two stands once the one below it is
-        // too small.
-        assert_eq!(fitted(192 * 1024, 100 * 1024), 128 * 1024);
-        assert_eq!(fitted(192 * 1024, 128 * 1024), 192 * 1024);
-
-        // Every fitted size of 4 GiB or less is written as a v50 member.
-        for (named, content) in [(4224 * MIB, 3 * GIB), (192 * 1024, 100 * 1024)] {
-            let size = fitted(named, content);
-            assert_eq!(rar50_algorithm_version(options(named), size).unwrap(), 0);
-        }
-        assert_eq!(
-            rar50_algorithm_version(options(4224 * MIB), fitted(4224 * MIB, 4 * GIB)).unwrap(),
-            1
-        );
-
-        // The named size is checked before it is fitted.
-        assert!(dictionary_size_for_options(options(100 * 1024), 0, u64::MAX).is_err());
-    }
-
-    #[test]
     fn the_cap_on_a_fitted_dictionary_climbs_with_the_level() {
         let plenty = 64 * 1024 * 1024;
         let capped = |level: u8| {
@@ -2024,20 +2028,8 @@ mod tests {
         assert_eq!(capped(1), 1024 * 1024);
         assert_eq!(capped(2), 1024 * 1024);
         assert_eq!(capped(3), 4 * 1024 * 1024);
-        assert_eq!(capped(4), 8 * 1024 * 1024);
+        assert_eq!(capped(4), 4 * 1024 * 1024);
         assert_eq!(capped(5), 16 * 1024 * 1024);
-
-        let rar_like = |level: u8| {
-            let options = WriterOptions::new(ArchiveVersion::Rar50, FeatureSet::store_only())
-                .with_compression_level(level)
-                .with_tuning(crate::CompressionTuning::RarLike);
-            dictionary_size_for_options(options, plenty, u64::MAX).expect("a legal dictionary")
-        };
-        assert_eq!(rar_like(1), 1024 * 1024);
-        assert_eq!(rar_like(2), 1024 * 1024);
-        assert_eq!(rar_like(3), 4 * 1024 * 1024);
-        assert_eq!(rar_like(4), 4 * 1024 * 1024);
-        assert_eq!(rar_like(5), 8 * 1024 * 1024);
 
         // An absent level is the default level, and picks the same window it
         // would if the default had been spelled out.
@@ -2189,7 +2181,7 @@ mod tests {
     #[test]
     fn every_level_keeps_its_dictionary_under_the_default_plan() {
         let limit = crate::WriterResources::default().planning_memory_limit();
-        for (level, megabytes) in [(1, 1), (2, 1), (3, 4), (4, 8), (5, 16)] {
+        for (level, megabytes) in [(1, 1), (2, 1), (3, 4), (4, 4), (5, 16)] {
             let options = WriterOptions::new(ArchiveVersion::Rar50, FeatureSet::store_only())
                 .with_compression_level(level);
             assert_eq!(
@@ -2315,10 +2307,12 @@ mod tests {
             }
         };
 
-        Rar50Writer::new(WriterOptions::new(
-            ArchiveVersion::Rar70,
-            FeatureSet::default(),
-        ))
+        // Level 4 trial-encodes its filters, so the search makes passes of
+        // its own over this one-block member.
+        Rar50Writer::new(
+            WriterOptions::new(ArchiveVersion::Rar70, FeatureSet::default())
+                .with_compression_level(4),
+        )
         .entries([entry].to_vec())
         .filter_policy(FilterPolicy::Auto)
         .progress(&reporter)
@@ -2593,7 +2587,10 @@ mod tests {
         )
         .unwrap();
         let mut parallel = Vec::new();
-        prepared[0].packed.copy_to(&mut parallel).unwrap();
+        prepared[0]
+            .packed
+            .copy_to(&mut parallel, &crate::WriterResources::default())
+            .unwrap();
         assert_eq!(parallel, serial);
     }
 
@@ -2910,8 +2907,7 @@ mod tests {
 
     #[test]
     fn writer_uses_rar7_dictionary_fields_when_size_needs_v1_encoding() {
-        // More than 128 KiB, so the named size is not fitted down to it.
-        let data = b"RAR7 dictionary-size writer option fixture".repeat(3200);
+        let data = b"RAR7 dictionary-size writer option fixture".repeat(64);
         let options =
             WriterOptions::new(crate::ArchiveVersion::Rar70, crate::FeatureSet::default())
                 .with_dictionary_size(192 * 1024);
@@ -3010,35 +3006,12 @@ mod tests {
 
     #[test]
     fn every_level_encodes_the_member_once() {
-        for tuning in [
-            crate::CompressionTuning::Rars,
-            crate::CompressionTuning::RarLike,
-        ] {
-            for level in 0..=5u8 {
-                let candidates = encode_option_candidates_for_level(
-                    Some(level),
-                    tuning,
-                    DEFAULT_RAR50_DICTIONARY_SIZE,
-                )
-                .unwrap();
-                assert_eq!(candidates.len(), 1, "level {level} encodes more than once");
-            }
+        for level in 0..=5u8 {
+            let candidates =
+                encode_option_candidates_for_level(Some(level), DEFAULT_RAR50_DICTIONARY_SIZE)
+                    .unwrap();
+            assert_eq!(candidates.len(), 1, "level {level} encodes more than once");
         }
-    }
-
-    #[test]
-    fn a_filter_screen_does_not_pay_for_the_optimal_parse() {
-        use crate::filter_search::FilterSearch;
-
-        let search = crate::rar50::write::filter_policy::Rar50Search {
-            algorithm_version: 0,
-        };
-        let five = encode_options_for_level(Some(5), DEFAULT_RAR50_DICTIONARY_SIZE).unwrap();
-        let screen = search.screen_options(five);
-
-        assert!(!screen.optimal_parse);
-        assert_eq!(screen.max_match_candidates, five.max_match_candidates);
-        assert_eq!(screen.max_match_distance, five.max_match_distance);
     }
 
     #[test]

@@ -16,7 +16,7 @@ pub fn write_stored_volumes_to(
     progress: Option<&dyn WriteProgress>,
 ) -> Result<()> {
     let mut member = Member::from_streaming(entry);
-    // This entry point predates directory members and has always written a file.
+    // A stored volume set holds one file, whatever the attribute word says.
     member.is_directory = false;
     split_members(
         &[member],
@@ -91,18 +91,12 @@ pub(crate) fn write_retained_volumes_to(
     resources: &WriterResources,
     progress: Option<&dyn WriteProgress>,
 ) -> Result<()> {
-    let members: Vec<_> = entries
-        .iter()
-        .map(|entry| {
-            let mut member = Member::from_file(&entry.file);
-            if let Some(source) = entry.source {
-                member.bytes = MemberBytes::NamedSource(source, entry.file.name);
-            }
-            member.unicode_name = entry.metadata.unicode_name;
-            member.is_directory = entry.metadata.is_directory;
-            member
-        })
-        .collect();
+    if entries.iter().any(|entry| entry.copied.is_some()) {
+        return Err(Error::InvalidArgument(
+            "copied members are not supported in volume output",
+        ));
+    }
+    let members: Vec<_> = entries.iter().map(Member::from_builder_entry).collect();
     split_members(
         &members,
         options,
@@ -115,33 +109,10 @@ pub(crate) fn write_retained_volumes_to(
     )
 }
 
+/// Members larger than [`stream_members_above`] are coded into the volumes
+/// as they are read.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn split_members(
-    members: &[Member<'_>],
-    options: WriterOptions,
-    coding: &MemberCoding,
-    archive_comment: Option<&[u8]>,
-    volume_size: usize,
-    sink: &mut dyn VolumeSink,
-    resources: &WriterResources,
-    progress: Option<&dyn WriteProgress>,
-) -> Result<()> {
-    split_members_above(
-        members,
-        options,
-        coding,
-        archive_comment,
-        volume_size,
-        sink,
-        resources,
-        progress,
-        STREAM_MEMBERS_ABOVE,
-    )
-}
-
-/// Members larger than `stream_above` are coded into the volumes as they are read.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn split_members_above(
     members: &[Member<'_>],
     mut options: WriterOptions,
     coding: &MemberCoding,
@@ -150,8 +121,8 @@ pub(super) fn split_members_above(
     sink: &mut dyn VolumeSink,
     resources: &WriterResources,
     progress: Option<&dyn WriteProgress>,
-    stream_above: u64,
 ) -> Result<()> {
+    let stream_above = stream_members_above();
     let control =
         crate::write_progress::ResourceProgress::new(resources, progress.map(ProgressReporter));
     let progress = ProgressReporter(&control);
@@ -169,9 +140,8 @@ pub(super) fn split_members_above(
     // Level 0 stores every member, so each is written from its own bytes as a
     // stored one is, rather than loaded and handed back as a copy of itself.
     // The set is still a compressed one: its headers are unchanged.
-    let codes = level_coding(options, coding).compresses();
-    let mut total_bytes = 0u64;
-    let mut largest_member = 0u64;
+    let codes = coding.at_level(options.compression_level).compresses();
+    let mut sizes = Vec::with_capacity(members.len());
     for member in members {
         let len = member.unpacked_size().map_err(|error| {
             crate::write_stream::member_error(error, member.name, "reading source")
@@ -195,9 +165,11 @@ pub(super) fn split_members_above(
                 feature: "volume_file_comment",
             });
         }
-        total_bytes = total_bytes.saturating_add(len);
-        largest_member = largest_member.max(len);
+        sizes.push(len);
     }
+    let total_bytes = sizes
+        .iter()
+        .fold(0u64, |total, &size| total.saturating_add(size));
     let header_password = if options.features.header_encryption {
         validate_header_encrypted_archive_options(
             options.target,
@@ -223,9 +195,8 @@ pub(super) fn split_members_above(
         return Err(Error::InvalidArgument("volume size must be non-zero"));
     }
     let solid = options.features.solid && compresses;
-    if compresses && options.dictionary_size.is_none() {
-        // A solid run is one stream, so its window reaches back across members.
-        let reach = if solid { total_bytes } else { largest_member };
+    if options.dictionary_size.is_none() {
+        let reach = crate::write_plan::dictionary_reach(sizes, solid);
         options.dictionary_size = Some(fitted_dictionary_size(options.target, reach));
     }
 
@@ -234,14 +205,7 @@ pub(super) fn split_members_above(
     } else {
         WriteOperation::Emission
     };
-    let total_work = total_bytes;
-    progress.report(WriteProgressEvent::OperationStarted {
-        operation,
-        total_bytes: Some(total_work),
-        total_entries: Some(members.len()),
-        pass: 1,
-    });
-    let work = WorkTracker::new(Some(progress), operation, total_work);
+    let work = WorkTracker::operation(Some(progress), operation, total_bytes, members.len());
     let mut solid_encoder = if solid && codes {
         Some(SolidEncoder::for_chain(
             members,
@@ -287,60 +251,45 @@ pub(super) fn split_members_above(
             progress,
         )
     };
-    for (member, &reserve) in members.iter().zip(&reserves) {
+    // Packs one prepared member into the set, in order, on this thread.
+    let mut emit = |member: &Member<'_>,
+                    reserve: u64,
+                    prepared: VolumePrepared<'_>,
+                    solid_encoder: &mut Option<SolidEncoder>|
+     -> Result<()> {
         let name = member.name;
-        let streams = codes
-            && streams_member(member, options, coding, stream_above).map_err(|error| {
-                crate::write_stream::member_error(error, name, "preparing volume member")
-            })?;
-        if streams {
-            let packer = match &mut packer {
-                Some(packer) => packer,
-                None => packer.insert(open_packer(name)?),
-            };
-            let method = stream_member_into(
-                packer,
-                member,
-                options,
-                coding,
-                &mut data_keys,
-                solid.then_some(SolidLink {
-                    encoder: &mut solid_encoder,
-                    continues: solid_run_has_member,
-                }),
-                resources,
-                &work,
-            )
-            .map_err(|error| {
-                crate::write_stream::member_error(error, name, "compressing volume member")
-            })?;
-            // A streamed member is never empty, so only storing it ends the run.
-            solid_run_has_member = method != 0x30;
-            continue;
-        }
-        // A member its samples say will not compress is copied into the set
-        // as a stored member is, never loaded.
-        let sampled_store = codes
-            && samples_say_store(member, options, coding, Some(resources), &work).map_err(
-                |error| crate::write_stream::member_error(error, name, "preparing volume member"),
-            )?;
-        let encoded = if codes && !member.is_directory && !sampled_store {
-            Some(
-                encode_member(
+        let (encoded, sampled_store, held) = match prepared {
+            VolumePrepared::Streams(admitted) => {
+                let packer = match &mut packer {
+                    Some(packer) => packer,
+                    None => packer.insert(open_packer(name)?),
+                };
+                let method = stream_member_into(
+                    packer,
                     member,
                     options,
                     coding,
-                    &mut solid_encoder,
-                    false,
+                    &mut data_keys,
+                    solid.then_some(SolidLink {
+                        encoder: solid_encoder,
+                        continues: solid_run_has_member,
+                    }),
                     resources,
+                    admitted,
                     &work,
                 )
                 .map_err(|error| {
                     crate::write_stream::member_error(error, name, "compressing volume member")
-                })?,
-            )
-        } else {
-            None
+                })?;
+                // A streamed member is never empty, so only storing it ends the run.
+                solid_run_has_member = method != 0x30;
+                return Ok(());
+            }
+            VolumePrepared::Coded {
+                encoded,
+                sampled_store,
+                held,
+            } => (encoded, sampled_store, held),
         };
         // The member's charge goes once its last fragment is written.
         let (packed, unpacked_size, method, final_crc, _held) = match encoded {
@@ -351,11 +300,14 @@ pub(super) fn split_members_above(
                 file_crc,
                 held,
             }) => (Some(packed), unpacked_size, method, file_crc, held),
-            Some(_) => {
-                return Err(Error::WriterFailure(
-                    "compressed volume member came back uncoded",
-                ))
-            }
+            // Stored as it stands: its own bytes go into the volumes.
+            Some(EncodedMember {
+                payload: MemberPayload::Borrowed(_) | MemberPayload::Copied(_),
+                method,
+                unpacked_size,
+                file_crc,
+                held,
+            }) => (None, unpacked_size, method, file_crc, held),
             None => {
                 let len = member.unpacked_size()?;
                 if member.is_directory && len != 0 {
@@ -365,13 +317,6 @@ pub(super) fn split_members_above(
                         "preparing volume member",
                     ));
                 }
-                // Copied as a stored member is, so charged as one in a single
-                // archive is: for the buffer it goes through.
-                let held = member_charge(member, options, &MemberCoding::Stored, len, None)?
-                    .map(|charge| {
-                        resources.acquire_serialising_cancellable(charge, &|| work.is_cancelled())
-                    })
-                    .transpose()?;
                 (None, len, 0x30, None, held)
             }
         };
@@ -391,7 +336,10 @@ pub(super) fn split_members_above(
             CipherPlan::new(options.target, member.password, &mut data_keys).map_err(|error| {
                 crate::write_stream::member_error(error, name, "encrypting volume member")
             })?;
-        let packed_source_len = bytes.len()?;
+        let packed_source_len = match &packed {
+            Some(packed) => packed.len() as u64,
+            None => member.unpacked_size()?,
+        };
         let packed_len = cipher.packed_len(packed_source_len)?;
         let stored_work = (!codes || sampled_store).then_some(&work);
         let payload = PackedStream::open(
@@ -407,7 +355,6 @@ pub(super) fn split_members_above(
         let volume_member = VolumeMember {
             head: FragmentHead {
                 name,
-                unicode_name: member.unicode_name,
                 target: options.target,
                 unpacked_size,
                 file_time: member.file_time,
@@ -439,17 +386,138 @@ pub(super) fn split_members_above(
             .as_mut()
             .expect("opened above")
             .write_member(volume_member, reserve)?;
+        Ok(())
+    };
+    if solid_encoder.is_none() && codes {
+        // Independent members are prepared side by side and packed in order.
+        // Each is charged as it is let in, and keeps the charge until it is
+        // packed; only a member let in with nothing held waits for room.
+        // A streamed member is coded as it is packed, and spreads its coding
+        // across the pool only when nothing else runs, so nothing is let in
+        // behind it until it is packed.
+        let streaming = std::cell::Cell::new(false);
+        let indices: Vec<usize> = (0..members.len()).collect();
+        crate::parallel::map_slice_windowed(
+            &indices,
+            crate::parallel::sliding_window(),
+            // A member that streams is coded as it is written.
+            true,
+            |&index, opens| {
+                if streaming.get() && !opens {
+                    return Ok(None);
+                }
+                let member = &members[index];
+                let admitted = admit_to_window(
+                    member,
+                    options,
+                    coding,
+                    Some(stream_above),
+                    resources,
+                    &work,
+                    opens,
+                )
+                .map_err(|error| {
+                    crate::write_stream::member_error(error, member.name, "preparing volume member")
+                })?;
+                if admitted
+                    .as_ref()
+                    .is_some_and(|admitted| admitted.unpacked_size.is_none())
+                {
+                    streaming.set(true);
+                }
+                Ok(admitted)
+            },
+            |&index, admitted| {
+                let member = &members[index];
+                prepare_independent(member, options, coding, admitted, resources, &work).map_err(
+                    |error| {
+                        crate::write_stream::member_error(
+                            error,
+                            member.name,
+                            "compressing volume member",
+                        )
+                    },
+                )
+            },
+            |&index, prepared| {
+                if matches!(prepared, VolumePrepared::Streams(_)) {
+                    streaming.set(false);
+                }
+                emit(&members[index], reserves[index], prepared, &mut None)
+            },
+        )?;
+    } else {
+        for (member, &reserve) in members.iter().zip(&reserves) {
+            let name = member.name;
+            let streams = codes
+                && streams_member(member, options, coding, stream_above).map_err(|error| {
+                    crate::write_stream::member_error(error, name, "preparing volume member")
+                })?;
+            if streams {
+                emit(
+                    member,
+                    reserve,
+                    VolumePrepared::Streams(None),
+                    &mut solid_encoder,
+                )?;
+                continue;
+            }
+            // A member its samples say will not compress is copied into the set
+            // as a stored member is, never loaded.
+            let sampled_store = codes
+                && samples_say_store(member, options, coding, Some(resources), &work).map_err(
+                    |error| {
+                        crate::write_stream::member_error(error, name, "preparing volume member")
+                    },
+                )?;
+            let encoded = if codes && !member.is_directory && !sampled_store {
+                Some(
+                    encode_member(
+                        member,
+                        options,
+                        coding,
+                        &mut solid_encoder,
+                        false,
+                        resources,
+                        &work,
+                    )
+                    .map_err(|error| {
+                        crate::write_stream::member_error(error, name, "compressing volume member")
+                    })?,
+                )
+            } else {
+                None
+            };
+            // Copied as a stored member is, so charged as one in a single
+            // archive is: for the buffer it goes through.
+            let held = match encoded {
+                Some(_) => None,
+                None => member_charge(
+                    member,
+                    options,
+                    &MemberCoding::Stored,
+                    member.unpacked_size()?,
+                    None,
+                )?
+                .map(|charge| {
+                    resources.acquire_serialising_cancellable(charge, &|| work.is_cancelled())
+                })
+                .transpose()?,
+            };
+            emit(
+                member,
+                reserve,
+                VolumePrepared::Coded {
+                    encoded,
+                    sampled_store,
+                    held,
+                },
+                &mut solid_encoder,
+            )?;
+        }
     }
     packer.expect("a set with data has a member").finish()?;
-    if !work.finish() {
-        return Err(Error::Cancelled);
-    }
-    progress.report(WriteProgressEvent::OperationFinished {
-        operation,
-        total_bytes: Some(total_work),
-        total_entries: Some(members.len()),
-        pass: 1,
-    });
+    work.finish_operation()?;
     crate::write_progress::check_cancelled(Some(progress))
 }
 
@@ -481,7 +549,7 @@ fn header_len_bound(member: &Member<'_>, target: ArchiveVersion) -> Result<u64> 
         &mut header,
         &FileRecord {
             head_type: FILE_HEAD,
-            name: member.unicode_name.unwrap_or(member.name),
+            name: member.name,
             unpacked_size,
             file_crc: 0,
             // Coding or cipher padding can make the packed size the larger.
@@ -503,8 +571,6 @@ fn header_len_bound(member: &Member<'_>, target: ArchiveVersion) -> Result<u64> 
 /// What every fragment header of a member says, apart from the fragment's size and CRC.
 struct FragmentHead<'a> {
     name: &'a [u8],
-    /// The `FHD_UNICODE` name field written in place of `name`, if any.
-    unicode_name: Option<&'a [u8]>,
     target: ArchiveVersion,
     unpacked_size: u64,
     file_time: u32,
@@ -532,15 +598,12 @@ impl FragmentHead<'_> {
         if split_after {
             flags |= FHD_SPLIT_AFTER;
         }
-        if self.unicode_name.is_some() {
-            flags |= FHD_UNICODE;
-        }
         let mut header = Vec::new();
         write_file_header(
             &mut header,
             &FileRecord {
                 head_type: FILE_HEAD,
-                name: self.unicode_name.unwrap_or(self.name),
+                name: self.name,
                 unpacked_size: self.unpacked_size,
                 file_crc,
                 packed_size,
@@ -929,12 +992,12 @@ fn stream_member_into(
     data_keys: &mut DataKeys,
     solid: Option<SolidLink<'_>>,
     resources: &WriterResources,
+    admitted: Option<MemoryPermit>,
     progress: &WorkTracker<'_>,
 ) -> Result<u8> {
     let mut out = StreamedFragments {
         head: FragmentHead {
             name: member.name,
-            unicode_name: member.unicode_name,
             target: options.target,
             unpacked_size: member.unpacked_size()?,
             file_time: member.file_time,
@@ -956,8 +1019,8 @@ fn stream_member_into(
         committed: false,
         held: Vec::new(),
     };
-    stream_member(
-        &mut out, member, options, coding, data_keys, solid, resources, progress,
+    stream_member_admitted(
+        &mut out, member, options, coding, data_keys, solid, resources, admitted, progress,
     )
 }
 
@@ -1366,4 +1429,63 @@ impl<'a> PackedStream<'a> {
         self.position = 0;
         Ok(())
     }
+}
+
+/// A member ready to pack into a volume set.
+enum VolumePrepared<'a> {
+    /// Coded into the volumes as it is read, with the charge it was let in with.
+    Streams(Option<MemoryPermit>),
+    /// Coded whole, or `None` to copy its own bytes; `held` charges a copy.
+    Coded {
+        encoded: Option<EncodedMember<'a>>,
+        sampled_store: bool,
+        held: Option<MemoryPermit>,
+    },
+}
+
+/// Prepares a member that codes alone, under the charge it was let in with.
+fn prepare_independent<'a>(
+    member: &Member<'a>,
+    options: WriterOptions,
+    coding: &MemberCoding,
+    admitted: Admitted,
+    resources: &WriterResources,
+    work: &WorkTracker<'_>,
+) -> Result<VolumePrepared<'a>> {
+    let Some(unpacked_size) = admitted.unpacked_size else {
+        return Ok(VolumePrepared::Streams(admitted.permit));
+    };
+    let mut held = admitted.permit;
+    // A member its samples say will not compress is copied into the set as
+    // a stored member is, never loaded, and keeps the charge a copy needs.
+    let sampled_store = samples_say_store(member, options, coding, None, work)?;
+    if sampled_store || member.is_directory {
+        let charge = member_charge(member, options, &MemberCoding::Stored, unpacked_size, None)?;
+        match (charge, &mut held) {
+            (Some(charge), Some(permit)) => permit.shrink_to(charge),
+            (None, _) => held = None,
+            (Some(_), None) => {}
+        }
+        return Ok(VolumePrepared::Coded {
+            encoded: None,
+            sampled_store,
+            held,
+        });
+    }
+    let encoded = encode_measured(
+        member,
+        options,
+        coding,
+        &mut None,
+        unpacked_size,
+        false,
+        held,
+        resources,
+        work,
+    )?;
+    Ok(VolumePrepared::Coded {
+        encoded: Some(encoded),
+        sampled_store,
+        held: None,
+    })
 }

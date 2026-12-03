@@ -33,13 +33,7 @@ impl Write for Sink {
     }
 }
 fn archive(version: ArchiveVersion, filter: Option<FilterKind>) -> (Archive, Vec<u8>) {
-    // A RAR 7 member gets more than 128 KiB, so it keeps its 192 KiB dictionary.
-    let lines = if version == ArchiveVersion::Rar70 {
-        2200
-    } else {
-        64
-    };
-    let data = b"independent buffered dictionary filter member repeated bytes\n".repeat(lines);
+    let data = b"independent buffered dictionary filter member repeated bytes\n".repeat(64);
     let mut writer = Rar50Writer::new(
         WriterOptions::new(version, hashed())
             .with_compression_level(1)
@@ -255,6 +249,7 @@ fn independent_history_worker_limited_keeps_original_attempts_callbacks_and_erro
                     file,
                     u64::MAX,
                     actual_options,
+                    crate::extraction_links::LinkMode::Skip,
                     false,
                     &actual,
                 ));

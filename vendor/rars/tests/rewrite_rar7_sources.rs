@@ -1,3 +1,7 @@
+//! Archives RAR 7.23 for macOS made from two generated text files
+//! (`first.txt`, 2999 bytes; `second.txt`, 1999 bytes):
+//! `rar a -ma5 -m3 first.txt second.txt`, and the same with
+//! `-qo+ -rr5% -zcomment.txt` for the one with services.
 #![cfg(feature = "write")]
 #![cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 

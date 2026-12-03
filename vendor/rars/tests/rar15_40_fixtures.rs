@@ -1,3 +1,5 @@
+#[path = "support/data.rs"]
+mod data;
 #[path = "support/fixtures.rs"]
 mod fixtures;
 #[path = "support/scratch.rs"]
@@ -10,9 +12,9 @@ use fixtures::fixture;
 use sinks::Capture;
 
 use rars::crc32::crc32;
-use rars::rar15_40::{extract_volumes_to, Archive, Block, NewSubKind};
+use rars::rar15_40::{extract_volumes_to, Archive, Block, ExtractedEntryMeta, NewSubKind};
 #[cfg(feature = "recovery")]
-use rars::rar15_40::{repair_rev3_volumes_to, ProtectHeader, Rev3Volume};
+use rars::rar15_40::{repair_rev3_volumes_to, ProtectHeader};
 #[cfg(feature = "write")]
 use rars::rar15_40::{
     write_compressed_archive, write_compressed_archive_with_comment, write_compressed_volumes,
@@ -82,6 +84,19 @@ struct CollectedEntry {
     attr: u32,
     host_os: u8,
     is_directory: bool,
+}
+
+impl CollectedEntry {
+    fn new((meta, data): (ExtractedEntryMeta, Vec<u8>)) -> Self {
+        Self {
+            name: meta.name,
+            data,
+            file_time: meta.file_time,
+            attr: meta.attr,
+            host_os: meta.host_os,
+            is_directory: meta.is_directory,
+        }
+    }
 }
 
 /// A DOS timestamp steps in two seconds and holds nothing smaller, so the
@@ -184,24 +199,8 @@ fn collect_extract_with_password(
     archive: &Archive,
     password: Option<&[u8]>,
 ) -> Result<Vec<CollectedEntry>, Error> {
-    let entries = RefCell::new(Vec::new());
-    archive.extract_to(read_options(password), |meta| {
-        let data = Rc::new(RefCell::new(Vec::new()));
-        entries.borrow_mut().push((meta.clone(), Rc::clone(&data)));
-        Ok(Box::new(Capture(data)))
-    })?;
-    Ok(entries
-        .into_inner()
-        .into_iter()
-        .map(|(meta, data)| CollectedEntry {
-            name: meta.name,
-            data: data.borrow().clone(),
-            file_time: meta.file_time,
-            attr: meta.attr,
-            host_os: meta.host_os,
-            is_directory: meta.is_directory,
-        })
-        .collect())
+    let entries = sinks::collect(|open| archive.extract_to(read_options(password), open))?;
+    Ok(entries.into_iter().map(CollectedEntry::new).collect())
 }
 
 fn collect_file(
@@ -216,18 +215,9 @@ fn collect_file_with_password(
     file: &rars::rar15_40::FileHeader,
     password: Option<&[u8]>,
 ) -> Result<CollectedEntry, Error> {
-    let meta = file.metadata();
     let data = Rc::new(RefCell::new(Vec::new()));
     file.write_to(archive, password, &mut Capture(Rc::clone(&data)))?;
-    let data = data.borrow().clone();
-    Ok(CollectedEntry {
-        name: meta.name,
-        data,
-        file_time: meta.file_time,
-        attr: meta.attr,
-        host_os: meta.host_os,
-        is_directory: meta.is_directory,
-    })
+    Ok(CollectedEntry::new((file.metadata(), data.take())))
 }
 
 fn collect_extract_volumes(archives: &[Archive]) -> Result<Vec<CollectedEntry>, Error> {
@@ -238,24 +228,9 @@ fn collect_extract_volumes_with_password(
     archives: &[Archive],
     password: Option<&[u8]>,
 ) -> Result<Vec<CollectedEntry>, Error> {
-    let entries = RefCell::new(Vec::new());
-    extract_volumes_to(archives, read_options(password), |meta| {
-        let data = Rc::new(RefCell::new(Vec::new()));
-        entries.borrow_mut().push((meta.clone(), Rc::clone(&data)));
-        Ok(Box::new(Capture(data)))
-    })?;
-    Ok(entries
-        .into_inner()
-        .into_iter()
-        .map(|(meta, data)| CollectedEntry {
-            name: meta.name,
-            data: data.borrow().clone(),
-            file_time: meta.file_time,
-            attr: meta.attr,
-            host_os: meta.host_os,
-            is_directory: meta.is_directory,
-        })
-        .collect())
+    let entries =
+        sinks::collect(|open| extract_volumes_to(archives, read_options(password), open))?;
+    Ok(entries.into_iter().map(CollectedEntry::new).collect())
 }
 
 fn read_options(password: Option<&[u8]>) -> ArchiveReadOptions<'_> {
@@ -317,13 +292,19 @@ fn run_reference_unrar(reference: &ReferenceUnrar, archive_path: &Path) -> std::
 #[cfg(feature = "recovery")]
 fn repair_rev3_volumes(
     data_volumes: &[Option<&[u8]>],
-    recovery_volumes: &[Rev3Volume<'_>],
+    recovery_count: usize,
+    recovery_volumes: &[(usize, &[u8])],
 ) -> Result<Vec<Vec<u8>>, Error> {
     let mut repaired = Vec::new();
-    repair_rev3_volumes_to(data_volumes, recovery_volumes, |_, bytes| {
-        repaired.push(bytes.to_vec());
-        Ok(())
-    })?;
+    repair_rev3_volumes_to(
+        data_volumes,
+        recovery_count,
+        recovery_volumes,
+        |_, bytes| {
+            repaired.push(bytes.to_vec());
+            Ok(())
+        },
+    )?;
     Ok(repaired)
 }
 
@@ -3113,15 +3094,7 @@ fn writes_solid_rar20_archive_across_table_boundary_and_multiple_history_members
 #[test]
 #[cfg(feature = "write")]
 fn compressed_rar29_writer_stores_incompressible_member_when_smaller() {
-    let mut state = 0x1234_5678u32;
-    let data: Vec<_> = (0..8192)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            state as u8
-        })
-        .collect();
+    let data = data::xorshift(8192, 0x1234_5678);
     let entries = [FileEntry {
         name: b"randomish.bin",
         data: &data,
@@ -3149,15 +3122,7 @@ fn compressed_rar29_writer_stores_incompressible_member_when_smaller() {
 #[cfg(feature = "write")]
 fn solid_rar29_writer_stores_incompressible_member_and_resets_solid_run() {
     let first_data = b"solid reset phrase alpha beta gamma ".repeat(96);
-    let mut state = 0x2468_ace0u32;
-    let randomish: Vec<_> = (0..8192)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            state as u8
-        })
-        .collect();
+    let randomish = data::xorshift(8192, 0x2468_ace0);
     let second_data = b"solid reset phrase alpha beta gamma ".repeat(64);
     let entries = [
         FileEntry {
@@ -3217,15 +3182,7 @@ fn solid_rar29_writer_stores_incompressible_member_and_resets_solid_run() {
 #[cfg(feature = "write")]
 fn solid_rar29_explicit_filter_codes_members_into_one_chain() {
     let first_data = b"solid filtered phrase alpha beta gamma ".repeat(96);
-    let mut state = 0x1357_9bdfu32;
-    let randomish: Vec<_> = (0..8192)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            state as u8
-        })
-        .collect();
+    let randomish = data::xorshift(8192, 0x1357_9bdf);
     let second_data = b"solid filtered phrase alpha beta gamma ".repeat(64);
     let entries = [
         FileEntry {
@@ -3658,15 +3615,7 @@ fn a_solid_rar29_search_never_loses_to_leaving_the_bytes_alone() {
 #[test]
 #[cfg(feature = "write")]
 fn auto_filtered_rar29_writer_stores_incompressible_member_when_smaller() {
-    let mut state = 0x8765_4321u32;
-    let data: Vec<_> = (0..8192)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            state as u8
-        })
-        .collect();
+    let data = data::xorshift(8192, 0x8765_4321);
     let entries = [FileEntry {
         name: b"auto-randomish.bin",
         data: &data,
@@ -6526,7 +6475,7 @@ fn rar250_recovery_rejects_incorrect_parity() {
 
 #[test]
 #[cfg(feature = "recovery")]
-fn protect_head_does_not_repair_trailing_partial_sector_before_record() {
+fn protect_head_repairs_the_short_sector_before_the_record() {
     let bytes = std::fs::read(fixture("rar15_40/rar250_protect_head_rr5.rar")).unwrap();
     let clean = Archive::parse(&bytes).unwrap();
     let protect: &ProtectHeader = clean.protect_records().next().unwrap();
@@ -6539,11 +6488,12 @@ fn protect_head_does_not_repair_trailing_partial_sector_before_record() {
     let damaged_archive = Archive::parse(&damaged).unwrap();
     assert!(collect_extract(&damaged_archive).is_err());
 
+    // RAR 2.50 counts the sector zero-padded at the record, in its tag and
+    // its parity group both.
     let repaired = damaged_archive.repair_protect_head().unwrap();
 
-    assert_eq!(repaired, damaged);
-    assert_ne!(repaired, bytes);
-    assert!(collect_extract(&Archive::parse(&repaired).unwrap()).is_err());
+    assert_eq!(repaired, bytes);
+    assert!(collect_extract(&Archive::parse(&repaired).unwrap()).is_ok());
 }
 
 #[test]
@@ -6753,10 +6703,10 @@ fn repairs_rar300_old_style_recovery_volume_set() {
     let part4 = std::fs::read(fixture("rar15_40/rar300/rev_oldstyle.part4.rar")).unwrap();
     let rev1 = std::fs::read(fixture("rar15_40/rar300/rev_oldstyle.part4_2_1.rev")).unwrap();
 
-    // RAR 3.0 names it `_4_2_1`: four data volumes, two recovery volumes, the first.
     let repaired = repair_rev3_volumes(
         &[Some(&part1), None, Some(&part3), Some(&part4)],
-        &[Rev3Volume::old_style(&rev1, 4, 2, 0).unwrap()],
+        2,
+        &[(0, rev1.as_slice())],
     )
     .unwrap();
 
@@ -6774,37 +6724,32 @@ fn repairs_rar300_old_style_recovery_volume_set() {
 
 #[test]
 #[cfg(feature = "recovery")]
-fn rev3_repair_rebuilds_a_damaged_volume_given_and_refuses_what_does_not_parse() {
+fn rev3_repair_keeps_supplied_damaged_volume_when_no_shard_is_missing() {
     let mut volume = std::fs::read(fixture("rar15_40/rar300/rev_oldstyle.part1.rar")).unwrap();
     volume[0] ^= 1;
     assert!(Archive::parse(&volume).is_err());
     let parity = vec![0; volume.len()];
 
-    // The damaged volume is rebuilt as if missing; from this parity it comes
-    // out as zeros, which is no volume.
-    let result = repair_rev3_volumes(
-        &[Some(&volume)],
-        &[Rev3Volume::old_style(&parity, 1, 1, 0).unwrap()],
-    );
+    let repaired = repair_rev3_volumes(&[Some(&volume)], 1, &[(0, &parity)]).unwrap();
 
-    assert!(
-        matches!(result, Err(Error::InVolume { index: 0, .. })),
-        "{result:?}"
-    );
+    assert_eq!(repaired, [volume]);
 }
 
 #[test]
 #[cfg(feature = "recovery")]
-fn repairs_rar4_new_style_recovery_volume_set_from_its_trailer() {
+fn repairs_rar4_new_style_recovery_volume_set_with_zeroed_rev_trailer() {
     let part1 = std::fs::read(fixture("rar15_40/rar300/rev_newstyle.part1.rar")).unwrap();
     let part2 = std::fs::read(fixture("rar15_40/rar300/rev_newstyle.part2.rar")).unwrap();
     let part3 = std::fs::read(fixture("rar15_40/rar300/rev_newstyle.part3.rar")).unwrap();
     let part4 = std::fs::read(fixture("rar15_40/rar300/rev_newstyle.part4.rar")).unwrap();
-    let rev1 = std::fs::read(fixture("rar15_40/rar300/rev_newstyle.part1.rev")).unwrap();
+    let mut rev1 = std::fs::read(fixture("rar15_40/rar300/rev_newstyle.part1.rev")).unwrap();
+    let len = rev1.len();
+    rev1[len - 7..].fill(0);
 
     let repaired = repair_rev3_volumes(
         &[Some(&part1), None, Some(&part3), Some(&part4)],
-        &[Rev3Volume::parse(&rev1).unwrap()],
+        2,
+        &[(0, rev1.as_slice())],
     )
     .unwrap();
 
@@ -8541,15 +8486,12 @@ fn final_match_past_the_declared_size_truncates_and_feeds_the_solid_member() {
         let bytes =
             std::fs::read(fixture(format!("rar15_40/final_match_overrun/{name}.rar"))).unwrap();
         let archive = Archive::parse(&bytes).unwrap();
-        let entries = RefCell::new(Vec::new());
-        archive
-            .extract_to(ArchiveReadOptions::default(), |_| {
-                let data = Rc::new(RefCell::new(Vec::new()));
-                entries.borrow_mut().push(Rc::clone(&data));
-                Ok(Box::new(Capture(data)))
-            })
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let entries: Vec<_> = entries.into_inner().into_iter().map(|d| d.take()).collect();
+        let entries: Vec<_> =
+            sinks::collect(|open| archive.extract_to(ArchiveReadOptions::default(), open))
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+                .into_iter()
+                .map(|(_, data)| data)
+                .collect();
         let [first, second] = &entries[..] else {
             panic!("{name}: expected two members");
         };

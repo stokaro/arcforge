@@ -11,7 +11,7 @@ use crate::codec::rar29::Reader29State;
 ))]
 use crate::codec::workspace::Buffer;
 use crate::codec::workspace::{Allowance, Boxed};
-use crate::extraction_links::{check_legacy_size, legacy_output, skip_legacy_links, LegacyLink};
+use crate::extraction_links::{check_legacy_size, Links};
 use crate::volume_extract::{LazyChain, VolumeFeed};
 use std::io::{Read, Write};
 
@@ -248,7 +248,7 @@ impl CodecState {
     }
 }
 
-pub(super) struct DecoderSession<'a> {
+pub(crate) struct DecoderSession<'a> {
     pub(super) read_control: crate::read_control::ReadControl,
     codec: Option<CodecState>,
     solid: bool,
@@ -294,6 +294,14 @@ impl<'a> DecoderSession<'a> {
         file.cut_short_result(result)?;
         self.decoded_files += 1;
         Ok(())
+    }
+
+    pub(super) fn password(&self) -> Option<&'a [u8]> {
+        self.password
+    }
+
+    pub(super) fn allowance(&self) -> &Allowance {
+        &self.allowance
     }
 
     /// Carries on past a failed member: a solid successor continues from the
@@ -409,40 +417,9 @@ pub fn extract_volumes_to<F>(
 where
     F: FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
 {
-    extract_volumes_with_links(volumes, options, &mut skip_legacy_links(&mut open), None)
-}
-
-/// Streams a multivolume archive set as [`extract_volumes_to`] does, but hands
-/// Unix symbolic links to `open` as ordinary members whose data is the target.
-pub(crate) fn extract_volume_payloads(
-    volumes: &[Archive],
-    options: crate::ArchiveReadOptions<'_>,
-    open: &mut dyn FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
-) -> Result<()> {
-    extract_volumes_with_links(volumes, options, open, None)
-}
-
-pub(crate) fn extract_volumes_with_links(
-    volumes: &[Archive],
-    options: crate::ArchiveReadOptions<'_>,
-    open: &mut dyn FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
-    links: Option<&mut LegacyLink<'_>>,
-) -> Result<()> {
-    // The feed would find the same gap, but only once it reached it.
-    crate::volume_order::check_rar15_40_set(volumes)?;
-    let allowance = &options.reader_allowance();
     let mut volumes = volumes.iter().cloned().map(Ok);
     let mut feed = VolumeFeed::complete(&mut volumes, options);
-    volumes::extract(&mut feed, options, open, links, allowance)
-}
-
-pub(crate) fn extract_from_feed(
-    feed: &mut VolumeFeed<'_, '_, Archive>,
-    options: crate::ArchiveReadOptions<'_>,
-    open: &mut dyn FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
-    links: Option<&mut LegacyLink<'_>>,
-) -> Result<()> {
-    volumes::extract(feed, options, open, links, &options.reader_allowance())
+    crate::volume_extract::extract(&mut feed, options, &mut open, Links::Skip, None)
 }
 
 #[cfg(feature = "encryption")]

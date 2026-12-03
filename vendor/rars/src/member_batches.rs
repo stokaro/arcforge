@@ -8,6 +8,7 @@
 //! inside their own decode.
 
 use crate::codec::workspace::{Buffer, Limited};
+use crate::extraction_links::{LinkMode, Links};
 use crate::read_control::ReadControl;
 use crate::{Error, Result};
 use std::cell::Cell;
@@ -338,6 +339,834 @@ fn side_by_side<T: Copy + Send, O: Send>(
         }
     }
     Ok((published, None))
+}
+
+/// Whether settled extraction can open members as they are admitted and write them on the workers.
+pub(crate) fn opens_on_workers(allowance: &crate::codec::workspace::Allowance) -> bool {
+    !allowance.is_limited() && crate::parallel::default_window() > 1 && crate::parallel::may_spawn()
+}
+
+/// The caller's callbacks for settled extraction.
+pub(crate) struct Settling<'a, M> {
+    open: std::cell::RefCell<&'a mut OpenSend<'a, M>>,
+    settled: std::cell::RefCell<&'a mut Settle<'a, M>>,
+    /// The member a path writing on this thread opened last, until it settles.
+    opened: std::cell::RefCell<Option<M>>,
+}
+
+pub(crate) type OpenSend<'a, M> = dyn FnMut(&M) -> Result<Box<dyn Write + Send>> + 'a;
+pub(crate) type Settle<'a, M> = dyn FnMut(&M, bool) -> Result<()> + 'a;
+
+impl<'a, M: Clone> Settling<'a, M> {
+    pub(crate) fn new(open: &'a mut OpenSend<'a, M>, settled: &'a mut Settle<'a, M>) -> Self {
+        Self {
+            open: std::cell::RefCell::new(open),
+            settled: std::cell::RefCell::new(settled),
+            opened: std::cell::RefCell::new(None),
+        }
+    }
+
+    pub(crate) fn open(&self, meta: &M) -> Result<Box<dyn Write + Send>> {
+        (self.open.borrow_mut())(meta)
+    }
+
+    /// Opens a member's output for a path that writes it on this thread, and
+    /// remembers to settle it.
+    pub(crate) fn open_tracked(&self, meta: &M) -> Result<Box<dyn Write>> {
+        *self.opened.borrow_mut() = Some(meta.clone());
+        self.open(meta).map(|writer| writer as Box<dyn Write>)
+    }
+
+    pub(crate) fn settle(&self, meta: &M, result: Result<()>) -> Result<()> {
+        let mut settled = self.settled.borrow_mut();
+        match result {
+            Ok(()) => settled(meta, true),
+            Err(error) => {
+                settled(meta, false)?;
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Settles the member a path writing on this thread opened, if it opened one.
+pub(crate) fn settled<M: Clone>(
+    settling: Option<&Settling<'_, M>>,
+    result: Result<()>,
+) -> Result<()> {
+    let Some(settling) = settling else {
+        return result;
+    };
+    let opened = settling.opened.borrow_mut().take();
+    match opened {
+        Some(meta) => settling.settle(&meta, result),
+        None => result,
+    }
+}
+
+/// What a member admitted by [`write_on_workers`] takes to its worker.
+pub(crate) enum Ticket<M> {
+    /// Failed before its output was opened.
+    Refused(Error),
+    /// A link, made as it was admitted.
+    Linked(Result<()>),
+    /// Its output, or why that could not be opened.
+    Opened(M, Result<Box<dyn Write + Send>>),
+}
+
+impl<M> Ticket<M> {
+    fn failed(&self) -> bool {
+        matches!(
+            self,
+            Self::Refused(_) | Self::Linked(Err(_)) | Self::Opened(_, Err(_))
+        )
+    }
+}
+
+/// What a worker hands back to [`write_on_workers`].
+enum Written<M> {
+    /// A link, or a member that failed before its output was opened.
+    Unopened(Result<()>),
+    /// A member whose output was opened, and whether it was written and verified.
+    Opened(M, Result<()>),
+}
+
+/// Runs `members` as [`Limited::batches`] does for an unlimited workspace,
+/// except that each member's output is opened on this thread as the member
+/// is admitted, in archive order, and written and closed on its worker;
+/// publishing it only settles it. A link is admitted only once every member
+/// before it has settled, so the caller sees each link once the members
+/// before it are verified and before any member after it is opened, as in
+/// sequential extraction.
+fn write_on_workers<F: Family>(
+    family: &F,
+    members: &[(&F::File, u64)],
+    run: &Run<'_>,
+    open: &mut OpenOn<'_, F::Meta>,
+    mut links: Links<'_>,
+    settling: &Settling<'_, F::Meta>,
+) -> Result<usize> {
+    use crate::extraction_control::{finish_independent, holds_for_handler};
+    let options = run.options;
+    options.check_cancelled()?;
+    let window = crate::parallel::default_window().max(1);
+    // Nothing is held once a member is written.
+    let room = Room::new(run.capacity, running_workspace());
+    // Once a member fails before it is decoded, as when its output cannot
+    // be opened, nothing after it is opened until it has settled.
+    let failed = Cell::new(false);
+    let mut admit = |file: &F::File| {
+        if family.is_link(file, run) {
+            return Ticket::Linked(family.link(file, run, &mut *open, links.reborrow()));
+        }
+        let meta = family.meta(file);
+        let checked = options.check_cancelled().and_then(|()| {
+            let budget = crate::output_limit::OutputBudget::new(options);
+            family.check(file, &meta, &budget, run.links, &options)
+        });
+        if let Err(error) = checked {
+            return Ticket::Refused(error);
+        }
+        let opened = settling
+            .open(&meta)
+            .and_then(|writer| options.check_cancelled().map(|()| writer));
+        Ticket::Opened(meta, opened)
+    };
+    crate::parallel::map_ordered_with_tickets(
+        members,
+        window,
+        |(file, cost), idle| {
+            let admitted = (idle || (!failed.get() && !family.is_link(file, run)))
+                && room.admit(cost, family.hint(file, run), idle);
+            if !admitted {
+                return None;
+            }
+            let ticket = admit(file);
+            failed.set(ticket.failed());
+            Some(ticket)
+        },
+        |(file, cost)| room.finished(cost, family.hint(file, run), false),
+        |_| {},
+        |(file, _), ticket| {
+            let written = match ticket {
+                Ticket::Refused(error) => Written::Unopened(Err(error)),
+                Ticket::Linked(result) => Written::Unopened(result),
+                Ticket::Opened(meta, Ok(writer)) => {
+                    let result = family.write(file, &meta, writer, run);
+                    Written::Opened(meta, result)
+                }
+                // Raised as the member settles, as when it was published.
+                Ticket::Opened(meta, Err(error)) => {
+                    return Ok((file, Written::Opened(meta, Err(error))))
+                }
+            };
+            match written {
+                Written::Unopened(Err(error)) | Written::Opened(_, Err(error))
+                    if !holds_for_handler(&options, &error) =>
+                {
+                    Err(error)
+                }
+                written => Ok((file, written)),
+            }
+        },
+        |(file, written)| {
+            let result = match written {
+                Written::Unopened(result) => result,
+                Written::Opened(meta, result) => settling.settle(&meta, result),
+            };
+            finish_independent(options, || F::member(file), result)
+        },
+    )?;
+    Ok(members.len())
+}
+
+/// What a run of [`extract_parallel`] decides once, and every member sees.
+pub(crate) struct Run<'r> {
+    pub(crate) options: crate::ArchiveReadOptions<'r>,
+    /// Shared by the run's members, as sequential extraction shares one.
+    pub(crate) publication: ReadControl,
+    pub(crate) allowance: crate::codec::workspace::Allowance,
+    /// From [`Family::capacity`].
+    pub(crate) capacity: u64,
+    /// Members are decoded to a sink; nothing is opened.
+    pub(crate) verification: bool,
+    pub(crate) links: LinkMode,
+    /// Outputs are opened as members are admitted and written on the workers.
+    pub(crate) on_workers: bool,
+}
+
+pub(crate) type OpenOn<'a, M> = dyn FnMut(&M) -> Result<Box<dyn Write>> + 'a;
+
+/// What differs between format families in [`extract_parallel`], which owns the order members open, settle and publish in.
+pub(crate) trait Family: Sync {
+    type File: Sync;
+    type Meta: Clone + Send;
+
+    /// What the family alone needs one session in archive order for, as a solid chain does.
+    fn needs_one_session(&self, options: &crate::ArchiveReadOptions<'_>) -> bool;
+    /// Where outputs settle when members can't open on the workers.
+    fn off_workers(&self, _options: &crate::ArchiveReadOptions<'_>) -> Settles {
+        Settles::InOrder
+    }
+    fn settles(&self, options: &crate::ArchiveReadOptions<'_>) -> Settles
+    where
+        Self: Sized,
+    {
+        let _cap = crate::parallel::ThreadCap::set(options.threads);
+        if !decodes_in_one_session(self, options) && opens_on_workers(&options.reader_allowance()) {
+            Settles::Workers
+        } else {
+            self.off_workers(options)
+        }
+    }
+    /// What decoded results not yet published may hold together.
+    fn capacity(&self, options: &crate::ArchiveReadOptions<'_>) -> u64;
+    fn plan(&self, file: &Self::File, run: &Run<'_>) -> Plan;
+    /// What a member holds while it decodes, for workspace admission.
+    fn hint(&self, file: &Self::File, run: &Run<'_>) -> u64;
+    /// Admitted only once every member before it has settled, and made as it is.
+    fn is_link(&self, file: &Self::File, run: &Run<'_>) -> bool;
+    fn link(
+        &self,
+        file: &Self::File,
+        run: &Run<'_>,
+        open: &mut OpenOn<'_, Self::Meta>,
+        links: Links<'_>,
+    ) -> Result<()>;
+    fn meta(&self, file: &Self::File) -> Self::Meta;
+    fn name(meta: &Self::Meta) -> &[u8];
+    /// What sequential extraction checks before it opens a member's output.
+    fn check(
+        &self,
+        file: &Self::File,
+        meta: &Self::Meta,
+        budget: &crate::output_limit::OutputBudget,
+        links: LinkMode,
+        options: &crate::ArchiveReadOptions<'_>,
+    ) -> Result<()>;
+    /// Writes and closes a member's output on its worker.
+    fn write(
+        &self,
+        file: &Self::File,
+        meta: &Self::Meta,
+        writer: Box<dyn Write + Send>,
+        run: &Run<'_>,
+    ) -> Result<()>;
+    fn decode(
+        &self,
+        file: &Self::File,
+        run: &Run<'_>,
+        allowance: &crate::codec::workspace::Allowance,
+    ) -> Result<Decoded<Self::Meta>>;
+    fn publish(
+        &self,
+        _: &Self::File,
+        decoded: Decoded<Self::Meta>,
+        run: &Run<'_>,
+        open: &mut OpenOn<'_, Self::Meta>,
+        _: Links<'_>,
+    ) -> Result<()> {
+        publish(decoded, open, &run.publication, Self::name, |_, _| {
+            Ok(false)
+        })
+    }
+    /// Decodes and writes a member on this thread, as sequential extraction does.
+    fn inline(
+        &self,
+        file: &Self::File,
+        run: &Run<'_>,
+        open: &mut OpenOn<'_, Self::Meta>,
+        links: Links<'_>,
+    ) -> Result<()>;
+    fn member(file: &Self::File) -> crate::ArchiveMember;
+    /// A member's details as every family reports them.
+    fn common(meta: &Self::Meta) -> crate::ExtractedEntryMeta;
+}
+
+/// [`Family::plan`] for the legacy families, whose buffered members are held whole.
+pub(crate) fn legacy_plan(split: bool, directory: bool, size: u64, run: &Run<'_>) -> Plan {
+    if split {
+        // Fails inline, as sequential extraction does.
+        Plan::Inline
+    } else if directory || run.verification || run.on_workers {
+        // Streamed to a sink or to an output opened for it, so only
+        // the decoder is held.
+        Plan::Batch(0)
+    } else if size > LEGACY_BATCH_BYTES {
+        Plan::Inline
+    } else {
+        Plan::Batch(size)
+    }
+}
+
+/// Whether members decode in one session in archive order rather than independently.
+pub(crate) fn decodes_in_one_session<F: Family>(
+    family: &F,
+    options: &crate::ArchiveReadOptions<'_>,
+) -> bool {
+    // Ordered total-output charging and salvage need it whatever the family.
+    options.max_total_output_bytes.is_some() || options.salvage || family.needs_one_session(options)
+}
+
+/// Where settled extraction writes members' outputs, for [`Family::settles`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Settles {
+    /// Opened, written and dropped on the decode workers, side by side.
+    Workers,
+    /// Opened in archive order and handed to RAR 5's write lane to write.
+    Lane,
+    /// Opened, written and settled one at a time on the calling thread.
+    InOrder,
+}
+
+/// Extracts `files`, which decode independently, side by side; with `settling`, outputs open on the workers where they can.
+pub(crate) fn extract_parallel<'f, F: Family>(
+    family: &F,
+    files: impl IntoIterator<Item = &'f F::File>,
+    options: crate::ArchiveReadOptions<'_>,
+    open: &mut OpenOn<'_, F::Meta>,
+    mut links: Links<'_>,
+    verification: bool,
+    settling: Option<&Settling<'_, F::Meta>>,
+) -> Result<()>
+where
+    F::File: 'f,
+{
+    use crate::extraction_control::{finish_independent, holds_for_handler};
+    let allowance = options.reader_allowance();
+    let on_workers = settling.filter(|_| opens_on_workers(&allowance));
+    let run = Run {
+        options,
+        publication: ReadControl::for_options(&options),
+        capacity: family.capacity(&options),
+        allowance,
+        verification,
+        links: links.mode(),
+        on_workers: on_workers.is_some(),
+    };
+    let run = &run;
+    self::run(
+        files,
+        &mut (open, &mut links),
+        |file| family.plan(file, run),
+        |(open, links), members| {
+            if let Some(settling) = on_workers {
+                return write_on_workers(
+                    family,
+                    members,
+                    run,
+                    &mut **open,
+                    links.reborrow(),
+                    settling,
+                );
+            }
+            run.allowance.batches(
+                members,
+                run.capacity,
+                !verification,
+                &mut (open, links),
+                |file| family.hint(file, run),
+                || options.check_cancelled(),
+                |file, local| match family.decode(file, run, local) {
+                    Err(error) if !holds_for_handler(&options, &error) => Err(error),
+                    decoded => Ok((file, decoded)),
+                },
+                |(open, links), (file, decoded)| {
+                    let published = decoded.and_then(|decoded| {
+                        family.publish(file, decoded, run, &mut ***open, links.reborrow())
+                    });
+                    finish_independent(options, || F::member(file), settled(settling, published))
+                },
+            )
+        },
+        |(open, links), file| {
+            let extracted = family.inline(file, run, &mut **open, links.reborrow());
+            finish_independent(options, || F::member(file), settled(settling, extracted))
+        },
+    )?;
+    options.check_cancelled()
+}
+
+/// What differs between format families in [`extract_sequential`], so selection, control, checks and resumption behave alike in each.
+pub(crate) trait Sequential: Family {
+    /// Decoder state carried from one member to the next, as a solid chain needs.
+    type Session<'o>;
+
+    /// Whether selection and the error handler treat members as one solid chain.
+    fn solid(&self) -> bool;
+    fn files(&self) -> Vec<&Self::File>;
+    fn bound_read_ahead(&self, bound: bool) -> Option<crate::source::FileReadAheadLimit<'_>>;
+    fn session<'o>(
+        &self,
+        options: &crate::ArchiveReadOptions<'o>,
+        allowance: &crate::codec::workspace::Allowance,
+        control: &ReadControl,
+    ) -> Self::Session<'o>;
+    /// Carries on past a failed member, keeping the history it left for a solid successor.
+    fn passed_over(session: &mut Self::Session<'_>);
+    fn is_split(file: &Self::File) -> bool;
+    fn split_error(&self) -> Error;
+    fn is_directory(meta: &Self::Meta) -> bool;
+    /// Decodes one member's payload through `session`, checking it as it goes.
+    fn decode_into(
+        &self,
+        file: &Self::File,
+        session: &mut Self::Session<'_>,
+        writer: &mut dyn Write,
+    ) -> Result<()>;
+    /// A member `links` takes in place of an output, before its split check; None to extract it as usual.
+    fn link_member(
+        &self,
+        _file: &Self::File,
+        _options: crate::ArchiveReadOptions<'_>,
+        _budget: &mut crate::output_limit::OutputBudget,
+        _session: &mut Self::Session<'_>,
+        _links: &mut Links<'_>,
+        _selected: bool,
+    ) -> Option<Result<()>> {
+        None
+    }
+    /// Prepares `session` for `files[index]`, as RAR 5 starts reading a solid member ahead.
+    fn read_ahead(&self, _session: &mut Self::Session<'_>, _files: &[&Self::File], _index: usize) {}
+    /// [`extract_sequential`] over every member, through the family's write lane where it has one.
+    fn sequential(
+        &self,
+        options: crate::ArchiveReadOptions<'_>,
+        open: &mut OpenOn<'_, Self::Meta>,
+        links: Links<'_>,
+        selector: Option<&mut crate::extraction_control::Selector<'_>>,
+        on_error: Option<&mut crate::extraction_control::ErrorHandler<'_>>,
+        settling: Option<&Settling<'_, Self::Meta>>,
+    ) -> Result<crate::ExtractionOutcome>
+    where
+        Self: Sized,
+    {
+        extract_sequential(
+            self,
+            options,
+            &options.reader_allowance(),
+            open,
+            links,
+            selector,
+            on_error,
+            settling,
+            |_| None::<NoLane>,
+        )
+    }
+}
+
+/// Extracts members side by side where they decode independently, and in one session otherwise.
+pub(crate) fn parallel<F: Sequential>(
+    family: &F,
+    options: crate::ArchiveReadOptions<'_>,
+    open: &mut OpenOn<'_, F::Meta>,
+    links: Links<'_>,
+    verification: bool,
+    settling: Option<&Settling<'_, F::Meta>>,
+) -> Result<()> {
+    options.check_cancelled()?;
+    if decodes_in_one_session(family, &options) {
+        return family
+            .sequential(options, open, links, None, None, settling)
+            .map(|_| ());
+    }
+    extract_parallel(
+        family,
+        family.files(),
+        options,
+        open,
+        links,
+        verification,
+        settling,
+    )
+}
+
+/// One family's extraction drivers, reached through [`crate::Archive::drivers`]
+/// with members' details in the form every family shares.
+pub(crate) trait ReadFamily {
+    /// Every member in archive order; `selector` can supply writers, skip and stop.
+    fn sequential(
+        &self,
+        options: crate::ArchiveReadOptions<'_>,
+        open: &mut OpenOn<'_, crate::ExtractedEntryMeta>,
+        links: Links<'_>,
+        selector: Option<&mut crate::extraction_control::Selector<'_>>,
+        on_error: Option<&mut crate::extraction_control::ErrorHandler<'_>>,
+    ) -> Result<crate::ExtractionOutcome>;
+    /// [`parallel`]; `verification` decodes members to a sink after `open`.
+    fn parallel(
+        &self,
+        options: crate::ArchiveReadOptions<'_>,
+        open: &mut OpenOn<'_, crate::ExtractedEntryMeta>,
+        links: Links<'_>,
+        verification: bool,
+    ) -> Result<()>;
+    /// [`parallel`] with links emitted, telling `settled` how each member
+    /// `open` was called for ended, in archive order.
+    fn settled(
+        &self,
+        options: crate::ArchiveReadOptions<'_>,
+        open: &mut OpenSend<'_, crate::ExtractedEntryMeta>,
+        link: &mut crate::output_links::MakeLink<'_>,
+        settled: &mut Settle<'_, crate::ExtractedEntryMeta>,
+    ) -> Result<()>;
+    fn settles(&self, options: &crate::ArchiveReadOptions<'_>) -> Settles;
+    /// [`crate::volume_extract::extract`] over this volume and `later` ones of the same family.
+    fn volumes(
+        &self,
+        later: &mut (dyn Iterator<Item = Result<crate::Archive>> + Send + '_),
+        options: crate::ArchiveReadOptions<'_>,
+        open: &mut OpenOn<'_, crate::ExtractedEntryMeta>,
+        links: Links<'_>,
+        selector: Option<&mut crate::extraction_control::Selector<'_>>,
+        input: crate::volume_extract::VolumeInput<'_>,
+    ) -> Result<()>;
+}
+
+impl<F: crate::volume_extract::VolumeFamily> ReadFamily for F {
+    fn sequential(
+        &self,
+        options: crate::ArchiveReadOptions<'_>,
+        open: &mut OpenOn<'_, crate::ExtractedEntryMeta>,
+        links: Links<'_>,
+        selector: Option<&mut crate::extraction_control::Selector<'_>>,
+        on_error: Option<&mut crate::extraction_control::ErrorHandler<'_>>,
+    ) -> Result<crate::ExtractionOutcome> {
+        Sequential::sequential(
+            self,
+            options,
+            &mut |meta| open(&F::common(meta)),
+            links,
+            selector,
+            on_error,
+            None,
+        )
+    }
+
+    fn parallel(
+        &self,
+        options: crate::ArchiveReadOptions<'_>,
+        open: &mut OpenOn<'_, crate::ExtractedEntryMeta>,
+        links: Links<'_>,
+        verification: bool,
+    ) -> Result<()> {
+        parallel(
+            self,
+            options,
+            &mut |meta| open(&F::common(meta)),
+            links,
+            verification,
+            None,
+        )
+    }
+
+    fn settled(
+        &self,
+        options: crate::ArchiveReadOptions<'_>,
+        open: &mut OpenSend<'_, crate::ExtractedEntryMeta>,
+        link: &mut crate::output_links::MakeLink<'_>,
+        settled: &mut Settle<'_, crate::ExtractedEntryMeta>,
+    ) -> Result<()> {
+        let mut open = |meta: &F::Meta| open(&F::common(meta));
+        let mut settled = |meta: &F::Meta, verified| settled(&F::common(meta), verified);
+        let settling = Settling::new(&mut open, &mut settled);
+        parallel(
+            self,
+            options,
+            &mut |meta| settling.open_tracked(meta),
+            Links::Emit(link),
+            false,
+            Some(&settling),
+        )
+    }
+
+    fn settles(&self, options: &crate::ArchiveReadOptions<'_>) -> Settles {
+        Family::settles(self, options)
+    }
+
+    fn volumes(
+        &self,
+        later: &mut (dyn Iterator<Item = Result<crate::Archive>> + Send + '_),
+        options: crate::ArchiveReadOptions<'_>,
+        open: &mut OpenOn<'_, crate::ExtractedEntryMeta>,
+        links: Links<'_>,
+        selector: Option<&mut crate::extraction_control::Selector<'_>>,
+        input: crate::volume_extract::VolumeInput<'_>,
+    ) -> Result<()> {
+        let arriving = input.is_arriving();
+        let mut set = std::iter::once(Ok(self.clone())).chain(later.map(|volume| {
+            F::of(volume?).ok_or(Error::InvalidHeader("mixed archive families in volume set"))
+        }));
+        let mut feed = input.feed(&mut set, options);
+        crate::volume_extract::extract(
+            &mut feed,
+            options,
+            &mut |meta| open(&F::common(meta)),
+            links,
+            selector,
+        )
+        .map_err(|error| {
+            if arriving {
+                error.in_member_volume(feed.current_index())
+            } else {
+                error
+            }
+        })
+    }
+}
+
+/// Writes a member decoded on the calling thread on another thread, while the next one decodes.
+pub(crate) trait Lane<'f, F: Sequential> {
+    type Decoded;
+    /// None for a member the lane doesn't take, which is extracted in place.
+    fn decode(
+        &self,
+        family: &F,
+        file: &'f F::File,
+        options: crate::ArchiveReadOptions<'_>,
+        links: LinkMode,
+        budget: &crate::output_limit::OutputBudget,
+        session: &mut F::Session<'_>,
+    ) -> Option<Self::Decoded>;
+    /// Opens a decoded member's output and queues its write; Some when it settled at once.
+    fn write(
+        &mut self,
+        decoded: Self::Decoded,
+        options: crate::ArchiveReadOptions<'_>,
+        budget: &crate::output_limit::OutputBudget,
+    ) -> Option<Result<()>>;
+    /// The member whose write is queued, once written.
+    fn settle(
+        &mut self,
+        budget: &crate::output_limit::OutputBudget,
+    ) -> Option<(&'f F::File, Result<()>)>;
+}
+
+/// The lane of a family without one.
+pub(crate) enum NoLane {}
+
+impl<'f, F: Sequential> Lane<'f, F> for NoLane {
+    type Decoded = NoLane;
+    fn decode(
+        &self,
+        _: &F,
+        _: &'f F::File,
+        _: crate::ArchiveReadOptions<'_>,
+        _: LinkMode,
+        _: &crate::output_limit::OutputBudget,
+        _: &mut F::Session<'_>,
+    ) -> Option<NoLane> {
+        match *self {}
+    }
+    fn write(
+        &mut self,
+        decoded: NoLane,
+        _: crate::ArchiveReadOptions<'_>,
+        _: &crate::output_limit::OutputBudget,
+    ) -> Option<Result<()>> {
+        match decoded {}
+    }
+    fn settle(
+        &mut self,
+        _: &crate::output_limit::OutputBudget,
+    ) -> Option<(&'f F::File, Result<()>)> {
+        match *self {}
+    }
+}
+
+/// Extracts members in archive order through one decoder session, as a solid chain needs.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn extract_sequential<'f, 'o, F: Sequential, L: Lane<'f, F>>(
+    family: &'f F,
+    options: crate::ArchiveReadOptions<'o>,
+    allowance: &crate::codec::workspace::Allowance,
+    open: &mut OpenOn<'_, F::Meta>,
+    mut links: Links<'_>,
+    mut selector: Option<&mut crate::extraction_control::Selector<'_>>,
+    mut on_error: Option<&mut crate::extraction_control::ErrorHandler<'_>>,
+    settling: Option<&Settling<'_, F::Meta>>,
+    lane: impl FnOnce(&crate::output_limit::OutputBudget) -> Option<L>,
+) -> Result<crate::ExtractionOutcome> {
+    use crate::extraction_control::select;
+    use crate::ExtractionDecision;
+    options.check_cancelled()?;
+    let mut budget = crate::output_limit::OutputBudget::new(options);
+    let fresh =
+        |control: &ReadControl| -> F::Session<'o> { family.session(&options, allowance, control) };
+    let mut session = fresh(&budget.control);
+    let solid = family.solid();
+    let _read_ahead = family.bound_read_ahead(selector.is_some() && !solid);
+    let mut lane = lane(&budget);
+    let files = family.files();
+    let mut finish = |file: &F::File,
+                      result,
+                      session: &mut F::Session<'o>,
+                      budget: &crate::output_limit::OutputBudget| {
+        use crate::extraction_control::{finish_member, Resume};
+        match finish_member(&mut on_error, options, || F::member(file), solid, result)? {
+            Some(Resume::Fresh) => *session = fresh(&budget.control),
+            Some(Resume::Solid) => F::passed_over(session),
+            None => {}
+        }
+        Ok::<_, Error>(())
+    };
+    for (index, &file) in files.iter().enumerate() {
+        let selected = match select(
+            &mut selector,
+            options,
+            &mut budget,
+            || F::member(file),
+            solid,
+        )? {
+            Some(ExtractionDecision::Skip) => continue,
+            Some(ExtractionDecision::Stop) => return Ok(crate::ExtractionOutcome::Stopped),
+            Some(ExtractionDecision::Extract(writer)) => Some(writer),
+            None => None,
+        };
+        family.read_ahead(&mut session, &files, index);
+        let decoded = lane
+            .as_ref()
+            .filter(|_| selected.is_none())
+            .and_then(|lane| {
+                lane.decode(family, file, options, links.mode(), &budget, &mut session)
+            });
+        // The member on the lane settles before anything of this one is seen.
+        if let Some((written, result)) = lane.as_mut().and_then(|lane| lane.settle(&budget)) {
+            finish(written, result, &mut session, &budget)?;
+        }
+        let result = match decoded {
+            Some(decoded) => {
+                let lane = lane.as_mut().expect("decoded on the lane");
+                match lane.write(decoded, options, &budget) {
+                    Some(result) => result,
+                    None => continue,
+                }
+            }
+            None => {
+                let extracted = extract_member(
+                    family,
+                    file,
+                    options,
+                    &mut budget,
+                    &mut session,
+                    &mut links,
+                    selected,
+                    open,
+                );
+                settled(settling, extracted)
+            }
+        };
+        finish(file, result, &mut session, &budget)?;
+    }
+    if let Some((written, result)) = lane.as_mut().and_then(|lane| lane.settle(&budget)) {
+        finish(written, result, &mut session, &budget)?;
+    }
+    options.check_cancelled()?;
+    Ok(crate::ExtractionOutcome::Complete)
+}
+
+/// Extracts one member through `session` to the selector's writer, or else to one `open` returns.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn extract_member<F: Sequential>(
+    family: &F,
+    file: &F::File,
+    options: crate::ArchiveReadOptions<'_>,
+    budget: &mut crate::output_limit::OutputBudget,
+    session: &mut F::Session<'_>,
+    links: &mut Links<'_>,
+    mut selected: Option<Box<dyn Write>>,
+    open: &mut OpenOn<'_, F::Meta>,
+) -> Result<()> {
+    options.check_cancelled()?;
+    if let Some(made) =
+        family.link_member(file, options, budget, session, links, selected.is_some())
+    {
+        return made;
+    }
+    if F::is_split(file) {
+        return Err(family.split_error());
+    }
+    let meta = family.meta(file);
+    let mut open = || match selected.take() {
+        Some(writer) => Ok(writer),
+        None => open(&meta),
+    };
+    if F::is_directory(&meta) {
+        options.check_cancelled()?;
+        open()?;
+        return options.check_cancelled();
+    }
+    family.check(file, &meta, budget, links.mode(), &options)?;
+    options.check_cancelled()?;
+    let writer = open()?;
+    options.check_cancelled()?;
+    budget.run_verified(F::name(&meta), writer, |writer| {
+        family.decode_into(file, session, writer)
+    })
+}
+
+/// [`Family::inline`] for a family whose sequential extraction can take one member alone.
+pub(crate) fn inline<F: Sequential>(
+    family: &F,
+    file: &F::File,
+    run: &Run<'_>,
+    open: &mut OpenOn<'_, F::Meta>,
+    mut links: Links<'_>,
+) -> Result<()> {
+    let mut budget = crate::output_limit::OutputBudget::new(run.options);
+    // Custom VM program work is drawn from one budget for the whole run.
+    budget.control.share_vm_work(&run.publication);
+    let mut session = family.session(&run.options, &run.allowance, &budget.control);
+    extract_member(
+        family,
+        file,
+        run.options,
+        &mut budget,
+        &mut session,
+        &mut links,
+        None,
+        open,
+    )
 }
 
 #[cfg(test)]

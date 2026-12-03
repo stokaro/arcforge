@@ -1,7 +1,10 @@
-use super::volumes::{walk_selected_volumes, walk_volumes, VolumeSelection, VolumeSet, Volumes};
+use super::volumes::{
+    walk_selected_volumes, walk_volumes, Segment, VolumeSelection, VolumeSet, Volumes,
+};
 use super::{restore_output_metadata, ExtractEngine, Warning};
 use crate::extract_dir::{ExtractedDir, SkippedLink};
-use crate::output_links::{MakeLink, OpenOutput, Select, Settled, SettledSource};
+use crate::member_batches::Settles;
+use crate::output_links::{MakeLink, OpenOutput, Select, Settled};
 use crate::output_staging::OverwritePolicy;
 use crate::ExtractedLink;
 use std::collections::HashSet;
@@ -126,6 +129,8 @@ pub trait Outputs {
     fn can_open_ahead(&self) -> bool;
     /// See [`ExtractEngine::written_elsewhere`].
     fn written_elsewhere(&mut self, elsewhere: bool);
+    /// See [`ExtractEngine::opens_in_parallel`].
+    fn opens_in_parallel(&mut self, parallel: bool);
 }
 
 impl Outputs for DirExtraction<'_> {
@@ -153,6 +158,10 @@ impl Outputs for DirExtraction<'_> {
     fn written_elsewhere(&mut self, elsewhere: bool) {
         self.engine.written_elsewhere(elsewhere);
     }
+
+    fn opens_in_parallel(&mut self, parallel: bool) {
+        self.engine.opens_in_parallel(parallel);
+    }
 }
 
 /// The one choice of decode path for directory extraction, so the library, Python and the CLI agree.
@@ -167,13 +176,14 @@ pub fn extract_archive(
     let link = |meta: &crate::ExtractedEntryMeta, made: ExtractedLink<'_>| lock().link(meta, made);
     let settled = |_: &crate::ExtractedEntryMeta, outcome| lock().settle(outcome);
     let ahead = lock().can_open_ahead();
-    // Only RAR 5's write lane hands outputs to other threads.
-    lock().written_elsewhere(
-        ahead
-            && select.is_none()
-            && !read.salvage
-            && matches!(archive, crate::Archive::Rar50Plus(_)),
-    );
+    let settling_all = ahead && select.is_none() && !read.salvage;
+    let settles = if settling_all {
+        archive.settles(&read)
+    } else {
+        Settles::InOrder
+    };
+    lock().written_elsewhere(settles != Settles::InOrder);
+    lock().opens_in_parallel(settles == Settles::Workers);
     if select.is_none() && !ahead {
         return crate::output_links::settle_in_order(
             read,
@@ -183,22 +193,21 @@ pub fn extract_archive(
             |read, open, link| archive.extract_with_links(read, open, link),
         );
     }
-    crate::output_links::extract_settled(
-        SettledSource::Archive(archive),
-        read,
-        select,
-        open,
-        link,
-        settled,
-    )
+    crate::output_links::extract_settled(archive, read, select, open, link, settled)
 }
 
-/// [`extract_archive`] for a volume set, read in one pass.
+/// [`extract_archive`] for a volume set, read in one pass. An opened, non-solid set's members
+/// that lie wholly inside a volume decode as that volume's own archive would.
 pub fn extract_volumes(
     set: impl Volumes,
     read: crate::ArchiveReadOptions<'_>,
     outputs: &Mutex<impl Outputs + Send>,
 ) -> crate::Result<()> {
+    if let Some(volumes) = set.opened() {
+        if let Some(segments) = super::volumes::segments(volumes, &read) {
+            return extract_segments(volumes, segments, read, outputs);
+        }
+    }
     settle_volumes(read, outputs, |read, open, link| {
         walk_volumes(set, read, &mut |_, meta| open(meta), link)
     })
@@ -216,6 +225,83 @@ pub fn extract_selected_volumes(
     })
 }
 
+fn extract_segments(
+    volumes: &[crate::Archive],
+    segments: Vec<Segment>,
+    read: crate::ArchiveReadOptions<'_>,
+    outputs: &Mutex<impl Outputs + Send>,
+) -> crate::Result<()> {
+    let outputs = &Mutex::new(PublishInline(outputs));
+    for segment in segments {
+        match segment {
+            Segment::Whole(archive) => extract_archive(&archive, read, None, outputs)?,
+            Segment::Split { volume, file } => {
+                settle_volumes(read, outputs, |read, open, link| {
+                    let (first, later) = volumes[volume..]
+                        .split_first()
+                        .expect("a split member's volume is in the set");
+                    first.extract_volume_feed(
+                        later.iter().cloned().map(Ok),
+                        read,
+                        open,
+                        crate::extraction_links::Links::Emit(link),
+                        None,
+                        crate::volume_extract::VolumeInput::Selected(
+                            crate::volume_extract::VolumeSelection {
+                                volume,
+                                first_file: file,
+                                members: 1,
+                            },
+                        ),
+                    )
+                })?
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Publishes on the calling thread throughout: a publish thread, once started for one segment,
+/// would take a later segment's publishes too, and report their failures only after members
+/// opened ahead of them had published.
+struct PublishInline<'o, O>(&'o Mutex<O>);
+
+impl<O: Outputs> PublishInline<'_, O> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, O> {
+        self.0.lock().expect("outputs lock poisoned")
+    }
+}
+
+impl<O: Outputs> Outputs for PublishInline<'_, O> {
+    fn open(&mut self, meta: &crate::ExtractedEntryMeta) -> crate::Result<Box<dyn Write + Send>> {
+        self.lock().open(meta)
+    }
+
+    fn settle(&mut self, outcome: Settled) -> crate::Result<()> {
+        self.lock().settle(outcome)
+    }
+
+    fn link(
+        &mut self,
+        meta: &crate::ExtractedEntryMeta,
+        link: ExtractedLink<'_>,
+    ) -> crate::Result<()> {
+        self.lock().link(meta, link)
+    }
+
+    fn can_open_ahead(&self) -> bool {
+        self.lock().can_open_ahead()
+    }
+
+    fn written_elsewhere(&mut self, elsewhere: bool) {
+        self.lock().written_elsewhere(elsewhere);
+    }
+
+    fn opens_in_parallel(&mut self, _: bool) {
+        self.lock().opens_in_parallel(true);
+    }
+}
+
 fn settle_volumes(
     read: crate::ArchiveReadOptions<'_>,
     outputs: &Mutex<impl Outputs + Send>,
@@ -227,6 +313,7 @@ fn settle_volumes(
 ) -> crate::Result<()> {
     let lock = || outputs.lock().expect("outputs lock poisoned");
     lock().written_elsewhere(false);
+    lock().opens_in_parallel(false);
     crate::output_links::settle_in_order(
         read,
         |meta| lock().open(meta),

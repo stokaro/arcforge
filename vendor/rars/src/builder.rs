@@ -97,9 +97,31 @@ struct BuilderEntry {
     redirection: Option<rar50::FileRedirection>,
     redirection_size: Option<u64>,
     attributes: EntryAttributes,
-    /// The RAR 1.5-4.x host a rewrite keeps with DOS attributes: MS-DOS,
-    /// OS/2 or Win32. `None` writes MS-DOS.
+    /// The host a RAR 1.5-4.x member had in the archive being rewritten,
+    /// written again while `attributes` are still of that host's kind.
     legacy_host_os: Option<u8>,
+    /// Packed data carried over from the archive being rewritten, which the
+    /// writer copies instead of reading `source`.
+    copied: Option<CopiedData>,
+}
+
+/// A member's packed data in the archive being rewritten, in the form its
+/// family's writer copies.
+#[derive(Debug, Clone)]
+pub(crate) enum CopiedData {
+    Rar50(crate::rar50::write::CopiedPayload),
+    Rar15To40(rar15_40::CopiedMember),
+    Rar13(rar13::CopiedMember),
+}
+
+impl CopiedData {
+    fn family(&self) -> ArchiveFamily {
+        match self {
+            Self::Rar50(_) => ArchiveFamily::Rar50Plus,
+            Self::Rar15To40(_) => ArchiveFamily::Rar15To40,
+            Self::Rar13(_) => ArchiveFamily::Rar13,
+        }
+    }
 }
 
 /// A member's times in the forms the writers take, encoded once when they're
@@ -205,13 +227,23 @@ impl BuilderEntry {
     }
 
     fn rar15_host_os(&self) -> u8 {
+        let unix = matches!(self.attributes, EntryAttributes::Unix(_));
+        if let Some(host) = self.legacy_host_os {
+            let kept = match crate::AttrSource::rar15_40(host) {
+                crate::AttrSource::Dos => !unix,
+                crate::AttrSource::Unix => unix,
+                _ => false,
+            };
+            if kept {
+                return host;
+            }
+        }
         // The RAR 1.5 writer still downgrades Unix metadata to DOS for old
         // extractor compatibility; RAR 2.x-4.x retain the Unix host and mode.
-        if matches!(self.attributes, EntryAttributes::Unix(_)) {
+        if unix {
             RAR15_HOST_UNIX
         } else {
-            // MS-DOS host unless a rewrite kept OS/2 or Win32.
-            self.legacy_host_os.unwrap_or(0)
+            0 // MS-DOS host, DOS attributes.
         }
     }
 }
@@ -251,7 +283,6 @@ impl<'a> SingleOutput<'a> {
 pub struct Builder {
     format: ArchiveVersion,
     compression: Option<u8>,
-    tuning: crate::CompressionTuning,
     store: bool,
     solid: bool,
     password: Option<Vec<u8>>,
@@ -270,7 +301,13 @@ pub struct Builder {
     compression_method: Option<rar15_40::Rar29Method>,
     archive_name: Option<Vec<u8>>,
     volume_size: Option<usize>,
-    entries: Vec<BuilderEntry>,
+    // Boxed: moving or removing a member shifts the ones after it, and the
+    // entries are large.
+    #[allow(clippy::vec_box)]
+    entries: Vec<Box<BuilderEntry>>,
+    /// Each entry's ID and its place in the queue, sorted by ID, so finding
+    /// one reads this rather than every entry.
+    positions: Vec<(usize, usize)>,
     next_entry_id: usize,
     allow_duplicate_names: bool,
 }
@@ -281,7 +318,6 @@ impl Builder {
         Self {
             format,
             compression: None,
-            tuning: crate::CompressionTuning::Rars,
             store: false,
             solid: false,
             password: None,
@@ -301,6 +337,7 @@ impl Builder {
             archive_name: None,
             volume_size: None,
             entries: Vec::new(),
+            positions: Vec::new(),
             next_entry_id: 0,
             allow_duplicate_names: false,
         }
@@ -314,13 +351,6 @@ impl Builder {
     /// Compression level, 0 to 5. `None` leaves the writer's default in place.
     pub fn compression_level(mut self, level: Option<u8>) -> Self {
         self.compression = level;
-        self
-    }
-
-    /// What the RAR 5 and RAR 7 levels trade for speed. Older formats have
-    /// one ladder and ignore it.
-    pub fn compression_tuning(mut self, tuning: crate::CompressionTuning) -> Self {
-        self.tuning = tuning;
         self
     }
 
@@ -433,7 +463,9 @@ impl Builder {
         self
     }
 
-    /// Add a recovery record covering this percentage of the archive.
+    /// Add a recovery record covering this percentage of the archive, from 1
+    /// to 100. RAR 2.0 to 4.x write the record RAR 2.90 and 3.x do, sized as
+    /// they size it, on a single archive only; RAR 1.3 to 1.5 have none.
     pub fn recovery_percent(mut self, percent: Option<u64>) -> Self {
         self.recovery_percent = percent;
         self
@@ -467,28 +499,10 @@ impl Builder {
         self.entries.iter().map(|entry| entry.name.as_slice())
     }
 
-    /// Queued names outside ASCII that will be written as legacy bytes with
-    /// no Unicode name, which each reader decodes in its own code page:
-    /// every such name in RAR 1.3-2.0, which have no Unicode name field, and
-    /// in RAR 2.9-4.x those that are not UTF-8 or were copied that way. A
-    /// caller can warn about them before writing; the bytes are written as
-    /// given.
-    pub fn non_ascii_legacy_names(&self) -> impl Iterator<Item = &[u8]> {
-        let legacy = self.format.family() != ArchiveFamily::Rar50Plus;
-        self.entries
-            .iter()
-            .filter(move |entry| {
-                legacy && entry.legacy_unicode_name.is_none() && !entry.name.is_ascii()
-            })
-            .map(|entry| entry.name.as_slice())
-    }
-
     /// Queue `data` under `name`.
     ///
     /// `name` is archive identity, not display text: legacy byte names are
-    /// accepted unchanged. RAR 2.9-4.x also give a UTF-8 name outside ASCII
-    /// a Unicode name field; see [`Self::non_ascii_legacy_names`] for the
-    /// names that get none. RAR5 names use its wire UTF-8 encoding; use
+    /// accepted unchanged. RAR5 names use its wire UTF-8 encoding; use
     /// [`crate::filename::encode_rar50`] for native Unix bytes and Unix `mode`
     /// for those nonportable mapped names. [`Self::add_path`] handles this
     /// conversion automatically for filesystem inputs.
@@ -514,7 +528,6 @@ impl Builder {
             is_directory: false,
             times,
             legacy_unicode_name: None,
-            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: None,
@@ -523,6 +536,8 @@ impl Builder {
                 EntryAttributes::Dos(u64::from(DOS_ARCHIVE_ATTR)),
                 EntryAttributes::Unix,
             ),
+            legacy_host_os: None,
+            copied: None,
         })
     }
 
@@ -545,7 +560,6 @@ impl Builder {
             is_directory: false,
             times,
             legacy_unicode_name: None,
-            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: None,
@@ -554,6 +568,8 @@ impl Builder {
                 EntryAttributes::Dos(u64::from(DOS_ARCHIVE_ATTR)),
                 EntryAttributes::Unix,
             ),
+            legacy_host_os: None,
+            copied: None,
         })
     }
 
@@ -579,6 +595,7 @@ impl Builder {
         }
         entry.data = Arc::default();
         entry.source = Some(source);
+        entry.copied = None;
         Ok(())
     }
 
@@ -615,7 +632,6 @@ impl Builder {
             is_directory: true,
             times,
             legacy_unicode_name: None,
-            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: None,
@@ -623,6 +639,8 @@ impl Builder {
             attributes: mode.map_or(EntryAttributes::Dos(0x10), |mode| {
                 EntryAttributes::Unix((mode & 0o7777) | 0o040000)
             }),
+            legacy_host_os: None,
+            copied: None,
         })
     }
 
@@ -679,12 +697,13 @@ impl Builder {
             is_directory: false,
             times,
             legacy_unicode_name: None,
-            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: Some(link),
             redirection_size: None,
             attributes: EntryAttributes::Unix(0o120000 | (mode.unwrap_or(0o777) & 0o7777)),
+            legacy_host_os: None,
+            copied: None,
         })
     }
 
@@ -712,7 +731,6 @@ impl Builder {
                 ..StoredTimes::default()
             },
             legacy_unicode_name: None,
-            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: Some(link.clone()),
@@ -722,6 +740,8 @@ impl Builder {
             } else {
                 EntryAttributes::Dos(meta.file_attr)
             },
+            legacy_host_os: None,
+            copied: None,
         })
     }
 
@@ -790,10 +810,36 @@ impl Builder {
             ));
         }
         let entry = &mut self.entries[index];
+        // Copied packed data stays encrypted as it was, so a member that is
+        // to be encrypted otherwise needs a source to code again.
+        if entry
+            .encryption
+            .as_ref()
+            .is_none_or(|encryption| encryption.data_password != data_password)
+        {
+            entry.copied = None;
+        }
         entry.encryption = Some(EntryEncryption {
             data_password,
             comment_password,
         });
+        Ok(())
+    }
+
+    /// Marks a queued file to carry its packed data over from the archive
+    /// being rewritten instead of reading its source.
+    pub(crate) fn set_copied_by_id(&mut self, id: usize, copied: CopiedData) -> Result<()> {
+        let index = self.index_by_id(id)?;
+        let entry = &mut self.entries[index];
+        if self.format.family() != copied.family()
+            || entry.is_directory
+            || entry.redirection.is_some()
+        {
+            return Err(Error::InvalidArgument(
+                "only files of the builder's own family can carry copied packed data",
+            ));
+        }
+        entry.copied = Some(copied);
         Ok(())
     }
 
@@ -857,14 +903,6 @@ impl Builder {
         Ok(())
     }
 
-    /// Write a copied legacy name as the bytes it had, without the Unicode
-    /// name a new UTF-8 name gets: those bytes may be in a code page.
-    pub(crate) fn keep_legacy_name_bytes_by_id(&mut self, id: usize) -> Result<()> {
-        let index = self.index_by_id(id)?;
-        self.entries[index].legacy_unicode_name = None;
-        Ok(())
-    }
-
     #[cfg(test)]
     pub(crate) fn set_legacy_extended_times(
         &mut self,
@@ -873,6 +911,14 @@ impl Builder {
     ) -> Result<()> {
         let id = self.entry_id(name)?;
         self.set_legacy_extended_times_by_id(id, raw)
+    }
+
+    /// Keep a RAR 1.5-4.x member's host for RAR 1.5-4.x output, for as long
+    /// as its attributes are of that host's kind. Other output ignores it.
+    pub(crate) fn set_legacy_host_os_by_id(&mut self, id: usize, host: u8) -> Result<()> {
+        let index = self.index_by_id(id)?;
+        self.entries[index].legacy_host_os = Some(host);
+        Ok(())
     }
 
     /// Retain a native RAR2.9–4.x extended-time record, including archival time.
@@ -1087,41 +1133,13 @@ impl Builder {
         Ok(())
     }
 
-    /// Keep a RAR 1.5-4.x member's DOS-family host (0 MS-DOS, 1 OS/2,
-    /// 2 Win32) with its DOS attributes, as a rewrite copies it.
-    ///
-    /// Other formats, Unix attributes and other hosts are refused, and an
-    /// error leaves the entry unchanged.
-    pub fn set_legacy_host_os_by_id(&mut self, id: usize, host_os: u8) -> Result<()> {
-        let index = self.index_by_id(id)?;
-        if self.format.family() != crate::ArchiveFamily::Rar15To40 {
-            return Err(Error::InvalidArgument(
-                "a legacy host applies to RAR 1.5-4.x output",
-            ));
-        }
-        if host_os > 2 {
-            return Err(Error::InvalidArgument(
-                "a legacy host with DOS attributes is MS-DOS, OS/2 or Win32",
-            ));
-        }
-        let entry = &mut self.entries[index];
-        if !matches!(entry.attributes, EntryAttributes::Dos(_)) {
-            return Err(Error::InvalidArgument(
-                "a legacy host applies to DOS attributes",
-            ));
-        }
-        entry.legacy_host_os = Some(host_os);
-        Ok(())
-    }
-
     /// Queue a file, or a directory and everything under it, named
     /// `archive_name` in the archive. A directory is queued ahead of its
     /// children, empty or not, and the children follow in sorted order so the
     /// same tree gives the same archive twice.
     /// `archive_name` and child names use native filename bytes on Unix and
-    /// UTF-8 elsewhere. Legacy output preserves these bytes, with a Unicode
-    /// name as well for UTF-8 names in RAR 2.9-4.x; RAR5/7 applies the
-    /// reversible Unix byte mapping. Member lookup uses the encoded name.
+    /// UTF-8 elsewhere. Legacy output preserves these bytes; RAR5/7 applies
+    /// the reversible Unix byte mapping. Member lookup uses the encoded name.
     ///
     /// Symlinks are refused rather than followed, at the root and at every
     /// level below it: a link is a name for someone else's file, and copying
@@ -1211,11 +1229,20 @@ impl Builder {
     }
 
     fn index_by_id(&self, id: usize) -> Result<usize> {
-        // Members keep the order they were queued in, and IDs are handed out
-        // in that order, so the queue is sorted by ID.
-        self.entries
-            .binary_search_by_key(&id, |entry| entry.id)
+        self.positions
+            .binary_search_by_key(&id, |&(id, _)| id)
+            .map(|at| self.positions[at].1)
             .map_err(|_| Error::EntryNotFound)
+    }
+
+    /// Records where the entries in `span` now are.
+    fn reposition(&mut self, span: std::ops::Range<usize>) {
+        for index in span {
+            let id = self.entries[index].id;
+            if let Ok(at) = self.positions.binary_search_by_key(&id, |&(id, _)| id) {
+                self.positions[at].1 = index;
+            }
+        }
     }
 
     /// Drop the uniquely named member. Ambiguous names are rejected.
@@ -1248,7 +1275,175 @@ impl Builder {
             }
         }
         self.entries.remove(index);
+        self.positions.retain_mut(|(each, at)| {
+            if *at > index {
+                *at -= 1;
+            }
+            *each != id
+        });
         Ok(())
+    }
+
+    /// Move exactly one member so it comes just before the member `before`,
+    /// both identified by their stable IDs; the others keep their order.
+    /// Hard links and file copies find their target by name among the members
+    /// before them, so a move that would change the member one of them
+    /// resolves to is rejected and leaves the order as it was.
+    pub fn move_before_by_id(&mut self, id: usize, before: usize) -> Result<()> {
+        let from = self.index_by_id(id)?;
+        let to = self.index_by_id(before)?;
+        if from == to {
+            return Ok(());
+        }
+        let targets = self.redirection_targets();
+        // The member is at one end of the span and goes to the other end.
+        let (span, forward) = if from < to {
+            (from..to, true)
+        } else {
+            (to..from + 1, false)
+        };
+        fn rotate<T>(items: &mut [T], forward: bool) {
+            if forward {
+                items.rotate_left(1);
+            } else {
+                items.rotate_right(1);
+            }
+        }
+        rotate(&mut self.entries[span.clone()], forward);
+        if !targets.is_empty() && self.redirection_targets() != targets {
+            rotate(&mut self.entries[span], !forward);
+            return Err(Error::InvalidArgument(
+                "moving this member would retarget a hard link or file copy",
+            ));
+        }
+        self.reposition(span);
+        Ok(())
+    }
+
+    /// Put each replacement where the first, in queue order, of the members
+    /// it replaces is, and drop the members it replaces; the other members
+    /// keep their order. `replacements` pairs a replacement's ID with the IDs
+    /// of the members it replaces, and a replacement that replaces nothing
+    /// stays where it is. This is what
+    /// [`move_before_by_id`](Self::move_before_by_id) and
+    /// [`remove_by_id`](Self::remove_by_id) do one member at a time, in one
+    /// pass over the queue rather than one per member.
+    ///
+    /// Each ID may appear only once. Every hard link and file copy left must
+    /// resolve to the member it resolved to before, so dropping or moving
+    /// past the member one resolves to is rejected. Any error leaves the
+    /// builder as it was.
+    pub fn replace_by_ids(&mut self, replacements: &[(usize, Vec<usize>)]) -> Result<()> {
+        #[derive(Clone, Copy)]
+        enum Slot {
+            Keep,
+            Drop,
+            Place(usize),
+        }
+        let find = |id: usize| self.index_by_id(id);
+        let mut named = std::collections::HashSet::new();
+        let mut slots = vec![Slot::Keep; self.entries.len()];
+        for (replacement, replaced) in replacements {
+            for &id in std::iter::once(replacement).chain(replaced) {
+                if !named.insert(id) {
+                    return Err(Error::InvalidArgument(
+                        "a member appears more than once among the replacements",
+                    ));
+                }
+            }
+            let from = find(*replacement)?;
+            let mut first = None;
+            for &id in replaced {
+                let at = find(id)?;
+                slots[at] = Slot::Drop;
+                first = Some(first.map_or(at, |first: usize| first.min(at)));
+            }
+            if let Some(first) = first {
+                slots[from] = Slot::Drop;
+                slots[first] = Slot::Place(from);
+            }
+        }
+        let order: Vec<usize> = slots
+            .iter()
+            .enumerate()
+            .filter_map(|(at, slot)| match *slot {
+                Slot::Keep => Some(at),
+                Slot::Drop => None,
+                Slot::Place(from) => Some(from),
+            })
+            .collect();
+        if self.has_redirection_targets() {
+            let mut placed = vec![false; self.entries.len()];
+            for &at in &order {
+                placed[at] = true;
+            }
+            let before: Vec<_> = Self::redirection_targets_of(self.entries.iter().map(Box::as_ref))
+                .into_iter()
+                .filter(|&(link, _)| self.index_by_id(link).is_ok_and(|at| placed[at]))
+                .collect();
+            let after =
+                Self::redirection_targets_of(order.iter().map(|&at| self.entries[at].as_ref()));
+            if before != after {
+                return Err(Error::InvalidArgument(
+                    "these replacements would retarget a hard link or file copy",
+                ));
+            }
+        }
+        let mut entries: Vec<_> = std::mem::take(&mut self.entries)
+            .into_iter()
+            .map(Some)
+            .collect();
+        self.entries = order
+            .iter()
+            .map(|&at| entries[at].take().expect("each member is placed once"))
+            .collect();
+        self.positions = self
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(at, entry)| (entry.id, at))
+            .collect();
+        self.positions.sort_unstable();
+        Ok(())
+    }
+
+    fn has_redirection_targets(&self) -> bool {
+        self.entries.iter().any(|entry| {
+            entry
+                .redirection
+                .as_ref()
+                .is_some_and(|link| link.redirection_type >= 4)
+        })
+    }
+
+    /// Each hard link or file copy's ID with the ID of the nearest member
+    /// before it that has its target's name, ordered by link ID.
+    fn redirection_targets(&self) -> Vec<(usize, Option<usize>)> {
+        if !self.has_redirection_targets() {
+            return Vec::new();
+        }
+        Self::redirection_targets_of(self.entries.iter().map(Box::as_ref))
+    }
+
+    fn redirection_targets_of<'a>(
+        entries: impl Iterator<Item = &'a BuilderEntry>,
+    ) -> Vec<(usize, Option<usize>)> {
+        let mut targets = Vec::new();
+        let mut preceding = std::collections::HashMap::new();
+        for entry in entries {
+            let link = entry
+                .redirection
+                .as_ref()
+                .filter(|link| link.redirection_type >= 4);
+            if let Some(link) = link {
+                targets.push((entry.id, preceding.get(&link.target_name).copied()));
+            }
+            if !entry.is_directory && (entry.redirection.is_none() || link.is_some()) {
+                preceding.insert(&entry.name, entry.id);
+            }
+        }
+        targets.sort_unstable();
+        targets
     }
 
     /// Rename the uniquely named member. Ambiguous names are rejected.
@@ -1265,10 +1460,7 @@ impl Builder {
         if old != new {
             self.reject_duplicate_name(&new)?;
         }
-        let unicode_name = if old != new
-            && (self.entries[index].legacy_unicode_name.is_some()
-                || self.writes_legacy_unicode(&new))
-        {
+        let unicode_name = if old != new && self.entries[index].legacy_unicode_name.is_some() {
             Some(crate::filename::encode_legacy_unicode(&new)?)
         } else {
             self.entries[index].legacy_unicode_name.clone()
@@ -1296,15 +1488,6 @@ impl Builder {
         Ok(())
     }
 
-    /// RAR 2.9-4.x write a UTF-8 name outside ASCII with a Unicode name
-    /// field, as RAR 3 and later do, so readers on every system agree on it.
-    fn writes_legacy_unicode(&self, name: &[u8]) -> bool {
-        matches!(
-            self.format,
-            ArchiveVersion::Rar29 | ArchiveVersion::Rar30 | ArchiveVersion::Rar40
-        ) && crate::filename::needs_legacy_unicode(name)
-    }
-
     fn validate_name(&self, name: Vec<u8>) -> Result<Vec<u8>> {
         let name = validate_entry_name(name)?;
         if self.format.family() == ArchiveFamily::Rar50Plus && std::str::from_utf8(&name).is_err() {
@@ -1319,16 +1502,14 @@ impl Builder {
         if !self.allow_duplicate_names {
             self.reject_duplicate_name(&entry.name)?;
         }
-        if self.writes_legacy_unicode(&entry.name) {
-            entry.legacy_unicode_name = Some(crate::filename::encode_legacy_unicode(&entry.name)?);
-        }
         let next = self
             .next_entry_id
             .checked_add(1)
             .ok_or(Error::InvalidArgument("member ID overflow"))?;
         entry.id = self.next_entry_id;
         self.next_entry_id = next;
-        self.entries.push(entry);
+        self.positions.push((entry.id, self.entries.len()));
+        self.entries.push(Box::new(entry));
         Ok(())
     }
 
@@ -1408,20 +1589,6 @@ impl Builder {
         self.write_single(SingleOutput::Stream(output), resources, progress)
     }
 
-    /// Write the archive into `output`, an empty file the caller created and
-    /// will publish itself. As in [`write_to_path`](Self::write_to_path), the
-    /// writer can seek back to fill in headers, so stored members are read
-    /// once and large legacy members are coded straight into the file.
-    /// On failure, `output` may contain a partial archive.
-    pub fn write_to_file(
-        &self,
-        output: &mut fs::File,
-        resources: &WriterResources,
-        progress: Option<&dyn WriteProgress>,
-    ) -> Result<()> {
-        self.write_single(SingleOutput::File(output), resources, progress)
-    }
-
     fn write_single(
         &self,
         output: SingleOutput<'_>,
@@ -1437,19 +1604,10 @@ impl Builder {
         let reporting = Some(ProgressReporter(&progress));
         check_cancelled(reporting)?;
         match output {
-            SingleOutput::File(output) if self.format.family() == ArchiveFamily::Rar15To40 => {
+            SingleOutput::File(output) => {
                 let mut output = EmissionWriter::new(output, reporting);
-                self.write_rar15_single(
-                    rar15_40::seekable_output(&mut output),
-                    resources,
-                    Some(&progress),
-                )?;
-                output.finish()
-            }
-            SingleOutput::File(output) if self.format.family() == ArchiveFamily::Rar13 => {
-                let mut output = EmissionWriter::new(output, reporting);
-                self.write_rar13_single(
-                    rar13::seekable_output(&mut output),
+                self.write_legacy_single(
+                    crate::write_stream::readable_output(&mut output),
                     resources,
                     Some(&progress),
                 )?;
@@ -1470,7 +1628,7 @@ impl Builder {
     /// Large compressed RAR 1.3 to 4.x members are coded straight
     /// into the file, and RAR 1.3 to 4.x, RAR 5
     /// and RAR 7 stored members are read once, as a file can seek back to fill
-    /// in their headers. A RAR 5 or RAR 7 recovery record reads the file back.
+    /// in their headers. A recovery record reads the file back.
     ///
     /// Any spooling the writer needs goes beside the output rather than in the
     /// system temporary directory, which is often a memory-backed filesystem
@@ -1635,13 +1793,11 @@ impl Builder {
                 "retained legacy unpacker version requires single-archive output",
             ));
         }
-        if self
-            .entries
-            .iter()
-            .any(|entry| entry.times.legacy_extended.is_some())
-        {
+        if self.entries.iter().any(|entry| {
+            entry.times.legacy_extended.is_some() || entry.legacy_unicode_name.is_some()
+        }) {
             return Err(Error::InvalidArgument(
-                "legacy extended timestamps are unsupported in volume output",
+                "legacy extended timestamps and Unicode names are unsupported in volume output",
             ));
         }
 
@@ -1820,6 +1976,11 @@ impl Builder {
             });
         }
         let volume_size = self.volume_payload_size()?;
+        if self.entries.iter().any(|entry| entry.copied.is_some()) {
+            return Err(Error::InvalidArgument(
+                "copied members are not supported in volume output",
+            ));
+        }
         let coding = self.coding();
         match self.format.family() {
             ArchiveFamily::Rar15To40 => {
@@ -1868,14 +2029,23 @@ impl Builder {
         resources: &WriterResources,
         progress: Option<&dyn WriteProgress>,
     ) -> Result<()> {
+        self.write_legacy_single(
+            crate::write_stream::stream_output(output),
+            resources,
+            progress,
+        )
+    }
+
+    fn write_legacy_single(
+        &self,
+        output: CallerOutput<'_>,
+        resources: &WriterResources,
+        progress: Option<&dyn WriteProgress>,
+    ) -> Result<()> {
         match self.format.family() {
             ArchiveFamily::Rar50Plus => unreachable!("RAR 5/7 use the streaming writer"),
-            ArchiveFamily::Rar15To40 => {
-                self.write_rar15_single(rar15_40::stream_output(output), resources, progress)
-            }
-            ArchiveFamily::Rar13 => {
-                self.write_rar13_single(rar13::stream_output(output), resources, progress)
-            }
+            ArchiveFamily::Rar15To40 => self.write_rar15_single(output, resources, progress),
+            ArchiveFamily::Rar13 => self.write_rar13_single(output, resources, progress),
         }
     }
 
@@ -1891,8 +2061,7 @@ impl Builder {
     /// Storing is a compression level, not a kind of member, so `store` wins
     /// over any level the caller asked for.
     fn rar50_options(&self) -> rar50::WriterOptions {
-        let mut options =
-            rar50::WriterOptions::new(self.format, self.features()).with_tuning(self.tuning);
+        let mut options = rar50::WriterOptions::new(self.format, self.features());
         if let Some(size) = self.dictionary_size {
             options = options.with_dictionary_size(size);
         }
@@ -1968,9 +2137,18 @@ impl Builder {
         }
         let mut entries = Vec::with_capacity(self.entries.len());
         for entry in &self.entries {
-            let source = match &entry.source {
-                Some(source) => source.clone(),
-                None => EntrySource::share_with_writer(&entry.data, resources)?,
+            let copied = match &entry.copied {
+                Some(CopiedData::Rar50(copied)) => Some(copied),
+                _ => None,
+            };
+            let source = match (copied, &entry.source) {
+                (Some(copied), _) => EntrySource::from_opener(copied.len(), || {
+                    Err(Error::InvalidArgument(
+                        "a copied member's packed data is not read as a source",
+                    ))
+                }),
+                (None, Some(source)) => source.clone(),
+                (None, None) => EntrySource::share_with_writer(&entry.data, resources)?,
             };
             let built = rar50::ArchiveEntry::new(entry.name.clone(), source)
                 .with_directory(entry.is_directory)
@@ -2006,10 +2184,12 @@ impl Builder {
                 }
                 None => built,
             };
-            entries.push(match data_password {
+            let mut built = match data_password {
                 Some(password) => built.with_password(password.to_vec()),
                 None => built,
-            });
+            };
+            built.copied = copied.cloned();
+            entries.push(built);
         }
         Ok(ConvertedEntries {
             entries,
@@ -2067,6 +2247,7 @@ impl Builder {
     fn rar15_options(&self) -> rar15_40::WriterOptions {
         let mut options = rar15_40::WriterOptions::new(self.format, self.features());
         options.archive_comment_metadata = self.legacy_archive_comment_metadata;
+        options.recovery_percent = self.recovery_percent;
         if let Some(level) = self.compression {
             options = options.with_compression_level(level);
         }
@@ -2139,6 +2320,10 @@ impl Builder {
                     is_directory: entry.is_directory,
                     is_symlink: matches!(entry.attributes, EntryAttributes::Unix(mode) if mode & 0o170000 == 0o120000),
                 },
+                copied: match &entry.copied {
+                    Some(CopiedData::Rar15To40(copied)) => Some(copied),
+                    _ => None,
+                },
             })
             .collect()
     }
@@ -2183,6 +2368,10 @@ impl Builder {
                 file_comment: entry.file_comment.as_deref(),
             },
             source: entry.source.as_ref(),
+            copied: match &entry.copied {
+                Some(CopiedData::Rar13(copied)) => Some(copied),
+                _ => None,
+            },
         }
     }
 

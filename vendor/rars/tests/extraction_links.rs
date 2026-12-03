@@ -6,7 +6,7 @@ use sinks::Capture;
 use rars::{Archive, ArchiveReadOptions, ArchiveReader, ArchiveVersion, Builder, ExtractedLink};
 use std::{
     cell::RefCell,
-    io::{self, Write},
+    io::{self, Read, Write},
     rc::Rc,
 };
 
@@ -38,9 +38,8 @@ fn raw_link(target: &[u8], split: bool) -> Vec<Archive> {
         write_stored_volumes(
             entry,
             WriterOptions::new(ArchiveVersion::Rar40, rars::FeatureSet::store_only()),
-            // 128, plus the 13 bytes a RAR 3.93-style end block adds and the 9 bytes
-            // the `+arcforge` version adds to the producer record, keeps the same split.
-            150,
+            // 128, plus the 13 bytes a RAR 3.93-style end block adds, keeps the same split.
+            141,
         )
         .unwrap()
     } else {
@@ -312,6 +311,83 @@ fn legacy_link_payloads_are_still_tested_and_read() {
         rars::read_volume_members_at(set, &[1, 2], None).unwrap(),
         [Some(b"before".to_vec()), Some(b"hello ".repeat(50))]
     );
+}
+
+/// What `extract_with_control` writes for each member `select` picks.
+fn controlled(
+    archive: &Archive,
+    select: &dyn Fn(&rars::ArchiveMember) -> bool,
+) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let written = RefCell::new(Vec::new());
+    archive
+        .extract_with_control(ArchiveReadOptions::new(), |member| {
+            if !select(member) {
+                return Ok(rars::ExtractionDecision::Skip);
+            }
+            let data = Rc::new(RefCell::new(Vec::new()));
+            written
+                .borrow_mut()
+                .push((member.meta.name.clone(), data.clone()));
+            Ok(rars::ExtractionDecision::Extract(Box::new(Capture(data))))
+        })
+        .unwrap();
+    written
+        .into_inner()
+        .into_iter()
+        .map(|(name, data)| (name, data.take()))
+        .collect()
+}
+
+#[test]
+fn controlled_extraction_reads_the_data_a_link_stores_in_every_format() {
+    let text = b"hello ".repeat(50);
+    for (store, solid) in [(true, false), (false, false), (false, true)] {
+        let archive = fixture(ArchiveVersion::Rar40, store, solid);
+        assert_eq!(
+            controlled(&archive, &|_| true),
+            [
+                (b"before".to_vec(), text.clone()),
+                (b"link".to_vec(), b"before".to_vec()),
+                (b"after".to_vec(), text.clone()),
+            ],
+            "RAR 4 store={store} solid={solid}"
+        );
+    }
+
+    // A RAR 5 redirection carries its target in its header. One that also
+    // stores data reads as that data; one without fails when selected.
+    let Archive::Rar50Plus(mut rar5) = fixture(ArchiveVersion::Rar50, true, false) else {
+        unreachable!()
+    };
+    let link = rar5
+        .files()
+        .find_map(|file| file.redirection.clone())
+        .unwrap();
+    for block in &mut rar5.blocks {
+        if let rars::rar50::Block::File(file) = block {
+            if file.name == b"before" {
+                file.redirection = Some(link.clone());
+            }
+        }
+    }
+    let archive = Archive::Rar50Plus(rar5);
+    assert_eq!(
+        controlled(&archive, &|member| member.meta.name != b"link"),
+        [
+            (b"before".to_vec(), text.clone()),
+            (b"after".to_vec(), text.clone()),
+        ]
+    );
+    let error = archive
+        .extract_with_control(ArchiveReadOptions::new(), |member| {
+            Ok(if member.meta.name == b"link" {
+                rars::ExtractionDecision::Extract(Box::new(io::sink()))
+            } else {
+                rars::ExtractionDecision::Skip
+            })
+        })
+        .unwrap_err();
+    assert_eq!(error.kind(), rars::ErrorKind::UnsupportedFeature);
 }
 
 #[test]
@@ -931,4 +1007,299 @@ fn a_failing_link_callback_is_a_member_error_on_every_walk() {
             }
         }
     }
+}
+
+/// Gives every RAR 5 member named `name` the redirection record `link`, keeping its data area.
+fn redirect(archive: &mut Archive, name: &[u8], link: &rars::rar50::FileRedirection) {
+    let Archive::Rar50Plus(rar5) = archive else {
+        unreachable!("a RAR 5 archive")
+    };
+    for block in &mut rar5.blocks {
+        if let rars::rar50::Block::File(file) = block {
+            if file.name == name {
+                file.redirection = Some(link.clone());
+            }
+        }
+    }
+}
+
+#[test]
+fn every_reader_returns_the_data_a_rar5_redirection_stores() {
+    let text = b"hello ".repeat(50);
+    let mut archive = fixture(ArchiveVersion::Rar50, true, false);
+    let Archive::Rar50Plus(rar5) = &archive else {
+        unreachable!()
+    };
+    let link = rar5
+        .files()
+        .find_map(|file| file.redirection.clone())
+        .unwrap();
+    redirect(&mut archive, b"before", &link);
+    let stored = Some(text.clone());
+
+    assert_eq!(archive.read_member_at(0, None).unwrap(), stored);
+    assert_eq!(archive.read_member(b"before", None).unwrap(), stored);
+    // The fixture's own link has no data area, so it still reads as nothing.
+    assert_eq!(
+        archive.read_members_at(&[0, 1, 2], None).unwrap(),
+        [stored.clone(), None, stored.clone()]
+    );
+    let mut wrapped = Vec::new();
+    let read = archive
+        .read_members_at_wrapped(
+            &[2, 0, 1, 0],
+            ArchiveReadOptions::new(),
+            |member, writer| {
+                wrapped.push(member.meta.name.clone());
+                writer
+            },
+        )
+        .unwrap();
+    assert_eq!(read, [stored.clone(), stored.clone(), None, stored.clone()]);
+    assert_eq!(wrapped, [b"before".to_vec(), b"after".to_vec()]);
+    let iterated: Vec<_> = archive
+        .read_members_iter(&[0, 1, 2], ArchiveReadOptions::new())
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(iterated, [(0, text.clone()), (2, text.clone())]);
+    let mut opened = Vec::new();
+    archive
+        .open_member(0, ArchiveReadOptions::new())
+        .unwrap()
+        .read_to_end(&mut opened)
+        .unwrap();
+    assert_eq!(opened, text);
+    assert!(archive.open_member(1, ArchiveReadOptions::new()).is_err());
+
+    let filler: Vec<u8> = (0..20_000u32).map(|n| (n * 7 % 251) as u8).collect();
+    let mut builder = Builder::new(ArchiveVersion::Rar50)
+        .store(true)
+        .volume_size(Some(4096));
+    for (name, data) in [
+        (&b"before"[..], text.clone()),
+        (b"split", filler.clone()),
+        (b"after", text.clone()),
+    ] {
+        builder.add_bytes(name.to_vec(), data, None, None).unwrap();
+    }
+    let mut volumes: Vec<Archive> = builder
+        .build_volumes(None)
+        .unwrap()
+        .into_iter()
+        .map(|volume| ArchiveReader::read_owned(volume).unwrap())
+        .collect();
+    assert!(volumes.len() > 2);
+    for volume in &mut volumes {
+        redirect(volume, b"before", &link);
+        redirect(volume, b"split", &link);
+    }
+
+    assert_eq!(
+        rars::read_volume_member_at(&volumes, 0, None).unwrap(),
+        stored
+    );
+    assert_eq!(
+        rars::read_volume_member_at(&volumes, 1, None).unwrap(),
+        Some(filler.clone())
+    );
+    assert_eq!(
+        rars::read_volume_members_at(&volumes, &[0, 1, 2], None).unwrap(),
+        [stored.clone(), Some(filler), stored.clone()]
+    );
+    assert_eq!(volumes[0].read_member_at(0, None).unwrap(), stored);
+}
+
+#[test]
+fn a_rar5_redirection_that_stores_data_still_names_its_target() {
+    let mut archive = fixture(ArchiveVersion::Rar50, true, false);
+    let Archive::Rar50Plus(rar5) = &archive else {
+        unreachable!()
+    };
+    let link = rar5
+        .files()
+        .find_map(|file| file.redirection.clone())
+        .unwrap();
+    redirect(&mut archive, b"before", &link);
+    let members: Vec<_> = archive.members().collect();
+
+    assert_eq!(members[0].meta.name, b"before");
+    assert!(members[0].meta.packed_size > 0);
+    assert_eq!(members[0].readable_redirection(), Some(&link));
+    // A rewrite cannot carry the data area over, nor a regular file's mode.
+    assert_eq!(members[0].supported_redirection(), None);
+    assert_eq!(members[1].readable_redirection(), Some(&link));
+    assert_eq!(members[1].supported_redirection(), Some(&link));
+    assert_eq!(members[2].readable_redirection(), None);
+
+    let mut unknown = archive.clone();
+    let mut kind = link.clone();
+    kind.redirection_type = 6;
+    redirect(&mut unknown, b"before", &kind);
+    assert_eq!(
+        unknown.members().next().unwrap().readable_redirection(),
+        None
+    );
+}
+
+/// Copies of `archive` whose member `before` stores its data and links to
+/// `link`'s target: one with the data's checksum, one checksumming nothing.
+fn data_links(archive: &Archive, link: &rars::rar50::FileRedirection) -> [Archive; 2] {
+    let mut damaged = archive.clone();
+    redirect(&mut damaged, b"before", link);
+    let mut empty = damaged.clone();
+    let Archive::Rar50Plus(rar5) = &mut empty else {
+        unreachable!()
+    };
+    for block in &mut rar5.blocks {
+        if let rars::rar50::Block::File(file) = block {
+            if file.name == b"before" {
+                file.hash = None;
+                file.data_crc32 = Some(0);
+            }
+        }
+    }
+    [damaged, empty]
+}
+
+/// unrar makes a link from its header and never reads its data area, so a
+/// link that stores data fails its checksum unless that is the checksum of
+/// nothing. A damaged one is not made here.
+#[test]
+fn extracting_a_rar5_redirection_that_stores_data_checks_it_as_a_link() {
+    let text = b"hello ".repeat(50);
+    for store in [true, false] {
+        let archive = fixture(ArchiveVersion::Rar50, store, false);
+        let Archive::Rar50Plus(rar5) = &archive else {
+            unreachable!()
+        };
+        let link = rar5
+            .files()
+            .find_map(|file| file.redirection.clone())
+            .unwrap();
+        let [damaged, empty] = data_links(&archive, &link);
+        let expect_damaged: Run = (
+            vec![
+                "fail before ChecksumMismatch".into(),
+                "link link before".into(),
+                "open after".into(),
+            ],
+            vec![(b"after".to_vec(), text.clone())],
+            Ok(()),
+        );
+        let expect_empty: Run = (
+            vec![
+                "link before before".into(),
+                "link link before".into(),
+                "open after".into(),
+            ],
+            vec![(b"after".to_vec(), text.clone())],
+            Ok(()),
+        );
+        let sequential = ArchiveReadOptions::new().with_max_total_output_bytes(u64::MAX);
+        assert_eq!(
+            run_with_links(&damaged, sequential, true),
+            expect_damaged,
+            "store={store}"
+        );
+        assert_eq!(
+            run_with_links(&empty, sequential, false),
+            expect_empty,
+            "store={store}"
+        );
+        let stopped = run_with_links(&damaged, sequential, false);
+        assert!(stopped.0.is_empty(), "store={store}");
+        assert!(
+            stopped
+                .2
+                .as_ref()
+                .unwrap_err()
+                .starts_with("ChecksumMismatch"),
+            "store={store}: {:?}",
+            stopped.2
+        );
+        for threads in [1, 2, 8] {
+            let options = ArchiveReadOptions::new().with_threads(threads);
+            assert_eq!(
+                run_with_links(&damaged, options, true),
+                expect_damaged,
+                "store={store} threads={threads}"
+            );
+            assert_eq!(
+                run_with_links(&empty, options, false),
+                expect_empty,
+                "store={store} threads={threads}"
+            );
+            assert_eq!(
+                run_with_links(&damaged, options, false),
+                stopped,
+                "store={store} threads={threads}"
+            );
+        }
+    }
+}
+
+#[test]
+fn extracting_volumes_checks_a_rar5_redirection_that_stores_data_as_a_link() {
+    let text = b"hello ".repeat(50);
+    let Archive::Rar50Plus(rar5) = fixture(ArchiveVersion::Rar50, true, false) else {
+        unreachable!()
+    };
+    let link = rar5
+        .files()
+        .find_map(|file| file.redirection.clone())
+        .unwrap();
+    let filler: Vec<u8> = (0..20_000u32).map(|n| (n * 7 % 251) as u8).collect();
+    let mut builder = Builder::new(ArchiveVersion::Rar50)
+        .store(true)
+        .volume_size(Some(4096));
+    for (name, data) in [
+        (&b"before"[..], text.clone()),
+        (b"split", filler.clone()),
+        (b"after", text.clone()),
+    ] {
+        builder.add_bytes(name.to_vec(), data, None, None).unwrap();
+    }
+    let volumes: Vec<Archive> = builder
+        .build_volumes(None)
+        .unwrap()
+        .into_iter()
+        .map(|volume| ArchiveReader::read_owned(volume).unwrap())
+        .collect();
+    let extract = |volumes: &[Archive]| {
+        let mut events = Vec::new();
+        let events_cell = RefCell::new(&mut events);
+        let result = rars::extract_volumes_with_links(
+            volumes,
+            ArchiveReadOptions::new(),
+            |meta| {
+                let name = String::from_utf8_lossy(&meta.name).into_owned();
+                events_cell.borrow_mut().push(format!("open {name}"));
+                Ok(Box::new(io::sink()))
+            },
+            |meta, link| {
+                let name = String::from_utf8_lossy(&meta.name);
+                let target = String::from_utf8_lossy(link.target());
+                events_cell
+                    .borrow_mut()
+                    .push(format!("link {name} {target}"));
+                Ok(())
+            },
+        );
+        (events, result.map_err(|error| error.kind()))
+    };
+
+    let mut damaged = volumes.clone();
+    let mut empty = volumes;
+    for (damaged, empty) in damaged.iter_mut().zip(&mut empty) {
+        let [made_damaged, made_empty] = data_links(damaged, &link);
+        *damaged = made_damaged;
+        *empty = made_empty;
+    }
+    let (events, result) = extract(&damaged);
+    assert_eq!(result, Err(rars::ErrorKind::ChecksumMismatch));
+    assert!(!events.iter().any(|event| event.starts_with("link before")));
+    let (events, result) = extract(&empty);
+    assert_eq!(result, Ok(()));
+    assert_eq!(events, ["link before before", "open split", "open after"]);
 }

@@ -1,11 +1,18 @@
 //! RAR compression codecs, filters, PPMd, and RARVM components used by `rars`.
 
+mod bit_reader;
+#[cfg(any(test, feature = "write"))]
+mod bit_writer;
+#[cfg(feature = "write")]
+pub(crate) mod byte_stats;
 mod cached_bits;
 mod canonical;
 pub(crate) mod fast;
 pub mod filters;
 #[cfg(any(test, feature = "write"))]
 mod huffman;
+mod lz_copy;
+mod lz_slots;
 #[cfg(any(test, feature = "write"))]
 mod match_finder;
 #[cfg(any(test, feature = "write"))]

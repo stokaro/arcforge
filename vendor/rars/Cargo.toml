@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.89"
 name = "rars"
-version = "0.13.2+arcforge"
+version = "0.13.2"
 build = false
 exclude = ["tests/fixtures/rar13/SFXSRC.EXE"]
 autolib = false
@@ -181,12 +181,12 @@ name = "legacy_ppmd_read_memory"
 path = "tests/legacy_ppmd_read_memory.rs"
 
 [[test]]
-name = "legacy_streaming_volumes"
-path = "tests/legacy_streaming_volumes.rs"
+name = "legacy_recovery_record"
+path = "tests/legacy_recovery_record.rs"
 
 [[test]]
-name = "legacy_unicode_names"
-path = "tests/legacy_unicode_names.rs"
+name = "legacy_streaming_volumes"
+path = "tests/legacy_streaming_volumes.rs"
 
 [[test]]
 name = "legacy_volume_set_members"
@@ -301,10 +301,6 @@ name = "rar50_write_order"
 path = "tests/rar50_write_order.rs"
 
 [[test]]
-name = "rar7_dictionary_fit"
-path = "tests/rar7_dictionary_fit.rs"
-
-[[test]]
 name = "rarvm_regressions"
 path = "tests/rarvm_regressions.rs"
 
@@ -381,8 +377,8 @@ name = "repair_streaming"
 path = "tests/repair_streaming.rs"
 
 [[test]]
-name = "rev3_volumes"
-path = "tests/rev3_volumes.rs"
+name = "rewrite_rar7_sources"
+path = "tests/rewrite_rar7_sources.rs"
 
 [[test]]
 name = "rewrite_settings"
@@ -393,24 +389,16 @@ name = "rewrite_staging"
 path = "tests/rewrite_staging.rs"
 
 [[test]]
-name = "rewrite_rar7_sources"
-path = "tests/rewrite_rar7_sources.rs"
-
-[[test]]
-name = "builder_tuning"
-path = "tests/builder_tuning.rs"
-
-[[test]]
-name = "solid_first_member"
-path = "tests/solid_first_member.rs"
-
-[[test]]
 name = "salvage"
 path = "tests/salvage.rs"
 
 [[test]]
 name = "shrinking_source"
 path = "tests/shrinking_source.rs"
+
+[[test]]
+name = "solid_first_member"
+path = "tests/solid_first_member.rs"
 
 [[test]]
 name = "source_consistency"
@@ -439,10 +427,6 @@ path = "tests/volume_member_access.rs"
 [[test]]
 name = "volume_names"
 path = "tests/volume_names.rs"
-
-[[test]]
-name = "volume_set_order"
-path = "tests/volume_set_order.rs"
 
 [[test]]
 name = "volume_size_ceiling"

@@ -12,7 +12,6 @@ use crate::crypto::rar30::Error as Rar30Error;
 use crate::crypto::rar30::Rar30Cipher;
 use crate::detect::{find_archive_start, ArchiveSignature, RAR15_SIGNATURE, SFX_SCAN_LIMIT};
 use crate::error::{Error, Result};
-use crate::extraction_control::{finish_independent, holds_for_handler, Resume};
 use crate::io_util::{read_exact_at, read_u32};
 use crate::key_cache::KeyCache;
 use crate::member_batches::{self, Plan};
@@ -34,14 +33,12 @@ pub use write::{FileEntry, Rar29Method, StoredEntry, StreamingEntry, WriterOptio
 mod extract;
 #[cfg(feature = "write")]
 mod producer;
-mod rev3;
-pub use rev3::{repair_rev3_volumes_to, Rev3Volume};
 #[cfg(all(test, feature = "write"))]
 mod vm_work_tests;
 #[cfg(feature = "write")]
 mod write;
 use crate::extraction_links::{
-    check_legacy_size, emit_legacy_link, legacy_output, skip_legacy_links, LegacyLink,
+    check_legacy_size, divert_legacy_link, is_legacy_symlink, legacy_output, LinkMode, Links,
 };
 use crate::resync::{salvage_skips, salvage_stops, unreadable, Resync, SIZES_PAST_END};
 #[cfg(feature = "write")]
@@ -52,14 +49,12 @@ pub use crate::volume_sink::{CollectedVolumes, VolumeOutput, VolumeSink};
 #[cfg(feature = "write")]
 pub use crate::write_plan::MemberCoding;
 pub use extract::extract_volumes_to;
-pub(crate) use extract::{extract_from_feed, extract_volume_payloads, extract_volumes_with_links};
 use extract::{DecoderSession, DecryptingReader, PackedReader};
 #[cfg(feature = "write")]
 pub(crate) use write::write_retained_volumes_to;
 #[cfg(feature = "write")]
 pub(crate) use write::{
-    seekable_output, stream_output, write_archive_with_retained_metadata, RetainedFileEntry,
-    RetainedMemberMetadata,
+    write_archive_with_retained_metadata, CopiedMember, RetainedFileEntry, RetainedMemberMetadata,
 };
 #[cfg(feature = "write")]
 pub use write::{
@@ -90,6 +85,7 @@ const UNIX_OWNER_SUBTYPE: [u8; 2] = [0x01, 0x01];
 const LONG_BLOCK: u16 = 0x8000;
 const MHD_VOLUME: u16 = 0x0001;
 const MHD_COMMENT: u16 = 0x0002;
+const MHD_LOCK: u16 = 0x0004;
 const MHD_SOLID: u16 = 0x0008;
 const MHD_NEWNUMBERING: u16 = 0x0010;
 const MHD_PROTECT: u16 = 0x0040;
@@ -174,6 +170,10 @@ impl MainHeader {
 
     pub fn is_solid(&self) -> bool {
         self.flags & MHD_SOLID != 0
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.flags & MHD_LOCK != 0
     }
 
     pub fn uses_new_numbering(&self) -> bool {
@@ -694,6 +694,7 @@ impl FileHeader {
             | Error::Cancelled
             | Error::InvalidArgument(_)
             | Error::WriterFailure(_)
+            | Error::RepairFallbackFailed { .. }
             | Error::EntryNotFound
             | Error::DuplicateEntry
             | Error::InputSymlink
@@ -822,6 +823,34 @@ impl CommentHeader {
 }
 
 impl Archive {
+    /// A copy holding only the member at `index`, which a non-solid archive needs alone to decode.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub(crate) fn with_only_member(&self, index: usize) -> Self {
+        let mut files = 0;
+        let blocks = self
+            .blocks
+            .iter()
+            .filter(|block| {
+                let Block::File(_) = block else {
+                    return false;
+                };
+                files += 1;
+                files - 1 == index
+            })
+            .cloned()
+            .collect();
+        Self {
+            sfx_offset: self.sfx_offset,
+            main: self.main.clone(),
+            blocks,
+            source: self.source.clone(),
+            key_cache: Arc::clone(&self.key_cache),
+            truncation: self.truncation.clone(),
+            skipped: self.skipped.clone(),
+            damage: self.damage.clone(),
+        }
+    }
+
     pub fn parse(input: &[u8]) -> Result<Self> {
         Self::parse_with_options(input, crate::ArchiveReadOptions::default())
     }
@@ -922,6 +951,25 @@ impl Archive {
         Self::parse_path_with_signature_cached(path, signature, options, Arc::default())
     }
 
+    /// Reads only the main header of the archive at `signature` in `path`.
+    /// An archive with encrypted headers keeps this one header in the clear,
+    /// so its flags can be read without the password.
+    pub fn read_main_header_path(
+        path: impl AsRef<Path>,
+        signature: ArchiveSignature,
+    ) -> Result<MainHeader> {
+        if signature.family != ArchiveFamily::Rar15To40 {
+            return Err(Error::UnsupportedSignature);
+        }
+        let file = File::open(path.as_ref())?;
+        let len = file.metadata()?.len();
+        let mut file = std::io::BufReader::new(file);
+        let mut budget =
+            crate::parse_budget::ParseBudget::new(crate::ArchiveReadOptions::default());
+        let (block, bytes) = read_main_block(&mut file, len, signature.offset, &mut budget)?;
+        parse_main_header(&bytes, &relative_block(&block))
+    }
+
     pub(crate) fn parse_path_with_signature_cached(
         path: impl AsRef<Path>,
         signature: ArchiveSignature,
@@ -943,6 +991,37 @@ impl Archive {
             options,
             key_cache,
         )
+    }
+
+    pub(crate) fn parse_source(
+        signature: ArchiveSignature,
+        source: crate::parse_source::ParseSource<'_>,
+        options: crate::ArchiveReadOptions<'_>,
+        key_cache: Arc<KeyCache>,
+    ) -> Result<Self> {
+        use crate::parse_source::ParseSource;
+        match source {
+            ParseSource::Borrowed(input) => {
+                options.check_cancelled()?;
+                Self::parse_shared(Arc::from(input.to_vec()), options, key_cache)
+            }
+            ParseSource::Owned(input) => Self::parse_owned_cached(input, options, key_cache),
+            ParseSource::Reader {
+                cursor,
+                len,
+                source,
+            } => Self::parse_seekable_cached(
+                cursor,
+                len as u64,
+                signature.offset,
+                source,
+                options,
+                key_cache,
+            ),
+            ParseSource::Path(path) => {
+                Self::parse_path_with_signature_cached(path, signature, options, key_cache)
+            }
+        }
     }
 
     fn parse_shared(
@@ -987,32 +1066,14 @@ impl Archive {
         let password = options.password;
         let mut budget = crate::parse_budget::ParseBudget::new(options);
         let mut file = crate::io_util::ReadAhead::new(budget.control.reader(file));
-        let marker = read_block_header_at(&mut file, file_len, sfx_offset, 0, &mut budget)?;
-        if marker.head_type != MARK_HEAD || marker.head_size != RAR15_SIGNATURE.len() as u16 {
-            return Err(Error::InvalidHeader("RAR 1.5 marker block is invalid"));
-        }
-
-        let main_block = read_block_header_at(
-            &mut file,
-            file_len,
-            sfx_offset,
-            marker.head_size as usize,
-            &mut budget,
-        )?;
-        if main_block.head_type != MAIN_HEAD {
-            return Err(Error::InvalidHeader("RAR 1.5 main header is missing"));
-        }
+        let (main_block, main_header) =
+            read_main_block(&mut file, file_len, sfx_offset, &mut budget)?;
         // File lengths are u64, so even a complete header can cross usize on 32-bit hosts.
         let mut pos = checked_file_block_next(
             sfx_offset,
             &main_block,
             usize::from(main_block.head_size),
             file_len,
-        )?;
-        let main_header = read_exact_at(
-            &mut file,
-            sfx_offset + main_block.offset,
-            main_block.head_size as usize,
         )?;
         let main = parse_main_header(&main_header, &relative_block(&main_block))?;
         let mut blocks = Vec::new();
@@ -1310,7 +1371,13 @@ impl Archive {
             .map(|sub| sub.file.unp_ver)
             .max()
             .unwrap_or(15);
-        let floor = if has_encrypted_headers || comment.is_some() {
+        // RAR 3.x and later give stored files unpacker 20 yet extended times,
+        // which only the RAR 2.9 format keeps.
+        let floor = if has_encrypted_headers
+            || comment.is_some()
+            || self.files().any(FileHeader::has_ext_time)
+            || self.recovery_newsub().is_some()
+        {
             29
         } else {
             15
@@ -1329,6 +1396,37 @@ impl Archive {
         }
     }
 
+    #[cfg(feature = "write")]
+    fn recovery_newsub(&self) -> Option<&NewSubHeader> {
+        self.new_subs()
+            .find(|sub| sub.kind == NewSubKind::RecoveryRecord)
+    }
+
+    /// The percentage a rewrite gives its fresh recovery record: the smallest
+    /// that sizes this archive's record as RAR would, as the record keeps its
+    /// sector counts but not the percentage. `None` without exactly one
+    /// record, or with one whose sizes do not add up.
+    #[cfg(feature = "write")]
+    pub(crate) fn rewrite_recovery_percent(&self) -> Option<u64> {
+        let mut protects = self.protect_records();
+        let (protected, parity) = match (self.recovery_newsub(), protects.next()) {
+            (Some(record), None) => {
+                let protected = record.file.block.offset as u64;
+                let tags = protected.div_ceil(512).checked_mul(2)?;
+                let parity = record.file.unp_size.checked_sub(tags)?;
+                if parity % 512 != 0 {
+                    return None;
+                }
+                (protected, parity / 512)
+            }
+            (None, Some(protect)) if protects.next().is_none() => {
+                (protect.block.offset as u64, u64::from(protect.rec_sectors))
+            }
+            _ => return None,
+        };
+        (parity != 0).then(|| write::recovery_percent_for(protected, parity))
+    }
+
     /// Native metadata checks for the supported RAR 1.5–4.x rewrite subsets.
     #[cfg(feature = "write")]
     pub(crate) fn rewrite_preservation_issues(&self) -> Vec<String> {
@@ -1336,9 +1434,15 @@ impl Archive {
         if self.main.is_volume() {
             issues.push("legacy volume layout".into());
         }
-        if self.main.has_recovery_record() {
+        // A rewrite builds a fresh record, in the form its format takes; the
+        // RAR 1.5 format has none.
+        let kept_recovery = self.main.has_recovery_record()
+            && self.preservation_version() != ArchiveVersion::Rar15
+            && self.rewrite_recovery_percent().is_some();
+        if self.main.has_recovery_record() && !kept_recovery {
             issues.push("legacy recovery records".into());
         }
+        let protect_flag = if kept_recovery { MHD_PROTECT } else { 0 };
         let nested_comment_size = match self.blocks.first() {
             Some(Block::Comment(comment))
                 if self.main.has_archive_comment()
@@ -1349,7 +1453,7 @@ impl Archive {
             }
             _ => 0,
         };
-        if self.main.flags & !(MHD_SOLID | MHD_PASSWORD | MHD_COMMENT) != 0
+        if self.main.flags & !(MHD_SOLID | MHD_PASSWORD | MHD_COMMENT | protect_flag) != 0
             || usize::from(self.main.head_size) != MAIN_HEADER_SIZE + nested_comment_size
             || self.main.reserved1 != 0
             || self.main.reserved2 != 0
@@ -1360,10 +1464,6 @@ impl Archive {
             issues.push("empty legacy archive (source format cannot be inferred)".into());
         }
         let version = self.preservation_version();
-        let supports_extended_times = matches!(
-            version,
-            ArchiveVersion::Rar29 | ArchiveVersion::Rar30 | ArchiveVersion::Rar40
-        );
         for (index, file) in self.files().enumerate() {
             let label = format!("legacy member {index} ({:?})", file.name_lossy());
             if !matches!(file.unp_ver, 15 | 20 | 26 | 29) {
@@ -1374,11 +1474,6 @@ impl Archive {
             {
                 issues.push(format!(
                     "{label}: unsupported legacy encryption salt settings"
-                ));
-            }
-            if !supports_extended_times && file.has_ext_time() {
-                issues.push(format!(
-                    "{label}: Pre-RAR2.9 extended timestamps are unsupported"
                 ));
             }
             if file.has_ext_time()
@@ -1468,8 +1563,20 @@ impl Archive {
         let mut archive_comments = 0;
         let mut seen_file = false;
         let mut producer_seen = false;
+        let mut recovery_seen = false;
         for block in &self.blocks {
             match block {
+                // Only the record's size is kept, so its form does not matter.
+                Block::NewSub(sub) if sub.kind == NewSubKind::RecoveryRecord => {
+                    if !kept_recovery || std::mem::replace(&mut recovery_seen, true) {
+                        issues.push("legacy recovery or other service records".into());
+                    }
+                }
+                Block::Protect(_) => {
+                    if !kept_recovery || std::mem::replace(&mut recovery_seen, true) {
+                        issues.push("legacy recovery or other service records".into());
+                    }
+                }
                 Block::File(_) => seen_file = true,
                 Block::End(_) => {}
                 Block::Comment(comment) => {
@@ -1538,6 +1645,10 @@ impl Archive {
             }
             // Legacy archives may terminate immediately after the last file.
             Some(Block::File(file)) => Some(file.packed_range.end) == self.source.len().ok(),
+            // RAR 2.x closes with its recovery record and no end block.
+            Some(Block::Protect(protect)) => {
+                kept_recovery && Some(protect.data_range.end) == self.source.len().ok()
+            }
             _ => false,
         };
         if !complete_end {
@@ -1562,6 +1673,14 @@ impl Archive {
     pub fn end_volume_number(&self) -> Option<u16> {
         self.blocks.iter().find_map(|block| match block {
             Block::End(end) => end.volume_number,
+            _ => None,
+        })
+    }
+
+    /// The end block's next-volume flag, if there is an end block.
+    pub(crate) fn end_has_next_volume(&self) -> Option<bool> {
+        self.blocks.iter().find_map(|block| match block {
+            Block::End(end) => Some(end.has_next_volume()),
             _ => None,
         })
     }
@@ -1698,160 +1817,16 @@ impl Archive {
     where
         F: FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
     {
-        self.extract_impl(options, &mut skip_legacy_links(&mut open), None, None, None)
-            .map(|_| ())
-    }
-
-    pub(crate) fn extract_controlled(
-        &self,
-        options: crate::ArchiveReadOptions<'_>,
-        selector: &mut crate::extraction_control::Selector<'_>,
-        on_error: Option<&mut crate::extraction_control::ErrorHandler<'_>>,
-    ) -> Result<crate::ExtractionOutcome> {
-        self.extract_impl(
+        member_batches::Sequential::sequential(
+            self,
             options,
-            &mut |_| unreachable!("controlled selection supplies writer"),
-            Some(selector),
-            on_error,
+            &mut open,
+            Links::Skip,
+            None,
+            None,
             None,
         )
-    }
-
-    fn extract_impl(
-        &self,
-        options: crate::ArchiveReadOptions<'_>,
-        open: &mut dyn FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
-        mut selector: Option<&mut crate::extraction_control::Selector<'_>>,
-        mut on_error: Option<&mut crate::extraction_control::ErrorHandler<'_>>,
-        mut links: Option<&mut LegacyLink<'_>>,
-    ) -> Result<crate::ExtractionOutcome> {
-        let allowance = &options.reader_allowance();
-        debug_assert!(links.is_none() || selector.is_none());
-        options.check_cancelled()?;
-        let password = options.password;
-        let mut budget = crate::output_limit::OutputBudget::new(options);
-        let mut session = DecoderSession::with_allowance(self.main.is_solid(), password, allowance);
-        session.read_control = budget.control.clone();
-        let archive_solid = self.main.is_solid() || self.files().any(|file| file.is_solid());
-        let solid = selector.is_some() && archive_solid;
-        let _read_ahead = self
-            .source
-            .bound_file_read_ahead(selector.is_some() && !archive_solid);
-        for file in self.files() {
-            let selected = crate::extraction_control::select(
-                &mut selector,
-                options,
-                &mut budget,
-                || crate::rar15_40_member(file),
-                solid,
-            )?;
-            let mut selected_writer = match selected {
-                Some(crate::ExtractionDecision::Skip) => continue,
-                Some(crate::ExtractionDecision::Stop) => {
-                    return Ok(crate::ExtractionOutcome::Stopped)
-                }
-                Some(crate::ExtractionDecision::Extract(writer)) => Some(writer),
-                None => None,
-            };
-            let result = self.stream_member(
-                file,
-                options,
-                &mut budget,
-                &mut session,
-                allowance,
-                &mut links,
-                |meta| match selected_writer.take() {
-                    Some(writer) => Ok(writer),
-                    None => open(meta),
-                },
-            );
-            match crate::extraction_control::finish_member(
-                &mut on_error,
-                options,
-                || crate::rar15_40_member(file),
-                archive_solid,
-                result,
-            )? {
-                Some(Resume::Fresh) => {
-                    session =
-                        DecoderSession::with_allowance(self.main.is_solid(), password, allowance);
-                    session.read_control = budget.control.clone();
-                }
-                Some(Resume::Solid) => session.passed_over(),
-                None => {}
-            }
-        }
-        options.check_cancelled()?;
-        Ok(crate::ExtractionOutcome::Complete)
-    }
-
-    /// Decodes one member straight to the writer `open` returns, or to the
-    /// link callback for a legacy symbolic link.
-    #[allow(clippy::too_many_arguments)]
-    fn stream_member(
-        &self,
-        file: &FileHeader,
-        options: crate::ArchiveReadOptions<'_>,
-        budget: &mut crate::output_limit::OutputBudget,
-        session: &mut DecoderSession<'_>,
-        allowance: &Allowance,
-        links: &mut Option<&mut LegacyLink<'_>>,
-        open: impl FnOnce(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
-    ) -> Result<()> {
-        options.check_cancelled()?;
-        if file.is_split_before() || file.is_split_after() {
-            return Err(Error::InvalidHeader(
-                "RAR 1.5 split entry requires multivolume extraction",
-            ));
-        }
-        let meta = file.metadata();
-        if meta.is_directory {
-            options.check_cancelled()?;
-            let _ = open(&meta)?;
-            options.check_cancelled()?;
-            return Ok(());
-        }
-        budget.check(file.unp_size, &file.name)?;
-        options.check_cancelled()?;
-        check_legacy_size(&meta, file.unp_size, links.is_some())?;
-        let control = budget.control.clone();
-        legacy_output(
-            &meta,
-            allowance,
-            &control,
-            links,
-            || open(&meta),
-            |writer| {
-                budget.run(&file.name, writer, |writer| {
-                    decode_member_into(self, file, options.password, session, allowance, writer)
-                })
-            },
-        )
-    }
-
-    /// Streams one independent member on the calling thread, between batches.
-    fn extract_inline(
-        &self,
-        file: &FileHeader,
-        options: crate::ArchiveReadOptions<'_>,
-        shared: &crate::read_control::ReadControl,
-        allowance: &Allowance,
-        open: &mut dyn FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
-        links: &mut Option<&mut LegacyLink<'_>>,
-    ) -> Result<()> {
-        let mut budget = crate::output_limit::OutputBudget::new(options);
-        budget.control.share_vm_work(shared);
-        let mut session = DecoderSession::with_allowance(false, options.password, allowance);
-        session.read_control = budget.control.clone();
-        self.stream_member(
-            file,
-            options,
-            &mut budget,
-            &mut session,
-            allowance,
-            links,
-            |meta| open(meta),
-        )
+        .map(|_| ())
     }
 
     /// Decodes independent members on workers, emitting them in archive order.
@@ -1868,134 +1843,7 @@ impl Archive {
     where
         F: FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
     {
-        self.extract_parallel_with_links(options, &mut skip_legacy_links(&mut open), None)
-    }
-
-    pub(crate) fn extract_parallel_with_links(
-        &self,
-        options: crate::ArchiveReadOptions<'_>,
-        open: &mut dyn FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
-        links: Option<&mut LegacyLink<'_>>,
-    ) -> Result<()> {
-        self.parallel_impl(options, open, links, false)
-    }
-
-    /// Verifies member payloads on workers without buffering their output.
-    pub(crate) fn test_to(
-        &self,
-        options: crate::ArchiveReadOptions<'_>,
-        tested: &mut dyn FnMut(&ExtractedEntryMeta) -> Result<()>,
-    ) -> Result<()> {
-        self.parallel_impl(
-            options,
-            &mut |meta| {
-                tested(meta)?;
-                Ok(Box::new(std::io::sink()) as Box<dyn Write>)
-            },
-            None,
-            true,
-        )
-    }
-
-    fn parallel_impl(
-        &self,
-        options: crate::ArchiveReadOptions<'_>,
-        open: &mut dyn FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
-        links: Option<&mut LegacyLink<'_>>,
-        verification: bool,
-    ) -> Result<()> {
-        options.check_cancelled()?;
-        // Solid chains, ordered total-output charging and salvage need one session.
-        if options.max_total_output_bytes.is_some()
-            || options.salvage
-            || self.main.is_solid()
-            || self.files().any(|file| file.is_solid())
-        {
-            return self
-                .extract_impl(options, open, None, None, links)
-                .map(|_| ());
-        }
-
-        self.parallel_with(
-            options,
-            open,
-            links,
-            verification,
-            &options.reader_allowance(),
-        )?;
-        options.check_cancelled()
-    }
-
-    fn parallel_with(
-        &self,
-        options: crate::ArchiveReadOptions<'_>,
-        open: &mut dyn FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
-        mut links: Option<&mut LegacyLink<'_>>,
-        verification: bool,
-        allowance: &Allowance,
-    ) -> Result<()> {
-        let emit_links = links.is_some();
-        let publication = crate::read_control::ReadControl::for_options(&options);
-        let plan = |file: &FileHeader| {
-            if file.is_split_before() || file.is_split_after() {
-                // Fails inline, as sequential extraction does.
-                Plan::Inline
-            } else if file.is_directory() || verification {
-                // Verification streams to a sink, so only the decoder is held.
-                Plan::Batch(0)
-            } else if file.unp_size > member_batches::LEGACY_BATCH_BYTES {
-                Plan::Inline
-            } else {
-                Plan::Batch(file.unp_size)
-            }
-        };
-        member_batches::run(
-            self.files(),
-            &mut (open, &mut links),
-            plan,
-            |ctx, members| {
-                allowance.batches(
-                    members,
-                    member_batches::LEGACY_BATCH_BYTES,
-                    !verification,
-                    ctx,
-                    |file| parallel_hint(file, verification),
-                    || options.check_cancelled(),
-                    |file, local| {
-                        let decoded = decode_parallel_entry(
-                            self,
-                            file,
-                            options,
-                            &publication,
-                            local,
-                            emit_links,
-                            verification,
-                        );
-                        match decoded {
-                            Err(error) if !holds_for_handler(&options, &error) => Err(error),
-                            decoded => Ok((file, decoded)),
-                        }
-                    },
-                    |(open, links), (file, entry)| {
-                        let published = entry.and_then(|entry| {
-                            member_batches::publish(
-                                entry,
-                                &mut **open,
-                                &publication,
-                                |meta| &meta.name,
-                                |meta, data| emit_legacy_link(meta, data, links, &publication),
-                            )
-                        });
-                        finish_independent(options, || crate::rar15_40_member(file), published)
-                    },
-                )
-            },
-            |(open, links), file| {
-                let extracted =
-                    self.extract_inline(file, options, &publication, allowance, *open, links);
-                finish_independent(options, || crate::rar15_40_member(file), extracted)
-            },
-        )
+        member_batches::parallel(self, options, &mut open, Links::Skip, false, None)
     }
 
     pub fn archive_comment(&self) -> Result<Option<Vec<u8>>> {
@@ -2056,6 +1904,251 @@ impl Archive {
     }
 }
 
+impl member_batches::Family for Archive {
+    type File = FileHeader;
+    type Meta = ExtractedEntryMeta;
+
+    fn needs_one_session(&self, _: &crate::ArchiveReadOptions<'_>) -> bool {
+        self.main.is_solid() || self.files().any(|file| file.is_solid())
+    }
+
+    fn capacity(&self, _: &crate::ArchiveReadOptions<'_>) -> u64 {
+        member_batches::LEGACY_BATCH_BYTES
+    }
+
+    fn plan(&self, file: &FileHeader, run: &member_batches::Run<'_>) -> Plan {
+        member_batches::legacy_plan(
+            file.is_split_before() || file.is_split_after(),
+            file.is_directory(),
+            file.unp_size,
+            run,
+        )
+    }
+
+    fn hint(&self, file: &FileHeader, run: &member_batches::Run<'_>) -> u64 {
+        parallel_hint(file, run.verification || run.on_workers)
+    }
+
+    fn is_link(&self, file: &FileHeader, run: &member_batches::Run<'_>) -> bool {
+        run.links == LinkMode::Emit
+            && is_legacy_symlink(
+                u64::from(file.host_os),
+                u64::from(file.attr),
+                file.is_directory(),
+            )
+    }
+
+    fn link(
+        &self,
+        file: &FileHeader,
+        run: &member_batches::Run<'_>,
+        open: &mut member_batches::OpenOn<'_, ExtractedEntryMeta>,
+        links: Links<'_>,
+    ) -> Result<()> {
+        // The target is the member's data, decoded here before any later member opens.
+        self.inline(file, run, open, links)
+    }
+
+    fn meta(&self, file: &FileHeader) -> ExtractedEntryMeta {
+        file.metadata()
+    }
+
+    fn name(meta: &ExtractedEntryMeta) -> &[u8] {
+        &meta.name
+    }
+
+    fn check(
+        &self,
+        file: &FileHeader,
+        meta: &ExtractedEntryMeta,
+        budget: &crate::output_limit::OutputBudget,
+        links: LinkMode,
+        _: &crate::ArchiveReadOptions<'_>,
+    ) -> Result<()> {
+        if meta.is_directory {
+            return Ok(());
+        }
+        budget.check(file.unp_size, &file.name)?;
+        check_legacy_size(meta, file.unp_size, links)
+    }
+
+    fn write(
+        &self,
+        file: &FileHeader,
+        meta: &ExtractedEntryMeta,
+        writer: Box<dyn Write + Send>,
+        run: &member_batches::Run<'_>,
+    ) -> Result<()> {
+        let options = run.options;
+        options.check_cancelled()?;
+        if meta.is_directory {
+            return Ok(());
+        }
+        let mut budget = crate::output_limit::OutputBudget::new(options);
+        budget.control.share_vm_work(&run.publication);
+        let mut session = DecoderSession::with_allowance(false, options.password, &run.allowance);
+        session.read_control = budget.control.clone();
+        budget.run_verified(&file.name, writer, |writer| {
+            decode_member_into(
+                self,
+                file,
+                options.password,
+                &mut session,
+                &run.allowance,
+                writer,
+            )
+        })?;
+        options.check_cancelled()
+    }
+
+    fn decode(
+        &self,
+        file: &FileHeader,
+        run: &member_batches::Run<'_>,
+        allowance: &Allowance,
+    ) -> Result<ParallelExtractedEntry> {
+        decode_parallel_entry(
+            self,
+            file,
+            run.options,
+            &run.publication,
+            allowance,
+            run.links,
+            run.verification,
+        )
+    }
+
+    fn publish(
+        &self,
+        _: &FileHeader,
+        decoded: ParallelExtractedEntry,
+        run: &member_batches::Run<'_>,
+        open: &mut member_batches::OpenOn<'_, ExtractedEntryMeta>,
+        mut links: Links<'_>,
+    ) -> Result<()> {
+        member_batches::publish(
+            decoded,
+            open,
+            &run.publication,
+            |meta| &meta.name,
+            |meta, data| divert_legacy_link(meta, data, &mut links, &run.publication),
+        )
+    }
+
+    fn inline(
+        &self,
+        file: &FileHeader,
+        run: &member_batches::Run<'_>,
+        open: &mut member_batches::OpenOn<'_, ExtractedEntryMeta>,
+        links: Links<'_>,
+    ) -> Result<()> {
+        member_batches::inline(self, file, run, open, links)
+    }
+
+    fn member(file: &FileHeader) -> crate::ArchiveMember {
+        crate::rar15_40_member(file)
+    }
+
+    fn common(meta: &ExtractedEntryMeta) -> crate::ExtractedEntryMeta {
+        crate::rar15_40_meta(meta)
+    }
+}
+
+impl member_batches::Sequential for Archive {
+    type Session<'o> = DecoderSession<'o>;
+
+    fn solid(&self) -> bool {
+        self.main.is_solid() || self.files().any(|file| file.is_solid())
+    }
+
+    fn files(&self) -> Vec<&FileHeader> {
+        Archive::files(self).collect()
+    }
+
+    fn bound_read_ahead(&self, bound: bool) -> Option<crate::source::FileReadAheadLimit<'_>> {
+        self.source.bound_file_read_ahead(bound)
+    }
+
+    fn session<'o>(
+        &self,
+        options: &crate::ArchiveReadOptions<'o>,
+        allowance: &Allowance,
+        control: &crate::read_control::ReadControl,
+    ) -> DecoderSession<'o> {
+        let mut session =
+            DecoderSession::with_allowance(self.main.is_solid(), options.password, allowance);
+        session.read_control = control.clone();
+        session
+    }
+
+    fn passed_over(session: &mut DecoderSession<'_>) {
+        session.passed_over();
+    }
+
+    fn is_split(file: &FileHeader) -> bool {
+        file.is_split_before() || file.is_split_after()
+    }
+
+    fn split_error(&self) -> Error {
+        Error::InvalidHeader("RAR 1.5 split entry requires multivolume extraction")
+    }
+
+    fn is_directory(meta: &ExtractedEntryMeta) -> bool {
+        meta.is_directory
+    }
+
+    fn decode_into(
+        &self,
+        file: &FileHeader,
+        session: &mut DecoderSession<'_>,
+        mut writer: &mut dyn Write,
+    ) -> Result<()> {
+        let allowance = session.allowance().clone();
+        let password = session.password();
+        decode_member_into(self, file, password, session, &allowance, &mut writer)
+    }
+
+    // A legacy symbolic link's target is its payload, decoded to the link
+    // callback through the session, keeping solid history whether or not
+    // the link is made.
+    fn link_member(
+        &self,
+        file: &FileHeader,
+        options: crate::ArchiveReadOptions<'_>,
+        budget: &mut crate::output_limit::OutputBudget,
+        session: &mut DecoderSession<'_>,
+        links: &mut Links<'_>,
+        _: bool,
+    ) -> Option<Result<()>> {
+        let meta = file.metadata();
+        if links.mode() == LinkMode::AsPayload
+            || !crate::extraction_links::legacy_meta_is_link(&meta)
+            || <Self as member_batches::Sequential>::is_split(file)
+        {
+            return None;
+        }
+        Some((|| {
+            member_batches::Family::check(self, file, &meta, budget, links.mode(), &options)?;
+            options.check_cancelled()?;
+            let control = budget.control.clone();
+            let allowance = session.allowance().clone();
+            let password = session.password();
+            legacy_output(
+                &meta,
+                &allowance,
+                &control,
+                links,
+                || unreachable!("only a link extracted as its payload opens"),
+                |writer| {
+                    budget.run(&file.name, writer, |writer| {
+                        decode_member_into(self, file, password, session, &allowance, writer)
+                    })
+                },
+            )
+        })())
+    }
+}
+
 /// Workspace admission hint for one worker. Verification keeps no output, so
 /// it holds the packed input and at most a 4 MiB window.
 fn parallel_hint(file: &FileHeader, verification: bool) -> u64 {
@@ -2088,7 +2181,7 @@ fn decode_parallel_entry(
     options: crate::ArchiveReadOptions<'_>,
     shared: &crate::read_control::ReadControl,
     allowance: &Allowance,
-    links: bool,
+    links: LinkMode,
     verification: bool,
 ) -> Result<ParallelExtractedEntry> {
     options.check_cancelled()?;
@@ -2346,13 +2439,11 @@ fn repair_protect_head(
             "RAR 2.x recovery data size is invalid",
         ));
     }
-    // RAR 2.50 records may declare a final sector that starts before
-    // PROTECT_HEAD but overlaps the recovery block. Only complete sectors
-    // before the recovery block are safely repairable.
-    let repairable_blocks = declared_blocks.min(protect.block.offset / 512);
+    // RAR 2.50 and 2.90 count a last short sector, which runs into the
+    // PROTECT_HEAD block, zero-padded at the block, as the RAR 3 record does.
     SectorParity {
         start: protected_start,
-        len: repairable_blocks * 512,
+        len: protected_len.min(protect.block.offset),
         tags: &recovery_data[..tag_len],
         parity: &recovery_data[tag_len..],
         slots: usize::from(protect.rec_sectors),
@@ -2531,6 +2622,60 @@ fn newsub_recovery_data(
     let mut session = DecoderSession::new(false);
     session.read_control = control.clone();
     control.finish(session.decode_file_data(archive, &recovery.file))
+}
+
+pub fn repair_rev3_volumes_to<F>(
+    data_volumes: &[Option<&[u8]>],
+    recovery_count: usize,
+    recovery_volumes: &[(usize, &[u8])],
+    mut write: F,
+) -> Result<()>
+where
+    F: FnMut(usize, &[u8]) -> Result<()>,
+{
+    #[cfg(not(feature = "recovery"))]
+    {
+        let _ = (data_volumes, recovery_volumes, recovery_count, &mut write);
+        Err(Error::FeatureDisabled {
+            feature: "recovery",
+        })
+    }
+    #[cfg(feature = "recovery")]
+    {
+        for (index, bytes) in crate::recovery::rar3::reconstruct_data_volumes(
+            data_volumes,
+            recovery_count,
+            recovery_volumes,
+        )
+        .map_err(Error::from)?
+        .into_iter()
+        .enumerate()
+        {
+            let bytes = truncate_repaired_rev3_volume(bytes);
+            write(index, &bytes)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "recovery")]
+fn truncate_repaired_rev3_volume(mut bytes: Vec<u8>) -> Vec<u8> {
+    let Ok(archive) = Archive::parse(&bytes) else {
+        return bytes;
+    };
+    let Some(end) = archive.blocks.iter().find_map(|block| match block {
+        Block::End(EndHeader { block: end, .. }) => Some(end),
+        _ => None,
+    }) else {
+        return bytes;
+    };
+    // Successful parsing admitted this end block and its full physical extent.
+    let end_size = (u64::from(end.head_size) + end.add_size.unwrap_or(0)) as usize;
+    let end_pos = archive.sfx_offset + end.offset + end_size;
+    if end_pos < bytes.len() && bytes[end_pos..].iter().all(|&byte| byte == 0) {
+        bytes.truncate(end_pos);
+    }
+    bytes
 }
 
 struct EncryptedHeader {
@@ -2934,6 +3079,35 @@ fn decode_unicode_field(raw: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     String::from_utf16(&units).ok().map(String::into_bytes)
+}
+
+/// The main block after the marker block, and its bytes.
+fn read_main_block(
+    file: &mut (impl Read + std::io::Seek),
+    file_len: u64,
+    sfx_offset: usize,
+    budget: &mut crate::parse_budget::ParseBudget,
+) -> Result<(BlockHeader, Vec<u8>)> {
+    let marker = read_block_header_at(file, file_len, sfx_offset, 0, budget)?;
+    if marker.head_type != MARK_HEAD || marker.head_size != RAR15_SIGNATURE.len() as u16 {
+        return Err(Error::InvalidHeader("RAR 1.5 marker block is invalid"));
+    }
+    let main_block = read_block_header_at(
+        file,
+        file_len,
+        sfx_offset,
+        marker.head_size as usize,
+        budget,
+    )?;
+    if main_block.head_type != MAIN_HEAD {
+        return Err(Error::InvalidHeader("RAR 1.5 main header is missing"));
+    }
+    let bytes = read_exact_at(
+        file,
+        sfx_offset + main_block.offset,
+        main_block.head_size as usize,
+    )?;
+    Ok((main_block, bytes))
 }
 
 fn read_block_header_at(
@@ -3727,25 +3901,22 @@ mod tests {
     #[cfg(feature = "recovery")]
     fn rev3_repair_preserves_reconstruction_and_publication_failures() {
         let mut calls = 0;
-        let parity = Rev3Volume::old_style(b"data", 1, 1, 0).unwrap();
-        let error = repair_rev3_volumes_to(&[], &[parity], |_, _| {
+        let error = repair_rev3_volumes_to(&[], 1, &[(0, b"data")], |_, _| {
             calls += 1;
             Ok(())
         })
         .unwrap_err();
-        assert!(matches!(error, Error::InvalidHeader(_)), "{error:?}");
+        assert!(matches!(
+            error,
+            Error::Rar3Recovery(crate::recovery::rar3::Error::InvalidCodewordSize)
+        ));
         assert_eq!(calls, 0);
 
-        // Volumes that check out and nothing missing: each is written as given.
-        let first = stored_archive_bytes(b"entry", b"data");
-        let second = stored_archive_bytes(b"entry", b"next");
-        let zeros = vec![0; first.len().max(second.len())];
-        let parity = [Rev3Volume::old_style(&zeros, 2, 1, 0).unwrap()];
-        let volumes: &[Option<&[u8]>] = &[Some(&first), Some(&second)];
-        let error = repair_rev3_volumes_to(volumes, &parity, |index, bytes| {
+        let volumes: &[Option<&[u8]>] = &[Some(b"data"), Some(b"next")];
+        let error = repair_rev3_volumes_to(volumes, 1, &[(0, b"0000")], |index, bytes| {
             calls += 1;
             assert_eq!(index, 0);
-            assert_eq!(bytes, first);
+            assert_eq!(bytes, b"data");
             Err(
                 std::io::Error::new(std::io::ErrorKind::PermissionDenied, "publication denied")
                     .into(),
@@ -3757,12 +3928,12 @@ mod tests {
         );
         assert_eq!(calls, 1, "publication stops at the failing volume");
         let mut published = Vec::new();
-        repair_rev3_volumes_to(volumes, &parity, |index, bytes| {
+        repair_rev3_volumes_to(volumes, 1, &[(0, b"0000")], |index, bytes| {
             published.push((index, bytes.to_vec()));
             Ok(())
         })
         .unwrap();
-        assert_eq!(published, [(0, first.clone()), (1, second.clone())]);
+        assert_eq!(published, [(0, b"data".to_vec()), (1, b"next".to_vec())]);
     }
 
     #[test]
@@ -3774,8 +3945,9 @@ mod tests {
                 file.name = b"../entry".to_vec();
                 file.unicode_name = Some(b"../entry\0".to_vec());
             } else {
-                // One-byte commands leave the decoded name independent of this fallback.
-                let raw = b"/evil\0\0\0entr\0y".to_vec();
+                let mut raw = crate::filename::encode_legacy_unicode(b"entry").unwrap();
+                // Full UTF-16 commands leave the decoded name independent of this fallback.
+                raw[..5].copy_from_slice(b"/evil");
                 assert_eq!(decode_file_name(&raw, FHD_UNICODE), b"entry");
                 file.unicode_name = Some(raw);
             }
@@ -5337,11 +5509,6 @@ mod tests {
             ("encryption salt settings", |f| {
                 f.block.flags |= FHD_PASSWORD
             }),
-            ("Pre-RAR2.9 extended timestamps", |f| {
-                f.unp_ver = 20;
-                f.block.flags |= FHD_EXTTIME;
-                f.ext_time = vec![0, 0];
-            }),
             ("extended timestamps are incomplete", |f| {
                 f.block.flags |= FHD_EXTTIME;
                 f.ext_time = vec![0];
@@ -5403,6 +5570,31 @@ mod tests {
     }
 
     #[test]
+    fn extended_times_on_unpacker_20_members_are_preserved_as_rar29() {
+        for target in [ArchiveVersion::Rar15, ArchiveVersion::Rar20] {
+            let seed = preservation_seed(target);
+            assert_eq!(seed.preservation_version(), target, "{target:?}");
+            // RAR 3.x writes a stored file so: unpacker 20, with mtime, ctime and atime.
+            let mut archive = seed.clone();
+            let file = preservation_file(&mut archive);
+            file.unp_ver = 20;
+            file.block.flags |= FHD_EXTTIME;
+            file.ext_time = vec![0x80, 0xc8, 0, 0, 0x22, 0x50, 0, 0, 0x22, 0x50];
+            file.block.head_size += file.ext_time.len() as u16;
+            assert_eq!(
+                archive.preservation_version(),
+                ArchiveVersion::Rar29,
+                "{target:?}"
+            );
+            assert!(
+                archive.rewrite_preservation_issues().is_empty(),
+                "{target:?}: {:?}",
+                archive.rewrite_preservation_issues()
+            );
+        }
+    }
+
+    #[test]
     fn flagged_but_missing_file_comment_does_not_hide_the_member() {
         let mut bytes = stored_archive_bytes(b"entry", b"payload");
         let file_start = RAR15_SIGNATURE.len() + MAIN_HEADER_SIZE;
@@ -5444,14 +5636,14 @@ mod tests {
             .next()
             .is_some());
         assert_eq!(
-            rev3::truncate_repaired_rev3_volume(without_end.clone()),
+            truncate_repaired_rev3_volume(without_end.clone()),
             without_end
         );
 
         without_end = bytes;
         without_end.extend_from_slice(b"not padding");
         assert_eq!(
-            rev3::truncate_repaired_rev3_volume(without_end.clone()),
+            truncate_repaired_rev3_volume(without_end.clone()),
             without_end
         );
     }
@@ -5675,6 +5867,7 @@ mod tests {
                 dictionary_size: None,
                 method: Rar29Method::Auto,
                 archive_comment_metadata: None,
+                recovery_percent: None,
             },
         )
         .unwrap();
@@ -5938,5 +6131,28 @@ mod tests {
         ] {
             assert_eq!(decode_file_name(raw, FHD_UNICODE), b"x", "{raw:?}");
         }
+    }
+
+    #[test]
+    fn main_header_reads_without_the_header_password() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/rar15_40/rar300/header_encrypted_multivol_rar300.rar");
+        let signature = ArchiveSignature {
+            family: ArchiveFamily::Rar15To40,
+            offset: 0,
+            length: RAR15_SIGNATURE.len(),
+        };
+        let main = Archive::read_main_header_path(&path, signature).unwrap();
+        assert!(main.is_volume() && main.has_encrypted_headers());
+        assert!(!main.is_solid() && !main.is_locked());
+
+        let rar5 = ArchiveSignature {
+            family: ArchiveFamily::Rar50Plus,
+            ..signature
+        };
+        assert!(matches!(
+            Archive::read_main_header_path(&path, rar5),
+            Err(Error::UnsupportedSignature)
+        ));
     }
 }
