@@ -636,7 +636,8 @@ the archive shortcuts leave text editors and the detached preview in control
 of their keys. Unmodified arrows keep their existing row and outline behavior.
 [Apple's Finder shortcuts](https://support.apple.com/en-us/102650) ·
 [Microsoft's File Explorer shortcuts](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows) ·
-[Dolphin's Go menu](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/command-reference.html)
+[Dolphin's Go menu](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/command-reference.html) ·
+[Native folder navigation replays](../../screenshots/archive-folder-go/README.md)
 
 #### Linux application menu access
 
