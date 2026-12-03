@@ -1,0 +1,2974 @@
+{
+  "appSource" : "8684244a0ec2cf3b11d4a3cb1afc50f2896b6fd3",
+  "backingScale" : 1,
+  "displayRefreshRate" : 60,
+  "frames" : [
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 234.861452,
+      "receivedSeconds" : 235.106186458,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 234.885339541,
+      "receivedSeconds" : 235.147632083,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 234.959928416,
+      "receivedSeconds" : 235.148920416,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.080413875,
+      "receivedSeconds" : 235.223015166,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.145711666,
+      "receivedSeconds" : 235.2519775,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.207749083,
+      "receivedSeconds" : 235.358209625,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.243300625,
+      "receivedSeconds" : 235.391438333,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.267405791,
+      "receivedSeconds" : 235.404721291,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.395087916,
+      "receivedSeconds" : 235.459522541,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.418553541,
+      "receivedSeconds" : 235.469190708,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.43786725,
+      "receivedSeconds" : 235.474110375,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.457377625,
+      "receivedSeconds" : 235.485009,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.471458583,
+      "receivedSeconds" : 235.502619125,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.4868155,
+      "receivedSeconds" : 235.520172083,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.504544208,
+      "receivedSeconds" : 235.562194708,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.522985833,
+      "receivedSeconds" : 235.562917583,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.547374708,
+      "receivedSeconds" : 235.59053275,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.569955375,
+      "receivedSeconds" : 235.608994875,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.583291291,
+      "receivedSeconds" : 235.624756833,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.613128083,
+      "receivedSeconds" : 235.653455416,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.627550625,
+      "receivedSeconds" : 235.662684875,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.648040708,
+      "receivedSeconds" : 235.679749,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.663911583,
+      "receivedSeconds" : 235.698116208,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.684949958,
+      "receivedSeconds" : 235.777433541,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.702496041,
+      "receivedSeconds" : 235.778600958,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.734467333,
+      "receivedSeconds" : 235.779195416,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.75598575,
+      "receivedSeconds" : 235.800004791,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.795762125,
+      "receivedSeconds" : 235.830712958,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.825296208,
+      "receivedSeconds" : 235.849078458,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.844107291,
+      "receivedSeconds" : 235.863825,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.859407666,
+      "receivedSeconds" : 235.8927525,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.879708291,
+      "receivedSeconds" : 235.913908166,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.895143,
+      "receivedSeconds" : 235.928129333,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.916807208,
+      "receivedSeconds" : 235.946600375,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.943242208,
+      "receivedSeconds" : 235.960171541,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.962843166,
+      "receivedSeconds" : 235.983591666,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.977355166,
+      "receivedSeconds" : 235.993384791,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 235.996712375,
+      "receivedSeconds" : 236.012208416,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 236.0087365,
+      "receivedSeconds" : 236.0279635,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 236.026652333,
+      "receivedSeconds" : 236.049767583,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 236.048002833,
+      "receivedSeconds" : 236.065812291,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 236.06094025,
+      "receivedSeconds" : 236.082779208,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 236.07970275,
+      "receivedSeconds" : 236.102404208,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 236.098689791,
+      "receivedSeconds" : 236.118773083,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 236.113786916,
+      "receivedSeconds" : 236.137040166,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 236.129814916,
+      "receivedSeconds" : 236.161644875,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 236.142503375,
+      "receivedSeconds" : 236.182418291,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 236.160363833,
+      "receivedSeconds" : 236.201010708,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 236.184794916,
+      "receivedSeconds" : 236.225420791,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 236.20696775,
+      "receivedSeconds" : 236.252999708,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 236.227212833,
+      "receivedSeconds" : 236.26572775,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 236.25109525,
+      "receivedSeconds" : 236.283718291,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 236.264004416,
+      "receivedSeconds" : 236.30526625,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 236.321584541,
+      "receivedSeconds" : 236.3319785,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 236.340988791,
+      "receivedSeconds" : 236.480999958,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 236.375112666,
+      "receivedSeconds" : 236.489504,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.387266166,
+      "receivedSeconds" : 236.491082583,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.439987958,
+      "receivedSeconds" : 236.636759916,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.455233083,
+      "receivedSeconds" : 236.639580291,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.593635083,
+      "receivedSeconds" : 236.640659291,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.605711208,
+      "receivedSeconds" : 236.671467375,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.6240755,
+      "receivedSeconds" : 236.690225708,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.670682583,
+      "receivedSeconds" : 236.877654291,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.693265541,
+      "receivedSeconds" : 236.879886958,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.711496541,
+      "receivedSeconds" : 236.881959041,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.731359958,
+      "receivedSeconds" : 236.883232541,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.752247375,
+      "receivedSeconds" : 236.883803333,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 236.891531583,
+      "receivedSeconds" : 236.991310208,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 211,
+      "presentationSeconds" : 237.000048291,
+      "receivedSeconds" : 237.008744166,
+      "titleEdge" : 211
+    },
+    {
+      "bodyEdge" : 211,
+      "presentationSeconds" : 237.013891416,
+      "receivedSeconds" : 237.038904833,
+      "titleEdge" : 211
+    },
+    {
+      "bodyEdge" : 211,
+      "presentationSeconds" : 237.026492291,
+      "receivedSeconds" : 237.055850333,
+      "titleEdge" : 211
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 237.046404333,
+      "receivedSeconds" : 237.082215208,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 237.062618416,
+      "receivedSeconds" : 237.08695025,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 237.08068525,
+      "receivedSeconds" : 237.106693583,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 237.097050375,
+      "receivedSeconds" : 237.129323333,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 237.147710291,
+      "receivedSeconds" : 237.160335666,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 202,
+      "presentationSeconds" : 237.163015,
+      "receivedSeconds" : 237.177807083,
+      "titleEdge" : 202
+    },
+    {
+      "bodyEdge" : 202,
+      "presentationSeconds" : 237.182404166,
+      "receivedSeconds" : 237.19293825,
+      "titleEdge" : 202
+    },
+    {
+      "bodyEdge" : 202,
+      "presentationSeconds" : 237.207044583,
+      "receivedSeconds" : 237.216423458,
+      "titleEdge" : 202
+    },
+    {
+      "bodyEdge" : 202,
+      "presentationSeconds" : 237.219794583,
+      "receivedSeconds" : 237.237720291,
+      "titleEdge" : 202
+    },
+    {
+      "bodyEdge" : 202,
+      "presentationSeconds" : 237.236437875,
+      "receivedSeconds" : 237.255492208,
+      "titleEdge" : 202
+    },
+    {
+      "bodyEdge" : 199,
+      "presentationSeconds" : 237.250352791,
+      "receivedSeconds" : 237.270719291,
+      "titleEdge" : 199
+    },
+    {
+      "bodyEdge" : 199,
+      "presentationSeconds" : 237.263142375,
+      "receivedSeconds" : 237.296870958,
+      "titleEdge" : 199
+    },
+    {
+      "bodyEdge" : 199,
+      "presentationSeconds" : 237.312486375,
+      "receivedSeconds" : 237.322594666,
+      "titleEdge" : 199
+    },
+    {
+      "bodyEdge" : 199,
+      "presentationSeconds" : 237.330469583,
+      "receivedSeconds" : 237.34739375,
+      "titleEdge" : 199
+    },
+    {
+      "bodyEdge" : 199,
+      "presentationSeconds" : 237.343784458,
+      "receivedSeconds" : 237.36715225,
+      "titleEdge" : 199
+    },
+    {
+      "bodyEdge" : 197,
+      "presentationSeconds" : 237.3653385,
+      "receivedSeconds" : 237.3889135,
+      "titleEdge" : 197
+    },
+    {
+      "bodyEdge" : 197,
+      "presentationSeconds" : 237.386235458,
+      "receivedSeconds" : 237.412069958,
+      "titleEdge" : 197
+    },
+    {
+      "bodyEdge" : 197,
+      "presentationSeconds" : 237.427947916,
+      "receivedSeconds" : 237.453687291,
+      "titleEdge" : 197
+    },
+    {
+      "bodyEdge" : 197,
+      "presentationSeconds" : 237.43885225,
+      "receivedSeconds" : 237.477734,
+      "titleEdge" : 197
+    },
+    {
+      "bodyEdge" : 193,
+      "presentationSeconds" : 237.457017583,
+      "receivedSeconds" : 237.510217291,
+      "titleEdge" : 193
+    },
+    {
+      "bodyEdge" : 193,
+      "presentationSeconds" : 237.517726875,
+      "receivedSeconds" : 237.542092666,
+      "titleEdge" : 193
+    },
+    {
+      "bodyEdge" : 193,
+      "presentationSeconds" : 237.52970425,
+      "receivedSeconds" : 237.559802791,
+      "titleEdge" : 193
+    },
+    {
+      "bodyEdge" : 193,
+      "presentationSeconds" : 237.545708875,
+      "receivedSeconds" : 237.57342425,
+      "titleEdge" : 193
+    },
+    {
+      "bodyEdge" : 190,
+      "presentationSeconds" : 237.56353025,
+      "receivedSeconds" : 237.591670416,
+      "titleEdge" : 190
+    },
+    {
+      "bodyEdge" : 190,
+      "presentationSeconds" : 237.607839708,
+      "receivedSeconds" : 237.6199465,
+      "titleEdge" : 190
+    },
+    {
+      "bodyEdge" : 190,
+      "presentationSeconds" : 237.623180625,
+      "receivedSeconds" : 237.632327625,
+      "titleEdge" : 190
+    },
+    {
+      "bodyEdge" : 190,
+      "presentationSeconds" : 237.642142291,
+      "receivedSeconds" : 237.687277958,
+      "titleEdge" : 190
+    },
+    {
+      "bodyEdge" : 190,
+      "presentationSeconds" : 237.650349916,
+      "receivedSeconds" : 237.703732541,
+      "titleEdge" : 190
+    },
+    {
+      "bodyEdge" : 187,
+      "presentationSeconds" : 237.6764105,
+      "receivedSeconds" : 237.729379833,
+      "titleEdge" : 187
+    },
+    {
+      "bodyEdge" : 187,
+      "presentationSeconds" : 237.742124416,
+      "receivedSeconds" : 237.754657208,
+      "titleEdge" : 187
+    },
+    {
+      "bodyEdge" : 187,
+      "presentationSeconds" : 237.757503083,
+      "receivedSeconds" : 237.77729625,
+      "titleEdge" : 187
+    },
+    {
+      "bodyEdge" : 184,
+      "presentationSeconds" : 237.779239125,
+      "receivedSeconds" : 237.800760458,
+      "titleEdge" : 184
+    },
+    {
+      "bodyEdge" : 184,
+      "presentationSeconds" : 237.798932958,
+      "receivedSeconds" : 237.813597791,
+      "titleEdge" : 184
+    },
+    {
+      "bodyEdge" : 184,
+      "presentationSeconds" : 237.8295435,
+      "receivedSeconds" : 237.837760291,
+      "titleEdge" : 184
+    },
+    {
+      "bodyEdge" : 184,
+      "presentationSeconds" : 237.842765541,
+      "receivedSeconds" : 237.85341675,
+      "titleEdge" : 184
+    },
+    {
+      "bodyEdge" : 184,
+      "presentationSeconds" : 237.860858708,
+      "receivedSeconds" : 237.877411333,
+      "titleEdge" : 184
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 237.880456,
+      "receivedSeconds" : 237.892545541,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 237.896038125,
+      "receivedSeconds" : 237.907491958,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 237.920806791,
+      "receivedSeconds" : 237.931550083,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 237.936518541,
+      "receivedSeconds" : 237.955729333,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 237.953961083,
+      "receivedSeconds" : 237.970809333,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 237.9715885,
+      "receivedSeconds" : 237.992633541,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 237.988995541,
+      "receivedSeconds" : 238.015072541,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.001286625,
+      "receivedSeconds" : 238.034535875,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.016519541,
+      "receivedSeconds" : 238.050069041,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.062942833,
+      "receivedSeconds" : 238.072779333,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.074750708,
+      "receivedSeconds" : 238.094280625,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.089158333,
+      "receivedSeconds" : 238.116985625,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.115443541,
+      "receivedSeconds" : 238.154308666,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.130269833,
+      "receivedSeconds" : 238.183093208,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.150552583,
+      "receivedSeconds" : 238.215593458,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.18468825,
+      "receivedSeconds" : 238.235631,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.211310083,
+      "receivedSeconds" : 238.253523583,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 177,
+      "presentationSeconds" : 238.2378185,
+      "receivedSeconds" : 238.274395958,
+      "titleEdge" : 177
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 238.258212125,
+      "receivedSeconds" : 238.289291958,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 238.277910166,
+      "receivedSeconds" : 238.306430708,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 238.295002791,
+      "receivedSeconds" : 238.320599458,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 238.313544458,
+      "receivedSeconds" : 238.344426375,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 180,
+      "presentationSeconds" : 238.333264583,
+      "receivedSeconds" : 238.365133708,
+      "titleEdge" : 180
+    },
+    {
+      "bodyEdge" : 184,
+      "presentationSeconds" : 238.346622666,
+      "receivedSeconds" : 238.385721916,
+      "titleEdge" : 184
+    },
+    {
+      "bodyEdge" : 184,
+      "presentationSeconds" : 238.370849833,
+      "receivedSeconds" : 238.405425708,
+      "titleEdge" : 184
+    },
+    {
+      "bodyEdge" : 184,
+      "presentationSeconds" : 238.388113125,
+      "receivedSeconds" : 238.434881041,
+      "titleEdge" : 184
+    },
+    {
+      "bodyEdge" : 184,
+      "presentationSeconds" : 238.417338083,
+      "receivedSeconds" : 238.476945625,
+      "titleEdge" : 184
+    },
+    {
+      "bodyEdge" : 188,
+      "presentationSeconds" : 238.427173625,
+      "receivedSeconds" : 238.492377458,
+      "titleEdge" : 188
+    },
+    {
+      "bodyEdge" : 188,
+      "presentationSeconds" : 238.500740458,
+      "receivedSeconds" : 238.525419541,
+      "titleEdge" : 188
+    },
+    {
+      "bodyEdge" : 188,
+      "presentationSeconds" : 238.516071583,
+      "receivedSeconds" : 238.55403525,
+      "titleEdge" : 188
+    },
+    {
+      "bodyEdge" : 189,
+      "presentationSeconds" : 238.53777575,
+      "receivedSeconds" : 238.587491208,
+      "titleEdge" : 189
+    },
+    {
+      "bodyEdge" : 189,
+      "presentationSeconds" : 238.557176166,
+      "receivedSeconds" : 238.610380666,
+      "titleEdge" : 189
+    },
+    {
+      "bodyEdge" : 189,
+      "presentationSeconds" : 238.584207791,
+      "receivedSeconds" : 238.645174166,
+      "titleEdge" : 189
+    },
+    {
+      "bodyEdge" : 189,
+      "presentationSeconds" : 238.609401208,
+      "receivedSeconds" : 238.719159416,
+      "titleEdge" : 189
+    },
+    {
+      "bodyEdge" : 193,
+      "presentationSeconds" : 238.652313125,
+      "receivedSeconds" : 238.761287125,
+      "titleEdge" : 193
+    },
+    {
+      "bodyEdge" : 193,
+      "presentationSeconds" : 238.6689955,
+      "receivedSeconds" : 238.780576916,
+      "titleEdge" : 193
+    },
+    {
+      "bodyEdge" : 196,
+      "presentationSeconds" : 238.795435541,
+      "receivedSeconds" : 238.809488625,
+      "titleEdge" : 196
+    },
+    {
+      "bodyEdge" : 196,
+      "presentationSeconds" : 238.8101295,
+      "receivedSeconds" : 238.843267541,
+      "titleEdge" : 196
+    },
+    {
+      "bodyEdge" : 200,
+      "presentationSeconds" : 238.830924166,
+      "receivedSeconds" : 238.862570041,
+      "titleEdge" : 200
+    },
+    {
+      "bodyEdge" : 200,
+      "presentationSeconds" : 238.867605708,
+      "receivedSeconds" : 238.903175083,
+      "titleEdge" : 200
+    },
+    {
+      "bodyEdge" : 200,
+      "presentationSeconds" : 238.880305,
+      "receivedSeconds" : 238.926408125,
+      "titleEdge" : 200
+    },
+    {
+      "bodyEdge" : 203,
+      "presentationSeconds" : 238.896201875,
+      "receivedSeconds" : 238.951512291,
+      "titleEdge" : 203
+    },
+    {
+      "bodyEdge" : 203,
+      "presentationSeconds" : 238.924733791,
+      "receivedSeconds" : 238.987727708,
+      "titleEdge" : 203
+    },
+    {
+      "bodyEdge" : 203,
+      "presentationSeconds" : 238.953778291,
+      "receivedSeconds" : 239.014722833,
+      "titleEdge" : 203
+    },
+    {
+      "bodyEdge" : 203,
+      "presentationSeconds" : 239.025986791,
+      "receivedSeconds" : 239.042415083,
+      "titleEdge" : 203
+    },
+    {
+      "bodyEdge" : 203,
+      "presentationSeconds" : 239.046374875,
+      "receivedSeconds" : 239.079676833,
+      "titleEdge" : 203
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 239.061874291,
+      "receivedSeconds" : 239.096162958,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 239.081892166,
+      "receivedSeconds" : 239.112095083,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 239.098337916,
+      "receivedSeconds" : 239.134502541,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 239.117088833,
+      "receivedSeconds" : 239.162018958,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 239.140920833,
+      "receivedSeconds" : 239.186175875,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 239.160362875,
+      "receivedSeconds" : 239.209315958,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 239.1855015,
+      "receivedSeconds" : 239.264137958,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 208,
+      "presentationSeconds" : 239.208046666,
+      "receivedSeconds" : 239.292642458,
+      "titleEdge" : 208
+    },
+    {
+      "bodyEdge" : 215,
+      "presentationSeconds" : 239.234427541,
+      "receivedSeconds" : 239.316146833,
+      "titleEdge" : 215
+    },
+    {
+      "bodyEdge" : 215,
+      "presentationSeconds" : 239.332986,
+      "receivedSeconds" : 239.361094166,
+      "titleEdge" : 215
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 239.343828666,
+      "receivedSeconds" : 239.407228708,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 239.359107833,
+      "receivedSeconds" : 239.432096625,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 239.405550583,
+      "receivedSeconds" : 239.457252208,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 221,
+      "presentationSeconds" : 239.434215083,
+      "receivedSeconds" : 239.50748375,
+      "titleEdge" : 221
+    },
+    {
+      "bodyEdge" : 221,
+      "presentationSeconds" : 239.521367583,
+      "receivedSeconds" : 239.547185125,
+      "titleEdge" : 221
+    },
+    {
+      "bodyEdge" : 221,
+      "presentationSeconds" : 239.535601416,
+      "receivedSeconds" : 239.57791925,
+      "titleEdge" : 221
+    },
+    {
+      "bodyEdge" : 223,
+      "presentationSeconds" : 239.545770916,
+      "receivedSeconds" : 239.601341291,
+      "titleEdge" : 223
+    },
+    {
+      "bodyEdge" : 223,
+      "presentationSeconds" : 239.612022708,
+      "receivedSeconds" : 239.637947458,
+      "titleEdge" : 223
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 239.62380875,
+      "receivedSeconds" : 239.664676,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 239.645744916,
+      "receivedSeconds" : 239.688814291,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 226,
+      "presentationSeconds" : 239.662972833,
+      "receivedSeconds" : 239.715663291,
+      "titleEdge" : 226
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 239.687879875,
+      "receivedSeconds" : 239.744167333,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 239.713179083,
+      "receivedSeconds" : 239.795791458,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 230,
+      "presentationSeconds" : 239.746454375,
+      "receivedSeconds" : 239.812722833,
+      "titleEdge" : 230
+    },
+    {
+      "bodyEdge" : 232,
+      "presentationSeconds" : 239.82596175,
+      "receivedSeconds" : 239.8429805,
+      "titleEdge" : 232
+    },
+    {
+      "bodyEdge" : 232,
+      "presentationSeconds" : 239.837036208,
+      "receivedSeconds" : 239.885435625,
+      "titleEdge" : 232
+    },
+    {
+      "bodyEdge" : 234,
+      "presentationSeconds" : 239.854183333,
+      "receivedSeconds" : 239.914596416,
+      "titleEdge" : 234
+    },
+    {
+      "bodyEdge" : 234,
+      "presentationSeconds" : 239.876689333,
+      "receivedSeconds" : 239.936678375,
+      "titleEdge" : 234
+    },
+    {
+      "bodyEdge" : 234,
+      "presentationSeconds" : 239.952494,
+      "receivedSeconds" : 239.975747708,
+      "titleEdge" : 234
+    },
+    {
+      "bodyEdge" : 234,
+      "presentationSeconds" : 239.964427625,
+      "receivedSeconds" : 240.003291166,
+      "titleEdge" : 234
+    },
+    {
+      "bodyEdge" : 238,
+      "presentationSeconds" : 239.981088083,
+      "receivedSeconds" : 240.020586083,
+      "titleEdge" : 238
+    },
+    {
+      "bodyEdge" : 238,
+      "presentationSeconds" : 240.037188208,
+      "receivedSeconds" : 240.056893458,
+      "titleEdge" : 238
+    },
+    {
+      "bodyEdge" : 241,
+      "presentationSeconds" : 240.053181833,
+      "receivedSeconds" : 240.08439175,
+      "titleEdge" : 241
+    },
+    {
+      "bodyEdge" : 241,
+      "presentationSeconds" : 240.098704333,
+      "receivedSeconds" : 240.123895791,
+      "titleEdge" : 241
+    },
+    {
+      "bodyEdge" : 241,
+      "presentationSeconds" : 240.11151925,
+      "receivedSeconds" : 240.167797833,
+      "titleEdge" : 241
+    },
+    {
+      "bodyEdge" : 243,
+      "presentationSeconds" : 240.130972666,
+      "receivedSeconds" : 240.19781575,
+      "titleEdge" : 243
+    },
+    {
+      "bodyEdge" : 243,
+      "presentationSeconds" : 240.217742791,
+      "receivedSeconds" : 240.236920875,
+      "titleEdge" : 243
+    },
+    {
+      "bodyEdge" : 243,
+      "presentationSeconds" : 240.229162625,
+      "receivedSeconds" : 240.268424875,
+      "titleEdge" : 243
+    },
+    {
+      "bodyEdge" : 242,
+      "presentationSeconds" : 240.246639833,
+      "receivedSeconds" : 240.300397666,
+      "titleEdge" : 242
+    },
+    {
+      "bodyEdge" : 242,
+      "presentationSeconds" : 240.312352958,
+      "receivedSeconds" : 240.329215208,
+      "titleEdge" : 242
+    },
+    {
+      "bodyEdge" : 242,
+      "presentationSeconds" : 240.323181958,
+      "receivedSeconds" : 240.372698916,
+      "titleEdge" : 242
+    },
+    {
+      "bodyEdge" : 238,
+      "presentationSeconds" : 240.346555,
+      "receivedSeconds" : 240.40014125,
+      "titleEdge" : 238
+    },
+    {
+      "bodyEdge" : 238,
+      "presentationSeconds" : 240.359262916,
+      "receivedSeconds" : 240.435204791,
+      "titleEdge" : 238
+    },
+    {
+      "bodyEdge" : 238,
+      "presentationSeconds" : 240.40409525,
+      "receivedSeconds" : 240.46451625,
+      "titleEdge" : 238
+    },
+    {
+      "bodyEdge" : 235,
+      "presentationSeconds" : 240.43721675,
+      "receivedSeconds" : 240.537794583,
+      "titleEdge" : 235
+    },
+    {
+      "bodyEdge" : 235,
+      "presentationSeconds" : 240.55072375,
+      "receivedSeconds" : 240.589510916,
+      "titleEdge" : 235
+    },
+    {
+      "bodyEdge" : 235,
+      "presentationSeconds" : 240.565727958,
+      "receivedSeconds" : 240.623339458,
+      "titleEdge" : 235
+    },
+    {
+      "bodyEdge" : 231,
+      "presentationSeconds" : 240.58298175,
+      "receivedSeconds" : 240.657014458,
+      "titleEdge" : 231
+    },
+    {
+      "bodyEdge" : 231,
+      "presentationSeconds" : 240.615060583,
+      "receivedSeconds" : 240.678503458,
+      "titleEdge" : 231
+    },
+    {
+      "bodyEdge" : 231,
+      "presentationSeconds" : 240.654400625,
+      "receivedSeconds" : 240.741631208,
+      "titleEdge" : 231
+    },
+    {
+      "bodyEdge" : 231,
+      "presentationSeconds" : 240.676421708,
+      "receivedSeconds" : 240.766731375,
+      "titleEdge" : 231
+    },
+    {
+      "bodyEdge" : 225,
+      "presentationSeconds" : 240.722318875,
+      "receivedSeconds" : 240.813854125,
+      "titleEdge" : 225
+    },
+    {
+      "bodyEdge" : 225,
+      "presentationSeconds" : 240.825549208,
+      "receivedSeconds" : 240.838181791,
+      "titleEdge" : 225
+    },
+    {
+      "bodyEdge" : 225,
+      "presentationSeconds" : 240.839584791,
+      "receivedSeconds" : 240.857986166,
+      "titleEdge" : 225
+    },
+    {
+      "bodyEdge" : 225,
+      "presentationSeconds" : 240.859336,
+      "receivedSeconds" : 240.879039,
+      "titleEdge" : 225
+    },
+    {
+      "bodyEdge" : 225,
+      "presentationSeconds" : 240.877202416,
+      "receivedSeconds" : 240.892638541,
+      "titleEdge" : 225
+    },
+    {
+      "bodyEdge" : 225,
+      "presentationSeconds" : 240.900824458,
+      "receivedSeconds" : 240.917646458,
+      "titleEdge" : 225
+    },
+    {
+      "bodyEdge" : 219,
+      "presentationSeconds" : 240.914632125,
+      "receivedSeconds" : 240.930107958,
+      "titleEdge" : 219
+    },
+    {
+      "bodyEdge" : 219,
+      "presentationSeconds" : 240.92869025,
+      "receivedSeconds" : 240.95195475,
+      "titleEdge" : 219
+    },
+    {
+      "bodyEdge" : 219,
+      "presentationSeconds" : 240.962250291,
+      "receivedSeconds" : 240.977966458,
+      "titleEdge" : 219
+    },
+    {
+      "bodyEdge" : 219,
+      "presentationSeconds" : 240.974875791,
+      "receivedSeconds" : 241.007605791,
+      "titleEdge" : 219
+    },
+    {
+      "bodyEdge" : 215,
+      "presentationSeconds" : 240.996809291,
+      "receivedSeconds" : 241.03589825,
+      "titleEdge" : 215
+    },
+    {
+      "bodyEdge" : 215,
+      "presentationSeconds" : 241.014638333,
+      "receivedSeconds" : 241.076442,
+      "titleEdge" : 215
+    },
+    {
+      "bodyEdge" : 215,
+      "presentationSeconds" : 241.068296958,
+      "receivedSeconds" : 241.094672041,
+      "titleEdge" : 215
+    },
+    {
+      "bodyEdge" : 215,
+      "presentationSeconds" : 241.077914166,
+      "receivedSeconds" : 241.124189541,
+      "titleEdge" : 215
+    },
+    {
+      "bodyEdge" : 215,
+      "presentationSeconds" : 241.096009708,
+      "receivedSeconds" : 241.145999625,
+      "titleEdge" : 215
+    },
+    {
+      "bodyEdge" : 213,
+      "presentationSeconds" : 241.118319125,
+      "receivedSeconds" : 241.193314833,
+      "titleEdge" : 213
+    },
+    {
+      "bodyEdge" : 213,
+      "presentationSeconds" : 241.1476085,
+      "receivedSeconds" : 241.220562083,
+      "titleEdge" : 213
+    },
+    {
+      "bodyEdge" : 213,
+      "presentationSeconds" : 241.183783541,
+      "receivedSeconds" : 241.260400083,
+      "titleEdge" : 213
+    },
+    {
+      "bodyEdge" : 213,
+      "presentationSeconds" : 241.277071583,
+      "receivedSeconds" : 241.295453375,
+      "titleEdge" : 213
+    },
+    {
+      "bodyEdge" : 213,
+      "presentationSeconds" : 241.289746875,
+      "receivedSeconds" : 241.330491875,
+      "titleEdge" : 213
+    },
+    {
+      "bodyEdge" : 207,
+      "presentationSeconds" : 241.310817625,
+      "receivedSeconds" : 241.358848916,
+      "titleEdge" : 207
+    },
+    {
+      "bodyEdge" : 207,
+      "presentationSeconds" : 241.374892041,
+      "receivedSeconds" : 241.409117083,
+      "titleEdge" : 207
+    },
+    {
+      "bodyEdge" : 207,
+      "presentationSeconds" : 241.390266125,
+      "receivedSeconds" : 241.452862875,
+      "titleEdge" : 207
+    },
+    {
+      "bodyEdge" : 203,
+      "presentationSeconds" : 241.407879875,
+      "receivedSeconds" : 241.479174875,
+      "titleEdge" : 203
+    },
+    {
+      "bodyEdge" : 203,
+      "presentationSeconds" : 241.455727416,
+      "receivedSeconds" : 241.531523625,
+      "titleEdge" : 203
+    },
+    {
+      "bodyEdge" : 203,
+      "presentationSeconds" : 241.476358041,
+      "receivedSeconds" : 241.642738208,
+      "titleEdge" : 203
+    },
+    {
+      "bodyEdge" : 200,
+      "presentationSeconds" : 241.507371958,
+      "receivedSeconds" : 241.678728291,
+      "titleEdge" : 200
+    },
+    {
+      "bodyEdge" : 200,
+      "presentationSeconds" : 241.686433291,
+      "receivedSeconds" : 241.714314958,
+      "titleEdge" : 200
+    },
+    {
+      "bodyEdge" : 197,
+      "presentationSeconds" : 241.7059575,
+      "receivedSeconds" : 241.759777,
+      "titleEdge" : 197
+    },
+    {
+      "bodyEdge" : 197,
+      "presentationSeconds" : 241.731409291,
+      "receivedSeconds" : 241.802386708,
+      "titleEdge" : 197
+    },
+    {
+      "bodyEdge" : 193,
+      "presentationSeconds" : 241.758353375,
+      "receivedSeconds" : 241.84107675,
+      "titleEdge" : 193
+    },
+    {
+      "bodyEdge" : 193,
+      "presentationSeconds" : 241.8688545,
+      "receivedSeconds" : 241.95742825,
+      "titleEdge" : 193
+    },
+    {
+      "bodyEdge" : 189,
+      "presentationSeconds" : 241.880887666,
+      "receivedSeconds" : 242.024383666,
+      "titleEdge" : 189
+    },
+    {
+      "bodyEdge" : 189,
+      "presentationSeconds" : 241.941560125,
+      "receivedSeconds" : 242.049686708,
+      "titleEdge" : 189
+    },
+    {
+      "bodyEdge" : 185,
+      "presentationSeconds" : 242.081412333,
+      "receivedSeconds" : 242.125701875,
+      "titleEdge" : 185
+    },
+    {
+      "bodyEdge" : 185,
+      "presentationSeconds" : 242.093841333,
+      "receivedSeconds" : 242.187387,
+      "titleEdge" : 185
+    },
+    {
+      "bodyEdge" : 182,
+      "presentationSeconds" : 242.218418791,
+      "receivedSeconds" : 242.235247791,
+      "titleEdge" : 182
+    },
+    {
+      "bodyEdge" : 183,
+      "presentationSeconds" : 242.233764416,
+      "receivedSeconds" : 242.285659916,
+      "titleEdge" : 183
+    },
+    {
+      "bodyEdge" : 183,
+      "presentationSeconds" : 242.249038583,
+      "receivedSeconds" : 242.355345958,
+      "titleEdge" : 183
+    },
+    {
+      "bodyEdge" : 183,
+      "presentationSeconds" : 242.260496583,
+      "receivedSeconds" : 242.474314166,
+      "titleEdge" : 183
+    },
+    {
+      "bodyEdge" : 187,
+      "presentationSeconds" : 242.346316,
+      "receivedSeconds" : 242.565452958,
+      "titleEdge" : 187
+    },
+    {
+      "bodyEdge" : 187,
+      "presentationSeconds" : 242.424996875,
+      "receivedSeconds" : 242.648560875,
+      "titleEdge" : 187
+    },
+    {
+      "bodyEdge" : 191,
+      "presentationSeconds" : 242.667854625,
+      "receivedSeconds" : 242.702849958,
+      "titleEdge" : 191
+    },
+    {
+      "bodyEdge" : 191,
+      "presentationSeconds" : 242.682430166,
+      "receivedSeconds" : 242.734334166,
+      "titleEdge" : 191
+    },
+    {
+      "bodyEdge" : 198,
+      "presentationSeconds" : 242.701693708,
+      "receivedSeconds" : 242.768650833,
+      "titleEdge" : 198
+    },
+    {
+      "bodyEdge" : 198,
+      "presentationSeconds" : 242.738142916,
+      "receivedSeconds" : 242.8007815,
+      "titleEdge" : 198
+    },
+    {
+      "bodyEdge" : 198,
+      "presentationSeconds" : 242.778888875,
+      "receivedSeconds" : 242.828730666,
+      "titleEdge" : 198
+    },
+    {
+      "bodyEdge" : 198,
+      "presentationSeconds" : 242.798836833,
+      "receivedSeconds" : 242.852400791,
+      "titleEdge" : 198
+    },
+    {
+      "bodyEdge" : 198,
+      "presentationSeconds" : 242.829419125,
+      "receivedSeconds" : 242.887761291,
+      "titleEdge" : 198
+    },
+    {
+      "bodyEdge" : 206,
+      "presentationSeconds" : 242.853876666,
+      "receivedSeconds" : 242.951529291,
+      "titleEdge" : 206
+    },
+    {
+      "bodyEdge" : 206,
+      "presentationSeconds" : 242.964580791,
+      "receivedSeconds" : 242.993367791,
+      "titleEdge" : 206
+    },
+    {
+      "bodyEdge" : 206,
+      "presentationSeconds" : 242.97778425,
+      "receivedSeconds" : 243.012308041,
+      "titleEdge" : 206
+    },
+    {
+      "bodyEdge" : 210,
+      "presentationSeconds" : 242.995902916,
+      "receivedSeconds" : 243.027119833,
+      "titleEdge" : 210
+    },
+    {
+      "bodyEdge" : 210,
+      "presentationSeconds" : 243.037527375,
+      "receivedSeconds" : 243.049959333,
+      "titleEdge" : 210
+    },
+    {
+      "bodyEdge" : 210,
+      "presentationSeconds" : 243.048252916,
+      "receivedSeconds" : 243.060599166,
+      "titleEdge" : 210
+    },
+    {
+      "bodyEdge" : 210,
+      "presentationSeconds" : 243.060980041,
+      "receivedSeconds" : 243.0772285,
+      "titleEdge" : 210
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.078536916,
+      "receivedSeconds" : 243.09393875,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.098728083,
+      "receivedSeconds" : 243.110364083,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.112927333,
+      "receivedSeconds" : 243.120894333,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.130251583,
+      "receivedSeconds" : 243.140778958,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.146446916,
+      "receivedSeconds" : 243.165398083,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.163348208,
+      "receivedSeconds" : 243.177112166,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.18020525,
+      "receivedSeconds" : 243.188653666,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.198076625,
+      "receivedSeconds" : 243.206529916,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.211268083,
+      "receivedSeconds" : 243.22404625,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.238645791,
+      "receivedSeconds" : 243.246987083,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.258164833,
+      "receivedSeconds" : 243.272974375,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.273722833,
+      "receivedSeconds" : 243.288397916,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.28625925,
+      "receivedSeconds" : 243.310024833,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.29990825,
+      "receivedSeconds" : 243.34147325,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.3150995,
+      "receivedSeconds" : 243.360296416,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.339287541,
+      "receivedSeconds" : 243.384865541,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.35748075,
+      "receivedSeconds" : 243.406529583,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.383217041,
+      "receivedSeconds" : 243.428952791,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.407890125,
+      "receivedSeconds" : 243.441789875,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.432092458,
+      "receivedSeconds" : 243.458515,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.446567166,
+      "receivedSeconds" : 243.479217833,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.461944916,
+      "receivedSeconds" : 243.489947958,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.480809333,
+      "receivedSeconds" : 243.505762833,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.496434291,
+      "receivedSeconds" : 243.52464,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.526831916,
+      "receivedSeconds" : 243.545099166,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.543507166,
+      "receivedSeconds" : 243.56653675,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.563618416,
+      "receivedSeconds" : 243.584091333,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.581960875,
+      "receivedSeconds" : 243.605145,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.596202041,
+      "receivedSeconds" : 243.624912208,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.611285333,
+      "receivedSeconds" : 243.670422375,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 218,
+      "presentationSeconds" : 243.625595,
+      "receivedSeconds" : 243.687448416,
+      "titleEdge" : 218
+    },
+    {
+      "bodyEdge" : 221,
+      "presentationSeconds" : 243.656980333,
+      "receivedSeconds" : 243.705159666,
+      "titleEdge" : 221
+    },
+    {
+      "bodyEdge" : 221,
+      "presentationSeconds" : 243.718436958,
+      "receivedSeconds" : 243.730833791,
+      "titleEdge" : 221
+    },
+    {
+      "bodyEdge" : 221,
+      "presentationSeconds" : 243.727860666,
+      "receivedSeconds" : 243.7517545,
+      "titleEdge" : 221
+    }
+  ],
+  "input" : [
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 235.935601875,
+      "x" : 229
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 235.980537916,
+      "x" : 228
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.004712875,
+      "x" : 227
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.033142625,
+      "x" : 226
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.060862958,
+      "x" : 225
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.095701416,
+      "x" : 224
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.105878,
+      "x" : 223
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.125514375,
+      "x" : 222
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.156506916,
+      "x" : 221
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.176607583,
+      "x" : 220
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.217197291,
+      "x" : 219
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.253760041,
+      "x" : 218
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.275914458,
+      "x" : 217
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.286213166,
+      "x" : 216
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.326114333,
+      "x" : 215
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.383873541,
+      "x" : 214
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.480650708,
+      "x" : 213
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.627263208,
+      "x" : 212
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.636401333,
+      "x" : 211
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.659077666,
+      "x" : 210
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.694334,
+      "x" : 209
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.878866083,
+      "x" : 208
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.918157875,
+      "x" : 207
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.931538791,
+      "x" : 206
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.967508125,
+      "x" : 205
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 236.99291575,
+      "x" : 204
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.038708625,
+      "x" : 203
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.082237458,
+      "x" : 202
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.119845166,
+      "x" : 201
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.1408175,
+      "x" : 200
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.171375625,
+      "x" : 199
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.20873925,
+      "x" : 198
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.226110416,
+      "x" : 197
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.261750083,
+      "x" : 196
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.292364208,
+      "x" : 195
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.326442166,
+      "x" : 194
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.367215416,
+      "x" : 193
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.400108333,
+      "x" : 192
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.439596541,
+      "x" : 191
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.462133291,
+      "x" : 190
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.48913925,
+      "x" : 189
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.535642958,
+      "x" : 188
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.575148375,
+      "x" : 187
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.610313125,
+      "x" : 186
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.624429291,
+      "x" : 185
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.643368458,
+      "x" : 184
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.68399075,
+      "x" : 183
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.703236916,
+      "x" : 182
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.743148583,
+      "x" : 181
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.764831791,
+      "x" : 180
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.792343708,
+      "x" : 179
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.811022125,
+      "x" : 178
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.85082525,
+      "x" : 177
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.884643625,
+      "x" : 176
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.925194458,
+      "x" : 175
+    },
+    {
+      "phase" : "inward-one",
+      "uptimeSeconds" : 237.939761833,
+      "x" : 174
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 237.977354958,
+      "x" : 175
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 237.991365,
+      "x" : 176
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.018592625,
+      "x" : 177
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.042378875,
+      "x" : 178
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.08106925,
+      "x" : 179
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.123942375,
+      "x" : 180
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.161352,
+      "x" : 181
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.187816875,
+      "x" : 182
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.225723291,
+      "x" : 183
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.241632166,
+      "x" : 184
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.279441541,
+      "x" : 185
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.306989958,
+      "x" : 186
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.33929125,
+      "x" : 187
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.34824125,
+      "x" : 188
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.386047916,
+      "x" : 189
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.427460958,
+      "x" : 190
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.450480375,
+      "x" : 191
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.479471458,
+      "x" : 192
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.512656375,
+      "x" : 193
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.548846416,
+      "x" : 194
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.58879125,
+      "x" : 195
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.622214958,
+      "x" : 196
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.643269875,
+      "x" : 197
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.65716075,
+      "x" : 198
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.682889291,
+      "x" : 199
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.69813625,
+      "x" : 200
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.725965833,
+      "x" : 201
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.76613675,
+      "x" : 202
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.792985791,
+      "x" : 203
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.820156708,
+      "x" : 204
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.844489708,
+      "x" : 205
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.872035541,
+      "x" : 206
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.917364083,
+      "x" : 207
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.93588275,
+      "x" : 208
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.954551791,
+      "x" : 209
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.973381625,
+      "x" : 210
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 238.984379375,
+      "x" : 211
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.038856041,
+      "x" : 212
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.059895208,
+      "x" : 213
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.0827525,
+      "x" : 214
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.104496958,
+      "x" : 215
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.15425875,
+      "x" : 216
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.192830166,
+      "x" : 217
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.211843291,
+      "x" : 218
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.24295975,
+      "x" : 219
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.262438,
+      "x" : 220
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.302767666,
+      "x" : 221
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.344934791,
+      "x" : 222
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.385552666,
+      "x" : 223
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.425188083,
+      "x" : 224
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.461377458,
+      "x" : 225
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.502063666,
+      "x" : 226
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.5258165,
+      "x" : 227
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.556789541,
+      "x" : 228
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.596669708,
+      "x" : 229
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.621880083,
+      "x" : 230
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.660641625,
+      "x" : 231
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.690273041,
+      "x" : 232
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.728843708,
+      "x" : 233
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.753195416,
+      "x" : 234
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.763975166,
+      "x" : 235
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.791042375,
+      "x" : 236
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.802476125,
+      "x" : 237
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.837940541,
+      "x" : 238
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.868937625,
+      "x" : 239
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.908398875,
+      "x" : 240
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.943861083,
+      "x" : 241
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 239.989918791,
+      "x" : 242
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 240.029476833,
+      "x" : 243
+    },
+    {
+      "phase" : "outward",
+      "uptimeSeconds" : 240.044860666,
+      "x" : 244
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.083784625,
+      "x" : 243
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.107477708,
+      "x" : 242
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.142768875,
+      "x" : 241
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.159776416,
+      "x" : 240
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.195660333,
+      "x" : 239
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.216015791,
+      "x" : 238
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.254939041,
+      "x" : 237
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.277126125,
+      "x" : 236
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.307423166,
+      "x" : 235
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.349575833,
+      "x" : 234
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.360268458,
+      "x" : 233
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.37440775,
+      "x" : 232
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.408886625,
+      "x" : 231
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.431113833,
+      "x" : 230
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.46527275,
+      "x" : 229
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.491822916,
+      "x" : 228
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.513963833,
+      "x" : 227
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.56283325,
+      "x" : 226
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.616609833,
+      "x" : 225
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.655911,
+      "x" : 224
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.678723958,
+      "x" : 223
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.699445166,
+      "x" : 222
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.742351541,
+      "x" : 221
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.759841541,
+      "x" : 220
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.796899208,
+      "x" : 219
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.833029333,
+      "x" : 218
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.862213541,
+      "x" : 217
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.900124583,
+      "x" : 216
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.912195666,
+      "x" : 215
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.950085166,
+      "x" : 214
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 240.991013333,
+      "x" : 213
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.03145875,
+      "x" : 212
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.041092333,
+      "x" : 211
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.077098166,
+      "x" : 210
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.116339083,
+      "x" : 209
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.154538125,
+      "x" : 208
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.168169583,
+      "x" : 207
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.209085625,
+      "x" : 206
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.222671333,
+      "x" : 205
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.251149666,
+      "x" : 204
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.282793666,
+      "x" : 203
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.310809125,
+      "x" : 202
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.34175375,
+      "x" : 201
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.38269825,
+      "x" : 200
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.41903075,
+      "x" : 199
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.45400725,
+      "x" : 198
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.490237958,
+      "x" : 197
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.513671125,
+      "x" : 196
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.532632625,
+      "x" : 195
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.563551041,
+      "x" : 194
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.607508208,
+      "x" : 193
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.62645375,
+      "x" : 192
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.6500805,
+      "x" : 191
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.684909166,
+      "x" : 190
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.727648166,
+      "x" : 189
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.767382666,
+      "x" : 188
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.808518458,
+      "x" : 187
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.8381805,
+      "x" : 186
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.859547333,
+      "x" : 185
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.900135416,
+      "x" : 184
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.925170875,
+      "x" : 183
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.964538833,
+      "x" : 182
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 241.983373375,
+      "x" : 181
+    },
+    {
+      "phase" : "inward-two",
+      "uptimeSeconds" : 242.016732666,
+      "x" : 180
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.052928166,
+      "x" : 181
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.064856541,
+      "x" : 182
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.087833,
+      "x" : 183
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.129515,
+      "x" : 184
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.164302375,
+      "x" : 185
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.196256166,
+      "x" : 186
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.209756583,
+      "x" : 187
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.236474916,
+      "x" : 188
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.267737833,
+      "x" : 189
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.291691541,
+      "x" : 190
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.326102625,
+      "x" : 191
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.347356916,
+      "x" : 192
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.363316916,
+      "x" : 193
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.392130166,
+      "x" : 194
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.409263333,
+      "x" : 195
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.420281541,
+      "x" : 196
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.438195875,
+      "x" : 197
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.478340375,
+      "x" : 198
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.5008005,
+      "x" : 199
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.521216666,
+      "x" : 200
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.558576291,
+      "x" : 201
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.580589416,
+      "x" : 202
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.597788666,
+      "x" : 203
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.632933458,
+      "x" : 204
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.667907916,
+      "x" : 205
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.682984916,
+      "x" : 206
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.72160275,
+      "x" : 207
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.743532791,
+      "x" : 208
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.783985125,
+      "x" : 209
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.811809541,
+      "x" : 210
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.835757,
+      "x" : 211
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.846555875,
+      "x" : 212
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.860644,
+      "x" : 213
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.900024625,
+      "x" : 214
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.908756791,
+      "x" : 215
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.929079541,
+      "x" : 216
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.954102916,
+      "x" : 217
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 242.970196625,
+      "x" : 218
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.001566208,
+      "x" : 219
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.013247208,
+      "x" : 220
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.0493515,
+      "x" : 221
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.091795708,
+      "x" : 222
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.10252625,
+      "x" : 223
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.116919833,
+      "x" : 224
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.149176291,
+      "x" : 225
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.164096083,
+      "x" : 226
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.181622291,
+      "x" : 227
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.191670625,
+      "x" : 228
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.231297291,
+      "x" : 229
+    },
+    {
+      "phase" : "return",
+      "uptimeSeconds" : 243.255237166,
+      "x" : 230
+    }
+  ],
+  "osVersion" : "Version 26.7.2 (Build 25G332)"
+}
