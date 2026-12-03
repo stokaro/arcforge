@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 10
           persist-credentials: false
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
@@ -28,7 +28,11 @@ jobs:
       - name: Build ArcForge
         run: cargo build --locked --target "$TARGET" -p arcforge
       - name: Trace a held Files divider drag in composed frames
+        shell: bash
+        env:
+          ARCFORGE_PROBE_SOURCE: 8684244a0ec2cf3b11d4a3cb1afc50f2896b6fd3
         run: |
+          git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock vendor
           out="$RUNNER_TEMP/sidebar-visual"
           mkdir -p "$out/settings"
           python3 - "$out" <<'PY'
@@ -47,7 +51,6 @@ jobs:
           }))
           PY
           swiftc -parse-as-library scripts/check_macos_divider_cadence.swift -o "$RUNNER_TEMP/arcforge-sidebar-probe"
-          export ARCFORGE_PROBE_SOURCE="$(git rev-parse HEAD^)"
           "$RUNNER_TEMP/arcforge-sidebar-probe" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" "$out" 2>&1 | tee "$out/probe.log"
       - name: Upload composed frames
         if: always()

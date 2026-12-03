@@ -101,11 +101,18 @@ struct Driver {
         app.environment = env.merging(["ARCFORGE_PORTABLE_HOME": out.appendingPathComponent("settings").path]) { _, new in new }
         try app.run()
         defer { if app.isRunning { app.terminate() } }
-        func window() -> (CGWindowID, CGRect)? {
-            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-            let owned = windows.filter {
+        func windowEntries(_ id: CGWindowID?) -> [[String: Any]] {
+            let options: CGWindowListOption = id == nil
+                ? [.optionOnScreenOnly, .excludeDesktopElements] : [.optionIncludingWindow]
+            let windows = CGWindowListCopyWindowInfo(options, id ?? kCGNullWindowID) as? [[String: Any]] ?? []
+            return windows.filter {
                 ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier
-                && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+            }
+        }
+        func window(_ id: CGWindowID? = nil) -> (CGWindowID, CGRect)? {
+            let owned = windowEntries(id).filter {
+                ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+                && (id == nil || ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id)
             }
             guard owned.count == 1, let info = owned.first,
                   let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
@@ -131,15 +138,18 @@ struct Driver {
         guard let (id, rect) = window() else { throw ProbeFailure(description: "No visible app window") }
         func state(_ label: String) -> String {
             let front = NSWorkspace.shared.frontmostApplication
-            return "\(label): ArcForge pid \(app.processIdentifier), foreground pid \(front?.processIdentifier ?? 0) (\(front?.bundleIdentifier ?? "unavailable")), visible window \(window()?.0 ?? 0), expected window \(id)"
+            let onScreen = windowEntries(nil).map {
+                "\($0[kCGWindowNumber as String] ?? 0):layer\($0[kCGWindowLayer as String] ?? "?")"
+            }.joined(separator: ",")
+            return "\(label): ArcForge pid \(app.processIdentifier), foreground pid \(front?.processIdentifier ?? 0) (\(front?.bundleIdentifier ?? "unavailable")), on-screen windows [\(onScreen)], verified window \(window(id)?.0 ?? 0), expected window \(id)"
         }
         func checkFrame(_ phase: String) throws {
-            try require(window()?.0 == id && NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier, state(phase))
+            try require(window(id)?.0 == id && NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier, state(phase))
         }
         func post(_ type: CGEventType, _ local: CGPoint, validate: Bool = true) throws {
             if validate {
                 try checkFrame("before pointer event \(type.rawValue)")
-                try require(window()?.1 == rect, "The verified ArcForge window moved during the divider drag")
+                try require(window(id)?.1 == rect, "The verified ArcForge window moved during the divider drag")
             }
             let point = CGPoint(x: rect.minX + local.x, y: rect.minY + local.y)
             try require(rect.contains(point) && display.contains(point), "Pointer location escaped the probe window")
@@ -190,7 +200,7 @@ struct Driver {
             try post(.leftMouseUp, focus, validate: false)
         }
         for _ in 0..<30 {
-            if window()?.0 == id && NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { break }
+            if window(id)?.0 == id && NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { break }
             try await Task.sleep(for: .milliseconds(100))
         }
         diagnostic(state("before drag"))
@@ -205,7 +215,7 @@ struct Driver {
         pause(0.13)
         var events = [Input]()
         let interval: UInt64 = 8_333_333
-        let startedAt = DispatchTime.now()
+        var next = DispatchTime.now()
         for (phase, widths) in [
             ("inward-one", Array(stride(from: 229, through: 174, by: -1))),
             ("outward", Array(175...244)),
@@ -213,15 +223,17 @@ struct Driver {
             ("return", Array(181...230))
         ] {
             for x in widths {
-                let when = startedAt + .nanoseconds(Int(UInt64(events.count) * interval))
                 let now = DispatchTime.now()
-                if when > now {
-                    pause(Double(when.uptimeNanoseconds - now.uptimeNanoseconds) / 1e9)
+                if next > now {
+                    pause(Double(next.uptimeNanoseconds - now.uptimeNanoseconds) / 1e9)
                 }
                 pointer.x = Double(x)
-                events.append(Input(uptimeSeconds: Double(DispatchTime.now().uptimeNanoseconds) / 1e9,
+                let postedAt = DispatchTime.now()
+                events.append(Input(uptimeSeconds: Double(postedAt.uptimeNanoseconds) / 1e9,
                                     x: Double(x), phase: phase))
                 try post(.leftMouseDragged, pointer, validate: false)
+                // A late wakeup must not turn following moves into a burst.
+                next = postedAt + .nanoseconds(Int(interval))
             }
         }
         try post(.leftMouseUp, pointer, validate: false)
