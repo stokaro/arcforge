@@ -551,6 +551,22 @@ labels. [Inspector captures](../../screenshots/inspector-property-layout/README.
 [Windows content layout](https://learn.microsoft.com/en-us/windows/uwp/design/basics/content-basics) ·
 [GNOME boxed lists](https://developer.gnome.org/hig/patterns/containers/boxed-lists.html)
 
+**File tab height (#435).** For a file with a preview, the File tab gives the
+preview up to half of the height below the filename. When the rest cannot hold
+the card and the closed Filename and archive metadata header, the property
+rows shrink from 36 points to a compact height before the preview gets less
+than half. The preview never gets less than its summary line, four text lines
+and a scroll bar; below that the tab scrolls. The compact row is 28 points on
+macOS and Linux and 22 px on Windows, where property lists are denser: the
+Details tab of a file's Properties dialog is a report-mode list view with one
+line of Segoe UI per row. In the 960 × 671 Windows window the 28 px rows left
+the preview about three lines, the last one clipped, and put the header out
+of view. Shrinking only the
+Windows rows was chosen over a smaller half for the preview, which would
+shrink it at every size, and over moving the properties to the Info tab, which
+would split one file's facts across two tabs. The macOS and Linux layouts at
+1280 × 800 do not change, because their preview stays above the floor.
+
 **Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.
 Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to

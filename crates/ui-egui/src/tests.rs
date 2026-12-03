@@ -9001,6 +9001,170 @@ fn preview_select_all_and_copy_use_the_payload_without_changing_archive_selectio
     }
 }
 
+#[test]
+fn the_file_tab_shrinks_property_rows_before_the_preview_and_keeps_its_floor() {
+    const RESERVE: f32 = 65.0;
+    let fits = |split: FileTabSplit, available: f32, rows: usize| {
+        split.preview + split.row * rows as f32 + RESERVE <= available + 0.01
+    };
+    // The 960 × 671 Windows window of #435: 433 points under the heading
+    // for 11 rows. 28-point rows left the preview its 88-point floor, which
+    // pushed the metadata header out of view; 22-point rows leave it 126.
+    let old = split_file_tab(433.0, RESERVE, 11, 28.0, 88.0);
+    assert_eq!(old.preview, 88.0);
+    assert!(!fits(old, 433.0, 11));
+    let windows = split_file_tab(433.0, RESERVE, 11, 22.0, 109.0);
+    assert_eq!(
+        windows,
+        FileTabSplit {
+            preview: 126.0,
+            row: 22.0
+        }
+    );
+    assert!(fits(windows, 433.0, 11));
+    // With room, the preview takes half and the rows grow to their
+    // regular height.
+    let tall = split_file_tab(1000.0, RESERVE, 11, 22.0, 109.0);
+    assert_eq!(
+        tall,
+        FileTabSplit {
+            preview: 500.0,
+            row: MACOS_PROPERTY_ROW_HEIGHT
+        }
+    );
+    let between = split_file_tab(800.0, RESERVE, 11, 28.0, 109.0);
+    assert_eq!(between.preview, 400.0);
+    assert!((28.0..36.0).contains(&between.row));
+    assert!(fits(between, 800.0, 11));
+    // Without room the preview keeps its floor and the tab scrolls.
+    let short = split_file_tab(200.0, RESERVE, 11, 22.0, 109.0);
+    assert_eq!(
+        short,
+        FileTabSplit {
+            preview: 109.0,
+            row: 22.0
+        }
+    );
+    let empty = split_file_tab(0.0, RESERVE, 0, 22.0, 109.0);
+    assert_eq!(
+        empty,
+        FileTabSplit {
+            preview: 109.0,
+            row: 22.0
+        }
+    );
+    for rows in 1..20 {
+        for available in (0..1200).step_by(13).map(|points| points as f32) {
+            for compact in [22.0, MACOS_COMPACT_PROPERTY_ROW_HEIGHT] {
+                let split = split_file_tab(available, RESERVE, rows, compact, 109.0);
+                assert!((compact..=MACOS_PROPERTY_ROW_HEIGHT).contains(&split.row));
+                assert!(split.preview >= 109.0);
+                // Above its floor the preview never takes more than half,
+                // and the card and the closed header fit under it.
+                if split.preview > 109.0 {
+                    assert!(split.preview <= available * 0.5, "{available} {rows}");
+                    assert!(fits(split, available, rows), "{available} {rows} {split:?}");
+                }
+            }
+        }
+    }
+}
+
+/// The File tab with the RAR capture's readings.csv selected, as the
+/// platform draws it with tabs.
+#[cfg(feature = "native-capture")]
+fn rar_file_tab(context: &egui::Context, fixture: &Fixture) -> ArchiveWorkspace {
+    configure_style(context);
+    let path = fixture.directory.join("Field Notes.rar");
+    let hex: String = include_str!("../../../tests/fixtures/rar-field-notes.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    fs::write(&path, bytes).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, context);
+    finish_job(&mut workspace);
+    // macOS has the tabs with the inspector below the native toolbar;
+    // Windows and Linux always have them.
+    if cfg!(target_os = "macos") {
+        workspace.set_native_toolbar_attached(true);
+        workspace.set_native_inspector_in_titlebar(false);
+    }
+    for folder in ["Field Notes/", "Field Notes/Data/"] {
+        workspace.expanded_folders.insert(folder.to_owned());
+    }
+    workspace.filter(context);
+    finish_job(&mut workspace);
+    select_entry(&mut workspace, "Field Notes/Data/readings.csv");
+    workspace.preview_selected(context);
+    finish_job(&mut workspace);
+    assert!(workspace.uses_inspector_tabs());
+    workspace
+}
+
+/// The File tab's layout after a few frames at `size`.
+#[cfg(feature = "native-capture")]
+fn file_tab_layout(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    size: egui::Vec2,
+) -> crate::native_capture::InspectorLayout {
+    for frame in 0..3 {
+        native_workspace_frame(context, workspace, size, frame, vec![]);
+    }
+    workspace.capture_file_tab.expect("the File tab's layout")
+}
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn the_file_tab_keeps_the_metadata_header_in_view_whenever_the_preview_is_above_its_floor() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = rar_file_tab(&context, &fixture);
+    let mut floored = false;
+    for height in (480..=1000).rev().step_by(9) {
+        let layout = file_tab_layout(&context, &mut workspace, egui::vec2(1280.0, height as f32));
+        assert!(layout.property_rows >= 8, "{layout:?}");
+        assert!(
+            (COMPACT_PROPERTY_ROW_HEIGHT.round() as u32..=MACOS_PROPERTY_ROW_HEIGHT as u32)
+                .contains(&layout.property_row_height),
+            "{height}: {layout:?}"
+        );
+        assert!(layout.preview_height + 1 >= layout.preview_floor);
+        if layout.preview_height > layout.preview_floor + 1 {
+            assert!(layout.disclosure_in_view, "{height}: {layout:?}");
+        } else {
+            floored = true;
+        }
+    }
+    assert!(
+        floored,
+        "the smallest window keeps the preview at its floor"
+    );
+}
+
+/// #435: in the 960 × 671 Windows capture the File tab had 433 points under
+/// the heading. The preview keeps at least 100 points, four lines of text,
+/// and the closed metadata header stays in view.
+#[cfg(all(feature = "native-capture", windows))]
+#[test]
+fn the_windows_capture_window_shows_several_preview_lines_and_the_metadata_header() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = rar_file_tab(&context, &fixture);
+    let mut size = egui::vec2(960.0, 671.0);
+    let first = file_tab_layout(&context, &mut workspace, size);
+    size.y += 433.0 - first.available_height as f32;
+    let layout = file_tab_layout(&context, &mut workspace, size);
+    assert!(layout.available_height.abs_diff(433) <= 1, "{layout:?}");
+    assert_eq!(layout.property_row_height, 22, "{layout:?}");
+    assert!(layout.preview_height >= 100, "{layout:?}");
+    assert!(layout.disclosure_in_view, "{layout:?}");
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn inspector_reserves_half_for_preview_and_scrolls_expanded_metadata() {

@@ -298,7 +298,9 @@ impl ArchiveWorkspace {
                 "{RAR_RENAMED_PATH} did not produce a CRC-checked text preview"
             ));
         }
-        Ok(self.capture_row_center(RAR_RENAMED_PATH).is_some())
+        // The File tab records its layout once the preview is drawn.
+        Ok(self.capture_row_center(RAR_RENAMED_PATH).is_some()
+            && (!self.uses_inspector_tabs() || self.capture_file_tab.is_some()))
     }
 
     fn rar_edit_record(
@@ -349,6 +351,7 @@ impl ArchiveWorkspace {
             preview_bytes,
             inspector_tab: self.inspector_tab,
             inspector_visible: self.show_inspector,
+            inspector_layout: self.capture_file_tab,
             comment: document.properties.comment.text.clone(),
             saved_status: self.capture_rar_saved_status.clone(),
             alert,

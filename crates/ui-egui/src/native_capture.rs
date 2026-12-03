@@ -542,6 +542,46 @@ fn alert_kind(kind: super::AlertKind) -> &'static str {
     }
 }
 
+/// How the File tab laid out a file's preview, its property rows and the
+/// closed Filename and archive metadata header, in points rounded to the
+/// nearest whole point.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InspectorLayout {
+    /// The height below the file's heading that the preview, the card and
+    /// the closed header share.
+    pub available_height: u32,
+    pub preview_height: u32,
+    /// The height the preview keeps before the tab scrolls instead.
+    pub preview_floor: u32,
+    pub property_row_height: u32,
+    pub property_rows: usize,
+    /// Whether the metadata header is entirely inside the tab's visible
+    /// area.
+    pub disclosure_in_view: bool,
+}
+
+impl InspectorLayout {
+    pub(super) fn new(
+        available: f32,
+        preview: f32,
+        floor: f32,
+        row: f32,
+        rows: usize,
+        header: egui::Rect,
+        visible: egui::Rect,
+    ) -> Self {
+        let points = |value: f32| value.round() as u32;
+        Self {
+            available_height: points(available),
+            preview_height: points(preview),
+            preview_floor: points(floor),
+            property_row_height: points(row),
+            property_rows: rows,
+            disclosure_in_view: visible.contains_rect(header),
+        }
+    }
+}
+
 /// Scenes 70, 71 and 80: a RAR archive in the inspector's File or Info
 /// tab.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -562,6 +602,8 @@ pub struct ReadyRar {
     pub selection_count: usize,
     pub inspector_tab: u8,
     pub inspector_visible: bool,
+    /// The File tab's layout, where the inspector has tabs.
+    pub inspector_layout: Option<InspectorLayout>,
     /// The selected file's RAR rows in the File tab, as "Label: value".
     pub entry_details: Vec<String>,
     /// The archive's RAR rows in the Info tab, as "Label: value".
@@ -597,6 +639,8 @@ pub struct ReadyRarEdit {
     pub preview_bytes: Option<usize>,
     pub inspector_tab: u8,
     pub inspector_visible: bool,
+    /// The File tab's layout, where the inspector has tabs.
+    pub inspector_layout: Option<InspectorLayout>,
     /// The archive comment as the document has it.
     pub comment: Option<String>,
     /// The status the save reported, before the capture expanded folders.

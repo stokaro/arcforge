@@ -497,6 +497,9 @@ pub struct ArchiveWorkspace {
     capture_filename_control: Option<(egui::Rect, egui::Rect)>,
     #[cfg(feature = "native-capture")]
     capture_filename_disclosure: Option<(egui::Rect, egui::Rect)>,
+    /// The File tab's preview, property rows and metadata header this frame.
+    #[cfg(feature = "native-capture")]
+    capture_file_tab: Option<native_capture::InspectorLayout>,
     #[cfg(feature = "native-capture")]
     capture_filename_workflow: native_capture::WorkflowState,
     #[cfg(feature = "native-capture")]
@@ -779,6 +782,8 @@ impl ArchiveWorkspace {
             capture_filename_control: None,
             #[cfg(feature = "native-capture")]
             capture_filename_disclosure: None,
+            #[cfg(feature = "native-capture")]
+            capture_file_tab: None,
             #[cfg(feature = "native-capture")]
             capture_filename_workflow: native_capture::WorkflowState::default(),
             #[cfg(feature = "native-capture")]
@@ -7104,6 +7109,7 @@ impl ArchiveWorkspace {
         {
             self.capture_filename_control = None;
             self.capture_filename_disclosure = None;
+            self.capture_file_tab = None;
         }
         let document = self.document.clone();
         let (width, visibility) = side_pane::SidePane::Inspector.show(
@@ -7582,6 +7588,10 @@ impl ArchiveWorkspace {
             }
             let tabbed_overview = self.uses_inspector_tabs();
             let mut property_height = MACOS_PROPERTY_ROW_HEIGHT;
+            // The space, preview height and floor of a prepared File tab
+            // preview.
+            #[cfg(feature = "native-capture")]
+            let mut capture_file_tab = None;
             if tabbed_overview && self.selected_preview_entry(document).is_some() {
                 ui.add_space(12.0);
                 let prepared = self
@@ -7592,17 +7602,27 @@ impl ArchiveWorkspace {
                     self.inspector_file_preview(ui, document, PreviewDisplay::ImageOrText);
                 };
                 if prepared {
-                    let available = ui.available_height();
                     // Leave room for the card, its margins and the closed
                     // metadata header. Expanded details can extend the scroll area.
-                    let gaps = 22.0 + 10.0 + 3.0 * ui.spacing().item_spacing.y;
-                    let card_budget = (available - gaps - ui.spacing().interact_size.y).max(0.0);
-                    let half = available * 0.5;
-                    property_height = ((card_budget - half) / rows.len() as f32)
-                        .clamp(MACOS_COMPACT_PROPERTY_ROW_HEIGHT, MACOS_PROPERTY_ROW_HEIGHT);
-                    let height = half
-                        .min(card_budget - property_height * rows.len() as f32)
-                        .max(88.0);
+                    let reserve = 22.0
+                        + 10.0
+                        + 3.0 * ui.spacing().item_spacing.y
+                        + ui.spacing().interact_size.y;
+                    let floor = file_preview_floor(ui);
+                    let available = ui.available_height();
+                    let split = split_file_tab(
+                        available,
+                        reserve,
+                        rows.len(),
+                        COMPACT_PROPERTY_ROW_HEIGHT,
+                        floor,
+                    );
+                    property_height = split.row;
+                    let height = split.preview;
+                    #[cfg(feature = "native-capture")]
+                    {
+                        capture_file_tab = Some((available, height, floor));
+                    }
                     ui.allocate_ui_with_layout(
                         egui::vec2(ui.available_width(), height),
                         egui::Layout::top_down(egui::Align::Min),
@@ -7694,6 +7714,18 @@ impl ArchiveWorkspace {
             {
                 self.capture_filename_disclosure =
                     Some((_metadata.header_response.rect, ui.clip_rect()));
+            }
+            #[cfg(feature = "native-capture")]
+            if let Some((available, preview, floor)) = capture_file_tab {
+                self.capture_file_tab = Some(native_capture::InspectorLayout::new(
+                    available,
+                    preview,
+                    floor,
+                    property_height,
+                    rows.len(),
+                    _metadata.header_response.rect,
+                    ui.clip_rect(),
+                ));
             }
         } else if let Some((path, copy)) = self.selected_staged_item(document) {
             centered_heading(ui, &display_basename(copy));
@@ -10135,6 +10167,59 @@ fn centered_heading(ui: &mut egui::Ui, text: &str) {
 
 const MACOS_PROPERTY_ROW_HEIGHT: f32 = 36.0;
 const MACOS_COMPACT_PROPERTY_ROW_HEIGHT: f32 = 28.0;
+/// The shortest property row of the File tab, where the rows give up
+/// height so the preview keeps some. Windows lists properties more densely
+/// than macOS and GNOME: the Details tab of a file's Properties dialog is a
+/// report-mode list view whose rows are one line of 9 pt Segoe UI with
+/// little padding. 22 px keeps a 12 px label and value clear of the
+/// dividers and leaves the 960 × 671 window room for a preview of several
+/// lines.
+const COMPACT_PROPERTY_ROW_HEIGHT: f32 = if cfg!(windows) {
+    22.0
+} else {
+    MACOS_COMPACT_PROPERTY_ROW_HEIGHT
+};
+/// The text lines the File tab preview keeps before the metadata header
+/// scrolls out of view instead.
+const FILE_PREVIEW_FLOOR_LINES: f32 = 4.0;
+
+/// How the File tab divides its height between the preview and the
+/// property card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FileTabSplit {
+    preview: f32,
+    row: f32,
+}
+
+/// Split `available` points between the preview and `rows` property rows,
+/// keeping `reserve` for the gaps and the closed metadata header. The
+/// preview takes up to half. The rows shrink from the regular height to
+/// `compact` before the preview gets less than half, and the preview never
+/// gets less than `floor`; below that the tab scrolls.
+fn split_file_tab(
+    available: f32,
+    reserve: f32,
+    rows: usize,
+    compact: f32,
+    floor: f32,
+) -> FileTabSplit {
+    let count = rows.max(1) as f32;
+    let card_budget = (available - reserve).max(0.0);
+    let half = available * 0.5;
+    let row = ((card_budget - half) / count).clamp(compact, MACOS_PROPERTY_ROW_HEIGHT);
+    let preview = half.min(card_budget - row * count).max(floor);
+    FileTabSplit { preview, row }
+}
+
+/// The least height of the File tab preview: its summary line, four text
+/// lines and a horizontal scroll bar.
+fn file_preview_floor(ui: &egui::Ui) -> f32 {
+    let spacing = ui.spacing().item_spacing.y;
+    let summary = ui.text_style_height(&egui::TextStyle::Small) + spacing;
+    let line = ui.text_style_height(&egui::TextStyle::Monospace) + spacing;
+    let bar = egui::style::ScrollStyle::solid().allocated_width();
+    (summary + FILE_PREVIEW_FLOOR_LINES * line + bar).max(88.0)
+}
 
 fn macos_inspector_card<S: AsRef<str>>(ui: &mut egui::Ui, rows: &[(S, String)]) {
     macos_inspector_card_with_height(ui, rows, MACOS_PROPERTY_ROW_HEIGHT);

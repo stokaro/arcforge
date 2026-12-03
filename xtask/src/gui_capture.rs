@@ -2707,6 +2707,59 @@ fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
     Ok(())
 }
 
+/// The least height of the File tab preview on Windows, in points: its
+/// summary line and four lines of text fit, where the 960 × 671 window left
+/// about three, the last one clipped (#435).
+const WINDOWS_MIN_PREVIEW_HEIGHT: u64 = 100;
+
+/// The File tab's layout under a selected file's preview. Windows and Linux
+/// always draw the inspector's tabs, so scenes 70, 75 and 78, which wait
+/// for the layout, must record it there; macOS has the tabs only with the
+/// inspector below the toolbar. On Windows the preview keeps at least
+/// [`WINDOWS_MIN_PREVIEW_HEIGHT`] and the closed Filename and archive
+/// metadata header stays in view.
+fn validate_inspector_layout(value: &Value, scene: &str) -> Result<()> {
+    let layout = &value["inspector_layout"];
+    if layout.is_null() {
+        let waits = matches!(
+            scene,
+            "70-rar-entry-details" | "75-rar-staged-edit" | "78-rar-saved-copy"
+        );
+        return if waits && value["os"] != "macos" {
+            Err(format!("{scene} lacks the File tab's layout").into())
+        } else {
+            Ok(())
+        };
+    }
+    let number = |key: &str| layout[key].as_u64();
+    let (Some(preview), Some(floor), Some(row), Some(rows), Some(in_view)) = (
+        number("preview_height"),
+        number("preview_floor"),
+        number("property_row_height"),
+        number("property_rows"),
+        layout["disclosure_in_view"].as_bool(),
+    ) else {
+        return Err(format!("{scene} has a malformed File tab layout: {layout}").into());
+    };
+    // Rounding to whole points can put the preview one point under its floor.
+    if row == 0 || rows == 0 || preview + 1 < floor {
+        return Err(format!("{scene} has an inconsistent File tab layout: {layout}").into());
+    }
+    if value["os"] == "windows" && preview < WINDOWS_MIN_PREVIEW_HEIGHT {
+        return Err(format!(
+            "{scene} leaves the File tab preview {preview} points, under \
+             {WINDOWS_MIN_PREVIEW_HEIGHT}"
+        )
+        .into());
+    }
+    if value["os"] == "windows" && !in_view {
+        return Err(
+            format!("{scene} puts the Filename and archive metadata header out of view").into(),
+        );
+    }
+    Ok(())
+}
+
 /// Scenes 70 and 71: the RAR the official RAR made, opened through rars.
 /// Scene 70 selects readings.csv and shows its RAR facts in the File tab
 /// with the CRC-checked text preview; scene 71 clears the selection and
@@ -2714,6 +2767,9 @@ fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
 /// unavailable in the Info tab.
 fn validate_rar_state(value: &Value, scene: &str) -> Result<()> {
     let entry = scene == "70-rar-entry-details";
+    if entry {
+        validate_inspector_layout(value, scene)?;
+    }
     let valid_common = value["archive_open"] == true
         && value["archive_name"] == RAR_FIXTURE
         && value["snapshot_id"]
@@ -2828,6 +2884,7 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
 /// scene 78 opens the copy Save As wrote to a new name. Every scene shows
 /// the expanded Outline and the renamed file's CRC-checked preview.
 fn validate_rar_edit_state(value: &Value, scene: &str) -> Result<()> {
+    validate_inspector_layout(value, scene)?;
     let saved = scene == "78-rar-saved-copy";
     let staged = u8::from(!saved);
     let marked = if saved {
@@ -5173,6 +5230,13 @@ mod tests {
         entry["preview_bytes"] = json!(1629);
         entry["inspector_tab"] = json!(0);
         entry["inspector_visible"] = json!(true);
+        entry["inspector_layout"] = json!({
+            "preview_height": 126,
+            "preview_floor": 109,
+            "property_row_height": 22,
+            "property_rows": 11,
+            "disclosure_in_view": true,
+        });
         entry["entry_format_details"] = json!([
             "Method: Normal",
             "Dictionary: 1 MiB",
@@ -5423,6 +5487,84 @@ mod tests {
     }
 
     #[test]
+    fn windows_file_tab_keeps_a_useful_preview_and_the_metadata_header_in_view() {
+        let fitted = json!({
+            "preview_height": 126,
+            "preview_floor": 109,
+            "property_row_height": 22,
+            "property_rows": 11,
+            "disclosure_in_view": true,
+        });
+        let state = |os: &str, layout: &Value| json!({"os": os, "inspector_layout": layout});
+        for os in ["windows", "linux", "macos"] {
+            for scene in [
+                "70-rar-entry-details",
+                "75-rar-staged-edit",
+                "78-rar-saved-copy",
+            ] {
+                assert!(validate_inspector_layout(&state(os, &fitted), scene).is_ok());
+            }
+        }
+        // The 960 × 671 Windows window before #435: about two lines of
+        // preview above 28-point rows, and the header below the tab.
+        let cramped = json!({
+            "preview_height": 88,
+            "preview_floor": 88,
+            "property_row_height": 28,
+            "property_rows": 11,
+            "disclosure_in_view": false,
+        });
+        assert!(
+            validate_inspector_layout(&state("windows", &cramped), "70-rar-entry-details").is_err()
+        );
+        let mut short = fitted.clone();
+        short["preview_height"] = json!(99);
+        short["preview_floor"] = json!(88);
+        assert!(
+            validate_inspector_layout(&state("windows", &short), "75-rar-staged-edit").is_err()
+        );
+        let mut hidden = fitted.clone();
+        hidden["disclosure_in_view"] = json!(false);
+        assert!(
+            validate_inspector_layout(&state("windows", &hidden), "78-rar-saved-copy").is_err()
+        );
+        // Other platforms keep their reviewed layout and record it as is.
+        for os in ["linux", "macos"] {
+            assert!(
+                validate_inspector_layout(&state(os, &cramped), "70-rar-entry-details").is_ok()
+            );
+        }
+        // Windows and Linux always have the tabs, so the layout is required
+        // where the scene waits for it; macOS has them only below the toolbar.
+        for os in ["windows", "linux"] {
+            assert!(
+                validate_inspector_layout(&state(os, &Value::Null), "75-rar-staged-edit").is_err()
+            );
+            assert!(
+                validate_inspector_layout(&state(os, &Value::Null), "77-rar-save-canceled").is_ok()
+            );
+        }
+        assert!(
+            validate_inspector_layout(&state("macos", &Value::Null), "70-rar-entry-details")
+                .is_ok()
+        );
+        for (key, value) in [
+            ("preview_height", json!(-1)),
+            ("preview_floor", json!(200)),
+            ("property_row_height", json!(0)),
+            ("property_rows", json!(0)),
+            ("disclosure_in_view", json!("yes")),
+        ] {
+            let mut invalid = fitted.clone();
+            invalid[key] = value;
+            assert!(
+                validate_inspector_layout(&state("linux", &invalid), "75-rar-staged-edit").is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
     fn rar_edit_scenes_require_the_staged_edits_the_review_and_the_saved_copy() {
         let mut staged = scene();
         staged["scene"] = json!("75-rar-staged-edit");
@@ -5440,6 +5582,13 @@ mod tests {
         staged["preview_bytes"] = json!(368);
         staged["inspector_visible"] = json!(true);
         staged["inspector_tab"] = json!(0);
+        staged["inspector_layout"] = json!({
+            "preview_height": 126,
+            "preview_floor": 109,
+            "property_row_height": 22,
+            "property_rows": 11,
+            "disclosure_in_view": true,
+        });
         staged["archive_comment"] = json!(RAR_COMMENT);
         staged["saved_status"] = json!(null);
         staged["workspace_status"] = json!("Previewed About.txt");

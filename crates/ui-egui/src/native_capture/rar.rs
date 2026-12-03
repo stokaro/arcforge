@@ -133,7 +133,9 @@ impl ArchiveWorkspace {
                     "{RAR_ENTRY} did not produce a CRC-checked text preview"
                 ));
             }
-            if self.capture_row_center(RAR_ENTRY).is_none() {
+            if self.capture_row_center(RAR_ENTRY).is_none()
+                || (self.uses_inspector_tabs() && self.capture_file_tab.is_none())
+            {
                 return Ok(None);
             }
             preview_bytes = Some(preview.preview.bytes.len());
@@ -161,6 +163,7 @@ impl ArchiveWorkspace {
             selection_count: self.selection_count(),
             inspector_tab: self.inspector_tab,
             inspector_visible: self.show_inspector,
+            inspector_layout: self.capture_file_tab,
             entry_details: entry.map_or_else(Vec::new, |entry| {
                 rows(
                     &arcforge_core::archive::entry_properties(&document.snapshot, entry)

@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use arcforge_ui_egui::native_capture::{FilenameInteraction, ReadyScene, Scene};
+use arcforge_ui_egui::native_capture::{FilenameInteraction, InspectorLayout, ReadyScene, Scene};
 use eframe::egui;
 use image::ImageEncoder;
 use serde_json::{Value, json};
@@ -1480,6 +1480,7 @@ fn scene_metadata(
             value["selection_count"] = json!(rar.selection_count);
             value["inspector_tab"] = json!(rar.inspector_tab);
             value["inspector_visible"] = json!(rar.inspector_visible);
+            value["inspector_layout"] = inspector_layout(rar.inspector_layout);
             value["entry_format_details"] = json!(rar.entry_details);
             value["format_details"] = json!(rar.format_details);
             value["implementation"] = json!(rar.implementation);
@@ -1505,6 +1506,7 @@ fn scene_metadata(
             value["preview_crc32_verified"] = json!(edit.preview_bytes.is_some());
             value["inspector_tab"] = json!(edit.inspector_tab);
             value["inspector_visible"] = json!(edit.inspector_visible);
+            value["inspector_layout"] = inspector_layout(edit.inspector_layout);
             value["archive_comment"] = json!(edit.comment);
             value["saved_status"] = json!(edit.saved_status);
             value["document_dirty"] = json!(edit.dirty);
@@ -1683,6 +1685,20 @@ fn scene_metadata(
         }
     }
     value
+}
+
+/// The File tab's layout, or null where the inspector has no tabs.
+fn inspector_layout(layout: Option<InspectorLayout>) -> Value {
+    layout.map_or(Value::Null, |layout| {
+        json!({
+            "available_height": layout.available_height,
+            "preview_height": layout.preview_height,
+            "preview_floor": layout.preview_floor,
+            "property_row_height": layout.property_row_height,
+            "property_rows": layout.property_rows,
+            "disclosure_in_view": layout.disclosure_in_view,
+        })
+    })
 }
 
 fn save_shot(directory: &Path, mut shot: Shot) -> Result<(), String> {
