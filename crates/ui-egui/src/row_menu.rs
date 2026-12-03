@@ -973,7 +973,7 @@ impl ArchiveWorkspace {
     /// submenu slides in place of the menu, as in a GTK 4 popover menu, with
     /// a row that goes back at its top: Right opens it, Left goes back.
     pub(super) fn show_drawn_menu(&mut self, context: &egui::Context) {
-        if self.file_report_on_screen() {
+        if self.modal_archive_alert_pending() {
             self.drawn_menu = None;
             return;
         }

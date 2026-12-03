@@ -947,7 +947,7 @@ impl ArchiveWorkspace {
             || self.write_limits_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.extraction.metadata_review.is_some()
-            || self.file_report_on_screen()
+            || self.modal_archive_alert_pending()
             || self
                 .cleanup_review
                 .as_ref()

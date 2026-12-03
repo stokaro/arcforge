@@ -540,8 +540,8 @@ impl ArchiveWorkspace {
             )
             .show(ui, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| {
-                    let report_on_screen = self.file_report_on_screen();
-                    if report_on_screen {
+                    let alert_pending = self.modal_archive_alert_pending();
+                    if alert_pending {
                         ui.disable();
                     }
                     let headings: Vec<_> = menus
@@ -562,7 +562,7 @@ impl ArchiveWorkspace {
                             })
                         })
                         .collect();
-                    if report_on_screen {
+                    if alert_pending {
                         for heading in &headings {
                             egui::Popup::close_id(ui.ctx(), heading.popup_id());
                         }

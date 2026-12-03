@@ -321,11 +321,12 @@ platform's own save prompt rather than one shared layout.
   loop next to winit's. Under X11 the helper sets `WM_TRANSIENT_FOR` and the
   dialog window type on its own window for the ArcForge window ID; under
   Wayland ArcForge exports its surface through `xdg-foreign` (ashpd) and the
-  helper attaches to the exported handle. The X11 path is verified in CI
-  under Openbox; **the Wayland path is not verified**. Without GTK 4 and
-  libadwaita the helper cannot start and ArcForge asks with zenity as
-  before; zenity 3 is attached to the window with `--attach`, zenity 4
-  cannot be. A report's details are under a collapsed Details expander.
+  helper attaches to the exported handle. CI verifies the X11 path under
+  Openbox. GNOME Shell 46 Wayland verifies the unsaved-changes alert and
+  focus return. [Native Close Archive replay](../../screenshots/desktop-menu-shortcuts/README.md#gnome-shell-and-plasma-wayland)
+  The helper requires GTK 4 and libadwaita. ArcForge uses zenity when the
+  helper is unavailable. Zenity 3 attaches to the window with `--attach`.
+  A report shows its details under a collapsed Details expander.
 - Linux under KDE Plasma (the third option #172 listed): libadwaita
   ignores the desktop's theme, so under Plasma the unsaved-changes
   question is asked with `kdialog`, Qt's message box in the Plasma style,
@@ -357,8 +358,10 @@ platform's own save prompt rather than one shared layout.
   shows a parent row click reaching ArcForge while the Qt integrity report
   is open. The workspace holds archive input until it receives the report's
   answer, including when a compositor forwards the click. The same guard
-  applies to open-failure reports. An active chooser can finish before a
-  report opens, and queued pickers are canceled while the report is visible.
+  applies to open-failure reports and document confirmation prompts. The
+  portable menu closes existing popups and ignores clicks in the parent
+  until the native alert is answered. An active chooser can finish before
+  a report opens, and queued pickers are canceled while the report is visible.
   [Plasma Wayland failure and recovery replay](../../screenshots/zip-open-failure/README.md#plasma-wayland-open-failure-and-recovery)
   Debian 13 packages the external modality fix in KWindowSystem 6.13.0.
   The companion detects the backported package at configuration time.
