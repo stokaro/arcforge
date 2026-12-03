@@ -58,6 +58,10 @@ public static class ArcForgeWorkspaceCapture
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int length);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int length);
@@ -118,6 +122,64 @@ public static class ArcForgeWorkspaceCapture
         return GetAncestor(WindowFromPoint(point), 2) == window &&
             GetWindowThreadProcessId(window, out uint owner) != 0 && owner == process &&
             CaptionHit(window, point.X, point.Y) == 2;
+    }
+
+    static bool IsTopmost(IntPtr window)
+    {
+        const int ExtendedStyle = -20;
+        const long Topmost = 0x00000008;
+        return (GetWindowLongPtr(window, ExtendedStyle).ToInt64() & Topmost) != 0;
+    }
+
+    static void SetTopmost(IntPtr window, bool topmost)
+    {
+        const uint PreserveGeometryAndActivation = 0x0001 | 0x0002 | 0x0010;
+        if (!SetWindowPos(window, new IntPtr(topmost ? -1 : -2), 0, 0, 0, 0, PreserveGeometryAndActivation))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    static bool ActivateOwnedCaption(IntPtr window, uint process)
+    {
+        if (ClickOwnedCaption(window, process))
+            return true;
+        if (GetForegroundWindow() == window || IsTopmost(window))
+            return false;
+
+        // A hosted shell window can cover the fixture. Raise only the fixture,
+        // click its verified caption, then restore its original z-order band.
+        SetTopmost(window, true);
+        try
+        {
+            DwmFlush();
+            bool clicked = ClickOwnedCaption(window, process);
+            var deadline = Stopwatch.StartNew();
+            while (clicked && GetForegroundWindow() != window && deadline.ElapsedMilliseconds < 500)
+                Thread.Sleep(20);
+            return clicked;
+        }
+        finally
+        {
+            SetTopmost(window, false);
+        }
+    }
+
+    static string DescribeWindow(IntPtr window)
+    {
+        if (window == IntPtr.Zero)
+            return "no foreground window";
+        var className = new StringBuilder(128);
+        GetClassName(window, className, className.Capacity);
+        GetWindowThreadProcessId(window, out uint pid);
+        string image = "unknown";
+        try
+        {
+            using (var owner = Process.GetProcessById((int)pid))
+                image = owner.ProcessName;
+        }
+        catch (ArgumentException) { }
+        GetWindowRect(window, out NativeRect bounds);
+        return $"{className} ({image}, topmost={IsTopmost(window)}, " +
+            $"bounds={bounds.Left},{bounds.Top},{bounds.Right},{bounds.Bottom})";
     }
 
     static bool ClickOwnedCaption(IntPtr window, uint process)
@@ -235,7 +297,12 @@ public static class ArcForgeWorkspaceCapture
                         bounds.IsEmpty && requestedWindow != IntPtr.Zero && deadline.ElapsedMilliseconds >= 350)
                     {
                         captionAttempted = true;
-                        captionClicked = ClickOwnedCaption(requestedWindow, process);
+                        Console.Error.WriteLine("Before activation: " + DescribeWindow(GetForegroundWindow()));
+                        captionClicked = ActivateOwnedCaption(requestedWindow, process);
+                        Console.Error.WriteLine("After activation: " + DescribeWindow(GetForegroundWindow()) +
+                            $"; owned caption clicked={captionClicked}; fixture topmost={IsTopmost(requestedWindow)}");
+                        if (IsTopmost(requestedWindow))
+                            throw new InvalidOperationException("The capture fixture is still topmost after activation.");
                     }
                     if (!bounds.IsEmpty && previous == bounds && foreground == window &&
                         DwmFlush() == 0 && Observe(window, process, title, integrated, out reason) == bounds)
@@ -257,10 +324,8 @@ public static class ArcForgeWorkspaceCapture
                     Thread.Sleep(100);
                 }
             }
-            var foregroundClass = new StringBuilder(128);
-            GetClassName(GetForegroundWindow(), foregroundClass, foregroundClass.Capacity);
             throw new TimeoutException("The Windows workspace did not settle: " + reason +
-                ". Foreground class: " + foregroundClass + ".");
+                ". Foreground: " + DescribeWindow(GetForegroundWindow()) + ".");
         }
         finally { SetThreadDpiAwarenessContext(previousDpi); }
     }
