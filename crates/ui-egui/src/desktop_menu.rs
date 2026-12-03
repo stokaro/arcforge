@@ -308,10 +308,20 @@ impl ArchiveWorkspace {
     /// The current menu-bar commands and checked states for the native shell.
     pub fn desktop_menus(&self) -> Vec<MenuEntry> {
         let state = self.toolbar_state();
+        let mut view = view(&state, self.can_open_preview_window());
+        view.push(action(
+            if self.show_desktop_toolbar {
+                "Hide toolbar"
+            } else {
+                "Show toolbar"
+            },
+            true,
+            Command::ToggleDesktopToolbar,
+        ));
         vec![
             submenu("File", true, self.file_menu(&state)),
             submenu("Edit", true, self.desktop_edit_menu(&state)),
-            submenu("View", true, view(&state, self.can_open_preview_window())),
+            submenu("View", true, view),
             submenu(
                 "Go",
                 true,

@@ -171,6 +171,7 @@ pub enum WorkspaceCommand {
     GoToEnclosingFolder,
     ToggleFavorites,
     ToggleInspector,
+    ToggleDesktopToolbar,
     /// Select one of the native macOS Inspector segments.
     SelectInspectorTab(u8),
     FocusSearch,
@@ -551,6 +552,7 @@ pub struct ArchiveWorkspace {
     settings_toolbar_page: bool,
     settings_toolbar_selection: ToolbarItem,
     desktop_toolbar_layout: DesktopToolbar,
+    show_desktop_toolbar: bool,
     zip_write_profile: arcforge_core::settings::ZipWriteProfile,
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
@@ -791,6 +793,7 @@ impl ArchiveWorkspace {
             settings_toolbar_page: false,
             settings_toolbar_selection: ToolbarItem::Files,
             desktop_toolbar_layout: DesktopToolbar::default(),
+            show_desktop_toolbar: true,
             zip_write_profile: arcforge_core::settings::ZipWriteProfile::default(),
             write_limits_dialog: None,
             reset_settings_dialog: None,
@@ -1678,6 +1681,14 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
             WorkspaceCommand::ToggleInspector => self.show_inspector = !self.show_inspector,
+            WorkspaceCommand::ToggleDesktopToolbar => {
+                self.show_desktop_toolbar = !self.show_desktop_toolbar;
+                self.save_setting(
+                    preferences::Change::DesktopToolbarVisible(self.show_desktop_toolbar),
+                    context,
+                );
+                context.request_repaint();
+            }
             WorkspaceCommand::SelectInspectorTab(tab) => self.inspector_tab = tab.min(2),
             WorkspaceCommand::ToggleHiddenFiles => {
                 let show = !self.show_hidden_files;

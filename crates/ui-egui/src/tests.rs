@@ -5425,6 +5425,72 @@ fn desktop_toolbar_shows_full_disabled_labels_and_toggles_files_without_an_archi
 }
 
 #[test]
+fn desktop_view_menu_hides_and_restores_the_toolbar_across_restarts() {
+    let fixture = Fixture::new(b"Guide.txt");
+    let settings = fixture.path.with_file_name("toolbar-visibility.json");
+    let context = egui::Context::default();
+    configure_style(&context);
+
+    let render = |workspace: &mut ArchiveWorkspace| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(920.0, 620.0),
+                )),
+                ..Default::default()
+            },
+            |ui| workspace.desktop_toolbar(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let choose_view = |workspace: &mut ArchiveWorkspace, label: &str| {
+        let menus = workspace.desktop_menus();
+        let mut position = 0;
+        for menu in &menus {
+            if let MenuEntry::Submenu { title, entries, .. } = menu
+                && title == "View"
+            {
+                position += 1;
+                for entry in entries {
+                    if matches!(entry, MenuEntry::Item {
+                        title, enabled: true, ..
+                    } if title == label)
+                    {
+                        workspace.activate_desktop_menu(&menus, position, &context);
+                        return;
+                    }
+                    position += entry.lines();
+                }
+                break;
+            }
+            position += menu.lines();
+        }
+        panic!("View should offer {label} at startup");
+    };
+
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(settings.clone(), &context);
+    assert!(painted_text_rect(&render(&mut workspace), "Open").is_some());
+    choose_view(&mut workspace, "Hide toolbar");
+    assert!(painted_text_rect(&render(&mut workspace), "Open").is_none());
+    drop(workspace);
+
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.load_settings(settings, &context);
+    assert!(painted_text_rect(&render(&mut workspace), "Open").is_none());
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+    let searching = render(&mut workspace);
+    assert!(painted_text_rect(&searching, "Close search").is_some());
+    assert!(painted_text_rect(&searching, "Open").is_none());
+    choose_view(&mut workspace, "Show toolbar");
+    let restored = render(&mut workspace);
+    assert!(painted_text_rect(&restored, "Open").is_some());
+    assert!(painted_text_rect(&restored, "Close search").is_some());
+}
+
+#[test]
 fn desktop_toolbar_settings_apply_reorder_visibility_and_label_mode_and_restore() {
     use arcforge_core::settings::ToolbarLabels;
 

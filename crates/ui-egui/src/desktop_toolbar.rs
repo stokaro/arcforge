@@ -14,11 +14,12 @@ impl ArchiveWorkspace {
     pub(super) fn desktop_toolbar(&mut self, ui: &mut Ui) {
         let state = self.toolbar_state();
         let search = state.search_visible;
-        let controls = self
-            .desktop_toolbar_layout
-            .items()
-            .iter()
-            .any(|(_, visible)| *visible);
+        let controls = self.show_desktop_toolbar
+            && self
+                .desktop_toolbar_layout
+                .items()
+                .iter()
+                .any(|(_, visible)| *visible);
         if !controls && !search {
             return;
         }
