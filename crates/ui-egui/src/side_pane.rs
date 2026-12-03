@@ -164,6 +164,61 @@ impl SidePane {
         (initial * workspace_width, minimum.min(maximum), maximum)
     }
 
+    fn collapsed_drag_id(self, ui: &Ui) -> egui::Id {
+        ui.scope_id().with((self.name(), "collapsed drag"))
+    }
+
+    pub(super) fn holds_collapsed_drag(self, ui: &Ui) -> bool {
+        ui.data(|data| data.get_temp::<egui::Id>(self.collapsed_drag_id(ui)))
+            .is_some_and(|handle| ui.ctx().is_being_dragged(handle))
+    }
+
+    fn width_when_dragging_back(self, ui: &Ui, workspace_width: f32) -> Option<f32> {
+        let drag_id = self.collapsed_drag_id(ui);
+        let handle = ui.data(|data| data.get_temp::<egui::Id>(drag_id))?;
+        let (focused, held, released, pointer) = ui.input(|input| {
+            (
+                input.focused,
+                input.pointer.primary_down(),
+                input.pointer.button_released(egui::PointerButton::Primary),
+                input.pointer.interact_pos(),
+            )
+        });
+        if !focused {
+            // Mouse-up may go to the newly active window.
+            ui.data_mut(|data| data.remove::<egui::Id>(drag_id));
+            if ui.ctx().is_being_dragged(handle) {
+                ui.ctx().stop_dragging();
+            }
+            return None;
+        }
+        let dragging = held && ui.ctx().is_being_dragged(handle);
+        let releasing = released && ui.ctx().drag_stopped_id() == Some(handle);
+        if dragging {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        let resumed = pointer
+            .filter(|_| dragging || releasing)
+            .and_then(|pointer| {
+                let outer = ui.available_rect_before_wrap();
+                let distance = match self {
+                    Self::Favorites => pointer.x - outer.left(),
+                    Self::Inspector => outer.right() - pointer.x,
+                };
+                let (_, minimum, maximum) = self.widths(workspace_width);
+                (distance >= minimum * 0.5).then(|| distance.clamp(minimum, maximum))
+            });
+        if resumed.is_some() || !dragging {
+            ui.data_mut(|data| data.remove::<egui::Id>(drag_id));
+        }
+        resumed
+    }
+
+    fn remember_width(ui: &Ui, panel_id: egui::Id, mut outer_rect: egui::Rect, width: f32) {
+        outer_rect.set_width(width);
+        ui.data_mut(|data| data.insert_persisted(panel_id, PanelState { outer_rect }));
+    }
+
     pub(super) fn show(
         self,
         ui: &mut Ui,
@@ -172,16 +227,30 @@ impl SidePane {
         fraction: f32,
         frame: Frame,
         draw: impl FnOnce(&mut Ui),
-    ) -> (f32, bool) {
+    ) -> (f32, Option<bool>) {
+        let name = self.name();
+        let panel_id = ui.scope_id().with(name);
+        let resumed = if cfg!(target_os = "macos") && fraction == 0.0 {
+            self.width_when_dragging_back(ui, workspace_width)
+        } else {
+            None
+        };
+        let (remembered, fraction) = if let Some(width) = resumed {
+            // The held divider id survives the hidden frame. Seed its panel
+            // size so the rendered edge follows this pointer frame too.
+            Self::remember_width(ui, panel_id, ui.available_rect_before_wrap(), width);
+            pane_progress(ui, self.motion_id(ui), true, 0.0);
+            (width, 1.0)
+        } else {
+            (remembered, fraction)
+        };
         if fraction == 0.0 {
             ui.skip_ahead_auto_ids(1);
-            return (remembered, false);
+            return (remembered, None);
         }
 
-        let name = self.name();
         let scope = ui.scope_id().with((name, "contents"));
         let (_, minimum, maximum) = self.widths(workspace_width);
-        let panel_id = ui.scope_id().with(name);
         let preferred = if fraction == 1.0 {
             PanelState::load(ui.ctx(), panel_id).map_or(remembered, |state| state.size().x)
         } else {
@@ -211,7 +280,19 @@ impl SidePane {
         };
         let panel = panel.show_separator_line(false).frame(frame);
         let mut expanded = true;
+        let content_style = cfg!(target_os = "macos").then(|| {
+            let original = ui.style().clone();
+            let widgets = &mut ui.visuals_mut().widgets;
+            // Keep the drawn hairline and the standard resize cursor. egui
+            // also paints a high-contrast rule when its handle is active.
+            widgets.hovered.fg_stroke = egui::Stroke::NONE;
+            widgets.active.fg_stroke = egui::Stroke::NONE;
+            original
+        });
         let contents = |ui: &mut Ui| {
+            if let Some(style) = &content_style {
+                ui.set_style(style.clone());
+            }
             let mut bounds = ui.available_rect_before_wrap();
             ui.set_min_width(bounds.width());
             if fraction < 1.0 {
@@ -234,8 +315,7 @@ impl SidePane {
             }
             draw(&mut content);
         };
-        let macos_files_drag = cfg!(target_os = "macos")
-            && matches!(self, Self::Favorites)
+        let macos_divider_drag = cfg!(target_os = "macos")
             && ui.input(|input| {
                 let pointer = &input.pointer;
                 let primary = egui::PointerButton::Primary;
@@ -244,7 +324,7 @@ impl SidePane {
             });
         let response = if fraction < 1.0 {
             panel.show(ui, contents)
-        } else if macos_files_drag {
+        } else if macos_divider_drag {
             // AppKit holds the sidebar at its minimum width until the pointer
             // crosses the midpoint between that width and the window edge.
             // Use egui's alternate panel only to set the pointer threshold.
@@ -262,6 +342,9 @@ impl SidePane {
                 .show_collapsible(ui, &mut expanded, contents)
                 .expect("the pane starts the resize frame expanded")
         };
+        if let Some(style) = content_style {
+            ui.set_style(style);
+        }
         let rect = response.response.rect;
         paint_vertical_hairline(
             ui,
@@ -273,32 +356,33 @@ impl SidePane {
             matches!(self, Self::Favorites),
         );
         if fraction < 1.0 {
-            return (remembered, false);
+            return (remembered, None);
         }
         let width = response.response.rect.width();
         let at_temporary_cap =
             preferred > maximum && width >= maximum - 1.0 / ui.ctx().pixels_per_point();
+        let remembered = if at_temporary_cap { preferred } else { width };
         if !expanded || at_temporary_cap {
-            // egui normally persists the rendered width on mouse-up. A
-            // collapsing handle disappears first. A temporary cap also must
-            // preserve the user's wider preference until the window grows.
-            let remember = if at_temporary_cap { preferred } else { width };
-            let mut outer_rect = rect;
-            outer_rect.set_width(remember);
-            ui.ctx().data_mut(|data| {
-                data.insert_persisted(panel_id, PanelState { outer_rect });
-            });
-            if !expanded {
-                if macos_files_drag {
-                    // The drag owns the divider through the snap. Menu and
-                    // toolbar actions continue to use the normal pane slide.
-                    pane_progress(ui, self.motion_id(ui), false, 0.0);
-                }
-                ui.ctx().request_repaint();
-            }
-            return (remember, !expanded);
+            // A collapsing divider disappears before egui persists its width
+            // on mouse-up. A temporary cap also preserves the wider preference.
+            Self::remember_width(ui, panel_id, rect, remembered);
         }
-        (width, false)
+        let visible = if !expanded {
+            if macos_divider_drag {
+                if let Some(handle) = ui.ctx().dragged_id() {
+                    let drag_id = self.collapsed_drag_id(ui);
+                    ui.data_mut(|data| data.insert_temp(drag_id, handle));
+                }
+                // The held gesture owns the snap alongside the native
+                // divider. Menu and toolbar actions still animate.
+                pane_progress(ui, self.motion_id(ui), false, 0.0);
+            }
+            ui.ctx().request_repaint();
+            Some(false)
+        } else {
+            resumed.map(|_| true)
+        };
+        (remembered, visible)
     }
 }
 

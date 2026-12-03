@@ -2102,7 +2102,6 @@ impl ArchiveWorkspace {
         let native_titlebar = self.reserve_native_titlebar(ui);
         self.poll();
         self.poll_settings();
-        self.save_pane_changes(ui.ctx());
         self.save_folder_order(ui.ctx());
         self.poll_open_with(ui.ctx());
         if let Some(icons) = &mut self.file_icons {
@@ -2416,17 +2415,24 @@ impl ArchiveWorkspace {
         }
         let inspector = side_pane::SidePane::Inspector
             .fraction(ui, self.show_inspector && !self.inline_filename_review());
+        if self.status_bar_visible() {
+            self.status_bar(ui);
+        }
+        let sidebar = self.favorites(ui, workspace_width, sidebar);
+        let after_favorites = ui.available_width();
+        let inspector = self.inspector(ui, workspace_width, inspector);
+        let archive = ui.available_width();
+        // A held collapse is provisional until the pointer is released.
+        if !cfg!(target_os = "macos")
+            || !(side_pane::SidePane::Favorites.holds_collapsed_drag(ui)
+                || side_pane::SidePane::Inspector.holds_collapsed_drag(ui))
+        {
+            self.save_pane_changes(ui.ctx());
+        }
         #[cfg(feature = "native-capture")]
         {
             self.capture_pane_fractions = Some([sidebar, inspector]);
         }
-        if self.status_bar_visible() {
-            self.status_bar(ui);
-        }
-        self.favorites(ui, workspace_width, sidebar);
-        let after_favorites = ui.available_width();
-        self.inspector(ui, workspace_width, inspector);
-        let archive = ui.available_width();
         self.native_favorites_width = workspace_width - after_favorites;
         self.native_inspector_width = after_favorites - archive;
         if let Some(bounds) = native_titlebar {
@@ -5381,7 +5387,7 @@ impl ArchiveWorkspace {
         Some((bounds, &self.favorites_query, self.selected_place.is_some()))
     }
 
-    fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) {
+    fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) -> f32 {
         let current = self
             .document
             .as_ref()
@@ -5404,7 +5410,7 @@ impl ArchiveWorkspace {
             sidebar_margin.bottom = 7;
             footer_margin.bottom = 0;
         }
-        let (width, collapsed) = sidebar.show(
+        let (width, visibility) = sidebar.show(
             ui,
             workspace_width,
             self.sidebar_width,
@@ -5930,7 +5936,14 @@ impl ArchiveWorkspace {
             },
         );
         self.sidebar_width = width;
-        self.show_sidebar &= !collapsed;
+        if let Some(visible) = visibility {
+            self.show_sidebar = visible;
+        }
+        if visibility == Some(true) {
+            1.0
+        } else {
+            fraction
+        }
     }
 
     fn open_files_archive(&mut self, path: PathBuf, context: &egui::Context) {
@@ -6643,14 +6656,14 @@ impl ArchiveWorkspace {
             && !self.native_inspector_in_titlebar
     }
 
-    fn inspector(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) {
+    fn inspector(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) -> f32 {
         #[cfg(feature = "native-capture")]
         {
             self.capture_filename_control = None;
             self.capture_filename_disclosure = None;
         }
         let document = self.document.clone();
-        let (width, collapsed) = side_pane::SidePane::Inspector.show(
+        let (width, visibility) = side_pane::SidePane::Inspector.show(
             ui,
             workspace_width,
             self.inspector_width,
@@ -6760,7 +6773,14 @@ impl ArchiveWorkspace {
                 });
             });
         self.inspector_width = width;
-        self.show_inspector &= !collapsed;
+        if let Some(visible) = visibility {
+            self.show_inspector = visible;
+        }
+        if visibility == Some(true) {
+            1.0
+        } else {
+            fraction
+        }
     }
 
     fn tabbed_inspector(&mut self, ui: &mut egui::Ui, document: Option<&PreparedDocument>) {
