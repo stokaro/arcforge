@@ -197,8 +197,9 @@ The saved copy opens clean.
   saying what it affects.
 - The archive comment is checked in the readiness records of scenes 75–78 but
   is not visible: the File tab draws it only with no selection.
-- The Files sidebar lists only `.zip` files, so a favorite folder does not
-  list its RAR archives; they open through File > Open. The captures show the
-  No ZIP archives notice under Downloads but no folder that holds a RAR.
+- In this run the Files sidebar listed only `.zip` files, so a favorite
+  folder did not list its RAR archives; they opened through File > Open. The
+  captures show the No ZIP archives notice under Downloads but no folder that
+  holds a RAR. #433 lists RAR and the compressed streams after this run.
 - Windows covers Windows Server 2025 at 96 DPI only, and Linux covers Openbox
   on X11 only.

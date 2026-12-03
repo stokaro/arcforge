@@ -6033,8 +6033,9 @@ impl ArchiveWorkspace {
                                         count: Some(count), ..
                                     } => {
                                         format!(
-                                            "{}\n{count} ZIP archives in this folder",
-                                            native_path::display(&row.path)
+                                            "{}\n{} in this folder",
+                                            native_path::display(&row.path),
+                                            counted(count as u64, "archive", "archives")
                                         )
                                     }
                                     FavoritesRowKind::Directory { count: None, .. }
@@ -8585,7 +8586,7 @@ fn build_favorites_rows(
                 if listing.truncated {
                     "Could not finish scanning. Click to retry."
                 } else {
-                    "No ZIP archives"
+                    "No archives"
                 }
                 .into(),
             ));

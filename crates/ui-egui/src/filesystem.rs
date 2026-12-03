@@ -868,10 +868,10 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
             None => break,
         };
         let native_name = entry.file_name();
-        let is_zip_name = zip_extension(Path::new(&native_name));
+        let is_archive_name = archive_extension(Path::new(&native_name));
         let native_kind = entry.file_type();
         if native_kind.as_ref().is_ok_and(|kind| {
-            !kind.is_dir() && !kind.is_symlink() && !(kind.is_file() && is_zip_name)
+            !kind.is_dir() && !kind.is_symlink() && !(kind.is_file() && is_archive_name)
         }) {
             continue;
         }
@@ -893,7 +893,7 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
         });
         let (is_directory, is_supported_archive) = match kind {
             Ok(kind) if kind.is_dir() => (true, false),
-            Ok(kind) if kind.is_file() && is_zip_name => (false, true),
+            Ok(kind) if kind.is_file() && is_archive_name => (false, true),
             Ok(_) => continue,
             Err(error) => {
                 result
@@ -1028,10 +1028,12 @@ fn os_string_from_bytes(bytes: &[u8]) -> OsString {
     OsString::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
-fn zip_extension(path: &Path) -> bool {
+/// A file the sidebar lists: its extension belongs to a format this build
+/// opens, such as ZIP, RAR or a compressed stream.
+fn archive_extension(path: &Path) -> bool {
     path.extension()
         .and_then(OsStr::to_str)
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+        .is_some_and(arcforge_core::archive::support::opens_extension)
 }
 
 fn display_label(name: &OsStr) -> String {

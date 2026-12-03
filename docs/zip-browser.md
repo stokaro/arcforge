@@ -26,11 +26,16 @@ Reinterpretation retains entry IDs, source evidence and staged edits. It rebuild
 
 **Remember for this archive** is opt-in. The workspace shows when remembered choices are active and offers Forget. Matching uses verified provider/format, metadata revision and entry count, including local-header evidence, without storing source paths, passwords or payloads. Encrypted archives remain session-only. Reading, remembering, resetting and forgetting are non-dirty operations. The [profile contract](filename-profiles.md) documents rename/copy behavior, retention, atomic storage, corrupt-store diagnostics and explicit CLI loading.
 
-The **Files** sidebar lists folders and ZIP archives. Scrolling to the end of
+The **Files** sidebar lists folders and the files whose extension belongs to
+a format ArcForge opens: ZIP, RAR and the compressed single files such as
+`.gz`, `.xz` and `.zst`. The format support records name the extensions, and
+a planned format such as 7-Zip or TAR is not listed until it opens. A ZIP
+inside another file type, such as a DOCX, is not listed either. Opening
+still goes by the file's content. Scrolling to the end of
 a partial folder listing loads more entries in the background. The listing
 is bounded to 4,096 entries per folder and may stop earlier on slow storage.
-Hover over a folder to see whether its listing is incomplete. You can open
-a ZIP directly through **Open**. On macOS, AppKit provides **Search Files**
+Hover over a folder to see whether its listing is incomplete, or how many
+archives it holds. Any other file opens through **Open**. On macOS, AppKit provides **Search Files**
 and the **Refresh Folder** button. Search Files filters the sidebar.
 The directory scan starts its time budget after the folder opens and its
 first read returns, so time spent answering a system access prompt does

@@ -493,3 +493,17 @@ fn the_report_is_versioned_and_states_every_status_meaning() {
     assert_eq!(seven["summary"], "planned");
     assert_eq!(seven["pending"], serde_json::json!([78]));
 }
+
+#[test]
+fn files_with_the_extension_of_a_listed_format_open() {
+    for extension in ["zip", "ZIP", "rar", "Rar", "gz", "bz2", "xz", "zst", "lzma"] {
+        assert!(opens_extension(extension), "{extension}");
+    }
+    // Planned formats, other names of a format, and file types that are
+    // ZIP inside but are not offered as archives stay out.
+    for extension in [
+        "7z", "tar", "tgz", "iso", "cab", "docx", "jar", "rar5", "txt", "",
+    ] {
+        assert!(!opens_extension(extension), "{extension}");
+    }
+}
