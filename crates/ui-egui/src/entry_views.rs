@@ -694,11 +694,7 @@ impl ArchiveWorkspace {
             });
         }
         if let Some(folder) = self.applied_folder.as_deref() {
-            let parent = folder
-                .trim_end_matches('/')
-                .rfind('/')
-                .map(|end| folder[..=end].to_owned());
-            self.navigate(parent, context);
+            self.navigate(super::enclosing_archive_folder(folder), context);
         }
         None
     }

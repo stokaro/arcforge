@@ -1,0 +1,19 @@
+{
+  "status": "captured",
+  "source_commit": "74e29f0bfdbb990434413eee5fd143b117fe0404",
+  "platform": "Linux-7.0.0-42-generic-x86_64-with-glibc2.41",
+  "os_release": "Debian GNU/Linux 13 (trixie)",
+  "desktop": "Openbox 3.6.1",
+  "display": "X11 1600 × 1000 at 96 DPI",
+  "input": "XTEST into Openbox",
+  "frames": [
+    "01-go-at-root",
+    "02-enter-selected-folder",
+    "03-enter-nested-folder",
+    "04-go-in-nested-folder",
+    "05-enclosing-menu-item",
+    "06-enclosing-shortcut",
+    "07-back-to-previous-folder"
+  ],
+  "source_unchanged": true
+}

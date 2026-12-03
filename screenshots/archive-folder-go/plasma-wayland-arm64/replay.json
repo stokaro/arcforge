@@ -1,0 +1,63 @@
+{
+  "status": "passed",
+  "source_commit": "05e23dd8bed0f9f817aa0bdcac82c8be4ef92ff6",
+  "desktop": "KDE",
+  "architecture": "aarch64",
+  "client_width_requested": 900,
+  "stages": [
+    {
+      "capture": "01-go-with-folder-selected.png",
+      "visible_markers": [
+        "RootOnly.txt"
+      ]
+    },
+    {
+      "capture": "02-menu-opened-shelf.png",
+      "visible_markers": [
+        "ShelfOnly.txt"
+      ]
+    },
+    {
+      "capture": "03-enter-opened-branch.png",
+      "visible_markers": [
+        "BranchOnly.txt"
+      ]
+    },
+    {
+      "capture": "04-search-kept-shortcut-focus.png",
+      "visible_markers": [
+        "BranchOnly.txt"
+      ],
+      "focused_query": "only"
+    },
+    {
+      "capture": "05-menu-ascended-during-search.png",
+      "visible_markers": [
+        "BranchOnly.txt",
+        "ShelfOnly.txt"
+      ],
+      "preserved_query": "only"
+    },
+    {
+      "capture": "06-inspector-after-navigation.png",
+      "visible_markers": [
+        "ShelfOnly.txt"
+      ],
+      "preview_text_visible": true
+    },
+    {
+      "capture": "07-alt-up-ascended-to-root.png",
+      "visible_markers": [
+        "RootOnly.txt"
+      ]
+    },
+    {
+      "capture": "08-back-revisited-shelf.png",
+      "visible_markers": [
+        "ShelfOnly.txt"
+      ]
+    }
+  ],
+  "source_unchanged": true,
+  "native_wayland": true
+}

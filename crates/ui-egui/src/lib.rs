@@ -167,6 +167,8 @@ pub enum WorkspaceCommand {
     ToggleStagedChanges,
     GoBack,
     GoForward,
+    OpenSelectedFolder,
+    GoToEnclosingFolder,
     ToggleFavorites,
     ToggleInspector,
     ToggleDesktopToolbar,
@@ -236,6 +238,8 @@ pub struct ToolbarState {
     pub can_change_view: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
+    pub can_open_selected_folder: bool,
+    pub can_go_to_enclosing_folder: bool,
     pub favorites_visible: bool,
     pub inspector_visible: bool,
     /// Full native titlebar width and the current animated Inspector geometry,
@@ -1008,6 +1012,9 @@ impl ArchiveWorkspace {
             can_change_view: has_archive && !self.source_changed && idle,
             can_go_back: idle && self.history_index(true).is_some(),
             can_go_forward: idle && self.history_index(false).is_some(),
+            can_open_selected_folder: self.can_browse_folders()
+                && self.selected_folder_to_open().is_some(),
+            can_go_to_enclosing_folder: self.can_browse_folders() && self.folder.is_some(),
             favorites_visible: self.show_sidebar,
             inspector_visible: self.show_inspector,
             window_width: self
@@ -1485,6 +1492,15 @@ impl ArchiveWorkspace {
         {
             return;
         }
+        if matches!(
+            command,
+            WorkspaceCommand::OpenSelectedFolder | WorkspaceCommand::GoToEnclosingFolder
+        ) && (!self.can_browse_folders()
+            || self.settings_block_workspace(context)
+            || self.preview_window_focused(context))
+        {
+            return;
+        }
         if self.inline_rename.is_some() {
             use WorkspaceCommand::{Copy, Cut, Paste, Redo, SelectAll, Undo};
             let edits_text = context.text_edit_focused()
@@ -1650,6 +1666,18 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::GoForward if self.toolbar_state().can_go_forward => {
                 self.navigate_history(false, context)
+            }
+            WorkspaceCommand::OpenSelectedFolder => {
+                if let Some(folder) = self.selected_folder_to_open().map(str::to_owned) {
+                    self.clear_selection();
+                    self.navigate(Some(folder), context);
+                }
+            }
+            WorkspaceCommand::GoToEnclosingFolder => {
+                if let Some(parent) = self.folder.as_deref().map(enclosing_archive_folder) {
+                    self.clear_selection();
+                    self.navigate(parent, context);
+                }
             }
             WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
             WorkspaceCommand::ToggleInspector => self.show_inspector = !self.show_inspector,
@@ -2240,7 +2268,7 @@ impl ArchiveWorkspace {
                     self.open_preview_window(ui.ctx());
                 }
             }
-            let rename_key = if cfg!(target_os = "macos") {
+            let rename_key = if ui.ctx().os().is_mac() {
                 egui::Key::Enter
             } else {
                 egui::Key::F2
@@ -2326,7 +2354,7 @@ impl ArchiveWorkspace {
                 && !self.settings_block_workspace(ui.ctx())
                 && !self.blocks_selection
             {
-                self.desktop_history_shortcut(ui);
+                self.desktop_go_shortcut(ui);
                 self.archive_arrow_keys(ui);
             }
             for (mode, _, key, _) in entry_views::VIEWS {
@@ -4598,6 +4626,38 @@ impl ArchiveWorkspace {
             self.expanded_folders.insert(path);
         }
         self.filter(context);
+    }
+
+    fn can_browse_folders(&self) -> bool {
+        self.document.is_some()
+            && self.workspace_idle()
+            && !self.source_changed
+            && !self.blocks_selection
+            && !self.native_text_editing
+            && self.inline_rename.is_none()
+            && !self.show_open_path
+            && !self.extraction.open
+    }
+
+    fn selected_folder_to_open(&self) -> Option<&str> {
+        let folder = self.selected_folder.as_deref()?;
+        if self.selection_count() != 1 || Some(folder) == self.folder.as_deref() {
+            return None;
+        }
+        if self.applied_view_mode == ViewMode::Outline && !self.outline_all_open() {
+            // Collapsing an ancestor retains selection for the inspector. Only
+            // folders still shown in the outline can be opened by this command.
+            let base = self.applied_folder.as_deref().unwrap_or("");
+            let relative = folder.strip_prefix(base)?.trim_end_matches('/');
+            if relative.match_indices('/').any(|(index, _)| {
+                !self
+                    .applied_expanded_folders
+                    .contains(&folder[..base.len() + index + 1])
+            }) {
+                return None;
+            }
+        }
+        Some(folder)
     }
 
     fn navigate(&mut self, folder: Option<String>, context: &egui::Context) {
@@ -9531,6 +9591,13 @@ fn table_stripes(ui: &egui::Ui, viewport: egui::Rect, origin_y: f32, row: f32) -
             })
             .collect(),
     )
+}
+
+fn enclosing_archive_folder(folder: &str) -> Option<String> {
+    folder
+        .trim_end_matches('/')
+        .rfind('/')
+        .map(|end| folder[..=end].to_owned())
 }
 
 /// Keep the filename and useful parent context when a path exceeds its cell.

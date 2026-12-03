@@ -1,0 +1,17 @@
+{
+  "input" : "CGEvent keyboard input; Accessibility AXPress on the existing AppKit Go menu",
+  "nested_enclosing_enabled" : true,
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "root_enclosing_enabled" : false,
+  "root_open_enabled" : false,
+  "scale" : 1,
+  "source_commit" : "74e29f0bfdbb990434413eee5fd143b117fe0404",
+  "window_pixels" : [
+    1024,
+    674
+  ],
+  "window_points" : [
+    1024,
+    674
+  ]
+}

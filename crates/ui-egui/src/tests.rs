@@ -2310,6 +2310,141 @@ fn mouse_back_and_forward_buttons_follow_archive_folder_history() {
 }
 
 #[test]
+fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
+    use egui::{Key, KeyboardShortcut, Modifiers, os::OperatingSystem};
+
+    let fixture = Fixture::new(b"Documents/Nested/Guide.txt");
+    let context = egui::Context::default();
+    context.set_os(OperatingSystem::Windows);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(1280.0, 620.0);
+
+    let go_item = |workspace: &ArchiveWorkspace, title: &str| {
+        workspace
+            .desktop_menus()
+            .into_iter()
+            .find_map(|menu| match menu {
+                MenuEntry::Submenu { title, entries, .. } if title == "Go" => Some(entries),
+                _ => None,
+            })
+            .expect("Go menu")
+            .into_iter()
+            .find_map(|item| match item {
+                MenuEntry::Item {
+                    title: label,
+                    enabled,
+                    shortcut: Some(shortcut),
+                    command: MenuCommand::Workspace(command),
+                    ..
+                } if label == title => Some((enabled, shortcut, command)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing Go menu item: {title}"))
+    };
+    let press = |workspace: &mut ArchiveWorkspace, frame, key, modifiers| {
+        native_workspace_frame_with(
+            &context,
+            workspace,
+            size,
+            frame,
+            archive_key(key, modifiers),
+            modifiers,
+        );
+        finish_job(workspace);
+    };
+    assert!(!go_item(&workspace, "Open Folder").0);
+    assert!(!go_item(&workspace, "Enclosing Folder").0);
+    workspace.select_row_key(
+        &RowKey::Folder("Documents/".into()),
+        Modifiers::NONE,
+        &context,
+    );
+    let (enabled, shortcut, open) = go_item(&workspace, "Open Folder");
+    assert!(enabled);
+    assert_eq!(shortcut, KeyboardShortcut::new(Modifiers::NONE, Key::Enter));
+    workspace.dispatch_command(open, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("Documents/"));
+    assert_eq!(workspace.selection_count(), 0);
+
+    let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (nested, _) = painted_text_rect(&frame, "Nested").expect("Nested folder row");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        nested.center(),
+        egui::PointerButton::Primary,
+        2,
+    );
+    assert!(go_item(&workspace, "Open Folder").0);
+    press(&mut workspace, 5, Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        workspace.applied_folder.as_deref(),
+        Some("Documents/Nested/")
+    );
+    workspace.select_row_key(&RowKey::Entry(0), Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    assert!(!go_item(&workspace, "Open Folder").0);
+    let (enabled, shortcut, _) = go_item(&workspace, "Enclosing Folder");
+    assert!(enabled);
+    assert_eq!(
+        shortcut,
+        KeyboardShortcut::new(Modifiers::ALT, Key::ArrowUp)
+    );
+    press(
+        &mut workspace,
+        6,
+        Key::ArrowUp,
+        Modifiers::ALT | Modifiers::SHIFT,
+    );
+    assert_eq!(
+        workspace.applied_folder.as_deref(),
+        Some("Documents/Nested/")
+    );
+    press(&mut workspace, 7, Key::ArrowUp, Modifiers::ALT);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("Documents/"));
+    assert_eq!(workspace.selection_count(), 0);
+    press(&mut workspace, 8, Key::ArrowLeft, Modifiers::ALT);
+    assert_eq!(
+        workspace.applied_folder.as_deref(),
+        Some("Documents/Nested/")
+    );
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+    native_workspace_frame(&context, &mut workspace, size, 9, vec![]);
+    assert!(context.text_edit_focused());
+    press(&mut workspace, 10, Key::ArrowUp, Modifiers::ALT);
+    assert_eq!(
+        workspace.applied_folder.as_deref(),
+        Some("Documents/Nested/")
+    );
+    let (enabled, _, enclosing) = go_item(&workspace, "Enclosing Folder");
+    assert!(enabled);
+    workspace.dispatch_command(enclosing, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("Documents/"));
+
+    workspace.navigate(None, &context);
+    finish_job(&mut workspace);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(
+        &RowKey::Folder("Documents/Nested/".into()),
+        Modifiers::NONE,
+        &context,
+    );
+    assert!(go_item(&workspace, "Open Folder").0);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.selected_folder.as_deref(),
+        Some("Documents/Nested/")
+    );
+    assert!(!go_item(&workspace, "Open Folder").0);
+    assert!(!go_item(&workspace, "Enclosing Folder").0);
+}
+
+#[test]
 fn desktop_history_shortcuts_share_menu_state_and_leave_text_editing_alone() {
     use egui::{Event, Key, KeyboardShortcut, Modifiers, os::OperatingSystem};
 
@@ -2348,7 +2483,7 @@ fn desktop_history_shortcuts_share_menu_state_and_leave_text_editing_alone() {
                     "unexpected {title} menu entry: {entry:?}"
                 );
             }
-            assert_eq!(entries.len(), 2);
+            assert_eq!(entries.len(), 4);
         };
         let press = |workspace: &mut ArchiveWorkspace, frame, keys: &[Key], modifiers| {
             native_workspace_frame_with(

@@ -126,8 +126,17 @@ at 1×. Both originals include the AppKit toolbar and caption controls.
 | [900 × 800 compact Outline](macos-26-default-columns/02-compact-outline.png) | `61-compact-toolbar`. Short names and the command overflow remain visible. Guide.txt has an icon in the selected row and an open preview, but its label and selection fill are invisible in the central table. |
 
 Both PNGs match the corresponding [before-fix artifact](https://github.com/stokaro/arcforge/actions/runs/46901419936/artifacts/15615629366)
-byte for byte. The compact selection remains an open macOS defect. The row
-identity in the capture report was `Documents/Guide.txt` in both scenes.
+byte for byte. The row identity in the capture report was `Documents/Guide.txt`
+in both scenes.
+
+In the newer [900 × 800 compact Outline](macos-26-default-columns/03-compact-selection-visible.png),
+the `Guide.txt` label and blue selection fill are visible, and the Inspector
+shows its CRC32-verified preview. The [native artifact](https://github.com/stokaro/arcforge/actions/runs/47128083306/artifacts/15734832159)
+used the macOS 26.7.2 (25G332) ARM64 session, 1× light appearance and the same
+fixture and scene. The capture source was merge checkout
+`238990c41151bf1adea5ac28f2bbc1a4d6fa8c95`, with the same tree as
+`a4220db06f441a96d059a5865a3c76a64aabb7c3`. This verifies the selected row at
+the tested width. The trailing metadata still needs horizontal scrolling.
 
 ## Standard archive columns on Windows Server 2025 x64
 
