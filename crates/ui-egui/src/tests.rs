@@ -1695,6 +1695,121 @@ struct Fixture {
     path: PathBuf,
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId, TreeUpdate};
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Documents/Guide.txt", b"guide"),
+            (b"README.txt", b"readme"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    let mut frame_index = 0;
+    let width = std::cell::Cell::new(1100.0);
+    let mut tree = |workspace: &mut ArchiveWorkspace, request: Option<ActionRequest>| {
+        frame_index += 1;
+        native_workspace_frame(
+            &context,
+            workspace,
+            egui::vec2(width.get(), 680.0),
+            frame_index,
+            request
+                .into_iter()
+                .map(egui::Event::AccessKitActionRequest)
+                .collect(),
+        )
+        .platform_output
+        .accesskit_update
+        .expect("enabled accessibility tree")
+    };
+    let find_row = |update: TreeUpdate, label| {
+        update
+            .nodes
+            .into_iter()
+            .find(|(_, node)| node.role() == Role::Row && node.label() == Some(label))
+            .expect("visible archive row")
+    };
+    let request = |target_node, action| ActionRequest {
+        action,
+        target_tree: TreeId::ROOT,
+        target_node,
+        data: None,
+    };
+
+    let (readme, node) = find_row(tree(&mut workspace, None), "README.txt");
+    assert_eq!(
+        node.is_selected(),
+        Some(false),
+        "an unselected file remains selectable"
+    );
+    assert_eq!(node.toggled(), None);
+    tree(&mut workspace, Some(request(readme, Action::Click)));
+    let (selected_readme, node) = find_row(tree(&mut workspace, None), "README.txt");
+    assert_eq!(selected_readme, readme);
+    assert_eq!(node.is_selected(), Some(true));
+    assert_eq!(node.toggled(), None);
+
+    width.set(600.0);
+    let (compact_readme, node) = find_row(tree(&mut workspace, None), "README.txt");
+    assert_eq!(
+        compact_readme, readme,
+        "wrapping the breadcrumb keeps the row ID"
+    );
+    assert_eq!(node.is_selected(), Some(true));
+    width.set(1100.0);
+
+    let (documents, node) = find_row(tree(&mut workspace, None), "Documents");
+    assert_eq!(node.is_expanded(), Some(false));
+    assert!(node.supports_action(Action::Expand));
+    tree(&mut workspace, Some(request(documents, Action::Expand)));
+    finish_job(&mut workspace);
+    let expanded = tree(&mut workspace, None);
+    let (_, table) = expanded
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::TreeGrid && node.label() == Some("Archive contents"))
+        .expect("a named tree grid");
+    let (row_container, _) = expanded
+        .nodes
+        .iter()
+        .find(|(_, node)| node.children().contains(&documents))
+        .expect("the folder has a parent");
+    assert!(table.children().contains(row_container));
+    let (_, guide) = expanded
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Row && node.label() == Some("Guide.txt"))
+        .expect("the expanded folder reveals its file");
+    assert_eq!(guide.level(), Some(1));
+    let (expanded_documents, node) = find_row(expanded, "Documents");
+    assert_eq!(expanded_documents, documents);
+    assert_eq!(node.is_expanded(), Some(true));
+    assert!(node.supports_action(Action::Collapse));
+    tree(&mut workspace, Some(request(documents, Action::Collapse)));
+    finish_job(&mut workspace);
+    let collapsed = tree(&mut workspace, None);
+    assert!(
+        !collapsed
+            .nodes
+            .iter()
+            .any(|(_, node)| node.role() == Role::Row && node.label() == Some("Guide.txt"))
+    );
+    assert_eq!(
+        find_row(collapsed, "Documents").1.is_expanded(),
+        Some(false)
+    );
+}
+
 #[test]
 fn archive_path_follows_the_selected_file_and_opens_its_parent_folder() {
     let fixture = Fixture::new(b"Documents/Notes/Guide.txt");

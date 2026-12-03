@@ -6263,6 +6263,8 @@ impl ArchiveWorkspace {
             } else {
                 (METRICS.list_row, METRICS.list_icon)
             };
+            #[cfg(target_os = "linux")]
+            let row_scope = ui.make_persistent_id("archive-table-rows");
             self.navigation_bar(ui, &document);
             horizontal_hairline(ui);
             if self.applied_view_mode == ViewMode::Icons
@@ -6300,6 +6302,14 @@ impl ArchiveWorkspace {
             // Trackpad momentum ends at the outline's last row (or column).
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
             egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
+                #[cfg(target_os = "linux")]
+                let table_id = ui.unique_id();
+                #[cfg(target_os = "linux")]
+                ui.ctx().accesskit_node_builder(table_id, |node| {
+                    node.set_role(if display_mode == ViewMode::Outline { egui::Role::TreeGrid } else { egui::Role::Grid });
+                    node.set_label("Archive contents");
+                    node.set_multiselectable();
+                });
                 let viewport_width = ui.available_width();
                 let mut columns = table_columns(
                     ui,
@@ -6399,16 +6409,39 @@ impl ArchiveWorkspace {
                                     ui.ctx().request_repaint();
                                 }
                             }
+                            // Group the rows with their column headers for assistive
+                            // technology across the virtualized viewport's scroll pane.
+                            #[cfg(target_os = "linux")]
+                            let row_widgets = ui.new_child(egui::UiBuilder::new().accessibility_parent(table_id));
                             for index in range {
                                 let row = self.rows[index];
                                 let key = row_key(&document, row);
                                 let selected = self.row_selected(&key);
                                 let name = row_display_name(&document, row, display_mode);
                                 let mark = row_mark(&document, row, self.row_collapsed(&document, row));
+                                #[cfg(target_os = "linux")]
+                                let (rect, response) = {
+                                    let (_, rect) = ui.allocate_space(egui::vec2(width, row_height));
+                                    let id = row_scope.with((self.generation, &key));
+                                    (rect, row_widgets.interact(rect, id, egui::Sense::click_and_drag()))
+                                };
+                                #[cfg(not(target_os = "linux"))]
                                 let (rect, response) = ui.allocate_exact_size(egui::vec2(width, row_height), egui::Sense::click_and_drag());
                                 response.widget_info(|| {
                                     let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {}", mark.text));
-                                    egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
+                                    if cfg!(target_os = "linux") {
+                                        egui::WidgetInfo::labeled(egui::Role::Row, ui.is_enabled(), label)
+                                    } else {
+                                        // These bridges rely on the toggle for activating a Row.
+                                        egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
+                                    }
+                                });
+                                #[cfg(target_os = "linux")]
+                                ui.ctx().accesskit_node_builder(response.id, |node| {
+                                    node.set_selected(selected);
+                                    if display_mode == ViewMode::Outline {
+                                        node.set_level(row.depth);
+                                    }
                                 });
                                 let native_colors = self.native_workspace_colors.as_ref();
                                 let fill = if selected {
@@ -6449,15 +6482,44 @@ impl ArchiveWorkspace {
                                 if let Some(folder) = row.folder
                                     && self.view_mode == ViewMode::Outline
                                 {
+                                    #[cfg(target_os = "linux")]
+                                    use egui::accesskit::Action;
                                     let path = &document.folders[folder];
-                                    let expanded = self.outline_all_open() || self.expanded_folders.contains(path);
+                                    let always_open = self.outline_all_open();
+                                    let expanded = always_open || self.expanded_folders.contains(path);
+                                    #[cfg(target_os = "linux")]
+                                    let action = if expanded { Action::Collapse } else { Action::Expand };
+                                    #[cfg(target_os = "linux")]
+                                    let can_disclose = ui.is_enabled() && !always_open;
+                                    #[cfg(target_os = "linux")]
+                                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                                        // The pinned AT-SPI bridge does not export the expanded state.
+                                        node.set_description(if expanded { "Expanded" } else { "Collapsed" });
+                                        if can_disclose {
+                                            node.set_expanded(expanded);
+                                            node.add_action(action);
+                                        }
+                                    });
                                     let disclosure_color = if selected { color } else {
                                         native_colors.map_or(color, |colors| colors.disclosure)
                                     };
                                     paint_disclosure(ui.painter(), disclosure_rect, expanded, disclosure_color, self.native_disclosure_icons.as_ref());
-                                    let disclosure = ui.interact(disclosure_rect, ui.scope_id().with(("disclosure", folder)), egui::Sense::click());
-                                    disclosure.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), if expanded { "Collapse folder" } else { "Expand folder" }));
-                                    disclosure_clicked = disclosure.clicked() && !self.outline_all_open();
+                                    #[cfg(target_os = "linux")]
+                                    if !always_open {
+                                        let disclosure = ui.interact(disclosure_rect, response.id.with("disclosure"), egui::Sense::click());
+                                        disclosure.widget_info(|| {
+                                            let label = if expanded { format!("Collapse {name}") } else { format!("Expand {name}") };
+                                            egui::WidgetInfo::labeled(egui::Role::Button, can_disclose, label)
+                                        });
+                                        disclosure_clicked = can_disclose && (disclosure.clicked()
+                                            || ui.input(|input| input.has_accesskit_action_request(response.id, action)));
+                                    }
+                                    #[cfg(not(target_os = "linux"))]
+                                    {
+                                        let disclosure = ui.interact(disclosure_rect, ui.scope_id().with(("disclosure", folder)), egui::Sense::click());
+                                        disclosure.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), if expanded { "Collapse folder" } else { "Expand folder" }));
+                                        disclosure_clicked = disclosure.clicked() && !always_open;
+                                    }
                                 }
                                 let icon_rect = egui::Rect::from_min_size(
                                     egui::pos2(disclosure_rect.right() + 2.0, rect.center().y - icon_size / 2.0),

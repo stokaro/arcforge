@@ -408,8 +408,20 @@ impl ArchiveWorkspace {
             );
         }
         response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::ListBoxOption, ui.is_enabled(), selected, &name)
+            if cfg!(target_os = "linux") {
+                egui::WidgetInfo::labeled(egui::Role::ListBoxOption, ui.is_enabled(), &name)
+            } else {
+                egui::WidgetInfo::selected(
+                    egui::Role::ListBoxOption,
+                    ui.is_enabled(),
+                    selected,
+                    &name,
+                )
+            }
         });
+        #[cfg(target_os = "linux")]
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_selected(selected));
         #[cfg(feature = "native-capture")]
         self.capture_rows.push((row_full_path(document, row), rect));
         let response = if self.context_menu.is_none() && !self.drawn_menu_open() {
