@@ -1,0 +1,71 @@
+name: Windows marquee scroll room probe
+
+on:
+  push:
+    branches: [probe/windows-marquee-scroll-room]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  windows-native-input:
+    runs-on: windows-2025
+    timeout-minutes: 14
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the exact main package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $download = Join-Path $env:RUNNER_TEMP 'arcforge-main-package'
+          gh run download 47132577992 --repo $env:GITHUB_REPOSITORY --name "arcforge-$env:TARGET" --dir $download
+          if ($LASTEXITCODE -ne 0) { throw 'The verified product bundle could not be downloaded.' }
+          $zip = Get-ChildItem -LiteralPath $download -Filter '*.zip'
+          if (@($zip).Count -ne 1) { throw 'Expected one native ZIP bundle.' }
+          $checksum = (Get-Content -Raw -LiteralPath "$($zip.FullName).sha256").Trim().Split()[0]
+          if ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ine $checksum) { throw 'Application bundle hash mismatch.' }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'arcforge-main-unpacked'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $unpacked
+          $info = Get-ChildItem -LiteralPath $unpacked -Filter BUILD-INFO.json -Recurse
+          if (@($info).Count -ne 1) { throw 'Expected one build manifest.' }
+          $manifest = Get-Content -Raw -LiteralPath $info.FullName | ConvertFrom-Json
+          if ($manifest.source_commit -ne 'e80b564f785adeda7e6120399c84976aa1360a75' -or $manifest.source_dirty -ne $false -or $manifest.target -ne $env:TARGET) {
+              throw 'Wrong product snapshot.'
+          }
+          $app = Get-ChildItem -LiteralPath $unpacked -Filter arcforge.exe -Recurse
+          if (@($app).Count -ne 1) { throw 'Expected one application executable.' }
+          $target = New-Item -ItemType Directory -Force -Path "target/$env:TARGET/debug"
+          Copy-Item -LiteralPath $app.FullName -Destination $target.FullName
+          Copy-Item -LiteralPath $info.FullName -Destination "$env:RUNNER_TEMP/application-build-info.json"
+      - name: Prepare pinned Windows software OpenGL
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Drag both directions and release outside the window
+        shell: pwsh
+        run: |
+          ./scripts/check_windows_marquee.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
+            -Output "$env:RUNNER_TEMP/marquee-scroll-room"
+          $evidence = Get-Content -Raw -LiteralPath "$env:RUNNER_TEMP/marquee-scroll-room/marquee.json" | ConvertFrom-Json
+          if ($evidence.status -ne 'captured' -or $evidence.fixture_rows -ne 320) { throw 'Missing verified rectangle selection.' }
+      - name: Upload original native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-marquee-scroll-room-x64
+          path: |
+            ${{ runner.temp }}/application-build-info.json
+            ${{ runner.temp }}/marquee-scroll-room/*.png
+            ${{ runner.temp }}/marquee-scroll-room/marquee.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Remove capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
