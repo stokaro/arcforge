@@ -952,7 +952,7 @@ fn windows_menu(
                 // The letters Explorer uses for the same commands.
                 access_key: match command {
                     MenuCommand::OpenItem(_) | MenuCommand::OpenFolder(_) => Some('o'),
-                    MenuCommand::Workspace(Workspace::PreviewSelected) => Some('v'),
+                    MenuCommand::Workspace(Workspace::OpenPreviewWindow) => Some('v'),
                     MenuCommand::Workspace(Workspace::RenameSelected) => Some('m'),
                     MenuCommand::Workspace(Workspace::NewFolder) => Some('w'),
                     MenuCommand::Workspace(Workspace::Cut) => Some('t'),

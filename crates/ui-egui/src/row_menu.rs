@@ -822,9 +822,9 @@ impl ArchiveWorkspace {
                 }
                 entries.push(item(
                     "Preview",
-                    state.can_preview,
+                    self.can_open_preview_window(),
                     None,
-                    MenuCommand::Workspace(WorkspaceCommand::PreviewSelected),
+                    MenuCommand::Workspace(WorkspaceCommand::OpenPreviewWindow),
                 ));
                 entries.push(MenuEntry::Separator);
             }
