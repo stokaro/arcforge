@@ -1458,6 +1458,9 @@ impl GlutinWindowContext {
             }
             egui_winit
         });
+        if initialize_accesskit_hidden && viewport.builder.visible.unwrap_or(true) {
+            window.set_visible(true);
+        }
 
         if viewport.gl_surface.is_none() {
             log::debug!("Creating a gl_surface for viewport {viewport_id:?}");
@@ -1518,9 +1521,6 @@ impl GlutinWindowContext {
 
         self.viewport_from_window.insert(window.id(), viewport_id);
         self.window_from_viewport.insert(viewport_id, window.id());
-        if initialize_accesskit_hidden && viewport.builder.visible.unwrap_or(true) {
-            window.set_visible(true);
-        }
 
         Ok(())
     }
