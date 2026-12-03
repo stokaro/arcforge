@@ -58,6 +58,9 @@ denied signals to the test's own helper processes, so the corrected run uses
 the helper's documented input pipe to choose Cancel. The automated case below exercises a separate Save As target.
 [#255](https://github.com/stokaro/arcforge/issues/255)
 
+The [Plasma Wayland replay](../kde-alerts/README.md#guarded-save-expiration-on-plasma-wayland)
+uses the ordinary five-minute timeout and the installed Breeze companion.
+
 ## Automated desktop expiration case
 
 The [native capture driver](../../docs/native-captures.md) also stages a rename

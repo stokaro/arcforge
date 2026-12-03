@@ -352,7 +352,10 @@ platform's own save prompt rather than one shared layout.
   [Debian 13 package](../../crates/platform-linux/README.md#debian-13-companion-package).
   The [installed-package replay](../../screenshots/kde-alerts/README.md#installed-debian-companion-on-plasma-wayland)
   also verified the integrity report, expanded Details, and damaged-entry selection.
-  The guarded Save deadline expiration remains open on Plasma Wayland.
+  The [production-deadline replay](../../screenshots/kde-alerts/README.md#guarded-save-expiration-on-plasma-wayland)
+  verifies that the installed Breeze review closes at expiry, restores
+  keyboard focus, retains the staged rename and original ZIP, and permits
+  a successful retry.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 ### Context menus — 2026-11-29

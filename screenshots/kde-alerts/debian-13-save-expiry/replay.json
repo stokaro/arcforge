@@ -1,0 +1,13 @@
+{
+  "status": "failed",
+  "source_commit": "e80b564f785adeda7e6120399c84976aa1360a75",
+  "companion_commit": "1ccfbdcc1070001b5b0176ed6a50b9e000c01b67",
+  "stages": [
+    "01-owned-save-review.png",
+    "02-expired-kept-staged-rename.png",
+    "03-fresh-save-review.png",
+    "04-saved-on-retry.png"
+  ],
+  "expired_after_seconds": 300.41,
+  "failure": "Missing Qt Wayland parent requests"
+}
