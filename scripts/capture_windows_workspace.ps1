@@ -44,16 +44,16 @@ public static class ArcForgeWorkspaceCapture
     struct NativeRect { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
-    struct Point { public int X, Y; }
+    struct NativePoint { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)]
     struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr ExtraInfo; }
     [StructLayout(LayoutKind.Sequential)]
     struct Input { public uint Type; public MouseInput Mouse; }
 
-    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(NativePoint point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out NativePoint point);
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, Input[] events, int size);
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -113,7 +113,7 @@ public static class ArcForgeWorkspaceCapture
             ? 0 : hit.ToInt32();
     }
 
-    static bool IsOwnedCaption(IntPtr window, uint process, Point point)
+    static bool IsOwnedCaption(IntPtr window, uint process, NativePoint point)
     {
         return GetAncestor(WindowFromPoint(point), 2) == window &&
             GetWindowThreadProcessId(window, out uint owner) != 0 && owner == process &&
@@ -130,10 +130,10 @@ public static class ArcForgeWorkspaceCapture
         int right = frame.Left + buttons.Left - 16;
         for (int x = left; x < right; x += 24)
         {
-            var candidate = new Point { X = x, Y = y };
+            var candidate = new NativePoint { X = x, Y = y };
             if (!IsOwnedCaption(window, process, candidate))
                 continue;
-            if (!SetCursorPos(x, y) || !GetCursorPos(out Point pointer) ||
+            if (!SetCursorPos(x, y) || !GetCursorPos(out NativePoint pointer) ||
                 pointer.X != x || pointer.Y != y || !IsOwnedCaption(window, process, pointer))
                 continue;
             var input = new[] {
