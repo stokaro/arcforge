@@ -1,6 +1,6 @@
 # Crystal Clear
 
-[Crystal Clear](Crystal-Clear.png) is the archived macOS icon experiment
+[Crystal Clear](Crystal-Clear.png) is the macOS running-app icon
 with a transparent ice-blue shell, two offset paper layers, and the cobalt
 ArcForge mark centered on the front sheet. The editable artwork is in
 [`source`](source).
@@ -17,5 +17,6 @@ canvas. Composite Glass at 20% opacity, then Rim, Back Sheet, Front Sheet,
 and ArcForge Mark at full layer opacity. The front sheet and mark share
 the center `(487, 543)` in their 1024 × 1024 SVG view boxes.
 
-[Thaw (D7)](../../ArcForge.icon/Assets/ArcForge-Thaw.png) is the packaged
-macOS icon. The experiment is stored as source artwork.
+[Thaw (D7)](../../ArcForge.icon/Assets/ArcForge-Thaw.png) is the Finder
+bundle icon. The packager also copies the PNG above into the app's
+resources for AppKit to load at runtime.

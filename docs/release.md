@@ -30,10 +30,12 @@ An installation can put the executable on `PATH` and install the contents of
 archive does not install these files on extraction.
 
 macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
-as the source for both icon assets. [Monolith](../assets/brand/macos/ArcForge-Monolith.png)
-is an alternate macOS design. [Crystal Clear](../assets/brand/macos/experiments/crystal-clear/README.md)
-records the transparent icon experiment. Windows and Linux use the
-owner-supplied [SVG](../assets/brand/arcforge.svg).
+as the source for the asset catalog and ICNS bundle icon displayed by Finder.
+The macOS bundle also includes [Crystal Clear](../assets/brand/macos/experiments/crystal-clear/README.md)
+as `ArcForge-Running.png`. AppKit uses that RGBA image for the Dock tile while
+ArcForge runs. [AppKit application icon](https://developer.apple.com/documentation/appkit/nsapplication/applicationiconimage)
+[Monolith](../assets/brand/macos/ArcForge-Monolith.png) is an alternate macOS
+design. Windows and Linux use the owner-supplied [SVG](../assets/brand/arcforge.svg).
 To regenerate the checked-in native assets on macOS, run
 `python3 scripts/generate_app_icons.py` with `rsvg-convert`, `sips`,
 `iconutil`, Xcode 27.2's `actool`, and `llvm-rc` available. Pass

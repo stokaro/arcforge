@@ -10,8 +10,12 @@ the mark at small sizes. [Apple's app icon guidance](https://developer.apple.com
 
 Keep the macOS master's multiple sizes in the app bundle's ICNS. For an
 eframe bundle launch, explicit empty `IconData` lets AppKit use the bundle.
-An unset icon triggers eframe's own default, and a PNG at runtime replaces the
-bundle's multi-resolution icon. Check the installed icon through AppKit.
+An unset icon triggers eframe's own default. Set an intentional running icon
+through `NSApplication.applicationIconImage` and keep Finder's artwork in
+the bundle catalog and ICNS. Verify the same installed copy in Finder,
+in the Dock while running, and in Cmd+Tab. Check the glass against a
+contrasting backdrop to confirm its alpha survives the handoff.
+[AppKit application icon](https://developer.apple.com/documentation/appkit/nsapplication/applicationiconimage)
 
 Current macOS can place a backing tile around a legacy ICNS. Compare the
 visible bounds in Dock and Cmd+Tab alongside system icons. For dynamic

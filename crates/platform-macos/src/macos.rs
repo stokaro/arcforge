@@ -1853,6 +1853,11 @@ impl NativeShell {
             .into_iter()
             .find(|window| window_owns_view(window, handle.ns_view.as_ptr().cast_const()))
             .ok_or(AttachError::WindowNotFound)?;
+        if let Some(icon) = NSImage::imageNamed(&NSString::from_str("ArcForge-Running.png")) {
+            // SAFETY: AppKit retains the image, and this runs on the main thread.
+            // The application's bundle icon continues to belong to Finder.
+            unsafe { app.setApplicationIconImage(Some(&icon)) };
+        }
         let previous_menu = app.mainMenu();
         let previous_windows_menu = app.windowsMenu();
         let previous_help_menu = app.helpMenu();
