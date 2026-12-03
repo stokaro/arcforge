@@ -112,6 +112,8 @@ Record IDs are scoped to a snapshot. `ArchiveSnapshot::entry_ref` binds an ID to
 
 The [automation decision](automation.md#decision) describes the proposed operation and job boundary over these services. The headless CLI is the current automation entry point.
 
+On Windows, attaching the integrated caption compensates for the newly extended client so the saved window size still applies when it opens normally or restores from maximized.
+
 ## Document generations and background results
 
 The desktop implements this snapshot/generation approach adapted from [hiewbie](hiewbie-reuse.md). `ArchiveSnapshot` owns metadata and a provider session. Its per-open identity and entry IDs remain stable during reinterpretation. For ZIP, the reproducible metadata revision includes the central directory/footer and every bounded local header, original name and extra field. Reinterpretation, including explicit selection of a local or central filename representation, uses this retained evidence. It never discovers a new output path during streaming. The UI advances a checked generation on open, close, and interpretation changes, and gives each request a separate checked identity. It applies a completion only when the exact generation/request ticket is current, and preview results must also match the selected entry.

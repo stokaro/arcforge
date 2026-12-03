@@ -254,11 +254,6 @@ impl NativeShell {
         self.title_bar.is_some()
     }
 
-    #[cfg(windows)]
-    pub(crate) fn windows_startup_client_size(&self) -> Option<[i32; 2]> {
-        self.title_bar.as_ref()?.startup_client_size()
-    }
-
     #[cfg(any(not(target_os = "macos"), feature = "native-capture"))]
     pub(crate) fn request_inner_size(
         &self,
