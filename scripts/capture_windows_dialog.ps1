@@ -74,7 +74,7 @@ try {
         $ReviewButtons = 'Choose Destination…|Compression Options…|One ZIP per Input…|Add More Inputs…|Cancel'
         $ExpectedButtons, $ActionLabel = switch ($CreationAction) {
             'CompressionOptions' { $ReviewButtons, 'Compression Options…' }
-            'Store' { 'Deflate…|Store|Single-File Formats…|Cancel', 'Store' }
+            'Store' { 'Deflate…|Store|RAR Archive…|Single-File Formats…|Cancel', 'Store' }
             'Automatic' { 'Automatic|Classic ZIP|Cancel', 'Automatic' }
             'ChooseDestination' { $ReviewButtons, 'Choose Destination…' }
             'StreamXz' { 'gzip|XZ|Zstandard|Other Formats…|Cancel', 'XZ' }
