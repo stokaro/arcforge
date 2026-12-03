@@ -636,12 +636,18 @@ impl NativeShell {
                             (bounds, query, refresh)
                         });
                 shell.update_files_controls(files_controls);
-                let preview_control = workspace.native_preview_control();
-                shell.update_preview_window_title(workspace.preview_window_title());
-                shell.update_inspector_preview(preview_control.map(|rect| {
+                let overlay_bounds = |rect: eframe::egui::Rect| {
                     [rect.left(), rect.top(), rect.width(), rect.height()]
                         .map(|point| f64::from(point * zoom))
-                }));
+                };
+                shell.update_preview_window_title(workspace.preview_window_title());
+                shell.update_inspector_preview(
+                    workspace.native_preview_control().map(overlay_bounds),
+                );
+                let startup_controls = workspace
+                    .native_startup_controls()
+                    .map(|placement| placement.map(|(rect, focus)| (overlay_bounds(rect), focus)));
+                shell.update_startup_controls(startup_controls, state.can_open);
                 shell.update(
                     &native_state(state, zoom),
                     workspace
@@ -1283,6 +1289,7 @@ fn native_state(
         inspector_width: egui_to_native_points(state.inspector_width, zoom),
         inspector_fraction_per_mille: state.inspector_fraction_per_mille,
         inspector_in_titlebar: state.inspector_in_titlebar,
+        inspector_has_archive: state.inspector_has_archive,
         inspector_tab: state.inspector_tab,
         archive_view: {
             use arcforge_core::settings::ListView;

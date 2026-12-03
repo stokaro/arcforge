@@ -53,7 +53,7 @@ pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
 pub use help::{Desktop, HelpItem, TrashFile};
-pub use open_with::{Application, Applications, Chooser};
+pub use open_with::{Application, Applications, Chooser, ChooserFuture, ChooserOutcome};
 pub use preferences::settings_path;
 pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
 pub use row_menu::{ContextMenu, FilesAction, MenuCommand, MenuEntry};
@@ -245,6 +245,7 @@ pub struct ToolbarState {
     pub inspector_width: u16,
     pub inspector_fraction_per_mille: u16,
     pub inspector_in_titlebar: bool,
+    pub inspector_has_archive: bool,
     pub inspector_tab: u8,
     pub archive_view: arcforge_core::settings::ListView,
     pub large_list_icons: bool,
@@ -559,6 +560,7 @@ pub struct ArchiveWorkspace {
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
+    native_startup_controls: [Option<(egui::Rect, bool)>; 2],
     native_filename_review_attached: bool,
     native_workspace_colors: Option<NativeWorkspaceColors>,
     native_text_editing: bool,
@@ -620,7 +622,7 @@ pub struct ArchiveWorkspace {
     open_with: Option<open_with::OpenWith>,
     /// Open With > Other… for this entry, waiting for the window to prepare
     /// the platform's chooser.
-    open_with_chooser: Option<EntryId>,
+    open_with_chooser: Option<open_with::PendingChooser>,
     /// For Open With lookups to ask for a frame when a list arrives.
     open_with_context: Option<egui::Context>,
     help: help::Help,
@@ -798,6 +800,7 @@ impl ArchiveWorkspace {
             native_archive_path_bounds: None,
             native_files_controls: None,
             native_preview_control: None,
+            native_startup_controls: [None; 2],
             native_filename_review_attached: false,
             native_workspace_colors: None,
             native_text_editing: false,
@@ -1023,6 +1026,7 @@ impl ArchiveWorkspace {
                 .round()
                 .clamp(0.0, 1_000.0) as u16,
             inspector_in_titlebar: self.native_inspector_in_titlebar,
+            inspector_has_archive: has_archive,
             inspector_tab: self.inspector_tab,
             archive_view: self.view_mode,
             large_list_icons: self.large_list_icons,
@@ -1774,10 +1778,7 @@ impl ArchiveWorkspace {
         self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
         self.present_native_picker(parent, context);
-        if self.open_with_chooser.is_some() {
-            let window = parent.window_handle().ok().map(|handle| handle.as_raw());
-            self.service_open_with_chooser(window, context);
-        }
+        self.service_open_with_chooser(AlertParent::of(parent), context);
         if self.trash_request.is_some() {
             let window = parent.window_handle().ok().map(|handle| handle.as_raw());
             self.service_trash(window, context);
@@ -2007,7 +2008,9 @@ impl ArchiveWorkspace {
     }
 
     fn native_picker_pending(&self) -> bool {
-        self.native_picker_request.is_some() || self.native_picker.is_some()
+        self.native_picker_request.is_some()
+            || self.native_picker.is_some()
+            || self.open_with_chooser.is_some()
     }
 
     fn poll_native_picker(&mut self, context: &egui::Context) {
@@ -2089,6 +2092,7 @@ impl ArchiveWorkspace {
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
         self.native_preview_control = None;
+        self.native_startup_controls = [None; 2];
         let retina = typography::uses_retina_text(ui.ctx());
         match self.style_retina.replace(retina) {
             None => {
@@ -2820,12 +2824,22 @@ impl ArchiveWorkspace {
             }
             Ok(Completed::OpenedFile(copy, application)) => {
                 let label = archive_label(&copy.path);
-                self.status = match application {
-                    Some(Some(name)) => format!("Opened {label} in {name} · Temporary copy"),
-                    Some(None) => format!("Handed {label} to the chosen app · Temporary copy"),
-                    None => format!("Opened {label} in default app · Temporary copy"),
-                };
                 self.error = None;
+                self.status = match application {
+                    open_file::OpenedIn::Named(name) => {
+                        format!("Opened {label} in {name} · Temporary copy")
+                    }
+                    open_file::OpenedIn::Chosen => {
+                        format!("Handed {label} to the chosen app · Temporary copy")
+                    }
+                    open_file::OpenedIn::Default => {
+                        format!("Opened {label} in default app · Temporary copy")
+                    }
+                    open_file::OpenedIn::Unconfirmed(reason) => {
+                        eprintln!("arcforge: desktop application chooser: {reason}");
+                        format!("Could not confirm opening {label} · Temporary copy kept")
+                    }
+                };
                 self.opened_files.push(copy);
             }
             Ok(Completed::Extraction(report)) => {
@@ -3660,6 +3674,11 @@ impl ArchiveWorkspace {
         self.native_preview_control
     }
 
+    /// The native Open Archive and New Archive positions and focus requests.
+    pub fn native_startup_controls(&self) -> [Option<(egui::Rect, bool)>; 2] {
+        self.native_startup_controls
+    }
+
     fn preview_window_button(&mut self, ui: &mut egui::Ui) {
         if ui
             .add_enabled(
@@ -3812,7 +3831,11 @@ impl ArchiveWorkspace {
                 if cfg!(target_os = "macos") {
                     self.native_picker_request = Some(NativePickerPurpose::Application(entry));
                 } else {
-                    self.open_with_chooser = Some(entry);
+                    self.open_with_chooser = Some(open_with::PendingChooser::new(
+                        entry,
+                        self.generation,
+                        context,
+                    ));
                 }
                 return;
             }
@@ -4597,7 +4620,11 @@ impl ArchiveWorkspace {
     }
 
     fn empty_workspace(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(((ui.available_height() - 235.0) / 2.0).max(24.0));
+        let native_startup = cfg!(target_os = "macos") && self.native_toolbar_attached;
+        let content_height = if native_startup { 270.0 } else { 235.0 };
+        let compact_startup = native_startup && ui.available_height() < content_height;
+        let minimum_top = if compact_startup { 8.0 } else { 24.0 };
+        ui.add_space(((ui.available_height() - content_height) / 2.0).max(minimum_top));
         ui.vertical_centered(|ui| {
             if self.current.is_some() {
                 ui.spinner();
@@ -4612,7 +4639,12 @@ impl ArchiveWorkspace {
                 );
                 return;
             }
-            let size = ui.available_width().min(132.0);
+            let drop_size = if compact_startup {
+                (ui.available_height() - 112.0).clamp(0.0, 132.0)
+            } else {
+                132.0
+            };
+            let size = ui.available_width().min(drop_size);
             let (target, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
             let highlight = ui.input(|input| !input.raw.hovered_files.is_empty());
             let color = if highlight {
@@ -4621,7 +4653,7 @@ impl ArchiveWorkspace {
                 quiet_color(ui)
             };
             let mut outline = Vec::with_capacity(25);
-            let radius = 10.0;
+            let radius = (size / 2.0).min(10.0);
             for (center, first_angle) in [
                 (
                     target.left_top() + egui::vec2(radius, radius),
@@ -4649,13 +4681,33 @@ impl ArchiveWorkspace {
                 7.0,
                 4.0,
             ));
-            ui.add_space(12.0);
+            ui.add_space(if compact_startup { 4.0 } else { 12.0 });
             ui.label(egui::RichText::new("Drop an archive here to open").color(quiet_color(ui)));
-            ui.add_space(16.0);
-            if ui
+            ui.add_space(if compact_startup { 6.0 } else { 16.0 });
+            let open_size = egui::vec2(150.0, 32.0);
+            if native_startup {
+                let can_focus = self.workspace_idle() && !self.show_open_path;
+                let button_size = egui::vec2(open_size.x.min(ui.available_width()), open_size.y);
+                for placement in &mut self.native_startup_controls {
+                    let (id, bounds) = ui.allocate_space(button_size);
+                    if ui.clip_rect().contains_rect(bounds) {
+                        // A clipped AppKit button has no native focus target.
+                        let focus = can_focus && {
+                            let response =
+                                ui.interact(bounds, id, egui::Sense::focusable_noninteractive());
+                            let focus = response.gained_focus();
+                            if focus {
+                                response.surrender_focus();
+                            }
+                            focus
+                        };
+                        *placement = Some((bounds, focus));
+                    }
+                }
+            } else if ui
                 .add_enabled(
                     self.workspace_idle(),
-                    egui::Button::new("Open archive…").min_size(egui::vec2(150.0, 32.0)),
+                    egui::Button::new("Open archive…").min_size(open_size),
                 )
                 .clicked()
             {
@@ -6762,23 +6814,14 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
-                if self.uses_inspector_tabs() {
-                    self.tabbed_inspector(ui, document.as_deref());
-                    return;
-                }
                 let Some(document) = document else {
-                    egui::Panel::top("empty_inspector_properties")
-                        .exact_size(190.0)
-                        .frame(egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(18, 20)))
-                        .show(ui, |ui| {
-                            centered_heading(ui, "No files selected");
-                            ui.add_space(18.0);
-                            for label in ["Path", "Kind", "Size", "Modified"] {
-                                inspector_property(ui, label, "");
-                            }
-                        });
+                    Self::empty_inspector(ui);
                     return;
                 };
+                if self.uses_inspector_tabs() {
+                    self.tabbed_inspector(ui, &document);
+                    return;
+                }
                 let height = ui.available_height();
                 let compact = ui.available_width() < 150.0;
                 let checksum_height = if compact { 108.0_f32.min(height * 0.45) } else { 68.0 };
@@ -6875,7 +6918,34 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn tabbed_inspector(&mut self, ui: &mut egui::Ui, document: Option<&PreparedDocument>) {
+    fn empty_inspector(ui: &mut egui::Ui) {
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(18, 16))
+            .show(ui, |ui| {
+                let color = quiet_color(ui);
+                let icon_size = ui.available_width().clamp(0.0, 36.0);
+                let message = egui::WidgetText::from(
+                    egui::RichText::new("Previews and file details appear here.").color(color),
+                )
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Wrap),
+                    ui.available_width(),
+                    egui::TextStyle::Body,
+                );
+                let height = icon_size + 8.0 + ui.spacing().item_spacing.y + message.size().y;
+                ui.add_space(((ui.available_height() - height) / 2.0).max(0.0));
+                ui.vertical_centered(|ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::Vec2::splat(icon_size), egui::Sense::hover());
+                    paint_icon(ui.painter(), rect, LineIcon::File, color);
+                    ui.add_space(8.0);
+                    ui.label(message);
+                });
+            });
+    }
+
+    fn tabbed_inspector(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         if self.uses_native_inspector_tabs() {
             // AppKit places its control in this region above the inspector.
             ui.add_space(48.0);
@@ -6897,19 +6967,6 @@ impl ArchiveWorkspace {
                 });
             horizontal_hairline(ui);
         }
-        let Some(document) = document else {
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(18, 16))
-                .show(ui, |ui| {
-                    centered_heading(ui, "No files selected");
-                    ui.add_space(18.0);
-                    for label in ["Path", "Kind", "Size", "Modified"] {
-                        inspector_property(ui, label, "");
-                    }
-                });
-            return;
-        };
-
         if self.inspector_tab == 2 {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(12, 12))

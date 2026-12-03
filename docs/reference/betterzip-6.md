@@ -225,6 +225,13 @@ stops at either end of scrolling and accepts reverse input immediately.
 The [workspace screenshot gallery](../../screenshots/workspace-refinements/README.md)
 records the toolbar, compact and zoomed layouts, and file-type rendering.
 
+### Empty archive workspace — 2026-12-03
+
+Before an archive is open, the Inspector shows a document icon and one short
+hint. Loading an archive restores Archive Info and the applicable Inspector
+tabs. The macOS startup screen presents native Open Archive and New Archive
+buttons. They open the same AppKit panels as the commands in the File menu. [Workspace captures and keyboard verification](../../screenshots/empty-workspace/README.md)
+
 ### macOS Settings — 2026-12-01
 
 **ArcForge > Settings…** and **Command-,** open a separate AppKit panel. Its
@@ -403,6 +410,11 @@ drawn in the window, since a winit window has no toolkit menu.
 - Both shells open the menu after the current frame, from the platform's run
   loop rather than from inside the window's event handler, so the window
   keeps drawing while the menu is open.
+
+On Linux, **Open With → Other Application…** uses the desktop's OpenURI
+chooser. An exported Wayland handle or X11 window ID connects the dialog to
+the archive window. ArcForge waits for the portal's response to report
+opening or cancellation accurately. [Native GNOME and Plasma replay](../../screenshots/linux-open-with/README.md). [XDG portal parent and open request](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html#org-freedesktop-portal-openuri-openfile)
 
 The current arrangement, first derived from the BetterZip main-window image, is ArcForge's baseline. Change it only through a recorded design decision:
 
@@ -688,7 +700,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Extract All / Selected | Extraction documentation; Archive Utility, The Unarchiver, Windows Explorer and File Roller for placement and conflicts | Explicit scope into a new or an existing folder. The sheet proposes extracting directly into the chosen folder when everything is inside one top-level item (Archive Utility, The Unarchiver's default) and a new folder otherwise. Existing items take Ask, Replace, Replace if newer, Keep both or Skip, and folders Merge by default. Ask lists every item that needs a choice, with a choice per row and Apply to all, before anything is written; BetterZip, Finder and File Roller ask one item at a time instead, which hides how many remain. Explorer's per-file comparison of sizes and dates is not shown yet. [Native captures](../../screenshots/zip-extract-into/README.md) (#38) | Presets, filters, metadata restoration, sizes and dates of the existing items in the list |
 | Destination dialog | Standard macOS panel described by BetterZip; OpenZip source fallback | A parented native folder picker chooses the folder, followed by the extraction sheet with scope, placement, conflict choices and layout. An existing item changes only by an explicit choice | Native runtime verification and a fully native extraction-options accessory remain open; the sheet is an explicit current adaptation |
 | Running / cancelled / failed extraction | Documented operations; shared-core safety contract | Actual byte/entry progress, cancellable worker, preserved partial-output report | ETA, independent queued jobs and longer-job cancellation confirmation |
-| Empty document | Owner's `image(20261128-100624).png`, with the current v6 shell reference | Three panes remain present: actual filesystem places, a central dashed archive drop target with native Open action, and the No files selected inspector. The gallery includes the empty state after Close on all three OS families and real Open on macOS | Fresh-process startup and other OS picker interactions are not established by these scenes; older reference chrome is not the target |
+| Empty document | Owner's `image(20261128-100624).png`, with the current v6 shell reference | The empty workspace keeps the Files pane, the archive drop target with Open Archive and New Archive, and an Inspector with a short hint. The gallery shows a fresh macOS startup and the empty state after Close on Windows and Linux | The macOS evidence covers both startup actions. Fresh-process startup and picker interactions for the other platforms remain outside these scenes |
 | Loading / filtered / error | Reference evidence per state, OpenZip where unclear | Clear status, stable selection and focus, honest action availability | Expanded visual inventory across all OS families |
 | Archive comment | [Comments](https://macitbetter.com/library/betterzip/docs/comments/) | With nothing selected, the inspector shows an editable archive comment; a draft offers Cancel and Save, and Save stages the comment for the next archive save, as BetterZip's normal (non-direct) mode does. Written as UTF-8. [Native capture](../../screenshots/zip-archive-comment/README.md) | BetterZip edits the comment in an overlay at the bottom of the preview sidebar; ArcForge uses an inline field in the inspector. Entry comments stay read-only in both |
 | Delete / Undo / Save / Save As | [Delete](https://macitbetter.com/library/betterzip/docs/delete/) and [staged document mode](https://macitbetter.com/library/betterzip/docs/) | Delete updates the classic ZIP workspace and creates an undo step. The toolbar Save button and File > Save (Command-S) replace the opened archive after verification; Save As (Shift-Command-S) uses the system file panel, which confirms an existing name. A source changed by another application is not overwritten; the status bar offers Reopen. macOS uses AppKit menu actions and the window's document-edited indicator. Leaving staged edits asks Save, Don't Save or Cancel in the standard AppKit document alert sheet; File > Revert to Saved reloads after a confirmation. [Native captures](../../screenshots/zip-save-transaction/README.md); [unsaved-changes alert](../../screenshots/zip-document-lifecycle/README.md) | Delete with Filter, save settings and external-editor round trips |

@@ -861,6 +861,14 @@ define_class!(
             self.enqueue(Command::RefreshSelectedPlace);
         }
 
+        // SAFETY: Installed only on the two native startup buttons.
+        #[unsafe(method(runStartupCommand:))]
+        fn startup_command(&self, sender: &NSButton) {
+            if let Some(action) = Action::from_tag(sender.tag()) {
+                self.perform(action);
+            }
+        }
+
         #[unsafe(method(openInspectorPreview:))]
         fn open_inspector_preview(&self, _sender: &NSButton) {
             self.enqueue(Command::OpenPreviewWindow);
@@ -1174,6 +1182,25 @@ impl ShellTarget {
         group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
         group.setAutovalidates(false);
         group.into_super()
+    }
+
+    fn startup_button(&self, label: &str, identifier: &str, action: Action) -> Retained<NSButton> {
+        let button = NSButton::new(self.mtm());
+        let label = NSString::from_str(label);
+        button.setTitle(&label);
+        button.setTag(action as isize);
+        button.setBezelStyle(NSBezelStyle::Push);
+        button.setControlSize(NSControlSize::Large);
+        button.setHidden(true);
+        // SAFETY: NativeShell retains the target through button removal.
+        unsafe {
+            button.setTarget(Some(self));
+            button.setAction(Some(sel!(runStartupCommand:)));
+            let _: () = msg_send![&*button, setAccessibilityLabel: &*label];
+            let identifier = NSString::from_str(identifier);
+            let _: () = msg_send![&*button, setAccessibilityIdentifier: &*identifier];
+        }
+        button
     }
 
     fn inspector_toolbar_group(&self) -> Retained<NSToolbarItem> {
@@ -1814,6 +1841,7 @@ pub struct NativeShell {
     render_view: Retained<NSView>,
     inspector_tabs: Retained<NSControl>,
     inspector_preview: Retained<NSButton>,
+    startup_buttons: [Retained<NSButton>; 2],
     previous_inspector_tab: Cell<u8>,
     files_search: Retained<NSSearchField>,
     files_refresh: Retained<NSButton>,
@@ -1853,6 +1881,11 @@ impl NativeShell {
             .into_iter()
             .find(|window| window_owns_view(window, handle.ns_view.as_ptr().cast_const()))
             .ok_or(AttachError::WindowNotFound)?;
+        if let Some(icon) = NSImage::imageNamed(&NSString::from_str("ArcForge-Running.png")) {
+            // SAFETY: AppKit retains the image, and this runs on the main thread.
+            // The application's bundle icon continues to belong to Finder.
+            unsafe { app.setApplicationIconImage(Some(&icon)) };
+        }
         let previous_menu = app.mainMenu();
         let previous_windows_menu = app.windowsMenu();
         let previous_help_menu = app.helpMenu();
@@ -2039,6 +2072,23 @@ impl NativeShell {
             let _: () = msg_send![&*inspector_preview, setAccessibilityLabel: &*preview_label];
         }
         render_view.addSubview(&inspector_preview);
+        let startup_buttons = [
+            target.startup_button("Open Archive…", "ArcForge.StartupOpenArchive", Action::Open),
+            target.startup_button(
+                "New Archive…",
+                "ArcForge.StartupNewArchive",
+                Action::NewArchive,
+            ),
+        ];
+        // AccessKit owns the WinitView's accessibility children. Siblings
+        // expose the native controls to the window's AppKit accessibility tree.
+        for button in &startup_buttons {
+            frame_view.addSubview_positioned_relativeTo(
+                button,
+                NSWindowOrderingMode::Above,
+                Some(&render_view),
+            );
+        }
         let files_search = NSSearchField::new(mtm);
         let search_label = NSString::from_str("Search Files");
         files_search.setPlaceholderString(Some(&search_label));
@@ -2141,6 +2191,7 @@ impl NativeShell {
             render_view,
             inspector_tabs,
             inspector_preview,
+            startup_buttons,
             previous_inspector_tab: Cell::new(0),
             files_search,
             files_refresh,
@@ -2352,18 +2403,51 @@ impl NativeShell {
         *self.target.ivars().preview_window_title.borrow_mut() = title;
     }
 
+    pub fn update_startup_controls(
+        &self,
+        placements: [Option<([f64; 4], bool)>; 2],
+        enabled: bool,
+    ) {
+        let first_responder = self.window.firstResponder();
+        let mut focus = None;
+        let mut restore_render_focus = false;
+        for (button, placement) in self.startup_buttons.iter().zip(placements) {
+            button.setEnabled(enabled);
+            self.position_workspace_button(button, placement.map(|(bounds, _)| bounds));
+            if enabled && placement.is_some_and(|(_, focus)| focus) {
+                focus = Some(button);
+            }
+            if (!enabled || placement.is_none())
+                && first_responder
+                    .as_ref()
+                    .is_some_and(|responder| std::ptr::addr_eq(&**responder, &**button))
+            {
+                restore_render_focus = true;
+            }
+        }
+        if let Some(button) = focus {
+            self.window.makeFirstResponder(Some(button));
+        } else if restore_render_focus {
+            self.window.makeFirstResponder(Some(&self.render_view));
+        }
+    }
+
     pub fn update_inspector_preview(&self, bounds: Option<[f64; 4]>) {
-        self.inspector_preview.setHidden(bounds.is_none());
+        self.position_workspace_button(&self.inspector_preview, bounds);
+    }
+
+    fn position_workspace_button(&self, button: &NSButton, bounds: Option<[f64; 4]>) {
+        button.setHidden(bounds.is_none());
         if let Some([x, y, width, height]) = bounds {
             let origin = if self.render_view.isFlipped() {
                 y
             } else {
                 self.render_view.bounds().size.height - y - height
             };
-            self.inspector_preview.setFrame(NSRect::new(
-                NSPoint::new(x, origin),
-                NSSize::new(width, height),
-            ));
+            let rect = NSRect::new(NSPoint::new(x, origin), NSSize::new(width, height));
+            // SAFETY: The installed button and its parent share the retained window.
+            let parent = unsafe { button.superview() };
+            button.setFrame(self.render_view.convertRect_toView(rect, parent.as_deref()));
         }
     }
 
@@ -2745,6 +2829,7 @@ impl NativeShell {
 
         let tabs_visible = inspector_visible
             && !state.inspector_in_titlebar
+            && state.inspector_has_archive
             && inspector_width >= 80.0
             && inspector_height >= 48.0;
         self.inspector_tabs.setHidden(!tabs_visible);
@@ -3259,6 +3344,9 @@ impl Drop for NativeShell {
         self.archive_path.removeFromSuperview();
         self.inspector_tabs.removeFromSuperview();
         self.inspector_preview.removeFromSuperview();
+        for button in &self.startup_buttons {
+            button.removeFromSuperview();
+        }
         self.split_view.removeFromSuperview();
         // SAFETY: split_controller is an NSViewController retained by
         // NativeShell and is not installed as the window's content controller.

@@ -1,0 +1,30 @@
+{
+  "product_commit": "65bb0f2b96b984e92c59b33ec392f2c0a24f98aa",
+  "gnome_chooser": {
+    "owned_wayland_request": true,
+    "cancel_response": 1,
+    "request_closed_by_stop": false,
+    "selection_preserved": true,
+    "temporary_copy_released": true,
+    "fixture_unchanged": true,
+    "selected_application_received_expected_bytes": true,
+    "accept_response": 0
+  },
+  "gnome_stop": {
+    "owned_wayland_request": true,
+    "cancel_response": null,
+    "request_closed_by_stop": true,
+    "selection_preserved": true,
+    "temporary_copy_released": true,
+    "fixture_unchanged": true
+  },
+  "plasma_chooser": {
+    "owned_wayland_request": true,
+    "cancel_response": 1,
+    "request_closed_by_stop": false,
+    "selection_preserved": true,
+    "temporary_copy_released": true,
+    "fixture_unchanged": true,
+    "kwin_export_import_and_parent_confirmed": true
+  }
+}

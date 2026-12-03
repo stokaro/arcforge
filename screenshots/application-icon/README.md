@@ -27,3 +27,23 @@ normal macOS enclosure with the chosen artwork. Mac launcher appearance
 variants and older macOS releases still require direct visual checks.
 The [Monolith alternate](../../assets/brand/macos/ArcForge-Monolith.png)
 is stored with the artwork sources.
+
+## Thaw in Finder and Crystal Clear while running
+
+| Capture | Observed artwork |
+| --- | --- |
+| [Finder bundle icon](macos-running/01-finder-bundle-icon.png) | Thaw D7 from the installed bundle, rendered at 512 × 512 through `NSWorkspace.icon(forFile:)`. |
+| [Running Dock tile](macos-running/02-running-dock.png) | Crystal Clear appears to the right of System Settings in the composed Dock. The glass shell shows the background. |
+| [Application switcher](macos-running/03-app-switcher.png) | Crystal Clear appears next to Finder in the composed Cmd+Tab switcher. |
+
+The replay used one packaged copy on macOS 26.7.2 ARM64 (25G332) at 1×.
+The Finder PNG is the system-rendered bundle icon. The Dock and switcher
+PNGs are original screen-region captures at 1024 × 112 and 1024 × 300.
+The package includes the original 1024 × 1024 RGBA Crystal Clear image.
+The Finder catalog and ICNS both encode Thaw.
+
+Product source was `ea1c09f6294150946687624097fb3f90a6eeadbe`. The hosted
+checkout `fd3b0bd0565dbe17b383b90dd6682a6490674426` adds the probe script and
+workflow. The job built and verified the package before launching it. The
+owner also verified the pair on a separate local macOS 27.2.1 launch.
+[Hosted run](https://github.com/stokaro/arcforge/actions/runs/47101979630)

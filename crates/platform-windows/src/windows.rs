@@ -1215,7 +1215,7 @@ pub(super) fn recycle(path: &std::path::Path, owner: Option<OwnerWindow>) -> Res
 pub(super) fn choose_application(
     file: &std::path::Path,
     owner: Option<OwnerWindow>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let _apartment = ComApartment::enter()?;
     let path = wide(&file.to_string_lossy());
     let info = OPENASINFO {
@@ -1230,7 +1230,8 @@ pub(super) fn choose_application(
     // app's own window or null, which Windows does not dereference here.
     let result = unsafe { SHOpenWithDialog(owner, &info) };
     match result {
-        0 | CANCELLED => Ok(()),
+        0 => Ok(true),
+        CANCELLED => Ok(false),
         error => Err(format!("The chooser could not open ({error:#010x})")),
     }
 }

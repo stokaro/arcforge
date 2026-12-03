@@ -1,0 +1,12 @@
+{
+  "both_startup_buttons_exposed" : true,
+  "choice_opens_archive_and_hides_startup_button" : true,
+  "command_n_opens_creation_sheet" : true,
+  "creation_cancel_restores_startup" : true,
+  "harness_commit" : "a4b1b5bc127f6fe98fc0a90ce81b20a089f959f8",
+  "pointer_opens_chooser" : true,
+  "pointer_opens_creation_sheet" : true,
+  "space_opens_chooser" : true,
+  "status" : "passed",
+  "tab_focuses_open" : true
+}

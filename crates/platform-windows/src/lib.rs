@@ -156,12 +156,12 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
 
 /// Show Windows' "How do you want to open this file?" chooser for `file`,
 /// as Explorer's Choose another app does, and open the file with the
-/// application picked there. Choosing nothing is not an error. Blocks until
+/// application picked there. False means the user canceled. Blocks until
 /// the chooser closes, so call it off the event loop.
 pub fn choose_application(
     file: &std::path::Path,
     owner: Option<OwnerWindow>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     #[cfg(windows)]
     {
         windows::choose_application(file, owner)
