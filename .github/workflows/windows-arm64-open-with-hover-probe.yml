@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 5
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify unchanged application source outside the capture feature
         run: git diff --exit-code e47396401fe1ed3100358c109eabf75f3e92dd7d HEAD -- apps crates Cargo.toml Cargo.lock vendor ":(exclude)apps/arcforge/src/capture.rs"
