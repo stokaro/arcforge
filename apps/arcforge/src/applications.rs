@@ -109,6 +109,18 @@ impl arcforge_ui_egui::Applications for Platform {
         listed_for: &str,
         application: &arcforge_ui_egui::Application,
     ) -> Result<(), String> {
+        #[cfg(feature = "native-capture")]
+        if std::env::var("ARCFORGE_PROBE_NOTEPAD_HANDOFF").as_deref() == Ok("1") {
+            let text = path.to_string_lossy();
+            eprintln!(
+                "arcforge Open With path: exists={} utf16_length={} slash={} verbatim={} normalized_slash={:?}",
+                path.is_file(),
+                text.encode_utf16().count(),
+                text.contains('/'),
+                text.starts_with(r"\\?\"),
+                std::path::absolute(path).map(|p| p.to_string_lossy().contains('/'))
+            );
+        }
         arcforge_platform_windows::open_with(path, listed_for, &application.id)
     }
 

@@ -32,7 +32,46 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify the pinned production source outside the capture feature
-        run: git diff --exit-code 7eb477ec4c66486871d38b3690aaf7a80ddc82b3 HEAD -- apps crates Cargo.toml Cargo.lock vendor ":(exclude)apps/arcforge/src/capture.rs"
+        run: git diff --exit-code 7eb477ec4c66486871d38b3690aaf7a80ddc82b3 HEAD -- apps crates Cargo.toml Cargo.lock vendor ":(exclude)apps/arcforge/src/capture.rs" ":(exclude)apps/arcforge/src/applications.rs"
+      - name: Compare Shell parsing of the same synthetic file
+        run: |
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class ShellParsingNameProbe
+          {
+              [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+              private static extern int SHCreateItemFromParsingName(string path, IntPtr context,
+                  ref Guid iid, out IntPtr item);
+              [DllImport("ole32.dll")]
+              private static extern int CoInitializeEx(IntPtr reserved, uint flags);
+              [DllImport("ole32.dll")]
+              private static extern void CoUninitialize();
+              public static string Parse(string path)
+              {
+                  int init = CoInitializeEx(IntPtr.Zero, 2);
+                  if (init < 0 && init != unchecked((int)0x80010106))
+                      throw new COMException("Initializing COM", init);
+                  try
+                  {
+                      var iid = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
+                      int result = SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out IntPtr item);
+                      if (result == 0 && item != IntPtr.Zero) Marshal.Release(item);
+                      return result.ToString("X8");
+                  }
+                  finally { if (init >= 0) CoUninitialize(); }
+              }
+          }
+          '@
+          $folder = Join-Path $env:RUNNER_TEMP 'arcforge-shell-parse-fixture'
+          $null = New-Item -ItemType Directory -Path $folder
+          $native = Join-Path $folder 'Guide.txt'
+          [IO.File]::WriteAllText($native, 'Synthetic archive handoff test')
+          $mixed = $folder + '/Guide.txt'
+          $verbatim = '\\?\' + $native
+          foreach ($case in [ordered]@{ native = $native; mixed = $mixed; verbatim = $verbatim }.GetEnumerator()) {
+            "shape=$($case.Key) exists=$([IO.File]::Exists($case.Value)) hresult=$([ShellParsingNameProbe]::Parse($case.Value))"
+          }
       - name: Install pinned Rust
         run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
