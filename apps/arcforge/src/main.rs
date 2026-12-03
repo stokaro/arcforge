@@ -206,6 +206,8 @@ impl eframe::App for DesktopApp {
         if let Some(capture) = &mut self.capture {
             capture.feed_input(input);
         }
+        #[cfg(target_os = "macos")]
+        ArchiveWorkspace::prepare_macos_pointer_input(context, input);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

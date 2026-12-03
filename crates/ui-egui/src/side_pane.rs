@@ -1,6 +1,69 @@
 use egui::{AsIdSalt, Frame, Panel, PanelState, Ui, UiBuilder};
 use std::sync::Arc;
 
+#[cfg(target_os = "macos")]
+const DIVIDER_PRESS: &str = "macOS pane divider primary press";
+
+#[cfg(target_os = "macos")]
+pub(super) fn prepare_pointer_input(context: &egui::Context, input: &egui::RawInput) {
+    use egui::{Event, Id, Key, PointerButton, ViewportId};
+
+    let press = Id::unique(DIVIDER_PRESS);
+    let distance = Id::unique("macOS divider saved click distance");
+    let saved = context.data_mut(|data| data.remove_temp::<f32>(distance));
+    let root = input.viewport_id == ViewportId::ROOT;
+    if root
+        && (!input.focused
+            || input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    Event::PointerButton {
+                        button: PointerButton::Primary,
+                        pressed: true,
+                        ..
+                    } | Event::Key {
+                        key: Key::Escape,
+                        pressed: true,
+                        ..
+                    }
+                )
+            }))
+    {
+        context.data_mut(|data| data.remove::<bool>(press));
+    }
+    let divider_motion = root
+        && input.focused
+        && context.data(|data| data.get_temp::<bool>(press).unwrap_or_default())
+        && context.input_for(ViewportId::ROOT, |previous| {
+            previous.pointer.primary_down()
+                && previous.pointer.press_origin().is_some_and(|origin| {
+                    input.events.iter().any(|event| {
+                        matches!(event,
+                        Event::PointerMoved(position) if (position.x - origin.x).abs() >= 1.0)
+                    })
+                })
+        });
+    if saved.is_none() && !divider_motion {
+        return;
+    }
+    // Let egui classify the movement before it records the release or updates
+    // its click history. Limit the adjustment to input from the held divider.
+    let original = context.options_mut(|options| {
+        let click_distance = &mut options.input_options.max_click_dist;
+        if let Some(saved) = saved {
+            *click_distance = saved;
+        }
+        let original = *click_distance;
+        if divider_motion {
+            *click_distance = original.min(0.5);
+        }
+        original
+    });
+    if divider_motion {
+        context.data_mut(|data| data.insert_temp(distance, original));
+    }
+}
+
 const MIN_ARCHIVE_WIDTH: f32 = 280.0;
 
 /// Style the renderer-owned Files scroll area. Its virtual rows continue to
@@ -325,6 +388,19 @@ impl SidePane {
                 (pointer.primary_down() || pointer.button_released(primary))
                     && !pointer.button_double_clicked(primary)
             });
+        // Use the handle that egui hit-tested, including the pane's actual
+        // clipping and widgets in other layers. This is egui 0.37's
+        // resize_widget_id for the persistent panel ID.
+        #[cfg(target_os = "macos")]
+        if fraction == 1.0
+            && ui.input(|input| input.focused && input.pointer.primary_pressed())
+            && ui
+                .ctx()
+                .read_response(panel_id.with("__resize"))
+                .is_some_and(|response| response.enabled() && response.is_pointer_button_down_on())
+        {
+            ui.data_mut(|data| data.insert_temp(egui::Id::unique(DIVIDER_PRESS), true));
+        }
         let response = if fraction < 1.0 {
             panel.show(ui, contents)
         } else if macos_divider_drag {
