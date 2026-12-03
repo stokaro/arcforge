@@ -1,0 +1,27 @@
+# AccessKit for secondary windows
+
+ArcForge uses eframe's Glow integration to host its desktop windows. The
+published eframe 0.37.0 crate registers AccessKit for the root window.
+Settings and detached previews run in their own native viewports, so each
+needs an adapter for its own window and event routing.
+
+The local copy under [vendor/eframe](../../vendor/eframe) comes from the
+[eframe 0.37.0 package](https://crates.io/crates/eframe/0.37.0) at upstream
+revision [`3c6eb826`](https://github.com/emilk/egui/tree/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/crates/eframe).
+The original registry package SHA-256 is
+`9c5642501a65ca657d05f00c643a5c14ff2346cb3818032bfe23d58e1f8e5f84`.
+ArcForge retains the package source, data, manifests, provenance, and full
+[upstream MIT terms](../../vendor/eframe/LICENSE-MIT).
+
+The local changes are in
+[`src/native/glow_integration.rs`](../../vendor/eframe/src/native/glow_integration.rs).
+Glow attaches the child adapter while its native window is hidden and restores
+the requested visibility after creation. Events route by the live native
+window ID. Tracking active adapters keeps egui's shared accessibility switch
+enabled while any window still has an accessibility client. The WGPU and web
+integrations retain the upstream implementation.
+
+The [before replay](https://github.com/stokaro/arcforge/actions/runs/47216327448)
+shows the Windows root window exposing controls while the secondary Settings
+window reports zero descendants. This work belongs to
+[#41](https://github.com/stokaro/arcforge/issues/41).
