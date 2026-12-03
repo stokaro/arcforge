@@ -1,4 +1,4 @@
-name: Windows toolbar visibility probe
+name: Desktop toolbar visibility probe
 
 on:
   push:
@@ -8,7 +8,8 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  windows:
+    if: "!contains(github.event.head_commit.message, 'macOS regression')"
     runs-on: windows-2025
     timeout-minutes: 18
     env:
@@ -61,3 +62,37 @@ jobs:
         shell: pwsh
         working-directory: product
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
+
+  macos:
+    if: contains(github.event.head_commit.message, 'macOS regression')
+    runs-on: macos-26
+    timeout-minutes: 18
+    env:
+      PRODUCT_SHA: c8f69d8e4b6aaddddc31ab443266b044b42e42d2
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product
+          persist-credentials: false
+      - name: Build exact desktop source
+        working-directory: product
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo build --locked -p arcforge
+      - name: Exercise the AppKit View menu
+        run: |
+          swiftc scripts/check_macos_toolbar_visibility.swift -o "$RUNNER_TEMP/arcforge-mac-toolbar-probe"
+          "$RUNNER_TEMP/arcforge-mac-toolbar-probe" "$GITHUB_WORKSPACE/product/target/debug/arcforge" "$RUNNER_TEMP/toolbar" "$PRODUCT_SHA"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-toolbar-visibility-arm64
+          path: ${{ runner.temp }}/toolbar/
+          retention-days: 7
+          if-no-files-found: warn
