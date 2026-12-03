@@ -31,8 +31,9 @@ archive does not install these files on extraction.
 
 macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
 as the source for both icon assets. [Monolith](../assets/brand/macos/ArcForge-Monolith.png)
-is an alternate macOS design stored in the repository. Windows and Linux
-use the owner-supplied [SVG](../assets/brand/arcforge.svg).
+is an alternate macOS design. [Crystal Clear](../assets/brand/macos/experiments/crystal-clear/README.md)
+records the transparent icon experiment. Windows and Linux use the
+owner-supplied [SVG](../assets/brand/arcforge.svg).
 To regenerate the checked-in native assets on macOS, run
 `python3 scripts/generate_app_icons.py` with `rsvg-convert`, `sips`,
 `iconutil`, Xcode 27.2's `actool`, and `llvm-rc` available. Pass
