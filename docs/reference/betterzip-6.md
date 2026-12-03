@@ -169,7 +169,8 @@ On Windows and Linux, the archive content surface draws its selected-item
 path above the status strip. The window backend has no host control for this
 in-archive path. The path uses the same selection and folder history as
 AppKit. A single click on a parent moves there, and folders take the same
-move or copy drops as the navigation row. Chevron separators follow the
+move or copy drops as the navigation row. A folder change removes any
+selection that the destination does not show. Chevron separators follow the
 [Windows breadcrumb guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/breadcrumbbar).
 The compact path scrolls toward the selected item when it overflows and
 lets the user scroll back to earlier levels.

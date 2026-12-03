@@ -2844,6 +2844,7 @@ impl ArchiveWorkspace {
                 );
                 self.rows = rows;
                 if changed_only
+                    || (folder != self.applied_folder && self.selection_count() != 0)
                     || matches!(mode, ViewMode::Columns | ViewMode::Icons)
                     || matches!(self.applied_view_mode, ViewMode::Columns | ViewMode::Icons)
                 {
@@ -4379,8 +4380,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Drop selected items that the staged-changes list hides, so Delete,
-    /// Copy or Extract never act on an item the user cannot see.
+    /// Drop selected items hidden by a change of folder or view.
     fn keep_visible_selection(&mut self) {
         let Some(document) = self.document.clone() else {
             return;

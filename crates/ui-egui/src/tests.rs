@@ -1857,6 +1857,26 @@ fn archive_path_follows_the_selected_file_and_opens_its_parent_folder() {
 }
 
 #[test]
+fn opening_an_archive_path_ancestor_clears_a_selection_hidden_in_that_folder() {
+    let fixture = Fixture::new(b"Documents/Notes/Guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.navigate(Some("Documents/Notes/".into()), &context);
+    finish_job(&mut workspace);
+    workspace.native_archive_path_bounds = Some(egui::Rect::ZERO);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+
+    workspace.open_archive_path_level(1, &context);
+    finish_job(&mut workspace);
+
+    assert!(matches!(workspace.rows.as_slice(), [row] if row.folder.is_some()));
+    assert_eq!(workspace.selection_count(), 0);
+    let (_, folders, file) = workspace.native_archive_path().unwrap();
+    assert_eq!(folders, ["fixture.zip", "Documents"]);
+    assert_eq!(file, None);
+}
+
+#[test]
 fn archive_path_keeps_the_sole_selection_after_additive_deselect() {
     let fixture = Fixture::new(b"unused.txt");
     fs::write(
