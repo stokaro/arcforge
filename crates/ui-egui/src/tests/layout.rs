@@ -358,7 +358,9 @@ fn macos_files_material_tracks_the_divider_in_the_current_frame() {
             .get_mut(&egui::ViewportId::ROOT)
             .unwrap()
             .native_pixels_per_point = Some(2.0);
+        ArchiveWorkspace::prepare_macos_pointer_input(&context, &input);
         let mut output = context.run_ui(input, |ui| {
+            ArchiveWorkspace::finish_macos_pointer_input(ui.ctx());
             workspace.show(ui);
             edge = ui.cursor().left();
         });
@@ -381,7 +383,7 @@ fn macos_files_material_tracks_the_divider_in_the_current_frame() {
     };
     render(1280.0, vec![egui::Event::PointerMoved(divider)]);
     render(1280.0, vec![button(divider, true)]);
-    for offset in [-10.5, -24.0, -4.5, 23.5] {
+    for offset in [-1.5, -2.5, -10.5, -24.0, -4.5, 23.5] {
         let cursor = divider + egui::vec2(offset, 0.0);
         let edge = render(1280.0, vec![egui::Event::PointerMoved(cursor)]);
         assert!((edge - cursor.x).abs() <= 1.0, "{edge} vs {cursor:?}");
@@ -390,6 +392,41 @@ fn macos_files_material_tracks_the_divider_in_the_current_frame() {
     let resting = render(1280.0, vec![button(release, false)]);
     assert!(render(740.0, vec![]) < resting);
     assert!((render(1280.0, vec![]) - resting).abs() <= 1.0);
+
+    let mut edge = resting;
+    for _ in 0..2 {
+        let start = egui::pos2(edge, divider.y);
+        render(1280.0, vec![egui::Event::PointerMoved(start)]);
+        render(1280.0, vec![button(start, true)]);
+        let end = start + egui::vec2(-1.5, 0.0);
+        render(1280.0, vec![egui::Event::PointerMoved(end)]);
+        edge = render(1280.0, vec![button(end, false)]);
+        assert!((edge - end.x).abs() <= 1.0, "short drag released at {edge}");
+    }
+
+    context.all_styles_mut(|style| style.animation_time = 0.0);
+    let click = egui::pos2(edge, divider.y);
+    render(1280.0, vec![button(click, true)]);
+    render(1280.0, vec![button(click, false)]);
+    assert!(
+        (render(1280.0, vec![]) - edge).abs() <= 1.0,
+        "one click after a drag must leave the pane open"
+    );
+    let second = click + egui::vec2(1.5, 0.0);
+    render(1280.0, vec![egui::Event::PointerMoved(second)]);
+    render(1280.0, vec![button(second, true)]);
+    render(
+        1280.0,
+        vec![
+            button(second, false),
+            egui::Event::PointerMoved(second + egui::vec2(2.0, 0.0)),
+        ],
+    );
+    assert_eq!(
+        render(1280.0, vec![]),
+        0.0,
+        "a real double-click still closes the pane"
+    );
 }
 
 #[test]

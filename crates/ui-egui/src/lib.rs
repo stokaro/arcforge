@@ -2486,6 +2486,18 @@ impl ArchiveWorkspace {
         [self.native_favorites_width, self.native_inspector_width]
     }
 
+    /// Resolve macOS divider motion before egui classifies clicks and drags.
+    #[cfg(target_os = "macos")]
+    pub fn prepare_macos_pointer_input(context: &egui::Context, input: &egui::RawInput) {
+        side_pane::prepare_pointer_input(context, input);
+    }
+
+    /// Restore the default click distance before laying out any viewport.
+    #[cfg(target_os = "macos")]
+    pub fn finish_macos_pointer_input(context: &egui::Context) {
+        side_pane::restore_click_distance(context);
+    }
+
     pub fn set_native_files_scrollbar_always_visible(&mut self, always_visible: bool) {
         self.native_files_scrollbar_always_visible = always_visible;
     }

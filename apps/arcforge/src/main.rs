@@ -206,6 +206,15 @@ impl eframe::App for DesktopApp {
         if let Some(capture) = &mut self.capture {
             capture.feed_input(input);
         }
+        #[cfg(target_os = "macos")]
+        ArchiveWorkspace::prepare_macos_pointer_input(context, input);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn logic(&mut self, context: &eframe::egui::Context, _frame: &mut eframe::Frame) {
+        // The root pass has consumed the input options. Restore them before
+        // an immediate preview viewport can process its own pointer events.
+        ArchiveWorkspace::finish_macos_pointer_input(context);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
