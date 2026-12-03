@@ -1,0 +1,99 @@
+name: Windows ARM64 held divider reversal
+
+on:
+  push:
+    branches: [probe/windows-arm64-held-divider]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: aarch64-pc-windows-msvc
+      SOURCE: 5a3b6b365af8184ee7182e9a671bf16663bcc7b6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and verify the current main package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code $env:SOURCE HEAD -- apps crates xtask Cargo.toml Cargo.lock vendor
+          if ($LASTEXITCODE -ne 0) { throw 'The probe changed the product source.' }
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download 47187818424 -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Package download failed.' }
+          $zip = Join-Path $dist "$bundle.zip"
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne '014956a4fe3234bd0ad0516797217ab864f42916778dafc2f118abd022a1f5c8') {
+            throw 'The Windows package hash does not match the recorded bundle.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $package = Join-Path $dist $bundle
+          $info = Get-Content -LiteralPath (Join-Path $package 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($info.source_commit -ne $env:SOURCE -or $info.source_dirty -or $info.target -ne $env:TARGET) {
+            throw 'The Windows package does not match the pinned main source.'
+          }
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $captureDirectory = Join-Path $target 'debug'
+          Move-Item -LiteralPath $package -Destination $captureDirectory
+          "ARCFORGE_DIVIDER_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Collapse and reopen both dividers in one held gesture
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'arm64-divider'
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_divider_desktop.ps1 `
+            -Application $env:ARCFORGE_DIVIDER_APP -Output $output
+          $exit = $LASTEXITCODE
+          $log = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
+          if ($exit -ne 0) {
+            Write-Output $log
+            throw 'The native divider probe reported a failure.'
+          }
+          $report = Get-Content -LiteralPath (Join-Path $output 'capture/divider.json') -Raw | ConvertFrom-Json
+          if ($log -notmatch 'Capture process is on the active test desktop' -or
+              $log -notmatch 'Original desktop restored' -or $report.status -ne 'captured' -or
+              $report.dpi -ne 96 -or $report.divider_resize.Count -ne 13) {
+            throw "Could not verify both held gestures: $($report.reason)"
+          }
+          $stages = @{}
+          foreach ($step in $report.divider_resize) { $stages[$step.Action] = $step }
+          foreach ($pane in @('files', 'inspector')) {
+            $index = [int]($pane -eq 'inspector')
+            $startWidth = $stages.initial.PaneWidths[$index]
+            $other = $stages.initial.PaneWidths[1 - $index]
+            foreach ($state in @('narrow-while-held', 'closed-while-held', 'reversed-while-held',
+                                  'closed-again-while-held', 'released', 'restored')) {
+              $step = $stages["$pane-$state"]
+              $width = $step.PaneWidths[$index]
+              if ($step.PaneWidths[1 - $index] -ne $other -or
+                  ($state.EndsWith('while-held') -and $step.Pointer.Count -ne 2) -or
+                  ($state -in @('closed-while-held', 'closed-again-while-held', 'released') -and $width -ne 0) -or
+                  ($state -in @('narrow-while-held', 'reversed-while-held') -and $width -le 0) -or
+                  ($state -eq 'restored' -and [Math]::Abs($width - $startWidth) -gt 3)) {
+                throw "Unexpected divider state for $pane during $state."
+              }
+            }
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "Both dividers collapsed, reopened under the same held press, collapsed again, and returned to their pre-drag widths when reopened from the toolbar." -Encoding UTF8
+      - name: Upload native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-arm64-held-divider
+          path: ${{ runner.temp }}/arm64-divider/
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
