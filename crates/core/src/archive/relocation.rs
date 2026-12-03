@@ -118,6 +118,29 @@ fn copy_then_remove(
             if let Ok(modified) = metadata.modified() {
                 set_modified(&partial, modified);
             }
+            // The source is removed next. A network volume can report a
+            // write error only now, and a power loss must not leave neither
+            // the archive nor its copy, so the copy is flushed first.
+            match fs::OpenOptions::new().write(true).open(&partial) {
+                Ok(file) => file.sync_all(),
+                // `fs::copy` keeps a read-only mode. A read handle flushes on
+                // Unix; Windows needs write access, so such a copy is not
+                // flushed there, as before.
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    if cfg!(unix) {
+                        fs::File::open(&partial).and_then(|file| file.sync_all())
+                    } else {
+                        Ok(())
+                    }
+                }
+                Err(error) => Err(error),
+            }
+            .map_err(|error| {
+                io_error(
+                    "the copy could not be written to its volume, so the archive was kept",
+                    &error,
+                )
+            })?;
             cancel.check()?;
             let copied = digest(&partial, cancel)?;
             let original = digest(source, cancel)?;
@@ -320,6 +343,42 @@ mod tests {
             })
             .collect();
         assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn a_read_only_archive_is_copied_and_flushed_with_its_mode() {
+        let folder = Folder::new();
+        let source = folder.0.join("report.zip");
+        fs::write(&source, b"read-only bytes").unwrap();
+        let mut permissions = fs::metadata(&source).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&source, permissions).unwrap();
+        let metadata = fs::symlink_metadata(&source).unwrap();
+        let destination = folder.0.join("copied.zip");
+        let moved = copy_then_remove(
+            &source,
+            &destination,
+            &metadata,
+            false,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert!(moved.copied);
+        assert_eq!(fs::read(&destination).unwrap(), b"read-only bytes");
+        assert!(fs::metadata(&destination).unwrap().permissions().readonly());
+        // Windows does not delete a read-only file, so the source stays
+        // there and the move says so.
+        if cfg!(unix) {
+            assert_eq!(moved.source_kept, None);
+        }
+        for path in [&source, &destination] {
+            if let Ok(metadata) = fs::metadata(path) {
+                let mut permissions = metadata.permissions();
+                #[allow(clippy::permissions_set_readonly_false)]
+                permissions.set_readonly(false);
+                let _ = fs::set_permissions(path, permissions);
+            }
+        }
     }
 
     #[test]
