@@ -2820,17 +2820,34 @@ impl NativeShell {
             // renderer's divider positions for this frame.
             split_view.layoutSubtreeIfNeeded();
             let scale = self.window.backingScaleFactor().max(1.0);
+            let views = split_view.arrangedSubviews();
+            let origin = split_view.bounds().origin.x;
+            // Consult the arranged views after AppKit has resolved layout. A
+            // settled edge needs no new position write when the other pane
+            // is dragged. A window resize can move either edge between frames.
+            let needs_position = |current: Option<f64>, expected: f64| {
+                current.is_none_or(|current| ((current - origin) - expected).abs() >= 0.25 / scale)
+            };
             if favorites_present {
                 let edge = (favorites_width * scale).round() / scale;
-                split_view.setPosition_ofDividerAtIndex(edge, 0);
+                let current = views.firstObject().map(|view| {
+                    let frame = view.frame();
+                    frame.origin.x + frame.size.width
+                });
+                if needs_position(current, edge) {
+                    split_view.setPosition_ofDividerAtIndex(edge, 0);
+                }
             }
             if inspector_visible {
                 // AppKit places the right pane after the divider rectangle.
                 // Keep that gap underneath the opaque archive, so it cannot
                 // expose the desktop beyond the renderer's one-pixel rule.
                 let edge = ((bounds.size.width - inspector_width) * scale).floor() / scale;
-                let position = (edge - split_view.dividerThickness()).max(0.0);
-                split_view.setPosition_ofDividerAtIndex(position, 1);
+                let current = views.lastObject().map(|view| view.frame().origin.x);
+                if needs_position(current, edge) {
+                    let position = (edge - split_view.dividerThickness()).max(0.0);
+                    split_view.setPosition_ofDividerAtIndex(position, 1);
+                }
             }
             split_view
         };
