@@ -116,12 +116,16 @@ public static class ToolbarDesktop
             frame.Right > GetSystemMetrics(0) || frame.Bottom > GetSystemMetrics(1))
             return false;
         DwmFlush();
-        using var bitmap = new Bitmap(1, 1);
+        // Sample padding away from the caption buttons and status text.
+        using var bitmap = new Bitmap(2, 1);
         using var graphics = Graphics.FromImage(bitmap);
-        graphics.CopyFromScreen(frame.Right - 16, frame.Bottom - 14, 0, 0, bitmap.Size);
-        Color pixel = bitmap.GetPixel(0, 0);
-        return pixel.R > 175 && pixel.G > 175 && pixel.B > 175;
+        var pixelSize = new Size(1, 1);
+        graphics.CopyFromScreen(frame.Right - 15, frame.Top + frame.Height * 3 / 4, 0, 0, pixelSize);
+        graphics.CopyFromScreen(frame.Left + frame.Width / 2, frame.Bottom - 9, 1, 0, pixelSize);
+        return IsLight(bitmap.GetPixel(0, 0)) && IsLight(bitmap.GetPixel(1, 0));
     }
+
+    static bool IsLight(Color pixel) => pixel.R > 175 && pixel.G > 175 && pixel.B > 175;
 
     static Point ScreenPoint(IntPtr hwnd, int x, int y)
     {
