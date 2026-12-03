@@ -1739,6 +1739,20 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
             .find(|(_, node)| node.role() == Role::Row && node.label() == Some(label))
             .expect("visible archive row")
     };
+    let vertical_navigation_gap = |update: &TreeUpdate| {
+        let center_y = |role, text| {
+            let bounds = update
+                .nodes
+                .iter()
+                .find(|(_, node)| {
+                    node.role() == role && node.label().or(node.value()) == Some(text)
+                })
+                .and_then(|(_, node)| node.bounds())
+                .expect("visible navigation control");
+            (bounds.y0 + bounds.y1) / 2.0
+        };
+        center_y(Role::Label, "Outline") - center_y(Role::Button, "fixture.zip")
+    };
     let request = |target_node, action| ActionRequest {
         action,
         target_tree: TreeId::ROOT,
@@ -1754,13 +1768,20 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
     );
     assert_eq!(node.toggled(), None);
     tree(&mut workspace, Some(request(readme, Action::Click)));
-    let (selected_readme, node) = find_row(tree(&mut workspace, None), "README.txt");
+    let wide = tree(&mut workspace, None);
+    assert!(vertical_navigation_gap(&wide).abs() < 5.0);
+    let (selected_readme, node) = find_row(wide, "README.txt");
     assert_eq!(selected_readme, readme);
     assert_eq!(node.is_selected(), Some(true));
     assert_eq!(node.toggled(), None);
 
-    width.set(600.0);
-    let (compact_readme, node) = find_row(tree(&mut workspace, None), "README.txt");
+    width.set(220.0);
+    let compact = tree(&mut workspace, None);
+    assert!(
+        vertical_navigation_gap(&compact) > 20.0,
+        "the view caption wraps below the breadcrumb"
+    );
+    let (compact_readme, node) = find_row(compact, "README.txt");
     assert_eq!(
         compact_readme, readme,
         "wrapping the breadcrumb keeps the row ID"
