@@ -31,7 +31,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native unsaved-changes alert: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux x64 and ARM64 |
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
 | [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
-| [Archive context menus](archive-context-menu/README.md) | The AppKit and Win32 menus for a row, for the open folder and for a row outside the selection (the macOS ring), and the drawn Linux menu |
+| [Archive context menus](archive-context-menu/README.md) | AppKit, Win32, and Linux menus for archive rows and the open folder. Windows ARM64 and x64 Open with icons |
 | [ZIP rename](zip-rename/README.md) | Inline filename editing and the staged result on macOS 26, Windows and Linux |
 | [ZIP filename evidence](zip-name-evidence/README.md) | Verified conflict and explicit local-name selection across seven OS/architecture variants; representative macOS 26 native windows and Windows/Linux client scenes, with artifact/source/fixture provenance and the full verification matrix |
 | [ZIP filename decisions and UTF-8 copies](zip-filename-workflow/README.md) | 30 committed original PNGs from PR #131 covering ten reviewed scenes on macOS 26, Windows and Linux, including actual native Save As panels; all seven native variants have source-bound manifests and scene metadata |
