@@ -102,7 +102,7 @@ public static class ToolbarDesktop
         return new[] { bounds.Right, bounds.Bottom };
     }
 
-    public static void ClickClient(IntPtr hwnd, int x, int y)
+    static Point ScreenPoint(IntPtr hwnd, int x, int y)
     {
         int[] size = ClientSize(hwnd);
         if (x < 0 || y < 0 || x >= size[0] || y >= size[1])
@@ -110,7 +110,24 @@ public static class ToolbarDesktop
         var point = new Point(x, y);
         if (!ClientToScreen(hwnd, ref point))
             throw new Win32Exception(Marshal.GetLastWin32Error());
+        return point;
+    }
+
+    public static void ClickClient(IntPtr hwnd, int x, int y)
+    {
+        var point = ScreenPoint(hwnd, x, y);
         Click(hwnd, point.X, point.Y);
+    }
+
+    public static bool SelectionPainted(IntPtr hwnd, int x, int y)
+    {
+        var point = ScreenPoint(hwnd, x, y);
+        DwmFlush();
+        using var bitmap = new Bitmap(1, 1);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.CopyFromScreen(point, Point.Empty, bitmap.Size);
+        Color pixel = bitmap.GetPixel(0, 0);
+        return pixel.R < 60 && pixel.G >= 60 && pixel.G < 160 && pixel.B > 160;
     }
 
     public static void Click(IntPtr hwnd, int x, int y)
@@ -183,15 +200,6 @@ function Find-Control([IntPtr]$Window, [string]$Name, [switch]$Toolbar) {
     return $null
 }
 
-function Click-Control([IntPtr]$Window, [string]$Name) {
-    $node = Wait-For "enabled $Name control" {
-        $control = Find-Control $Window $Name
-        if ($control -and $control.Current.IsEnabled) { $control }
-    }
-    $bounds = $node.Current.BoundingRectangle
-    [ToolbarDesktop]::Click($Window, [int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))
-}
-
 function Save-Capture([IntPtr]$Window, [string]$Name) {
     $frame = [ToolbarDesktop]::Frame($Window)
     $dpi = [ToolbarDesktop]::GetDpiForWindow($Window)
@@ -205,9 +213,12 @@ function Read-Layout {
     return $data['desktop_toolbar']
 }
 
-function Wait-Customized([IntPtr]$Main) {
-    $null = Wait-For 'Open is shown and Files is hidden in the command strip' {
-        (Find-Control $Main 'Open' -Toolbar) -and -not (Find-Control $Main 'Files' -Toolbar)
+function Wait-Customized([IntPtr]$Main, [double]$DefaultStart) {
+    $null = Wait-For 'the command strip starts with Open and has no Files button' {
+        $open = Find-Control $Main 'Open' -Toolbar
+        $frame = [ToolbarDesktop]::Frame($Main)
+        $open -and [Math]::Abs($open.Current.BoundingRectangle.Left - $frame.Left - $DefaultStart) -le 3 -and
+            -not (Find-Control $Main 'Files' -Toolbar)
     }
 }
 
@@ -222,6 +233,9 @@ function Show-Settings([IntPtr]$Main, [int]$ProcessId) {
         ([ToolbarDesktop]::ClientSize($window) -join 'x') -ne '500x500') {
         throw 'The Settings position map requires the default 500×500 client at 96 DPI.'
     }
+    # Measured in the original frames from run 47213779184 on both targets.
+    [ToolbarDesktop]::ClickClient($window, 100, 19)
+    $null = Wait-For 'the selected Toolbar tab to paint' { [ToolbarDesktop]::SelectionPainted($window, 76, 19) }
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     $children = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     $report.settings_uia = @{
@@ -229,7 +243,6 @@ function Show-Settings([IntPtr]$Main, [int]$ProcessId) {
         descendant_count = $children.Count
         names = @($children | ForEach-Object { $_.Current.Name })
     }
-    [ToolbarDesktop]::ClickClient($window, 100, 19)
     return $window
 }
 
@@ -251,22 +264,24 @@ try {
     $null = Wait-For 'the default Open and Files buttons' {
         (Find-Control $main 'Open' -Toolbar) -and (Find-Control $main 'Files' -Toolbar)
     }
+    $filesButton = Find-Control $main 'Files' -Toolbar
+    $defaultStart = $filesButton.Current.BoundingRectangle.Left - [ToolbarDesktop]::Frame($main).Left
     Save-Capture $main '01-default-toolbar'
     $settings = Show-Settings $main $first.Id
-    Start-Sleep -Milliseconds 250
     Save-Capture $settings '02-toolbar-settings'
-    if ($env:MEASURE_SETTINGS -eq 'true') {
-        [ToolbarDesktop]::Compact($settings)
-        $report.compact_client = [ToolbarDesktop]::ClientSize($settings)
-        Start-Sleep -Milliseconds 250
-        Save-Capture $settings '03-compact-measurement'
-        $report.status = 'measured'
-        return
+    [ToolbarDesktop]::ClickClient($settings, 30, 172)
+    $null = Wait-For 'the Open row selection' { [ToolbarDesktop]::SelectionPainted($settings, 12, 172) }
+    [ToolbarDesktop]::ClickClient($settings, 40, 480)
+    $null = Wait-For 'Open to move ahead of Files' {
+        $value = Read-Layout
+        $value -and $value.items[0].id -eq 'open' -and [ToolbarDesktop]::SelectionPainted($settings, 12, 143)
     }
-    Click-Control $settings 'Open'
-    Click-Control $settings 'Move up'
-    Click-Control $settings 'Show Files'
-    Click-Control $settings 'Text only'
+    [ToolbarDesktop]::ClickClient($settings, 119, 172)
+    $null = Wait-For 'the hidden Files setting' {
+        $value = Read-Layout
+        $value -and $value.items[1].id -eq 'files' -and -not $value.items[1].visible
+    }
+    [ToolbarDesktop]::ClickClient($settings, 272, 79)
     $layout = Wait-For 'the saved reordered and hidden Files settings' {
         $value = Read-Layout
         if ($value -and $value.labels -eq 'text' -and $value.items[0].id -eq 'open' -and
@@ -275,7 +290,7 @@ try {
     $report.custom = $layout
     Save-Capture $settings '03-customized-settings'
     Close-Settings $settings $main
-    Wait-Customized $main
+    Wait-Customized $main $defaultStart
     Save-Capture $main '04-customized-live'
     [ToolbarDesktop]::Key($main, 0x73, 0x12)
     if (-not $first.WaitForExit(8000)) { throw 'The first ArcForge process did not close.' }
@@ -290,17 +305,17 @@ try {
         $handle = [ToolbarDesktop]::Find($second.Id, 'ArcForge')
         if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle) { $handle }
     }
-    Wait-Customized $main
+    Wait-Customized $main $defaultStart
     Save-Capture $main '05-persisted-after-restart'
     $settings = Show-Settings $main $second.Id
     [ToolbarDesktop]::Compact($settings)
-    $report.compact_client = [ToolbarDesktop]::ClientSize($settings)
-    if ($report.compact_client[0] -gt 375 -or $report.compact_client[1] -gt 315) {
-        throw "The Settings client did not reach its compact size: $($report.compact_client -join 'x')."
+    $null = Wait-For 'a 360×300 Settings client with Toolbar selected' {
+        ([ToolbarDesktop]::ClientSize($settings) -join 'x') -eq '360x300' -and
+            [ToolbarDesktop]::SelectionPainted($settings, 76, 19)
     }
-    $null = Wait-For 'Restore defaults in the compact viewport' { Find-Control $settings 'Restore defaults' }
+    $report.compact_client = [ToolbarDesktop]::ClientSize($settings)
     Save-Capture $settings '06-compact-settings'
-    Click-Control $settings 'Restore defaults'
+    [ToolbarDesktop]::ClickClient($settings, 214, 280)
     $layout = Wait-For 'the saved original toolbar defaults' {
         $value = Read-Layout
         if ($value -and $value.labels -eq 'automatic' -and $value.items.Count -eq 9 -and

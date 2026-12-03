@@ -10,7 +10,6 @@ permissions:
 
 env:
   SOURCE: 5a3b6b365af8184ee7182e9a671bf16663bcc7b6
-  MEASURE_SETTINGS: 'true'
 
 jobs:
   replay:
@@ -73,8 +72,7 @@ jobs:
             throw 'The Windows toolbar Settings probe failed.'
           }
           $report = Get-Content -LiteralPath (Join-Path $output 'capture/replay.json') -Raw | ConvertFrom-Json
-          $expected = if ($env:MEASURE_SETTINGS -eq 'true') { 'measured', 3 } else { 'captured', 7 }
-          if ($report.status -ne $expected[0] -or $report.stages.Count -ne $expected[1] -or $report.source -ne $env:SOURCE) {
+          if ($report.status -ne 'captured' -or $report.stages.Count -ne 7 -or $report.source -ne $env:SOURCE) {
             throw 'The Settings replay did not reach its seven verified stages.'
           }
       - name: Upload the original native frames and observation
