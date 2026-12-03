@@ -53,6 +53,9 @@ Usage: arcforge-cli <command> [arguments]
   convert-filenames ZIP --dry-run [--entry ID]      Review the complete conversion plan
   create [PATH...] (--output ZIP | --separate-into DIR) [--compression stored|deflate]
                              Create one ZIP or a ZIP for each selected input
+  create FILE --output FILE --format FORMAT [--level N]
+                             Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
+                             Brotli or lzip stream
   portable-cleanup ZIP --dry-run [--output ZIP | --in-place]
   portable-cleanup ZIP (--output ZIP | --in-place) --expect-plan ID
                              Remove only the reviewed portable metadata artifacts
@@ -111,7 +114,12 @@ Options:
   --text TEXT                New archive comment, saved as UTF-8 (comment)
   --text-file FILE           Read the new archive comment from a UTF-8 text file
   --clear                    Remove the archive comment
-  --format FORMAT            Listing format: csv (default) or text (escaped TSV)
+  --format FORMAT            Listing format: csv (default) or text (escaped TSV);
+                             create: zip (default), gzip, zlib, bzip2, xz, zstd,
+                             brotli or lzip
+  --level N                  create: Deflate 1-9 (default 6); for a stream, the
+                             format's range: gzip, zlib, bzip2 1-9; xz, lzip 0-6;
+                             zstd 1; brotli 0-11
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
   --dry-run                  Preview creation, extraction or ZIP edits without writing
@@ -1244,6 +1252,17 @@ fn update_plan_output(
 /// One line per planned item, then the counts. With `problems_only`, only
 /// the items that stop the save.
 fn plan_text(plan: &InputPlan, summary: &PlanSummary, problems_only: bool) -> String {
+    plan_rows(plan, summary, problems_only, true)
+}
+
+/// The plan's rows and summary; `zip_metadata` adds what each row's disk
+/// metadata becomes in a ZIP record.
+fn plan_rows(
+    plan: &InputPlan,
+    summary: &PlanSummary,
+    problems_only: bool,
+    zip_metadata: bool,
+) -> String {
     use std::fmt::Write as _;
 
     let mut text = String::new();
@@ -1262,7 +1281,7 @@ fn plan_text(plan: &InputPlan, summary: &PlanSummary, problems_only: bool) -> St
         if let Some(note) = note {
             text.push_str(&format!(" ({})", escape_display(&note)));
         }
-        if let Some(metadata) = item.metadata_description() {
+        if zip_metadata && let Some(metadata) = item.metadata_description() {
             let _ = write!(text, " · {metadata}");
         }
         text.push('\n');
@@ -1507,6 +1526,8 @@ fn archive_operation(
             json_output(&serde_json::json!({"kind":"list","data":snapshot}))
         }
         ArchiveOperation::List => {
+            // ZIP lists its method number; another provider, its codec.
+            let zip = snapshot.capabilities().provider.starts_with("zip");
             let mut text = format!(
                 "Snapshot: {}\nMetadata revision: {}\nID\tSize\tPacked\tMethod\tName status\tName\n",
                 snapshot.id, snapshot.metadata_revision
@@ -1523,7 +1544,10 @@ fn archive_operation(
                     entry
                         .recorded_packed_size()
                         .map_or_else(|| "?".into(), |size| size.to_string()),
-                    entry.compression_method,
+                    match entry.container.codec.as_deref() {
+                        Some(codec) if !zip => codec.to_owned(),
+                        _ => entry.compression_method.to_string(),
+                    },
                     entry.name.state,
                     escape_display(&entry.name.display)
                 );
@@ -1605,10 +1629,30 @@ fn archive_operation(
                 .iter()
                 .filter(|entry| entry.encrypted)
                 .count();
+            // A format that records no size, such as gzip, has no total;
+            // it is never shown as 0.
+            let uncompressed = snapshot
+                .entries
+                .iter()
+                .all(|entry| entry.recorded_size().is_some())
+                .then_some(snapshot.uncompressed_size);
+            // Read-only means no edit can be staged, whether or not the
+            // format can be created.
+            let editable = format.operations.iter().any(|operation| {
+                matches!(
+                    operation,
+                    ArchiveCapability::Delete
+                        | ArchiveCapability::Rename
+                        | ArchiveCapability::EditComment
+                        | ArchiveCapability::NewFolder
+                        | ArchiveCapability::AddFiles
+                        | ArchiveCapability::CopyEntries
+                )
+            });
             if options.json {
                 json_output(&serde_json::json!({"kind":"info","data":{
                     "snapshot_id":snapshot.id,"metadata_revision":snapshot.metadata_revision,"source":snapshot.source,"format":format.id,
-                    "entry_count":snapshot.entries.len(),"compressed_size":snapshot.compressed_size,"uncompressed_size":snapshot.uncompressed_size,
+                    "entry_count":snapshot.entries.len(),"compressed_size":snapshot.compressed_size,"uncompressed_size":uncompressed,
                     "provisional_names":provisional,"conflicting_or_invalid_names":unresolved,"encrypted_entries":encrypted,
                     "comment_hex":snapshot.comment_hex,"warnings":snapshot.warnings,"filename_policy":snapshot.policy,"providers":diagnostics().providers,
                     "capabilities":capabilities,
@@ -1633,7 +1677,7 @@ fn archive_operation(
                             .collect::<Vec<_>>()
                             .join(", "),
                         snapshot.entries.len(),
-                        snapshot.uncompressed_size,
+                        uncompressed.map_or_else(|| "Unknown".into(), |bytes| bytes.to_string()),
                         snapshot.compressed_size,
                         properties.selection.records,
                         properties.selection.original_bytes,
@@ -1643,8 +1687,14 @@ fn archive_operation(
                         properties
                             .header_encrypted
                             .map_or_else(|| "Unknown".into(), |encrypted| encrypted.to_string()),
-                        if format.write { "no" } else { "yes" },
-                    ),
+                        if editable { "no" } else { "yes" },
+                    ) + &properties
+                        .format_details
+                        .iter()
+                        .map(|detail| {
+                            format!("{}: {}\n", detail.label, escape_display(&detail.value))
+                        })
+                        .collect::<String>(),
                 }
             }
         }

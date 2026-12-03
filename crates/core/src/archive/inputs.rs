@@ -756,6 +756,16 @@ impl NewArchiveInputs {
         &self.0
     }
 
+    /// The selected file when the plan holds exactly one file and nothing
+    /// else, the only plan a single-file stream can be written from.
+    pub fn single_file(&self) -> Option<&std::path::Path> {
+        let mut staged = self.staged();
+        match (staged.next(), staged.next()) {
+            (Some((_, input)), None) if !input.directory => Some(&input.source),
+            _ => None,
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn forget_modified_time(&mut self, name: &str) {
         self.0

@@ -237,6 +237,9 @@ pub enum NameProvenance {
     StagedDiskInput,
     StagedUtf8Conversion,
     EscapedBytes,
+    /// Derived from the compressed file's own name, for a single-file
+    /// stream whose format stores no name, or whose stored name is not used.
+    SourceName,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]

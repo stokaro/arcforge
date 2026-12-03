@@ -1853,9 +1853,14 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::CreateSources { folders: true } => {
                     "Choose Folders for New Archive".into()
                 }
-                NativePickerPurpose::CreateDestination { separate: false } => {
-                    "Create ZIP Archive".into()
-                }
+                NativePickerPurpose::CreateDestination { separate: false } => self
+                    .new_archive
+                    .as_ref()
+                    .and_then(new_archive::NewArchive::stream_destination)
+                    .map_or_else(
+                        || "Create ZIP Archive".into(),
+                        |(format, _)| format!("Create {} File", format.name()),
+                    ),
                 NativePickerPurpose::CreateDestination { separate: true } => {
                     "Choose Folder for New ZIP Archives".into()
                 }
@@ -1922,9 +1927,21 @@ impl ArchiveWorkspace {
                     Files { multiple: false }
                 }
                 NativePickerPurpose::CreateDestination { separate: false } => {
-                    filter = Some(("ZIP archive".into(), "zip".into()));
-                    Save {
-                        name: "Untitled.zip".into(),
+                    match self
+                        .new_archive
+                        .as_ref()
+                        .and_then(new_archive::NewArchive::stream_destination)
+                    {
+                        Some((format, name)) => {
+                            filter = Some((format.label().into(), format.extension().into()));
+                            Save { name }
+                        }
+                        None => {
+                            filter = Some(("ZIP archive".into(), "zip".into()));
+                            Save {
+                                name: "Untitled.zip".into(),
+                            }
+                        }
                     }
                 }
                 NativePickerPurpose::SaveAs => {
@@ -6841,8 +6858,8 @@ impl ArchiveWorkspace {
                         _ => {
                             centered_heading(ui, "Archive metadata");
                             ui.add_space(18.0);
-                            let rows =
-                                [
+                            let mut rows: Vec<(&str, String)> =
+                                Vec::from([
                                     (
                                         "Provider",
                                         format!(
@@ -6880,7 +6897,16 @@ impl ArchiveWorkspace {
                                             "Unavailable".into()
                                         },
                                     ),
-                                ];
+                                ]);
+                            // Facts only this format has, such as a gzip
+                            // header's stored name or an XZ stream's check.
+                            rows.extend(
+                                document
+                                    .properties
+                                    .format_details
+                                    .iter()
+                                    .map(|detail| (detail.label, bounded_display(&detail.value))),
+                            );
                             macos_inspector_card(ui, &rows);
                             ui.add_space(12.0);
                             if self.selected_preview_entry(document).is_some() {
@@ -7189,7 +7215,7 @@ impl ArchiveWorkspace {
                 }
                 ui.small("Choices open a full-path review before Apply. Interpretation preserves original archive bytes.");
                 ui.label(format!("Entry ID: {}", entry.id));
-                ui.label(format!("Method: {}", method_name(entry.compression_method)));
+                ui.label(format!("Method: {}", method_label(entry)));
                 ui.label(format!("Encrypted: {}", if entry.encrypted { "Yes" } else { "No" }));
                 let properties = arcforge_core::archive::entry_properties(&document.snapshot, entry);
                 ui.label(format!("Payload reading: {}", if properties.payload_read_supported { "Supported, subject to validation and limits" } else { "Unavailable" }));
@@ -10335,11 +10361,16 @@ fn archive_label(path: &Path) -> String {
     native_path::bounded(Path::new(path.file_name().unwrap_or(OsStr::new("Archive"))))
 }
 
-fn method_name(method: u16) -> String {
-    match method {
-        0 => "Stored".into(),
-        8 => "Deflate".into(),
-        value => format!("Method {value}"),
+/// The codec an entry's data uses, from the provider-neutral facts when
+/// the provider records one, so a stream never shows as ZIP Stored.
+fn method_label(entry: &ArchiveEntry) -> Cow<'_, str> {
+    match entry.container.codec.as_deref() {
+        Some(codec) => arcforge_core::archive::codec_label(codec),
+        None => Cow::Owned(match entry.compression_method {
+            0 => "Stored".into(),
+            8 => "Deflate".into(),
+            value => format!("Method {value}"),
+        }),
     }
 }
 

@@ -45,6 +45,9 @@ fn capture_checked(
         "58-new-archive-destination" | "59-new-archive-error" => {
             Some(("ChooseDestination", "Choose Destination…"))
         }
+        "66-new-stream-format" => Some(("StreamXz", "XZ")),
+        "67-new-stream-level" => Some(("StreamLevel0", "Level 0")),
+        "68-new-stream-review" => Some(("ChooseStreamDestination", "Choose Destination…")),
         _ => None,
     };
     let buttons = alert_buttons(observed);

@@ -117,6 +117,12 @@ pub enum Scene {
     NewArchiveDestination,
     NewArchiveError,
     NewArchiveCreated,
+    /// The same one-file plan as a single-file stream: the format, its
+    /// level and the review, then the verified `.xz` with its Info.
+    NewStreamFormat,
+    NewStreamLevel,
+    NewStreamReview,
+    NewStreamCreated,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -192,6 +198,10 @@ impl Scene {
         Self::NewArchiveDestination,
         Self::NewArchiveError,
         Self::NewArchiveCreated,
+        Self::NewStreamFormat,
+        Self::NewStreamLevel,
+        Self::NewStreamReview,
+        Self::NewStreamCreated,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -265,6 +275,10 @@ impl Scene {
             Self::NewArchiveDestination => "58-new-archive-destination",
             Self::NewArchiveError => "59-new-archive-error",
             Self::NewArchiveCreated => "60-new-archive-created",
+            Self::NewStreamFormat => "66-new-stream-format",
+            Self::NewStreamLevel => "67-new-stream-level",
+            Self::NewStreamReview => "68-new-stream-review",
+            Self::NewStreamCreated => "69-new-stream-created",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -310,6 +324,9 @@ impl Scene {
                 | Self::NewArchiveCompatibility
                 | Self::NewArchiveDestination
                 | Self::NewArchiveError
+                | Self::NewStreamFormat
+                | Self::NewStreamLevel
+                | Self::NewStreamReview
         )
     }
 
@@ -402,6 +419,23 @@ pub struct ReadyNewArchive {
     pub alert: Option<ReadyInputAlert>,
     pub error: Option<String>,
     pub status: String,
+    /// The opened single-file stream and the Info tab that shows it.
+    pub stream: Option<ReadyStream>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyStream {
+    pub provider: String,
+    pub format: String,
+    pub entries: Vec<String>,
+    /// The entry's codec, as the Method column shows it.
+    pub codec: Option<String>,
+    /// Whether the entry's size is recorded; the list shows Unknown if not.
+    pub size_recorded: bool,
+    pub inspector_tab: u8,
+    pub inspector_visible: bool,
+    /// The format's own Info rows, as "Label: value".
+    pub format_details: Vec<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1294,6 +1328,12 @@ impl ArchiveWorkspace {
             | Scene::NewArchiveError
             | Scene::NewArchiveCreated => {
                 return self.prepare_new_archive_capture(scene, context, saved_copy);
+            }
+            Scene::NewStreamFormat
+            | Scene::NewStreamLevel
+            | Scene::NewStreamReview
+            | Scene::NewStreamCreated => {
+                return self.prepare_new_stream_capture(scene, context, saved_copy);
             }
             _ => {}
         }

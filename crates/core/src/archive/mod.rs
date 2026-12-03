@@ -26,6 +26,7 @@ mod recovery;
 mod registry;
 mod relocation;
 mod rewrite_metadata;
+pub mod stream;
 pub mod support;
 mod utf8;
 mod zip_metadata;

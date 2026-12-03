@@ -3,15 +3,16 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::{
-    CancellationToken, CreateCompression, CreateOptions, InputLimits, StreamLimits,
+    CancellationToken, CreateCompression, CreateFormat, CreateOptions, InputLimits, StreamLimits,
     ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation, create_archive,
     create_archive_batch, escape_display, plan_create_batch, plan_new_archive_inputs,
 };
 
 use super::{
-    Output, STREAM_LIMIT_OPTIONS, archive_error, json_output, plan_text, set_stream_limit,
-    usage_error, write_metadata_policy,
+    Output, STREAM_LIMIT_OPTIONS, archive_error, json_output, plan_rows, plan_text,
+    set_stream_limit, usage_error, write_metadata_policy,
 };
 
 struct Request {
@@ -51,20 +52,49 @@ fn combined(request: &Request, output: &Path) -> Output {
     if request.dry_run {
         let blocked =
             check_creation(&sources, output, &request.options, &request.limits, &cancel).err();
+        // A stream stores only data, so the plan's ZIP metadata mapping does
+        // not apply; the stream policy says what is dropped.
+        let stream = matches!(request.options.format, CreateFormat::Stream(_));
+        let policy = if stream {
+            Some(STREAM_CREATE_POLICY)
+        } else {
+            plan.metadata_policy
+        };
         return if request.json {
+            let mut plan_json = serde_json::to_value(plan).unwrap_or_default();
+            if stream && let Some(fields) = plan_json.as_object_mut() {
+                fields.remove("metadata_policy");
+                if let Some(items) = fields
+                    .get_mut("items")
+                    .and_then(|items| items.as_array_mut())
+                {
+                    for item in items.iter_mut().filter_map(|item| item.as_object_mut()) {
+                        item.remove("metadata");
+                    }
+                }
+            }
             json_output(&serde_json::json!({
                 "kind": "create-plan",
                 "data": {
                     "destination": output.to_string_lossy(),
                     "options": request.options,
                     "blocked": blocked,
-                    "plan": plan,
+                    "plan": plan_json,
+                    "metadata_policy": policy,
                     "summary": summary,
                 }
             }))
         } else {
-            let mut text = plan_text(plan, &summary, false);
-            write_metadata_policy(&mut text, plan.metadata_policy);
+            let mut text = plan_rows(plan, &summary, false, !stream);
+            if let CreateFormat::Stream(options) = request.options.format {
+                let _ = writeln!(
+                    text,
+                    "One file as {} level {}, without a ZIP.",
+                    options.format.name(),
+                    options.level
+                );
+            }
+            write_metadata_policy(&mut text, policy);
             if let Some(error) = blocked {
                 let _ = writeln!(text, "{}", escape_display(&error.to_string()));
             }
@@ -90,13 +120,22 @@ fn combined(request: &Request, output: &Path) -> Output {
         })),
         Ok(created) => {
             let report = created.report;
-            let mut text = format!(
-                "Created {} with {} files and {} folders ({} bytes).\n",
-                escape_display(&report.destination),
-                report.files,
-                report.folders,
-                report.bytes_written
-            );
+            let mut text = match request.options.format {
+                CreateFormat::Zip => format!(
+                    "Created {} with {} files and {} folders ({} bytes).\n",
+                    escape_display(&report.destination),
+                    report.files,
+                    report.folders,
+                    report.bytes_written
+                ),
+                CreateFormat::Stream(stream) => format!(
+                    "Created {} from one file: {} level {}, {} bytes.\n",
+                    escape_display(&report.destination),
+                    stream.format.name(),
+                    stream.level,
+                    report.bytes_written
+                ),
+            };
             if report.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", report.skipped);
             }
@@ -195,8 +234,10 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut output = None;
     let mut options = CreateOptions::default();
     let mut limits = StreamLimits::default();
-    let mut stored = false;
+    let mut stored = None;
     let mut level = None;
+    let mut format = None;
+    let mut size = false;
     let mut json = false;
     let mut dry_run = false;
     let mut seen = BTreeSet::new();
@@ -239,23 +280,24 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     Destination::Separate(path)
                 });
             }
+            "--format" => format = Some(create_format(value()?.to_str())?),
             "--compression" => {
-                stored = match value()?.to_str() {
+                stored = Some(match value()?.to_str() {
                     Some("stored") => true,
                     Some("deflate") => false,
                     _ => return Err("--compression must be stored or deflate".into()),
-                };
+                });
             }
             "--level" => {
                 level = Some(
                     value()?
                         .to_str()
-                        .and_then(|text| text.parse::<u8>().ok())
-                        .filter(|value| ZIP_DEFLATE_LEVELS.contains(value))
-                        .ok_or_else(|| "--level must be an integer from 1 to 9".to_owned())?,
+                        .and_then(|text| text.parse::<u32>().ok())
+                        .ok_or_else(|| "--level must be an integer".to_owned())?,
                 );
             }
             "--size" => {
+                size = true;
                 options.size_mode = match value()?.to_str() {
                     Some("classic") => ZipSizeMode::Classic,
                     Some("auto") => ZipSizeMode::AllowZip64,
@@ -269,16 +311,52 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         }
     }
 
-    options.compression = if stored {
-        if level.is_some() {
-            return Err("--level applies only to Deflate".into());
+    match format {
+        None | Some(None) => {
+            options.compression = if stored == Some(true) {
+                if level.is_some() {
+                    return Err("--level applies only to Deflate".into());
+                }
+                CreateCompression::Stored
+            } else {
+                CreateCompression::Deflate {
+                    level: match level {
+                        None => 6,
+                        Some(level) => u8::try_from(level)
+                            .ok()
+                            .filter(|level| ZIP_DEFLATE_LEVELS.contains(level))
+                            .ok_or_else(|| "--level must be an integer from 1 to 9".to_owned())?,
+                    },
+                }
+            };
         }
-        CreateCompression::Stored
-    } else {
-        CreateCompression::Deflate {
-            level: level.unwrap_or(6),
+        Some(Some(stream)) => {
+            if stored.is_some() || size {
+                return Err("--compression and --size apply to ZIP only".into());
+            }
+            if matches!(output, Some(Destination::Separate(_))) {
+                return Err("--separate-into writes ZIPs only; a stream holds one file".into());
+            }
+            let levels = stream.levels().unwrap_or(0..=0);
+            let level = level.unwrap_or_else(|| stream.default_level().unwrap_or(0));
+            if !levels.contains(&level) {
+                return Err(if levels.start() == levels.end() {
+                    format!("{} offers --level {} only", stream.name(), levels.start())
+                } else {
+                    format!(
+                        "{} --level must be an integer from {} to {}",
+                        stream.name(),
+                        levels.start(),
+                        levels.end()
+                    )
+                });
+            }
+            options.format = CreateFormat::Stream(StreamWriteOptions {
+                format: stream,
+                level,
+            });
         }
-    };
+    }
     Ok(Request {
         sources,
         output: output
@@ -288,4 +366,34 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         json,
         dry_run,
     })
+}
+
+/// `zip`, or a stream format this build writes.
+fn create_format(text: Option<&str>) -> Result<Option<StreamFormat>, String> {
+    let text = text.unwrap_or_default();
+    if text == "zip" {
+        return Ok(None);
+    }
+    let writable: Vec<_> = StreamFormat::ALL
+        .into_iter()
+        .filter(|format| format.writes())
+        .collect();
+    match StreamFormat::ALL
+        .into_iter()
+        .find(|format| format.id() == text)
+    {
+        Some(format) if format.writes() => Ok(Some(format)),
+        Some(format) => Err(format!(
+            "ArcForge reads {}s and does not write them",
+            format.label()
+        )),
+        None => Err(format!(
+            "--format must be zip, {}",
+            writable
+                .iter()
+                .map(|format| format.id())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
 }

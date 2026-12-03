@@ -412,7 +412,7 @@ impl<'a> TestRun<'a> {
             )),
             Ok(_) => Ok((
                 EntryVerdict::Unsupported {
-                    reason: "the entry has no CRC to check".into(),
+                    reason: "nothing in the archive checks this entry's data".into(),
                 },
                 None,
             )),

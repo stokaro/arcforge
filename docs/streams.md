@@ -1,0 +1,112 @@
+# Single-file compressed streams
+
+ArcForge opens a file compressed on its own as a document with one file. The formats are gzip, zlib, bzip2, XZ, LZMA (`.lzma`), Zstandard, Brotli, lzip and Unix compress (`.Z`). It writes gzip, zlib, bzip2, XZ, Zstandard, Brotli and lzip from one selected file. The built-in provider is `stream-rs` (`crates/core/src/archive/stream`). Its codecs are pure Rust crates pinned in `Cargo.lock`, and no C library is linked. The [format support page](formats.md) lists the status of each operation, generated from the same records the code is checked against.
+
+| Format | Codec crate | Recognized by | Check | Writes |
+| --- | --- | --- | --- | --- |
+| gzip | flate2 1.1.11 (miniz_oxide) | `1F 8B 08` | CRC-32 and ISIZE per member | levels 1–9, default 6 |
+| zlib | flate2 1.1.11 | `.zz` name and a valid header | Adler-32 | levels 1–9, default 6 |
+| bzip2 | bzip2 0.6.1 (libbz2-rs-sys) | `BZh1`–`BZh9` | block and stream CRCs | levels 1–9, default 9 |
+| XZ | lzma-rust2 0.26.0 | XZ stream header | each stream's check type, and every index record | presets 0–6, default 6, CRC64 |
+| LZMA | lzma-rust2 0.26.0 | `.lzma` name and a valid header | none | read only |
+| Zstandard | ruzstd 0.9.1 | frame or skippable-frame magic | content checksum when present, and the recorded content size | fastest level only |
+| Brotli | brotli 9.1.3 | `.br` name and a first byte that is not the large-window code | none | levels 0–11, default 9 |
+| lzip | lzma-rust2 0.26.0 | `LZIP`; version 1 is decoded, another is unsupported | CRC-32, data size, member size | presets 0–6, default 6 |
+| compress | ArcForge's own LZW decoder | `1F 9D` | none | read only |
+
+lzma-rust2 is built without its `optimization` feature, so it contains no unsafe code. The LZW decoder follows the classic `compress` 4.2 decoder that ncompress keeps.
+
+## Routes and fallbacks
+
+The claims follow the backend each crate actually compiles, not its name. flate2 uses its `rust_backend` feature, so Deflate and zlib's Adler-32 run in miniz_oxide 0.9.1 and gzip's CRC-32 in crc32fast; zlib-rs, zlib-ng and the C zlib are not compiled. bzip2 0.6.1 builds libbz2-rs-sys 0.2.7, a Rust implementation behind the libbzip2 API, not the C library. lzma-rust2 implements LZMA, LZMA2, XZ and lzip itself, and sha2 computes the XZ SHA-256 check. ruzstd 0.9.1 and brotli 9.1.3 with brotli-decompressor 6.4.1 are Rust in both directions.
+
+Three capabilities have no Rust route at these versions, and each has a known native fallback that ArcForge does not link:
+
+- Zstandard levels above the fastest, and decoding frames that name a dictionary: the `zstd` crate over the C libzstd would provide both, at the cost of a C build on all six targets and unsafe FFI. [#380](https://github.com/stokaro/arcforge/issues/380) decides between that and newer ruzstd releases.
+- XZ and lzip presets 7 to 9: lzma-rust2 supports them, but they need 186 to 674 MiB to compress, so the limit is memory, not the backend. liblzma would need the same.
+- Raw Deflate and raw LZMA2: every backend decodes them, but nothing in the data identifies them ([#378](https://github.com/stokaro/arcforge/issues/378)).
+
+LZMA and compress writing is left out by choice, not for lack of a route: neither format checks its data, and XZ and gzip replace them.
+
+## Detection
+
+Signatures are checked first. Brotli, zlib and `.lzma` have no reliable signature, so the registry consults a provider's `recognizes_name` only when no provider recognizes the first 512 bytes. A suffix therefore never overrides a signature, and these three formats are never chosen from content alone. A `.zz` file must also start with a valid zlib header and a `.lzma` file with valid properties. A `.br` file may start with any byte except the one window code RFC 7932 leaves invalid (low bits `0010001`, used by large-window Brotli), so the suffix is what chooses Brotli. Raw Deflate and raw LZMA2 data are not opened at all, because nothing identifies them ([#378](https://github.com/stokaro/arcforge/issues/378)).
+
+## The one entry
+
+The entry is named after the compressed file without the format's suffix, compared without case: `notes.txt.gz` holds `notes.txt`. A short TAR suffix gives a TAR name: `backup.tgz`, `.tbz`, `.tbz2`, `.tb2`, `.txz`, `.tzst` and `.taz` hold `backup.tar`. A file without a known suffix gets `.out` appended, as `gzip -d` refuses such a name. The name is ArcForge's own, so it is made one that extraction accepts on every system, rather than refusing the extraction: control characters, path separators and the characters Windows reserves (`< > : " | ? *`) become `_`, trailing dots and spaces are dropped, a Windows device name such as `con.txt` gets a leading `_`, the result is limited to 255 bytes, and an empty result becomes `payload`. `backup-10:15.sql.gz` therefore holds `backup-10_15.sql`. The name has provenance `source_name`. A name, time or comment stored in a gzip header is shown in Info and never decides where output goes.
+
+The size is recorded only by XZ (every stream's index), lzip (every member's trailer) and an `.lzma` header that declares it. For the other formats the size is unknown until the stream is read, so it is shown as Unknown, `?` or an empty field, never 0; `info` prints `Uncompressed bytes: Unknown` and `info --json` has `uncompressed_size: null`. In `list --json` an entry's ZIP-shaped fields (`size`, `crc32`, `compression_method` and the raw fields) are zero or empty for a stream, which has no ZIP record; its `container` object holds what the stream records, with `null` for an unknown size ([container entry model](architecture.md#container-entry-model)). gzip's ISIZE is not used as the size: it holds the last member's size modulo 4 GiB. The packed size is the file's length. A CRC-32 is listed only for a single-member lzip file, where it covers the whole payload. The entry's codec (`deflate`, `bzip2`, `lzma2`, `lzma`, `zstd`, `brotli` or `lzw`) is what the Method column and `list` show.
+
+## Reading and its results
+
+Preview, Hash, Test and Extract decode the whole stream from its start. Concatenated members are decoded in order for gzip, bzip2, XZ, lzip and Zstandard, and Zstandard skippable frames are skipped. zlib, LZMA, Brotli and compress hold one stream. Decoding ends with one typed result:
+
+| Result | Meaning | Reported as |
+| --- | --- | --- |
+| Truncated | The input ended inside a header, member, frame or trailer. A file that ends inside its signature is truncated too. | invalid archive |
+| Trailing data | Bytes follow the last complete member, with their offset where it is known. Only XZ stream padding, in groups of four zero bytes, is accepted; any other count of zero bytes after XZ, and zero bytes after gzip data, are trailing data. | invalid archive |
+| Check mismatch | A named check failed: gzip CRC-32 or ISIZE, zlib Adler-32, lzip CRC-32, data size or member size, a Zstandard content checksum or frame content size, an XZ check, or an XZ index record that does not match its block. libbzip2 reports a CRC mismatch like other damage. | invalid archive |
+| Damaged | The data does not decode. | invalid archive |
+| Needs dictionary | A zlib stream with a preset dictionary (its Adler-32 is named) or a Zstandard frame with a dictionary ID ([#380](https://github.com/stokaro/arcforge/issues/380)). | unsupported |
+| Unsupported | A valid feature the decoder does not handle, such as compress codes wider than 16 bits, an XZ filter lzma-rust2 does not implement, or an lzip version other than 1. | unsupported |
+| Limit | A budget below was reached. | limit exceeded |
+| Canceled, source changed, I/O | As for every provider. | the matching error |
+
+Test reports an entry as verified only when a check in the format covered all of its data. A Brotli, LZMA or compress file, an XZ file with any stream of check type None and a Zstandard file with any frame without a content checksum decode cleanly but test as unverified, and Hash prints no digest for them. A truncated compress file reads as a shorter one, because the format records no size. An `.lzma` header that declares the size may also be followed by an end marker, as liblzma accepts.
+
+## Budgets
+
+The decoder enforces these budgets while it reads, and checks cancellation between reads:
+
+- Decoded bytes: the preview limit for Preview, and the extraction limits per entry and in total for Extract. When the size is recorded (XZ, lzip, `.lzma`), a size over the limit is refused before a destination is created. Test and Hash write nothing, so, as for ZIP, their output is capped only by a recorded size. A stream that records none is bounded by the test's one-hour time budget and Cancel, and progress shows the bytes decoded.
+- Input bytes: the read budget. A failed decode still spends what it read.
+- Time: the deadline of the operation that reads. Opening and Preview have the archive limits' short deadline, Extract the extraction limits' and Test the test's, the same budgets as for ZIP.
+- Memory: 256 MiB for the decoder's window or dictionary. lzip and `.lzma` dictionaries and Zstandard windows are checked against their headers before decoding; XZ uses the decoder's own memory limit.
+
+Opening reads a few KiB of headers. For XZ it also walks back from the end of the file through each stream's footer, index and header to sum the recorded sizes, and for lzip through each member's trailer. Both walks spend the read budget, stop at the deadline or a cancel, and give up after 4,096 streams or members, or on an index over 1 MiB, leaving the size unknown; decoding still reads every stream. A gzip header longer than the facts read (RFC 1952 sets no limit on its name or comment) opens without the stored name and comment.
+
+An extraction stopped by a budget, damage or cancellation keeps the partial file and names it in the report's `incomplete` entry, as for any provider ([extraction outcomes](architecture.md#extraction-placement-and-partial-outcomes)).
+
+## Writing
+
+New Archive and `create --format` write one regular file as a stream. Several inputs or a folder are refused before an output is chosen; Separate Outputs writes ZIPs only ([#379](https://github.com/stokaro/arcforge/issues/379)). The writer uses the ZIP writer's input plan and its verified reader, so a file that changes while it is read is refused. The output is staged next to the destination and decoded again with ArcForge's own decoder; the decoded bytes must match the input's size and SHA-256, and the decoder must read the whole stage, before the stage is linked to the chosen name. The document shown afterwards is opened from the verified stage before it is linked, as for a new ZIP, so nothing after publication can fail or be canceled. An existing file is never replaced, and a canceled or failed write leaves no output.
+
+Compressing one file has no time limit and no size limit. The ZIP write limits do not apply: the input is the user's own file, so there is nothing to bound but the time the user is willing to wait, and the verification decode is bounded by the input's size and the stage's length. Progress names the phase (compressing, verifying, saving) with the share done and the bytes, in the desktop status line and in each `CreateProgress`; **Stop** or **Cancel operation** in the desktop, or interrupting `create`, stops it and removes the stage.
+
+The output is deterministic: no header stores a name, a time or permissions, so the same file and level always give the same bytes. gzip writes operating system 255 (unknown), as `gzip -n` writes no name or time. XZ uses a CRC64 check. Presets 7 to 9 are not offered for XZ and lzip, because they need 186 to 674 MiB of memory to compress. Zstandard offers only the fastest level, the only one ruzstd 0.9.1 implements, and writes a content checksum. Brotli uses a 4 MiB window. lzip writes one member. LZMA and compress are read only: neither has a check value, and XZ and gzip replace them.
+
+## Metadata
+
+The create policy drops modification time, permissions, ownership, ACLs, extended attributes and resource forks, because a stream stores only data, and refuses links and special files. The extract policy gives the decompressed file the current time and default permissions. A gzip header's time and comment are shown, never applied. Both policies appear in plans, reports and `doctor --json`; `create --dry-run --format` shows the stream policy, not the ZIP metadata mapping of the plan's rows.
+
+## Desktop and CLI
+
+In the desktop, New Archive with exactly one file offers **Single-File Formats…** under **Compression Options…**, then a level where the format has more than one. The review says **One file, without a ZIP**, and the save panel suggests the file's name with the format's suffix. Adding more inputs returns the plan to ZIP and says why. While the file is compressed the status line shows, for example, `Compressing Agenda.txt as XZ · 37% · 3.0 MiB of 8.0 MiB`, with **Stop** beside it. An opened stream shows one row, the codec in the Method column and Unknown where the size is not recorded; Extract, Test, Hash, Preview and exporting the entry work as for a ZIP entry. `info` reports a stream as read only, because it takes no edits. Info lists what the headers record: a gzip header's stored name, time and comment, the check, the dictionary, window or block size, and the member count for lzip. `info` prints the same lines, and `info --json` has them in `properties.format_details`.
+
+The CLI uses the same commands for streams as for ZIP:
+
+```sh
+arcforge-cli create --format xz --level 6 --output notes.txt.xz -- notes.txt
+arcforge-cli list notes.txt.xz
+arcforge-cli test --json notes.txt.xz
+arcforge-cli extract --output out -- notes.txt.xz
+```
+
+`--level` follows the format's range; `--compression` and `--size` apply to ZIP only.
+
+## Composition
+
+`stream::decode(format, reader, writer, budget, progress)` decodes any reader into any writer under the budgets above, and `stream::read_facts` reads the headers. The TAR provider ([#79](https://github.com/stokaro/arcforge/issues/79)) is to reuse them for compressed TAR rather than duplicate codecs. Until then a `.tar.gz` opens as a stream whose one file is the TAR.
+
+## Evidence
+
+`tests/fixtures/stream-corpus.txt` holds 42 fixtures written by the reference tools, never by ArcForge: gzip 1.13, bzip2 1.0.8, XZ Utils 5.8.1, lzip 1.25, zstd 1.5.7, brotli 1.1.0, ncompress 5.0, and CPython 3.13.5's zlib 1.3.1 for zlib streams. They include concatenated members, empty and highly compressed inputs, every XZ check type, stream padding, a skippable frame, and zlib and Zstandard dictionaries. The header lists the tool versions and each payload's size and SHA-256. ncompress 5.0's `-b 9` output is not used: neither ncompress nor gzip decodes it, because ncompress's encoder and decoder disagree on when a 9-bit table is full. To regenerate the corpus:
+
+```sh
+docker run --rm -i debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 bash -c \
+  'apt-get update -qq && apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd brotli ncompress python3 >/dev/null && cat > /tmp/gen.py && python3 -I /tmp/gen.py' \
+  < scripts/generate_stream_fixtures.py > tests/fixtures/stream-corpus.txt
+```
+
+`crates/core/src/archive/stream/tests.rs` decodes every fixture, and covers concatenation, named check failures, truncation, trailing data, dictionaries, a highly compressed input per decoder family stopped by the output budget, input, time and cancellation budgets, declared memory, names, preview, extraction and test outcomes, and every writer at its lowest and highest level. It also builds, from the fixtures, the damage an independent review found: an XZ file whose second stream has no check, an XZ index record that disagrees with its block, odd XZ padding, a file of 4,097 XZ streams, a wrong Zstandard content size, a Zstandard file cut in its first block header, an 80 KB gzip comment, another lzip version, and a creation canceled in each phase. `apps/arcforge-cli/tests/archive/streams.rs` and the desktop test `one_file_can_become_a_verified_stream_and_more_inputs_return_to_zip` cover the commands and the New Archive flow. `scripts/verify_stream_interop.py` runs in CI: the reference tools decode what ArcForge writes at each format's lowest, default and highest level, and ArcForge tests and extracts fresh output from the reference tools, including concatenations.

@@ -13,6 +13,10 @@ serde_json.workspace = true
 zip = { workspace = true, features = ["deflate-flate2"] }
 flate2.workspace = true
 crc32fast.workspace = true
+bzip2.workspace = true
+lzma-rust2.workspace = true
+ruzstd.workspace = true
+brotli.workspace = true
 sha2.workspace = true
 same-file.workspace = true
 encoding_rs.workspace = true

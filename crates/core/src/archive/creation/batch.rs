@@ -129,6 +129,11 @@ pub fn check_create_batch_options(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
+    if options.format != crate::archive::CreateFormat::Zip {
+        return Err(ArchiveError::Unsupported(
+            "separate outputs are ZIPs; compress one file at a time into a stream".into(),
+        ));
+    }
     let mut entries = 0_u64;
     let mut bytes = 0_u64;
     for archive in plan.archives() {

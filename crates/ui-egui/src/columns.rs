@@ -173,7 +173,8 @@ enum Value<'a> {
     Hex(u32),
     Ratio(u128),
     Mode(u32, String),
-    Method(u16),
+    /// The ZIP method number sorts; the codec name shows.
+    Method(u16, Cow<'a, str>),
     Text(Cow<'a, str>),
 }
 
@@ -186,7 +187,7 @@ impl Value<'_> {
             Self::Hex(value) => format!("{value:08X}"),
             Self::Ratio(value) => format!("{value}%"),
             Self::Mode(_, label) => label,
-            Self::Method(value) => super::method_name(value),
+            Self::Method(_, label) => label.into_owned(),
             Self::Text(value) => super::bounded_display(&value),
         }
     }
@@ -325,7 +326,11 @@ fn value(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Va
                     document.row_entry(index).name.provenance != NameProvenance::StagedDiskInput
                 }) =>
         {
-            Some(Value::Method(entry?.compression_method))
+            let entry = entry?;
+            Some(Value::Method(
+                entry.compression_method,
+                super::method_label(entry),
+            ))
         }
         _ => None,
     }

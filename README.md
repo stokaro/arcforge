@@ -2,7 +2,7 @@
 
 A cross-platform archive manager written in Rust. Its goal is to be the reference archive manager to use: its own interface, native on every OS, with the best ideas taken from BetterZip 6, [OpenZip](https://github.com/burakgon/openzip-mac) and other current tools. MIT-covered reuse retains attribution.
 
-ArcForge supports ZIP/ZIP64 browsing, bounded previews and extraction. Classic ZIP supports staged rename and deletion with Undo, Redo, Save and Save As in the desktop. The desktop and headless CLI share filename interpretation, streaming extraction, and the verified ZIP save transaction. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
+ArcForge supports ZIP/ZIP64 browsing, bounded previews and extraction. It opens a single file compressed as gzip, zlib, bzip2, XZ, LZMA, Zstandard, Brotli, lzip or Unix compress, and writes most of those from one file; see [single-file streams](docs/streams.md). Classic ZIP supports staged rename and deletion with Undo, Redo, Save and Save As in the desktop. The desktop and headless CLI share filename interpretation, streaming extraction, and the verified ZIP save transaction. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
 
 ## Run and build
 
@@ -69,7 +69,7 @@ Browse an archive like a folder, preview its contents, extract selected items, e
 - Additional view modes, expanded previews, and multiple windows.
 - Add, move and replace entries, and save changes in place.
 - External-editor round trips and explicit handling of nested archive changes.
-- ZIP64 writing; 7z, TAR and compressed streams, plus verified providers for RAR and additional formats.
+- ZIP64 writing; 7z and TAR (with compressed TAR composition), plus verified providers for RAR and additional formats.
 - Encryption, split-volume handling, presets, filters, conflict resolution, and independent batch jobs.
 - Further desktop and CLI operations through the shared Rust core.
 - Platform integrations and automated build, package, and release workflows.

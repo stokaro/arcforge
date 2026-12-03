@@ -1889,7 +1889,7 @@ mod field_tests {
     }
 }
 
-pub(super) struct StagingZip<'a> {
+pub(in crate::archive) struct StagingZip<'a> {
     directory: Dir,
     identity: Handle,
     // A verified output whose publication failed stays for recovery.
@@ -1906,7 +1906,7 @@ struct StagingLocation<'a> {
 }
 
 impl<'a> StagingZip<'a> {
-    pub(super) fn new(target: &'a DestinationParent) -> Result<Self, ArchiveError> {
+    pub(in crate::archive) fn new(target: &'a DestinationParent) -> Result<Self, ArchiveError> {
         let mut random = [0_u8; 16];
         getrandom::fill(&mut random)
             .map_err(|error| ArchiveError::Io(format!("temporary ZIP name: {error}")))?;
@@ -1929,7 +1929,9 @@ impl<'a> StagingZip<'a> {
         })
     }
 
-    pub(super) fn create_file(&self) -> Result<(cap_std::fs::File, Handle), ArchiveError> {
+    pub(in crate::archive) fn create_file(
+        &self,
+    ) -> Result<(cap_std::fs::File, Handle), ArchiveError> {
         let mut options = OpenOptions::new();
         options.read(true).write(true).create_new(true);
         #[cfg(unix)]
@@ -1942,7 +1944,7 @@ impl<'a> StagingZip<'a> {
         Ok((file, identity))
     }
 
-    pub(super) fn open_file(&self) -> Result<std::fs::File, ArchiveError> {
+    pub(in crate::archive) fn open_file(&self) -> Result<std::fs::File, ArchiveError> {
         self.verify()?;
         Ok(open_regular_nofollow(&self.directory, STAGED_FILE)?)
     }
@@ -2029,7 +2031,7 @@ impl<'a> StagingZip<'a> {
             .join(STAGED_FILE)
     }
 
-    pub(super) fn publish(&self, staged: &Handle) -> Result<(), ArchiveError> {
+    pub(in crate::archive) fn publish(&self, staged: &Handle) -> Result<(), ArchiveError> {
         let target = self.cleanup.target;
         let outcome = self
             .directory

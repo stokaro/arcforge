@@ -828,11 +828,17 @@ impl Session {
                     self.alert_window_id = Some(alert.window_id);
                 }
                 self.alert_close_button = match scene {
-                    // AppKit inserts Cancel after the first action.
-                    Scene::NewArchiveReview | Scene::NewArchiveCompression => 2,
+                    // AppKit inserts Cancel after the first action: index 2
+                    // is the second action (Compression Options…, Store,
+                    // XZ), index 0 the first (Level 0, Choose Destination…).
+                    Scene::NewArchiveReview
+                    | Scene::NewArchiveCompression
+                    | Scene::NewStreamFormat => 2,
                     Scene::NewArchiveCompatibility
                     | Scene::NewArchiveDestination
                     | Scene::NewArchiveError
+                    | Scene::NewStreamLevel
+                    | Scene::NewStreamReview
                     | Scene::TestFailure => 0,
                     _ => 1,
                 };
@@ -1404,6 +1410,16 @@ fn scene_metadata(
             value["staged_path"] = json!(creation.staged_path);
             value["workspace_status"] = json!(creation.status);
             value["workspace_error"] = json!(creation.error);
+            if let Some(stream) = &creation.stream {
+                value["provider"] = json!(stream.provider);
+                value["format"] = json!(stream.format);
+                value["outline_rows"] = json!(stream.entries);
+                value["entry_codec"] = json!(stream.codec);
+                value["entry_size_recorded"] = json!(stream.size_recorded);
+                value["inspector_tab"] = json!(stream.inspector_tab);
+                value["inspector_visible"] = json!(stream.inspector_visible);
+                value["format_details"] = json!(stream.format_details);
+            }
             if let Some(alert) = &creation.alert {
                 value["new_archive_review"] = json!({
                     "question": alert.question,

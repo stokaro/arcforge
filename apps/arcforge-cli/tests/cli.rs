@@ -29,7 +29,8 @@ fn doctor_reports_supported_archive_operations() {
     assert_eq!(report["data"]["providers"][0]["write"], true);
     assert_eq!(report["data"]["providers"][0]["encrypted_content"], false);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
-    assert_eq!(report["data"]["archive_provider_count"], 1);
+    // The ZIP provider and the single-file stream provider.
+    assert_eq!(report["data"]["archive_provider_count"], 2);
     assert_eq!(
         report["data"]["providers"][0]["operations"],
         serde_json::json!([
@@ -56,7 +57,19 @@ fn doctor_reports_supported_archive_operations() {
     );
     assert_eq!(
         report["data"]["supported_archive_formats"],
-        serde_json::json!(["zip", "zip64"])
+        serde_json::json!([
+            "zip",
+            "zip64",
+            "gzip",
+            "zlib",
+            "bzip2",
+            "xz",
+            "lzma-alone",
+            "zstd",
+            "brotli",
+            "lzip",
+            "compress"
+        ])
     );
 }
 
@@ -252,7 +265,8 @@ fn formats_doctor_and_commands_share_the_support_records() {
         .iter()
         .find(|record| record["id"] == "gzip")
         .unwrap();
-    assert_eq!(gzip["summary"], "planned");
+    assert_eq!(gzip["summary"], "partial");
+    assert_eq!(gzip["provider"], "stream-rs");
 
     let doctor: serde_json::Value =
         serde_json::from_slice(&cli(&["doctor", "--json"]).stdout).expect("valid JSON");
@@ -260,7 +274,20 @@ fn formats_doctor_and_commands_share_the_support_records() {
     assert_eq!(support["records"], records.len());
     assert_eq!(
         support["offered"],
-        serde_json::json!(["zip", "zip64", "zip-recovered"])
+        serde_json::json!([
+            "zip",
+            "zip64",
+            "zip-recovered",
+            "gzip",
+            "zlib",
+            "bzip2",
+            "xz",
+            "lzma-alone",
+            "zstd",
+            "brotli",
+            "lzip",
+            "compress"
+        ])
     );
     assert_eq!(
         support["providers"][0]["availability"]["state"],

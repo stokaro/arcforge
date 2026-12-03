@@ -23,6 +23,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | --- | --- | --- | --- | --- | --- | --- |
 | `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
+| `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims |
 
 ## Shipped formats
 
@@ -139,6 +140,276 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-scan`. A read-
 | stored | partial | unsupported |  | Read only; checked against the local header's size and CRC. |
 | deflate | partial | unsupported |  | Read only; checked against the local header's size and CRC. |
 
+### gzip stream (`gzip`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Signature 1F 8B with method 8. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | Header name, time and comment, shown in Info. The size is unknown until the stream is read: ISIZE holds the last member's size modulo 4 GiB. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes every member and checks its CRC-32 and ISIZE. |
+| create | partial |  | One file at levels 1 to 9, default 6. No name, time or operating system is stored, as with gzip -n, so the same file and level give the same bytes. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file; split parts are not joined. |
+| comments | unsupported |  | A header comment is shown in Info and never written. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| deflate | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+
+### zlib stream (`zlib`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Not from content, which has no signature: a .zz name and a valid zlib header, after every signature check fails. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | The check. Whether a preset dictionary is needed is reported when the stream is read. The size is unknown until then. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes the stream and checks its Adler-32. A stream that needs a preset dictionary is refused with the dictionary's Adler-32. |
+| create | partial |  | One file at levels 1 to 9, default 6, without a preset dictionary. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file; split parts are not joined. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| deflate | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+
+### bzip2 stream (`bzip2`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Signature BZh and a block size digit. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | Block size. The size is unknown until the stream is read. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes every concatenated stream and checks its block and stream CRCs. libbzip2 reports a CRC mismatch and invalid data alike, so both are reported as damage. |
+| create | partial |  | One file at block sizes 1 to 9, default 9. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file; split parts are not joined. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| bzip2 | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+
+### XZ stream (`xz`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The XZ stream header magic. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | Check type, and the decompressed size from the index of every concatenated stream. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes every stream and checks its block checks, each index record against its block, and the footer. Stream padding in groups of four zero bytes is accepted. A file with any stream of check type None is reported unverified. |
+| create | partial |  | One file at presets 0 to 6, default 6, with a CRC64 check. Presets 7 to 9 need 186 to 674 MiB to encode and are not offered. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file; split parts are not joined. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| lzma2 | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+
+### LZMA (.lzma) stream (`lzma-alone`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Not from content, which has no signature: a .lzma name and a valid header, after every signature check fails. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | Properties, dictionary size, and the size when the header declares it. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes to the end marker or the declared size, and accepts an end marker after a declared size. The format has no check, so a successful test is reported unverified. |
+| create | unsupported |  | Read only: .lzma has no check value, and XZ, which ArcForge writes, replaces it. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file; split parts are not joined. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| lzma | partial | unsupported |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+
+### Zstandard stream (`zstd`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A Zstandard frame magic, or a skippable frame first. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | Window size and content checksum of the first frame. The size is unknown until the stream is read. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified; a frame that needs a dictionary is refused with its ID (#380). |
+| create | partial |  | One file at the fastest level, the only level ruzstd implements (#380), with a content checksum. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file; split parts are not joined. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| zstd | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+
+### Brotli stream (`brotli`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Not from content, which has no signature: a .br name and a first byte that is not the large-window code, after every signature check fails. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | Window size. The size is unknown until the stream is read. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes the stream. The format has no check, so a successful test is reported unverified. |
+| create | partial |  | One file at qualities 0 to 11, default 9, with a 4 MiB window. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file; split parts are not joined. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| brotli | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+
+### LZIP stream (`lzip`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Signature LZIP. Version 1 is decoded; another version is refused as unsupported. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | Dictionary size, and the decompressed size from the trailer of every member. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes every member and checks its CRC-32, data size and member size. |
+| create | partial |  | One file at presets 0 to 6, default 6, as one member. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file; split parts are not joined. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| lzma | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+
+### Unix compress (.Z) stream (`compress`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Signature 1F 9D. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | Largest code width. The size is unknown until the stream is read. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes every code. The format has no size or check, so a successful test is reported unverified, and a cut-short file reads as a shorter one. |
+| create | unsupported |  | Read only: .Z has no size or check value; gzip and XZ replace it. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file; split parts are not joined. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| lzw | partial | unsupported |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
@@ -149,18 +420,9 @@ Each row is planned for every operation; the linked issues own the work and the 
 | ZIP-based document and package formats (`zip-aliases`) | ZIP aliases JAR/WAR/EAR/EPUB/APK/OOXML/CBZ, CBR/CB7/CBT | jar, war, ear, epub, apk, docx, xlsx, pptx, cbz | #77 | Semantic and signature validity is separate from repacking. CBR, CB7 and CBT map to their actual RAR, 7z or TAR container. |
 | 7z (`7z`) | 7z, solid/non-solid, codecs/filters, encrypted headers/content |  | #78 | Decoding a codec does not imply encoding it; rewrites share the safe writer contract. |
 | 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #84, #120 | Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled. |
-| TAR (USTAR, PAX, GNU) and compressed TAR (`tar`) | USTAR/PAX/GNU TAR and compressed TAR | ustar, pax, gnu tar, tgz, tbz2, txz, tzst | #79, #80 | Sparse files, links, unknown PAX keys and metadata preservation are explicit. |
-| gzip stream (`gzip`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | gz | #80 | Members, header name and time, CRC and ISIZE semantics are explicit per stream. |
-| zlib stream (`zlib`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #80 | Dictionary and Adler-32 handling are explicit. |
-| Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #80 | A raw stream has no header or check; it is never chosen from an extension alone. |
-| bzip2 stream (`bzip2`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | bz2 | #80 | Concatenated streams and block CRCs are explicit. |
-| XZ stream (`xz`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #80 | Index sizes, block checks and concatenated streams are explicit. |
-| LZMA (.lzma) stream (`lzma-alone`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | lzma | #80 | The declared size may be unknown; the end marker decides completion. |
-| Raw LZMA2 stream (`lzma2-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #80 | Needs an explicit framing contract rather than extension guessing. |
-| Zstandard stream (`zstd`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | zst | #80 | Frames, skippable frames, dictionaries and content checksums are explicit. |
-| Brotli stream (`brotli`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | br | #80 | Brotli has no magic number; it is never detected from content alone. |
-| LZIP stream (`lzip`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | lz | #80 | Members, trailer sizes and CRCs are explicit. |
-| Unix compress (.Z) stream (`compress`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | z | #80 | Block mode and code widths are explicit; there is no check value. |
+| TAR (USTAR, PAX, GNU) and compressed TAR (`tar`) | USTAR/PAX/GNU TAR and compressed TAR | ustar, pax, gnu tar, tgz, tbz2, txz, tzst | #79 | Sparse files, links, unknown PAX keys and metadata preservation are explicit. A compressed TAR opens today as a stream whose one file is the TAR. |
+| Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | A raw stream has no header or check; it is never chosen from an extension alone. |
+| Raw LZMA2 stream (`lzma2-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | Needs an explicit framing contract rather than extension guessing. |
 | RAR (`rar`) | RAR generations/RAR5/new versions/solid/passwords/volumes/recovery | rar5 | #81, #82, #83, #84 | Native writing is neither impossible nor verified until evidence exists; creating recovery records is not repair. |
 | Unix ar (`ar`) | AR/DEB/CPIO/CPGZ/RPM/XAR | a | #85 | Static payload export only. |
 | Debian package (`deb`) | AR/DEB/CPIO/CPGZ/RPM/XAR |  | #85 | Static payload export; signatures and rebuilding are separate. |

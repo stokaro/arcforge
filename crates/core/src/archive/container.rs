@@ -12,6 +12,7 @@
 //! reference stays valid; reopening or saving makes a new snapshot, so old
 //! references are refused instead of naming a different record.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde::Serialize;
@@ -34,6 +35,30 @@ pub struct EntryFacts {
     pub checksums: Vec<EntryChecksum>,
     /// The codec identity, as in the format's support record.
     pub codec: Option<String>,
+}
+
+/// The name a codec identity from [`EntryFacts::codec`] is shown with.
+pub fn codec_label(id: &str) -> Cow<'_, str> {
+    Cow::Borrowed(match id {
+        "stored" => "Stored",
+        "deflate" => "Deflate",
+        "deflate64" => "Deflate64",
+        "bzip2" => "bzip2",
+        "lzma" => "LZMA",
+        "lzma2" => "LZMA2",
+        "xz" => "XZ",
+        "zstd" => "Zstandard",
+        "brotli" => "Brotli",
+        "lzw" => "LZW",
+        "ppmd" => "PPMd",
+        other => {
+            return other
+                .strip_prefix("zip-method-")
+                .map_or(Cow::Borrowed(other), |method| {
+                    Cow::Owned(format!("Method {method}"))
+                });
+        }
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]

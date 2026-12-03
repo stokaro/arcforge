@@ -471,12 +471,19 @@ fn export_entry_to(
             mark.set_on_export_stage(&file, directory, leaf)?;
         }
         let copied = stream.copy_entry(entry, &mut file, &mut |_| {})?;
-        if !copied.crc32_verified {
+        // A check the entry records must have been verified. An entry whose
+        // format records none, such as a Brotli stream, exports unverified,
+        // as extraction writes it.
+        if !copied.crc32_verified && !member.container.checksums.is_empty() {
             return Err(ArchiveError::Unsupported(
                 "the provider did not verify the entry CRC".into(),
             ));
         }
-        if copied.entry_id != entry || copied.bytes_written != member.size {
+        if copied.entry_id != entry
+            || member
+                .recorded_size()
+                .is_some_and(|size| size != copied.bytes_written)
+        {
             return Err(ArchiveError::InvalidArchive(
                 "the exported record did not match the inventory".into(),
             ));
@@ -1001,7 +1008,7 @@ pub(super) fn validate_portable_path(
     Ok(())
 }
 
-fn reserved_device_name(component: &str) -> bool {
+pub(in crate::archive) fn reserved_device_name(component: &str) -> bool {
     let base = component
         .split('.')
         .next()

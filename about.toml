@@ -29,3 +29,8 @@ private = { ignore = true }
 # Scope the additional license to this crate rather than accepting it globally.
 [option-ext]
 accepted = ["MPL-2.0"]
+
+# libbz2-rs-sys 0.2.7, the Rust translation of libbzip2 behind the bzip2
+# stream codec, keeps libbzip2's permissive terms; its LICENSE ships in full.
+[libbz2-rs-sys]
+accepted = ["bzip2-1.0.6"]

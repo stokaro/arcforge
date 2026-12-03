@@ -91,6 +91,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("58-new-archive-destination", None),
     ("59-new-archive-error", None),
     ("60-new-archive-created", None),
+    ("66-new-stream-format", None),
+    ("67-new-stream-level", None),
+    ("68-new-stream-review", None),
+    ("69-new-stream-created", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -114,6 +118,9 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "57-new-archive-compatibility"
             | "58-new-archive-destination"
             | "59-new-archive-error"
+            | "66-new-stream-format"
+            | "67-new-stream-level"
+            | "68-new-stream-review"
     )
 }
 
@@ -149,6 +156,9 @@ const CREATED_ZIP: &str = "Meeting Pack.zip";
 const OCCUPIED_ZIP: &str = "Occupied.zip";
 const OCCUPIED_BYTES: &[u8] = b"Existing synthetic output\n";
 const AGENDA_BYTES: &[u8] = b"Synthetic meeting agenda.\n";
+/// Scenes 66 to 69 choose XZ at level 0 for the same Agenda.txt.
+const CREATED_STREAM: &str = "Agenda.txt.xz";
+const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
 const AGENDA_UTC_SECONDS: u64 = 1_000;
 #[cfg(unix)]
 const AGENDA_SOURCE_MODE: u32 = 0o1644;
@@ -386,7 +396,7 @@ fn capture(
         .create_new(true)
         .open(directory.join(OCCUPIED_ZIP))?
         .write_all(OCCUPIED_BYTES)?;
-    if directory.join(CREATED_ZIP).try_exists()? {
+    if directory.join(CREATED_ZIP).try_exists()? || directory.join(CREATED_STREAM).try_exists()? {
         return Err("the New Archive output already exists before capture".into());
     }
     let save_review_target = directory.join(SAVE_REVIEW_TARGET);
@@ -977,6 +987,16 @@ fn capture(
                     recorded["prior_staged_path"] = observed["staged_path"].clone();
                 }
             }
+            if scene.contains("-new-stream-") {
+                let created = *scene == "69-new-stream-created";
+                if fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
+                    || !directory.join(CREATED_ZIP).try_exists()?
+                    || directory.join(CREATED_STREAM).try_exists()? != created
+                {
+                    return Err("the stream walkthrough changed its input or published outside the success scene".into());
+                }
+                recorded["input_unchanged_and_stream_published_only_on_success"] = json!(true);
+            }
             captured.push(recorded);
             // The application advances only after the exact scene's native
             // window capture attempt has finished and its outcome is recorded.
@@ -1044,6 +1064,7 @@ fn capture(
         &fixture,
         evidence,
     )?;
+    verify_new_stream(root, target, target_directory, directory, evidence)?;
     #[cfg(target_os = "macos")]
     if std::env::var("ARCFORGE_VERIFY_OUTLINE_SCROLL").as_deref() == Ok("1") {
         outline_scroll::capture(root, &binary, directory, &mac_helper, evidence)?;
@@ -1674,6 +1695,8 @@ fn validate_scene(
         validate_add_state(value, scene)?;
     } else if scene == "60-new-archive-created" {
         validate_new_archive_state(value, scene)?;
+    } else if scene == "69-new-stream-created" {
+        validate_new_stream_state(value, scene)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -2246,6 +2269,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene.contains("-new-archive-") {
         return validate_new_archive_state(value, scene);
     }
+    if scene.contains("-new-stream-") {
+        return validate_new_stream_state(value, scene);
+    }
     if scene != "42-dark-discard-prompt" {
         return validate_edit_state(value, scene);
     }
@@ -2333,7 +2359,7 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
         }
         "56-new-archive-compression" => {
             review["question"] == "Compression Method"
-                && review["actions"] == json!(["Deflate…", "Store"])
+                && review["actions"] == json!(["Deflate…", "Store", "Single-File Formats…"])
         }
         "57-new-archive-compatibility" => {
             review["question"] == "ZIP Compatibility"
@@ -2350,6 +2376,72 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
     };
     if !valid {
         return Err(format!("{scene} did not present the expected New Archive state").into());
+    }
+    Ok(())
+}
+
+/// Scenes 66 to 69: the one-file plan becomes an XZ stream. The prior ZIP
+/// stays open and clean until the verified stream replaces it.
+fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
+    let created = scene == "69-new-stream-created";
+    if value["archive_open"] != true
+        || value["archive_name"] != if created { CREATED_STREAM } else { CREATED_ZIP }
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["document_dirty"] != false
+        || !value["staged_path"].is_null()
+        || !value["workspace_error"].is_null()
+    {
+        return Err(format!("{scene} has the wrong document, edits or error").into());
+    }
+    let review = &value["new_archive_review"];
+    let detail = review["detail"].as_str().unwrap_or_default();
+    let valid = match scene {
+        "66-new-stream-format" => {
+            review["question"] == "Single-File Format"
+                && review["actions"] == json!(["gzip", "XZ", "Zstandard", "Other Formats…"])
+                && detail.contains("without a ZIP")
+        }
+        "67-new-stream-level" => {
+            review["question"] == "XZ Level"
+                && review["actions"] == json!(["Level 0", "Level 1", "Level 2", "Other Levels…"])
+                && detail.contains("Level 6, the default, gives the smallest files.")
+        }
+        "68-new-stream-review" => {
+            let rows = review["details"].as_str().unwrap_or("");
+            review["question"] == "Review New Compressed File"
+                && review["actions"]
+                    == json!([
+                        "Choose Destination…",
+                        "Compression Options…",
+                        "Add More Inputs…"
+                    ])
+                && detail.contains("1 entry")
+                && detail.contains(STREAM_SETTINGS)
+                // The input row is in the detail or, where the platform
+                // scrolls it, in the details. A stream stores no time or
+                // permissions, so the row names the file only.
+                && (detail.contains("Agenda.txt") || rows.contains("Agenda.txt"))
+                && !detail.contains("ZIP mode")
+                && !rows.contains("ZIP mode")
+        }
+        "69-new-stream-created" => {
+            review.is_null()
+                && value["provider"] == "stream-rs"
+                && value["format"] == "xz"
+                && value["outline_rows"] == json!(["Agenda.txt"])
+                && value["entry_codec"] == "lzma2"
+                && value["entry_size_recorded"] == true
+                && value["inspector_visible"] == true
+                && value["inspector_tab"] == 1
+                && value["format_details"] == json!(["Check: CRC-64 of each block"])
+                && value["workspace_status"]
+                    .as_str()
+                    .is_some_and(|status| status.starts_with("Created Agenda.txt.xz · 1 entry"))
+        }
+        _ => false,
+    };
+    if !valid {
+        return Err(format!("{scene} did not present the expected stream state").into());
     }
     Ok(())
 }
@@ -2754,6 +2846,87 @@ for path in (created, cli_copy, updated):
     Ok(())
 }
 
+/// The desktop's XZ stream must equal the CLI's for the same file and level,
+/// byte for byte, test as verified, and decode with Python's lzma module to
+/// the original input.
+fn verify_new_stream(
+    root: &Path,
+    target: &str,
+    target_directory: &Path,
+    directory: &Path,
+    evidence: &mut Value,
+) -> Result<()> {
+    let created = directory.join(CREATED_STREAM);
+    let cli_copy = directory.join("Agenda-cli.txt.xz");
+    let source = directory.join("Agenda.txt");
+    // verify_new_archive built the same CLI.
+    let cli = target_directory
+        .join(target)
+        .join("debug")
+        .join(if cfg!(windows) {
+            "arcforge-cli.exe"
+        } else {
+            "arcforge-cli"
+        });
+    crate::run(
+        Command::new(&cli)
+            .current_dir(root)
+            .args(["create", "--format", "xz", "--level", "0", "--output"])
+            .arg(&cli_copy)
+            .arg("--")
+            .arg(&source),
+    )?;
+    let bytes = fs::read(&created)?;
+    if bytes != fs::read(&cli_copy)? {
+        return Err("the desktop and CLI XZ streams differ for the same file and level".into());
+    }
+    let tested = agenda_cli_json(
+        Command::new(&cli)
+            .current_dir(root)
+            .args(["test", "--json", "--"])
+            .arg(&created),
+        "test",
+    )?;
+    if tested["data"]["report"]["outcome"] != "verified" {
+        return Err("the desktop's XZ stream did not test as verified".into());
+    }
+    crate::run(
+        Command::new(if cfg!(windows) { "python" } else { "python3" })
+            .current_dir(root)
+            .arg("-E")
+            .arg("-c")
+            .arg(
+                r#"
+import lzma
+import pathlib
+import sys
+
+stream = pathlib.Path(sys.argv[1]).read_bytes()
+payload = pathlib.Path(sys.argv[2]).read_bytes()
+assert stream[:6] == b'\xfd7zXZ\x00', 'not an XZ stream'
+assert stream[6:8] == b'\x00\x04', 'expected a CRC64 check'
+assert lzma.decompress(stream, format=lzma.FORMAT_XZ) == payload, 'the stream does not decode to its input'
+"#,
+            )
+            .arg(&created)
+            .arg(&source),
+    )?;
+    if fs::read(&source)? != AGENDA_BYTES {
+        return Err("the stream verification changed its input".into());
+    }
+    evidence["new_stream"] = json!({
+        "file": CREATED_STREAM,
+        "sha256": file_sha256(&created)?,
+        "format": "xz",
+        "level": 0,
+        "cli_equivalent_identical": true,
+        "tested_with": "arcforge-cli test",
+        "decoded_with": "Python lzma",
+        "destination_path": "synthetic native picker callback",
+    });
+    Ok(())
+}
+
 fn verify_agenda_plan(command: &mut Command, kind: &str) -> Result<Value> {
     let plan = agenda_cli_json(command, kind)?;
     #[cfg(unix)]
@@ -3008,7 +3181,8 @@ fn capture_mac_window(
         } else if matches!(
             scene,
             "48-add-review" | "50-save-review" | "64-write-limits"
-        ) || (scene.contains("-new-archive-") && alert_scene(scene))
+        ) || ((scene.contains("-new-archive-") || scene.contains("-new-stream-"))
+            && alert_scene(scene))
         {
             command.arg("--sheet-region");
         } else if matches!(
@@ -3455,6 +3629,70 @@ mod tests {
         scene["zip_write_limits"]["actions"] = json!(["Use Large Archives"]);
         scene["zip_write_limits"]["detail"] = json!("Active · Standard");
         assert!(validate_write_limits_state(&scene).is_err());
+    }
+
+    #[test]
+    fn new_stream_scenes_need_the_xz_choices_and_the_verified_stream() {
+        let mut review = json!({
+            "archive_open": true,
+            "archive_name": "Meeting Pack.zip",
+            "snapshot_id": "created ZIP",
+            "document_dirty": false,
+            "staged_path": null,
+            "workspace_error": null,
+            "new_archive_review": {
+                "question": "Review New Compressed File",
+                "detail": format!("1 entry · 26 bytes · {STREAM_SETTINGS}\nEncryption is unavailable."),
+                "details": "Agenda.txt",
+                "actions": ["Choose Destination…", "Compression Options…", "Add More Inputs…"],
+            },
+        });
+        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_ok());
+        review["new_archive_review"]["details"] = json!("Agenda.txt · ZIP mode 0644");
+        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
+        review["new_archive_review"]["details"] = json!("Agenda.txt");
+        review["new_archive_review"]["actions"] = json!([
+            "Choose Destination…",
+            "Compression Options…",
+            "One ZIP per Input…",
+            "Add More Inputs…"
+        ]);
+        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
+        review["new_archive_review"]["actions"] = json!([
+            "Choose Destination…",
+            "Compression Options…",
+            "Add More Inputs…"
+        ]);
+        review["new_archive_review"]["detail"] =
+            json!("1 entry · XZ level 6 · One file, without a ZIP");
+        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
+        review["new_archive_review"]["detail"] = json!(format!("1 entry · {STREAM_SETTINGS}"));
+        review["document_dirty"] = json!(true);
+        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
+
+        let mut created = json!({
+            "archive_open": true,
+            "archive_name": CREATED_STREAM,
+            "snapshot_id": "stream",
+            "document_dirty": false,
+            "staged_path": null,
+            "workspace_error": null,
+            "provider": "stream-rs",
+            "format": "xz",
+            "outline_rows": ["Agenda.txt"],
+            "entry_codec": "lzma2",
+            "entry_size_recorded": true,
+            "inspector_visible": true,
+            "inspector_tab": 1,
+            "format_details": ["Check: CRC-64 of each block"],
+            "workspace_status": "Created Agenda.txt.xz · 1 entry · 84 bytes",
+        });
+        assert!(validate_new_stream_state(&created, "69-new-stream-created").is_ok());
+        created["format_details"] = json!([]);
+        assert!(validate_new_stream_state(&created, "69-new-stream-created").is_err());
+        created["format_details"] = json!(["Check: CRC-64 of each block"]);
+        created["archive_name"] = json!(CREATED_ZIP);
+        assert!(validate_new_stream_state(&created, "69-new-stream-created").is_err());
     }
 
     #[test]
