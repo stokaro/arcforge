@@ -9,14 +9,14 @@ pub(super) fn macos_files_scroll_style(ui: &mut Ui, always_visible: bool) -> Arc
     let rows = ui.style().clone();
     let style = ui.style_mut();
     style.spacing.scroll = egui::style::ScrollStyle {
-        bar_width: 11.0,
+        bar_width: 6.0,
         floating_width: 6.0,
         floating_allocated_width: if always_visible { 11.0 } else { 0.0 },
         handle_min_length: 26.0,
         bar_inner_margin: 2.0,
         dormant_background_opacity: 0.0,
         active_background_opacity: 0.0,
-        interact_background_opacity: 0.28,
+        interact_background_opacity: 0.0,
         dormant_handle_opacity: if always_visible { 0.42 } else { 0.0 },
         active_handle_opacity: 0.42,
         interact_handle_opacity: 0.62,
@@ -279,7 +279,7 @@ mod tests {
     use super::hairline_width;
 
     #[test]
-    fn files_scroller_has_a_track_only_during_bar_interaction() {
+    fn files_scroller_keeps_the_narrow_trackless_style() {
         for always_visible in [false, true] {
             let context = egui::Context::default();
             let mut output = context.run_ui(Default::default(), |ui| {
@@ -288,19 +288,15 @@ mod tests {
                 assert!(std::sync::Arc::ptr_eq(&rows, &original));
                 let scroll = ui.spacing().scroll;
                 assert_eq!(scroll.floating_width, 6.0);
-                assert_eq!(scroll.bar_width, 11.0);
+                assert_eq!(scroll.bar_width, 6.0);
                 assert_eq!(scroll.dormant_background_opacity, 0.0);
                 assert_eq!(scroll.active_background_opacity, 0.0);
-                assert!(scroll.interact_background_opacity > 0.0);
+                assert_eq!(scroll.interact_background_opacity, 0.0);
                 assert!(scroll.interact_handle_opacity > scroll.active_handle_opacity);
                 assert_eq!(scroll.dormant_handle_opacity > 0.0, always_visible);
                 assert_eq!(
                     scroll.allocated_width(),
-                    if always_visible {
-                        scroll.bar_width
-                    } else {
-                        0.0
-                    }
+                    if always_visible { 11.0 } else { 0.0 }
                 );
             });
             output.textures_delta.clear();
@@ -308,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn files_scroller_paints_both_thumb_widths() {
+    fn files_scroller_stays_narrow_under_the_pointer_and_during_drag() {
         let context = egui::Context::default();
         context.all_styles_mut(|style| {
             style.animation_time = 0.0;
@@ -351,8 +347,22 @@ mod tests {
         assert!(find(&resting, 0.28).is_none());
 
         let hovered = render(vec![egui::Event::PointerMoved(thumb.center())]);
-        assert_eq!(find(&hovered, 0.62).expect("hovered thumb").width(), 11.0);
-        assert_eq!(find(&hovered, 0.28).expect("hovered track").width(), 11.0);
+        assert_eq!(find(&hovered, 0.62).expect("hovered thumb").width(), 6.0);
+        assert!(find(&hovered, 0.28).is_none());
+        let press = egui::Event::PointerButton {
+            pos: thumb.center(),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        };
+        render(vec![press]);
+        let moved = render(vec![egui::Event::PointerMoved(
+            thumb.center() + egui::vec2(0.0, 60.0),
+        )]);
+        let after_drag = find(&moved, 0.62).expect("dragged thumb");
+        assert_eq!(after_drag.width(), 6.0);
+        assert!(after_drag.top() > thumb.top(), "Dragging must still scroll");
+        assert!(find(&moved, 0.28).is_none());
     }
 
     #[test]
