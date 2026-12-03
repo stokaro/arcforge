@@ -18,6 +18,39 @@ The [measurement report](macos-26/sidebar.json) records the hover and rest width
 
 The workspace regression exercises both pane dividers at ordinary and compact widths, including reopening.
 
+### Fixed-width Files scrollbar
+
+The [native run](https://github.com/stokaro/arcforge/actions/runs/47004151574)
+built application source `d2188d45a1facce13456c435f9f652acee139b81` with the
+normal Glow backend using `cargo build --locked --target aarch64-apple-darwin -p arcforge`.
+It produced composed 944 × 628 images with the native window controls on
+macOS 26.7.2 (25G332), ARM64, at 1× in the Light appearance. The
+[probe checkout](https://github.com/stokaro/arcforge/tree/6bdb6d9e1d3f1dbabfb6d2e6160aa11beae15542)
+adds only the workflow and driver to that application source.
+
+1. Use the same portable settings and 32 synthetic pinned folders as the
+   first capture. Set the isolated runner to overlay scrollbars.
+2. Move the pointer across the list away from the thumb, then move onto the
+   thumb at y = 245 pt and allow its contrast to settle.
+3. Hold the primary button on the thumb and move to y = 305 pt. Capture
+   before releasing and compare the thumb width and track with the preceding
+   frames.
+
+The thumb measures 6 pt in all three frames. Its top moves from 93 to
+153 pt under the held pointer, and the exposed track matches its surrounding
+background. The idle frame shows a tooltip for a synthetic fixture folder.
+[Measurements](macos-files-scrollbar-width/sidebar.json) · [Raw artifact](https://github.com/stokaro/arcforge/actions/runs/47004151574/artifacts/15670733662)
+
+| Composed frame | Result |
+| --- | --- |
+| [Idle](macos-files-scrollbar-width/01-idle.png) | Neutral 6 pt thumb. |
+| [Hovered](macos-files-scrollbar-width/02-hovered.png) | Higher contrast at the same width. |
+| [Dragged](macos-files-scrollbar-width/03-dragged.png) | The list scrolls and the thumb stays 6 pt wide. |
+
+This replay covers the macOS overlay path. The persistent-scroller gutter
+is covered by the renderer regression. The Windows and Linux captures in
+this document predate this change to the macOS scrollbar.
+
 ### Files divider during live resize
 
 The [native resize run](https://github.com/stokaro/arcforge/actions/runs/46904908774)

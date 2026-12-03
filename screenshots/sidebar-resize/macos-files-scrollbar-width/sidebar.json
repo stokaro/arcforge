@@ -1,0 +1,21 @@
+{
+  "appearance" : "light",
+  "capture_pixels" : [
+    944,
+    628
+  ],
+  "drag_thumb_top_pt" : 153,
+  "drag_width_pt" : 6,
+  "hover_thumb_top_pt" : 93,
+  "hover_width_pt" : 6,
+  "idle_width_pt" : 6,
+  "os_version" : "Version 26.7.2 (Build 25G332)",
+  "probe_commit" : "6bdb6d9e1d3f1dbabfb6d2e6160aa11beae15542",
+  "scroller_style" : "overlay",
+  "source_commit" : "d2188d45a1facce13456c435f9f652acee139b81",
+  "status" : "captured",
+  "window_points" : [
+    944,
+    628
+  ]
+}
