@@ -5611,6 +5611,77 @@ fn desktop_view_menu_hides_and_restores_the_toolbar_across_restarts() {
 }
 
 #[test]
+fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
+    use egui::{Event, Key, Modifiers, PointerButton};
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_desktop_toolbar = false;
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 780.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                workspace.show_desktop_menu_bar(ui);
+                workspace.desktop_toolbar(ui);
+                desktop_menu::finish_menu_keyboard_focus(ui.ctx());
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(&mut workspace, vec![Event::Text("guide".into())]);
+    assert_eq!(workspace.query, "guide");
+
+    render(
+        &mut workspace,
+        vec![
+            Event::ModifiersChanged(Modifiers::ALT),
+            Event::Key {
+                key: Key::V,
+                physical_key: Some(Key::V),
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::ALT,
+            },
+            Event::ModifiersChanged(Modifiers::NONE),
+        ],
+    );
+    render(&mut workspace, vec![]);
+    let menu = render(&mut workspace, vec![]);
+    let (label, _) = painted_text_rect(&menu, "Show toolbar").expect("visible View action");
+    let position = label.center();
+    render(&mut workspace, vec![Event::PointerMoved(position)]);
+    for pressed in [true, false] {
+        render(
+            &mut workspace,
+            vec![Event::PointerButton {
+                pos: position,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+
+    assert!(workspace.show_desktop_toolbar);
+    assert!(!egui::Popup::is_any_open(&context));
+    render(&mut workspace, vec![Event::Text("x".into())]);
+    assert_eq!(workspace.query, "guidex");
+}
+
+#[test]
 fn desktop_toolbar_settings_apply_reorder_visibility_and_label_mode_and_restore() {
     use arcforge_core::settings::ToolbarLabels;
 
