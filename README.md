@@ -4,6 +4,22 @@ A cross-platform archive manager written in Rust. Its goal is to be the referenc
 
 ArcForge supports ZIP/ZIP64 browsing, bounded previews and extraction. It opens a single file compressed as gzip, zlib, bzip2, XZ, LZMA, Zstandard, Brotli, lzip or Unix compress, and writes most of those from one file; see [single-file streams](docs/streams.md). Classic ZIP supports staged rename and deletion with Undo, Redo, Save and Save As in the desktop. The desktop and headless CLI share filename interpretation, streaming extraction, and the verified ZIP save transaction. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
 
+## Screenshots
+
+### macOS
+
+![ArcForge on macOS with its AppKit toolbar, archive outline, and Guide.txt preview](screenshots/desktop-workspace/macos-26-default-columns/01-text-preview.png)
+
+### Windows
+
+![ArcForge on Windows with its caption menu, archive outline, and Guide.txt preview](screenshots/desktop-workspace/windows-x64-default-columns/01-text-preview.png)
+
+### Linux
+
+![ArcForge on Linux with its application menu, archive outline, and Guide.txt preview](screenshots/desktop-workspace/linux-openbox-arm64/01-text-preview-client.png)
+
+[More screenshots and capture details](screenshots/README.md)
+
 ## Run and build
 
 Install Rust and the native linker/SDK for your platform. The repository pins Rust **1.100.1**; rustup selects it automatically. Linux desktop builds also need the development libraries listed in [CI](.github/workflows/ci.yml).
