@@ -375,3 +375,53 @@ fn a_self_extracting_rar_with_encrypted_headers_asks_for_its_password() {
     );
     assert_eq!(failure, OpenFailure::PasswordRequired { format: None });
 }
+
+#[test]
+fn a_volume_after_a_program_says_it_is_one_part_of_a_set() {
+    // WinRAR names the first part of a self-extracting set name.part1.exe.
+    let archive = fs::read(fixture("rar50/htb_multivol.part1.rar")).unwrap();
+    for kind in Stub::ALL {
+        let scratch = Scratch::new();
+        let (path, _) = self_extracting(&scratch.0, "set.part1.exe", kind, 70_013, &archive);
+        let error = open(&path).expect_err("a volume set does not open yet");
+        assert!(
+            matches!(&error, ArchiveError::Unsupported(reason) if reason.contains("RAR volume set")),
+            "{kind:?}: {error:?}"
+        );
+        assert_eq!(
+            diagnose_open(&path, &error).failure.type_example(),
+            None,
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn a_rar_4_main_header_alone_after_a_program_is_not_an_archive() {
+    // A signature and a main header with a correct 16-bit checksum, as a
+    // program may hold by chance or as a template, then more program.
+    let mut header = vec![0, 0, 0x73, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0];
+    let crc = crc32fast::hash(&header[2..]) as u16;
+    header[..2].copy_from_slice(&crc.to_le_bytes());
+    for kind in Stub::ALL {
+        let scratch = Scratch::new();
+        let mut bytes = program(kind, 9_000);
+        bytes.extend_from_slice(b"Rar!\x1a\x07\x00");
+        bytes.extend_from_slice(&header);
+        bytes.extend_from_slice(&program(kind, 3_000)[64..]);
+        let path = scratch.0.join("tool.exe");
+        fs::write(&path, bytes).unwrap();
+        let (error, failure) = failure(&path);
+        assert!(
+            matches!(error, ArchiveError::Unsupported(_)),
+            "{kind:?}: {error:?}"
+        );
+        assert_eq!(
+            failure,
+            OpenFailure::NotArchive {
+                content: Some(kind.content())
+            },
+            "{kind:?}: {error}"
+        );
+    }
+}

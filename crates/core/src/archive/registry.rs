@@ -103,11 +103,23 @@ pub trait ArchiveProvider: Send + Sync {
 
     /// Whether the archive may follow a program that starts with `prefix`,
     /// as in a self-extracting archive. Consulted only when no provider
-    /// recognizes the content or the name. Opening such a file is a probe:
-    /// unless it fails on cancellation, a password or a limit, the file is
-    /// reported as unrecognized, so a program keeps its own diagnosis.
+    /// recognizes the content or the name; such a file is then opened with
+    /// [`Self::open_after_program`].
     fn recognizes_after_program(&self, _prefix: &[u8]) -> bool {
         false
+    }
+
+    /// Open the archive that follows a program, or `None` when none does,
+    /// so the file keeps its diagnosis as a program. Once an archive is
+    /// found, its own failures are errors, as from [`Self::open`].
+    fn open_after_program(
+        &self,
+        _source: ProviderSource,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        Ok(None)
     }
 
     fn open(
@@ -537,9 +549,9 @@ fn unrecognized() -> ArchiveError {
 }
 
 /// Open a file that starts with a program with the first provider that finds
-/// its archive after the program. A program none of them opens is reported
-/// as unrecognized, whatever the providers found wrong, so it keeps its own
-/// diagnosis; only cancellation, a password and a limit say more.
+/// its archive after the program. A program after which none finds an
+/// archive is reported as unrecognized, so it keeps its own diagnosis; a
+/// failure after an archive is found, such as a volume set, is reported.
 fn open_after_program<'a>(
     candidates: &[&'a RegisteredProvider],
     source: &ProviderSource,
@@ -554,16 +566,13 @@ fn open_after_program<'a>(
             path: source.path.clone(),
             file,
         };
-        match item.adapter.open(attempt, policy, limits, cancel) {
-            Ok(opened) => return Ok((item, opened)),
-            Err(
-                error @ (ArchiveError::Cancelled
-                | ArchiveError::LimitExceeded(_)
-                | ArchiveError::PasswordRequired { .. }
-                | ArchiveError::WrongPassword { .. }),
-            ) => return Err(error),
-            Err(_) => cancel.check()?,
+        if let Some(opened) = item
+            .adapter
+            .open_after_program(attempt, policy, limits, cancel)?
+        {
+            return Ok((item, opened));
         }
+        cancel.check()?;
     }
     Err(unrecognized())
 }

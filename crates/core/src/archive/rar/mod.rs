@@ -168,6 +168,16 @@ impl ArchiveProvider for RarProvider {
     ) -> Result<OpenedArchive, ArchiveError> {
         self.open_at(source, policy, limits, cancel, None)
     }
+
+    fn open_after_program(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        self.open_found(source, policy, limits, cancel, None)
+    }
 }
 
 /// How many places that hold a RAR signature are tried after a program,
@@ -195,14 +205,15 @@ fn parse_at(
 }
 
 /// The archive in `file` and where it starts: at the start of the file, or
-/// after a program, as in a self-extracting archive.
+/// after a program, as in a self-extracting archive. `None` when the file
+/// does not start with an archive and none follows a program.
 fn locate(
     file: &File,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
-) -> Result<(Archive, u64), ArchiveError> {
+) -> Result<Option<(Archive, u64)>, ArchiveError> {
     let mut reader = file.try_clone()?;
     reader.rewind()?;
     let mut head = Vec::with_capacity(SIGNATURE_RAR5.len());
@@ -214,7 +225,7 @@ fn locate(
         // As before #423: after a RAR 1.3 signature at the start, rars still
         // looks for a later RAR 1.5 or RAR 5 one, which takes precedence.
         let archive = parse_at(file, 0, read, options).map_err(|error| map_error(&error, None))?;
-        return Ok((archive, 0));
+        return Ok(Some((archive, 0)));
     }
     after_program(file, read, options, limits, cancel)
 }
@@ -226,13 +237,18 @@ fn locate(
 /// RAR 1.3 headers carry none, so a RAR 1.3 signature counts only after a
 /// program that RAR 1.4 marked as its self-extractor, with "RSFX" at offset
 /// 28 (see `vendor/rars/tests/fixtures/LICENSES.md`).
+///
+/// A RAR 4 main header is short and its checksum only 16 bits, so a program
+/// may hold one by chance or as a template. After a program, an archive
+/// counts only if it holds a member or reaches its end; an empty one that
+/// breaks off is not taken for the archive. `None` when nothing counts.
 fn after_program(
     file: &File,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
-) -> Result<(Archive, u64), ArchiveError> {
+) -> Result<Option<(Archive, u64)>, ArchiveError> {
     let length = file.metadata()?.len();
     let scan_length = length.min(rars::SFX_SCAN_LIMIT as u64 + SIGNATURE_RAR5.len() as u64);
     if scan_length > limits.max_read_bytes {
@@ -271,7 +287,12 @@ fn after_program(
         match parse_at(file, start as u64, read, options) {
             // A RAR 1.3 candidate that leads rars to a later signature is
             // not the archive it was tried as.
-            Ok(archive) if archive.sfx_offset() == 0 => return Ok((archive, start as u64)),
+            Ok(archive)
+                if archive.sfx_offset() == 0
+                    && (archive.members().next().is_some() || archive.truncation().is_none()) =>
+            {
+                return Ok(Some((archive, start as u64)));
+            }
             Ok(_) => {}
             Err(error)
                 if is_password_error(&error)
@@ -289,10 +310,14 @@ fn after_program(
         }
         from = start + 1;
     }
-    Err(ArchiveError::Unsupported(format!(
+    Ok(None)
+}
+
+fn no_archive_after_program() -> ArchiveError {
+    ArchiveError::Unsupported(format!(
         "no RAR archive follows the program in its first {}",
         size_text(rars::SFX_SCAN_LIMIT as u64)
-    )))
+    ))
 }
 
 impl RarProvider {
@@ -307,6 +332,21 @@ impl RarProvider {
         cancel: &CancellationToken,
         start: Option<u64>,
     ) -> Result<OpenedArchive, ArchiveError> {
+        self.open_found(source, policy, limits, cancel, start)?
+            .ok_or_else(no_archive_after_program)
+    }
+
+    /// As [`Self::open_at`], with `None` when the file does not start with
+    /// an archive and none follows a program. Every other failure is the
+    /// archive's own and is reported as it is.
+    fn open_found(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        start: Option<u64>,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
         let ProviderSource { path, file } = source;
         let stamp = Stamp::of(&file)?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
@@ -327,7 +367,10 @@ impl RarProvider {
                 }
                 (archive, start)
             }
-            None => locate(&file, &read, options, limits, cancel)?,
+            None => match locate(&file, &read, options, limits, cancel)? {
+                Some(found) => found,
+                None => return Ok(None),
+            },
         };
         cancel.check()?;
         if archive.is_volume() {
@@ -434,7 +477,7 @@ impl RarProvider {
             edit_blocker,
             legacy_separator,
         };
-        Ok(OpenedArchive {
+        Ok(Some(OpenedArchive {
             format: RAR_FORMAT.into(),
             metadata_revision: revision,
             contents: ArchiveContents {
@@ -446,7 +489,7 @@ impl RarProvider {
             },
             disabled,
             session: Arc::new(session),
-        })
+        }))
     }
 }
 
