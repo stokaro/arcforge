@@ -88,6 +88,14 @@ fractional scale remain open.
 [GNOME Shell captures and traces](../../../../screenshots/desktop-menu-keyboard/README.md#gnome-shell-wayland)
 [Mutter frames and pointer trace](../../../../screenshots/mutter-wayland/README.md) · [Plasma frames and traces](../../../../screenshots/plasma-wayland/README.md)
 
+## Supplemental Windows pointer evidence
+
+Windows 11 ARM64 verified held reversal on both dividers in the light,
+empty workspace at 96 DPI. Both panes stayed closed after release and
+reopened to their original widths from the toolbar. This replay covers
+the composed window and real Win32 input.
+[Windows ARM64 divider replay](../../../../screenshots/sidebar-resize/README.md#windows-11-arm64)
+
 ## Keep acceptance auditable
 
 Record gaps against [#334](https://github.com/stokaro/arcforge/issues/334) or the listed implementation owner. Link evidence for the actual desktop and relevant revision before changing I, G or U to V. Keep the known gaps in [#186](https://github.com/stokaro/arcforge/issues/186) and [#210](https://github.com/stokaro/arcforge/issues/210) open until their own native scenarios pass. Use [#180](https://github.com/stokaro/arcforge/issues/180) for native input and reuse the cross-platform [capture harness](../../../../docs/native-captures.md).
