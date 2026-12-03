@@ -1,8 +1,8 @@
-name: Windows native toolbar Settings probe
+name: Windows native secondary-window accessibility probe
 
 on:
   push:
-    branches: [probe/windows-toolbar-settings]
+    branches: [probe/secondary-window-accessibility]
 
 permissions:
   actions: read
@@ -10,6 +10,8 @@ permissions:
 
 env:
   SOURCE: 5a3b6b365af8184ee7182e9a671bf16663bcc7b6
+  VERIFY_SETTINGS_ACCESSIBILITY: 'true'
+  EXPECT_MISSING_SETTINGS_TREE: 'true'
 
 jobs:
   replay:
@@ -67,11 +69,19 @@ jobs:
             -Application $env:ARCFORGE_SETTINGS_APP -Output $output
           $result = $LASTEXITCODE
           $desktopLog = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
-          if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
+          if ($desktopLog -notmatch 'Original desktop restored') {
             Write-Output $desktopLog
-            throw 'The Windows toolbar Settings probe failed.'
+            throw 'The Windows probe did not restore its desktop.'
           }
           $report = Get-Content -LiteralPath (Join-Path $output 'capture/replay.json') -Raw | ConvertFrom-Json
+          if ($env:EXPECT_MISSING_SETTINGS_TREE -eq 'true') {
+            if ($result -eq 0 -or $report.settings_uia_initial.descendant_count -ne 0 -or
+                $report.reason -ne 'Timed out waiting for the Settings accessibility control named Toolbar.') {
+              throw 'The frozen baseline failed to reproduce the missing accessibility controls.'
+            }
+            return
+          }
+          if ($result -ne 0) { throw 'The Windows Settings accessibility replay failed.' }
           if ($report.status -ne 'captured' -or $report.stages.Count -ne 7 -or $report.source -ne $env:SOURCE) {
             throw 'The Settings replay did not reach its seven verified stages.'
           }
@@ -79,7 +89,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: windows-toolbar-settings-${{ matrix.target }}
+          name: windows-settings-accessibility-${{ matrix.target }}
           path: ${{ runner.temp }}/toolbar-settings/
           retention-days: 7
       - name: Remove the capture driver

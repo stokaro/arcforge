@@ -236,6 +236,15 @@ function Find-Control([IntPtr]$Window, [string]$Name, [switch]$Toolbar) {
     return $null
 }
 
+function Invoke-AccessibleControl([IntPtr]$Window, [string]$Name) {
+    $item = Wait-For "the Settings accessibility control named $Name" {
+        $control = Find-Control $Window $Name
+        if ($control -and $control.Current.IsEnabled) { $control }
+    }
+    $action = $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+    ([System.Windows.Automation.InvokePattern]$action).Invoke()
+}
+
 function Save-Capture([IntPtr]$Window, [string]$Name) {
     $null = Wait-For 'a foreground DWM frame inside the capture area' { [ToolbarDesktop]::FrameReady($Window) }
     $frame = [ToolbarDesktop]::Frame($Window)
@@ -279,7 +288,27 @@ function Show-Settings([IntPtr]$Main, [int]$ProcessId) {
         throw 'The Settings position map requires the default 500×500 client at 96 DPI.'
     }
     # Measured in the original frames from run 47213779184 on both targets.
-    [ToolbarDesktop]::ClickClient($window, 100, 19)
+    if ($env:VERIFY_SETTINGS_ACCESSIBILITY -eq 'true') {
+        $report.settings_uia_initial = @{}
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+        $children = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $report.settings_uia_initial.root_name = $root.Current.Name
+        $report.settings_uia_initial.descendant_count = $children.Count
+        try {
+            Invoke-AccessibleControl $window 'Toolbar'
+        } catch {
+            Save-Capture $window 'settings-accessibility-failure'
+            throw
+        }
+        $exposed = @{}
+        foreach ($name in @('Toolbar', 'Text only', 'Open', 'Show Files', 'Restore defaults')) {
+            $item = Wait-For "the Settings accessibility control named $name" { Find-Control $window $name }
+            $exposed[$name] = $item.Current.ControlType.ProgrammaticName
+        }
+        $report.settings_control_types = $exposed
+    } else {
+        [ToolbarDesktop]::ClickClient($window, 100, 19)
+    }
     $null = Wait-For 'the selected Toolbar tab to paint' { [ToolbarDesktop]::SelectionPainted($window, 76, 19) }
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     $children = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
@@ -361,23 +390,28 @@ try {
     }
     $report.compact_client = [ToolbarDesktop]::ClientSize($settings)
     Save-Capture $settings '06-compact-settings'
-    $idleButton = [ToolbarDesktop]::ClientPixel($settings, 170, 278)
-    [ToolbarDesktop]::MoveClient($settings, 214, 280)
-    $null = Wait-For 'the compact Restore defaults button to show hover' {
-        [ToolbarDesktop]::ClientPixel($settings, 170, 278) -ne $idleButton
-    }
-    [ToolbarDesktop]::ClickClient($settings, 214, 280)
     $report.reset_attempts = 1
-    try {
-        $layout = Wait-For 'the saved original toolbar defaults' { Read-RestoredDefaults } 3
-    } catch {
-        if ((Read-Layout).labels -ne 'text') { throw }
-        [ToolbarDesktop]::Capture($settings, (Join-Path $Output 'compact-first-click-diagnostic.png'))
-        # Record an unconsumed first click separately. Try once more after the client has settled.
-        [ToolbarDesktop]::MoveClient($settings, 214, 255)
-        [ToolbarDesktop]::ClickClient($settings, 234, 280)
-        $report.reset_attempts = 2
-        $layout = Wait-For 'the saved original toolbar defaults after the second click' { Read-RestoredDefaults }
+    if ($env:VERIFY_SETTINGS_ACCESSIBILITY -eq 'true') {
+        Invoke-AccessibleControl $settings 'Restore defaults'
+        $layout = Wait-For 'the toolbar defaults saved through UI Automation' { Read-RestoredDefaults }
+    } else {
+        $idleButton = [ToolbarDesktop]::ClientPixel($settings, 170, 278)
+        [ToolbarDesktop]::MoveClient($settings, 214, 280)
+        $null = Wait-For 'the compact Restore defaults button to show hover' {
+            [ToolbarDesktop]::ClientPixel($settings, 170, 278) -ne $idleButton
+        }
+        [ToolbarDesktop]::ClickClient($settings, 214, 280)
+        try {
+            $layout = Wait-For 'the saved original toolbar defaults' { Read-RestoredDefaults } 3
+        } catch {
+            if ((Read-Layout).labels -ne 'text') { throw }
+            [ToolbarDesktop]::Capture($settings, (Join-Path $Output 'compact-first-click-diagnostic.png'))
+            # Record an unconsumed first click separately. Try once more after the client has settled.
+            [ToolbarDesktop]::MoveClient($settings, 214, 255)
+            [ToolbarDesktop]::ClickClient($settings, 234, 280)
+            $report.reset_attempts = 2
+            $layout = Wait-For 'the saved original toolbar defaults after the second click' { Read-RestoredDefaults }
+        }
     }
     $report.reset = $layout
     Close-Settings $settings $main
