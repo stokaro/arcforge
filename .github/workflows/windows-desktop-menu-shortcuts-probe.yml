@@ -1,4 +1,4 @@
-name: Windows desktop menu shortcuts probe
+name: Desktop menu shortcuts probe
 
 on:
   push:
@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   shortcuts:
+    if: "!contains(github.event.head_commit.message, 'AppKit regression')"
     runs-on: windows-2025
     timeout-minutes: 18
     env:
@@ -67,3 +68,46 @@ jobs:
         shell: pwsh
         working-directory: product
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
+
+  macos:
+    if: contains(github.event.head_commit.message, 'AppKit regression')
+    runs-on: macos-26
+    timeout-minutes: 18
+    env:
+      PRODUCT_SHA: 274a8590814ae7964156959b35644c501ae975de
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product
+          persist-credentials: false
+      - name: Build exact desktop source
+        working-directory: product
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo build --locked -p arcforge
+      - name: Exercise File > Close Archive through AppKit
+        run: |
+          python3 - "$RUNNER_TEMP/Shortcuts.zip" <<'PYFIXTURE'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1], 'x') as out:
+              out.writestr('Marker.txt', 'ArcForge synthetic fixture.\n')
+              out.writestr('Notes.txt', 'ArcForge synthetic notes.\n')
+          PYFIXTURE
+          swiftc scripts/check_macos_desktop_close.swift -o "$RUNNER_TEMP/arcforge-mac-shortcuts-probe"
+          "$RUNNER_TEMP/arcforge-mac-shortcuts-probe" "$GITHUB_WORKSPACE/product/target/debug/arcforge" \
+            "$RUNNER_TEMP/desktop-shortcuts" "$PRODUCT_SHA" "$RUNNER_TEMP/Shortcuts.zip"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-desktop-menu-shortcuts-arm64
+          path: |
+            ${{ runner.temp }}/desktop-shortcuts/0*.png
+            ${{ runner.temp }}/desktop-shortcuts/replay.json
+          retention-days: 7
+          if-no-files-found: warn
