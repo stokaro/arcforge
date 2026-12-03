@@ -15,6 +15,7 @@ jobs:
       TARGET: x86_64-pc-windows-msvc
       PRODUCT_SHA: c8f69d8e4b6aaddddc31ab443266b044b42e42d2
       CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -31,6 +32,9 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal
           cargo build --locked --target $env:TARGET -p arcforge
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Record Windows edition
+        shell: pwsh
+        run: Get-ComputerInfo -Property WindowsProductName, OsName, OsVersion, OsBuildNumber
       - name: Configure pinned capture driver
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
@@ -38,7 +42,7 @@ jobs:
       - name: Check both View actions at empty startup
         shell: pwsh
         run: |
-          ./scripts/check_windows_toolbar_visibility.ps1 -Application "product/target/$env:TARGET/debug/arcforge.exe" `
+          ./scripts/check_windows_toolbar_visibility.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
             -Output "$env:RUNNER_TEMP/toolbar" -Startup
           $report = Get-Content "$env:RUNNER_TEMP/toolbar/marquee.json" -Raw | ConvertFrom-Json
           if ($report.status -ne 'captured' -or $report.startup_pane.Count -ne 3) {
