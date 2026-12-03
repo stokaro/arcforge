@@ -23,6 +23,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 public static class ArcForgeCaptureDesktop
 {
@@ -54,8 +55,6 @@ public static class ArcForgeCaptureDesktop
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool SwitchDesktop(IntPtr desktop);
     [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
-    [DllImport("user32.dll", SetLastError = true)]
-    static extern bool SetThreadDesktop(IntPtr desktop);
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool CloseDesktop(IntPtr desktop);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -135,7 +134,6 @@ public static class ArcForgeCaptureDesktop
 
     public static int Run(string name, string app, string command, string directory)
     {
-        IntPtr callerDesktop = GetThreadDesktop(GetCurrentThreadId());
         IntPtr original = OpenInputDesktop(0, false, ReadObjects | SwitchAccess);
         if (original == IntPtr.Zero) throw Failure("OpenInputDesktop");
         IntPtr temporary = IntPtr.Zero;
@@ -143,9 +141,18 @@ public static class ArcForgeCaptureDesktop
         ProcessInfo child = default;
         try
         {
-            temporary = CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0,
-                ReadObjects | CreateWindow | WriteObjects | SwitchAccess, IntPtr.Zero);
-            if (temporary == IntPtr.Zero) throw Failure("CreateDesktopW");
+            // CreateDesktop assigns the desktop to its caller's thread.
+            // A short-lived worker leaves the runner's main thread on Default.
+            int createError = 0;
+            var creator = new Thread(() =>
+            {
+                temporary = CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0,
+                    ReadObjects | CreateWindow | WriteObjects | SwitchAccess, IntPtr.Zero);
+                createError = Marshal.GetLastWin32Error();
+            });
+            creator.Start();
+            creator.Join();
+            if (temporary == IntPtr.Zero) throw new Win32Exception(createError, "CreateDesktopW");
             if (!SwitchDesktop(temporary)) throw Failure("SwitchDesktop to test desktop");
             switched = true;
             if (InputName() != name) throw new InvalidOperationException("The test desktop did not receive input.");
@@ -170,11 +177,12 @@ public static class ArcForgeCaptureDesktop
             if (child.Thread != IntPtr.Zero) CloseHandle(child.Thread);
             if (child.Process != IntPtr.Zero) CloseHandle(child.Process);
             bool originalVisible = !switched || SwitchDesktop(original);
-            bool callerRestored = temporary == IntPtr.Zero || SetThreadDesktop(callerDesktop);
-            if (temporary != IntPtr.Zero) CloseDesktop(temporary);
+            int restoreError = originalVisible ? 0 : Marshal.GetLastWin32Error();
+            bool temporaryClosed = temporary == IntPtr.Zero || CloseDesktop(temporary);
+            int closeError = temporaryClosed ? 0 : Marshal.GetLastWin32Error();
             CloseDesktop(original);
-            if (!originalVisible || !callerRestored)
-                throw new InvalidOperationException("Could not restore the original runner desktop.");
+            if (restoreError != 0) throw new Win32Exception(restoreError, "SwitchDesktop to original");
+            if (closeError != 0) throw new Win32Exception(closeError, "CloseDesktop for test desktop");
         }
     }
 }
@@ -184,7 +192,7 @@ if ($ChildDesktop) {
     try {
         [ArcForgeCaptureDesktop]::Verify($ChildDesktop)
         Add-Content -LiteralPath $diagnostic -Value "Capture process is on the active test desktop $ChildDesktop."
-        & cargo xtask gui-capture --target $Target --directory $Output *> (Join-Path $Output 'isolated-capture-command.log')
+        & cargo xtask gui-capture --target $Target --directory (Join-Path $Output 'capture') *> (Join-Path $Output 'isolated-capture-command.log')
         exit $LASTEXITCODE
     } catch {
         Add-Content -LiteralPath $diagnostic -Value $_.Exception.Message

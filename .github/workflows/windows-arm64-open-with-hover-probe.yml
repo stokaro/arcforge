@@ -43,6 +43,7 @@ jobs:
               $desktopLog -notmatch 'Original desktop restored') {
             throw "Could not verify the isolated interactive desktop: $desktopLog"
           }
+          $root = Join-Path $root 'capture'
           $scene = '11-entry-context-menu'
           $reportPath = Join-Path $root "$scene-native-menu.stdout.log"
           if (-not (Test-Path -LiteralPath $reportPath)) {
@@ -76,10 +77,11 @@ jobs:
         with:
           name: windows-arm64-open-with-hover
           path: |
-            ${{ runner.temp }}/arcforge-arm64-menu/11-entry-context-menu*
-            ${{ runner.temp }}/arcforge-arm64-menu/client/11-entry-context-menu*
-            ${{ runner.temp }}/arcforge-arm64-menu/63-restored-workspace-native-window*
-            ${{ runner.temp }}/arcforge-arm64-menu/*.json
+            ${{ runner.temp }}/arcforge-arm64-menu/capture/11-entry-context-menu*
+            ${{ runner.temp }}/arcforge-arm64-menu/capture/client/11-entry-context-menu*
+            ${{ runner.temp }}/arcforge-arm64-menu/capture/63-restored-workspace-native-window*
+            ${{ runner.temp }}/arcforge-arm64-menu/capture/*.json
+            ${{ runner.temp }}/arcforge-arm64-menu/capture/*.log
             ${{ runner.temp }}/arcforge-arm64-menu/*.log
           retention-days: 7
       - name: Remove the capture driver
