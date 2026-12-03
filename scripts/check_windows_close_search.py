@@ -126,7 +126,9 @@ def run(options):
                     (int(row['left']) + int(row['width']) // 2) // 2,
                     (int(row['top']) + int(row['height']) // 2) // 2,
                 ) for row in rows if row['text'] and row['text'].strip()]
-                words = {word: (bounds[0] + x, bounds[1] + y) for word, x, y in tokens}
+                # The composed pixels include the extension delimiter, which
+                # Tesseract can drop at this Windows scale.
+                words = {word.replace('.', ''): (bounds[0] + x, bounds[1] + y) for word, x, y in tokens}
                 if all(word in words for word in need) and not any(word in words for word in exclude):
                     if capture:
                         frame.save(root / f'{capture}.png')
@@ -146,16 +148,16 @@ def run(options):
         desktop.click(words[label], count)
 
     try:
-        wait_frame(('readme.txt', 'guide.txt'), ('close',))
+        wait_frame(('readmetxt', 'guidetxt'), ('close',))
         press('Control', 'f')
-        wait_frame(('close', 'search', 'readme.txt', 'guide.txt'))
+        wait_frame(('close', 'search', 'readmetxt', 'guidetxt'))
         for letter in 'readme':
             press(letter)
-        wait_frame(('close', 'readme.txt'), ('guide.txt',), capture='01-active-filter')
+        wait_frame(('close', 'readmetxt'), ('guidetxt',), capture='01-active-filter')
         click('close')
-        wait_frame(('readme.txt', 'guide.txt'), ('close',), capture='02-search-closed')
+        wait_frame(('readmetxt', 'guidetxt'), ('close',), capture='02-search-closed')
         press('Control', 'f')
-        wait_frame(('close', 'readme.txt', 'guide.txt'), capture='03-search-reopened')
+        wait_frame(('close', 'readmetxt', 'guidetxt'), capture='03-search-reopened')
         assert hashlib.sha256(fixture.read_bytes()).hexdigest() == checksum
         report['tesseract'] = subprocess.check_output([options.ocr, '--version'], text=True).splitlines()[0]
         report['status'] = 'captured'
