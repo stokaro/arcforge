@@ -5871,6 +5871,7 @@ impl ArchiveWorkspace {
                     Some(offset) => scroll.vertical_scroll_offset(offset),
                     None => scroll,
                 };
+                let layout_right = ui.max_rect().right();
                 scroll.auto_shrink([false, false]).show_rows(
                     ui,
                     METRICS.sidebar_row,
@@ -5883,6 +5884,12 @@ impl ArchiveWorkspace {
                         {
                             self.capture_favorites_viewport = Some(ui.clip_rect());
                         }
+                        // The slide clips the full-width row without reflowing its label.
+                        let row_viewport_right = if fraction < 1.0 {
+                            layout_right
+                        } else {
+                            ui.clip_rect().right()
+                        };
                         // Shape only the virtualized rows. Keep the widest known
                         // row so vertical scrolling cannot pull the horizontal
                         // position back when a long name leaves the viewport.
@@ -5934,8 +5941,7 @@ impl ArchiveWorkspace {
                             // Deep folders may widen the scrollable content, but
                             // counts belong to the visible row's trailing edge.
                             let trailing_inset = if prioritize_names { 2.0 } else { 6.0 };
-                            let row_right =
-                                rect.right().min(ui.clip_rect().right()) - trailing_inset;
+                            let row_right = rect.right().min(row_viewport_right) - trailing_inset;
                             let mut label_right = row_right;
                             let enabled = !self.native_picker_pending()
                                 && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
