@@ -1370,10 +1370,10 @@ const RAR_CODECS: &[CodecRecord] = &[
     CodecRecord {
         id: "rar7",
         decode: S::Partial,
-        encode: S::Planned,
+        encode: S::Unsupported,
         evidence: None,
-        pending: &[83, 405],
-        note: "RAR 7 compression. Dictionaries up to 4 GiB are read, as official RAR allows by default; a larger one is refused for its entry (#405).",
+        pending: &[83],
+        note: "RAR 7 compression, which official RAR writes only for dictionaries over 4 GiB. Dictionaries up to 4 GiB are read, as RAR and UnRAR read without -md; a larger one is refused for its entry, although rars reads a 4224 MiB one as UnRAR does. Not written: for that dictionary rars needs 72 GiB of working memory, RAR 10 GiB (#405).",
     },
 ];
 

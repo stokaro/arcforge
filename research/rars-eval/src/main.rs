@@ -2,15 +2,19 @@
 //!
 //! `fetch` downloads the third-party corpus, `reference` makes the RAR 7.23
 //! archives, `expect` records what official UnRAR (and libarchive) give back,
-//! `run` checks rars against all of it and `bench` measures it.
+//! `run` checks rars against all of it and `bench` measures it. `dict` and
+//! `rev` are separate, heavier checks (#405): a RAR 7 dictionary over 4 GiB
+//! and recovery volumes.
 
 mod adapter;
 mod bench;
 mod corpus;
+mod dict;
 mod faults;
 mod names;
 mod read;
 mod repair;
+mod revs;
 mod rewrite;
 mod source;
 mod util;
@@ -141,7 +145,9 @@ fn main() {
                 .and_then(|_| bench::run(&Tools::find(), &out))
         }
         Some("bench-op") => bench::op(&args[1..]),
-        _ => Err("usage: rars-eval fetch [--update] | reference | expect | run [--out DIR]".into()),
+        Some("dict") => dict::run(&Tools::find(), &args[1..]),
+        Some("rev") => revs::run(&Tools::find(), &args[1..]),
+        _ => Err("usage: rars-eval fetch [--update] | reference | expect | run [--out DIR] | bench | dict [--out DIR] [--keep] | rev [--out DIR]".into()),
     };
     if let Err(error) = result {
         eprintln!("error: {error}");
