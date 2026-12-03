@@ -5104,6 +5104,8 @@ fn windows_caption_mnemonic_opens_go_without_typing_in_the_focused_editor() {
 fn portable_inspector_tabs_fit_at_compact_zoom() {
     let context = egui::Context::default();
     configure_style(&context);
+    let fixture = Fixture::new(b"entry.txt");
+    let document = fixture.document();
     let mut workspace = ArchiveWorkspace::new(None);
     let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(106.0, 360.0));
     let mut output = context.run_ui(
@@ -5111,7 +5113,7 @@ fn portable_inspector_tabs_fit_at_compact_zoom() {
             screen_rect: Some(bounds),
             ..Default::default()
         },
-        |ui| workspace.tabbed_inspector(ui, None),
+        |ui| workspace.tabbed_inspector(ui, &document),
     );
     output.textures_delta.clear();
     for label in ["File", "Info", "Hex"] {
@@ -6247,10 +6249,25 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
     let mut workspace = ArchiveWorkspace::default();
     let empty = frame(&mut workspace);
     assert!(empty.contains("Drop an archive here to open"));
-    assert!(empty.contains("No files selected"));
+    assert!(empty.contains("Open archive…"));
+    assert!(empty.contains("New Archive…"));
+    assert_eq!(workspace.native_startup_controls(), [None; 2]);
+    assert!(empty.contains("Previews and file details appear here."));
+    assert!(!workspace.toolbar_state().inspector_has_archive);
+    for label in [
+        "No files selected",
+        "Path",
+        "Kind",
+        "Size",
+        "Modified",
+        "Hex",
+    ] {
+        assert!(!empty.lines().any(|text| text == label), "{label}");
+    }
     assert!(!empty.contains("compress or extract"));
     let fixture = Fixture::new(b"folder/entry.txt");
     workspace.document = Some(fixture.document());
+    assert!(workspace.toolbar_state().inspector_has_archive);
     workspace.rows = vec![ViewRow {
         column: None,
         entry: Some(0),
@@ -6281,6 +6298,42 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
         workspace.filesystem.is_none(),
         "headless rendering does not discover or scan local folders"
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn appkit_workspace_reserves_both_startup_buttons_only_without_an_archive() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_toolbar_attached(true);
+    let size = egui::vec2(1280.0, 800.0);
+    let empty = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let [open, create] = workspace.native_startup_controls();
+    let (open, open_focused) = open.expect("native Open Archive button");
+    let (create, create_focused) = create.expect("native New Archive button");
+    assert!(!open_focused && !create_focused);
+    let (label, _) = painted_text_rect(&empty, "Drop an archive here to open").unwrap();
+    assert!(open.top() > label.bottom());
+    assert!(create.top() > open.bottom());
+    assert!((open.center().x - label.center().x).abs() <= 1.0);
+    assert!((create.center().x - label.center().x).abs() <= 1.0);
+    assert!(painted_text_rect(&empty, "Open archive…").is_none());
+    assert!(painted_text_rect(&empty, "New Archive…").is_none());
+
+    // 900 × 440 window at 2× UI zoom.
+    workspace.set_native_titlebar_inset(32.0);
+    let compact = egui::vec2(450.0, 220.0);
+    native_workspace_frame(&context, &mut workspace, compact, 2, vec![]);
+    let [open, create] = workspace.native_startup_controls();
+    let (open, _) = open.expect("compact Open Archive button");
+    let (create, _) = create.expect("compact New Archive button");
+    assert!(create.top() > open.bottom());
+    assert!(create.bottom() <= compact.y);
+
+    let fixture = Fixture::new(b"guide.txt");
+    workspace.document = Some(fixture.document());
+    native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert_eq!(workspace.native_startup_controls(), [None; 2]);
 }
 
 #[test]

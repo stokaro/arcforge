@@ -4,6 +4,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 
 | Topic | Evidence |
 | --- | --- |
+| [Empty archive workspace](empty-workspace/README.md) | Empty Inspector and startup Open control, with native macOS keyboard focus, file picker, and Archive Info after opening |
 | [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows title band and Windows Server 2025 clean-start Files toggle, and Linux light and dark client scenes |
 | [Archive history shortcuts](desktop-history/README.md) | Go menu labels, native key events, archive folder navigation, and focused Search coverage |
 | [Linux application menu keyboard access](desktop-menu-keyboard/README.md) | F10, Alt access keys, pointer switching, Search focus, and archive row menu priority |

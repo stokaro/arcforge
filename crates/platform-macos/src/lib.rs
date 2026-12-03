@@ -387,6 +387,7 @@ pub struct State {
     pub inspector_width: u16,
     pub inspector_fraction_per_mille: u16,
     pub inspector_in_titlebar: bool,
+    pub inspector_has_archive: bool,
     /// Selected native Inspector segment: overview, information, or Hex.
     pub inspector_tab: u8,
     pub archive_view: ArchiveView,
@@ -446,6 +447,7 @@ impl Default for State {
             inspector_width: 0,
             inspector_fraction_per_mille: 0,
             inspector_in_titlebar: true,
+            inspector_has_archive: false,
             inspector_tab: 0,
             archive_view: ArchiveView::Outline,
             large_list_icons: false,
