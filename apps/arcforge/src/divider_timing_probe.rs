@@ -44,7 +44,7 @@ pub fn input(input: &RawInput) {
                 trace.first_event.get_or_insert(now);
                 trace.moves += 1;
                 trace.events.push(format!(
-                    "input,{:.3},{:.3},,,,,,,,,,,,,",
+                    "input,{:.3},{:.3},,,,,,,,,,,,,,",
                     now.duration_since(trace.origin).as_secs_f64() * 1000.0,
                     position.x
                 ));
@@ -80,10 +80,10 @@ pub fn frame(
             data.remove::<[f64; 4]>(id);
             values
         });
-        let [toolbar, panes, menus] = arcforge_platform_macos::divider_probe_shell();
+        let [toolbar, panes, menus, position_writes] = arcforge_platform_macos::divider_probe_shell();
         if down || trace.previously_down {
             trace.frames.push(format!(
-                "frame,{:.3},{:.3},{:.3},{received:.3},{moves},{:.3},{:.3},{:.3},{visible:.0},{widths:.3},{rows:.3},{tips:.3},{toolbar:.3},{panes:.3},{menus:.3}",
+                "frame,{:.3},{:.3},{:.3},{received:.3},{moves},{:.3},{:.3},{:.3},{visible:.0},{widths:.3},{rows:.3},{tips:.3},{toolbar:.3},{panes:.3},{menus:.3},{position_writes:.0}",
                 started.duration_since(trace.origin).as_secs_f64() * 1000.0,
                 pointer.map_or(-1.0, |position| position.x),
                 divider,
@@ -94,7 +94,7 @@ pub fn frame(
         }
         if !down && trace.previously_down && trace.frames.len() > 5 {
             let mut output = String::from(
-                "type,clock_ms,pointer_x,divider_x,input_ms,moves,prepare_ms,layout_ms,native_ms,files_rows,files_widths_ms,files_rows_ms,files_tip_ms,appkit_toolbar_ms,appkit_panes_ms,appkit_menus_ms\n",
+                "type,clock_ms,pointer_x,divider_x,input_ms,moves,prepare_ms,layout_ms,native_ms,files_rows,files_widths_ms,files_rows_ms,files_tip_ms,appkit_toolbar_ms,appkit_panes_ms,appkit_menus_ms,appkit_position_writes\n",
             );
             for line in trace.events.iter().chain(&trace.frames) {
                 let _ = writeln!(output, "{line}");

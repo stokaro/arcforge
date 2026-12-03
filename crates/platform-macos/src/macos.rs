@@ -1749,16 +1749,22 @@ define_class!(
 );
 
 thread_local! {
-    static DIVIDER_PROBE_SHELL: Cell<[f64; 3]> = const { Cell::new([0.0; 3]) };
+    static DIVIDER_PROBE_SHELL: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
 }
 
-pub fn divider_probe_shell() -> [f64; 3] {
+pub fn divider_probe_shell() -> [f64; 4] {
     DIVIDER_PROBE_SHELL.with(Cell::take)
 }
 
 fn divider_probe_always_write() -> bool {
     static BASELINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *BASELINE.get_or_init(|| std::env::var_os("ARCFORGE_DIVIDER_CHANGED_ONLY").is_none())
+}
+
+fn divider_probe_compare_geometry() -> bool {
+    static CHANGED_ONLY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CHANGED_ONLY
+        .get_or_init(|| std::env::var_os("ARCFORGE_DIVIDER_GEOMETRY_CHANGED_ONLY").is_some())
 }
 
 fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
@@ -2726,7 +2732,7 @@ impl NativeShell {
         }
         let toolbar_time = toolbar_started.elapsed();
         let panes_started = std::time::Instant::now();
-        self.update_side_panes(state, pane_widths);
+        let position_writes = self.update_side_panes(state, pane_widths);
         let panes_time = panes_started.elapsed();
         let menu_started = std::time::Instant::now();
         // Clone retained handles before native calls so an AppKit callback can
@@ -2805,13 +2811,16 @@ impl NativeShell {
         }
         let menu_time = menu_started.elapsed();
         DIVIDER_PROBE_SHELL.with(|sample| {
-            sample.set(
-                [toolbar_time, panes_time, menu_time].map(|time| time.as_secs_f64() * 1_000.0),
-            );
+            sample.set([
+                toolbar_time.as_secs_f64() * 1_000.0,
+                panes_time.as_secs_f64() * 1_000.0,
+                menu_time.as_secs_f64() * 1_000.0,
+                f64::from(position_writes),
+            ]);
         });
     }
 
-    fn update_side_panes(&self, state: &State, pane_widths: [f64; 2]) {
+    fn update_side_panes(&self, state: &State, pane_widths: [f64; 2]) -> u8 {
         let bounds = self.render_view.bounds();
         let height = bounds.size.height.max(0.0);
         let [requested_favorites_width, inspector_width] = pane_widths;
@@ -2831,6 +2840,7 @@ impl NativeShell {
         // SAFETY: These objects were created from the matching public AppKit
         // classes in `attach`. AppKit lays out the native toolbar against
         // the split items. The workspace drives their visibility and widths.
+        let mut writes = 0;
         let split_view = unsafe {
             let allows_full_height: bool =
                 msg_send![&*self.inspector_split_item, allowsFullHeightLayout];
@@ -2847,17 +2857,39 @@ impl NativeShell {
             // renderer's divider positions for this frame.
             split_view.layoutSubtreeIfNeeded();
             let scale = self.window.backingScaleFactor().max(1.0);
+            let views = divider_probe_compare_geometry().then(|| split_view.arrangedSubviews());
+            let origin = views.as_ref().map_or(0.0, |_| split_view.bounds().origin.x);
+            let needs_position = |current: Option<f64>, expected: f64| {
+                current.is_none_or(|current| ((current - origin) - expected).abs() >= 0.25 / scale)
+            };
             if favorites_present {
                 let edge = (favorites_width * scale).round() / scale;
-                split_view.setPosition_ofDividerAtIndex(edge, 0);
+                let current = views
+                    .as_ref()
+                    .and_then(|views| views.firstObject())
+                    .map(|view| {
+                        let frame = view.frame();
+                        frame.origin.x + frame.size.width
+                    });
+                if needs_position(current, edge) {
+                    split_view.setPosition_ofDividerAtIndex(edge, 0);
+                    writes += 1;
+                }
             }
             if inspector_visible {
                 // AppKit places the right pane after the divider rectangle.
                 // Keep that gap underneath the opaque archive, so it cannot
                 // expose the desktop beyond the renderer's one-pixel rule.
                 let edge = ((bounds.size.width - inspector_width) * scale).floor() / scale;
-                let position = (edge - split_view.dividerThickness()).max(0.0);
-                split_view.setPosition_ofDividerAtIndex(position, 1);
+                let current = views
+                    .as_ref()
+                    .and_then(|views| views.lastObject())
+                    .map(|view| view.frame().origin.x);
+                if needs_position(current, edge) {
+                    let position = (edge - split_view.dividerThickness()).max(0.0);
+                    split_view.setPosition_ofDividerAtIndex(position, 1);
+                    writes += 1;
+                }
             }
             split_view
         };
@@ -2906,6 +2938,7 @@ impl NativeShell {
                 }
             }
         }
+        writes
     }
 
     /// Height in native AppKit points covered by the titlebar and toolbar in

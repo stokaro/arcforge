@@ -1,8 +1,8 @@
-name: macOS release divider and presentation timing probe
+name: macOS release divider geometry timing probe
 
 on:
   push:
-    branches: [probe/macos-release-divider-stage-timing]
+    branches: [probe/macos-release-divider-geometry]
 
 permissions:
   contents: read
@@ -24,10 +24,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: aarch64-apple-darwin-divider-release
-          save-if: false
+          save-if: true
       - name: Build ArcForge
         run: cargo build --release --locked --target "$TARGET" -p arcforge
-      - name: Compare AppKit updates during the same Files gesture
+      - name: Compare actual AppKit geometry before moving divider positions
         shell: bash
         env:
           ARCFORGE_PROBE_SOURCE: 8684244a0ec2cf3b11d4a3cb1afc50f2896b6fd3
@@ -58,9 +58,9 @@ jobs:
             out="$root/$case"
             seed_settings "$out"
             if [[ "$case" == *-changed-only ]]; then
-              export ARCFORGE_DIVIDER_CHANGED_ONLY=1
+              export ARCFORGE_DIVIDER_GEOMETRY_CHANGED_ONLY=1
             else
-              unset ARCFORGE_DIVIDER_CHANGED_ONLY
+              unset ARCFORGE_DIVIDER_GEOMETRY_CHANGED_ONLY
             fi
             "$RUNNER_TEMP/arcforge-sidebar-probe" "$GITHUB_WORKSPACE/target/$TARGET/release/arcforge" "$out" 2>&1 | tee "$out/probe.log"
             composed_out="$out/composed"

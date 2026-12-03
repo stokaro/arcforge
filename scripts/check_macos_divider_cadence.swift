@@ -249,7 +249,7 @@ struct Driver {
         let frames = recorder.snapshot
         let report = MotionReport(appSource: env["ARCFORGE_PROBE_SOURCE"] ?? "unknown",
                                   probeCommit: env["GITHUB_SHA"] ?? "unknown",
-                                  controlUpdates: env["ARCFORGE_DIVIDER_CHANGED_ONLY"] == nil ? "baseline" : "changed-only",
+                                  controlUpdates: env["ARCFORGE_DIVIDER_GEOMETRY_CHANGED_ONLY"] == nil ? "baseline" : "changed-only",
                                   osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
                                   backingScale: filter.pointPixelScale,
                                   displayRefreshRate: CGDisplayCopyDisplayMode(CGMainDisplayID())?.refreshRate ?? 0,

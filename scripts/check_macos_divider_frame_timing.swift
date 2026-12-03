@@ -46,9 +46,22 @@ let nativeWindow = ax as! AXUIElement
 let display = CGDisplayBounds(CGMainDisplayID())
 var size = CGSize(width: min(1120, display.width - 80), height: min(700, display.height - 140))
 var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
+func setWindowGeometry(_ attribute: String, _ value: AXValue) throws {
+    var result: AXError = .failure
+    for _ in 0..<12 {
+        result = AXUIElementSetAttributeValue(nativeWindow, attribute as CFString, value)
+        if result == .success { return }
+        if result != .cannotComplete {
+            break
+        }
+        pause(0.20)
+    }
+    throw ProbeFailure(description: "Could not set \(attribute) before the drag, AX error \(result.rawValue)")
+}
 _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
-try require(AXUIElementSetAttributeValue(nativeWindow, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!) == .success, "Could not size the app window")
-try require(AXUIElementSetAttributeValue(nativeWindow, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success, "Could not center the app window")
+_ = AXUIElementPerformAction(nativeWindow, kAXRaiseAction as CFString)
+try setWindowGeometry("AXSize", AXValueCreate(.cgSize, &size)!)
+try setWindowGeometry("AXPosition", AXValueCreate(.cgPoint, &origin)!)
 pause(0.8)
 guard let (id, rect) = window() else { throw ProbeFailure(description: "No visible app window") }
 func checkFrame() throws {
@@ -127,7 +140,7 @@ try events.joined(separator: "\n").write(to: out.appendingPathComponent("input.c
 try require(FileManager.default.fileExists(atPath: out.appendingPathComponent("timing.csv").path), "ArcForge did not report a finished drag")
 let evidence = ["app_source": env["ARCFORGE_PROBE_SOURCE"] ?? "unknown",
                 "probe_commit": env["GITHUB_SHA"] ?? "unknown",
-                "variant": env["ARCFORGE_DIVIDER_CHANGED_ONLY"] == nil ? "baseline" : "changed-only",
+                "variant": env["ARCFORGE_DIVIDER_GEOMETRY_CHANGED_ONLY"] == nil ? "baseline" : "changed-only",
                 "os_version": ProcessInfo.processInfo.operatingSystemVersionString,
                 "capture_scale": String(Double(before.pixelsWide) / rect.width),
                 "after_width_px": String(after.pixelsWide)]
