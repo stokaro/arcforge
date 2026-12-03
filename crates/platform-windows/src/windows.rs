@@ -1105,7 +1105,19 @@ fn association_icon(handler: &Com, icon_pixels: u16) -> Option<std::sync::Arc<[u
             &mut index,
         )
     };
-    let location = unsafe { take_string(location) }.filter(|_| result == S_OK)?;
+    let location = unsafe { take_string(location) };
+    #[cfg(feature = "native-capture")]
+    if std::env::var_os("ARCFORGE_PROBE_ASSOC_ICON").is_some() {
+        let path = location.as_deref().unwrap_or_default();
+        let leaf = path.rsplit(['/', '\\']).next().unwrap_or_default();
+        eprintln!(
+            "arcforge association icon: location_status={result:#010x}, leaf={leaf:?}, index={index}, pixels={icon_pixels}, indirect={}, expands_environment={}, is_file={}",
+            path.starts_with('@'),
+            path.contains('%'),
+            std::path::Path::new(path).is_file(),
+        );
+    }
+    let location = location.filter(|_| result == S_OK)?;
     file_icons::application_icon(&location, index, icon_pixels).map(Into::into)
 }
 

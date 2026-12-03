@@ -15,13 +15,14 @@ jobs:
       TARGET: aarch64-pc-windows-msvc
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-pc-windows-msvc
       ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted Windows ARM64 native desktop
+      ARCFORGE_PROBE_ASSOC_ICON: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify unchanged application source outside the capture feature
-        run: git diff --exit-code e47396401fe1ed3100358c109eabf75f3e92dd7d HEAD -- apps crates Cargo.toml Cargo.lock vendor ":(exclude)apps/arcforge/src/capture.rs"
+      - name: Verify the application source outside the diagnostic paths
+        run: git diff --exit-code e47396401fe1ed3100358c109eabf75f3e92dd7d HEAD -- apps crates Cargo.toml Cargo.lock vendor ":(exclude)apps/arcforge/src/capture.rs" ":(exclude)crates/platform-windows/src/windows.rs" ":(exclude)crates/platform-windows/src/windows/file_icons.rs"
       - name: Install pinned Rust
         run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0

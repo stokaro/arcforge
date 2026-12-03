@@ -91,6 +91,13 @@ pub(super) fn application_icon(location: &str, index: i32, pixels: u16) -> Optio
             u32::from(pixels),
         )
     };
+    #[cfg(feature = "native-capture")]
+    if std::env::var_os("ARCFORGE_PROBE_ASSOC_ICON").is_some() {
+        eprintln!(
+            "arcforge association icon: extraction_status={status:#010x}, handle_present={}",
+            !handle.is_null()
+        );
+    }
     if handle.is_null() {
         return None;
     }
@@ -98,7 +105,20 @@ pub(super) fn application_icon(location: &str, index: i32, pixels: u16) -> Optio
     if status != 0 {
         return None;
     }
-    premultiplied_bgra(&icon, pixels)
+    let bitmap = premultiplied_bgra(&icon, pixels);
+    #[cfg(feature = "native-capture")]
+    if std::env::var_os("ARCFORGE_PROBE_ASSOC_ICON").is_some() {
+        eprintln!(
+            "arcforge association icon: WIC_pixels={}, visible_alpha={}",
+            bitmap.as_ref().map(Vec::len).unwrap_or_default(),
+            bitmap.as_ref().is_some_and(|bgra| bgra
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] != 0))
+        );
+    }
+    bitmap
 }
 
 fn premultiplied_bgra(icon: &Icon, pixels: u16) -> Option<Vec<u8>> {
