@@ -519,6 +519,13 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     let current = Scene::ALL[self.scene_index];
+                    if cfg!(windows)
+                        && current == Scene::EntryMenu
+                        && std::env::var("ARCFORGE_PROBE_NOTEPAD_HANDOFF").as_deref() == Ok("1")
+                    {
+                        self.finish(Ok(()), context);
+                        return;
+                    }
                     if let Err(error) = self.resize_for_workspace_capture(current, context, shell) {
                         self.finish(Err(error), context);
                         return;

@@ -363,6 +363,9 @@ pub(super) fn capture(
             .arg(&png);
         if open_with {
             command.arg("-OpenWithOutput").arg(&submenu_png);
+            if std::env::var("ARCFORGE_PROBE_NOTEPAD_HANDOFF").as_deref() == Ok("1") {
+                command.arg("-VerifyNotepadHandoff");
+            }
         }
         command
     } else {

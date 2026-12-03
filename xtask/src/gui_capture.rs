@@ -532,6 +532,8 @@ fn capture(
     write_json(&directory.join("capture-run.json"), evidence)?;
     let mut captured = Vec::new();
     let mut opened_copies = Vec::new();
+    let notepad_probe =
+        cfg!(windows) && std::env::var("ARCFORGE_PROBE_NOTEPAD_HANDOFF").as_deref() == Ok("1");
     let started = Instant::now();
     loop {
         if started.elapsed() > PROCESS_DEADLINE {
@@ -997,6 +999,18 @@ fn capture(
                 }
                 recorded["input_unchanged_and_stream_published_only_on_success"] = json!(true);
             }
+            if notepad_probe && *scene == "11-entry-context-menu" {
+                let copies = temporary_open_copies(&temporary)?;
+                if let [copy] = copies.as_slice() {
+                    let path = copy.join("entry").join("Documents").join("Guide.txt");
+                    fs::copy(path, directory.join("notepad-handoff-copy.txt"))?;
+                }
+                if file_sha256(&fixture)? != fixture_hash {
+                    return Err("Open With changed the workspace demo ZIP".into());
+                }
+                recorded["handoff_fixture_unchanged"] = json!(true);
+                recorded["temporary_open_copies"] = json!(copies.len());
+            }
             captured.push(recorded);
             // The application advances only after the exact scene's native
             // window capture attempt has finished and its outcome is recorded.
@@ -1012,6 +1026,17 @@ fn capture(
                 return Err(
                     format!("native GUI exited with {status}; inspect app.stderr.log").into(),
                 );
+            }
+            if notepad_probe
+                && captured
+                    .last()
+                    .is_some_and(|record| record["scene"] == "11-entry-context-menu")
+            {
+                if !temporary_open_copies(&temporary)?.is_empty() {
+                    return Err("ArcForge exit left a temporary copy from Open With".into());
+                }
+                evidence["temporary_open_cleanup"]["remaining_after_exit"] = json!(0);
+                return Ok(());
             }
             if captured.len() != SCENES.len() {
                 return Err("native GUI exited before all required scenes were captured".into());

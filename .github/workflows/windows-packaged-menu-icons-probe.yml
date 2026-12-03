@@ -1,4 +1,4 @@
-name: Windows packaged Open With icon probe
+name: Windows Open With Notepad handoff probe
 
 on:
   push:
@@ -23,6 +23,7 @@ jobs:
           - { arch: x64, runner: windows-2025, target: x86_64-pc-windows-msvc }
     env:
       TARGET: ${{ matrix.target }}
+      ARCFORGE_PROBE_NOTEPAD_HANDOFF: '1'
       RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
       ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted Windows ${{ matrix.arch }} native desktop
     steps:
@@ -43,7 +44,6 @@ jobs:
       - name: Prepare pinned Windows software OpenGL driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Drive the native GUI scenarios on an isolated interactive desktop
-        continue-on-error: true
         run: ./scripts/probe_windows_capture_desktop.ps1 -Target $env:TARGET -Output "$env:RUNNER_TEMP/arcforge-packaged-menu"
       - name: Check the real Open With submenu and its bitmap
         run: |
@@ -83,6 +83,41 @@ jobs:
             }
           }
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "The actual Windows ${{ matrix.arch }} popup reported $($popup.dpi) DPI with ${size}x${size} Shell bitmaps." -Encoding UTF8
+      - name: Verify the selected editor received the exact archive entry
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'arcforge-packaged-menu/capture'
+          $evidence = Get-Content -Raw (Join-Path $root 'capture-run.json') | ConvertFrom-Json
+          $last = $evidence.scenes[-1]
+          $click = $last.native_menu.open_with.notepad_handoff
+          if ($last.scene -ne '11-entry-context-menu' -or
+              -not $click.pointer_click -or $click.process_id -eq 0 -or
+              $click.process_id -eq $evidence.process_id -or $click.window_id -eq 0 -or
+              $click.reader -notin @('UI Automation TextPattern', 'UI Automation ValuePattern') -or
+              -not $last.handoff_fixture_unchanged -or $last.temporary_open_copies -ne 1 -or
+              $evidence.temporary_open_cleanup.remaining_after_exit -ne 0) {
+            throw "Incomplete Notepad handoff evidence: $($click | ConvertTo-Json -Compress)"
+          }
+          $archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'workspace-demo.zip'))
+          try {
+            $entry = $archive.GetEntry('Documents/Guide.txt')
+            if ($null -eq $entry) { throw 'The verification fixture lacks Documents/Guide.txt.' }
+            $source = $entry.Open()
+            try {
+              $buffer = [IO.MemoryStream]::new()
+              $source.CopyTo($buffer)
+              $expected = $buffer.ToArray()
+            } finally { $source.Dispose() }
+          } finally { $archive.Dispose() }
+          $expectedHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($expected))
+          $actualHash = (Get-FileHash -LiteralPath (Join-Path $root 'notepad-handoff-copy.txt')).Hash
+          if ($actualHash -ne $expectedHash) { throw 'The temporary copy bytes differ from the ZIP entry.' }
+          function Normalize-EditorText([string]$text) {
+            $text.Replace("`r`n", "`n").Replace("`r", "`n").TrimEnd("`n")
+          }
+          if ((Normalize-EditorText $click.editor_text) -cne (Normalize-EditorText ([Text.Encoding]::UTF8.GetString($expected)))) {
+            throw 'Notepad editor contents differ from the ZIP entry.'
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "Clicked the native Notepad item and independently read Documents/Guide.txt from its editor. The temporary copy matched all $($expected.Length) bytes, the ZIP was unchanged, and ArcForge removed the copy on exit." -Encoding UTF8
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -92,6 +127,7 @@ jobs:
             ${{ runner.temp }}/arcforge-packaged-menu/capture/client/11-entry-context-menu*
             ${{ runner.temp }}/arcforge-packaged-menu/capture/63-restored-workspace-native-window*
             ${{ runner.temp }}/arcforge-packaged-menu/capture/*.json
+            ${{ runner.temp }}/arcforge-packaged-menu/capture/notepad-handoff-copy.txt
             ${{ runner.temp }}/arcforge-packaged-menu/capture/*.log
             ${{ runner.temp }}/arcforge-packaged-menu/*.log
           retention-days: 7

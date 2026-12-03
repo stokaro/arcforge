@@ -18,7 +18,8 @@ learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setthreaddpiawarenessco
 param(
     [uint32]$AppProcessId = 0,
     [string]$Output = '',
-    [string]$OpenWithOutput = ''
+    [string]$OpenWithOutput = '',
+    [switch]$VerifyNotepadHandoff
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,6 +43,9 @@ try {
     }
     if (Test-Path -LiteralPath $CapturePath) {
         throw 'Refusing to overwrite an existing capture path.'
+    }
+    if ($VerifyNotepadHandoff -and (-not $OpenWithOutput -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted')) {
+        throw 'The Notepad handoff probe requires a disposable runner and an Open With capture.'
     }
     if ($OpenWithOutput) {
         if (-not [IO.Path]::IsPathFullyQualified($OpenWithOutput) -or
@@ -111,6 +115,12 @@ namespace ArcForge.Capture
         public string[] BitmapItems;
         public int[] BitmapPositions;
         public ulong MenuHandle, ParentMenuHandle;
+        public int ClickX, ClickY;
+        public bool NotepadClicked;
+        public uint NotepadProcessId;
+        public ulong NotepadWindowId;
+        public string NotepadText;
+        public string Reader;
     }
 
     public static class WindowsNativeMenu
@@ -152,6 +162,17 @@ namespace ArcForge.Capture
             public uint TextLength;
             public IntPtr Bitmap;
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr ExtraInfo; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Input { public uint Type; public MouseInput Mouse; }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern uint SendInput(uint count, Input[] events, int size);
+        [DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out NativePoint point);
 
         private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
         [DllImport("user32.dll")]
@@ -321,7 +342,88 @@ namespace ArcForge.Capture
             return null;
         }
 
-        private static void CaptureOpenWith(IntPtr parent, uint appProcessId, string output, MenuCaptureResult result)
+        private static void ClickNotepad(IntPtr popup, IntPtr menu, MenuCaptureResult capture)
+        {
+            if (Process.GetProcessesByName("Notepad").Length != 0)
+                throw new InvalidOperationException("The runner already has a Notepad process.");
+            int count = GetMenuItemCount(menu);
+            int position = 0;
+            for (; position < count; position++)
+                if (Title(menu, (uint)position) == "Notepad") break;
+            if (position == count || !GetMenuItemRect(popup, menu, (uint)position, out Rect item))
+                throw new InvalidOperationException("The native Open with submenu has no Notepad item.");
+
+            var point = new NativePoint(item.Left + item.Width / 2, item.Top + item.Height / 2);
+            if (HoverBlocker(popup, capture.ProcessId, point) != null ||
+                !SetCursorPos(point.X, point.Y) ||
+                !GetCursorPos(out NativePoint actual) || actual.X != point.X || actual.Y != point.Y ||
+                HoverBlocker(popup, capture.ProcessId, point) != null)
+                throw new InvalidOperationException("The pointer could not reach the native Notepad item.");
+            var input = new[] {
+                new Input { Mouse = new MouseInput { Flags = 0x0002 } },
+                new Input { Mouse = new MouseInput { Flags = 0x0004 } }
+            };
+            int size = Marshal.SizeOf<Input>();
+            uint sent = SendInput(2, input, size);
+            if (sent == 1) SendInput(1, new[] { input[1] }, size);
+            if (sent != 2)
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Sending the Notepad click.");
+            capture.NotepadClicked = true;
+            capture.ClickX = point.X;
+            capture.ClickY = point.Y;
+        }
+
+        private static void ObserveNotepad(MenuCaptureResult capture)
+        {
+            var deadline = Stopwatch.StartNew();
+            var editorTypes = new OrCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+            while (deadline.ElapsedMilliseconds < 12000)
+            {
+                foreach (Process process in Process.GetProcessesByName("Notepad"))
+                using (process)
+                {
+                    if (process.HasExited || process.MainWindowHandle == IntPtr.Zero ||
+                        process.MainWindowTitle.IndexOf("Guide", StringComparison.OrdinalIgnoreCase) < 0)
+                        continue;
+                    IntPtr window = process.MainWindowHandle;
+                    if (WindowProcess(window) != process.Id) continue;
+                    try
+                    {
+                        var root = AutomationElement.FromHandle(window);
+                        var editors = root.FindAll(TreeScope.Descendants, editorTypes);
+                        foreach (AutomationElement editor in editors)
+                        {
+                            string text = null;
+                            string reader = null;
+                            if (editor.TryGetCurrentPattern(TextPattern.Pattern, out object pattern))
+                            {
+                                reader = "UI Automation TextPattern";
+                                text = ((TextPattern)pattern).DocumentRange.GetText(2048);
+                            }
+                            else if (editor.TryGetCurrentPattern(ValuePattern.Pattern, out pattern))
+                            {
+                                reader = "UI Automation ValuePattern";
+                                text = ((ValuePattern)pattern).Current.Value;
+                            }
+                            if (text == null || !text.StartsWith("ArcForge workspace guide", StringComparison.Ordinal))
+                                continue;
+                            capture.NotepadProcessId = (uint)process.Id;
+                            capture.NotepadWindowId = unchecked((ulong)window.ToInt64());
+                            capture.NotepadText = text;
+                            capture.Reader = reader;
+                            return;
+                        }
+                    }
+                    catch (ElementNotAvailableException) { }
+                }
+                Thread.Sleep(125);
+            }
+        }
+
+        private static void CaptureOpenWith(IntPtr parent, uint appProcessId, string output,
+            MenuCaptureResult result, bool verifyNotepadHandoff)
         {
             if (WindowProcess(GetForegroundWindow()) != appProcessId)
             {
@@ -370,6 +472,11 @@ namespace ArcForge.Capture
                     capture.MenuHandle = unchecked((ulong)submenu.ToInt64());
                     capture.ParentMenuHandle = unchecked((ulong)menu.ToInt64());
                     result.OpenWith = capture;
+                    if (verifyNotepadHandoff && capture.Mode == "desktop-copy")
+                    {
+                        ClickNotepad(window, submenu, capture);
+                        ObserveNotepad(capture);
+                    }
                     return;
                 }
                 Thread.Sleep(50);
@@ -377,7 +484,7 @@ namespace ArcForge.Capture
             throw new TimeoutException("Hovering over Open with did not open its native submenu.");
         }
 
-        public static MenuCaptureResult Capture(uint appProcessId, string output, string openWithOutput)
+        public static MenuCaptureResult Capture(uint appProcessId, string output, string openWithOutput, bool verifyNotepadHandoff)
         {
             if (!Environment.UserInteractive)
                 throw new InvalidOperationException("An interactive Windows desktop is required.");
@@ -420,7 +527,7 @@ namespace ArcForge.Capture
                     }
                     var result = CapturePopup(menu, bounds, appProcessId, output);
                     if (!String.IsNullOrEmpty(openWithOutput))
-                        CaptureOpenWith(menu, appProcessId, openWithOutput, result);
+                        CaptureOpenWith(menu, appProcessId, openWithOutput, result, verifyNotepadHandoff);
                     return result;
                 }
             }
@@ -481,7 +588,7 @@ namespace ArcForge.Capture
 }
 '@
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
-    $Captured = [ArcForge.Capture.WindowsNativeMenu]::Capture($AppProcessId, $CapturePath, $OpenWithOutput)
+    $Captured = [ArcForge.Capture.WindowsNativeMenu]::Capture($AppProcessId, $CapturePath, $OpenWithOutput, $VerifyNotepadHandoff.IsPresent)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'
@@ -530,6 +637,16 @@ namespace ArcForge.Capture
             item_inspection = 'UI Automation and GetMenuItemInfoW (MIIM_BITMAP)'
             pixel_dimensions = @($Submenu.Width, $Submenu.Height)
             dpi = $Submenu.Dpi
+        }
+        if ($VerifyNotepadHandoff) {
+            $Evidence['open_with']['notepad_handoff'] = [ordered]@{
+                pointer_click = $Submenu.NotepadClicked
+                click_point = [ordered]@{ x = $Submenu.ClickX; y = $Submenu.ClickY }
+                process_id = $Submenu.NotepadProcessId
+                window_id = $Submenu.NotepadWindowId
+                reader = $Submenu.Reader
+                editor_text = $Submenu.NotepadText
+            }
         }
     } elseif ($Captured.OpenWithBlocked) {
         $Evidence['open_with'] = [ordered]@{
