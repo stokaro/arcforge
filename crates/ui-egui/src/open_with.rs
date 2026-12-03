@@ -8,15 +8,17 @@
 //! Default App, with the same download mark.
 
 use std::collections::{HashMap, VecDeque};
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::{Arc, mpsc};
+use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
-use raw_window_handle::RawWindowHandle;
-
-use arcforge_core::archive::EntryId;
+use arcforge_core::archive::{CancellationToken, EntryId};
 
 use super::row_menu::{MenuCommand, MenuEntry};
+use super::{AlertParent, PickerRepaint};
 
 /// An application the platform offers for a type.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -32,9 +34,39 @@ pub struct Application {
     pub windows_icon: Option<std::sync::Arc<[u8]>>,
 }
 
-/// The platform's chooser, prepared for the window on the UI thread and
-/// shown for the temporary copy on a worker thread.
-pub type Chooser = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+/// The result of the platform's application chooser.
+pub enum ChooserOutcome {
+    Opened,
+    Canceled,
+    /// The desktop may have handed off the file despite a lost reply.
+    Unconfirmed(String),
+}
+
+/// Shows the platform's chooser for a temporary copy on a worker thread.
+pub type Chooser =
+    Box<dyn Fn(&Path, &CancellationToken) -> Result<ChooserOutcome, String> + Send + Sync>;
+
+/// Prepares the chooser on the window's event loop. Its future can use
+/// thread-local window handles to obtain an owned parent identifier.
+pub type ChooserFuture = Pin<Box<dyn Future<Output = Chooser>>>;
+
+pub(super) struct PendingChooser {
+    pub entry: EntryId,
+    generation: u64,
+    preparation: Option<ChooserFuture>,
+    waker: Waker,
+}
+
+impl PendingChooser {
+    pub fn new(entry: EntryId, generation: u64, context: &egui::Context) -> Self {
+        Self {
+            entry,
+            generation,
+            preparation: None,
+            waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+        }
+    }
+}
 
 /// The platform's applications for a file type. `list` and `open` run on
 /// worker threads, never during a frame.
@@ -56,7 +88,7 @@ pub trait Applications: Send + Sync {
     /// The platform's own chooser for the window `parent`, prepared on the
     /// UI thread. None where the platform has no chooser to offer here; on
     /// macOS the workspace shows an Open panel of applications instead.
-    fn chooser(&self, parent: Option<RawWindowHandle>) -> Option<Chooser>;
+    fn chooser(&self, parent: AlertParent) -> Option<ChooserFuture>;
 
     /// Whether `chooser` offers one, so the menu can leave Other… out.
     fn has_chooser(&self) -> bool {
@@ -387,26 +419,42 @@ impl super::ArchiveWorkspace {
     /// extract the copy and show it.
     pub(super) fn service_open_with_chooser(
         &mut self,
-        parent: Option<RawWindowHandle>,
+        parent: AlertParent,
         context: &egui::Context,
     ) {
-        let Some(entry) = self.open_with_chooser.take() else {
+        let Some(mut pending) = self.open_with_chooser.take() else {
             return;
         };
+        if pending.generation != self.generation || !self.workspace_idle() {
+            return;
+        }
         let (Some(document), Some(open_with)) = (self.document.clone(), &self.open_with) else {
             return;
         };
-        let Some(chooser) = open_with.provider.chooser(parent) else {
+        let Some(mut preparation) = pending
+            .preparation
+            .take()
+            .or_else(|| open_with.provider.chooser(parent))
+        else {
             self.error = Some("This desktop offers no application chooser.".into());
             return;
         };
-        self.submit_open_file(
-            document,
-            entry,
-            super::open_file::Handoff::Chooser(chooser),
-            "Preparing a temporary copy for the application chooser…",
-            context,
-        );
+        match preparation
+            .as_mut()
+            .poll(&mut TaskContext::from_waker(&pending.waker))
+        {
+            Poll::Pending => {
+                pending.preparation = Some(preparation);
+                self.open_with_chooser = Some(pending);
+            }
+            Poll::Ready(chooser) => self.submit_open_file(
+                document,
+                pending.entry,
+                super::open_file::Handoff::Chooser(chooser),
+                "Preparing a temporary copy for the application chooser…",
+                context,
+            ),
+        }
     }
 
     /// macOS Other…: the application picked in the Open panel.

@@ -187,6 +187,15 @@ unchanged. Otherwise it asks what to do with the edits.
 
 Desktop opening takes an exact visible entry ID, plans it through the core extraction checks and streams it into a private temporary directory. The same exclusive worker ticket spans extraction and OS dispatch, keeping the temp directory alive through the terminal result. Before dispatch, errors and cancellation drop the temporary copy. After a successful dispatch, the application retains the copy beyond the lifetime of the document. macOS uses `/usr/bin/open`, Windows uses `ShellExecuteExW` through the `open` dependency, and Linux uses `gio open`. The launcher receives the absolute file path as a native argument.
 
+Linux Open With → Other Application prepares its window identifier on the
+UI event loop. The worker keeps the export and private file alive until
+the OpenURI portal reports the result. It subscribes before sending
+OpenFile and accepts the response only from the same portal owner and
+request path. Stop closes an outstanding portal request. If the desktop
+already opened the file or the result is uncertain, ArcForge keeps the
+copy so the external app can still use it. Windows recognizes
+cancellation of its system chooser and releases the temporary copy.
+
 Filename review is a prepare/apply transaction on this same worker. The preview retains a private verified proposed source and a binding of the current source identity, reading policy and staged edit maps. Its public rows are descriptive. Apply validates the binding and source metadata again, then rebuilds the view and restores selection by entry ID under the current generation/request ticket. Changing a preview or cancelling it never changes active policy. Reset may restore unresolved browsing, while pathname operations still pass explicit resolution and extraction preflight. The prepared snapshots/evidence/rows and full retained-path collision index have separate checked count/byte/read/time budgets.
 
 Remember/Forget use explicit, bounded profile-store requests on the worker, with the exclusive operation ticket retained through atomic publication. A completed preference commit remains completed after a late cancel. Profiles contain provider/format, the full metadata revision, entry count and explicit choices, not source paths or payloads. Startup lookup diagnoses invalid stores without preventing browsing; the CLI reads a profile only when explicitly named. See [profile identity and retention](filename-profiles.md).
