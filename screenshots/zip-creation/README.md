@@ -28,7 +28,7 @@ CI fixture.
 | Scene | What to verify |
 | --- | --- |
 | [01 Review](aarch64-apple-darwin/01-review.png) | The 492 × 424 AppKit sheet shows the default settings, metadata policy and complete Agenda entry in the native read-only list. All five native buttons fit. |
-| [02 Compression](aarch64-apple-darwin/02-compression.png) | The 260 × 222 AppKit sheet fits the method descriptions and the Deflate, Store and Cancel actions. The observer selects Store. |
+| [02 Compression](aarch64-apple-darwin/02-compression.png) | Recaptured in PR #383 (see below). The 260 × 304 AppKit sheet fits the method descriptions, the note that one file can be compressed without a ZIP, and the Deflate, Store, Single-File Formats and Cancel actions. The observer selects Store. |
 | [03 Compatibility](aarch64-apple-darwin/03-compatibility.png) | The 260 × 222 AppKit sheet fits Automatic, Classic ZIP and Cancel. The observer chooses Automatic. |
 | [04 Selected settings](aarch64-apple-darwin/04-selected-settings.png) | The read-only list and five actions remain visible. The review shows Store and ZIP64 when needed before choosing a destination. |
 | [05 Occupied destination](aarch64-apple-darwin/05-occupied-destination.png) | The 492 × 472 native sheet wraps the full path and keeps the Agenda entry and retry action visible. The prior workspace still holds the exact staged rename to Revised.txt. |
@@ -49,7 +49,7 @@ disposable directory in the public CI run.
 | Scene | What to verify |
 | --- | --- |
 | [01 Review](x86_64-unknown-linux-gnu/01-review.png) | The 310 × 570 native dialog shows the file, default settings, and all five actions. Its labels fit in the vertical button layout. |
-| [02 Compression](x86_64-unknown-linux-gnu/02-compression.png) | The 373 × 170 dialog fits the method descriptions and three actions. Deflate is suggested. The observer invokes Store. |
+| [02 Compression](x86_64-unknown-linux-gnu/02-compression.png) | Recaptured in PR #383 (see below). The 310 × 367 dialog fits the method descriptions, the single-file note and four actions in the vertical layout. Deflate is suggested. The observer invokes Store. |
 | [03 Compatibility](x86_64-unknown-linux-gnu/03-compatibility.png) | The 381 × 170 dialog explains when ZIP64 is needed and shows Automatic and Classic ZIP. The observer chooses Automatic. |
 | [04 Selected settings](x86_64-unknown-linux-gnu/04-selected-settings.png) | The native review shows Store, ZIP64 when needed and the same input. Choose Destination remains the suggested action. |
 | [05 Occupied destination](x86_64-unknown-linux-gnu/05-occupied-destination.png) | The 310 × 655 native review shows the complete error and keeps the settings, input and retry action visible. The exact earlier staged Agenda remains in the previous archive. |
@@ -77,10 +77,18 @@ The path in the error belongs to the public Windows CI fixture.
 | Scene | What to verify |
 | --- | --- |
 | [01 Review](x86_64-pc-windows-msvc/01-review.png) | The 754 × 239 TaskDialog fits the proposed entry, ZIP settings, and five buttons in one row. Choose Destination has the default outline. |
-| [02 Compression](x86_64-pc-windows-msvc/02-compression.png) | The 352 × 164 system dialog fits the two method descriptions and all native actions. The observer invokes Store by verified button ID. |
+| [02 Compression](x86_64-pc-windows-msvc/02-compression.png) | Recaptured in PR #383 (see below). The 440 × 179 system dialog fits the method descriptions, the single-file note and Deflate, Store, Single-File Formats and Cancel in one row. The observer invokes Store by verified button ID. |
 | [03 Compatibility](x86_64-pc-windows-msvc/03-compatibility.png) | The 352 × 164 system dialog offers Automatic and Classic ZIP. The observer chooses Automatic. |
 | [04 Selected settings](x86_64-pc-windows-msvc/04-selected-settings.png) | The review shows Store, ZIP64 when needed, the complete Agenda name and its permission projection. |
 | [05 Occupied destination](x86_64-pc-windows-msvc/05-occupied-destination.png) | The 754 × 269 system dialog shows a warning icon and the full path, with Choose Destination ready for retry. The original staged Agenda and three protected files remain unchanged. |
 | [06 Created](x86_64-pc-windows-msvc/06-created.png) | The clean archive title, one unmarked Agenda entry, idle inspector, and result status agree. The toolbar and pane boundaries remain aligned. The Kind column scrolls beyond this viewport. |
 
 Reproduce in an interactive Windows CI desktop with `cargo xtask gui-capture --target x86_64-pc-windows-msvc`.
+
+## Compression Method recapture
+
+The three 02 Compression images were replaced when Single-File Formats was
+added. They come from CI run 47016272851 on PR merge snapshot
+`1a985752c7500cc503d003d1cafc3b04faa8c1b2` at head `67d4556`, on the same OS
+images as the [stream creation gallery](../stream-creation/README.md), which
+records the artifacts. The other scenes keep their original snapshots above.
