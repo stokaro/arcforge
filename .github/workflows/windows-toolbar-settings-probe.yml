@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE: bd579e69e353e474b09c9a7219d680bbb01a7053
+  SOURCE: 93fb14659963b2bcf84bf209121147d2cf0180d2
   VERIFY_WINDOW_SIZE: 'true'
 
 jobs:
