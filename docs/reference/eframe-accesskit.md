@@ -25,3 +25,5 @@ The [before replay](https://github.com/stokaro/arcforge/actions/runs/47216327448
 shows the Windows root window exposing controls while the secondary Settings
 window reports zero descendants. This work belongs to
 [#41](https://github.com/stokaro/arcforge/issues/41).
+The [native Settings replays](../../screenshots/secondary-window-accessibility/README.md)
+record the exposed controls and actions.

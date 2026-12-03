@@ -1,0 +1,22 @@
+{
+  "source": "910aefb1ed012abe73cef092c74ef6ff4e522915",
+  "architecture": "x86_64",
+  "status": "passed",
+  "toolbar_actions": [
+    "click"
+  ],
+  "settings_roles": {
+    "Text only": "radio button",
+    "Show Files": "check box",
+    "Restore defaults": "push button"
+  },
+  "label_actions": [
+    "click"
+  ],
+  "reopened_toolbar_actions": [
+    "click"
+  ],
+  "restore_actions": [
+    "click"
+  ]
+}
