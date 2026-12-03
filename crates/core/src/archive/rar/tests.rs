@@ -579,7 +579,7 @@ fn rar_options(version: RarVersion, level: u8, solid: bool) -> CreateOptions {
 }
 
 /// A folder of files that compress differently, an empty file, a nested
-/// folder and, where the format holds it portably, a non-ASCII name.
+/// folder and, when asked, a name outside ASCII.
 fn sample_folder(scratch: &Scratch, unicode: bool) -> (PathBuf, Vec<(String, Vec<u8>)>) {
     let root = scratch.0.join("Field Notes");
     fs::create_dir_all(root.join("days/late")).unwrap();
@@ -620,7 +620,8 @@ fn a_new_rar_archive_holds_the_selected_files_in_every_mode() {
         (RarVersion::Rar4, 0, false),
     ] {
         let scratch = Scratch::new();
-        let (root, files) = sample_folder(&scratch, version == RarVersion::Rar5);
+        // RAR 4 gives names outside ASCII a Unicode name field too (#410).
+        let (root, files) = sample_folder(&scratch, true);
         let inputs = plan(std::slice::from_ref(&root));
         let destination = scratch.0.join("new.rar");
         let mut phases = Vec::new();
@@ -653,6 +654,14 @@ fn a_new_rar_archive_holds_the_selected_files_in_every_mode() {
             listed.contains("Field Notes/days/late"),
             "{case}: {listed:?}"
         );
+        // The name outside ASCII is declared Unicode in both formats, so it
+        // needs no encoding decision.
+        let cyrillic = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "Field Notes/Привет, мир.txt")
+            .unwrap();
+        assert_eq!(cyrillic.name.state, NameState::Resolved, "{case}");
         let expected: BTreeSet<_> = files
             .iter()
             .map(|(name, bytes)| (name.clone(), sha256(bytes)))

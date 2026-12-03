@@ -485,6 +485,14 @@ leaves out a time outside that range. Ownership, other times and extended
 attributes are not stored. Encryption (#49), volumes (#84) and recovery
 records are not offered yet.
 
+Names are stored in Unicode in both formats. RAR 4 gives a name outside ASCII
+the format's Unicode name field, with its UTF-8 bytes as the older name, as
+RAR for macOS and Linux does, so 7-Zip and `tar.exe` on Windows show the
+same name as ArcForge (#410). A character outside the Basic Multilingual
+Plane, such as an emoji, is stored as a UTF-16 surrogate pair, as WinRAR
+does; UnRAR 7.23 for Linux cannot create such a file from a RAR 4 archive,
+so prefer RAR 5 for those names.
+
 Choosing solid RAR 4 shows a warning, in the dialog, the review and the CLI
 output: programs built on libarchive, such as `tar.exe` on Windows, cannot open
 solid RAR 4 archives (#404). The text lives in one constant,
