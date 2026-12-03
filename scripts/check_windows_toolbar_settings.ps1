@@ -1,0 +1,296 @@
+# Observe toolbar Settings through real input on an isolated Win32 desktop.
+param(
+    [Parameter(Mandatory)][string]$Application,
+    [Parameter(Mandatory)][string]$Output
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'Use an isolated interactive GitHub-hosted desktop.'
+}
+$null = New-Item -ItemType Directory -Path $Output
+Add-Type -AssemblyName System.Drawing.Common
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName WindowsBase
+$framework = @(
+    [System.Windows.Automation.AutomationElement].Assembly.Location,
+    [System.Windows.Automation.ControlType].Assembly.Location,
+    [System.Windows.Rect].Assembly.Location,
+    [System.Drawing.Bitmap].Assembly.Location
+) + @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName([System.Drawing.Bitmap].Assembly.Location)) `
+    -Filter 'System.Private.Windows.*.dll' | ForEach-Object FullName)
+$assemblyNames = @($framework | ForEach-Object { [IO.Path]::GetFileName($_) })
+$references = @(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll' |
+    Where-Object { $assemblyNames -notcontains $_.Name } | ForEach-Object FullName) + $framework
+
+Add-Type -ReferencedAssemblies @($references | Sort-Object -Unique) -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+public static class ToolbarDesktop
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect { public int Left, Top, Right, Bottom; }
+    delegate bool WindowVisitor(IntPtr hwnd, IntPtr state);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visitor, IntPtr state);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder title, int size);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect bounds);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out NativeRect bounds);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr hwnd, IntPtr order, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, uint key, out NativeRect bounds, int length);
+    [DllImport("dwmapi.dll")] static extern int DwmFlush();
+
+    public static void SetNativeScale()
+    {
+        if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    public static IntPtr Find(int processId, string title)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((hwnd, state) => {
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid != processId || !IsWindowVisible(hwnd)) return true;
+            var text = new StringBuilder(240);
+            GetWindowText(hwnd, text, text.Capacity);
+            if (text.ToString() != title) return true;
+            found = hwnd;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static Rectangle Frame(IntPtr hwnd)
+    {
+        int result = DwmGetWindowAttribute(hwnd, 9, out NativeRect bounds, Marshal.SizeOf<NativeRect>());
+        if (result != 0) Marshal.ThrowExceptionForHR(result);
+        return Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+    }
+
+    public static void Compact(IntPtr hwnd)
+    {
+        if (!GetWindowRect(hwnd, out NativeRect outer) || !GetClientRect(hwnd, out NativeRect client))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        int width = 360 + outer.Right - outer.Left - client.Right;
+        int height = 300 + outer.Bottom - outer.Top - client.Bottom;
+        if (!SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height, 0x0016))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    public static int[] ClientSize(IntPtr hwnd)
+    {
+        if (!GetClientRect(hwnd, out NativeRect bounds)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        return new[] { bounds.Right, bounds.Bottom };
+    }
+
+    public static void Click(IntPtr hwnd, int x, int y)
+    {
+        if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        Thread.Sleep(65);
+        if (GetAncestor(WindowFromPoint(new Point(x, y)), 2) != hwnd)
+            throw new InvalidOperationException($"Click at {x},{y} would hit a different window.");
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(55);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+    }
+
+    public static void Key(IntPtr hwnd, int key, int modifier)
+    {
+        if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("The input window has lost focus.");
+        if (modifier != 0) keybd_event((byte)modifier, 0, 0, UIntPtr.Zero);
+        keybd_event((byte)key, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(45);
+        keybd_event((byte)key, 0, 2, UIntPtr.Zero);
+        if (modifier != 0) keybd_event((byte)modifier, 0, 2, UIntPtr.Zero);
+    }
+
+    public static void Capture(IntPtr hwnd, string file)
+    {
+        var frame = Frame(hwnd);
+        DwmFlush();
+        using var bitmap = new Bitmap(frame.Width, frame.Height);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.CopyFromScreen(frame.Location, Point.Empty, frame.Size);
+        bitmap.Save(file, ImageFormat.Png);
+    }
+}
+'@
+
+[ToolbarDesktop]::SetNativeScale()
+$env:ARCFORGE_PORTABLE_HOME = Join-Path $Output 'portable'
+$null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
+$settingsFile = Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json'
+[IO.File]::WriteAllText($settingsFile, '{"appearance":"light","window":{"width":920,"height":610}}')
+$report = [ordered]@{
+    status = 'failed'; source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
+    architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+    stages = @(); reason = $null; compact_client = $null
+}
+
+function Wait-For([string]$Name, [scriptblock]$Probe) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt 10) {
+        try {
+            $observed = & $Probe
+            if ($observed) { return $observed }
+        } catch [System.Windows.Automation.ElementNotAvailableException] { }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Timed out waiting for $Name."
+}
+
+function Find-Control([IntPtr]$Window, [string]$Name, [switch]$Toolbar) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $frame = [ToolbarDesktop]::Frame($Window)
+    foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
+        $bounds = $item.Current.BoundingRectangle
+        if ($bounds.IsEmpty -or $bounds.Width -le 0 -or $bounds.Height -le 0 -or $item.Current.IsOffscreen) { continue }
+        if ($Toolbar -and ($bounds.Top -gt ($frame.Top + 86) -or $bounds.Top -lt ($frame.Top + 25))) { continue }
+        return $item
+    }
+    return $null
+}
+
+function Click-Control([IntPtr]$Window, [string]$Name) {
+    $node = Wait-For "enabled $Name control" {
+        $control = Find-Control $Window $Name
+        if ($control -and $control.Current.IsEnabled) { $control }
+    }
+    $bounds = $node.Current.BoundingRectangle
+    [ToolbarDesktop]::Click($Window, [int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))
+}
+
+function Save-Capture([IntPtr]$Window, [string]$Name) {
+    $frame = [ToolbarDesktop]::Frame($Window)
+    $dpi = [ToolbarDesktop]::GetDpiForWindow($Window)
+    if ($dpi -ne 96) { throw "Expected 96 DPI, got $dpi." }
+    [ToolbarDesktop]::Capture($Window, (Join-Path $Output "$Name.png"))
+    $report.stages += @{ name = $Name; pixels = @($frame.Width, $frame.Height); dpi = $dpi }
+}
+
+function Read-Layout {
+    $data = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json -AsHashtable
+    return $data['desktop_toolbar']
+}
+
+function Wait-Customized([IntPtr]$Main) {
+    $null = Wait-For 'Open is shown and Files is hidden in the command strip' {
+        (Find-Control $Main 'Open' -Toolbar) -and -not (Find-Control $Main 'Files' -Toolbar)
+    }
+}
+
+function Show-Settings([IntPtr]$Main, [int]$ProcessId) {
+    # Ctrl+Comma uses the same workspace command as File > Settings.
+    [ToolbarDesktop]::Key($Main, 0xbc, 0x11)
+    $window = Wait-For 'a foreground Settings viewport owned by ArcForge' {
+        $handle = [ToolbarDesktop]::Find($ProcessId, 'ArcForge Settings')
+        if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    }
+    Click-Control $window 'Toolbar'
+    $null = Wait-For 'the Toolbar settings controls' { Find-Control $window 'Restore defaults' }
+    return $window
+}
+
+function Close-Settings([IntPtr]$Window, [IntPtr]$Main) {
+    [ToolbarDesktop]::Key($Window, 0x1b, 0)
+    $null = Wait-For 'focus restored to the archive window after Escape' {
+        [ToolbarDesktop]::GetForegroundWindow() -eq $Main
+    }
+}
+
+$first = $null
+$second = $null
+try {
+    $first = Start-Process -FilePath $Application -PassThru
+    $main = Wait-For 'the foreground ArcForge workspace' {
+        $handle = [ToolbarDesktop]::Find($first.Id, 'ArcForge')
+        if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    }
+    $null = Wait-For 'the default Open and Files buttons' {
+        (Find-Control $main 'Open' -Toolbar) -and (Find-Control $main 'Files' -Toolbar)
+    }
+    Save-Capture $main '01-default-toolbar'
+    $settings = Show-Settings $main $first.Id
+    Save-Capture $settings '02-toolbar-settings'
+    Click-Control $settings 'Open'
+    Click-Control $settings 'Move up'
+    Click-Control $settings 'Show Files'
+    Click-Control $settings 'Text only'
+    $layout = Wait-For 'the saved reordered and hidden Files settings' {
+        $value = Read-Layout
+        if ($value -and $value.labels -eq 'text' -and $value.items[0].id -eq 'open' -and
+            $value.items[1].id -eq 'files' -and -not $value.items[1].visible) { $value }
+    }
+    $report.custom = $layout
+    Save-Capture $settings '03-customized-settings'
+    Close-Settings $settings $main
+    Wait-Customized $main
+    Save-Capture $main '04-customized-live'
+    [ToolbarDesktop]::Key($main, 0x73, 0x12)
+    if (-not $first.WaitForExit(8000)) { throw 'The first ArcForge process did not close.' }
+    if ($first.ExitCode -ne 0) { throw "The first workspace exited $($first.ExitCode)." }
+
+    # Simulate settings from a future build while the application is closed.
+    $saved = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json -AsHashtable
+    $saved['desktop_toolbar']['items'] = @(@{ id = 'future-command'; visible = $true }) + @($saved['desktop_toolbar']['items'])
+    [IO.File]::WriteAllText($settingsFile, ($saved | ConvertTo-Json -Depth 20))
+    $second = Start-Process -FilePath $Application -PassThru
+    $main = Wait-For 'the restarted foreground archive window' {
+        $handle = [ToolbarDesktop]::Find($second.Id, 'ArcForge')
+        if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    }
+    Wait-Customized $main
+    Save-Capture $main '05-persisted-after-restart'
+    $settings = Show-Settings $main $second.Id
+    [ToolbarDesktop]::Compact($settings)
+    $report.compact_client = [ToolbarDesktop]::ClientSize($settings)
+    if ($report.compact_client[0] -gt 375 -or $report.compact_client[1] -gt 315) {
+        throw "The Settings client did not reach its compact size: $($report.compact_client -join 'x')."
+    }
+    $null = Wait-For 'Restore defaults in the compact viewport' { Find-Control $settings 'Restore defaults' }
+    Save-Capture $settings '06-compact-settings'
+    Click-Control $settings 'Restore defaults'
+    $layout = Wait-For 'the saved original toolbar defaults' {
+        $value = Read-Layout
+        if ($value -and $value.labels -eq 'automatic' -and $value.items.Count -eq 9 -and
+            ($value.items.id -join ',') -eq 'files,open,add,extract,save,delete,view,search,inspector' -and
+            -not ($value.items | Where-Object { -not $_.visible })) { $value }
+    }
+    $report.reset = $layout
+    Close-Settings $settings $main
+    $null = Wait-For 'the default Files and Open buttons after resetting' {
+        $files = Find-Control $main 'Files' -Toolbar
+        $open = Find-Control $main 'Open' -Toolbar
+        $files -and $open -and $files.Current.BoundingRectangle.Left -lt $open.Current.BoundingRectangle.Left
+    }
+    Save-Capture $main '07-restored-toolbar'
+    $report.status = 'captured'
+} catch {
+    $report.reason = $_.Exception.Message
+    throw
+} finally {
+    foreach ($process in @($first, $second)) {
+        if ($process -and -not $process.HasExited) { $process.Kill($true); $process.WaitForExit() }
+    }
+    $report | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $Output 'replay.json') -Encoding utf8
+}
