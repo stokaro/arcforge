@@ -194,6 +194,73 @@ A separate [application timing trace](https://github.com/stokaro/arcforge/action
 identified the initial jump. Measuring steady drag motion requires input
 with consistent event intervals and composed-frame timing.
 
+## Reverse the same held drag on desktop dividers
+
+The original GNOME 125% build received a reverse pointer movement from
+119.8 to 193.8 logical points while the primary button was still down.
+Files stayed collapsed. The portable workspace lost the divider's drag
+state when it removed the pane. [Baseline frame and Wayland trace](https://github.com/stokaro/arcforge/blob/0b2e8aaf13b5a76e882f1b2c8639a3f5086ab961/screenshots/sidebar-resize/README.md#gnome-shell-wayland-at-125)
+
+The fixed application source is
+`ab1c409381f5be56358c3975bd58071e4318b1c9`. On Ubuntu 24.04 ARM64,
+GNOME Shell 46.0 and Mutter 46.2, build with
+`CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`.
+Use an empty light workspace and a 1440 × 900 dummy Wayland output at
+125% in Xvfb. The observed client is 900 × 450 logical points, with a
+1125 × 563 buffer. The original captures show the composed 1600 × 1000
+desktop with both pane controls visible.
+
+1. At y = 328 in the outer display, grip Files at x = 435. Move through
+   x = 405, 441, and 403, then x = 335. Keep the primary button down and
+   pull back to x = 409. Collapse again at x = 335 before releasing.
+2. Click Files in the toolbar at (272, 175); the divider returns to the
+   218-pixel starting measurement. Repeat with Inspector from x = 785.
+   The outward reversal at x = 794 reopens it after collapsing at
+   x = 890. Collapse again at x = 890 and release.
+3. Click Inspector at (1059, 175). Its original width of 330 pixels
+   returns. The opposite divider stays fixed on every stop.
+
+| Scene | Files | Inspector |
+| --- | --- | --- |
+| Collapsed with the primary button held | [Collapsed](gnome-reversible-dividers/03-files-collapsed-while-held.png) | [Collapsed](gnome-reversible-dividers/06-inspector-collapsed-while-held.png) |
+| Reopened while the same press is held | [192 px](gnome-reversible-dividers/04-files-reversed-while-held.png) | [321 px](gnome-reversible-dividers/07-inspector-reversed-while-held.png) |
+| Both widths restored from the toolbar | [218 px](gnome-reversible-dividers/08-both-reopened.png) | [330 px](gnome-reversible-dividers/08-both-reopened.png) |
+
+[17-stage report](gnome-reversible-dividers/divider-report.json) ·
+[Wayland protocol excerpt](gnome-reversible-dividers/protocol-excerpt.txt) ·
+[Build identity](gnome-reversible-dividers/build.txt) ·
+[Desktop package versions](gnome-reversible-dividers/versions.txt)
+
+The workspace regression also covers loss of focus, a show command issued
+while the button is still held, and the original width after a second
+collapse. The Wayland replay uses the primary pointer and checks the held
+button in every captured drag state.
+
+The [native Windows and macOS replay](https://github.com/stokaro/arcforge/actions/runs/47153312701)
+used the same application source and an empty light workspace. Windows
+Server 2025 x64 build 26100 ran at 96 DPI, with a 946 × 622 composed
+window. The driver used Win32 pointer input, compared the composed
+divider pixels, and located the toolbar toggles through UI Automation.
+Files started at 220 px and Inspector at 330 px. Each closed, reopened
+with the same press still held, then closed again. After release,
+the toolbar restored both original widths.
+
+On macOS 26.7.2 (25G332) ARM64, Quartz input drove the existing
+half-minimum threshold in a 944 × 628 composed AppKit window at 1×.
+Files and Inspector reopened during the held movement and remained open
+after release. The Files titlebar and body edges stayed aligned.
+
+| Scene | Windows | macOS |
+| --- | --- | --- |
+| Files reopened while held | [194 px](windows-reversible-dividers/04-files-reversed-while-held.png) | [Minimum width](macos-reversible-dividers-current/files-06-reopened-while-held.png) |
+| Inspector reopened while held | [318 px](windows-reversible-dividers/05-inspector-reversed-while-held.png) | [Minimum width](macos-reversible-dividers-current/inspector-06-reopened-while-held.png) |
+| Measurements | [Win32 replay](windows-reversible-dividers/divider.json) | [Quartz replay](macos-reversible-dividers-current/sidebar.json) |
+
+[Windows restored widths](windows-reversible-dividers/06-restored.png) ·
+[Windows build source](windows-reversible-dividers/application-source.txt) ·
+[Windows raw captures](https://github.com/stokaro/arcforge/actions/runs/47153312701/artifacts/15749948912) ·
+[macOS raw captures](https://github.com/stokaro/arcforge/actions/runs/47153312701/artifacts/15750191849)
+
 ## Windows Server 2025 x64 and Linux X11 x64
 
 The [native probe](https://github.com/stokaro/arcforge/actions/runs/46883832720) verified and unpacked the two [development bundles](https://github.com/stokaro/arcforge/actions/runs/46882126204) from PR #348. The package source `d8eb729f3291501d6bd5c6daa6a2c08b74143bcd` has the same tree `7a294ceb1856e14b308ead5858c6dd06c2d1d02c` as `c3c6d1a`. The [standalone probe checkout](https://github.com/stokaro/arcforge/tree/b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0) records the source used to operate those packages.
