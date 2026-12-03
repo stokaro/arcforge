@@ -546,16 +546,16 @@ fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
     workspace.set_native_toolbar_attached(true);
     let size = egui::vec2(1280.0, 800.0);
     let open = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
-    let open_favorites = painted_text_rect(&open, "Sample location")
-        .expect("Files row")
-        .0;
+    let (open_favorites, open_clip) =
+        painted_text_rect(&open, "Sample location").expect("Files row");
     workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let closing = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    let closing_favorites = painted_text_rect(&closing, "Sample location")
-        .expect("Files remains visible during the first half of close")
-        .0;
+    let (closing_favorites, closing_clip) = painted_text_rect(&closing, "Sample location")
+        .expect("Files keeps its full label during the first half of close");
     assert_eq!(open_favorites.left(), closing_favorites.left());
+    assert!(closing_clip.right() < open_clip.right());
+    assert!(closing_clip.intersects(closing_favorites));
 }
 
 #[cfg(target_os = "macos")]
