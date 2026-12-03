@@ -275,6 +275,33 @@ reported motion on a physical display open.
 [Frame stages](macos-continuous-divider/instrumented-frame-stages.csv) ·
 [Build metadata](macos-continuous-divider/instrumented-build.json)
 
+#### Files pane with and without pinned folders
+
+A [second frame-stage run](https://github.com/stokaro/arcforge/actions/runs/47159639290)
+uses the same instrumented binary and desktop for four 221-move drags.
+Each launch has its own settings. The run alternates the order at the midpoint
+so both a first and a last capture show the populated pane. Native captures
+show the [32 pinned folders](macos-continuous-divider/files-workload/01-pinned/before.png)
+and [default Files pane](macos-continuous-divider/files-workload/02-default/before.png)
+before the gesture. The frame-stage measurements use input-bearing frames.
+
+| Launch | Files contents | Median pointer post gap | Median workspace layout | Median measured frame stages | Frame stages p95 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [1](macos-continuous-divider/files-workload/01-pinned/timing.csv) | 32 synthetic pins | 33.096 ms | 6.769 ms | 14.850 ms | 33.124 ms |
+| [2](macos-continuous-divider/files-workload/02-default/timing.csv) | Default locations | 32.146 ms | 2.713 ms | 7.332 ms | 13.633 ms |
+| [3](macos-continuous-divider/files-workload/03-default/timing.csv) | Default locations | 30.141 ms | 3.233 ms | 9.077 ms | 13.606 ms |
+| [4](macos-continuous-divider/files-workload/04-pinned/timing.csv) | 32 synthetic pins | 28.241 ms | 6.376 ms | 14.249 ms | 22.344 ms |
+
+Both launches with pinned folders took longer in the measured frame stages,
+even though the last pinned launch sent pointer events fastest by the median.
+The median call that constructs and posts a Quartz move ranged from 0.051 to
+0.142 ms. The median time between the scheduled deadline and the start of that
+call ranged from 19.688 to 24.759 ms. Pointer delivery and frame work therefore
+need separate measurements. The table motivates profiling Files row layout in
+the populated workspace. The cost of individual Files row operations is still unmeasured.
+[Probe source](https://github.com/stokaro/arcforge/tree/3ccf83f49da234cfdccc1489ee66af9c51de2a5c) ·
+[Raw artifact](https://github.com/stokaro/arcforge/actions/runs/47159639290/artifacts/15752407794)
+
 ## Reverse the same held drag on desktop dividers
 
 The original GNOME 125% build received a reverse pointer movement from
