@@ -160,15 +160,17 @@ and is not counted as repair.
 rars also rebuilds volume sets from recovery volumes (`.rev`), into new
 files. From RAR 5 recovery volumes it finds damaged and missing volumes by
 itself, skips a damaged recovery volume and rebuilds every volume byte for
-byte, as RAR's `rc` does, for sets from RAR 7.23 and from rars. From RAR 3
-recovery volumes (RAR 4 sets) it needs the caller to strip each recovery
-volume's 7-byte trailer, to give the recovery volume numbers and to name
-the damaged volumes, and it trusts every file it is given: a damaged volume
-or recovery volume goes into the result without an error. rars writes no
-recovery volumes. ArcForge opens no volume sets yet (#84). When it does,
-it can rebuild from RAR 5 recovery volumes under the repair rules (new
-files, a test of the result before it is published); RAR 3 recovery
-volumes need the trailer and damage checks first, and still that test.
+byte, as RAR's `rc` does, for sets from RAR 7.23 and from rars. Stock rars
+needed the caller's help with RAR 3 recovery volumes (RAR 4 sets) and
+trusted every file it was given. ArcForge's copy reads each recovery
+volume's trailer, leaves out one that fails its CRC32, rebuilds a volume
+whose end block's CRC32 does not match, and checks every volume it rebuilds
+(#442), so a RAR 6.24 set is rebuilt byte for byte as RAR's `rc` does. RAR
+3.0 recovery volumes, volumes without that CRC32 and volumes with encrypted
+headers carry less to check. rars writes no recovery volumes. ArcForge
+opens no volume sets yet (#84). When it does, it can rebuild from RAR 5 and
+RAR 3 recovery volumes under the repair rules (new files, a test of the
+result before it is published).
 
 ### External `rar`: optional, versioned fallback
 
@@ -240,10 +242,11 @@ Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
   check RAR 5 volume numbers, so a missing volume showed as a decoding error
   instead of "volume is out of order", which `test_volumes_with_options`
   reports. It now checks the whole set before decoding.
-- Not filed yet, in rars: `repair_rev3_volumes_to` returns success with
-  wrong volumes when it is given whole RAR 3 recovery volumes, a damaged
-  recovery volume or a damaged data volume; rars has no parser for the
-  RAR 3 recovery volume trailer that would check them.
+- #442, fixed in ArcForge's copy: `repair_rev3_volumes_to` returned
+  success with wrong volumes when it was given whole RAR 3 recovery
+  volumes, a damaged recovery volume or a damaged data volume, since rars
+  had no parser for the RAR 3 recovery volume trailer. It now parses and
+  checks the trailer and the volumes' own CRC32s.
 - Not filed yet, in rars: the writer's memory need for dictionaries over
   4 GiB (72 GiB for 4224 MiB), a declared dictionary that does not shrink to
   small input, and writing recovery volumes.

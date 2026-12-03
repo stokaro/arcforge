@@ -107,7 +107,7 @@ quick open, a recovery record and high-precision times.
 | Edit volume sets | unsupported | #84 |
 | Repair from a recovery record | verified | rars repairs archives from rars and from RAR 7.23; official RAR repairs archives from rars |
 | Rebuild volumes from RAR 5 recovery volumes (`.rev`) | verified | rars rebuilds damaged and deleted volumes byte for byte, from RAR 7.23 sets and from a rars set; see [Recovery volumes](#recovery-volumes) |
-| Rebuild volumes from RAR 3 recovery volumes (RAR 4 sets) | partial | Byte for byte only when the caller strips each `.rev` trailer and names the damaged volumes; a damaged `.rev` goes unnoticed |
+| Rebuild volumes from RAR 3 recovery volumes (RAR 4 sets) | verified with ArcForge's fix | rars rebuilds damaged and deleted volumes byte for byte from a RAR 6.24 set and leaves out a damaged `.rev`; stock 0.13.2 needed each trailer stripped and the damaged volumes named, and trusted a damaged `.rev` (#442) |
 | Create recovery volumes | unsupported | rars has no API for them |
 | Resource limits, cancellation, full disk | verified | 17 fault cases |
 
@@ -337,7 +337,8 @@ rars has no API that writes recovery volumes in either format, which is
 why RAR adds them to the rars set. UnRAR extracts the rars set as written.
 rars parses RAR 5 recovery volumes (`rar50::Rev5Volume::parse`, which
 checks each one's CRC32): "8 data and 3 recovery volumes", numbers 8 to 10.
-It has no parser for RAR 3 recovery volumes.
+It had no parser for RAR 3 recovery volumes; ArcForge's copy has one since
+#442 (below).
 
 Each scenario works on its own copy of the set:
 
@@ -399,6 +400,26 @@ and it returns success in every case above but the last. Each wrong result
 fails rars's checksum check on reading, and UnRAR's in all but the first
 case, where only the end-of-archive block is wrong. UnRAR and RAR handle the
 RAR 4 scenarios as they do the RAR 5 ones.
+
+ArcForge's copy now reads the trailer and checks its CRC32, finds a damaged
+data volume from the CRC32 in its end block, and checks every volume it
+rebuilds (#442, see the
+[copy's modifications](../reference/rars.md#check-rar-3-recovery-volumes-before-rebuilding-from-them)).
+The `rev` check now hands rars the whole recovery volumes and names no
+damaged volume. It ran again on macOS arm64 with RAR 6.24 making both sets
+(`rar a -ma4 -m3 -v512k -rv3` for RAR 4, the same without `-ma4` for RAR 5)
+and UnRAR 6.24 checking; that run is not among the committed results. The
+RAR 4 set:
+
+| Scenario | rars rebuild | UnRAR extracts what rars rebuilt | RAR `rc` |
+| --- | --- | --- | --- |
+| One deleted | 8 of 8 in 11 ms | Yes | 8 of 8 in 32 ms |
+| One damaged, one deleted | 8 of 8: `part03` fails its CRC32 and is rebuilt | Yes | 8 of 8 |
+| And a damaged `.rev` | 8 of 8: refuses `part01.rev` on its CRC32 and uses the other two | Yes | 8 of 8 |
+| Four deleted | Refused: "RAR 3 recovery data cannot repair this many erasures" | | "Reconstruction impossible", exit 0 |
+
+In the same run the RAR 5 set from RAR 6.24 and the rars set gave the rars
+results of the RAR 5 table above, and every damaged copy stayed unchanged.
 
 ## Faults, limits and cancellation
 

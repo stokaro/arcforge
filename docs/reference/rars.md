@@ -395,7 +395,72 @@ they come, so a selection that ends before a gap still extracts.
 - Issue: #441.
 - Upstream: to be offered.
 
+### Check RAR 3 recovery volumes before rebuilding from them
+
+rars 0.13.2 took a RAR 3 recovery volume (`.rev`) as recovery data from its
+first byte to its last, with its number and the set's count of recovery
+volumes from the caller. A recovery volume that RAR 3.10 or later writes
+ends in a 7-byte trailer, so that trailer went into the parity and a volume
+rebuilt from whole files came out with its last bytes wrong; rars's own test
+zeroed the trailer first. Nothing checked the inputs either: a damaged
+recovery volume, or a damaged data volume given as present, went into the
+result, and the function returned success with wrong volumes. The
+evaluation found this with RAR 6.24 `-ma4` sets (#405).
+
+`Rev3Volume::parse` now reads the trailer: the number of data volumes less
+one, the number of recovery volumes less one, the volume's place from 0,
+and a CRC32 of every byte before the CRC32. It checks the CRC32 and refuses
+a damaged recovery volume with a checksum error, so the caller leaves it
+out. `Rev3Volume::old_style` takes a RAR 3.0 recovery volume, which has no
+trailer, with the numbers its name gives (`name_V_R_F.rev`), and refuses a
+volume whose trailer checks out. `repair_rev3_volumes_to` takes these in
+place of raw bytes and numbers. It checks each data volume given against
+its end block, which records the volume's number and the CRC32 of the bytes
+before the block (RAR 4.20 and 6.24 write both; the RAR 3.00 fixtures
+neither). A volume that does not match, or whose headers are damaged, is
+rebuilt like a missing one, and when too few recovery volumes remain the
+repair is refused. Every rebuilt volume is checked the same way before
+anything is written, and one that fails refuses the repair. Volumes given
+that check out are written as given.
+
+Volumes that record no CRC32 and volumes with encrypted headers can be
+checked only as far as their headers, and RAR 3.0 recovery volumes not at
+all, so damage elsewhere in those still goes into the result undetected.
+
+The layout is the one in the format notes rars names as its specification,
+[bitplane/rar-research](https://github.com/bitplane/rar-research) at
+`c87266e`, `doc/INTEGRITY_WRITE_SIDE.md` section 3.5, checked byte by byte
+against the RAR 3.00 and RAR 4.20 fixtures. Those notes carry no license,
+so nothing is copied from them, and no UnRAR source was read.
+
+- API: `repair_rev3_volumes_to(data_volumes, recovery_volumes, write)`
+  takes `&[Rev3Volume]`; the separate count of recovery volumes is gone.
+- Files: `src/rar15_40/rev3.rs` (new: `Rev3Volume`, the repair and its
+  checks, moved out of `src/rar15_40.rs`), `src/rar15_40.rs` (the module,
+  and two unit tests on the new API).
+- Tests: `tests/rev3_volumes.rs`, on the RAR 4.20 and RAR 3.00 sets in
+  `tests/fixtures/rar15_40/rar300`, damaged at test time: the trailer and
+  its CRC32; a deleted volume, the short last one included, rebuilt byte for
+  byte from a whole recovery volume (before the change the last 7 bytes of
+  the second volume came out wrong and the call succeeded); a damaged
+  recovery volume left out; damaged packed data and a damaged header in a
+  data volume rebuilt; two volumes swapped; damage that leaves too few
+  recovery volumes refused without writing; a volume altered and given a
+  matching CRC32, whose rebuilt neighbor then fails its own and is refused;
+  recovery volumes from different sets, given twice or not at all; RAR 3.0
+  volumes taken from their names, and a RAR 3.0 rebuild with broken headers
+  refused. In `tests/rar15_40_fixtures.rs` the two repair tests take whole
+  recovery volumes, and the test that kept a damaged volume now expects it
+  rebuilt and refused. The `rev` check of `research/rars-eval` reads RAR 3
+  recovery volumes as it reads RAR 5 ones.
+- Evaluation: `rev` run again on macOS arm64 with RAR 6.24 and UnRAR 6.24;
+  see [Recovery volumes](../verification/rars-evaluation.md#recovery-volumes).
+- Not covered: rars writes no RAR 3 recovery volumes, so the tests use the
+  two committed sets, and none has encrypted headers.
+- Issue: #442.
+- Upstream: to be offered.
+
 ### Manifest
 
-`Cargo.toml` registers the five new test targets, since the published
+`Cargo.toml` registers the six new test targets, since the published
 manifest lists its tests explicitly.

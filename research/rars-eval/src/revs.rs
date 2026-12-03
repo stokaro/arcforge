@@ -303,58 +303,47 @@ fn rars_rebuild_rev5(set: &Set, names: &[String], out: &Path) -> Result<(bool, S
     }
 }
 
-/// The bytes at the end of a RAR 3 recovery volume that are not recovery
-/// data: the set's counts, the volume's number and a CRC32. RAR 4 volumes
-/// made with recovery volumes end in as many reserved zero bytes.
-const REV3_TRAILER: usize = 7;
-
-/// Rebuild a RAR 4 set with rars. The RAR 3 recovery API takes each
-/// recovery volume's number and the number of recovery volumes from the
-/// caller, and trusts every data volume it is given; `missing` lists the
-/// part numbers to give it as missing although they are there. With
-/// `zero_trailers`, each recovery volume's trailer is zeroed first, as
-/// rars's own test of the API does.
-fn rars_rebuild_rev3(
-    set: &Set,
-    names: &[String],
-    out: &Path,
-    missing: &[usize],
-    zero_trailers: bool,
-) -> Result<(bool, String)> {
+/// Rebuild a RAR 4 set from its recovery volumes into `out` with rars, as
+/// [`rars_rebuild_rev5`] does. Each recovery volume's trailer gives its place
+/// in the set and a CRC32, and each data volume's end block a CRC32, so rars
+/// leaves out a damaged recovery volume and rebuilds a damaged data volume.
+fn rars_rebuild_rev3(set: &Set, names: &[String], out: &Path) -> Result<(bool, String)> {
     fresh_dir(out)?;
+    let mut notes = Vec::new();
+    let files: Vec<(&PathBuf, Vec<u8>)> = set
+        .recovery
+        .iter()
+        .map(|path| Ok((path, fs::read(path)?)))
+        .collect::<Result<_>>()?;
+    let mut recovery = Vec::new();
+    for (path, bytes) in &files {
+        match rars::rar15_40::Rev3Volume::parse(bytes) {
+            Ok(volume) => recovery.push(volume),
+            Err(error) => notes.push(format!(
+                "{} refused: {}",
+                file_name(path),
+                read::describe(&error)
+            )),
+        }
+    }
     let present: BTreeMap<usize, Vec<u8>> = set
         .volumes
         .iter()
-        .filter(|path| part_number(path).is_some_and(|part| !missing.contains(&part)))
         .filter_map(|path| Some((part_number(path)? - 1, fs::read(path).ok()?)))
-        .collect();
-    let recovery: Vec<(usize, Vec<u8>)> = set
-        .recovery
-        .iter()
-        .filter_map(|path| {
-            let mut bytes = fs::read(path).ok()?;
-            if zero_trailers {
-                let len = bytes.len();
-                bytes[len.saturating_sub(REV3_TRAILER)..].fill(0);
-            }
-            Some((part_number(path)? - 1, bytes))
-        })
-        .collect();
-    let rows: Vec<(usize, &[u8])> = recovery
-        .iter()
-        .map(|(index, bytes)| (*index, bytes.as_slice()))
         .collect();
     let data: Vec<Option<&[u8]>> = (0..names.len())
         .map(|index| present.get(&index).map(Vec::as_slice))
         .collect();
-    let result =
-        rars::rar15_40::repair_rev3_volumes_to(&data, RECOVERY_VOLUMES, &rows, |index, bytes| {
-            fs::write(out.join(&names[index]), bytes)?;
-            Ok(())
-        });
+    let result = rars::rar15_40::repair_rev3_volumes_to(&data, &recovery, |index, bytes| {
+        fs::write(out.join(&names[index]), bytes)?;
+        Ok(())
+    });
     Ok(match result {
-        Ok(()) => (true, String::new()),
-        Err(error) => (false, read::describe(&error)),
+        Ok(()) => (true, notes.join("; ")),
+        Err(error) => {
+            notes.push(read::describe(&error));
+            (false, notes.join("; "))
+        }
     })
 }
 
@@ -504,30 +493,17 @@ fn scenarios(
             result,
         );
 
-        // RAR 5 recovery volumes record each volume's size and CRC32, so rars
-        // finds a damaged volume itself. The RAR 3 API has to be told, and
-        // takes the recovery data without the trailer.
-        let mut variants: Vec<(&str, &[usize], bool)> = Vec::new();
-        if rev5 {
-            variants.push(("rebuild", &[], false));
-        } else {
-            variants.push(("rebuild from whole .rev files", &[], false));
-            variants.push(("rebuild, .rev trailers zeroed", &[], true));
-            if !scenario.damaged.is_empty() {
-                variants.push((
-                    "rebuild, zeroed, damaged given as missing",
-                    scenario.damaged,
-                    true,
-                ));
-            }
-        }
-        for (variant, missing, zero_trailers) in variants {
-            let rebuilt = base.join(format!("rars-{}", variant.replace([' ', ',', '.'], "-")));
+        // RAR 5 recovery volumes record each volume's size and CRC32, and
+        // RAR 3 ones a CRC32 of their own, with each RAR 4 volume's in its end
+        // block, so rars finds damaged volumes itself in both.
+        {
+            let variant = "rebuild";
+            let rebuilt = base.join(format!("rars-{variant}"));
             let started = Instant::now();
             let (called, detail) = if rev5 {
                 rars_rebuild_rev5(&damaged, &names, &rebuilt)?
             } else {
-                rars_rebuild_rev3(&damaged, &names, &rebuilt, missing, zero_trailers)?
+                rars_rebuild_rev3(&damaged, &names, &rebuilt)?
             };
             let unchanged = hashes(&base.join("input"))? == before;
             let (same, mut detail) = if called {

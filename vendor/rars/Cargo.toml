@@ -377,6 +377,10 @@ name = "repair_streaming"
 path = "tests/repair_streaming.rs"
 
 [[test]]
+name = "rev3_volumes"
+path = "tests/rev3_volumes.rs"
+
+[[test]]
 name = "rewrite_settings"
 path = "tests/rewrite_settings.rs"
 
