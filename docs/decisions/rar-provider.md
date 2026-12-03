@@ -1,0 +1,161 @@
+# Decision: RAR provider
+
+Status: accepted, 2026-12-03. Issues: #5, #81, #82. Implementation: #83.
+Evidence: [RAR provider evaluation](../verification/rars-evaluation.md).
+
+## Context
+
+ArcForge needs to read RAR archives of every generation, create RAR 5
+archives, edit them (rename, delete) and repair them from recovery records.
+Until now the plan was to read RAR natively and to create RAR only through
+an optional external `rar` program.
+
+The options were:
+
+- **External `rar` and `unrar` only.** Complete and authoritative, but
+  proprietary, not redistributable with ArcForge, not available on every
+  target, and driven through a command line instead of an API with progress,
+  limits and cancellation.
+- **libarchive.** Reads RAR 4 and RAR 5 archives in C, but cannot create,
+  edit or repair them, does not decode RAR 1.4 to 2.0 compression and refuses
+  solid RAR 4 archives.
+- **The UnRAR source.** Its license forbids using it to recreate the RAR
+  compression algorithm, and it only reads.
+- **rars**, a Rust crate under Apache-2.0: reads RAR 1.3 to RAR 7, writes the
+  same range with encryption, volumes and recovery records, edits and
+  repairs, with resource limits and cancellation through its API.
+
+## Decision
+
+ArcForge adopts rars for all four operations, through its own copy in
+[`vendor/rars`](../../vendor/rars), and keeps the external `rar` program as
+an optional, versioned fallback. Each operation is decided separately.
+
+### Reading: adopt
+
+rars reads 131 of 137 independent archives exactly as UnRAR 7.23 does, from
+RAR 1.3 (DOS) to RAR 7.23, including solid archives, PPMd, all filters,
+encryption, encrypted headers, volumes, links and SFX archives. Of the six
+exceptions, four are malformed or crafted archives that rars refuses and
+UnRAR accepts; refusing returns an error, never wrong bytes. The adapter
+(#83) shows an older file version the way UnRAR does (`name`, with the
+version separately) rather than rars's `name;N`.
+
+Reading stays inside rars's resource limits (dictionary, output, header
+count), and the adapter sets them. Cancellation reaches a reading member in
+about 3 ms.
+
+### Writing: adopt, with RAR's levels by default
+
+ArcForge creates RAR 5 archives with rars and keeps its output as close to
+official RAR as it can, without pretending to be RAR: the producer record
+rars adds names ArcForge's build (`rars/0.13.2+arcforge`), and official RAR
+drops it when it updates the archive.
+
+- **Levels follow RAR.** The default `CompressionTuning::RarLike`, added in
+  ArcForge's copy, makes levels 1 to 5 pack within 0.9 percent of RAR 7.23 at
+  the same level. UnRAR 7.23 reads every archive rars wrote in the
+  evaluation: all levels, solid, volumes, passwords, encrypted headers,
+  comments, BLAKE2, lock, quick open and recovery records.
+- **A better path is offered separately.** rars's own ladder
+  (`CompressionTuning::Rars`) packs 3 to 5 percent smaller than RAR at the
+  same level, at 3.4 to 5.9 times RAR's CPU time. ArcForge offers it as a
+  separate choice, labeled as not RAR's own setting, and its archives open in
+  official RAR and UnRAR like any other.
+- **Older formats are a compatibility option.** RAR 7 no longer creates RAR
+  1.5 to 4 archives. rars can, and UnRAR reads all of them. ArcForge offers
+  them only as an explicit choice for old readers, never by default, and
+  offers passwords only for RAR 2.9 and later, because the older ciphers are
+  broken. libarchive refuses solid RAR 4 archives, official RAR's included,
+  so when the user picks RAR 4 with solid packing, ArcForge says that tools
+  built on libarchive (bsdtar, several Linux file managers) will not open
+  the archive. ArcForge reads RAR through rars, not libarchive.
+- **The RAR 7 target** matters only for dictionaries over 4 GiB. That is
+  untested, so ArcForge does not offer it until a test covers it.
+
+With the RAR-like tuning, levels 1 and 2 create archives as fast as official
+RAR, and levels 3 to 5 take 1.3 to 2.2 times its wall and CPU time on a quiet
+machine. That is acceptable for adoption; the encoder work is a follow-up.
+
+### Editing: adopt, through ArcForge's copy
+
+rars rewrites an archive with members renamed or deleted, copying the
+untouched members' packed data and regenerating the headers, comment,
+quick-open data and recovery record. Stock rars 0.13.2 refused every archive
+that RAR for macOS or Linux writes. ArcForge's copy accepts the header flag
+and service host those archives carry, so 10 of 11 RAR 7.23 archives now
+edit with all properties kept, and the evaluation checks each result with
+UnRAR.
+
+Still refused, before anything is written: RAR 5 archives with encrypted
+headers and a quick-open record, and volume sets (#84). A rewrite that has
+to re-encode members ("convert") drops encryption unless the user gives the
+password again, so the adapter asks for it (#49). A failed or canceled edit
+leaves the source unchanged.
+
+### Repair: adopt
+
+rars repairs archives from their recovery records, both its own and RAR
+7.23's, into a new file and leaves the damaged input unchanged. When the
+damage exceeds the record's capacity it refuses with an error. Official RAR
+repairs archives rars made. Creating a recovery record is a writing feature
+and is not counted as repair.
+
+### External `rar`: optional, versioned fallback
+
+When the user has official RAR installed, ArcForge may offer it for what
+rars refuses: editing archives with encrypted headers and quick-open data,
+editing volume sets, and RAR 7 archives with dictionaries over 4 GiB. It is
+never used silently. The capability report names the program's path and
+version, and the evaluation records the version it covers (RAR 7.23).
+ArcForge does not bundle RAR.
+
+### ArcForge's copy of rars
+
+ArcForge keeps the crate in `vendor/rars` so it can fix what blocks it
+without waiting for a release. The [inventory](../reference/rars.md) lists
+every change with its tests. Each change is also offered upstream; ArcForge
+does not wait for those to merge. When a release contains them, the copy
+returns to the published crate or to a smaller diff. ArcForge's changes
+follow rars's own rules: no UnRAR or 7-Zip RAR source is read, parallel work
+goes through rayon, and output is the same at any thread count.
+
+## Provenance
+
+ArcForge uses rars as a published Apache-2.0 crate, in good faith. ArcForge
+did not write rars and did not reverse engineer RAR. rars's contributor
+rules require clean-room work: no UnRAR source and no 7-Zip RAR code. Any
+claim by RARLAB about how rars was made concerns the rars authors. The RAR
+format itself is not protected, and the UnRAR license restricts the use of
+UnRAR's source code, which ArcForge does not use. EU law also permits work
+for interoperability (Directive 2009/24/EC, Article 6). Provenance does not
+block adoption.
+
+ArcForge's own changes use rars's code, rarlab's public RAR 5.0 format
+description, and the bytes official RAR writes.
+
+## Consequences
+
+- RAR reading, creation, editing and repair become native and work on all
+  six release targets, without a display server and without official RAR.
+- ArcForge maintains a copy of rars and sends its changes upstream.
+- `rars` joins the product's dependencies and notices when #83 adopts it;
+  until then only `research/rars-eval` builds it.
+- The format support records keep RAR as a pending format until #83 ships
+  with evidence.
+
+## Follow-ups
+
+Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
+#49 (passwords for convert mode). New work found by the evaluation:
+
+- #402: write quick-open data under header encryption, so archives with both
+  can be edited.
+- #403: bring the RAR-like levels 3 to 5 to RAR's time: the match finder and
+  a parallel lazy parse.
+- #404: warn about solid RAR 4 in tools built on libarchive, and follow
+  [libarchive/libarchive#3936](https://github.com/libarchive/libarchive/pull/3936)
+  to a release.
+- #405: evidence for RAR 7 dictionaries over 4 GiB and for recovery volumes
+  (`.rev`).
+- #406: read less of the archive to list it.

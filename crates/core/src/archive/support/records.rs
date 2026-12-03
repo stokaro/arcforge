@@ -780,8 +780,8 @@ pub const RECORDS: &[FormatRecord] = &[
         "RAR",
         7,
         &["rar5"],
-        &[81, 82, 83, 84],
-        "Native writing is neither impossible nor verified until evidence exists; creating recovery records is not repair.",
+        &[83, 84],
+        "rars is the adopted provider for reading, creating, editing and repair (docs/decisions/rar-provider.md); nothing ships until #83 lands with evidence. Creating recovery records is not repair.",
     ),
     pending(
         "ar",

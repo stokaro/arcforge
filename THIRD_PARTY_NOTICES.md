@@ -71,6 +71,25 @@ and the [bundled dependency notices](licenses/dependency-source-notices.md).
 The [PDF renderer inventory](docs/reference/pdfcraft-renderer.md) records
 the individual crates, modifications, and embedded asset licenses.
 
+## rars source
+
+[`vendor/rars`](vendor/rars/) holds the `rars` 0.13.2 crate as published on
+crates.io (upstream [bitplane/rars](https://github.com/bitplane/rars),
+commit `c5fafb98ffe7655494f2e278dab0bb8ffba410ce`), with ArcForge's fixes. It
+retains its **Apache-2.0** license in [`vendor/rars/COPYING`](vendor/rars/COPYING)
+and its fixture licenses in
+[`vendor/rars/tests/fixtures/LICENSES.md`](vendor/rars/tests/fixtures/LICENSES.md).
+The [rars inventory](docs/reference/rars.md) records the modifications. Only
+the RAR provider evaluation in `research/rars-eval` builds it so far; the
+product's dependency graph and binary notices do not include it until the
+production adapter (#83) adopts it.
+
+The evaluation downloads its third-party test archives at pinned commits
+instead of committing them: libarchive's RAR fixtures (BSD-2-Clause) and the
+rars repository's legacy fixtures (Apache-2.0). The archives it commits under
+`research/rars-eval/corpus/reference` were made by RAR 7.23 from data the
+harness generates.
+
 ## Midnight Commander compatibility host
 
 The optional [Midnight Commander compatibility patch](integrations/midnight-commander/host/README.md)

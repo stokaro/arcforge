@@ -423,7 +423,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | TAR (USTAR, PAX, GNU) and compressed TAR (`tar`) | USTAR/PAX/GNU TAR and compressed TAR | ustar, pax, gnu tar, tgz, tbz2, txz, tzst | #79 | Sparse files, links, unknown PAX keys and metadata preservation are explicit. A compressed TAR opens today as a stream whose one file is the TAR. |
 | Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | A raw stream has no header or check; it is never chosen from an extension alone. |
 | Raw LZMA2 stream (`lzma2-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | Needs an explicit framing contract rather than extension guessing. |
-| RAR (`rar`) | RAR generations/RAR5/new versions/solid/passwords/volumes/recovery | rar5 | #81, #82, #83, #84 | Native writing is neither impossible nor verified until evidence exists; creating recovery records is not repair. |
+| RAR (`rar`) | RAR generations/RAR5/new versions/solid/passwords/volumes/recovery | rar5 | #83, #84 | rars is the adopted provider for reading, creating, editing and repair (docs/decisions/rar-provider.md); nothing ships until #83 lands with evidence. Creating recovery records is not repair. |
 | Unix ar (`ar`) | AR/DEB/CPIO/CPGZ/RPM/XAR | a | #85 | Static payload export only. |
 | Debian package (`deb`) | AR/DEB/CPIO/CPGZ/RPM/XAR |  | #85 | Static payload export; signatures and rebuilding are separate. |
 | cpio (`cpio`) | AR/DEB/CPIO/CPGZ/RPM/XAR | cpgz | #85 | CPGZ is cpio inside gzip and composes with the gzip stream. |
