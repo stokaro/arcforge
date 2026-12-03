@@ -4881,6 +4881,7 @@ fn desktop_close_shortcut_asks_before_discarding_staged_changes() {
     let size = egui::vec2(1024.0, 768.0);
     let ctrl = egui::Modifiers::COMMAND | egui::Modifiers::CTRL;
     let shifted = ctrl | egui::Modifiers::SHIFT;
+    workspace.show_search = true;
     native_workspace_frame(
         &context,
         &mut workspace,
@@ -4906,6 +4907,7 @@ fn desktop_close_shortcut_asks_before_discarding_staged_changes() {
     );
     workspace.answer_transition(Decision::Cancel, &context);
     assert!(workspace.has_staged_edits());
+    assert!(workspace.toolbar_state().search_visible);
     assert_eq!(fs::read(&fixture.path).unwrap(), before);
     // egui determines repeats from the held key, not the raw repeat flag.
     native_workspace_frame(
@@ -4927,6 +4929,21 @@ fn desktop_close_shortcut_asks_before_discarding_staged_changes() {
         vec![close_key(false, ctrl), close_key(true, ctrl)],
     );
     assert!(workspace.document.is_none());
+    assert!(!workspace.toolbar_state().search_visible);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        vec![egui::Event::Key {
+            key: egui::Key::F,
+            physical_key: Some(egui::Key::F),
+            pressed: true,
+            repeat: false,
+            modifiers: ctrl,
+        }],
+    );
+    assert!(!workspace.toolbar_state().search_visible);
     assert_eq!(fs::read(&fixture.path).unwrap(), before);
 }
 

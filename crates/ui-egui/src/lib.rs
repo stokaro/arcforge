@@ -1658,7 +1658,9 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::Help(item) => self.run_help(item, context),
             WorkspaceCommand::MoveArchive(target) => self.request_move(target, context),
-            WorkspaceCommand::FocusSearch if !self.native_toolbar_attached => {
+            WorkspaceCommand::FocusSearch
+                if !self.native_toolbar_attached && self.toolbar_state().can_search =>
+            {
                 self.show_search = true;
                 context
                     .memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
@@ -2193,12 +2195,13 @@ impl ArchiveWorkspace {
             self.show_sidebar = !self.show_sidebar;
         }
         if !self.native_toolbar_attached
+            && self.document.is_some()
+            && !self.source_changed
             && self.workspace_idle()
             && !egui::Popup::is_any_open(ui.ctx())
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
         {
-            self.show_search = true;
-            ui.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
+            self.dispatch_command(WorkspaceCommand::FocusSearch, ui.ctx());
         }
         if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
             self.navigate_with_pointer_history(true, ui.ctx());
@@ -3221,6 +3224,7 @@ impl ArchiveWorkspace {
         self.add_review = None;
         self.cleanup_review = None;
         self.clear_preview();
+        self.show_search = false;
         self.query.clear();
         self.folder = None;
         self.applied_query.clear();
