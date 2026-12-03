@@ -128,6 +128,10 @@ pub struct EntryProperties {
     pub crc32_verified: bool,
     pub cryptographic_hash: Option<String>,
     pub comment: CommentProperty,
+    /// Facts only this format records for an entry, such as a RAR entry's
+    /// dictionary or link target.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub format_details: Vec<FormatDetail>,
 }
 
 pub fn entry_properties(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> EntryProperties {
@@ -160,6 +164,7 @@ pub fn entry_properties(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Ent
         crc32_verified: false,
         cryptographic_hash: None,
         comment: comment_property(&entry.raw_comment_hex, &details),
+        format_details: details.format_details,
     }
 }
 

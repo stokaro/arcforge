@@ -123,6 +123,7 @@ impl super::ArchiveProvider for ZipProvider {
             write_compression: codecs,
             encrypted_content: false,
             multi_disk: false,
+            solid_streams: false,
             metadata_policies: super::zip_metadata::policy::ZIP_METADATA_POLICIES.to_vec(),
             write: true,
         };

@@ -485,6 +485,7 @@ fn verdict(encrypted: bool, error: ArchiveError) -> Result<EntryVerdict, Stop> {
         ArchiveError::Cancelled | ArchiveError::SourceChanged => return Err(Stop::Fatal(error)),
         ArchiveError::LimitExceeded(limit) => return Err(Stop::Limit(limit)),
         ArchiveError::Unsupported(_) if encrypted => EntryVerdict::Encrypted,
+        ArchiveError::PasswordRequired { .. } => EntryVerdict::Encrypted,
         ArchiveError::Unsupported(reason) => EntryVerdict::Unsupported { reason },
         ArchiveError::InvalidArchive(reason) => EntryVerdict::Damaged { reason },
         ArchiveError::Io(reason) => EntryVerdict::Unreadable { reason },

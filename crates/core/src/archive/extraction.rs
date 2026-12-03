@@ -1972,7 +1972,15 @@ fn extract_impl(
                 if verified && let Some(metadata) = restore {
                     applied_metadata = Some(metadata.restore_file(&file, &output_path));
                 }
-                file.sync_all()?;
+                // A replacement is flushed before it is renamed over the
+                // existing file, so a crash cannot leave an empty file in
+                // its place. A new file is not: extraction promises no
+                // crash durability for the tree, and a flush per file (a
+                // full drive-cache flush on macOS) made a 2,841-file
+                // archive take 11 s instead of under 1 s.
+                if matches!(how, WriteKind::Replace { .. }) {
+                    file.sync_all()?;
+                }
                 Ok(verified)
             })();
             match how {

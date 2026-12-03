@@ -2321,6 +2321,7 @@ impl ArchiveProvider for FixtureProvider {
                 write_compression: Vec::new(),
                 encrypted_content: false,
                 multi_disk: false,
+                solid_streams: false,
                 metadata_policies: Vec::new(),
                 write: false,
             }],

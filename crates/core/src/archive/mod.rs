@@ -23,6 +23,7 @@ mod placement;
 mod portable_cleanup;
 mod preview_model;
 mod provider;
+pub mod rar;
 mod recovery;
 mod registry;
 mod relocation;
@@ -450,6 +451,11 @@ impl CancellationToken {
         self.0.load(Ordering::Acquire)
     }
 
+    /// The flag itself, for a reader library that observes its own token.
+    pub(crate) fn shared_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.0)
+    }
+
     pub(crate) fn check(&self) -> Result<(), ArchiveError> {
         if self.is_cancelled() {
             Err(ArchiveError::Cancelled)
@@ -485,6 +491,11 @@ pub enum ArchiveError {
     /// A password was given and the provider rejected it. The input may
     /// still be intact.
     WrongPassword {
+        entry_id: Option<EntryId>,
+    },
+    /// The data is encrypted and no password was given. `None` means the
+    /// archive's headers are encrypted, so nothing can be listed without one.
+    PasswordRequired {
         entry_id: Option<EntryId>,
     },
     HashMismatch {
@@ -582,6 +593,12 @@ impl fmt::Display for ArchiveError {
                 write!(f, "the password was rejected for entry {id}")
             }
             Self::WrongPassword { entry_id: None } => f.write_str("the password was rejected"),
+            Self::PasswordRequired { entry_id: Some(id) } => {
+                write!(f, "entry {id} is encrypted and needs a password")
+            }
+            Self::PasswordRequired { entry_id: None } => {
+                f.write_str("the archive's headers are encrypted and need a password")
+            }
             Self::HashMismatch {
                 entry_id,
                 expected_sha256,

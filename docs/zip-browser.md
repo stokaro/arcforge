@@ -342,7 +342,7 @@ arcforge-cli list mixed.zip --metadata-revision REVISION --entry-name 3=local-un
 
 `--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. `--entry-name ID=CANDIDATE` selects one validated representation from that entry’s `name.candidates` list, preserving its provenance. All three require `--metadata-revision`. A changed revision fails without success output. A representation choice cannot be combined with an entry encoding/recovery choice for the same ID. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. A syntactically valid but absent/invalid candidate remains unresolved; it never silently falls back. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, move, new-folder, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
 
-When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `damaged`, `unreadable`, `provider_unavailable`, `wrong_password` or `other`), the detected `content` or `format` where known, and the `technical` reason. `--scan-entries` makes `list`, `info`, `preview`, `extract`, `test` and `hash` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
+When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `damaged`, `broken_archive`, `unreadable`, `provider_unavailable`, `wrong_password`, `password_required` or `other`), the detected `content` or `format` where known, and the `technical` reason. `--scan-entries` makes `list`, `info`, `preview`, `extract`, `test` and `hash` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
 
 ```sh
 arcforge-cli list Download.zip
@@ -364,11 +364,12 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 6 | The file is not an archive |
 | 7 | A known archive format that this build does not read |
 | 8 | A ZIP whose end record is missing (incomplete) |
-| 9 | A ZIP whose directory cannot be used (damaged) |
+| 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
 | 14 | Reserved: the provider rejected the password. No shipped provider takes a password yet. |
+| 15 | The archive's headers are encrypted, so even its list of entries needs a password (#49). |
 
-Codes 5 to 9, 13 and 14 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
+Codes 5 to 9 and 13 to 15 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
 
 ### Metadata policy
 
@@ -975,7 +976,7 @@ Opening an entry in the default app uses the same extraction, so the temporary c
 
 An error returned **before destination creation** means this invocation created no destination. Once creation succeeds, return an `ExtractionReport` for every normal outcome: `completed`, `failed`, or `cancelled`. It records the destination, planned/completed entry IDs, written files/directories/bytes, merged folders, replaced, kept-both and skipped outputs, the error, any incomplete file's entry/path/actual accepted bytes, the download mark outcome and warnings. `incomplete` describes only a new file actually created by this job; a racing existing leaf is not claimed as our partial file. For a replacement it has `replacing: true`: the existing file is unchanged, and the partial copy was removed unless a warning says it could not be.
 
-Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised.
+Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. New files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original.
 
 The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. Standalone archive commands use the OS default SIGINT action and can leave output without a terminal JSON report. The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
 

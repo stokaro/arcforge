@@ -79,10 +79,15 @@ commit `c5fafb98ffe7655494f2e278dab0bb8ffba410ce`), with ArcForge's fixes. It
 retains its **Apache-2.0** license in [`vendor/rars/COPYING`](vendor/rars/COPYING)
 and its fixture licenses in
 [`vendor/rars/tests/fixtures/LICENSES.md`](vendor/rars/tests/fixtures/LICENSES.md).
-The [rars inventory](docs/reference/rars.md) records the modifications. Only
-the RAR provider evaluation in `research/rars-eval` builds it so far; the
-product's dependency graph and binary notices do not include it until the
-production adapter (#83) adopts it.
+The [rars inventory](docs/reference/rars.md) records the modifications.
+ArcForge's RAR provider builds it into the product, so the dependency notices
+in [`licenses/dependencies.md`](licenses/dependencies.md) include `rars` and
+the crates it uses; the RAR provider evaluation in `research/rars-eval`
+builds it too.
+
+The RAR sample `tests/fixtures/rar-field-notes.hex` was made by the official
+RAR 6.24 from text this project wrote; `scripts/generate_rar_fixture_inputs.py`
+records how.
 
 The evaluation downloads its third-party test archives at pinned commits
 instead of committing them: libarchive's RAR fixtures (BSD-2-Clause) and the

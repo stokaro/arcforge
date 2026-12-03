@@ -143,10 +143,11 @@ description, and the bytes official RAR writes.
 - RAR reading, creation, editing and repair become native and work on all
   six release targets, without a display server and without official RAR.
 - ArcForge maintains a copy of rars and sends its changes upstream.
-- `rars` joins the product's dependencies and notices when #83 adopts it;
-  until then only `research/rars-eval` builds it.
-- The format support records keep RAR as a pending format until #83 ships
-  with evidence.
+- `rars` is a product dependency since the read-only provider landed
+  (`crates/core/src/archive/rar`), and its notices ship with ArcForge.
+- The format support records list RAR reading, testing and extraction as
+  partial, with the remaining work linked: passwords #49, volumes #84,
+  links #417, and creating, editing and repair #83.
 
 ## Follow-ups
 

@@ -183,7 +183,7 @@ const CONVERTED: MetadataRuleGroup = MetadataRuleGroup {
     ],
 };
 
-const EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
+pub(in crate::archive) const EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
     scope: ExtractionOutputs,
     rules: &[
         MetadataRule {
@@ -214,7 +214,7 @@ const EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
     ],
 };
 
-const EXTRACT_DEFAULT: MetadataRuleGroup = MetadataRuleGroup {
+pub(in crate::archive) const EXTRACT_DEFAULT: MetadataRuleGroup = MetadataRuleGroup {
     scope: ExtractionOutputs,
     rules: &[
         MetadataRule {
@@ -256,11 +256,11 @@ const EXTRACT_PERMISSIONS: MetadataRule = MetadataRule {
     } else if can_restore_permissions(false) {
         "Restore safe POSIX modes on files only. Remove privileged and group or other write bits. Ensure owner read access."
     } else {
-        "Use destination permissions. ZIP POSIX modes cannot be restored on this platform."
+        "Use destination permissions. POSIX modes from the archive cannot be restored on this platform."
     },
 };
 
-const EXTRACT_SELECTED: MetadataRuleGroup = MetadataRuleGroup {
+pub(in crate::archive) const EXTRACT_SELECTED: MetadataRuleGroup = MetadataRuleGroup {
     scope: ExtractionOutputs,
     rules: &[EXTRACT_TIME, EXTRACT_PERMISSIONS],
 };

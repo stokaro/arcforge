@@ -7342,6 +7342,15 @@ impl ArchiveWorkspace {
             if let Some(totals) = totals {
                 rows.push(("Items", totals.entries.to_string()));
             }
+            // Facts only this format records for the entry, such as a RAR
+            // entry's dictionary or link target.
+            let properties = arcforge_core::archive::entry_properties(&document.snapshot, entry);
+            rows.extend(
+                properties
+                    .format_details
+                    .iter()
+                    .map(|detail| (detail.label, bounded_display(&detail.value))),
+            );
             if totals.is_none()
                 && let Some(verdict) = self.test_verdict(entry.id)
             {
@@ -7430,7 +7439,6 @@ impl ArchiveWorkspace {
                 ui.label(format!("Entry ID: {}", entry.id));
                 ui.label(format!("Method: {}", method_label(entry)));
                 ui.label(format!("Encrypted: {}", if entry.encrypted { "Yes" } else { "No" }));
-                let properties = arcforge_core::archive::entry_properties(&document.snapshot, entry);
                 ui.label(format!("Payload reading: {}", if properties.payload_read_supported { "Supported, subject to validation and limits" } else { "Unavailable" }));
                 if let Some(reason) = properties.payload_limitation { ui.weak(reason); }
                 if let Some(comment) = properties.comment.text { ui.label(format!("Comment: {}", bounded_display(&comment))); }
@@ -7439,12 +7447,17 @@ impl ArchiveWorkspace {
                 ui.label(format!("Evidence: {:?}", entry.name.provenance));
                 ui.label(format!("Encoding: {}", entry.name.encoding.map(FilenameEncoding::label).unwrap_or("Unresolved")));
                 show_diagnostics(ui, &entry.name.diagnostics);
-                ui.collapsing("Central directory filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
-                ui.collapsing("Local header filename bytes (hex)", |ui| show_hex(ui, ("raw_local_name", entry.id), &entry.raw_local_name_hex));
-                ui.collapsing("Central directory extra fields (hex)", |ui| show_hex(ui, ("raw_extra", entry.id), &entry.raw_extra_hex));
-                ui.collapsing("Local header extra fields (hex)", |ui| show_hex(ui, ("raw_local_extra", entry.id), &entry.raw_local_extra_hex));
-                ui.small(format!("Header flags: central 0x{:04x}; local 0x{:04x}", entry.flags, entry.local_flags));
-                ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
+                // Two copies of each header exist only in ZIP.
+                if document.snapshot.capabilities().format.id.starts_with("zip") {
+                    ui.collapsing("Central directory filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
+                    ui.collapsing("Local header filename bytes (hex)", |ui| show_hex(ui, ("raw_local_name", entry.id), &entry.raw_local_name_hex));
+                    ui.collapsing("Central directory extra fields (hex)", |ui| show_hex(ui, ("raw_extra", entry.id), &entry.raw_extra_hex));
+                    ui.collapsing("Local header extra fields (hex)", |ui| show_hex(ui, ("raw_local_extra", entry.id), &entry.raw_local_extra_hex));
+                    ui.small(format!("Header flags: central 0x{:04x}; local 0x{:04x}", entry.flags, entry.local_flags));
+                    ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
+                } else {
+                    ui.collapsing("Filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
+                }
                 show_diagnostics(ui, &entry.warnings);
             });
             #[cfg(feature = "native-capture")]

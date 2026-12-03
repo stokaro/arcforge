@@ -524,7 +524,7 @@ mod tests {
     fn discovery_advertises_extraction_and_creation_without_encryption() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 2);
+        assert_eq!(report.archive_provider_count, 3);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -538,7 +538,8 @@ mod tests {
                 "zstd",
                 "brotli",
                 "lzip",
-                "compress"
+                "compress",
+                "rar"
             ]
         );
         assert_eq!(
@@ -599,7 +600,8 @@ mod tests {
                 "zstd",
                 "brotli",
                 "lzip",
-                "compress"
+                "compress",
+                "rar"
             ]
         );
         assert_eq!(support.unavailable_here, 0);

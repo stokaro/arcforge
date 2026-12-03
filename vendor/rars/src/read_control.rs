@@ -42,6 +42,12 @@ impl ReadCancellation {
             Some(Arc::new(self.clone())),
         )
     }
+    /// Observe a flag the caller already owns, such as an application's own
+    /// cancellation token, so setting it cancels readers without a thread to
+    /// forward the signal. Storing `true` in the flag is the same as [`Self::cancel`].
+    pub fn from_flag(flag: Arc<AtomicBool>) -> Self {
+        Self(flag, None)
+    }
     /// Signals cancellation to every clone. Calling this repeatedly is harmless.
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Relaxed);

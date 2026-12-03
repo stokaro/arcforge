@@ -1,0 +1,572 @@
+//! Extraction and test streams for RAR.
+//!
+//! rars extracts through callbacks: it walks the members in archive order
+//! and asks for a writer for each one it should decode. ArcForge's
+//! [`EntryStream`] asks for one entry at a time instead. A producer thread
+//! bridges the two: it runs one controlled extraction over every entry the
+//! caller announced in `preflight_entries`, from the first wanted member on,
+//! and sends each member's bytes through a bounded channel. `copy_entry`
+//! takes the bytes of the entry it was asked for.
+//!
+//! A solid archive is therefore decoded once from its start for a whole
+//! selection, as RAR itself extracts it. Members between the wanted ones are
+//! decoded and discarded in a solid archive and skipped without reading in
+//! a non-solid one. An entry asked for out of archive order, or asked for
+//! again, starts a new producer from the start: correct, and as fast as the
+//! format allows, which for a solid archive means decoding the members
+//! before it again.
+
+use std::collections::BTreeSet;
+use std::io::{self, Write};
+use std::sync::PoisonError;
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::thread::{self, JoinHandle};
+use std::time::Instant;
+
+use rars::{ArchiveReadOptions, ExtractionDecision, ExtractionErrorAction, ReadCancellation};
+
+use super::super::registry::EntryStream;
+use super::super::{
+    ArchiveError, CancellationToken, DownloadMark, EntryId, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry,
+};
+use super::{DICTIONARY_LIMIT, MemberKind, RarSession, map_error, member_kind};
+
+/// Bytes a member's writer collects before it sends them on.
+const CHUNK_BYTES: usize = 256 * 1024;
+/// Chunks in flight between the decoder and the caller's sink.
+const CHANNEL_CHUNKS: usize = 8;
+
+enum Message {
+    Data(usize, Vec<u8>),
+    /// The member's checksum passed and all its bytes were sent.
+    Done(usize),
+    /// The member failed on its own data; the producer goes on.
+    Failed(usize, ArchiveError),
+    /// The extraction ended, after every member it was asked for or with
+    /// the error that stopped it.
+    End(Result<(), ArchiveError>),
+}
+
+/// A member's writer: sends what rars decodes, and `Done` when rars flushes
+/// it, which rars does once, after the checksum passed.
+struct ChannelWriter {
+    index: usize,
+    buffer: Vec<u8>,
+    sender: SyncSender<Message>,
+}
+
+impl ChannelWriter {
+    fn send(&mut self, message: Message) -> io::Result<()> {
+        self.sender
+            .send(message)
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "the reader went away"))
+    }
+}
+
+impl Write for ChannelWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.buffer.extend_from_slice(bytes);
+        if self.buffer.len() >= CHUNK_BYTES {
+            let chunk = std::mem::replace(&mut self.buffer, Vec::with_capacity(CHUNK_BYTES));
+            self.send(Message::Data(self.index, chunk))?;
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if !self.buffer.is_empty() {
+            let chunk = std::mem::take(&mut self.buffer);
+            self.send(Message::Data(self.index, chunk))?;
+        }
+        self.send(Message::Done(self.index))
+    }
+}
+
+/// One controlled extraction on its own thread.
+struct Producer {
+    receiver: Option<Receiver<Message>>,
+    /// Observes the caller's token; cancelling it stops this producer only.
+    own: ReadCancellation,
+    thread: Option<JoinHandle<()>>,
+    /// The last member index whose bytes or verdict arrived.
+    position: Option<usize>,
+    /// The members this producer will deliver.
+    wanted: BTreeSet<usize>,
+    ended: bool,
+}
+
+impl Producer {
+    fn spawn(
+        session: &RarSession,
+        wanted: BTreeSet<usize>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
+        let archive = session.archive.clone();
+        let names: Vec<Vec<u8>> = session
+            .members
+            .iter()
+            .map(|member| member.meta.name.clone())
+            .collect();
+        let last = wanted.last().copied().unwrap_or(0);
+        let own = ReadCancellation::from_flag(cancel.shared_flag()).child();
+        let token = own.clone();
+        let set = wanted.clone();
+        let (sender, receiver) = mpsc::sync_channel(CHANNEL_CHUNKS);
+        let thread = thread::Builder::new()
+            .name("rar-extract".into())
+            .spawn(move || {
+                let options = ArchiveReadOptions::new()
+                    .with_cancellation(&token)
+                    // Skipping a solid member means decoding it; the user
+                    // started this work and can cancel it.
+                    .with_solid_skip_budget(u64::MAX)
+                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
+                let mut next = 0usize;
+                let current = std::cell::Cell::new(0usize);
+                let errors = sender.clone();
+                let result = archive.extract_with_control_and_errors(
+                    options,
+                    |member| {
+                        let index = next;
+                        next += 1;
+                        current.set(index);
+                        if index > last {
+                            return Ok(ExtractionDecision::Stop);
+                        }
+                        if names.get(index) != Some(&member.meta.name) {
+                            return Err(rars::Error::InvalidHeader(
+                                "member order differs from the opened listing",
+                            ));
+                        }
+                        if set.contains(&index) && member_kind(member) == MemberKind::File {
+                            Ok(ExtractionDecision::Extract(Box::new(ChannelWriter {
+                                index,
+                                buffer: Vec::new(),
+                                sender: sender.clone(),
+                            })))
+                        } else {
+                            Ok(ExtractionDecision::Skip)
+                        }
+                    },
+                    |_member, error| {
+                        let at = current.get();
+                        let failure = map_error(error, Some(at as EntryId));
+                        if errors.send(Message::Failed(at, failure)).is_err() {
+                            return Ok(ExtractionErrorAction::Abort);
+                        }
+                        Ok(ExtractionErrorAction::Continue)
+                    },
+                );
+                let at = current.get();
+                let result = result
+                    .map(|_| ())
+                    .map_err(|error| map_error(&error, Some(at as EntryId)));
+                let _ = errors.send(Message::End(result));
+            })
+            .map_err(|error| ArchiveError::Io(error.to_string()))?;
+        Ok(Self {
+            receiver: Some(receiver),
+            own,
+            thread: Some(thread),
+            position: None,
+            wanted,
+            ended: false,
+        })
+    }
+
+    fn receive(&mut self) -> Option<Message> {
+        let message = self.receiver.as_ref()?.recv().ok()?;
+        if let Message::End(_) = message {
+            self.ended = true;
+        }
+        Some(message)
+    }
+
+    /// Whether this producer can still deliver `index`.
+    fn can_deliver(&self, index: usize) -> bool {
+        !self.ended
+            && self.wanted.contains(&index)
+            && self.position.is_none_or(|position| index > position)
+    }
+}
+
+impl Drop for Producer {
+    fn drop(&mut self) {
+        self.own.cancel();
+        // Dropping the receiver fails the producer's next send, so a writer
+        // blocked on a full channel returns at once.
+        self.receiver.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+pub(in crate::archive) struct RarEntries<'a> {
+    session: &'a RarSession,
+    limits: StreamLimits,
+    cancel: CancellationToken,
+    started: Instant,
+    totals: StreamTotals,
+    failure: Option<ArchiveError>,
+    /// The entries announced by `preflight_entries`, not yet delivered.
+    pending: BTreeSet<usize>,
+    producer: Option<Producer>,
+    /// Whether the last entry failed on its own data, so the stream may
+    /// go on with others.
+    resumable: bool,
+}
+
+impl<'a> RarEntries<'a> {
+    pub(super) fn new(
+        session: &'a RarSession,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Self {
+        Self {
+            session,
+            limits: limits.clone(),
+            cancel: cancel.clone(),
+            started: Instant::now(),
+            totals: StreamTotals::default(),
+            failure: None,
+            pending: BTreeSet::new(),
+            producer: None,
+            resumable: false,
+        }
+    }
+
+    fn check(&self) -> Result<(), ArchiveError> {
+        if let Some(error) = &self.failure {
+            return Err(error.clone());
+        }
+        self.cancel.check()?;
+        if self.started.elapsed() >= self.limits.operation_timeout {
+            return Err(ArchiveError::LimitExceeded("extraction time".into()));
+        }
+        Ok(())
+    }
+
+    fn poison<T>(&mut self, result: Result<T, ArchiveError>) -> Result<T, ArchiveError> {
+        if let Err(error) = &result {
+            self.failure = Some(error.clone());
+            self.producer = None;
+        }
+        result
+    }
+
+    /// Keep a producer that will deliver `index`: the running one, or a new
+    /// one for `index` and every announced entry after it. When `index` was
+    /// not announced, as in Test and Hash, which ask for entries one by one
+    /// in archive order, the new producer reads every later file as well,
+    /// so a solid archive is decoded once rather than from its start for
+    /// each entry. The bounded channel keeps it at most a few chunks ahead
+    /// of the caller, and it stops when the stream ends.
+    fn ensure_producer(&mut self, index: usize) -> Result<(), ArchiveError> {
+        if self
+            .producer
+            .as_ref()
+            .is_none_or(|producer| !producer.can_deliver(index))
+        {
+            // Stop the old producer before the new one reads the source.
+            self.producer = None;
+            let mut wanted: BTreeSet<usize> = if self.pending.contains(&index) {
+                self.pending.range(index..).copied().collect()
+            } else {
+                (index..self.session.members.len())
+                    .filter(|&later| member_kind(&self.session.members[later]) == MemberKind::File)
+                    .collect()
+            };
+            wanted.insert(index);
+            self.producer = Some(Producer::spawn(self.session, wanted, &self.cancel)?);
+        }
+        Ok(())
+    }
+
+    fn read(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        self.resumable = false;
+        self.check()?;
+        let member = self.session.check_readable(entry)?;
+        let size = member.meta.unpacked_size;
+        if self.totals.entries >= self.limits.max_entries {
+            return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
+        }
+        if size > self.limits.max_entry_bytes {
+            return Err(ArchiveError::LimitExceeded(
+                "per-entry streamed output bytes".into(),
+            ));
+        }
+        if self
+            .totals
+            .bytes_written
+            .checked_add(size)
+            .is_none_or(|total| total > self.limits.max_total_bytes)
+        {
+            return Err(ArchiveError::LimitExceeded(
+                "cumulative streamed output bytes".into(),
+            ));
+        }
+        let index = usize::try_from(entry).map_err(|_| ArchiveError::EntryNotFound(entry))?;
+        self.ensure_producer(index)?;
+        let mut producer = self.producer.take().expect("a producer was just set");
+        let pumped = pump(
+            &mut producer,
+            Wanted {
+                index,
+                entry,
+                size,
+                before: self.totals.bytes_written,
+                deadline: self.started.checked_add(self.limits.operation_timeout),
+            },
+            &self.cancel,
+            sink,
+            progress,
+        );
+        self.producer = Some(producer);
+        self.totals.bytes_written = self.totals.bytes_written.saturating_add(pumped.written);
+        match pumped.verdict {
+            Verdict::Verified => {
+                self.pending.remove(&index);
+                self.totals.entries += 1;
+                Ok(StreamedEntry {
+                    entry_id: entry,
+                    bytes_written: pumped.written,
+                    crc32_verified: true,
+                })
+            }
+            Verdict::EntryFailed(error) => {
+                self.pending.remove(&index);
+                self.resumable = true;
+                Err(error)
+            }
+            Verdict::Fatal(error) => Err(error),
+        }
+    }
+}
+
+/// The entry `pump` waits for.
+struct Wanted {
+    index: usize,
+    entry: EntryId,
+    size: u64,
+    /// Bytes the stream wrote before this entry, for progress.
+    before: u64,
+    deadline: Option<Instant>,
+}
+
+enum Verdict {
+    Verified,
+    /// The entry's own data failed; other entries can still be read.
+    EntryFailed(ArchiveError),
+    Fatal(ArchiveError),
+}
+
+struct Pumped {
+    written: u64,
+    verdict: Verdict,
+}
+
+/// Copy the wanted entry's bytes from the producer into `sink`.
+fn pump(
+    producer: &mut Producer,
+    wanted: Wanted,
+    cancel: &CancellationToken,
+    sink: &mut dyn Write,
+    progress: &mut dyn FnMut(StreamProgress),
+) -> Pumped {
+    let Wanted {
+        index,
+        entry,
+        size,
+        before,
+        deadline,
+    } = wanted;
+    let mut written = 0u64;
+    let fatal = |written, error| Pumped {
+        written,
+        verdict: Verdict::Fatal(error),
+    };
+    loop {
+        let Some(message) = producer.receive() else {
+            return fatal(
+                written,
+                ArchiveError::Io("the RAR reader stopped without a result".into()),
+            );
+        };
+        match message {
+            Message::Data(at, chunk) if at == index => {
+                if let Err(error) = cancel.check() {
+                    return fatal(written, error);
+                }
+                if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                    return fatal(
+                        written,
+                        ArchiveError::LimitExceeded("extraction time".into()),
+                    );
+                }
+                if written.saturating_add(chunk.len() as u64) > size {
+                    return Pumped {
+                        written,
+                        verdict: Verdict::EntryFailed(ArchiveError::InvalidArchive(format!(
+                            "entry {entry} decodes to more than its recorded {size} bytes"
+                        ))),
+                    };
+                }
+                if let Err(error) = sink.write_all(&chunk) {
+                    return fatal(written, error.into());
+                }
+                written += chunk.len() as u64;
+                progress(StreamProgress {
+                    entry_id: entry,
+                    entry_bytes_written: written,
+                    total_bytes_written: before.saturating_add(written),
+                    entry_size: size,
+                });
+            }
+            Message::Done(at) if at == index => {
+                producer.position = Some(at);
+                if written != size {
+                    return Pumped {
+                        written,
+                        verdict: Verdict::EntryFailed(ArchiveError::InvalidArchive(format!(
+                            "entry {entry} decoded to {written} bytes instead of {size}"
+                        ))),
+                    };
+                }
+                return Pumped {
+                    written,
+                    verdict: Verdict::Verified,
+                };
+            }
+            Message::Failed(at, error) if at == index => {
+                producer.position = Some(at);
+                let verdict = match error {
+                    ArchiveError::Cancelled
+                    | ArchiveError::LimitExceeded(_)
+                    | ArchiveError::SourceChanged
+                    | ArchiveError::Io(_) => Verdict::Fatal(error),
+                    error => Verdict::EntryFailed(error),
+                };
+                return Pumped { written, verdict };
+            }
+            Message::Data(at, _) | Message::Done(at) | Message::Failed(at, _) => {
+                producer.position = Some(at);
+            }
+            Message::End(Ok(())) => {
+                return fatal(
+                    written,
+                    ArchiveError::InvalidArchive(format!(
+                        "entry {entry} was not found while reading the archive"
+                    )),
+                );
+            }
+            Message::End(Err(error)) => return fatal(written, error),
+        }
+    }
+}
+
+impl EntryStream for RarEntries<'_> {
+    fn preflight_entries(
+        &mut self,
+        entries: &mut dyn Iterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError> {
+        let result = (|| {
+            self.check()?;
+            for entry in entries {
+                let member = self.session.member(entry)?;
+                if member.meta.is_directory {
+                    continue;
+                }
+                self.session.check_readable(entry)?;
+                let index =
+                    usize::try_from(entry).map_err(|_| ArchiveError::EntryNotFound(entry))?;
+                self.pending.insert(index);
+            }
+            self.session.check_unchanged()
+        })();
+        self.poison(result)
+    }
+
+    fn copy_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        if self.session.member(entry)?.meta.is_directory {
+            // A folder is only its header, whose CRC was checked when the
+            // archive was opened.
+            self.check()?;
+            return Ok(StreamedEntry {
+                entry_id: entry,
+                bytes_written: 0,
+                crc32_verified: true,
+            });
+        }
+        let result = self.read(entry, sink, progress);
+        if result.is_err() && !self.resumable {
+            return self.poison(result);
+        }
+        result
+    }
+
+    fn verify_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        let member = self.session.member(entry)?;
+        if let MemberKind::Link {
+            target,
+            header: true,
+        } = member_kind(member)
+        {
+            // A RAR 5 link has no data and no checksum: its target is in
+            // the header, which the header CRC already covered.
+            self.check()?;
+            sink.write_all(&target)?;
+            return Ok(StreamedEntry {
+                entry_id: entry,
+                bytes_written: target.len() as u64,
+                crc32_verified: false,
+            });
+        }
+        self.copy_entry(entry, sink, progress)
+    }
+
+    fn resume_after_entry_error(&mut self) -> bool {
+        if self.resumable && self.failure.is_none() {
+            self.resumable = false;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn totals(&self) -> StreamTotals {
+        self.totals
+    }
+
+    fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
+        let file = self
+            .session
+            .file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Ok(DownloadMark::read(&file, &self.session.path)?)
+    }
+
+    fn finish(mut self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
+        self.producer = None;
+        self.check()?;
+        self.session.check_unchanged()?;
+        Ok(self.totals)
+    }
+}

@@ -364,6 +364,9 @@ impl ProviderRegistry {
             .register(super::stream::StreamProvider)
             .expect("valid built-in stream descriptor");
         registry
+            .register(super::rar::RarProvider)
+            .expect("valid built-in RAR descriptor");
+        registry
     }
 
     pub fn register(

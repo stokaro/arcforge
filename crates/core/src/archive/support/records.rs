@@ -7,6 +7,7 @@ use super::{
     CodecRecord, Dependency, Distribution, Evidence, FeatureRecord, FormatRecord, OperationRecord,
     ProviderRecord, ProviderRoute, SupportFeature as F, SupportOperation as O, SupportStatus as S,
 };
+use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 
 /// The release targets in `release/targets.json`.
@@ -135,6 +136,71 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: STREAM_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims",
+    },
+    ProviderRecord {
+        id: RAR_PROVIDER,
+        version: RARS_VERSION,
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: RAR_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file whose first bytes are a RAR signature, also after a self-extractor stub",
+    },
+];
+
+/// ArcForge's copy of rars (`vendor/rars`, docs/reference/rars.md) and the
+/// crates it decodes, decrypts and hashes with, as `Cargo.lock` pins them.
+/// No C library is linked.
+const RAR_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "rars",
+        version: RARS_VERSION,
+        features: &["default"],
+    },
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
+        features: &[],
+    },
+    Dependency {
+        name: "blake2s_simd",
+        version: "1.0.5",
+        features: &[],
+    },
+    Dependency {
+        name: "aes",
+        version: "0.9.4",
+        features: &[],
+    },
+    Dependency {
+        name: "hmac",
+        version: "0.13.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha1",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha2",
+        version: "0.11.3",
+        features: &[],
+    },
+    Dependency {
+        name: "chardetng",
+        version: "1.0.0",
+        features: &[],
+    },
+    Dependency {
+        name: "encoding_rs",
+        version: "0.8.44",
+        features: &[],
+    },
+    Dependency {
+        name: "rayon",
+        version: "1.12.0",
+        features: &[],
     },
 ];
 
@@ -775,14 +841,117 @@ pub const RECORDS: &[FormatRecord] = &[
         &[378],
         "Needs an explicit framing contract rather than extension guessing.",
     ),
-    pending(
-        "rar",
-        "RAR",
-        7,
-        &["rar5"],
-        &[83, 84],
-        "rars is the adopted provider for reading, creating, editing and repair (docs/decisions/rar-provider.md); nothing ships until #83 lands with evidence. Creating recovery records is not repair.",
-    ),
+    FormatRecord {
+        id: "rar",
+        label: "RAR",
+        matrix_row: MATRIX_ROWS[7],
+        aliases: &["rar5"],
+        extensions: &["rar"],
+        provider: Some(RAR_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                RAR_PROVIDER,
+                "The RAR 1.3, RAR 1.5 to 4 and RAR 5 signatures at the start of the file or after a self-extractor stub.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                RAR_PROVIDER,
+                "Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. The first part of a volume set is refused (#84); an archive whose headers are encrypted asks for a password that cannot be given yet (#49).",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                RAR_PROVIDER,
+                "Info shows the version, solid and locked flags, recovery record, self-extractor stub, comment and each entry's method, dictionary, host, times, attributes, CRC32 or BLAKE2sp and link target.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                RAR_PROVIDER,
+                "Preview and Hash decode one file; in a solid archive the files before it are decoded too, as RAR itself does.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                RAR_PROVIDER,
+                "Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Encrypted files need passwords (#49); links, hard links and file copies are listed and not written (#417).",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "RAR stores each payload as a file; there is no decoded or converted representation to export.",
+            ),
+            offered(
+                O::Test,
+                S::Partial,
+                RAR_PROVIDER,
+                "Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one; a RAR 5 link is verified by its header. Encrypted files are reported as needing a password (#49).",
+            ),
+            not_offered(
+                O::Create,
+                S::Planned,
+                &[83],
+                "rars writes RAR 4 and RAR 5 archives; New Archive and the CLI do not offer it yet.",
+            ),
+            not_offered(
+                O::Rewrite,
+                S::Planned,
+                &[83, 402],
+                "rars renames, deletes, adds, sets comments and locks; Save does not offer it yet.",
+            ),
+            not_offered(
+                O::Repair,
+                S::Planned,
+                &[83],
+                "rars rebuilds damaged data from a recovery record; Repair is not offered yet. Writing a recovery record into a new archive is part of creating it, not repair.",
+            ),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Planned,
+                &[49],
+                "Encrypted files are listed and marked; reading them needs the password dialog.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Planned,
+                &[49],
+                "An archive whose headers are encrypted reports that it needs a password.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Partial,
+                &[],
+                "Solid archives of every generation are decoded once in archive order for an extraction or test; a file read alone decodes the files before it.",
+            ),
+            feature(
+                F::Volumes,
+                S::Planned,
+                &[84],
+                "A part of a volume set is refused with the issue that will join them.",
+            ),
+            feature(
+                F::Comments,
+                S::Planned,
+                &[83],
+                "Info shows the archive comment; editing it needs the RAR writer.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "The ZIP extraction policies in docs/zip-browser.md, applied to RAR's modification times and Unix permissions.",
+            ),
+        ],
+        codecs: RAR_CODECS,
+        pending: &[83, 84, 49, 417],
+        boundary: "Reading, testing and extracting RAR 1.3 to 7. Passwords are #49, volumes #84, links #417, creating, editing and repair #83.",
+    },
     pending(
         "ar",
         "Unix ar",
@@ -1143,6 +1312,67 @@ pub const RECORDS: &[FormatRecord] = &[
         &[114],
         "A portable protocol is distinct from the Windows plugin ABI; host isolation is required.",
     ),
+];
+
+const RAR_DECODES: &str = "Decoded by rars within the extraction output, read and time limits; checked against the entry's CRC32 or BLAKE2sp.";
+
+const RAR_CODECS: &[CodecRecord] = &[
+    CodecRecord {
+        id: "stored",
+        decode: S::Partial,
+        encode: S::Planned,
+        evidence: None,
+        pending: &[83],
+        note: RAR_DECODES,
+    },
+    CodecRecord {
+        id: "rar13",
+        decode: S::Partial,
+        encode: S::Unsupported,
+        evidence: None,
+        pending: &[],
+        note: "RAR 1.3 and 1.4 compression; no current RAR writes it.",
+    },
+    CodecRecord {
+        id: "rar15",
+        decode: S::Partial,
+        encode: S::Unsupported,
+        evidence: None,
+        pending: &[],
+        note: "RAR 1.5 compression; no current RAR writes it.",
+    },
+    CodecRecord {
+        id: "rar20",
+        decode: S::Partial,
+        encode: S::Unsupported,
+        evidence: None,
+        pending: &[],
+        note: "RAR 2.0 compression, with audio and multimedia filters; no current RAR writes it.",
+    },
+    CodecRecord {
+        id: "rar29",
+        decode: S::Partial,
+        encode: S::Planned,
+        evidence: None,
+        pending: &[83],
+        note: "RAR 2.9 to 4 compression: LZ with RarVM filters, and PPMd.",
+    },
+    CodecRecord {
+        id: "rar5",
+        decode: S::Partial,
+        encode: S::Planned,
+        evidence: None,
+        pending: &[83],
+        note: "RAR 5 compression with its x86, ARM and delta filters.",
+    },
+    CodecRecord {
+        id: "rar7",
+        decode: S::Partial,
+        encode: S::Planned,
+        evidence: None,
+        pending: &[83, 405],
+        note: "RAR 7 compression. Dictionaries up to 4 GiB are read, as official RAR allows by default; a larger one is refused for its entry (#405).",
+    },
 ];
 
 const fn pending(

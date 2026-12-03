@@ -12,7 +12,7 @@ contains it, the copy goes back to the published crate or to a smaller diff.
 | Upstream commit | [`c5fafb98ffe7655494f2e278dab0bb8ffba410ce`](https://github.com/bitplane/rars/tree/c5fafb98ffe7655494f2e278dab0bb8ffba410ce/crates/rars), path `crates/rars` |
 | License | Apache-2.0, full text in [`vendor/rars/COPYING`](../../vendor/rars/COPYING) |
 | Fixture licenses | [`vendor/rars/tests/fixtures/LICENSES.md`](../../vendor/rars/tests/fixtures/LICENSES.md) |
-| Users | `research/rars-eval` through `[patch.crates-io]`; the product does not depend on it yet (#83) |
+| Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval` through `[patch.crates-io]` |
 
 The first commit that adds the directory holds the unpacked archive
 unchanged, so `git diff <that commit> -- vendor/rars` shows every ArcForge
@@ -128,6 +128,22 @@ skip-if-unknown flag now uses the named constant (`src/rar50/producer.rs`).
   and `tests/legacy_compressed_volumes.rs` (the last volume, 1610 to 1637).
 - Issue: #401.
 - Upstream: not offered; the version suffix is ArcForge's own.
+
+### Observe the application's cancellation flag
+
+ArcForge cancels work through its own token, a shared `AtomicBool`. rars
+cancels through `ReadCancellation`, whose flag is private, so the provider
+would need a thread that waits on ArcForge's token and forwards it.
+`ReadCancellation::from_flag(Arc<AtomicBool>)` observes a flag the caller
+already owns instead; storing `true` in it is the same as `cancel()`, and
+`child()` still gives a token that one stream can cancel alone.
+
+- Files: `src/read_control.rs`.
+- Tests: `crates/core/src/archive/rar/tests.rs::cancellation_stops_a_stream`
+  in ArcForge.
+- Issue: #83.
+- Upstream: to be offered with the provider; it adds one constructor and
+  changes no behavior.
 
 ### Manifest
 
