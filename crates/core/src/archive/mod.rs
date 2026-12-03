@@ -19,10 +19,12 @@ mod listing;
 mod mc_tree;
 mod metadata_policy;
 mod names;
+mod network_flush;
 mod placement;
 mod portable_cleanup;
 mod preview_model;
 mod provider;
+pub mod rar;
 mod recovery;
 mod registry;
 mod relocation;
@@ -141,6 +143,34 @@ pub struct ArchiveEntry {
     /// What the provider recorded, provider-neutrally. The ZIP-shaped
     /// fields above are zero where this says a value is unknown.
     pub container: EntryFacts,
+    /// What a link entry refers to, when the provider can say. Extraction
+    /// creates a symbolic link only for an entry that has this, and writes
+    /// a hard link or a copy after the entry it names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<EntryLink>,
+}
+
+/// What a link entry refers to.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EntryLink {
+    /// A symbolic link or a Windows junction, an entry of kind `Symlink`.
+    Symbolic {
+        /// The target as stored, with `/` between its components, or
+        /// `None` when the target is the entry's data (a ZIP or RAR 4
+        /// link), which extraction reads with `verify_entry`.
+        target: Option<String>,
+        /// Whether the target is a folder, when the archive records it.
+        directory: Option<bool>,
+        /// Stored as a Windows junction.
+        junction: bool,
+    },
+    /// A hard link to an earlier entry, an entry of kind `File` whose data
+    /// is that entry's.
+    HardLink { source: EntryId },
+    /// A copy of an earlier entry, an entry of kind `File` stored without
+    /// data of its own (`rar -oi`).
+    Copy { source: EntryId },
 }
 
 /// An entry's modification time as the archive records it.
@@ -220,14 +250,18 @@ impl ArchiveSnapshot {
 
     pub fn require(&self, capability: ArchiveCapability) -> Result<(), ArchiveError> {
         if self.capabilities.supports(capability) {
-            Ok(())
-        } else {
-            Err(ArchiveError::Unsupported(format!(
-                "{} does not support {}",
-                self.capabilities.format.label,
-                capability.name()
-            )))
+            return Ok(());
         }
+        if self.capabilities.declares(capability)
+            && let Some(reason) = self.session.disabled_reason(capability)
+        {
+            return Err(ArchiveError::Unsupported(reason));
+        }
+        Err(ArchiveError::Unsupported(format!(
+            "{} does not support {}",
+            self.capabilities.format.label,
+            capability.name()
+        )))
     }
 
     pub fn entry(&self, id: EntryId) -> Option<&ArchiveEntry> {
@@ -450,6 +484,11 @@ impl CancellationToken {
         self.0.load(Ordering::Acquire)
     }
 
+    /// The flag itself, for a reader library that observes its own token.
+    pub(crate) fn shared_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.0)
+    }
+
     pub(crate) fn check(&self) -> Result<(), ArchiveError> {
         if self.is_cancelled() {
             Err(ArchiveError::Cancelled)
@@ -485,6 +524,11 @@ pub enum ArchiveError {
     /// A password was given and the provider rejected it. The input may
     /// still be intact.
     WrongPassword {
+        entry_id: Option<EntryId>,
+    },
+    /// The data is encrypted and no password was given. `None` means the
+    /// archive's headers are encrypted, so nothing can be listed without one.
+    PasswordRequired {
         entry_id: Option<EntryId>,
     },
     HashMismatch {
@@ -559,11 +603,11 @@ impl fmt::Display for ArchiveError {
             }
             Self::RewriteReviewChanged { stage_warnings } => {
                 if stage_warnings.is_empty() {
-                    f.write_str("ZIP rewrite review changed. Run --dry-run again with the intended destination and edits")
+                    f.write_str("The rewrite review changed. Run --dry-run again with the intended destination and edits")
                 } else {
                     write!(
                         f,
-                        "The verified ZIP stage has metadata losses that were unavailable in the dry run. {}",
+                        "The verified stage has metadata losses that were unavailable in the dry run. {}",
                         stage_warnings.join(". ")
                     )
                 }
@@ -582,6 +626,12 @@ impl fmt::Display for ArchiveError {
                 write!(f, "the password was rejected for entry {id}")
             }
             Self::WrongPassword { entry_id: None } => f.write_str("the password was rejected"),
+            Self::PasswordRequired { entry_id: Some(id) } => {
+                write!(f, "entry {id} is encrypted and needs a password")
+            }
+            Self::PasswordRequired { entry_id: None } => {
+                f.write_str("the archive's headers are encrypted and need a password")
+            }
             Self::HashMismatch {
                 entry_id,
                 expected_sha256,

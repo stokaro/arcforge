@@ -1,0 +1,213 @@
+{
+  "status": "passed",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "stages": [
+    {
+      "stage": "01-initial",
+      "outer_widths_px": [
+        137,
+        206
+      ]
+    },
+    {
+      "stage": "files-first-move",
+      "outer_widths_px": [
+        119,
+        206
+      ],
+      "held_outer_pointer_px": [
+        191,
+        260
+      ],
+      "held_wayland_pointer_pt": [
+        190.19921875,
+        200.0
+      ]
+    },
+    {
+      "stage": "02-files-collapsed",
+      "outer_widths_px": [
+        0,
+        206
+      ],
+      "held_outer_pointer_px": [
+        121,
+        260
+      ],
+      "held_wayland_pointer_pt": [
+        120.19921875,
+        200.0
+      ]
+    },
+    {
+      "stage": "03-files-reopened-while-held",
+      "outer_widths_px": [
+        121,
+        206
+      ],
+      "held_outer_pointer_px": [
+        195,
+        260
+      ],
+      "held_wayland_pointer_pt": [
+        194.19921875,
+        200.0
+      ]
+    },
+    {
+      "stage": "files-collapsed-again",
+      "outer_widths_px": [
+        0,
+        206
+      ],
+      "held_outer_pointer_px": [
+        121,
+        260
+      ],
+      "held_wayland_pointer_pt": [
+        120.19921875,
+        200.0
+      ]
+    },
+    {
+      "stage": "files-button-released",
+      "outer_widths_px": [
+        0,
+        206
+      ]
+    },
+    {
+      "stage": "04-files-restored",
+      "outer_widths_px": [
+        137,
+        206
+      ]
+    },
+    {
+      "stage": "inspector-first-move",
+      "outer_widths_px": [
+        137,
+        190
+      ],
+      "held_outer_pointer_px": [
+        597,
+        260
+      ],
+      "held_wayland_pointer_pt": [
+        596.19921875,
+        200.0
+      ]
+    },
+    {
+      "stage": "05-inspector-collapsed",
+      "outer_widths_px": [
+        137,
+        0
+      ],
+      "held_outer_pointer_px": [
+        676,
+        260
+      ],
+      "held_wayland_pointer_pt": [
+        675.19921875,
+        200.0
+      ]
+    },
+    {
+      "stage": "06-inspector-reopened-while-held",
+      "outer_widths_px": [
+        137,
+        201
+      ],
+      "held_outer_pointer_px": [
+        580,
+        260
+      ],
+      "held_wayland_pointer_pt": [
+        579.19921875,
+        200.0
+      ]
+    },
+    {
+      "stage": "inspector-collapsed-again",
+      "outer_widths_px": [
+        137,
+        0
+      ],
+      "held_outer_pointer_px": [
+        676,
+        260
+      ],
+      "held_wayland_pointer_pt": [
+        675.19921875,
+        200.0
+      ]
+    },
+    {
+      "stage": "inspector-button-released",
+      "outer_widths_px": [
+        137,
+        0
+      ]
+    },
+    {
+      "stage": "07-inspector-restored",
+      "outer_widths_px": [
+        137,
+        206
+      ]
+    }
+  ],
+  "output_scale": 1.25,
+  "wayland_client": [
+    900,
+    600
+  ],
+  "buffer_px": [
+    1125,
+    750
+  ],
+  "window_x_px": [
+    0,
+    563
+  ],
+  "sample_y_px": 160,
+  "pointer_calibration": {
+    "outer_px": [
+      [
+        220,
+        240
+      ],
+      [
+        390,
+        300
+      ]
+    ],
+    "wayland_pt": [
+      [
+        219.19921875,
+        180.0
+      ],
+      [
+        389.19921875,
+        240.0
+      ]
+    ]
+  },
+  "files_button_serials": [
+    14,
+    18
+  ],
+  "inspector_button_serials": [
+    26,
+    27
+  ],
+  "product_commit": "e47396401fe1ed3100358c109eabf75f3e92dd7d",
+  "build_run": 47157320129,
+  "build_artifact": 15752806968,
+  "target": "aarch64-unknown-linux-gnu",
+  "platform": "Debian 13.8, Plasma 6.3.6 Wayland"
+}

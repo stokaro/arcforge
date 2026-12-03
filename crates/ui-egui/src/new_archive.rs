@@ -1,11 +1,14 @@
-//! Native selection, review, and publication of a new ZIP document, or of
-//! one file compressed on its own as a single-file stream.
+//! Native selection, review, and publication of a new ZIP or RAR document,
+//! or of one file compressed on its own as a single-file stream.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::archive::rar::{
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RarVersion, RarWriteOptions,
+};
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
@@ -41,6 +44,12 @@ enum Step {
     Format(usize),
     /// A stream format's levels, three at a time from this offset.
     StreamLevel(StreamFormat, u32),
+    /// RAR 5 or RAR 4.
+    RarFormat,
+    /// A RAR format's levels, three at a time from this offset.
+    RarLevel(RarVersion, u8),
+    /// Whether a compressed RAR archive is solid.
+    RarSolid(RarVersion, u8),
     Destination,
     Writing,
     BatchResult,
@@ -159,6 +168,9 @@ pub(super) struct NewArchive {
     alert: Option<(NativeAlertFuture, Waker, Vec<Choice>)>,
     batch_result: Option<BatchResult>,
     pub cancel_requested: bool,
+    /// The plan was made without the ZIP write limits, for a RAR archive or
+    /// a stream.
+    planned_unlimited: bool,
 }
 
 /// The formats a single file can be written as, the most widely read first,
@@ -210,6 +222,17 @@ impl NewArchive {
         self.write_profile
     }
 
+    /// The chosen output has no write limits: a RAR archive or a stream is
+    /// work the user started, with progress and Stop, as extraction is.
+    fn unlimited(&self) -> bool {
+        !self.separate && self.options.format != CreateFormat::Zip
+    }
+
+    /// The plan was made for other limits than the chosen output has.
+    fn needs_new_plan(&self) -> bool {
+        self.inputs.is_some() && self.planned_unlimited != self.unlimited()
+    }
+
     /// The reviewed plan holds exactly one file, so it can become a stream.
     fn single_file(&self) -> Option<&Path> {
         match &self.inputs {
@@ -221,7 +244,14 @@ impl NewArchive {
     fn stream(&self) -> Option<StreamWriteOptions> {
         match self.options.format {
             CreateFormat::Stream(stream) => Some(stream),
-            CreateFormat::Zip => None,
+            CreateFormat::Zip | CreateFormat::Rar(_) => None,
+        }
+    }
+
+    fn rar(&self) -> Option<RarWriteOptions> {
+        match self.options.format {
+            CreateFormat::Rar(rar) => Some(rar),
+            CreateFormat::Zip | CreateFormat::Stream(_) => None,
         }
     }
 
@@ -236,9 +266,39 @@ impl NewArchive {
         ))
     }
 
+    /// The save panel's title, file type, suffix and suggested name.
+    pub(super) fn destination_panel(&self) -> (String, &'static str, &'static str, String) {
+        if let Some((format, name)) = self.stream_destination() {
+            return (
+                format!("Create {} File", format.name()),
+                format.label(),
+                format.extension(),
+                name,
+            );
+        }
+        if self.rar().is_some() {
+            return (
+                "Create RAR Archive".into(),
+                "RAR archive",
+                "rar",
+                "Untitled.rar".into(),
+            );
+        }
+        (
+            "Create ZIP Archive".into(),
+            "ZIP archive",
+            "zip",
+            "Untitled.zip".into(),
+        )
+    }
+
     /// What the progress line calls the output.
     pub(super) fn output_name(&self) -> &'static str {
-        self.stream().map_or("ZIP", |stream| stream.format.name())
+        match self.options.format {
+            CreateFormat::Zip => "ZIP",
+            CreateFormat::Stream(stream) => stream.format.name(),
+            CreateFormat::Rar(_) => "RAR archive",
+        }
     }
 
     pub(super) fn planning(&self) -> bool {
@@ -297,15 +357,18 @@ impl NewArchive {
                 let summary = self.summary;
                 warning = summary.skipped > 0 || self.problem.is_some();
                 let stream = self.stream();
-                let compression = match (stream, self.options.compression) {
-                    (Some(stream), _) => format!("{} level {}", stream.format.name(), stream.level),
-                    (None, CreateCompression::Stored) => "Store".to_owned(),
-                    (None, CreateCompression::Deflate { level }) => format!("Deflate level {level}"),
+                let rar = self.rar();
+                let compression = match (stream, rar, self.options.compression) {
+                    (Some(stream), _, _) => format!("{} level {}", stream.format.name(), stream.level),
+                    (None, Some(rar), _) => rar.summary(),
+                    (None, None, CreateCompression::Stored) => "Store".to_owned(),
+                    (None, None, CreateCompression::Deflate { level }) => format!("Deflate level {level}"),
                 };
-                let size = match (stream, self.options.size_mode) {
-                    (Some(_), _) => "One file, without a ZIP",
-                    (None, ZipSizeMode::Classic) => "Classic ZIP",
-                    (None, ZipSizeMode::AllowZip64) => "ZIP64 when needed",
+                let size = match (stream, rar, self.options.size_mode) {
+                    (Some(_), _, _) => "One file, without a ZIP",
+                    (None, Some(_), _) => "RAR archive",
+                    (None, None, ZipSizeMode::Classic) => "Classic ZIP",
+                    (None, None, ZipSizeMode::AllowZip64) => "ZIP64 when needed",
                 };
                 let mut detail = format!(
                     "{} · {} · {compression} · {size}\nEncryption is unavailable.\n{}",
@@ -321,6 +384,13 @@ impl NewArchive {
                 // cancelled.
                 if stream.is_some() {
                     let _ = write!(detail, "\n\n{}", STREAM_CREATE_POLICY.summary);
+                } else if let Some(rar) = rar {
+                    // Nor to a RAR archive, for the same reasons.
+                    let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", RAR_CREATE_POLICY.summary);
+                    if let Some(text) = rar.warning() {
+                        warning = true;
+                        let _ = write!(detail, "\n\n{text}");
+                    }
                 } else {
                     let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
                     if let Some(policy) = plan.metadata_policy() {
@@ -337,7 +407,8 @@ impl NewArchive {
                 if pages > 1 {
                     let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
                 }
-                let rows = plan.review_page(self.page * page_size, page_size, scroll, stream.is_none());
+                let zip = stream.is_none() && rar.is_none();
+                let rows = plan.review_page(self.page * page_size, page_size, scroll, zip);
                 if scroll {
                     details = (!rows.is_empty()).then_some(rows);
                 } else if !rows.is_empty() {
@@ -356,8 +427,9 @@ impl NewArchive {
                     ));
                     actions.push(("Compression Options…", 'O', Choice::Options));
                 }
-                // A stream holds one file; Compression Options leads back to a ZIP.
-                if !self.sources.is_empty() && stream.is_none() {
+                // A stream holds one file and One ZIP per Input writes ZIPs;
+                // Compression Options leads back to a ZIP.
+                if !self.sources.is_empty() && zip {
                     let (label, key) = if plan.separate() {
                         ("Combine in One ZIP…", 'C')
                     } else {
@@ -370,10 +442,11 @@ impl NewArchive {
                     actions.push((label, key, Choice::Page((self.page + 1) % pages)));
                 }
                 actions.push(("Add More Inputs…", 'M', Choice::More));
-                let title = match (plan.separate(), stream.is_some()) {
-                    (true, _) => "Review New ZIP Archives",
-                    (false, true) => "Review New Compressed File",
-                    (false, false) => "Review New ZIP Archive",
+                let title = match (plan.separate(), stream.is_some(), rar.is_some()) {
+                    (true, _, _) => "Review New ZIP Archives",
+                    (false, true, _) => "Review New Compressed File",
+                    (false, false, true) => "Review New RAR Archive",
+                    (false, false, false) => "Review New ZIP Archive",
                 };
                 (title, detail, actions)
             }
@@ -401,6 +474,11 @@ impl NewArchive {
             Step::Compression => {
                 let mut detail = "Store copies files at their original size. Deflate compresses files using ZIP's standard method.".to_owned();
                 let mut actions = vec![("Deflate…", 'D', Choice::Levels(0)), ("Store", 'S', Choice::Store)];
+                // One ZIP per Input writes ZIPs only.
+                if !self.separate {
+                    detail.push_str(" A RAR archive usually compresses smaller and opens in RAR, 7-Zip and most archive managers.");
+                    actions.push(("RAR Archive…", 'R', Choice::RarFormats));
+                }
                 if self.single_file().is_some() {
                     detail.push_str(" One file can also be compressed on its own, without a ZIP, as gzip, XZ or another format.");
                     actions.push(("Single-File Formats…", 'F', Choice::Formats(0)));
@@ -449,6 +527,66 @@ impl NewArchive {
                     _ => "Compression Level",
                 };
                 (question, stream_level_detail(format), actions)
+            }
+            Step::RarFormat => (
+                "RAR Format",
+                "RAR 5 compresses better and checks files with a stronger checksum. RAR 5 and later, 7-Zip and current archive managers read it. Choose RAR 4 for older readers.".into(),
+                RarVersion::ALL
+                    .iter()
+                    .map(|&version| {
+                        let (label, key) = match version {
+                            RarVersion::Rar5 => ("RAR 5…", '5'),
+                            RarVersion::Rar4 => ("RAR 4…", '4'),
+                        };
+                        (label, key, Choice::RarVersion(version))
+                    })
+                    .collect(),
+            ),
+            Step::RarLevel(version, offset) => {
+                let count = RAR_LEVELS.end() - RAR_LEVELS.start() + 1;
+                let mut actions: Vec<_> = (offset..count.min(offset + 3))
+                    .map(|index| {
+                        let level = RAR_LEVELS.start() + index;
+                        let label = RarWriteOptions::level_name(level).unwrap_or("Level");
+                        let key = match level {
+                            0 => 'S',
+                            1 => 'F',
+                            2 => 'a',
+                            3 => 'N',
+                            4 => 'G',
+                            _ => 'B',
+                        };
+                        (label, key, Choice::RarLevel(version, level))
+                    })
+                    .collect();
+                let next = if offset + 3 >= count { 0 } else { offset + 3 };
+                actions.push(("Other Levels…", 'O', Choice::RarLevels(version, next)));
+                (
+                    match version {
+                        RarVersion::Rar5 => "RAR 5 Level",
+                        RarVersion::Rar4 => "RAR 4 Level",
+                    },
+                    format!(
+                        "Store copies files at their original size. Fastest to Best trade speed for smaller archives; {}, RAR's default, suits most files.",
+                        RarWriteOptions::level_name(RAR_DEFAULT_LEVEL).unwrap_or("Normal")
+                    ),
+                    actions,
+                )
+            }
+            Step::RarSolid(version, level) => {
+                let mut detail = "A solid archive compresses the files together, so similar files take less space. Opening or extracting one file then decodes the files before it.".to_owned();
+                if let Some(text) = (RarWriteOptions { version, level, solid: true }).warning() {
+                    warning = true;
+                    let _ = write!(detail, "\n\n{text}");
+                }
+                (
+                    "Solid Compression",
+                    detail,
+                    vec![
+                        ("Not Solid", 'N', Choice::RarSolid(version, level, false)),
+                        ("Solid", 'S', Choice::RarSolid(version, level, true)),
+                    ],
+                )
             }
             Step::Level(first) => {
                 let mut actions: Vec<_> = levels[first..first + 3]
@@ -514,6 +652,11 @@ enum Choice {
     Format(StreamFormat),
     StreamLevels(StreamFormat, u32),
     StreamLevel(StreamFormat, u32),
+    RarFormats,
+    RarVersion(RarVersion),
+    RarLevels(RarVersion, u8),
+    RarLevel(RarVersion, u8),
+    RarSolid(RarVersion, u8, bool),
     Destination,
 }
 
@@ -554,6 +697,46 @@ impl ArchiveWorkspace {
             Some(Choice::Formats(0)),
             context,
         );
+        true
+    }
+
+    /// Answer the planned review with Compression Options, then RAR Archive,
+    /// RAR 4 and Normal, before any of those alerts is presented. Each answer
+    /// is the action with that label in the step's own offer, given to the
+    /// ordinary choice handler, so a step that no longer offers the label
+    /// ends the wizard with an error instead of taking another path. Returns
+    /// whether the wizard moved on.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_open_rar_solid(&mut self, context: &egui::Context) -> bool {
+        let Some(creation) = &self.new_archive else {
+            return false;
+        };
+        if creation.step != Step::Review
+            || creation.alert_open()
+            || creation.stream().is_some()
+            || creation.rar().is_some()
+        {
+            return false;
+        }
+        let scroll = self.native_input_review.is_some();
+        for label in ["Compression Options…", "RAR Archive…", "RAR 4…", "Normal"] {
+            let offered = self
+                .new_archive
+                .as_ref()
+                .and_then(|creation| creation.offer(self.appearance, scroll));
+            let Some((index, choice)) = offered.and_then(|(alert, choices)| {
+                let index = alert
+                    .actions
+                    .iter()
+                    .position(|action| action.label == label)?;
+                Some((index, *choices.get(index)?))
+            }) else {
+                self.cancel_new_archive();
+                self.error = Some(format!("New Archive did not offer {label}"));
+                return true;
+            };
+            self.answer_creation_alert(NativeAlertAnswer::Action(index), Some(choice), context);
+        }
         true
     }
 
@@ -651,6 +834,9 @@ impl ArchiveWorkspace {
                     | Step::Size(_)
                     | Step::Format(_)
                     | Step::StreamLevel(..)
+                    | Step::RarFormat
+                    | Step::RarLevel(..)
+                    | Step::RarSolid(..)
             );
             if creation.step == Step::WriteLimits {
                 creation.step = Step::Sources;
@@ -721,6 +907,36 @@ impl ArchiveWorkspace {
                 creation.problem = None;
                 creation.step = Step::Review;
             }
+            Choice::RarFormats => creation.step = Step::RarFormat,
+            // Normal comes first, as RAR's default.
+            Choice::RarVersion(version) => {
+                creation.step = Step::RarLevel(version, RAR_DEFAULT_LEVEL);
+            }
+            Choice::RarLevels(version, offset) => creation.step = Step::RarLevel(version, offset),
+            Choice::RarLevel(version, 0) => {
+                creation.options.format = CreateFormat::Rar(RarWriteOptions {
+                    version,
+                    level: 0,
+                    solid: false,
+                });
+                creation.problem = None;
+                creation.step = Step::Review;
+            }
+            Choice::RarLevel(version, level) => creation.step = Step::RarSolid(version, level),
+            Choice::RarSolid(version, level, solid) => {
+                creation.options.format = CreateFormat::Rar(RarWriteOptions {
+                    version,
+                    level,
+                    solid,
+                });
+                creation.problem = None;
+                creation.step = Step::Review;
+            }
+            // A plan made for the ZIP write limits can leave out files a RAR
+            // archive takes, and the other way round.
+            Choice::Destination if creation.needs_new_plan() => {
+                self.start_creation_plan(false, context);
+            }
             Choice::Destination => {
                 let Some(inputs) = &creation.inputs else {
                     return;
@@ -732,11 +948,26 @@ impl ArchiveWorkspace {
                 };
                 creation.step = Step::Checking;
                 let previous = self.current;
-                self.submit(task, true, "Checking ZIP settings…", context);
+                let message = if creation.rar().is_some() {
+                    "Checking RAR settings…"
+                } else {
+                    "Checking ZIP settings…"
+                };
+                self.submit(task, true, message, context);
                 if self.current.is_none() || self.current == previous {
                     self.cancel_new_archive();
                 }
             }
+        }
+        // Choosing a RAR archive or a stream after a plan made for a ZIP, or
+        // a ZIP after one of those, plans again, so the review counts what
+        // the chosen output will hold.
+        if self
+            .new_archive
+            .as_ref()
+            .is_some_and(|creation| creation.step == Step::Review && creation.needs_new_plan())
+        {
+            self.start_creation_plan(false, context);
         }
     }
 
@@ -750,9 +981,11 @@ impl ArchiveWorkspace {
         }
         creation.step = Step::Planning;
         creation.problem = None;
+        creation.planned_unlimited = creation.unlimited();
         let task = Task::PlanCreation {
             sources: creation.sources.clone(),
             separate: creation.separate,
+            unlimited: creation.planned_unlimited,
         };
         let previous = self.current;
         self.submit(task, true, "Checking archive inputs…", context);
@@ -845,10 +1078,10 @@ impl ArchiveWorkspace {
             return;
         };
         let options = creation.options.clone();
-        let message = if creation.stream().is_some() {
-            "Compressing file…"
-        } else {
-            "Creating ZIP archive…"
+        let message = match creation.options.format {
+            CreateFormat::Stream(_) => "Compressing file…",
+            CreateFormat::Rar(_) => "Creating RAR archive…",
+            CreateFormat::Zip => "Creating ZIP archive…",
         };
         let previous = self.current;
         self.submit(
@@ -1120,6 +1353,8 @@ mod tests {
             }
         }
     }
+    use arcforge_core::archive::rar::SOLID_RAR4_WARNING;
+
     use crate::{
         WorkspaceCommand,
         lifecycle::Decision,
@@ -1340,7 +1575,12 @@ mod tests {
         choose(&mut workspace, &context, "Other Levels…");
         assert_eq!(names(&workspace), ["Level 6", "Other Levels…"]);
         choose(&mut workspace, &context, "Level 6");
+        // A stream has no write limits, so the inputs are planned again
+        // without the ZIP ones.
+        assert!(workspace.new_archive.as_ref().unwrap().step == Step::Planning);
+        finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(creation.planned_unlimited);
         let (review, _) = creation.offer(workspace.appearance, true).unwrap();
         assert_eq!(review.question, "Review New Compressed File");
         assert!(
@@ -1380,6 +1620,7 @@ mod tests {
         choose(&mut workspace, &context, "Compression Options…");
         choose(&mut workspace, &context, "Single-File Formats…");
         choose(&mut workspace, &context, "Zstandard");
+        finish_job(&mut workspace);
         assert!(workspace.new_archive.as_ref().unwrap().stream().is_some());
         choose(&mut workspace, &context, "Add More Inputs…");
         workspace.creation_sources_picked(Some(vec![other]));
@@ -1393,8 +1634,161 @@ mod tests {
             "{}",
             review.detail
         );
+        // That plan had no write limits; the ZIP is planned again with them
+        // before a destination is chosen.
+        assert!(creation.planned_unlimited);
+        choose(&mut workspace, &context, "Choose Destination…");
+        assert!(workspace.new_archive.as_ref().unwrap().step == Step::Planning);
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(!creation.planned_unlimited);
+        assert!(creation.step == Step::Review);
         choose(&mut workspace, &context, "Compression Options…");
         assert!(!names(&workspace).contains(&"Single-File Formats…"));
+    }
+
+    #[test]
+    fn a_folder_can_become_a_rar_archive_and_solid_rar4_warns_about_libarchive() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("readings.csv"), b"time,depth\n".repeat(300)).unwrap();
+        std::fs::write(source.join("README.txt"), b"Read me.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let names = |workspace: &ArchiveWorkspace| {
+            let (alert, _) = workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .offer(workspace.appearance, true)
+                .unwrap();
+            alert
+                .actions
+                .iter()
+                .map(|action| action.label)
+                .collect::<Vec<_>>()
+        };
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source.clone()]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        // Cancel in each RAR dialog goes back to the review and keeps the
+        // plan, as in the ZIP and stream dialogs.
+        for path in [
+            &["RAR Archive…"][..],
+            &["RAR Archive…", "RAR 5…"],
+            &["RAR Archive…", "RAR 5…", "Normal"],
+        ] {
+            choose(&mut workspace, &context, "Compression Options…");
+            for label in path {
+                choose(&mut workspace, &context, label);
+            }
+            workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+            let creation = workspace.new_archive.as_ref().expect("still planned");
+            assert!(creation.step == Step::Review, "{path:?}");
+            let (review, _) = creation.offer(workspace.appearance, true).unwrap();
+            assert_eq!(review.question, "Review New ZIP Archive", "{path:?}");
+        }
+        choose(&mut workspace, &context, "Compression Options…");
+        // Several inputs cannot become a stream, but they can become a RAR.
+        assert_eq!(names(&workspace), ["Deflate…", "Store", "RAR Archive…"]);
+        choose(&mut workspace, &context, "RAR Archive…");
+        assert_eq!(names(&workspace), ["RAR 5…", "RAR 4…"]);
+        choose(&mut workspace, &context, "RAR 4…");
+        // RAR's default level comes first.
+        assert_eq!(
+            names(&workspace),
+            ["Normal", "Good", "Best", "Other Levels…"]
+        );
+        choose(&mut workspace, &context, "Other Levels…");
+        assert_eq!(
+            names(&workspace),
+            ["Store", "Fastest", "Fast", "Other Levels…"]
+        );
+        choose(&mut workspace, &context, "Fast");
+        let (solid, _) = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .offer(workspace.appearance, true)
+            .unwrap();
+        assert_eq!(solid.question, "Solid Compression");
+        assert!(
+            solid.detail.contains(SOLID_RAR4_WARNING),
+            "{}",
+            solid.detail
+        );
+        assert!(matches!(solid.kind, AlertKind::Warning));
+        choose(&mut workspace, &context, "Solid");
+        // A RAR archive has no write limits, so the inputs are planned again
+        // without the ZIP ones.
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(creation.planned_unlimited);
+        let (review, _) = creation.offer(workspace.appearance, true).unwrap();
+        assert_eq!(review.question, "Review New RAR Archive");
+        assert!(
+            review.detail.contains("RAR 4 · Fast · Solid · RAR archive"),
+            "{}",
+            review.detail
+        );
+        assert!(
+            review.detail.contains(SOLID_RAR4_WARNING),
+            "{}",
+            review.detail
+        );
+        assert!(review.detail.contains(RAR_CREATE_POLICY.summary));
+        assert!(matches!(review.kind, AlertKind::Warning));
+        assert!(!names(&workspace).contains(&"One ZIP per Input…"));
+        assert_eq!(
+            creation.destination_panel(),
+            (
+                "Create RAR Archive".into(),
+                "RAR archive",
+                "rar",
+                "Untitled.rar".into()
+            )
+        );
+
+        choose_destination(&mut workspace, &context);
+        let destination = folder.path().join("Field Notes.rar");
+        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert!(
+            workspace
+                .status
+                .starts_with("Created Field Notes.rar · 3 entries"),
+            "{}",
+            workspace.status
+        );
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), destination);
+        assert_eq!(snapshot.capabilities().format.id, "rar");
+        assert_eq!(snapshot.entries.len(), 3);
+
+        // Store has no stream to make solid, so it skips that question, and
+        // RAR 5 has no libarchive warning.
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Compression Options…");
+        choose(&mut workspace, &context, "RAR Archive…");
+        choose(&mut workspace, &context, "RAR 5…");
+        choose(&mut workspace, &context, "Other Levels…");
+        choose(&mut workspace, &context, "Store");
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        let (review, _) = creation.offer(workspace.appearance, true).unwrap();
+        assert!(
+            review.detail.contains("RAR 5 · Store · RAR archive"),
+            "{}",
+            review.detail
+        );
+        assert!(!review.detail.contains("libarchive"));
+        assert!(matches!(review.kind, AlertKind::Question));
     }
 
     #[test]

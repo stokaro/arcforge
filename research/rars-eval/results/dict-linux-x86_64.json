@@ -1,0 +1,428 @@
+{
+  "arch": "x86_64",
+  "archives": [
+    {
+      "bytes": 67691373,
+      "command": [
+        "rar",
+        "a",
+        "-m3",
+        "-md4224m",
+        "-ep1",
+        "-idq",
+        "-y",
+        "ARCHIVE",
+        "long-repeat.bin",
+        "notes.txt"
+      ],
+      "id": "rar-4224m",
+      "made_by": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026",
+      "rars_members": [
+        {
+          "algorithm": 1,
+          "dictionary": 4429185024,
+          "method": 3,
+          "name": "long-repeat.bin",
+          "packed": 67678646,
+          "size": 4429185024
+        },
+        {
+          "algorithm": 1,
+          "dictionary": 4429185024,
+          "method": 3,
+          "name": "notes.txt",
+          "packed": 12435,
+          "size": 65536
+        }
+      ],
+      "unrar_compression": {
+        "QO": "RAR 5.0(v50) -m0 -md=128k",
+        "long-repeat.bin": "RAR 5.0(v70) -m3 -md=4224m",
+        "notes.txt": "RAR 5.0(v70) -m3 -md=4224m"
+      }
+    },
+    {
+      "bytes": 134658701,
+      "command": [
+        "rar",
+        "a",
+        "-m3",
+        "-md4g",
+        "-ep1",
+        "-idq",
+        "-y",
+        "ARCHIVE",
+        "long-repeat.bin",
+        "notes.txt"
+      ],
+      "id": "rar-4g",
+      "made_by": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026",
+      "rars_members": [
+        {
+          "algorithm": 0,
+          "dictionary": 4294967296,
+          "method": 3,
+          "name": "long-repeat.bin",
+          "packed": 134645980,
+          "size": 4429185024
+        },
+        {
+          "algorithm": 0,
+          "dictionary": 4294967296,
+          "method": 3,
+          "name": "notes.txt",
+          "packed": 12433,
+          "size": 65536
+        }
+      ],
+      "unrar_compression": {
+        "QO": "RAR 5.0(v50) -m0 -md=128k",
+        "long-repeat.bin": "RAR 5.0(v50) -m3 -md=4g",
+        "notes.txt": "RAR 5.0(v50) -m3 -md=4g"
+      }
+    },
+    {
+      "bytes": 13075,
+      "command": [
+        "Builder::new(Rar70).dictionary_size(4429185024).compression_level(3)"
+      ],
+      "id": "rars-4224m-small",
+      "made_by": "rars 0.13.2 with ArcForge's changes",
+      "rars_members": [
+        {
+          "algorithm": 1,
+          "dictionary": 4429185024,
+          "method": 3,
+          "name": "notes.txt",
+          "packed": 12954,
+          "size": 65536
+        }
+      ],
+      "unrar_compression": {
+        "RARS": "RAR 5.0(v50) -m0 -md=128k",
+        "notes.txt": "RAR 5.0(v70) -m3 -md=4224m"
+      }
+    }
+  ],
+  "dictionary": 4429185024,
+  "input": {
+    "distance_of_the_repeat": 4362076160,
+    "files": {
+      "long-repeat.bin": {
+        "kind": "file",
+        "sha256": "e2d2d67854c4d1165c72712d7ed3baa4ce9bba03300d797c9b72acb73bb8508e",
+        "size": 4429185024
+      },
+      "notes.txt": {
+        "kind": "file",
+        "sha256": "309453d1ede9b9a65946b7da5936f7c340753155d7421086780a5115da2cc8e5",
+        "size": 65536
+      }
+    },
+    "layout": "long-repeat.bin: 64 MiB of noise (xorshift seed 405), 4096 MiB of zeros, the same 64 MiB again; notes.txt: 64 KiB of generated words"
+  },
+  "os": "linux",
+  "steps": [
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 85906.0,
+      "detail": "",
+      "exit_code": 0,
+      "ms": 29052.3,
+      "ok": true,
+      "peak_rss_mib": 10491.7,
+      "step": "create",
+      "tool": "RAR 7.23"
+    },
+    {
+      "archive": "rar-4g",
+      "cpu_ms": 90882.0,
+      "detail": "",
+      "exit_code": 0,
+      "ms": 26769.1,
+      "ok": true,
+      "peak_rss_mib": 10049.5,
+      "step": "create",
+      "tool": "RAR 7.23"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 12.0,
+      "ms": 13.0,
+      "ok": true,
+      "peak_rss_mib": 6.3,
+      "step": "list",
+      "tool": "rars"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 2315.0,
+      "ms": 2255.4,
+      "ok": true,
+      "peak_rss_mib": 4251.6,
+      "step": "test",
+      "tool": "rars"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 34.0,
+      "detail": "ResourceLimit: while checking dictionary limit entry 'long-repeat.bin': RAR 5 member declares a 4429185024-byte dictionary, above the configured limit of 4294967296 bytes",
+      "ms": 34.1,
+      "ok": true,
+      "peak_rss_mib": 9.6,
+      "step": "test with a 4 GiB limit",
+      "tool": "rars"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 3264.0,
+      "detail": "names, sizes and SHA-256 match the source",
+      "ms": 4959.8,
+      "ok": true,
+      "peak_rss_mib": 4256.6,
+      "step": "extract",
+      "tool": "rars"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 21.0,
+      "detail": "Attributes: -rw-rw-rw- | CRC32: 54F051F4 | Host OS: Unix | Compression: RAR 5.0(v70) -m3 -md=4224m",
+      "exit_code": 0,
+      "ms": 22.6,
+      "ok": true,
+      "peak_rss_mib": 5.5,
+      "step": "list",
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 14.0,
+      "detail": "long-repeat.bin | 5 GB dictionary exceeds 4 GB limit and needs more than 5 GB memory to unpack. | Use -md5g or -mdx5g switches to extract anyway. | No files to extract",
+      "exit_code": 2,
+      "ms": 15.2,
+      "ok": false,
+      "peak_rss_mib": 5.7,
+      "step": "test",
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 3810.0,
+      "detail": "Testing archive /work/report/dict/rar-4224m.rar | Testing     long-repeat.bin                                              \b\b\b\b  6%\b\b\b\b 12%\b\b\b\b 18%\b\b\b\b 24%\b\b\b\b 30%\b\b\b\b 37%\b\b\b\b 43%\b\b\b\b 49%\b\b\b\b 55%\b\b\b\b 61%\b\b\b\b 68%\b\b\b\b 74%\b\b\b\b 80%\b\b\b\b 86%\b\b\b\b 92%\b\b\b\b 99%\b\b\b\b\b  OK | Testing     notes.txt                                                    \b\b\b\b100%\b\b\b\b\b  OK | All OK",
+      "exit_code": 0,
+      "ms": 2284.1,
+      "ok": true,
+      "peak_rss_mib": 4237.2,
+      "step": "test -md4224m",
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 3463.0,
+      "detail": "Testing archive /work/report/dict/rar-4224m.rar | Testing     long-repeat.bin                                              \b\b\b\b  6%\b\b\b\b 12%\b\b\b\b 18%\b\b\b\b 24%\b\b\b\b 30%\b\b\b\b 37%\b\b\b\b 43%\b\b\b\b 49%\b\b\b\b 55%\b\b\b\b 61%\b\b\b\b 68%\b\b\b\b 74%\b\b\b\b 80%\b\b\b\b 86%\b\b\b\b 92%\b\b\b\b 99%\b\b\b\b\b  OK | Testing     notes.txt                                                    \b\b\b\b100%\b\b\b\b\b  OK | All OK",
+      "exit_code": 0,
+      "ms": 2101.2,
+      "ok": true,
+      "peak_rss_mib": 4237.3,
+      "step": "test -mdx5g",
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 4301.0,
+      "detail": "names, sizes and SHA-256 match the source",
+      "exit_code": 0,
+      "ms": 4145.3,
+      "ok": true,
+      "peak_rss_mib": 4237.2,
+      "step": "extract -md4224m",
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 3671.0,
+      "detail": "Testing archive /work/report/dict/rar-4224m.rar | Testing     long-repeat.bin                                              \b\b\b\b  6%\b\b\b\b 12%\b\b\b\b 18%\b\b\b\b 24%\b\b\b\b 30%\b\b\b\b 37%\b\b\b\b 43%\b\b\b\b 49%\b\b\b\b 55%\b\b\b\b 61%\b\b\b\b 68%\b\b\b\b 74%\b\b\b\b 80%\b\b\b\b 86%\b\b\b\b 92%\b\b\b\b 99%\b\b\b\b\b  OK | Testing     notes.txt                                                    \b\b\b\b100%\b\b\b\b\b  OK | All OK",
+      "exit_code": 0,
+      "ms": 2243.6,
+      "ok": true,
+      "peak_rss_mib": 4237.7,
+      "step": "test -md4224m",
+      "tool": "RAR 7.23"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 48.0,
+      "detail": "Version: RAR 7 | Solid: No | Recovery record: No | Dictionary: 4224 MiB",
+      "exit_code": 0,
+      "ms": 49.7,
+      "ok": true,
+      "peak_rss_mib": 9.0,
+      "step": "info",
+      "tool": "arcforge-cli"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 19.0,
+      "detail": "Metadata revision: df26317bedb6f98d9f288963f5677b0fc82313380b73ad2efc5920f4e9bd3526 | Unsupported\tentry 0\tlong-repeat.bin: the entry needs a 4224 MiB dictionary; ArcForge reads up to 4 GiB, as RAR does by default (#405) | Unsupported\tentry 1\tnotes.txt: the entry needs a 4224 MiB dictionary; ArcForge reads up to 4 GiB, as RAR does by default (#405) | Not verified: 2 of 2 entries could not be checked; 0 verified.",
+      "exit_code": 11,
+      "ms": 20.1,
+      "ok": false,
+      "peak_rss_mib": 9.1,
+      "step": "test",
+      "tool": "arcforge-cli"
+    },
+    {
+      "archive": "rar-4224m",
+      "cpu_ms": 18.0,
+      "detail": "arcforge-cli: unsupported archive operation: the entry needs a 4224 MiB dictionary; ArcForge reads up to 4 GiB, as RAR does by default (#405); left in the output: []",
+      "exit_code": 4,
+      "ms": 19.3,
+      "ok": false,
+      "peak_rss_mib": 9.0,
+      "step": "extract",
+      "tool": "arcforge-cli"
+    },
+    {
+      "archive": "rar-4g",
+      "cpu_ms": 12.0,
+      "ms": 13.0,
+      "ok": true,
+      "peak_rss_mib": 6.3,
+      "step": "list",
+      "tool": "rars"
+    },
+    {
+      "archive": "rar-4g",
+      "cpu_ms": 1395.0,
+      "ms": 1266.4,
+      "ok": true,
+      "peak_rss_mib": 4124.1,
+      "step": "test",
+      "tool": "rars"
+    },
+    {
+      "archive": "rar-4g",
+      "cpu_ms": 943.0,
+      "ms": 819.8,
+      "ok": true,
+      "peak_rss_mib": 4124.7,
+      "step": "test with a 4 GiB limit",
+      "tool": "rars"
+    },
+    {
+      "archive": "rar-4g",
+      "cpu_ms": 15.0,
+      "detail": "Attributes: -rw-rw-rw- | CRC32: 54F051F4 | Host OS: Unix | Compression: RAR 5.0(v50) -m3 -md=4g",
+      "exit_code": 0,
+      "ms": 16.6,
+      "ok": true,
+      "peak_rss_mib": 5.5,
+      "step": "list",
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "archive": "rar-4g",
+      "cpu_ms": 3120.0,
+      "detail": "Testing archive /work/report/dict/rar-4g.rar | Testing     long-repeat.bin                                              \b\b\b\b  3%\b\b\b\b  6%\b\b\b\b  9%\b\b\b\b 12%\b\b\b\b 15%\b\b\b\b 18%\b\b\b\b 21%\b\b\b\b 24%\b\b\b\b 28%\b\b\b\b 31%\b\b\b\b 34%\b\b\b\b 37%\b\b\b\b 40%\b\b\b\b 43%\b\b\b\b 46%\b\b\b\b 49%\b\b\b\b 52%\b\b\b\b 56%\b\b\b\b 59%\b\b\b\b 62%\b\b\b\b 65%\b\b\b\b 68%\b\b\b\b 71%\b\b\b\b 74%\b\b\b\b 77%\b\b\b\b 80%\b\b\b\b 84%\b\b\b\b 87%\b\b\b\b 90%\b\b\b\b 93%\b\b\b\b 96%\b\b\b\b 99%\b\b\b\b\b  OK | Testing     notes.txt                                                    \b\b\b\b100%\b\b\b\b\b  OK | All OK",
+      "exit_code": 0,
+      "ms": 1646.3,
+      "ok": true,
+      "peak_rss_mib": 4109.3,
+      "step": "test",
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "archive": "rar-4g",
+      "cpu_ms": 31.0,
+      "detail": "Version: RAR 5 | Solid: No | Recovery record: No | Dictionary: 4 GiB",
+      "exit_code": 0,
+      "ms": 32.1,
+      "ok": true,
+      "peak_rss_mib": 9.3,
+      "step": "info",
+      "tool": "arcforge-cli"
+    },
+    {
+      "archive": "rar-4g",
+      "cpu_ms": 1286.0,
+      "detail": "Snapshot: 3f18-18eddf541a6528db-0 | Metadata revision: 9ea40d6bc53d82d6ba130840b42c64a3333f5fe9b37d2883643b1aae1f7b9d72 | Verified archive (2 entries, 4429250560 bytes).",
+      "exit_code": 0,
+      "ms": 836.5,
+      "ok": true,
+      "peak_rss_mib": 4135.1,
+      "step": "test",
+      "tool": "arcforge-cli"
+    },
+    {
+      "archive": "rars-4224m",
+      "cpu_ms": 34.0,
+      "detail": "ResourceLimit: while compressing entry 'long-repeat.bin': compression needs at least 77421608960 bytes of working memory for a 4429185024-byte dictionary, above the configured limit of 3120562176 bytes",
+      "ms": 34.2,
+      "ok": false,
+      "peak_rss_mib": 10.6,
+      "step": "create, level 3 RAR-like",
+      "tool": "rars"
+    },
+    {
+      "archive": "rars-4224m-small",
+      "cpu_ms": 45.0,
+      "detail": "13075 bytes",
+      "ms": 46.1,
+      "ok": true,
+      "peak_rss_mib": 11.8,
+      "step": "create, level 3 RAR-like",
+      "tool": "rars"
+    },
+    {
+      "archive": "rars-4224m-small",
+      "cpu_ms": 13.0,
+      "detail": "notes.txt | 5 GB dictionary exceeds 4 GB limit and needs more than 5 GB memory to unpack. | Use -md5g or -mdx5g switches to extract anyway. | No files to extract",
+      "exit_code": 2,
+      "ms": 14.6,
+      "ok": false,
+      "peak_rss_mib": 5.5,
+      "step": "test",
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "archive": "rars-4224m-small",
+      "cpu_ms": 19.0,
+      "detail": "names, sizes and SHA-256 match the source",
+      "exit_code": 0,
+      "ms": 20.5,
+      "ok": true,
+      "peak_rss_mib": 10.0,
+      "step": "extract -md4224m",
+      "tool": "UnRAR 7.23"
+    },
+    {
+      "archive": "rars-4224m-small",
+      "cpu_ms": 23.0,
+      "detail": "Trial version             Type 'rar -?' for help | Testing archive /work/report/dict/rars-4224m-small.rar | Testing     notes.txt                                                    \b\b\b\b100%\b\b\b\b\b  OK | All OK",
+      "exit_code": 0,
+      "ms": 24.5,
+      "ok": true,
+      "peak_rss_mib": 10.4,
+      "step": "test -md4224m",
+      "tool": "RAR 7.23"
+    }
+  ],
+  "threads_available": 18,
+  "tools": [
+    {
+      "name": "rar",
+      "path": "/opt/rar/rar",
+      "version": "RAR 7.23   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+    },
+    {
+      "name": "unrar",
+      "path": "/opt/rar/unrar",
+      "version": "UNRAR 7.23 freeware      Copyright (c) 1993-2026 Alexander Roshal"
+    },
+    {
+      "name": "arcforge-cli",
+      "path": "/work/target-cli/release/arcforge-cli",
+      "version": "unknown"
+    }
+  ]
+}

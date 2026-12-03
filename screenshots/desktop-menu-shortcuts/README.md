@@ -68,7 +68,54 @@ prompt offers Save, Don't Save, and Cancel. Escape leaves the staged edit
 open. Ctrl+Z restores both rows. The synthetic ZIP's bytes match before
 and after the replay.
 
-Consumer Windows, Windows ARM64, other DPI settings, and Plasma Wayland
-remain unverified for these changes. The GNOME Shell 46.2 Wayland test
-session failed during compositor startup before ArcForge opened. The
-nested test environment needs a working GNOME session manager for a rerun.
+Consumer Windows, Windows ARM64, and other DPI settings remain unverified
+for these shortcut captures.
+
+## GNOME Shell and Plasma Wayland
+
+The Close Archive replay on `5a3b6b365af8184ee7182e9a671bf16663bcc7b6`
+showed that the Plasma File menu could open behind the native question.
+After Escape, the popup was visible and the staged deletion remained.
+KWin recorded the alert importing the parent and requesting modality.
+[Baseline Plasma frame after Escape](plasma-wayland-arm64/00-baseline-file-popup-after-escape.png)
+
+The corrected ARM64 binary came from
+`102cd2e104c8dbc8bf9604ddb7d15c0557ea11ae`, built with Rust 1.100.1 and
+`CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`. GNOME used
+`arcforge-alert-gtk` from the exact main development package. Plasma used
+the installed Debian `arcforge-alert-kde` package built at
+`ef36b2b166ba01aa987cadf85009ffa14c026540`. [Main Linux package workflow](https://github.com/stokaro/arcforge/actions/runs/47187818424) · [KDE companion workflow](https://github.com/stokaro/arcforge/actions/runs/47199277057)
+
+The displays ran Ubuntu 24.04.5 ARM64 with GNOME Shell 46.0 and Mutter 46.2,
+and Debian 13.8 ARM64 with Plasma 6.3.6, KWin 6.3.6, and Breeze. Both used
+light appearance, a 1140 × 740 ArcForge client at 1×, and original 1600 × 1000
+desktop PNGs with the window decorations. GNOME's nested-session screen-lock
+notification overlaps the top center of the first two GNOME frames.
+
+| State | GNOME Shell | Plasma |
+| --- | --- | --- |
+| Ctrl+W prompts about the staged deletion | [GTK alert](gnome-wayland-arm64/03-native-unsaved-alert.png) | [Breeze alert](plasma-wayland-arm64/03-native-unsaved-alert.png) |
+| Escape leaves the deletion staged and the File popup closed | [After Escape](gnome-wayland-arm64/04-after-escape.png) | [After Escape](plasma-wayland-arm64/04-after-escape.png) |
+| File menu exposes Close Archive and Ctrl+W | [File menu](gnome-wayland-arm64/06-file-close-command.png) | [File menu](plasma-wayland-arm64/06-file-close-command.png) |
+| Don't Save closes the archive and keeps the window open | [Empty workspace](gnome-wayland-arm64/07-archive-closed-window-still-open.png) | [Empty workspace](plasma-wayland-arm64/07-archive-closed-window-still-open.png) |
+
+In a nested Wayland desktop with an outer X11 test display, run the replay
+with the native helper for that desktop. It generates `CloseReplay.zip`
+with two stored text entries and starts ArcForge with Wayland as its only
+window protocol. The driver uses XTEST pointer events and keyboard input
+through the compositor and captures the composed desktop with ImageMagick.
+Install `xdotool`, `libXtst`, and Tesseract for the replay. [Replay script](../../scripts/check_wayland_archive_close.py)
+
+```sh
+python3 scripts/check_wayland_archive_close.py /path/to/arcforge /tmp/close-replay \
+  --source 102cd2e104c8dbc8bf9604ddb7d15c0557ea11ae --helper arcforge-alert-gtk
+```
+
+Use `--helper arcforge-alert-kde` in Plasma. The replay verifies that a
+click on the parent File heading leaves the question open and the menu
+closed after Escape. Ctrl+Z immediately restores the removed row. A second
+staged removal followed by File → Close Archive → Don't Save closes the
+archive. Both runs verified that the ZIP was unchanged byte for byte.
+The Plasma run also recorded `set_parent_of` and `xdg_dialog_v1.set_modal`
+for the Breeze dialogs. Additional dialog decisions and desktop versions
+are tracked separately under [#210](https://github.com/stokaro/arcforge/issues/210).

@@ -2,14 +2,19 @@
 //!
 //! `fetch` downloads the third-party corpus, `reference` makes the RAR 7.23
 //! archives, `expect` records what official UnRAR (and libarchive) give back,
-//! `run` checks rars against all of it and `bench` measures it.
+//! `run` checks rars against all of it and `bench` measures it. `dict` and
+//! `rev` are separate, heavier checks (#405): a RAR 7 dictionary over 4 GiB
+//! and recovery volumes.
 
 mod adapter;
 mod bench;
 mod corpus;
+mod dict;
 mod faults;
+mod names;
 mod read;
 mod repair;
+mod revs;
 mod rewrite;
 mod source;
 mod util;
@@ -140,7 +145,9 @@ fn main() {
                 .and_then(|_| bench::run(&Tools::find(), &out))
         }
         Some("bench-op") => bench::op(&args[1..]),
-        _ => Err("usage: rars-eval fetch [--update] | reference | expect | run [--out DIR]".into()),
+        Some("dict") => dict::run(&Tools::find(), &args[1..]),
+        Some("rev") => revs::run(&Tools::find(), &args[1..]),
+        _ => Err("usage: rars-eval fetch [--update] | reference | expect | run [--out DIR] | bench | dict [--out DIR] [--keep] | rev [--out DIR]".into()),
     };
     if let Err(error) = result {
         eprintln!("error: {error}");
@@ -224,7 +231,12 @@ fn rars_outcome_bounded(case: &corpus::Case) -> Outcome {
     }
 }
 
-/// `run [--out DIR] [--check SUMMARY] [--save SUMMARY]`
+/// `run [--out DIR] [--only SECTION] [--check SUMMARY] [--save SUMMARY]
+/// [--require-names READERS]`
+///
+/// `--require-names 7z,bsdtar` fails the run unless those readers give back
+/// the names outside ASCII of every format with a Unicode name field; see
+/// [`names::unmet`].
 fn run(args: &[String]) -> Result<()> {
     let out = flag(args, "--out")
         .map(PathBuf::from)
@@ -308,6 +320,25 @@ fn run(args: &[String]) -> Result<()> {
     }
     corpus::write_json(&out.join("write.json"), &rows)?;
 
+    let rows = if wanted("names") {
+        names::run(&tools, &out)?
+    } else {
+        Vec::new()
+    };
+    for row in &rows {
+        summary.insert(
+            format!("names/{}/non-ascii-legacy-names", row.id),
+            row.non_ascii_legacy_names.len().to_string(),
+        );
+        for (reader, result) in &row.readers {
+            summary.insert(format!("names/{}/{reader}", row.id), result.result.into());
+        }
+    }
+    corpus::write_json(&out.join("names.json"), &rows)?;
+    let unmet_names = flag(args, "--require-names")
+        .map(|readers| names::unmet(&rows, readers))
+        .unwrap_or_default();
+
     let rows = if wanted("repair") {
         repair::run(&tools, &out)?
     } else {
@@ -387,6 +418,13 @@ fn run(args: &[String]) -> Result<()> {
         if !differences.is_empty() {
             return Err(format!("results differ from {path}:\n{}", differences.join("\n")).into());
         }
+    }
+    if !unmet_names.is_empty() {
+        return Err(format!(
+            "names outside ASCII not given back:\n{}",
+            unmet_names.join("\n")
+        )
+        .into());
     }
     Ok(())
 }

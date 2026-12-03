@@ -101,6 +101,27 @@ pub trait ArchiveProvider: Send + Sync {
         false
     }
 
+    /// Whether the archive may follow a program that starts with `prefix`,
+    /// as in a self-extracting archive. Consulted only when no provider
+    /// recognizes the content or the name; such a file is then opened with
+    /// [`Self::open_after_program`].
+    fn recognizes_after_program(&self, _prefix: &[u8]) -> bool {
+        false
+    }
+
+    /// Open the archive that follows a program, or `None` when none does,
+    /// so the file keeps its diagnosis as a program. Once an archive is
+    /// found, its own failures are errors, as from [`Self::open`].
+    fn open_after_program(
+        &self,
+        _source: ProviderSource,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        Ok(None)
+    }
+
     fn open(
         &self,
         source: ProviderSource,
@@ -178,6 +199,25 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
 
     fn check_rename(&self, _entry: EntryId, _name: &str) -> Result<(), ArchiveError> {
         Err(unavailable(ArchiveCapability::Rename))
+    }
+
+    /// Check that `comment` can be written as this archive's comment.
+    fn check_archive_comment(&self, _comment: &str) -> Result<(), ArchiveError> {
+        Err(unavailable(ArchiveCapability::EditComment))
+    }
+
+    /// Why this archive turned off `capability`, which its format declares,
+    /// when the provider can say more than the support records.
+    fn disabled_reason(&self, _capability: ArchiveCapability) -> Option<String> {
+        None
+    }
+
+    /// The limits a save of this archive honors when the caller asks for
+    /// `requested`. A provider whose save has no limits returns
+    /// [`StreamLimits::user_started`], so a caller does not stop the save, or
+    /// its review, at a deadline the provider never applied.
+    fn save_limits(&self, requested: &StreamLimits) -> StreamLimits {
+        requested.clone()
     }
 
     /// Check that a copy of `entry` named `name` can be saved: its data can be
@@ -308,7 +348,8 @@ pub trait EntryStream {
 
     /// Read an entry to its end into `sink` to check it, as `copy_entry`
     /// does, and also a symbolic link, whose target is its data. Extraction
-    /// never calls this, so a link is never written out as a file.
+    /// calls this only to read a link's target into memory and check it, so
+    /// a link is never written out as a file.
     fn verify_entry(
         &mut self,
         entry: EntryId,
@@ -363,6 +404,9 @@ impl ProviderRegistry {
         registry
             .register(super::stream::StreamProvider)
             .expect("valid built-in stream descriptor");
+        registry
+            .register(super::rar::RarProvider)
+            .expect("valid built-in RAR descriptor");
         registry
     }
 
@@ -430,26 +474,32 @@ impl ProviderRegistry {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let by_content: Vec<_> = self
+        let prefix: &[u8] = prefix;
+        let mut candidates: Vec<_> = self
             .providers
             .iter()
             .filter(|item| item.adapter.recognizes(prefix))
             .collect();
-        let candidates = if by_content.is_empty() {
-            self.providers
+        if candidates.is_empty() {
+            candidates = self
+                .providers
                 .iter()
                 .filter(|item| item.adapter.recognizes_name(&name, prefix))
+                .collect();
+        }
+        // A program may carry an archive after it: the last resort.
+        let after_program: Vec<_> = if candidates.is_empty() {
+            self.providers
+                .iter()
+                .filter(|item| item.adapter.recognizes_after_program(prefix))
                 .collect()
         } else {
-            by_content
+            Vec::new()
         };
         let item = match candidates.as_slice() {
-            [item] => *item,
-            [] => {
-                return Err(ArchiveError::Unsupported(
-                    "no registered provider recognized this archive".into(),
-                ));
-            }
+            [item] => Some(*item),
+            [] if !after_program.is_empty() => None,
+            [] => return Err(unrecognized()),
             _ => {
                 return Err(ArchiveError::Unsupported(
                     "more than one provider recognized this archive".into(),
@@ -462,7 +512,10 @@ impl ProviderRegistry {
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| ArchiveError::LimitExceeded("format detection time".into()))?;
         let path = source.path.clone();
-        let opened = item.adapter.open(source, policy, &limits, cancel)?;
+        let (item, opened) = match item {
+            Some(item) => (item, item.adapter.open(source, policy, &limits, cancel)?),
+            None => open_after_program(&after_program, &source, policy, &limits, cancel)?,
+        };
         let format = item
             .descriptor
             .variants
@@ -489,6 +542,39 @@ impl ProviderRegistry {
             opened.session,
         ))
     }
+}
+
+fn unrecognized() -> ArchiveError {
+    ArchiveError::Unsupported("no registered provider recognized this archive".into())
+}
+
+/// Open a file that starts with a program with the first provider that finds
+/// its archive after the program. A program after which none finds an
+/// archive is reported as unrecognized, so it keeps its own diagnosis; a
+/// failure after an archive is found, such as a volume set, is reported.
+fn open_after_program<'a>(
+    candidates: &[&'a RegisteredProvider],
+    source: &ProviderSource,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<(&'a RegisteredProvider, OpenedArchive), ArchiveError> {
+    for item in candidates {
+        let mut file = source.file.try_clone()?;
+        file.rewind()?;
+        let attempt = ProviderSource {
+            path: source.path.clone(),
+            file,
+        };
+        if let Some(opened) = item
+            .adapter
+            .open_after_program(attempt, policy, limits, cancel)?
+        {
+            return Ok((item, opened));
+        }
+        cancel.check()?;
+    }
+    Err(unrecognized())
 }
 
 pub fn builtin_registry() -> &'static ProviderRegistry {
@@ -888,5 +974,12 @@ impl ArchiveSnapshot {
         self.require(access.capability())?;
         self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
         self.session.check_entry(access, id)
+    }
+
+    /// The limits a save of this archive honors when the caller asks for
+    /// `requested`: the requested ones for ZIP, none for RAR, whose save is
+    /// user-started work without a size or time limit.
+    pub fn save_limits(&self, requested: &StreamLimits) -> StreamLimits {
+        self.session.save_limits(requested)
     }
 }

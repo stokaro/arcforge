@@ -183,7 +183,7 @@ const CONVERTED: MetadataRuleGroup = MetadataRuleGroup {
     ],
 };
 
-const EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
+pub(in crate::archive) const EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
     scope: ExtractionOutputs,
     rules: &[
         MetadataRule {
@@ -208,13 +208,13 @@ const EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
         },
         MetadataRule {
             field: LinksAndSpecialFiles,
-            action: Unsupported,
-            description: "Do not create links or special files. Identified symbolic links and special files block extraction.",
+            action: Transform,
+            description: "Create a symbolic link whose target stays inside the destination, after the files. Refuse an absolute or escaping target and write nothing in its place. Link a hard link to its file from the same extraction, or write it as a copy. Special files block extraction.",
         },
     ],
 };
 
-const EXTRACT_DEFAULT: MetadataRuleGroup = MetadataRuleGroup {
+pub(in crate::archive) const EXTRACT_DEFAULT: MetadataRuleGroup = MetadataRuleGroup {
     scope: ExtractionOutputs,
     rules: &[
         MetadataRule {
@@ -256,11 +256,11 @@ const EXTRACT_PERMISSIONS: MetadataRule = MetadataRule {
     } else if can_restore_permissions(false) {
         "Restore safe POSIX modes on files only. Remove privileged and group or other write bits. Ensure owner read access."
     } else {
-        "Use destination permissions. ZIP POSIX modes cannot be restored on this platform."
+        "Use destination permissions. POSIX modes from the archive cannot be restored on this platform."
     },
 };
 
-const EXTRACT_SELECTED: MetadataRuleGroup = MetadataRuleGroup {
+pub(in crate::archive) const EXTRACT_SELECTED: MetadataRuleGroup = MetadataRuleGroup {
     scope: ExtractionOutputs,
     rules: &[EXTRACT_TIME, EXTRACT_PERMISSIONS],
 };

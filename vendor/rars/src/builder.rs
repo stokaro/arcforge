@@ -97,6 +97,9 @@ struct BuilderEntry {
     redirection: Option<rar50::FileRedirection>,
     redirection_size: Option<u64>,
     attributes: EntryAttributes,
+    /// The RAR 1.5-4.x host a rewrite keeps with DOS attributes: MS-DOS,
+    /// OS/2 or Win32. `None` writes MS-DOS.
+    legacy_host_os: Option<u8>,
 }
 
 /// A member's times in the forms the writers take, encoded once when they're
@@ -207,7 +210,8 @@ impl BuilderEntry {
         if matches!(self.attributes, EntryAttributes::Unix(_)) {
             RAR15_HOST_UNIX
         } else {
-            0 // MS-DOS host, DOS attributes.
+            // MS-DOS host unless a rewrite kept OS/2 or Win32.
+            self.legacy_host_os.unwrap_or(0)
         }
     }
 }
@@ -463,10 +467,28 @@ impl Builder {
         self.entries.iter().map(|entry| entry.name.as_slice())
     }
 
+    /// Queued names outside ASCII that will be written as legacy bytes with
+    /// no Unicode name, which each reader decodes in its own code page:
+    /// every such name in RAR 1.3-2.0, which have no Unicode name field, and
+    /// in RAR 2.9-4.x those that are not UTF-8 or were copied that way. A
+    /// caller can warn about them before writing; the bytes are written as
+    /// given.
+    pub fn non_ascii_legacy_names(&self) -> impl Iterator<Item = &[u8]> {
+        let legacy = self.format.family() != ArchiveFamily::Rar50Plus;
+        self.entries
+            .iter()
+            .filter(move |entry| {
+                legacy && entry.legacy_unicode_name.is_none() && !entry.name.is_ascii()
+            })
+            .map(|entry| entry.name.as_slice())
+    }
+
     /// Queue `data` under `name`.
     ///
     /// `name` is archive identity, not display text: legacy byte names are
-    /// accepted unchanged. RAR5 names use its wire UTF-8 encoding; use
+    /// accepted unchanged. RAR 2.9-4.x also give a UTF-8 name outside ASCII
+    /// a Unicode name field; see [`Self::non_ascii_legacy_names`] for the
+    /// names that get none. RAR5 names use its wire UTF-8 encoding; use
     /// [`crate::filename::encode_rar50`] for native Unix bytes and Unix `mode`
     /// for those nonportable mapped names. [`Self::add_path`] handles this
     /// conversion automatically for filesystem inputs.
@@ -492,6 +514,7 @@ impl Builder {
             is_directory: false,
             times,
             legacy_unicode_name: None,
+            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: None,
@@ -522,6 +545,7 @@ impl Builder {
             is_directory: false,
             times,
             legacy_unicode_name: None,
+            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: None,
@@ -591,6 +615,7 @@ impl Builder {
             is_directory: true,
             times,
             legacy_unicode_name: None,
+            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: None,
@@ -654,6 +679,7 @@ impl Builder {
             is_directory: false,
             times,
             legacy_unicode_name: None,
+            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: Some(link),
@@ -686,6 +712,7 @@ impl Builder {
                 ..StoredTimes::default()
             },
             legacy_unicode_name: None,
+            legacy_host_os: None,
             file_comment: None,
             encryption: None,
             redirection: Some(link.clone()),
@@ -827,6 +854,14 @@ impl Builder {
         rar15_40::validate_unicode_name(&raw, &name)?;
         let entry = &mut self.entries[index];
         entry.legacy_unicode_name = Some(raw);
+        Ok(())
+    }
+
+    /// Write a copied legacy name as the bytes it had, without the Unicode
+    /// name a new UTF-8 name gets: those bytes may be in a code page.
+    pub(crate) fn keep_legacy_name_bytes_by_id(&mut self, id: usize) -> Result<()> {
+        let index = self.index_by_id(id)?;
+        self.entries[index].legacy_unicode_name = None;
         Ok(())
     }
 
@@ -1052,13 +1087,41 @@ impl Builder {
         Ok(())
     }
 
+    /// Keep a RAR 1.5-4.x member's DOS-family host (0 MS-DOS, 1 OS/2,
+    /// 2 Win32) with its DOS attributes, as a rewrite copies it.
+    ///
+    /// Other formats, Unix attributes and other hosts are refused, and an
+    /// error leaves the entry unchanged.
+    pub fn set_legacy_host_os_by_id(&mut self, id: usize, host_os: u8) -> Result<()> {
+        let index = self.index_by_id(id)?;
+        if self.format.family() != crate::ArchiveFamily::Rar15To40 {
+            return Err(Error::InvalidArgument(
+                "a legacy host applies to RAR 1.5-4.x output",
+            ));
+        }
+        if host_os > 2 {
+            return Err(Error::InvalidArgument(
+                "a legacy host with DOS attributes is MS-DOS, OS/2 or Win32",
+            ));
+        }
+        let entry = &mut self.entries[index];
+        if !matches!(entry.attributes, EntryAttributes::Dos(_)) {
+            return Err(Error::InvalidArgument(
+                "a legacy host applies to DOS attributes",
+            ));
+        }
+        entry.legacy_host_os = Some(host_os);
+        Ok(())
+    }
+
     /// Queue a file, or a directory and everything under it, named
     /// `archive_name` in the archive. A directory is queued ahead of its
     /// children, empty or not, and the children follow in sorted order so the
     /// same tree gives the same archive twice.
     /// `archive_name` and child names use native filename bytes on Unix and
-    /// UTF-8 elsewhere. Legacy output preserves these bytes; RAR5/7 applies
-    /// the reversible Unix byte mapping. Member lookup uses the encoded name.
+    /// UTF-8 elsewhere. Legacy output preserves these bytes, with a Unicode
+    /// name as well for UTF-8 names in RAR 2.9-4.x; RAR5/7 applies the
+    /// reversible Unix byte mapping. Member lookup uses the encoded name.
     ///
     /// Symlinks are refused rather than followed, at the root and at every
     /// level below it: a link is a name for someone else's file, and copying
@@ -1202,7 +1265,10 @@ impl Builder {
         if old != new {
             self.reject_duplicate_name(&new)?;
         }
-        let unicode_name = if old != new && self.entries[index].legacy_unicode_name.is_some() {
+        let unicode_name = if old != new
+            && (self.entries[index].legacy_unicode_name.is_some()
+                || self.writes_legacy_unicode(&new))
+        {
             Some(crate::filename::encode_legacy_unicode(&new)?)
         } else {
             self.entries[index].legacy_unicode_name.clone()
@@ -1230,6 +1296,15 @@ impl Builder {
         Ok(())
     }
 
+    /// RAR 2.9-4.x write a UTF-8 name outside ASCII with a Unicode name
+    /// field, as RAR 3 and later do, so readers on every system agree on it.
+    fn writes_legacy_unicode(&self, name: &[u8]) -> bool {
+        matches!(
+            self.format,
+            ArchiveVersion::Rar29 | ArchiveVersion::Rar30 | ArchiveVersion::Rar40
+        ) && crate::filename::needs_legacy_unicode(name)
+    }
+
     fn validate_name(&self, name: Vec<u8>) -> Result<Vec<u8>> {
         let name = validate_entry_name(name)?;
         if self.format.family() == ArchiveFamily::Rar50Plus && std::str::from_utf8(&name).is_err() {
@@ -1243,6 +1318,9 @@ impl Builder {
     fn push(&mut self, mut entry: BuilderEntry) -> Result<()> {
         if !self.allow_duplicate_names {
             self.reject_duplicate_name(&entry.name)?;
+        }
+        if self.writes_legacy_unicode(&entry.name) {
+            entry.legacy_unicode_name = Some(crate::filename::encode_legacy_unicode(&entry.name)?);
         }
         let next = self
             .next_entry_id
@@ -1328,6 +1406,20 @@ impl Builder {
         progress: Option<&dyn WriteProgress>,
     ) -> Result<()> {
         self.write_single(SingleOutput::Stream(output), resources, progress)
+    }
+
+    /// Write the archive into `output`, an empty file the caller created and
+    /// will publish itself. As in [`write_to_path`](Self::write_to_path), the
+    /// writer can seek back to fill in headers, so stored members are read
+    /// once and large legacy members are coded straight into the file.
+    /// On failure, `output` may contain a partial archive.
+    pub fn write_to_file(
+        &self,
+        output: &mut fs::File,
+        resources: &WriterResources,
+        progress: Option<&dyn WriteProgress>,
+    ) -> Result<()> {
+        self.write_single(SingleOutput::File(output), resources, progress)
     }
 
     fn write_single(
@@ -1543,11 +1635,13 @@ impl Builder {
                 "retained legacy unpacker version requires single-archive output",
             ));
         }
-        if self.entries.iter().any(|entry| {
-            entry.times.legacy_extended.is_some() || entry.legacy_unicode_name.is_some()
-        }) {
+        if self
+            .entries
+            .iter()
+            .any(|entry| entry.times.legacy_extended.is_some())
+        {
             return Err(Error::InvalidArgument(
-                "legacy extended timestamps and Unicode names are unsupported in volume output",
+                "legacy extended timestamps are unsupported in volume output",
             ));
         }
 

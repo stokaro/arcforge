@@ -515,17 +515,15 @@ fn resting_at_an_edge_the_list_cannot_scroll_past_does_not_repaint_continuously(
     assert_eq!(workspace.visible_rows.start, 0);
     assert_eq!(list_repaints(&context), 0);
     // At the bottom edge there is more to show, so the list keeps scrolling.
-    let output = frames.send(&mut workspace, vec![]);
-    let cells: Vec<_> = names
-        .iter()
-        .filter_map(|name| painted_text_rect(&output, name))
-        .collect();
+    // A selected filename can also be painted in the path bar below the rows.
+    let viewport = workspace.marquee_lanes[0].viewport;
     frames.rest(
         &mut workspace,
-        egui::pos2(top.x, list_bottom(&cells) - 2.0),
-        2,
+        egui::pos2(top.x, viewport.bottom() - 2.0),
+        6,
     );
     assert!(list_repaints(&context) > 0);
+    assert!(workspace.visible_rows.start > 0);
 }
 
 #[test]

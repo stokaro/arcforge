@@ -456,7 +456,6 @@ impl Prompt {
 
 impl ArchiveWorkspace {
     /// A transition waits for the user's answer.
-    #[cfg(feature = "native-capture")]
     pub(super) fn alert_pending(&self) -> bool {
         self.transition
             .as_ref()
