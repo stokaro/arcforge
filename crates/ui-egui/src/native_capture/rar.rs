@@ -1,5 +1,6 @@
-//! Scenes 70, 71 and 74: an archive the official RAR made, its file and
-//! archive facts in the inspector, and a RAR whose headers are encrypted.
+//! Scenes 70, 71, 74 and 80: an archive the official RAR made, its file
+//! and archive facts in the inspector, a RAR whose headers are encrypted,
+//! and the same archive after a program, as a self-extracting RAR.
 
 use std::path::Path;
 
@@ -12,6 +13,9 @@ pub(super) const RAR_FIXTURE: &str = "Field Notes.rar";
 const RAR_ENTRY: &str = "Field Notes/Data/readings.csv";
 /// A copy of rars's `rar50/header_encrypted.rar`.
 pub(super) const LOCKED_FIXTURE: &str = "locked.rar";
+/// The harness writes it: a synthetic Windows program with the bytes of
+/// `RAR_FIXTURE` after it.
+const SFX_FIXTURE: &str = "Field Notes SFX.exe";
 
 impl ArchiveWorkspace {
     pub(crate) fn prepare_rar_capture(
@@ -32,26 +36,38 @@ impl ArchiveWorkspace {
         if let Some(error) = &self.error {
             return Err(format!("{}: {error}", scene.name()));
         }
-        let fixture = saved_copy.with_file_name(RAR_FIXTURE);
+        let sfx = scene == Scene::SfxArchiveInfo;
+        let name = if sfx { SFX_FIXTURE } else { RAR_FIXTURE };
+        let fixture = saved_copy.with_file_name(name);
         let Some(document) = self
             .document
             .clone()
             .filter(|document| document.snapshot.path() == fixture)
         else {
             // Scene 70 opens the archive in place of scene 69's clean
-            // stream; scene 71 continues with it.
-            if scene != Scene::RarEntry || self.capture_rar_open_requested {
+            // stream, and scene 71 continues with it. Scene 80 opens the
+            // self-extracting archive in place of scene 79's saved copy.
+            let requested = if sfx {
+                &mut self.capture_sfx_open_requested
+            } else {
+                &mut self.capture_rar_open_requested
+            };
+            let opens = matches!(scene, Scene::RarEntry | Scene::SfxArchiveInfo);
+            if !opens || *requested {
                 return Err(format!(
-                    "{RAR_FIXTURE} is not open: {}",
+                    "{name} is not open: {}",
                     self.error.as_deref().unwrap_or(&self.status)
                 ));
             }
-            self.capture_rar_open_requested = true;
+            *requested = true;
+            if self.has_unsaved_changes() {
+                return Err(format!("{name} must replace a clean document"));
+            }
             self.open(fixture, context);
             return Ok(None);
         };
         if document.edits.is_dirty() {
-            return Err(format!("{RAR_FIXTURE} has staged changes"));
+            return Err(format!("{name} has staged changes"));
         }
         let entry = if scene == Scene::RarEntry {
             if self.view_mode != ViewMode::Outline
@@ -97,7 +113,7 @@ impl ArchiveWorkspace {
             self.show_inspector = true;
             return Ok(None);
         }
-        let tab = u8::from(scene == Scene::RarInfo);
+        let tab = u8::from(scene != Scene::RarEntry);
         if self.inspector_tab != tab {
             self.dispatch_command(WorkspaceCommand::SelectInspectorTab(tab), context);
             return Ok(None);
@@ -142,6 +158,7 @@ impl ArchiveWorkspace {
                 .and_then(|entry| entry.recorded_crc32())
                 .map(|crc| format!("{crc:08x}")),
             preview_bytes,
+            selection_count: self.selection_count(),
             inspector_tab: self.inspector_tab,
             inspector_visible: self.show_inspector,
             entry_details: entry.map_or_else(Vec::new, |entry| {

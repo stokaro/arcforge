@@ -105,6 +105,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("77-rar-save-canceled", None),
     ("78-rar-saved-copy", None),
     ("79-files-sidebar-archives", None),
+    ("80-sfx-archive-info", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -228,6 +229,15 @@ const RAR_SAVED_COPY: &str = "Field Notes edited.rar";
 const AGENDA_INPUT: &str = "Agenda.txt";
 /// The Station Log folder, as scene 79 records a folder row.
 const RAR_INPUT_ROW: &str = "Station Log/";
+/// Scene 80's self-extracting RAR: `sfx_stub` followed by the bytes of
+/// `RAR_FIXTURE`. The name is the same on every OS. A Windows program is
+/// what the stub imitates, and Files does not list `.exe` files, so scene
+/// 79's rows stay the same.
+const SFX_FIXTURE: &str = "Field Notes SFX.exe";
+/// The stub's length: the archive starts at this byte.
+const SFX_STUB_BYTES: usize = 4_096;
+/// The Info row for that start, with the digits grouped as Info shows them.
+const SFX_ARCHIVE_START: &str = "Archive starts at: byte 4,096";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
@@ -535,6 +545,17 @@ fn capture(
         "inputs": "scripts/generate_rar_fixture_inputs.py",
         "sha256": RAR_FIXTURE_SHA256,
         "original_content": true,
+    });
+    let sfx_fixture = directory.join(SFX_FIXTURE);
+    fs::write(&sfx_fixture, [sfx_stub(), fs::read(&rar_fixture)?].concat())?;
+    let sfx_hash = file_sha256(&sfx_fixture)?;
+    evidence["sfx_rar_fixture"] = json!({
+        "file": SFX_FIXTURE,
+        "program": "synthetic: the first bytes of a Windows program, then zeros; not a RAR self-extractor module",
+        "program_bytes": SFX_STUB_BYTES,
+        "archive": RAR_FIXTURE,
+        "archive_sha256": RAR_FIXTURE_SHA256,
+        "sha256": sfx_hash,
     });
     let locked_fixture = directory.join(LOCKED_FIXTURE);
     fs::copy(root.join(LOCKED_SOURCE), &locked_fixture)?;
@@ -1167,6 +1188,18 @@ fn capture(
                 reject_save_staging(directory)?;
                 recorded["staging_removed"] = json!(true);
             }
+            if *scene == "80-sfx-archive-info" {
+                // The self-extracting RAR replaced scene 79's saved copy.
+                // Opening and reading it change no file and leave no stage.
+                let files = read_json(&clients.join("79-files-sidebar-archives.json"))?;
+                if observed["snapshot_id"] == files["snapshot_id"] {
+                    return Err("scene 80 still shows scene 79's saved copy".into());
+                }
+                verify_sfx_fixture(directory, &sfx_hash)?;
+                recorded["sfx_fixture_unchanged_and_staging_removed"] = json!(true);
+                verify_rar_inputs(directory, &locked_hash, &rar_target_hash, true)?;
+                recorded["rar_source_and_review_target_unchanged"] = json!(true);
+            }
             captured.push(recorded);
             // The application advances only after the exact scene's native
             // window capture attempt has finished and its outcome is recorded.
@@ -1226,6 +1259,8 @@ fn capture(
     evidence["rar_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["encrypted_rar_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["rar_save_review_target"]["unchanged_after_capture"] = json!(true);
+    verify_sfx_fixture(directory, &sfx_hash)?;
+    evidence["sfx_rar_fixture"]["unchanged_after_capture"] = json!(true);
     verify_filename_conversion(root, directory, evidence)?;
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
@@ -1881,6 +1916,8 @@ fn validate_scene(
         validate_rar_edit_state(value, scene)?;
     } else if scene == "79-files-sidebar-archives" {
         validate_files_sidebar_state(value)?;
+    } else if scene == "80-sfx-archive-info" {
+        validate_sfx_info_state(value)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -2884,6 +2921,49 @@ fn validate_files_sidebar_state(value: &Value) -> Result<()> {
     }
 }
 
+/// Scene 80: the Field Notes RAR after a program, opened through rars in
+/// place of scene 79's saved copy. With nothing selected, the Info tab says
+/// that the archive is self-extracting and starts where the program ends,
+/// and lists the archive's rows of scene 71. Save keeps the program, so no
+/// operation is unavailable.
+fn validate_sfx_info_state(value: &Value) -> Result<()> {
+    let valid = value["archive_open"] == true
+        && value["archive_name"] == SFX_FIXTURE
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["provider"] == "rars"
+        && value["format"] == "rar"
+        && value["entry_count"] == 7
+        && value["selection_count"] == 0
+        && value["selected_entry_name"].is_null()
+        && value["preview_crc32_verified"] == false
+        && value["entry_format_details"] == json!([])
+        && value["inspector_visible"] == true
+        && value["inspector_tab"] == 1
+        && value["document_dirty"] == false
+        && value["workspace_error"].is_null()
+        && value["format_details"]
+            == json!([
+                "Version: RAR 5",
+                "Self-extracting: Yes",
+                SFX_ARCHIVE_START,
+                "Solid: Yes",
+                "Recovery record: Yes",
+                "Dictionary: 1 MiB"
+            ])
+        && value["implementation"] == "Native Rust, bundled"
+        && value["unavailable_reasons"] == json!([]);
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "80-sfx-archive-info lacks the self-extracting RAR's facts in the Info tab: {value}"
+        )
+        .into())
+    }
+}
+
 fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
     if value["archive_open"] != true
         || value["archive_name"] != "workspace-demo.zip"
@@ -3116,6 +3196,28 @@ fn verify_rar_inputs(
         }
     }
     Ok(())
+}
+
+/// The program in front of scene 80's RAR, `SFX_STUB_BYTES` long: a DOS
+/// header's "MZ" and its pointer to a "PE\0\0" signature, then zeros. Like
+/// the core tests' stubs it only starts the way a Windows program does, so
+/// the archive is found after it; it runs nothing and holds no RAR
+/// signature.
+fn sfx_stub() -> Vec<u8> {
+    let mut stub = vec![0; SFX_STUB_BYTES];
+    stub[..2].copy_from_slice(b"MZ");
+    stub[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    stub[0x80..0x84].copy_from_slice(b"PE\0\0");
+    stub
+}
+
+/// Scene 80's self-extracting RAR keeps the bytes recorded before the run,
+/// and no save left its private stage beside it.
+fn verify_sfx_fixture(directory: &Path, sfx_hash: &str) -> Result<()> {
+    if file_sha256(&directory.join(SFX_FIXTURE))? != sfx_hash {
+        return Err(format!("the capture changed {SFX_FIXTURE}").into());
+    }
+    reject_save_staging(directory)
 }
 
 /// Scene 79's rows name what the capture folder holds: each folder row is
@@ -5595,6 +5697,187 @@ mod tests {
             }
         }
         verify_files_sidebar_rows(&directory, &files).unwrap();
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    fn sfx_info_scene() -> Value {
+        let mut info = scene();
+        info["scene"] = json!("80-sfx-archive-info");
+        info["archive_name"] = json!(SFX_FIXTURE);
+        info["snapshot_id"] = json!("sfx");
+        info["provider"] = json!("rars");
+        info["format"] = json!("rar");
+        info["entry_count"] = json!(7);
+        info["selection_count"] = json!(0);
+        for key in [
+            "selected_entry_name",
+            "entry_codec",
+            "entry_crc32",
+            "preview_bytes",
+        ] {
+            info[key] = json!(null);
+        }
+        info["preview_crc32_verified"] = json!(false);
+        info["entry_format_details"] = json!([]);
+        info["inspector_tab"] = json!(1);
+        info["inspector_visible"] = json!(true);
+        info["format_details"] = json!([
+            "Version: RAR 5",
+            "Self-extracting: Yes",
+            "Archive starts at: byte 4,096",
+            "Solid: Yes",
+            "Recovery record: Yes",
+            "Dictionary: 1 MiB"
+        ]);
+        info["implementation"] = json!("Native Rust, bundled");
+        info["unavailable_reasons"] = json!([]);
+        info["document_dirty"] = json!(false);
+        info["workspace_status"] = json!("Opened Field Notes SFX.exe");
+        info["workspace_error"] = json!(null);
+        info
+    }
+
+    #[test]
+    fn sfx_scene_requires_the_self_extracting_rows_in_the_info_tab() {
+        let info = sfx_info_scene();
+        assert!(!alert_scene("80-sfx-archive-info"));
+        assert_eq!(expected_theme("80-sfx-archive-info"), "light");
+        assert!(validate_scene(&info, "80-sfx-archive-info", None, [1280, 800]).is_ok());
+        // Scene 71's checks do not accept it: another file, two more rows.
+        assert!(validate_scene(&info, "71-rar-archive-info", None, [1280, 800]).is_err());
+
+        let details = |rows: &[&str]| json!(rows);
+        for (key, value) in [
+            ("archive_open", json!(false)),
+            ("archive_name", json!(RAR_FIXTURE)),
+            ("snapshot_id", json!("")),
+            ("snapshot_id", json!(null)),
+            ("provider", json!("zip-rs")),
+            ("format", json!("zip")),
+            ("entry_count", json!(6)),
+            ("selection_count", json!(1)),
+            ("selection_count", json!(null)),
+            ("selected_entry_name", json!(RAR_ENTRY)),
+            ("preview_crc32_verified", json!(true)),
+            ("entry_format_details", json!(["Method: Normal"])),
+            ("inspector_visible", json!(false)),
+            ("inspector_tab", json!(0)),
+            ("document_dirty", json!(true)),
+            ("workspace_error", json!("refused")),
+            // The rows of a RAR at the start of its file.
+            (
+                "format_details",
+                details(&[
+                    "Version: RAR 5",
+                    "Solid: Yes",
+                    "Recovery record: Yes",
+                    "Dictionary: 1 MiB",
+                ]),
+            ),
+            (
+                "format_details",
+                details(&[
+                    "Version: RAR 5",
+                    "Self-extracting: No",
+                    "Archive starts at: byte 4,096",
+                    "Solid: Yes",
+                    "Recovery record: Yes",
+                    "Dictionary: 1 MiB",
+                ]),
+            ),
+            // Self-extracting, but not starting where the program ends.
+            (
+                "format_details",
+                details(&[
+                    "Version: RAR 5",
+                    "Self-extracting: Yes",
+                    "Archive starts at: byte 4,097",
+                    "Solid: Yes",
+                    "Recovery record: Yes",
+                    "Dictionary: 1 MiB",
+                ]),
+            ),
+            (
+                "format_details",
+                details(&[
+                    "Version: RAR 5",
+                    "Self-extracting: Yes",
+                    "Solid: Yes",
+                    "Recovery record: Yes",
+                    "Dictionary: 1 MiB",
+                ]),
+            ),
+            ("implementation", json!(null)),
+            (
+                "unavailable_reasons",
+                json!(["RAR does not support saving."]),
+            ),
+        ] {
+            let mut invalid = info.clone();
+            invalid[key] = value.clone();
+            assert!(
+                validate_scene(&invalid, "80-sfx-archive-info", None, [1280, 800]).is_err(),
+                "{key}: {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_sfx_fixture_is_a_program_with_the_field_notes_rar_after_it() {
+        let stub = sfx_stub();
+        assert_eq!(stub.len(), SFX_STUB_BYTES);
+        assert!(stub.starts_with(b"MZ"));
+        assert_eq!(&stub[0x80..0x84], b"PE\0\0");
+        assert!(
+            !stub
+                .windows(4)
+                .any(|window| window == b"Rar!" || window == b"RE~^"),
+            "the stub must hold no RAR signature"
+        );
+        // The Info row the validator expects names the stub's length.
+        let start = SFX_ARCHIVE_START
+            .strip_prefix("Archive starts at: byte ")
+            .unwrap()
+            .replace(',', "");
+        assert_eq!(start.parse::<usize>().unwrap(), SFX_STUB_BYTES);
+        // The first RAR signature in the file is where the archive starts.
+        let archive = decode_hex(include_str!("../../tests/fixtures/rar-field-notes.hex")).unwrap();
+        let sfx = [stub, archive.clone()].concat();
+        assert_eq!(
+            sfx.windows(7)
+                .position(|window| window == b"Rar!\x1a\x07\x01"),
+            Some(SFX_STUB_BYTES)
+        );
+        assert_eq!(&sfx[SFX_STUB_BYTES..], archive.as_slice());
+    }
+
+    #[test]
+    fn the_sfx_fixture_must_keep_its_bytes_and_leave_no_stage() {
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-sfx-fixture-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join(SFX_FIXTURE);
+        let mut bytes = [sfx_stub(), b"Rar!\x1a\x07\x01\x00".to_vec()].concat();
+        fs::write(&path, &bytes).unwrap();
+        let hash = file_sha256(&path).unwrap();
+        verify_sfx_fixture(&directory, &hash).unwrap();
+
+        // A changed byte.
+        bytes[SFX_STUB_BYTES] ^= 0xff;
+        fs::write(&path, &bytes).unwrap();
+        assert!(verify_sfx_fixture(&directory, &hash).is_err());
+        bytes[SFX_STUB_BYTES] ^= 0xff;
+        fs::write(&path, &bytes).unwrap();
+        verify_sfx_fixture(&directory, &hash).unwrap();
+        // A stage left beside it.
+        let stage = directory.join(".arcforge-save-left");
+        fs::create_dir(&stage).unwrap();
+        assert!(verify_sfx_fixture(&directory, &hash).is_err());
+        fs::remove_dir(&stage).unwrap();
+        // The file is gone.
+        fs::remove_file(&path).unwrap();
+        assert!(verify_sfx_fixture(&directory, &hash).is_err());
         fs::remove_dir_all(&directory).unwrap();
     }
 

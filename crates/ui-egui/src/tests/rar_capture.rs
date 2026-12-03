@@ -1,4 +1,4 @@
-//! Scenes 70 to 79 reach their ready state with the real RAR fixtures, so a
+//! Scenes 70 to 80 reach their ready state with the real RAR fixtures, so a
 //! native capture run only has to add the pixels.
 
 use std::future::Future;
@@ -108,6 +108,20 @@ impl Future for Pending {
     }
 }
 
+/// Where scene 80's archive starts: after a program of this many bytes.
+const SFX_STUB_BYTES: usize = 4_096;
+
+/// The program xtask writes in front of the Field Notes RAR for scene 80:
+/// the first bytes of a Windows program, then zeros. It is not a RAR
+/// self-extractor module and holds no RAR signature.
+fn sfx_stub() -> Vec<u8> {
+    let mut stub = vec![0; SFX_STUB_BYTES];
+    stub[..2].copy_from_slice(b"MZ");
+    stub[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    stub[0x80..0x84].copy_from_slice(b"PE\0\0");
+    stub
+}
+
 fn hex_bytes(text: &str) -> Vec<u8> {
     let hex: String = text.split_whitespace().collect();
     (0..hex.len())
@@ -121,13 +135,15 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     let folder = PinnableDirectory::new("rar-capture");
     let directory = &folder.0;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::write(
-        directory.join("Field Notes.rar"),
-        hex_bytes(include_str!(
-            "../../../../tests/fixtures/rar-field-notes.hex"
-        )),
-    )
-    .unwrap();
+    let field_notes = hex_bytes(include_str!(
+        "../../../../tests/fixtures/rar-field-notes.hex"
+    ));
+    fs::write(directory.join("Field Notes.rar"), &field_notes).unwrap();
+    // Scene 80's self-extracting RAR is there from the start, as the
+    // harness writes it, so scene 79 shows that Files does not list it.
+    let sfx = directory.join("Field Notes SFX.exe");
+    let sfx_bytes = [sfx_stub(), field_notes].concat();
+    fs::write(&sfx, &sfx_bytes).unwrap();
     fs::copy(
         root.join("vendor/rars/tests/fixtures/rar50/header_encrypted.rar"),
         directory.join("locked.rar"),
@@ -205,6 +221,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(entry.entry_codec.as_deref(), Some("rar5"));
     assert_eq!(entry.entry_crc32.as_deref(), Some("e9e84636"));
     assert_eq!(entry.preview_bytes, Some(1629));
+    assert_eq!(entry.selection_count, 1);
     assert_eq!((entry.inspector_tab, entry.inspector_visible), (0, true));
     assert_eq!(
         entry.entry_details,
@@ -222,6 +239,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     };
     assert_eq!(info.snapshot_id, entry.snapshot_id);
     assert_eq!(info.selected_entry, None);
+    assert_eq!(info.selection_count, 0);
     assert!(info.entry_details.is_empty());
     assert_eq!((info.inspector_tab, info.inspector_visible), (1, true));
     assert_eq!(
@@ -496,6 +514,54 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!((files.files_error, files.error), (None, None));
     assert_eq!(fs::read(&source).unwrap(), source_bytes);
     assert_eq!(fs::read(&review_target).unwrap(), target_bytes);
+
+    let ReadyScene::Rar(sfx_info) = ready(&mut workspace, Scene::SfxArchiveInfo) else {
+        panic!("scene 80 must report the RAR record");
+    };
+    assert_eq!(sfx_info.archive_name, "Field Notes SFX.exe");
+    assert_ne!(sfx_info.snapshot_id, copy.snapshot_id);
+    assert_eq!(
+        (sfx_info.provider.as_str(), sfx_info.format.as_str()),
+        ("rars", "rar")
+    );
+    assert_eq!(sfx_info.entries, 7);
+    assert_eq!(sfx_info.selected_entry, None);
+    assert_eq!(sfx_info.selection_count, 0);
+    assert_eq!(sfx_info.preview_bytes, None);
+    assert!(sfx_info.entry_details.is_empty());
+    assert_eq!(
+        (sfx_info.inspector_tab, sfx_info.inspector_visible),
+        (1, true)
+    );
+    // The archive's own rows, with the two that say it follows a program
+    // and starts where the program ends.
+    assert_eq!(
+        sfx_info.format_details,
+        [
+            "Version: RAR 5",
+            "Self-extracting: Yes",
+            "Archive starts at: byte 4,096",
+            "Solid: Yes",
+            "Recovery record: Yes",
+            "Dictionary: 1 MiB"
+        ]
+    );
+    assert_eq!(
+        sfx_info.implementation.as_deref(),
+        Some("Native Rust, bundled")
+    );
+    // Save keeps the program in front of the archive, so nothing is
+    // unavailable.
+    assert!(sfx_info.reasons.is_empty(), "{:?}", sfx_info.reasons);
+    assert!(!sfx_info.dirty && sfx_info.error.is_none());
+    assert_eq!(fs::read(&sfx).unwrap(), sfx_bytes);
+    assert_eq!(fs::read(&source).unwrap(), source_bytes);
+    assert_eq!(stages(), 0);
+    // Opening it asked no question.
+    assert_eq!(
+        asked.lock().unwrap().last().map(String::as_str),
+        Some("Replace this file?")
+    );
 }
 
 /// In a short window the pinned folder's rows do not fit below its own

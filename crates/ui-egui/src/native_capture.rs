@@ -157,6 +157,10 @@ pub enum Scene {
     /// and the XZ stream are listed with the ZIP archives, and plain files
     /// are not.
     FilesSidebarArchives,
+    /// A self-extracting RAR, the Field Notes archive after a program, in
+    /// the Info tab: it says the archive is self-extracting and where it
+    /// starts.
+    SfxArchiveInfo,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -246,6 +250,7 @@ impl Scene {
         Self::RarSaveCanceled,
         Self::RarSavedCopy,
         Self::FilesSidebarArchives,
+        Self::SfxArchiveInfo,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -333,6 +338,7 @@ impl Scene {
             Self::RarSaveCanceled => "77-rar-save-canceled",
             Self::RarSavedCopy => "78-rar-saved-copy",
             Self::FilesSidebarArchives => "79-files-sidebar-archives",
+            Self::SfxArchiveInfo => "80-sfx-archive-info",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -533,7 +539,8 @@ fn alert_kind(kind: super::AlertKind) -> &'static str {
     }
 }
 
-/// Scenes 70 and 71: a RAR archive in the inspector's File or Info tab.
+/// Scenes 70, 71 and 80: a RAR archive in the inspector's File or Info
+/// tab.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyRar {
     pub archive_name: String,
@@ -548,6 +555,8 @@ pub struct ReadyRar {
     pub entry_codec: Option<String>,
     pub entry_crc32: Option<String>,
     pub preview_bytes: Option<usize>,
+    /// The selected items: files, folders and staged copies.
+    pub selection_count: usize,
     pub inspector_tab: u8,
     pub inspector_visible: bool,
     /// The selected file's RAR rows in the File tab, as "Label: value".
@@ -1501,7 +1510,10 @@ impl ArchiveWorkspace {
             | Scene::NewStreamCreated => {
                 return self.prepare_new_stream_capture(scene, context, saved_copy);
             }
-            Scene::RarEntry | Scene::RarInfo | Scene::EncryptedOpenFailure => {
+            Scene::RarEntry
+            | Scene::RarInfo
+            | Scene::EncryptedOpenFailure
+            | Scene::SfxArchiveInfo => {
                 return self.prepare_rar_capture(scene, context, saved_copy);
             }
             Scene::NewRarSolid | Scene::NewRarReview => {
