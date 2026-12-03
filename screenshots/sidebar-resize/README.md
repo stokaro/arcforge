@@ -302,6 +302,31 @@ the populated workspace. The cost of individual Files row operations is still un
 [Probe source](https://github.com/stokaro/arcforge/tree/3ccf83f49da234cfdccc1489ee66af9c51de2a5c) ·
 [Raw artifact](https://github.com/stokaro/arcforge/actions/runs/47159639290/artifacts/15752407794)
 
+
+#### Cost of Files row measurement and drawing
+
+A [row profile](https://github.com/stokaro/arcforge/actions/runs/47161115409)
+repeated the same four-run sequence. Instrumentation separates the width
+measurement pass from the rest of the virtualized row loop. The tooltip text
+column measures formatting inside that loop. AppKit time includes the native
+picker service and shell updates. All values are medians of input-bearing
+frames in the 1× macOS 26.7.2 debug builds.
+
+| Launch | Rendered rows | Width pass | Row loop | Tooltip text within row loop | Workspace | Native stage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [1. Pinned](macos-continuous-divider/files-row-profile/01-pinned/timing.csv) | 21 | 0.105 ms | 1.867 ms | 0.121 ms | 9.494 ms | 12.107 ms |
+| [2. Default](macos-continuous-divider/files-row-profile/02-default/timing.csv) | 4 | 0.051 ms | 0.256 ms | 0.018 ms | 5.827 ms | 7.459 ms |
+| [3. Default](macos-continuous-divider/files-row-profile/03-default/timing.csv) | 4 | 0.031 ms | 0.163 ms | 0.014 ms | 4.008 ms | 5.825 ms |
+| [4. Pinned](macos-continuous-divider/files-row-profile/04-pinned/timing.csv) | 21 | 0.071 ms | 0.809 ms | 0.072 ms | 4.900 ms | 6.251 ms |
+
+Width measurement used less than 0.11 ms at the median in each run. Its 95th
+percentile was 1.370 ms in the first pinned launch and 0.330 ms in the last.
+The row loop and the native stage took more time. The renderer and native
+stage also vary between launches with the same contents. The timing supports
+profiling those stages before introducing a persistent width cache.
+[Probe source](https://github.com/stokaro/arcforge/tree/b03530437a4a216002b37232c372be5af8e3ca62) ·
+[Raw artifact](https://github.com/stokaro/arcforge/actions/runs/47161115409/artifacts/15753504421)
+
 ## Reverse the same held drag on desktop dividers
 
 The original GNOME 125% build received a reverse pointer movement from
