@@ -9,12 +9,11 @@ permissions:
 
 jobs:
   shortcuts:
-    if: "!contains(github.event.head_commit.message, 'AppKit regression')"
     runs-on: windows-2025
     timeout-minutes: 18
     env:
       TARGET: x86_64-pc-windows-msvc
-      PRODUCT_SHA: 274a8590814ae7964156959b35644c501ae975de
+      PRODUCT_SHA: b0507a919866634ecfd14c3be10e806a5c70a400
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
@@ -70,11 +69,10 @@ jobs:
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
 
   macos:
-    if: contains(github.event.head_commit.message, 'AppKit regression')
     runs-on: macos-26
     timeout-minutes: 18
     env:
-      PRODUCT_SHA: 274a8590814ae7964156959b35644c501ae975de
+      PRODUCT_SHA: b0507a919866634ecfd14c3be10e806a5c70a400
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

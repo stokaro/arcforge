@@ -167,7 +167,7 @@ def run(options):
             press(letter)
         wait_frame(('marker.txt', 'search'), ('notes.txt',), capture='04-search-shortcut')
         press('Control', 'w')
-        wait_frame(('drop', 'archive'), ('marker.txt', 'notes.txt'), capture='05-archive-closed')
+        wait_frame(('drop', 'archive'), ('marker.txt', 'notes.txt', 'close'), capture='05-archive-closed')
         assert hashlib.sha256(fixture.read_bytes()).hexdigest() == checksum
         report['tesseract'] = subprocess.check_output([options.ocr, '--version'], text=True).splitlines()[0]
         report.pop('last_search_text', None)
