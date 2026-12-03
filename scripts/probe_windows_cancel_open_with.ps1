@@ -21,12 +21,60 @@ Add-Type -Namespace ArcForge.CancelProbe -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
 [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+
+[StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+[StructLayout(LayoutKind.Sequential)] private struct Point {
+    public int X, Y;
+    public Point(int x, int y) { X = x; Y = y; }
+}
+[StructLayout(LayoutKind.Sequential)] private struct MenuBarInfo {
+    public uint Size;
+    public Rect Bounds;
+    public IntPtr Menu, Popup;
+    public uint Focus;
+}
+private delegate bool WindowVisitor(IntPtr window, IntPtr context);
+[DllImport("user32.dll")] private static extern bool EnumWindows(WindowVisitor visitor, IntPtr context);
+[DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+[DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr window, System.Text.StringBuilder value, int capacity);
+[DllImport("user32.dll")] private static extern bool GetMenuBarInfo(IntPtr window, int id, int item, ref MenuBarInfo info);
+[DllImport("user32.dll")] private static extern int GetMenuItemCount(IntPtr menu);
+[DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+private static extern int GetMenuStringW(IntPtr menu, uint position, System.Text.StringBuilder value, int capacity, uint flags);
+[DllImport("user32.dll")] private static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint position, out Rect bounds);
+[DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+
+public static int[] PopupItemPoint(int pid, string title) {
+    int[] result = null;
+    EnumWindows(delegate(IntPtr window, IntPtr context) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (owner != pid || !IsWindowVisible(window)) return true;
+        var name = new System.Text.StringBuilder(256);
+        GetClassNameW(window, name, name.Capacity);
+        if (name.ToString() != "#32768") return true;
+        var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
+        if (!GetMenuBarInfo(window, -4, 0, ref info)) return true;
+        int count = GetMenuItemCount(info.Menu);
+        for (uint index = 0; index < count; index++) {
+            var label = new System.Text.StringBuilder(256);
+            GetMenuStringW(info.Menu, index, label, label.Capacity, 0x400);
+            string item = label.ToString().Split('\t')[0].Replace("&", "").Trim();
+            if (item != title || !GetMenuItemRect(window, info.Menu, index, out Rect rect)) continue;
+            var point = new Point((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
+            if (WindowFromPoint(point) != window) continue;
+            result = new[] { point.X, point.Y };
+            return false;
+        }
+        return true;
+    }, IntPtr.Zero);
+    return result;
+}
 '@
 
 $native = [ArcForge.CancelProbe.Native]
 $uia = [Windows.Automation.AutomationElement]
-$desktop = $uia::RootElement
-$children = [Windows.Automation.TreeScope]::Children
 $descendants = [Windows.Automation.TreeScope]::Descendants
 
 function Wait-For([string]$Description, [scriptblock]$Query, [int]$Seconds = 15) {
@@ -73,15 +121,6 @@ function Capture-Window($Element, [string]$Name) {
     } finally { $bitmap.Dispose() }
 }
 
-function Find-PopupItem([string]$Name) {
-    foreach ($popup in $desktop.FindAll($children, [Windows.Automation.Condition]::TrueCondition)) {
-        if ($popup.Current.ProcessId -eq $appProcess.Id -and $popup.Current.ClassName -eq '#32768') {
-            $item = Find-Name $popup $Name
-            if ($item -and -not $item.Current.BoundingRectangle.IsEmpty) { return $item }
-        }
-    }
-}
-
 $report = [ordered]@{
     result = 'started'
     product_commit = '59b8c9aa6c10152112e221b3cedea55cf14e9700'
@@ -114,12 +153,12 @@ try {
     Move-To $row
     $native::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero)
     $native::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero)
-    $openWith = Wait-For 'Open with in the native file menu' { Find-PopupItem 'Open with' }
-    Move-To $openWith
+    $openWith = Wait-For 'Open with in the native file menu' { $native::PopupItemPoint($appProcess.Id, 'Open with') }
+    if (-not $native::SetCursorPos($openWith[0], $openWith[1])) { throw 'Could not hover Open with.' }
     $other = Wait-For 'Choose another app in the native submenu' {
-        Find-PopupItem 'Choose another app'
+        $native::PopupItemPoint($appProcess.Id, 'Choose another app')
     }
-    Move-To $other
+    if (-not $native::SetCursorPos($other[0], $other[1])) { throw 'Could not target Choose another app.' }
     $native::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
     $native::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
     $dialog = Wait-For 'foreground Windows application picker' {
