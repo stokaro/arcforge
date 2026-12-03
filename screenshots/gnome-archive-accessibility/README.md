@@ -1,9 +1,12 @@
-# Archive selection and folder disclosure in GNOME
+# Archive selection and folder disclosure on Linux
 
 The application tree exposes **Archive contents** as a tree table. File
 and folder rows are selectable and report their selection state. Opening
 or closing Documents leaves the selected file and its Inspector intact.
-An independent AT-SPI client recorded the roles, states, and actions.
+An independent AT-SPI client recorded the roles, states, and actions in
+GNOME and KDE Plasma.
+
+## GNOME Wayland
 
 | Action | Observed result |
 | --- | --- |
@@ -50,8 +53,22 @@ blank caption even though the client sent the archive title.
 4. Click the Data name in the real window. Check that the selected row
    changes in the independent AT-SPI client and the Inspector.
 
-This replay covers GNOME Wayland at 1×. Orca speech, KDE Plasma,
-highlight and disclosure behavior through VoiceOver or Narrator, and
-other display scales remain unverified. macOS workspace checks passed
-for this source. Windows and macOS have no new capture for this
-Linux-specific accessibility mapping.
+## KDE Plasma Wayland
+
+The same Linux binary and fixture passed all four actions on Debian 13
+ARM64, Plasma 6.3.6, KWin Wayland 6.3.6, and AT-SPI 2.56.2. The
+1280 × 800 client used Breeze light at 1× in a 1440 × 900 KWin output
+nested in Weston 14.0.2 with a 1600 × 1000 Xvfb outer display at 96 DPI.
+The [AT-SPI report](plasma-wayland/atspi-report.json) records the same
+selection and disclosure behavior. Debian names the button role
+“button” where Ubuntu prints “push button”. The numeric AT-SPI role is
+the same.
+
+- [Documents expanded with README.txt still selected](plasma-wayland/03-expanded.png)
+- [Data selected by a native Wayland pointer click](plasma-wayland/05-pointer-selection.png)
+- [Wayland protocol excerpt](plasma-wayland/protocol-excerpt.txt)
+
+The replays cover GNOME and KDE Plasma Wayland at 1×. Orca speech,
+VoiceOver, Narrator, and other display scales remain unverified. macOS
+workspace checks passed for this source. Windows and macOS have no new
+capture for this Linux-specific accessibility mapping.

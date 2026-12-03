@@ -609,8 +609,8 @@ keyboard input. **Shift+F10** remains the archive row menu shortcut.
 Outline exposes a named tree grid and virtual rows with stable identities
 across workspace reflow. Selection uses the row's selection state. Visible
 folder disclosures have named Expand and Collapse actions. The GNOME
-replay verified these through AT-SPI alongside pointer selection and the
-Inspector preview. [GNOME archive accessibility evidence](../../screenshots/gnome-archive-accessibility/README.md)
+and KDE Plasma replays verified these through AT-SPI alongside pointer
+selection and the Inspector preview. [Linux archive accessibility evidence](../../screenshots/gnome-archive-accessibility/README.md)
 
 ### Light and dark appearance — 2026-11-29
 
