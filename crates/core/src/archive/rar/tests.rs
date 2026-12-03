@@ -18,6 +18,8 @@ use super::super::{
     archive_properties, begin_stream, diagnose_open, entry_properties, extract_archive,
     open_archive, preview_entry, test_archive,
 };
+use super::super::{CreateFormat, CreateOptions, CreatePhase, create_archive};
+use super::{RarVersion, RarWriteOptions, SOLID_RAR4_WARNING};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -96,7 +98,8 @@ fn a_rar5_archive_lists_with_sizes_checksums_and_the_rars_provider() {
         "2c897ab5816d5d1334595840d6ce5729076c0be247b2202dbab1b8957b919c52"
     );
     assert!(snapshot.capabilities().supports(ArchiveCapability::Extract));
-    assert!(!snapshot.capabilities().supports(ArchiveCapability::Create));
+    // The provider writes RAR archives too.
+    assert!(snapshot.capabilities().supports(ArchiveCapability::Create));
 }
 
 /// Extract everything into a new folder and return each file's digest.
@@ -553,4 +556,251 @@ fn a_dictionary_over_4_gib_is_refused_like_rar_does_before_any_allocation() {
             .bytes
         })
     );
+}
+
+fn plan(sources: &[PathBuf]) -> super::super::NewArchiveInputs {
+    super::super::plan_new_archive_inputs(
+        sources,
+        &super::super::InputLimits::from(&StreamLimits::default()),
+        &CancellationToken::new(),
+    )
+    .expect("plan the inputs")
+}
+
+fn rar_options(version: RarVersion, level: u8, solid: bool) -> CreateOptions {
+    CreateOptions {
+        format: CreateFormat::Rar(RarWriteOptions {
+            version,
+            level,
+            solid,
+        }),
+        ..CreateOptions::default()
+    }
+}
+
+/// A folder of files that compress differently, an empty file, a nested
+/// folder and, where the format holds it portably, a non-ASCII name.
+fn sample_folder(scratch: &Scratch, unicode: bool) -> (PathBuf, Vec<(String, Vec<u8>)>) {
+    let root = scratch.0.join("Field Notes");
+    fs::create_dir_all(root.join("days/late")).unwrap();
+    let mut files = vec![
+        (
+            "Field Notes/readings.csv".to_owned(),
+            b"time,depth\n".repeat(700),
+        ),
+        (
+            "Field Notes/days/noise.bin".to_owned(),
+            (0..70_000_u32)
+                .map(|value| (value.wrapping_mul(2_654_435_761) >> 13) as u8)
+                .collect(),
+        ),
+        ("Field Notes/days/late/empty.txt".to_owned(), Vec::new()),
+        (
+            "Field Notes/days/late/README.txt".to_owned(),
+            b"Read me.\n".to_vec(),
+        ),
+    ];
+    if unicode {
+        files.push(("Field Notes/Привет, мир.txt".to_owned(), "日本語\n".into()));
+    }
+    for (name, bytes) in &files {
+        fs::write(scratch.0.join(name), bytes).unwrap();
+    }
+    (root, files)
+}
+
+#[test]
+fn a_new_rar_archive_holds_the_selected_files_in_every_mode() {
+    for (version, level, solid) in [
+        (RarVersion::Rar5, 3, false),
+        (RarVersion::Rar5, 5, true),
+        (RarVersion::Rar5, 0, false),
+        (RarVersion::Rar4, 3, false),
+        (RarVersion::Rar4, 1, true),
+        (RarVersion::Rar4, 0, false),
+    ] {
+        let scratch = Scratch::new();
+        let (root, files) = sample_folder(&scratch, version == RarVersion::Rar5);
+        let inputs = plan(std::slice::from_ref(&root));
+        let destination = scratch.0.join("new.rar");
+        let mut phases = Vec::new();
+        let created = create_archive(
+            &inputs,
+            &destination,
+            &rar_options(version, level, solid),
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |sample| phases.push(sample.phase),
+        )
+        .unwrap_or_else(|error| panic!("{version:?} {level} {solid}: {error}"));
+        let case = format!("{version:?} level {level} solid {solid}");
+        assert!(destination.is_file(), "{case}");
+        assert_eq!(created.report.files, files.len(), "{case}");
+        assert_eq!(created.report.folders, 3, "{case}");
+        assert!(phases.contains(&CreatePhase::Verifying), "{case}");
+        assert_eq!(created.snapshot.capabilities().provider, "rars", "{case}");
+
+        // Reopen the published file, as a person would.
+        let snapshot = open(&destination).unwrap();
+        let listed: BTreeSet<_> = names(&snapshot).into_iter().collect();
+        for (name, _) in &files {
+            assert!(
+                listed.contains(name.as_str()),
+                "{case}: {name} in {listed:?}"
+            );
+        }
+        assert!(
+            listed.contains("Field Notes/days/late"),
+            "{case}: {listed:?}"
+        );
+        let expected: BTreeSet<_> = files
+            .iter()
+            .map(|(name, bytes)| (name.clone(), sha256(bytes)))
+            .collect();
+        let extracted: BTreeSet<_> = extract_all(&snapshot).into_iter().collect();
+        assert_eq!(extracted, expected, "{case}");
+        let report = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.damaged, 0, "{case}");
+        assert_eq!(report.verified, snapshot.entries.len(), "{case}");
+
+        let csv = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "Field Notes/readings.csv")
+            .unwrap();
+        let disk = fs::metadata(root.join("readings.csv")).unwrap();
+        let disk_seconds = disk
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let (stored, expected) = match version {
+            RarVersion::Rar5 => (csv.modified_time.utc_seconds, disk_seconds),
+            // RAR 4 keeps local wall-clock time in 2-second steps.
+            RarVersion::Rar4 => {
+                let local = jiff::tz::TimeZone::system()
+                    .to_datetime(jiff::Timestamp::from_second(disk_seconds).unwrap());
+                let seconds = super::super::provider::civil_seconds(
+                    local.year() as u16,
+                    local.month() as u8,
+                    local.day() as u8,
+                    local.hour() as u8,
+                    local.minute() as u8,
+                    local.second() as u8,
+                );
+                (csv.modified_time.dos_seconds, seconds.unwrap())
+            }
+        };
+        let stored = stored.unwrap_or_else(|| panic!("{case}: no stored time"));
+        assert!(
+            (expected - stored).abs() <= 1,
+            "{case}: {expected} {stored}"
+        );
+        let codec = csv.container.codec.as_deref().unwrap_or_default();
+        let expected_codec = match (level, version) {
+            (0, _) => "stored",
+            (_, RarVersion::Rar5) => "rar5",
+            (_, RarVersion::Rar4) => "rar29",
+        };
+        assert_eq!(codec, expected_codec, "{case}");
+    }
+}
+
+#[test]
+fn a_file_that_changes_after_review_stops_the_rar_and_leaves_nothing() {
+    let scratch = Scratch::new();
+    let (root, _) = sample_folder(&scratch, false);
+    let inputs = plan(std::slice::from_ref(&root));
+    fs::write(root.join("readings.csv"), b"changed").unwrap();
+    let destination = scratch.0.join("new.rar");
+    let result = create_archive(
+        &inputs,
+        &destination,
+        &rar_options(RarVersion::Rar5, 3, true),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(
+        matches!(result, Err(ArchiveError::InputUnavailable { ref path, .. }) if path.ends_with("readings.csv")),
+        "{result:?}"
+    );
+    assert!(!destination.exists());
+    let left: Vec<_> = fs::read_dir(&scratch.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [std::ffi::OsString::from("Field Notes")]);
+}
+
+#[test]
+fn creating_a_rar_stops_when_cancelled_in_any_phase_and_refuses_an_existing_file() {
+    let scratch = Scratch::new();
+    let (root, _) = sample_folder(&scratch, false);
+    let inputs = plan(std::slice::from_ref(&root));
+    let options = rar_options(RarVersion::Rar4, 3, true);
+    for stop in [
+        CreatePhase::Writing,
+        CreatePhase::Verifying,
+        CreatePhase::Publishing,
+    ] {
+        let cancel = CancellationToken::new();
+        let destination = scratch.0.join(format!("{stop:?}.rar"));
+        let result = create_archive(
+            &inputs,
+            &destination,
+            &options,
+            &StreamLimits::default(),
+            &cancel,
+            &mut |sample| {
+                if sample.phase == stop {
+                    cancel.cancel();
+                }
+            },
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::Cancelled)),
+            "{stop:?}: {result:?}"
+        );
+        assert!(!destination.exists(), "{stop:?}");
+    }
+    let existing = scratch.0.join("existing.rar");
+    fs::write(&existing, b"keep").unwrap();
+    let result = create_archive(
+        &inputs,
+        &existing,
+        &options,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(result.is_err());
+    assert_eq!(fs::read(&existing).unwrap(), b"keep");
+}
+
+#[test]
+fn only_solid_rar4_warns_that_libarchive_cannot_open_it() {
+    let warned = |version, level, solid| {
+        RarWriteOptions {
+            version,
+            level,
+            solid,
+        }
+        .warning()
+    };
+    assert_eq!(warned(RarVersion::Rar4, 3, true), Some(SOLID_RAR4_WARNING));
+    assert_eq!(warned(RarVersion::Rar4, 3, false), None);
+    // Stored files share no stream, so the archive is not solid.
+    assert_eq!(warned(RarVersion::Rar4, 0, true), None);
+    assert_eq!(warned(RarVersion::Rar5, 5, true), None);
+    assert!(SOLID_RAR4_WARNING.contains("libarchive"));
 }

@@ -56,6 +56,8 @@ Usage: arcforge-cli <command> [arguments]
   create FILE --output FILE --format FORMAT [--level N]
                              Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
                              Brotli or lzip stream
+  create [PATH...] --output RAR --format rar|rar4 [--level N] [--solid]
+                             Create a RAR 5 or RAR 4 archive
   portable-cleanup ZIP --dry-run [--output ZIP | --in-place]
   portable-cleanup ZIP (--output ZIP | --in-place) --expect-plan ID
                              Remove only the reviewed portable metadata artifacts
@@ -116,11 +118,12 @@ Options:
   --text-file FILE           Read the new archive comment from a UTF-8 text file
   --clear                    Remove the archive comment
   --format FORMAT            Listing format: csv (default) or text (escaped TSV);
-                             create: zip (default), gzip, zlib, bzip2, xz, zstd,
-                             brotli or lzip
+                             create: zip (default), rar (RAR 5), rar4, gzip, zlib,
+                             bzip2, xz, zstd, brotli or lzip
   --level N                  create: Deflate 1-9 (default 6); for a stream, the
                              format's range: gzip, zlib, bzip2 1-9; xz, lzip 0-6;
-                             zstd 1; brotli 0-11
+                             zstd 1; brotli 0-11; RAR 0 (store) to 5 (default 3)
+  --solid                    create: compress RAR files as one stream
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
   --dry-run                  Preview creation, extraction or ZIP edits without writing

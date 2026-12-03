@@ -891,11 +891,11 @@ pub const RECORDS: &[FormatRecord] = &[
                 RAR_PROVIDER,
                 "Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one; a RAR 5 link is verified by its header. Encrypted files are reported as needing a password (#49).",
             ),
-            not_offered(
+            offered(
                 O::Create,
-                S::Planned,
-                &[83],
-                "rars writes RAR 4 and RAR 5 archives; New Archive and the CLI do not offer it yet.",
+                S::Partial,
+                RAR_PROVIDER,
+                "New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). Passwords are #49; volumes and recovery records are not offered yet.",
             ),
             not_offered(
                 O::Rewrite,
@@ -950,7 +950,7 @@ pub const RECORDS: &[FormatRecord] = &[
         ],
         codecs: RAR_CODECS,
         pending: &[83, 84, 49, 417],
-        boundary: "Reading, testing and extracting RAR 1.3 to 7. Passwords are #49, volumes #84, links #417, creating, editing and repair #83.",
+        boundary: "Reading, testing and extracting RAR 1.3 to 7, and creating RAR 4 and RAR 5. Passwords are #49, volumes #84, links #417, editing and repair #83.",
     },
     pending(
         "ar",
@@ -1320,9 +1320,9 @@ const RAR_CODECS: &[CodecRecord] = &[
     CodecRecord {
         id: "stored",
         decode: S::Partial,
-        encode: S::Planned,
+        encode: S::Partial,
         evidence: None,
-        pending: &[83],
+        pending: &[],
         note: RAR_DECODES,
     },
     CodecRecord {
@@ -1352,18 +1352,18 @@ const RAR_CODECS: &[CodecRecord] = &[
     CodecRecord {
         id: "rar29",
         decode: S::Partial,
-        encode: S::Planned,
+        encode: S::Partial,
         evidence: None,
-        pending: &[83],
-        note: "RAR 2.9 to 4 compression: LZ with RarVM filters, and PPMd.",
+        pending: &[],
+        note: "RAR 2.9 to 4 compression: LZ with RarVM filters, and PPMd. New RAR 4 archives use it.",
     },
     CodecRecord {
         id: "rar5",
         decode: S::Partial,
-        encode: S::Planned,
+        encode: S::Partial,
         evidence: None,
-        pending: &[83],
-        note: "RAR 5 compression with its x86, ARM and delta filters.",
+        pending: &[403],
+        note: "RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes; levels 3 to 5 still take longer than RAR (#403).",
     },
     CodecRecord {
         id: "rar7",

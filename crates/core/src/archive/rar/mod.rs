@@ -18,9 +18,16 @@
 //! one decoder session, so a solid archive is decoded once from its start
 //! rather than once per member. See [`stream`].
 
+mod create;
 mod stream;
 #[cfg(test)]
 mod tests;
+
+pub(in crate::archive) use create::new_rar_destination;
+pub use create::{
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RarVersion, RarWriteOptions,
+    SOLID_RAR4_WARNING, check_rar_creation, create_rar,
+};
 
 use std::fmt::Write as _;
 use std::fs::File;
@@ -61,7 +68,8 @@ const SIGNATURE_RAR13: &[u8] = b"RE~^";
 const SIGNATURE_RAR15: &[u8] = b"Rar!\x1a\x07\x00";
 const SIGNATURE_RAR5: &[u8] = b"Rar!\x1a\x07\x01\x00";
 
-const READ_OPERATIONS: &[ArchiveCapability] = &[
+const OPERATIONS: &[ArchiveCapability] = &[
+    ArchiveCapability::Create,
     ArchiveCapability::List,
     ArchiveCapability::Info,
     ArchiveCapability::Preview,
@@ -91,17 +99,23 @@ fn variant() -> FormatCapabilities {
         id: RAR_FORMAT.into(),
         label: "RAR".into(),
         extension: "rar".into(),
-        operations: READ_OPERATIONS.to_vec(),
+        operations: OPERATIONS.to_vec(),
         preview_compression: codecs.clone(),
         extraction_compression: codecs,
-        write_compression: Vec::new(),
+        write_compression: ["stored", RarVersion::Rar4.codec(), RarVersion::Rar5.codec()]
+            .map(str::to_owned)
+            .to_vec(),
         // Encrypted entries are listed and refused until passwords (#49).
         encrypted_content: false,
         // A volume set is refused until #84 resolves its parts.
         multi_disk: false,
         solid_streams: true,
-        metadata_policies: vec![RAR_EXTRACT_POLICY, RAR_EXTRACT_WITH_METADATA_POLICY],
-        write: false,
+        metadata_policies: vec![
+            RAR_CREATE_POLICY,
+            RAR_EXTRACT_POLICY,
+            RAR_EXTRACT_WITH_METADATA_POLICY,
+        ],
+        write: true,
     }
 }
 

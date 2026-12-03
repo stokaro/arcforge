@@ -3,7 +3,7 @@
 //! allocation/range boundaries; the dependency owns ZIP metadata and decoding.
 
 mod added;
-pub(in crate::archive) use added::copy_verified;
+pub(in crate::archive) use added::{VerifiedFile, copy_verified, verify_directory};
 mod create;
 
 pub(super) use create::{

@@ -117,3 +117,135 @@ fn a_later_file_of_a_solid_archive_extracts_alone() {
     assert!(text.starts_with("Field Notes\n===========\n"), "{text}");
     assert!(!output.join("Field Notes/Data/readings.csv").exists());
 }
+
+fn create(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("create")
+        .args(args)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .expect("run create without a display")
+}
+
+#[test]
+fn create_writes_rar5_and_rar4_archives_that_reopen_and_extract() {
+    let fixture = Fixture::new();
+    let official = field_notes(&fixture);
+    let source = fixture.0.join("source");
+    success(extract(&official, &source, &[]));
+    let folder = source.join("Field Notes");
+    let folder = folder.to_str().unwrap();
+    for (format, level, solid) in [
+        ("rar", "3", false),
+        ("rar4", "5", true),
+        ("rar", "0", false),
+    ] {
+        let output = fixture.0.join(format!("{format}-{level}-{solid}.rar"));
+        let target = output.to_str().unwrap();
+        let mut args = vec![
+            "--output", target, "--format", format, "--level", level, "--json",
+        ];
+        if solid {
+            args.push("--solid");
+        }
+        args.extend(["--", folder]);
+        let created = create(&args);
+        assert!(
+            created.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&created.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
+        assert_eq!(report["kind"], "create");
+        assert_eq!(report["data"]["report"]["files"], FILES.len());
+        assert_eq!(
+            report["data"]["report"]["format"],
+            if format == "rar4" { "rar4" } else { "rar5" }
+        );
+        // Only solid RAR 4 warns, about readers built on libarchive (#404).
+        let warnings = report["data"]["warnings"].as_array().unwrap();
+        assert_eq!(
+            warnings.len(),
+            usize::from(format == "rar4" && solid),
+            "{args:?}"
+        );
+
+        let info = success(cli("info", &output, &["--json"]));
+        assert_eq!(info["data"]["capabilities"]["provider"], "rars");
+        let tested = success(cli("test", &output, &["--json"]));
+        assert_eq!(tested["data"]["report"]["outcome"], "verified", "{args:?}");
+        let extracted = fixture.0.join(format!("out-{format}-{level}-{solid}"));
+        success(extract(&output, &extracted, &[]));
+        for (name, size, crc) in FILES {
+            let written = fs::read(extracted.join(name)).unwrap();
+            assert_eq!(written.len() as u64, size, "{args:?} {name}");
+            assert_eq!(crc32(&written), crc, "{args:?} {name}");
+        }
+    }
+
+    // The text output names the settings and carries the same warning.
+    let output = fixture.0.join("text.rar");
+    let text = create(&[
+        "--output",
+        output.to_str().unwrap(),
+        "--format",
+        "rar4",
+        "--solid",
+        "--",
+        folder,
+    ]);
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains(": RAR 4 · Normal · Solid, "), "{text}");
+    assert!(
+        text.contains("Warning: Programs built on libarchive"),
+        "{text}"
+    );
+}
+
+#[test]
+fn create_refuses_rar_options_it_cannot_honor_before_writing() {
+    let fixture = Fixture::new();
+    let input = fixture.0.join("a.txt");
+    fs::write(&input, b"a").unwrap();
+    let output = fixture.0.join("out.rar");
+    let target = output.to_str().unwrap();
+    let input = input.to_str().unwrap();
+    for (args, message) in [
+        (
+            vec!["--format", "rar", "--level", "6"],
+            "RAR --level must be an integer from 0 to 5",
+        ),
+        (vec!["--solid"], "--solid applies to RAR only"),
+        (
+            vec!["--format", "gzip", "--solid"],
+            "--solid applies to RAR only",
+        ),
+        (
+            vec!["--format", "rar4", "--compression", "stored"],
+            "apply to ZIP only",
+        ),
+    ] {
+        let mut all = args.clone();
+        all.extend(["--output", target, "--", input]);
+        let result = create(&all);
+        assert_eq!(result.status.code(), Some(2), "{args:?}");
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(said.contains(message), "{args:?}: {said}");
+        assert!(!output.exists(), "{args:?}");
+    }
+    let separate = create(&[
+        "--format",
+        "rar",
+        "--separate-into",
+        fixture.0.to_str().unwrap(),
+        "--",
+        input,
+    ]);
+    assert_eq!(separate.status.code(), Some(2));
+}

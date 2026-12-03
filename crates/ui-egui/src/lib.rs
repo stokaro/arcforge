@@ -1893,14 +1893,12 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::CreateSources { folders: true } => {
                     "Choose Folders for New Archive".into()
                 }
-                NativePickerPurpose::CreateDestination { separate: false } => self
-                    .new_archive
-                    .as_ref()
-                    .and_then(new_archive::NewArchive::stream_destination)
-                    .map_or_else(
+                NativePickerPurpose::CreateDestination { separate: false } => {
+                    self.new_archive.as_ref().map_or_else(
                         || "Create ZIP Archive".into(),
-                        |(format, _)| format!("Create {} File", format.name()),
-                    ),
+                        |creation| creation.destination_panel().0,
+                    )
+                }
                 NativePickerPurpose::CreateDestination { separate: true } => {
                     "Choose Folder for New ZIP Archives".into()
                 }
@@ -1967,22 +1965,15 @@ impl ArchiveWorkspace {
                     Files { multiple: false }
                 }
                 NativePickerPurpose::CreateDestination { separate: false } => {
-                    match self
+                    let (_, label, extension, name) = self
                         .new_archive
                         .as_ref()
-                        .and_then(new_archive::NewArchive::stream_destination)
-                    {
-                        Some((format, name)) => {
-                            filter = Some((format.label().into(), format.extension().into()));
-                            Save { name }
-                        }
-                        None => {
-                            filter = Some(("ZIP archive".into(), "zip".into()));
-                            Save {
-                                name: "Untitled.zip".into(),
-                            }
-                        }
-                    }
+                        .map(new_archive::NewArchive::destination_panel)
+                        .unwrap_or_else(|| {
+                            (String::new(), "ZIP archive", "zip", "Untitled.zip".into())
+                        });
+                    filter = Some((label.into(), extension.into()));
+                    Save { name }
                 }
                 NativePickerPurpose::SaveAs => {
                     let (Some(document), Some(format)) = (&self.document, save_format) else {

@@ -451,6 +451,46 @@ compresses one file as a single-file stream instead of a ZIP; see
 [single-file streams](streams.md#writing). New Archive offers the same formats
 under Compression Options when exactly one file is selected.
 
+#### RAR archives
+
+`create --format rar --output FILE -- PATH...` writes a RAR 5 archive and
+`--format rar4` the RAR 2.9 to 4 format, for readers older than RAR 5.
+`--level 0` stores the files; levels 1 to 5 are RAR's Fastest, Fast, Normal
+(the default), Good and Best. `--solid` compresses the files as one stream,
+as `rar -s` does: similar files take less space, and opening or extracting
+one file decodes the files before it. New Archive offers the same choices
+under **Compression Options > RAR Archive…**, one dialog each for the format,
+the level and solid compression. One ZIP per Input writes ZIPs only.
+
+```sh
+arcforge-cli create --output project.rar --format rar --solid -- notes.txt project
+arcforge-cli create --output old-readers.rar --format rar4 --level 5 -- project
+```
+
+The inputs are planned and checked as for a ZIP: links and devices are
+skipped in the review, and each file is reopened and must keep the planned
+identity, size and modification time while rars reads it. A file that rars
+reads twice must give the same bytes both times. The archive is written into a
+stage next to its destination, then decoded completely with rars, which checks
+every entry against its stored checksum; each entry must also have the planned
+name, kind and size and decode to the CRC32 that was read from disk. Only then
+is the stage opened as the new document and published under the chosen name.
+The ZIP write limits do not apply, as for a stream: the work has no time or
+size limit, shows progress and stops when cancelled.
+
+Each entry keeps its modification time and Unix permission bits, and the
+archive records Unix as the system that made it. RAR 5 keeps the time to the
+nanosecond; RAR 4 keeps local time in 2-second steps from 1980 to 2107 and
+leaves out a time outside that range. Ownership, other times and extended
+attributes are not stored. Encryption (#49), volumes (#84) and recovery
+records are not offered yet.
+
+Choosing solid RAR 4 shows a warning, in the dialog, the review and the CLI
+output: programs built on libarchive, such as `tar.exe` on Windows, cannot open
+solid RAR 4 archives (#404). The text lives in one constant,
+`arcforge_core::archive::rar::SOLID_RAR4_WARNING`, and changes when a
+libarchive release reads them. It does not block creation.
+
 The first command previews the planned names, directories, skipped inputs,
 and the modification time and projected ZIP mode for each file or folder to be written.
 Path arguments retain their native representation. The writer uses portable

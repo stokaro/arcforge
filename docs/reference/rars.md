@@ -145,6 +145,25 @@ already owns instead; storing `true` in it is the same as `cancel()`, and
 - Upstream: to be offered with the provider; it adds one constructor and
   changes no behavior.
 
+### Write into a file the caller publishes
+
+`Builder::write_to_path` stages, renames and replaces the output itself.
+ArcForge publishes new archives through its own stage, which it verifies and
+then links to the chosen name without replacing anything, so it needs rars to
+write into a file it already created. `Builder::write_to` takes any writer,
+but then rars cannot seek back to fill in headers: stored members are read
+twice and large legacy members go through a spool. `Builder::write_to_file`
+takes an open file and writes exactly as `write_to_path` does, without the
+staging and rename.
+
+- Files: `src/builder.rs`.
+- Tests: the RAR creation tests in ArcForge's
+  `crates/core/src/archive/rar/tests.rs`, and official UnRAR 6.24 testing and
+  extracting archives written in every level, format and solid mode.
+- Issue: #83.
+- Upstream: to be offered with the provider; it adds one method around the
+  existing private file path and changes no behavior.
+
 ### Manifest
 
 `Cargo.toml` registers the three new test targets, since the published

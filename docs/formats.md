@@ -413,7 +413,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### RAR (`rar`)
 
-Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Reading, testing and extracting RAR 1.3 to 7. Passwords are #49, volumes #84, links #417, creating, editing and repair #83.
+Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Reading, testing and extracting RAR 1.3 to 7, and creating RAR 4 and RAR 5. Passwords are #49, volumes #84, links #417, editing and repair #83.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -424,7 +424,7 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 | raw_extract | partial |  | Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Encrypted files need passwords (#49); links, hard links and file copies are listed and not written (#417). |
 | transformed_export | unsupported |  | RAR stores each payload as a file; there is no decoded or converted representation to export. |
 | test | partial |  | Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one; a RAR 5 link is verified by its header. Encrypted files are reported as needing a password (#49). |
-| create | planned | #83 | rars writes RAR 4 and RAR 5 archives; New Archive and the CLI do not offer it yet. |
+| create | partial |  | New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). Passwords are #49; volumes and recovery records are not offered yet. |
 | rewrite | planned | #83, #402 | rars renames, deletes, adds, sets comments and locks; Save does not offer it yet. |
 | repair | planned | #83 | rars rebuilds damaged data from a recovery record; Repair is not offered yet. Writing a recovery record into a new archive is part of creating it, not repair. |
 
@@ -439,12 +439,12 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | planned | #83 | Decoded by rars within the extraction output, read and time limits; checked against the entry's CRC32 or BLAKE2sp. |
+| stored | partial | partial |  | Decoded by rars within the extraction output, read and time limits; checked against the entry's CRC32 or BLAKE2sp. |
 | rar13 | partial | unsupported |  | RAR 1.3 and 1.4 compression; no current RAR writes it. |
 | rar15 | partial | unsupported |  | RAR 1.5 compression; no current RAR writes it. |
 | rar20 | partial | unsupported |  | RAR 2.0 compression, with audio and multimedia filters; no current RAR writes it. |
-| rar29 | partial | planned | #83 | RAR 2.9 to 4 compression: LZ with RarVM filters, and PPMd. |
-| rar5 | partial | planned | #83 | RAR 5 compression with its x86, ARM and delta filters. |
+| rar29 | partial | partial |  | RAR 2.9 to 4 compression: LZ with RarVM filters, and PPMd. New RAR 4 archives use it. |
+| rar5 | partial | partial | #403 | RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes; levels 3 to 5 still take longer than RAR (#403). |
 | rar7 | partial | planned | #83, #405 | RAR 7 compression. Dictionaries up to 4 GiB are read, as official RAR allows by default; a larger one is refused for its entry (#405). |
 
 ## Pending formats
