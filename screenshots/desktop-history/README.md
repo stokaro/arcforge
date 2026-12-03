@@ -49,3 +49,53 @@ The job used the [development bundle](https://github.com/stokaro/arcforge/action
 [Keyboard capture trace](windows-server-2025-x64/keyboard-trace.json) · [Completed input trace](windows-server-2025-x64/history.json) · [Application provenance](windows-server-2025-x64/application.json)
 
 The keyboard capture run stopped at the second pointer open of Go. The completed run proved selecting the initial native popup with the mouse and reopening by mnemonic. Its focus assertion occurs before the mnemonic path, which explains the distinct query in frame 06. The attached menu-bar fallback, Windows 11 consumer edition, ARM64, and other scale settings require their own runs.
+
+## GNOME Shell and Plasma Wayland ARM64
+
+Both sessions ran the ordinary Linux ARM64 development bundle from
+`845efd8e240ecf54c4c6b4f03dd963b98a180554`. Its build record marked the
+source clean, and the downloaded archive matched its SHA-256 sidecar.
+[CI package and evidence](https://github.com/stokaro/arcforge/actions/runs/47098059289#artifacts)
+
+Ubuntu 24.04 ran GNOME Shell 46.0 and Mutter 46.2 in a nested Wayland
+session with a 1440 × 900 logical output. Debian 13.8 ran Plasma 6.3.6
+and KWin Wayland 6.3.6 inside Weston 14.0.2 with a 1440 × 900 KWin
+output. Both sessions used light appearance, software rendering, and
+scale 1 over a 1600 × 1000 Xvfb desktop at 96 DPI. The original captures
+include both the desktop and actual window chrome.
+
+| Action | GNOME Shell | Plasma |
+| --- | --- | --- |
+| Release the side Back and Forward buttons | Unverified. See the input limits below. | XTEST button 8 arrived as Wayland 275 and button 9 as 276. Pressing either kept the open folder. Releasing it moved exactly one step. [Back](plasma-wayland-arm64/01-mouse-back.png) · [Forward](plasma-wayland-arm64/02-mouse-forward.png) |
+| Open Go with Alt+G at the history tip | Back is enabled and Forward is disabled. [Menu](gnome-wayland-arm64/03-go-menu.png) | Back is enabled and Forward is disabled. [Menu](plasma-wayland-arm64/03-go-menu.png) |
+| Choose Back from Go | Alpha replaces Beta. [Alpha](gnome-wayland-arm64/04-go-back.png) | Alpha replaces Beta. [Alpha](plasma-wayland-arm64/04-go-back.png) |
+| Use Alt+Left and Alt+Right | Both shortcuts move between the expected folders. [Beta](gnome-wayland-arm64/05-keyboard-forward.png) | Both shortcuts move between the expected folders. [Beta](plasma-wayland-arm64/05-keyboard-forward.png) |
+| Search for `marker`, try Alt+Left, then open and dismiss Go | Beta and the focused query survive Escape. [Search restored](gnome-wayland-arm64/06-focused-search.png) | Beta and the focused query survive Escape. [Search restored](plasma-wayland-arm64/06-focused-search.png) |
+
+The replay sent XTEST input to the nested desktop. ArcForge ran with
+`DISPLAY` unset. Wayland input was observed on the application connection.
+AT-SPI identified the table rows and focused search field. The composed
+frames show the current breadcrumb and the same marker rows. All runs
+preserved the source ZIP byte for byte.
+
+[GNOME replay results](gnome-wayland-arm64/history.json) · [Plasma replay results](plasma-wayland-arm64/history.json)
+
+Replay in a disposable nested session with a fresh output directory and
+the bundled ARM64 application. Enable AT-SPI in the desktop session.
+The probe uses Python with `pyatspi`, XTEST through libXtst and xdotool,
+ImageMagick, and Tesseract. Use the outer session's `DISPLAY` and the
+inner session's `WAYLAND_DISPLAY`. The probe removes `DISPLAY` before
+launching ArcForge.
+
+```sh
+python3 scripts/check_wayland_history.py /path/to/arcforge /path/to/plasma-capture
+python3 scripts/check_wayland_history.py /path/to/arcforge /path/to/gnome-capture --keys-only
+```
+
+Nested Mutter forwarded outer X11 button 8 as code 283 in the Wayland
+trace. [Recorded button code](gnome-wayland-arm64/nested-side-button.json)
+The virtual-monitor probe did not reliably establish the target
+folder for its side-button test. GNOME side-button behavior with native
+hardware remains unverified. Plasma evidence covers the compositor and
+application route from injected XTEST buttons. It leaves particular
+mouse models and driver mappings outside the replay.
