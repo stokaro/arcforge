@@ -199,7 +199,6 @@ impl ArchiveWorkspace {
     }
 
     /// The alert has been presented and has not closed yet.
-    #[cfg(feature = "native-capture")]
     pub(super) fn open_failure_on_screen(&self) -> bool {
         matches!(self.open_failure, Some(Pending::Asking { .. }))
     }
@@ -211,7 +210,8 @@ impl ArchiveWorkspace {
         parent: &W,
         context: &egui::Context,
     ) {
-        if matches!(self.open_failure, Some(Pending::Ask(_)))
+        if self.native_picker.is_none()
+            && matches!(self.open_failure, Some(Pending::Ask(_)))
             && let Some(Pending::Ask(failed)) = self.open_failure.take()
         {
             let actions = self.failure_actions(&failed);

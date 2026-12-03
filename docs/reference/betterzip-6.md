@@ -343,7 +343,10 @@ platform's own save prompt rather than one shared layout.
   The [labwc Wayland reproduction](../../screenshots/kde-alerts/README.md#archive-report-modality-on-labwc-wayland)
   shows a parent row click reaching ArcForge while the Qt integrity report
   is open. The workspace holds archive input until it receives the report's
-  answer, including when a compositor forwards the click.
+  answer, including when a compositor forwards the click. The same guard
+  applies to open-failure reports. An active chooser can finish before a
+  report opens, and queued pickers are canceled while the report is visible.
+  [Plasma Wayland failure and recovery replay](../../screenshots/zip-open-failure/README.md#plasma-wayland-open-failure-and-recovery)
   Debian 13 packages the external modality fix in KWindowSystem 6.13.0.
   The companion detects the backported package at configuration time.
   A [nested Plasma Wayland replay](../../screenshots/kde-alerts/README.md#debian-13-plasma-wayland)

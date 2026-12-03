@@ -1487,7 +1487,7 @@ impl ArchiveWorkspace {
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
         if self.write_limits_dialog.is_some()
             || self.reset_settings_dialog.is_some()
-            || self.test_alert_on_screen()
+            || self.file_report_on_screen()
             || self.native_open_path_draft().is_some()
         {
             return;
@@ -1836,6 +1836,7 @@ impl ArchiveWorkspace {
             && let Some(purpose) = self.native_picker_request.take()
         {
             if self.file_job_active()
+                || self.file_report_on_screen()
                 || self.edit_pending
                 || self
                     .transition
@@ -2064,6 +2065,9 @@ impl ArchiveWorkspace {
         });
         if let Some((generation, purpose, paths)) = completed {
             self.native_picker = None;
+            if matches!(self.open_failure, Some(open_failure::Pending::Ask(_))) {
+                context.request_repaint();
+            }
             // A later drop/open/close takes precedence over an older chooser.
             // Cancellation leaves the document, selection, preview and worker untouched.
             if generation == self.generation && !self.file_job_active() {
@@ -2228,7 +2232,7 @@ impl ArchiveWorkspace {
             self.dispatch_command(WorkspaceCommand::OpenSettings, ui.ctx());
         }
         if !self.native_toolbar_attached
-            && !self.test_alert_on_screen()
+            && !self.file_report_on_screen()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::B))
         {
             self.show_sidebar = !self.show_sidebar;
@@ -2428,7 +2432,7 @@ impl ArchiveWorkspace {
             .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
             && self.native_open_path_draft().is_none()
-            && !self.test_alert_on_screen()
+            && !self.file_report_on_screen()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             if self.marquee.is_some() {
@@ -3933,9 +3937,14 @@ impl ArchiveWorkspace {
         self.workspace_idle() && !self.blocks_selection
     }
 
+    /// Some compositors still route input to the workspace behind a native report.
+    fn file_report_on_screen(&self) -> bool {
+        self.open_failure_on_screen() || self.test_alert_on_screen()
+    }
+
     fn workspace_idle(&self) -> bool {
         !self.file_job_active()
-            && !self.test_alert_on_screen()
+            && !self.file_report_on_screen()
             && !self.edit_pending
             // A transition's save or Save panel is busy on its own account.
             && self
@@ -3963,7 +3972,7 @@ impl ArchiveWorkspace {
             || self.reset_settings_dialog.is_some()
             || self.extraction.metadata_review.is_some()
             || self.save_review.is_some()
-            || self.test_alert_on_screen()
+            || self.file_report_on_screen()
         {
             true
         } else if self.filename_review.applying {

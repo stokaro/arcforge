@@ -1,0 +1,61 @@
+Wayland protocol excerpts from the Plasma replay. Matching export handles use local aliases.
+
+Baseline, compositor trace. The native report imports the application window and acquires keyboard focus.
+[1069757.665] zxdg_exporter_v2#47.export_toplevel(new id zxdg_exported_v2#45, wl_surface#28)
+[1069757.673]  -> zxdg_exported_v2#45.handle("<parent-handle-1>")
+[1069848.758] xdg_toplevel#46.set_title("ArcForge")
+[1069848.783] zxdg_importer_v2#48.import_toplevel(new id zxdg_imported_v2#49, "<parent-handle-1>")
+[1069848.786] zxdg_imported_v2#49.set_parent_of(wl_surface#36)
+[1069848.800] xdg_dialog_v1#51.set_modal()
+[1069850.316]  -> wl_keyboard#41.leave(19, wl_surface#28)
+[1069850.718]  -> wl_keyboard#26.enter(21, wl_surface#36, array[0])
+
+Baseline, compositor trace. Clicking Open in the parent window shows a file chooser and takes focus from the report.
+[1073155.155] zxdg_exporter_v2#49.export_toplevel(new id zxdg_exported_v2#47, wl_surface#28)
+[1073155.168]  -> zxdg_exported_v2#47.handle("<parent-handle-2>")
+[1073175.508] xdg_toplevel#49.set_title("Open archive")
+[1073175.562] zxdg_imported_v2#52.set_parent_of(wl_surface#42)
+[1073186.460]  -> wl_keyboard#26.leave(41, wl_surface#36)
+[1073186.586]  -> wl_keyboard#26.enter(43, wl_surface#42, array[0])
+
+Fixed, compositor trace. The native report imports the parent and acquires keyboard focus.
+[1557601.809] zxdg_exporter_v2#47.export_toplevel(new id zxdg_exported_v2#45, wl_surface#28)
+[1557601.824]  -> zxdg_exported_v2#45.handle("<parent-handle-3>")
+[1557685.869] xdg_toplevel#46.set_title("ArcForge")
+[1557685.898] zxdg_importer_v2#48.import_toplevel(new id zxdg_imported_v2#49, "<parent-handle-3>")
+[1557685.901] zxdg_imported_v2#49.set_parent_of(wl_surface#36)
+[1557685.914] xdg_dialog_v1#51.set_modal()
+[1557687.914]  -> wl_keyboard#39.leave(19, wl_surface#28)
+[1557687.942]  -> wl_keyboard#26.enter(21, wl_surface#36, array[0])
+
+Fixed, ArcForge client trace. The parent receives the test click on Open.
+[1559649.780] wl_pointer#43.button(37, 1028056833, 272, 1)
+[1559735.204] wl_pointer#23.button(38, 1028056918, 272, 0)
+
+Fixed, compositor trace. Escape (evdev 1) returns focus to the parent. The replay observed no chooser before dismissal.
+[1560690.394]  -> wl_keyboard#26.key(39, 1028057873, 1, 1)
+[1560690.962]  -> wl_keyboard#26.leave(40, wl_surface#36)
+[1560691.001]  -> wl_keyboard#39.enter(43, wl_surface#28, array[4])
+
+Fixed, compositor trace. Ctrl+O after dismissal opens the native picker and transfers focus.
+[1561310.581]  -> wl_keyboard#39.key(49, 1028058494, 24, 1)
+[1561328.928] zxdg_exporter_v2#49.export_toplevel(new id zxdg_exported_v2#47, wl_surface#28)
+[1561328.937]  -> zxdg_exported_v2#47.handle("<parent-handle-4>")
+[1561366.707] xdg_toplevel#48.set_title("Open archive")
+[1561366.771] zxdg_importer_v2#50.import_toplevel(new id zxdg_imported_v2#51, "<parent-handle-4>")
+[1561366.774] zxdg_imported_v2#51.set_parent_of(wl_surface#42)
+[1561377.037]  -> wl_keyboard#39.leave(55, wl_surface#28)
+[1561377.162]  -> wl_keyboard#26.enter(57, wl_surface#42, array[0])
+
+Fixed, compositor trace. Reopening the fixture presents the report again. Return (evdev 28) runs Scan for Entries.
+[1562497.018] zxdg_exporter_v2#51.export_toplevel(new id zxdg_exported_v2#49, wl_surface#28)
+[1562497.027]  -> zxdg_exported_v2#49.handle("<parent-handle-5>")
+[1562570.391] xdg_toplevel#46.set_title("ArcForge")
+[1562570.422] zxdg_importer_v2#48.import_toplevel(new id zxdg_imported_v2#49, "<parent-handle-5>")
+[1562570.426] zxdg_imported_v2#49.set_parent_of(wl_surface#36)
+[1562570.438] xdg_dialog_v1#51.set_modal()
+[1562572.247]  -> wl_keyboard#26.enter(156, wl_surface#36, array[0])
+[1563359.001]  -> wl_keyboard#26.key(160, 1028060542, 28, 1)
+[1563359.499]  -> wl_keyboard#26.leave(163, wl_surface#36)
+[1563359.529]  -> wl_keyboard#39.enter(166, wl_surface#28, array[4])
+[1563415.141] xdg_toplevel#31.set_title("Download.zip — ArcForge")

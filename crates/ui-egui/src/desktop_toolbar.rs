@@ -30,6 +30,9 @@ impl ArchiveWorkspace {
             .exact_size(height + if search { 36.0 } else { 0.0 })
             .frame(Frame::NONE.fill(chrome_color(ui)))
             .show(ui, |ui| {
+                if self.file_report_on_screen() {
+                    ui.disable();
+                }
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if controls {
                     Frame::NONE

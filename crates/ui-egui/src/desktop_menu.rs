@@ -521,6 +521,10 @@ impl ArchiveWorkspace {
             )
             .show(ui, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| {
+                    let report_on_screen = self.file_report_on_screen();
+                    if report_on_screen {
+                        ui.disable();
+                    }
                     let headings: Vec<_> = menus
                         .iter()
                         .filter_map(|entry| {
@@ -539,7 +543,14 @@ impl ArchiveWorkspace {
                             })
                         })
                         .collect();
-                    self.show_desktop_menu_popups(ui, &headings, keyboard_available);
+                    if report_on_screen {
+                        for heading in &headings {
+                            egui::Popup::close_id(ui.ctx(), heading.popup_id());
+                        }
+                        restore_menu_keyboard_focus(ui.ctx());
+                    } else {
+                        self.show_desktop_menu_popups(ui, &headings, keyboard_available);
+                    }
                 });
             });
     }
