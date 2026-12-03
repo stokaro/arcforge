@@ -5,7 +5,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | Topic | Evidence |
 | --- | --- |
 | [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows title band and Windows Server 2025 clean-start Files toggle, and Linux light and dark client scenes |
-| [Archive history shortcuts](desktop-history/README.md) | Go menu labels, native key events, archive folder navigation, and focused Search coverage |
+| [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Plasma Wayland |
 | [Linux application menu keyboard access](desktop-menu-keyboard/README.md) | F10, Alt access keys, pointer switching, Search focus, and archive row menu priority |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
 | [Archive Paste and the system clipboard](archive-paste-clipboard/README.md) | Openbox X11 and Plasma Wayland Edit → Paste and Ctrl+V before and after replacing the clipboard |

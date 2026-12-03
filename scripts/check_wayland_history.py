@@ -1,0 +1,295 @@
+"""Exercise archive history in a disposable Wayland desktop nested under X11."""
+
+import argparse
+import csv
+import ctypes
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+import zipfile
+
+import pyatspi
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("application", type=Path)
+parser.add_argument("output", type=Path)
+parser.add_argument("--keys-only", action="store_true", help="Run the menu and keyboard scenes without X11 side buttons.")
+args = parser.parse_args()
+if os.environ.get("XDG_SESSION_TYPE") != "wayland" or not all(
+    os.environ.get(variable) for variable in ("DISPLAY", "WAYLAND_DISPLAY")
+):
+    parser.error("Use a disposable Wayland desktop nested in an outer X11 session.")
+
+out = args.output.resolve()
+out.mkdir(parents=True, exist_ok=True)
+desktop = pyatspi.Registry.getDesktop(0)
+settings = out / "portable"
+settings.mkdir()
+(settings / "settings.json").write_text(json.dumps({
+    "appearance": "light",
+    "window": {"width": 1280, "height": 780},
+    "pane_sizes": {"favorites": 200, "inspector": 310},
+}) + "\n")
+
+fixture = out / "Navigation.zip"
+members = ("RootMarker.txt", "Alpha/AlphaMarker.txt", "Alpha/Beta/BetaMarker.txt")
+with zipfile.ZipFile(fixture, "x") as archive:
+    for name in members:
+        record = zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0))
+        archive.writestr(record, b"ArcForge synthetic navigation marker.\n")
+digest = hashlib.sha256(fixture.read_bytes()).digest()
+
+protocol = out / "wayland-client.log"
+pointer_events = re.compile(rb"wl_pointer[@#]\d+\.button\(\d+,\s*\d+,\s*(\d+),\s*([01])\)")
+desktop_name = os.environ["XDG_CURRENT_DESKTOP"]
+results = {"status": "failed", "desktop": desktop_name, "stages": []}
+
+
+def walk(node, depth=0):
+    yield node
+    if depth < 14:
+        for index in range(min(node.childCount, 200)):
+            try:
+                child = node.getChildAtIndex(index)
+                if child is not None:
+                    yield from walk(child, depth + 1)
+            except (RuntimeError, LookupError):
+                continue
+
+
+def find(root, text, roles=()):
+    if root is not None:
+        return next((node for node in walk(root)
+                     if node.name == text and (not roles or node.getRoleName() in roles)), None)
+
+
+def wait(description, predicate):
+    until = time.monotonic() + 15
+    while time.monotonic() < until:
+        if result := predicate():
+            return result
+        time.sleep(0.10)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+def snapshot(name):
+    file = out / (name + ".png")
+    subprocess.run(["import", "-window", "root", str(file)], check=True, timeout=8)
+    return file
+
+
+def keys(*names):
+    subprocess.run(["xdotool", "key", "--clearmodifiers", *names], check=True)
+
+
+def position(word, min_x=220, min_y=105, max_y=800):
+    def locate():
+        image = snapshot("pointer-target")
+        data = subprocess.check_output(
+            ["tesseract", str(image), "stdout", "--psm", "11", "tsv"],
+            text=True, stderr=subprocess.DEVNULL, timeout=8,
+        )
+        for token in csv.DictReader(data.splitlines(), delimiter="\t"):
+            if token["text"].casefold() == word.casefold():
+                x, y = int(token["left"]), int(token["top"])
+                if min_x < x < 1110 and min_y < y < max_y:
+                    return (x + int(token["width"]) // 2, y + int(token["height"]) // 2)
+        return None
+
+    return wait(f"{word} in the composed archive outline", locate)
+
+
+class Xtest:
+    def __init__(self):
+        self.x11 = ctypes.CDLL("libX11.so.6")
+        self.test = ctypes.CDLL("libXtst.so.6")
+        self.x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        self.x11.XOpenDisplay.restype = ctypes.c_void_p
+        self.x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        self.x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        self.test.XTestFakeMotionEvent.argtypes = [
+            ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong,
+        ]
+        self.test.XTestFakeButtonEvent.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong,
+        ]
+        self.display = self.x11.XOpenDisplay(None)
+        assert self.display, "Unable to open the outer X11 test display"
+
+    def move(self, point):
+        assert self.test.XTestFakeMotionEvent(self.display, -1, *point, 0)
+        self.x11.XSync(self.display, False)
+        time.sleep(0.10)
+
+    def button(self, number, down):
+        assert self.test.XTestFakeButtonEvent(self.display, number, down, 0)
+        self.x11.XSync(self.display, False)
+
+    def double_click(self, word):
+        self.move(position(word))
+        for _ in range(2):
+            self.button(1, True)
+            time.sleep(0.055)
+            self.button(1, False)
+            time.sleep(0.095)
+
+    def close(self):
+        self.x11.XCloseDisplay(self.display)
+
+
+def pointer_observation(offset, codes, down):
+    with protocol.open("rb") as trace:
+        trace.seek(offset)
+        return next((int(button) for button, state in pointer_events.findall(trace.read())
+                     if int(button) in codes and int(state) == down), None)
+
+
+def archive_root():
+    return next((app for app in desktop if find(app, "RootMarker.txt", ("table row",))), None)
+
+
+def locations(root):
+    return [name.rsplit("/", 1)[-1] for name in members
+            if find(root, name.rsplit("/", 1)[-1], ("table row",))]
+
+
+def at_location(root, name):
+    return locations(root) == [name + "Marker.txt"]
+
+
+def require_location(root, location, capture=None):
+    wait(f"the {location} contents without other folders' markers", lambda: at_location(root, location))
+    if capture:
+        snapshot(capture)
+        results["stages"].append({"capture": capture + ".png", "only_visible_marker": location + "Marker.txt"})
+
+
+def go_items(anchor):
+    image = snapshot("go-observation")
+    x, y = anchor
+    left, top = x - 30, y + 4
+    crop = out / "go-ocr.png"
+    subprocess.run(
+        ["convert", str(image), "-crop", f"240x65+{left}+{top}", "+repage", "-resize", "300%", str(crop)],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    data = subprocess.check_output(
+        ["tesseract", str(crop), "stdout", "--psm", "6", "tsv"],
+        text=True, stderr=subprocess.DEVNULL, timeout=8,
+    )
+    found = {}
+    for token in csv.DictReader(data.splitlines(), delimiter="\t"):
+        word = token["text"].casefold()
+        if word in ("back", "forward"):
+            found[word] = (
+                left + (int(token["left"]) + int(token["width"]) // 2) // 3,
+                top + (int(token["top"]) + int(token["height"]) // 2) // 3,
+            )
+    return found if len(found) == 2 else None
+
+
+def focused_search(root):
+    for node in walk(root):
+        if node.getState().contains(pyatspi.STATE_FOCUSED) and node.getRoleName() in ("text", "entry"):
+            try:
+                editor = node.queryText()
+                return editor.getText(0, -1)
+            except NotImplementedError:
+                continue
+    return None
+
+
+home = out / "fixture-home"
+for location in ("Desktop", "Documents", "Downloads"):
+    (home / location).mkdir(parents=True)
+env = dict(os.environ, HOME=str(home), ARCFORGE_PORTABLE_HOME=str(settings), WAYLAND_DEBUG="client")
+env.pop("DISPLAY", None)
+pointer = Xtest()
+with protocol.open("w") as log:
+    app = subprocess.Popen(
+        [str(args.application.resolve()), str(fixture)], env=env, stdout=log, stderr=subprocess.STDOUT,
+    )
+    try:
+        root = wait("the root marker in the ArcForge archive table", archive_root)
+        pointer.double_click("Alpha")
+        require_location(root, "Alpha")
+        pointer.double_click("Beta")
+        require_location(root, "Beta")
+
+        # Leave the pointer in the same archive-table cell in both folders.
+        archive_point = position("BetaMarker.txt")
+        pointer.move(archive_point)
+        if not args.keys_only:
+            results["side_button_source"] = "XTEST through the nested compositor"
+            for number, codes, origin, destination, frame in (
+                (8, {275, 278}, "Beta", "Alpha", "01-mouse-back"),
+                (9, {276, 277}, "Alpha", "Beta", "02-mouse-forward"),
+            ):
+                offset = protocol.stat().st_size
+                pointer.button(number, True)
+                button = wait(f"native press for injected button {number}",
+                              lambda: pointer_observation(offset, codes, True))
+                assert at_location(root, origin), "History moved before the side button was released"
+                pointer.button(number, False)
+                wait(f"native release for injected button {number}",
+                     lambda: pointer_observation(offset, {button}, False))
+                require_location(root, destination, frame)
+                results["stages"][-1].update({
+                    "input_button": number, "wl_pointer_button": button, "origin_preserved_on_press": True,
+                })
+        anchor = position("Go", 20, 45, 205)
+        keys("alt+g")
+        items = wait("Back and Forward rendered in the Go popup", lambda: go_items(anchor))
+        snapshot("03-go-menu")
+        results["stages"].append({"capture": "03-go-menu.png", "opened_by": "Alt+G"})
+        pointer.move(items["back"])
+        pointer.button(1, True)
+        time.sleep(0.055)
+        pointer.button(1, False)
+        require_location(root, "Alpha", "04-go-back")
+        keys("alt+Right")
+        require_location(root, "Beta")
+        keys("alt+Left")
+        require_location(root, "Alpha")
+        keys("alt+Right")
+        require_location(root, "Beta", "05-keyboard-forward")
+
+        keys("ctrl+f")
+        subprocess.run(["xdotool", "type", "marker"], check=True)
+        wait("focused archive search", lambda: focused_search(root) == "marker")
+        keys("alt+Left")
+        require_location(root, "Beta")
+        assert focused_search(root) == "marker", "Back shortcut changed the search field"
+        # Keep the host pointer away from the Go entries during optical checks.
+        pointer.move(archive_point)
+        keys("alt+g")
+        wait("Go opened over archive search", lambda: go_items(anchor))
+        keys("Escape")
+        wait("unchanged archive search focus after closing Go", lambda: focused_search(root) == "marker")
+        require_location(root, "Beta", "06-focused-search")
+        results["stages"][-1]["focused_query"] = "marker"
+
+        assert hashlib.sha256(fixture.read_bytes()).digest() == digest, "The replay changed its fixture"
+        wayland = protocol.read_bytes()
+        assert b"get_xdg_surface" in wayland and b"wl_keyboard" in wayland
+        results.update(status="passed", fixture_unchanged=True, native_wayland=True)
+    except Exception as error:
+        results["failure"] = str(error)
+        snapshot("failure")
+        print(error, flush=True)
+        raise
+    finally:
+        (out / "history.json").write_text(json.dumps(results, indent=2) + "\n")
+        pointer.close()
+        if app.poll() is None:
+            app.terminate()
+            try:
+                app.wait(5)
+            except subprocess.TimeoutExpired:
+                app.kill()
+                app.wait(5)

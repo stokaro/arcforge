@@ -1,0 +1,9 @@
+{
+  "desktop": "GNOME Shell 46.0 and nested Mutter 46.2 on Ubuntu 24.04 ARM64",
+  "source_commit": "845efd8e240ecf54c4c6b4f03dd963b98a180554",
+  "event": "wl_pointer.button",
+  "outer_x11_button": 8,
+  "observed_evdev_button": 283,
+  "phase": "press",
+  "device_side_button_behavior": "unverified"
+}

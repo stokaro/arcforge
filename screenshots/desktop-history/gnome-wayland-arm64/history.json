@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "desktop": "GNOME",
+  "stages": [
+    {
+      "capture": "03-go-menu.png",
+      "opened_by": "Alt+G"
+    },
+    {
+      "capture": "04-go-back.png",
+      "only_visible_marker": "AlphaMarker.txt"
+    },
+    {
+      "capture": "05-keyboard-forward.png",
+      "only_visible_marker": "BetaMarker.txt"
+    },
+    {
+      "capture": "06-focused-search.png",
+      "only_visible_marker": "BetaMarker.txt",
+      "focused_query": "marker"
+    }
+  ],
+  "fixture_unchanged": true,
+  "native_wayland": true
+}

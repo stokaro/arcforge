@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "desktop": "KDE",
+  "stages": [
+    {
+      "capture": "01-mouse-back.png",
+      "only_visible_marker": "AlphaMarker.txt",
+      "input_button": 8,
+      "wl_pointer_button": 275,
+      "origin_preserved_on_press": true
+    },
+    {
+      "capture": "02-mouse-forward.png",
+      "only_visible_marker": "BetaMarker.txt",
+      "input_button": 9,
+      "wl_pointer_button": 276,
+      "origin_preserved_on_press": true
+    },
+    {
+      "capture": "03-go-menu.png",
+      "opened_by": "Alt+G"
+    },
+    {
+      "capture": "04-go-back.png",
+      "only_visible_marker": "AlphaMarker.txt"
+    },
+    {
+      "capture": "05-keyboard-forward.png",
+      "only_visible_marker": "BetaMarker.txt"
+    },
+    {
+      "capture": "06-focused-search.png",
+      "only_visible_marker": "BetaMarker.txt",
+      "focused_query": "marker"
+    }
+  ],
+  "side_button_source": "XTEST through the nested compositor",
+  "fixture_unchanged": true,
+  "native_wayland": true
+}
