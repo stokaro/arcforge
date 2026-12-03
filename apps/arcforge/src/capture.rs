@@ -842,6 +842,9 @@ impl Session {
                     | Scene::NewStreamLevel
                     | Scene::NewStreamReview
                     | Scene::TestFailure => 0,
+                    // A save review that replaces a file makes Cancel the
+                    // default and first button; index 1 is Replace File.
+                    Scene::RarSaveReview => 0,
                     _ => 1,
                 };
             } else {
