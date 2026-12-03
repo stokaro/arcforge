@@ -108,7 +108,7 @@ impl std::io::Write for Digest256 {
 struct Limits {
     max_output: u64,
     max_input: u64,
-    deadline: Instant,
+    deadline: Option<Instant>,
     cancel: CancellationToken,
 }
 
@@ -117,7 +117,7 @@ impl Default for Limits {
         Self {
             max_output: 64 * 1024 * 1024,
             max_input: 64 * 1024 * 1024,
-            deadline: Instant::now() + Duration::from_secs(60),
+            deadline: Some(Instant::now() + Duration::from_secs(60)),
             cancel: CancellationToken::new(),
         }
     }
@@ -280,6 +280,20 @@ fn payload_names_drop_the_suffix_and_never_take_a_path() {
         "report.pdf.out"
     );
     assert_eq!(name(StreamFormat::Gzip, "/tmp/.gz"), "payload");
+    // Every system can extract the name: reserved characters become `_`,
+    // trailing dots and spaces go, and a device name gets a leading `_`.
+    assert_eq!(
+        name(StreamFormat::Gzip, "/tmp/backup-10:15.sql.gz"),
+        "backup-10_15.sql"
+    );
+    assert_eq!(
+        name(StreamFormat::Gzip, "/tmp/a<b>c|d?e*f\"g.gz"),
+        "a_b_c_d_e_f_g"
+    );
+    assert_eq!(name(StreamFormat::Gzip, "/tmp/con.txt.gz"), "_con.txt");
+    assert_eq!(name(StreamFormat::Gzip, "/tmp/LPT1.gz"), "_LPT1");
+    assert_eq!(name(StreamFormat::Gzip, "/tmp/name. .gz"), "name");
+    assert_eq!(name(StreamFormat::Gzip, "/tmp/...gz"), "payload");
     let long = format!("/tmp/{}.gz", "é".repeat(200));
     let bounded = name(StreamFormat::Gzip, &long);
     assert!(bounded.len() <= 255 && bounded.chars().all(|character| character == 'é'));
@@ -374,12 +388,24 @@ fn bytes_after_the_last_member_are_trailing_data() {
         StreamFailure::TrailingData { .. }
     ));
     let mut xz = corpus.get("xz/crc64.xz").bytes.clone();
+    let end = xz.len() as u64;
     xz.extend_from_slice(b"garbage!");
     assert_eq!(
         decode_all(StreamFormat::Xz, &xz).unwrap_err(),
-        StreamFailure::TrailingData { offset: None }
+        StreamFailure::TrailingData { offset: Some(end) }
     );
     assert!(decode_all(StreamFormat::Xz, &corpus.get("xz/padded.xz").bytes).is_ok());
+    // XZ padding comes in groups of four zero bytes; anything else is not
+    // part of the stream.
+    for zeros in [1, 2, 3, 5] {
+        let mut xz = corpus.get("xz/crc64.xz").bytes.clone();
+        xz.extend(std::iter::repeat_n(0, zeros));
+        assert_eq!(
+            decode_all(StreamFormat::Xz, &xz).unwrap_err(),
+            StreamFailure::TrailingData { offset: Some(end) },
+            "{zeros} zero bytes"
+        );
+    }
 }
 
 #[test]
@@ -418,7 +444,7 @@ fn input_time_and_cancellation_budgets_stop_decoding() {
         StreamFailure::limit("test input")
     );
     let late = Limits {
-        deadline: Instant::now(),
+        deadline: Some(Instant::now()),
         ..Limits::default()
     };
     assert_eq!(
@@ -785,7 +811,7 @@ fn every_writer_round_trips_deterministically_through_the_independent_decoders_c
             output_limit: "",
             max_input: u64::MAX,
             input_limit: "",
-            deadline: Instant::now() + Duration::from_secs(60),
+            deadline: Some(Instant::now() + Duration::from_secs(60)),
             time_limit: "",
             cancel: &CancellationToken::new(),
         },
@@ -911,4 +937,314 @@ fn writing_a_stream_refuses_what_it_cannot_write_faithfully() {
     assert!(create(&folder, &input, "taken.gz", gzip).is_err());
     assert_eq!(fs::read(taken).unwrap(), b"keep");
     assert!(!folder.0.join("two.gz").exists());
+}
+
+// Damage the review found, built from the independent corpus. ---------------
+
+/// The offset of an XZ file's last index and its length, from the footer.
+fn xz_index(bytes: &[u8]) -> (usize, usize) {
+    let footer = &bytes[bytes.len() - 12..];
+    let backward = u32::from_le_bytes(footer[4..8].try_into().unwrap()) as usize;
+    let size = (backward + 1) * 4;
+    (bytes.len() - 12 - size, size)
+}
+
+/// Change the uncompressed size of the only index record by one and fix the
+/// index CRC, so only the record disagrees with the block it describes.
+fn xz_with_wrong_record(bytes: &[u8]) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    let (start, size) = xz_index(&bytes);
+    let index = &mut bytes[start..start + size];
+    assert_eq!(&index[..2], &[0, 1], "one record");
+    // Skip the unpadded size; the next integer is the uncompressed size.
+    let unpadded = index[2..].iter().position(|byte| byte & 0x80 == 0).unwrap() + 1;
+    let field = 2 + unpadded;
+    assert_ne!(index[field] & 0x7f, 0x7f);
+    index[field] += 1;
+    let crc = crc32fast::hash(&index[..size - 4]);
+    index[size - 4..].copy_from_slice(&crc.to_le_bytes());
+    bytes
+}
+
+#[test]
+fn xz_checks_every_stream_and_every_index_record() {
+    let corpus = corpus();
+    let crc64 = &corpus.get("xz/crc64.xz").bytes;
+    let none = &corpus.get("xz/no-check.xz").bytes;
+    // A file is checked only when every stream in it has a check.
+    for (first, second) in [(crc64, none), (none, crc64)] {
+        let mut joined = first.clone();
+        joined.extend_from_slice(second);
+        let (decoded, _) = decode_all(StreamFormat::Xz, &joined).unwrap();
+        assert_eq!(decoded.members, 2);
+        assert!(!decoded.checked);
+    }
+    let mut both = crc64.clone();
+    both.extend_from_slice(&corpus.get("xz/crc32.xz").bytes);
+    assert!(decode_all(StreamFormat::Xz, &both).unwrap().0.checked);
+
+    // An index record that disagrees with its block is damage, even with a
+    // valid index CRC; the listed size comes from that index until then.
+    let wrong = xz_with_wrong_record(crc64);
+    assert_eq!(
+        decode_all(StreamFormat::Xz, &wrong).unwrap_err(),
+        StreamFailure::CheckMismatch { check: "XZ index" }
+    );
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("wrong.xz", &wrong)).unwrap();
+    assert_eq!(snapshot.entries[0].recorded_size(), Some(10_441));
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &super::super::test_limits(wrong.len() as u64),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.outcome, TestOutcome::Damaged);
+}
+
+#[test]
+fn xz_sizes_come_from_a_bounded_walk_back_through_the_indexes() {
+    let corpus = corpus();
+    let folder = Folder::new();
+    let size = |name: &str, bytes: &[u8]| {
+        open(&folder.write(name, bytes)).unwrap().entries[0].recorded_size()
+    };
+    assert_eq!(
+        size("padded.xz", &corpus.get("xz/padded.xz").bytes),
+        Some(10_440)
+    );
+    let empty = &corpus.get("xz/empty.xz").bytes;
+    assert_eq!(size("ten.xz", &empty.repeat(10)), Some(0));
+
+    // Padding that is not a multiple of four leaves the size unknown, and
+    // decoding names the bytes that follow the stream.
+    let mut odd = corpus.get("xz/crc64.xz").bytes.clone();
+    odd.extend_from_slice(&[0; 3]);
+    assert_eq!(size("odd.xz", &odd), None);
+
+    // A broken footer leaves the size unknown instead of failing the open.
+    let mut footer = corpus.get("xz/crc64.xz").bytes.clone();
+    let at = footer.len() - 12;
+    footer[at] ^= 1;
+    assert_eq!(size("footer.xz", &footer), None);
+
+    // Past MAX_TRAILERS streams the walk stops, so a file of many tiny
+    // streams opens quickly; decoding still reads every stream.
+    let many = empty.repeat(4097);
+    assert_eq!(size("many.xz", &many), None);
+    let (decoded, _) = decode_all(StreamFormat::Xz, &many).unwrap();
+    assert_eq!((decoded.members, decoded.bytes), (4097, 0));
+
+    // The walk spends the read budget and honors cancellation.
+    let limits = ArchiveLimits {
+        max_read_bytes: 64,
+        ..ArchiveLimits::default()
+    };
+    let path = folder.write("budget.xz", &empty.repeat(10));
+    assert!(matches!(
+        open_archive(
+            &path,
+            &FilenamePolicy::default(),
+            &limits,
+            &CancellationToken::new()
+        ),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert!(matches!(
+        open_archive(
+            &path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel
+        ),
+        Err(ArchiveError::Cancelled)
+    ));
+}
+
+/// Where a Zstandard frame header stores the content size, and its length.
+fn zstd_content_size_field(bytes: &[u8]) -> (usize, usize) {
+    let descriptor = bytes[4];
+    let single_segment = descriptor & 0x20 != 0;
+    let window = usize::from(!single_segment);
+    let dictionary = [0, 1, 2, 4][usize::from(descriptor & 3)];
+    let length = match descriptor >> 6 {
+        0 => usize::from(single_segment),
+        1 => 2,
+        2 => 4,
+        _ => 8,
+    };
+    (5 + window + dictionary, length)
+}
+
+#[test]
+fn zstandard_checks_each_frames_content_size_and_reports_a_cut_header() {
+    let corpus = corpus();
+    // zstd records the content size of an empty input, here 0 in one byte.
+    let empty = &corpus.get("zstd/empty.zst").bytes;
+    let (offset, length) = zstd_content_size_field(empty);
+    assert_eq!((length, empty[offset]), (1, 0));
+    let mut wrong = empty.clone();
+    wrong[offset] = 1;
+    assert_eq!(
+        decode_all(StreamFormat::Zstd, &wrong).unwrap_err(),
+        StreamFailure::CheckMismatch {
+            check: "Zstandard frame content size"
+        }
+    );
+    // A cut inside the first block header is a truncation, not damage.
+    let original = &corpus.get("zstd/checksum.zst").bytes;
+    let (offset, length) = zstd_content_size_field(original);
+    let header = offset + length;
+    for cut in header..header + 3 {
+        assert_eq!(
+            decode_all(StreamFormat::Zstd, &original[..cut]).unwrap_err(),
+            StreamFailure::Truncated,
+            "cut at {cut}"
+        );
+    }
+}
+
+#[test]
+fn lzma_accepts_an_end_marker_after_a_declared_size() {
+    use std::io::Write as _;
+
+    // liblzma accepts this form; `xz --format=lzma -t` passed the review's
+    // probe. Only lzma-rust2 writes it here, so this checks the boundary.
+    let payload = b"a declared size and an end marker\n".repeat(64);
+    for end_marker in [true, false] {
+        let mut bytes = Vec::new();
+        let mut writer = lzma_rust2::LzmaWriter::new(
+            &mut bytes,
+            &lzma_rust2::LzmaOptions::with_preset(6),
+            true,
+            end_marker,
+            Some(payload.len() as u64),
+        )
+        .unwrap();
+        writer.write_all(&payload).unwrap();
+        writer.finish().unwrap();
+        let (decoded, _) = decode_all(StreamFormat::LzmaAlone, &bytes).unwrap();
+        assert_eq!(
+            decoded.bytes,
+            payload.len() as u64,
+            "end marker {end_marker}"
+        );
+        let mut extra = bytes.clone();
+        extra.push(0);
+        assert!(matches!(
+            decode_all(StreamFormat::LzmaAlone, &extra).unwrap_err(),
+            StreamFailure::TrailingData { .. }
+        ));
+    }
+}
+
+#[test]
+fn a_gzip_header_longer_than_the_facts_read_still_opens() {
+    let corpus = corpus();
+    let mut gzip = corpus.get("gzip/no-name.gz").bytes.clone();
+    assert_eq!(gzip[3], 0, "no optional header fields");
+    // RFC 1952 sets no length for the comment.
+    gzip[3] = 0x10;
+    let mut comment = vec![b'c'; 80_000];
+    comment.push(0);
+    gzip.splice(10..10, comment);
+    assert_eq!(
+        decode_all(StreamFormat::Gzip, &gzip).unwrap().0.bytes,
+        10_440
+    );
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("long.txt.gz", &gzip)).unwrap();
+    assert_eq!(snapshot.entries.len(), 1);
+}
+
+#[test]
+fn detection_and_headers_match_what_the_records_say() {
+    // lzip: another version is refused as unsupported, not as damage.
+    let corpus = corpus();
+    let mut lzip = corpus.get("lzip/text.lz").bytes.clone();
+    lzip[4] = 0;
+    assert!(matches!(
+        decode_all(StreamFormat::Lzip, &lzip).unwrap_err(),
+        StreamFailure::Unsupported { .. }
+    ));
+    // Brotli: the large-window code is the one invalid first byte.
+    assert_eq!(StreamFormat::from_name("page.br", &[0x11]), None);
+    assert_eq!(StreamFormat::from_name("page.br", &[0x91]), None);
+    assert_eq!(
+        StreamFormat::from_name("page.br", &corpus.get("brotli/text.br").bytes),
+        Some(StreamFormat::Brotli)
+    );
+}
+
+#[test]
+fn creating_a_stream_has_no_time_or_size_limit_and_stops_when_cancelled() {
+    let folder = Folder::new();
+    let input = folder.write("input.txt", &b"no limit\n".repeat(1000));
+    let cancel = CancellationToken::new();
+    // The ZIP write limits do not apply to one compressed file.
+    let limits = StreamLimits {
+        max_entry_bytes: 1,
+        max_total_bytes: 1,
+        operation_timeout: Duration::ZERO,
+        ..StreamLimits::default()
+    };
+    let inputs = plan_new_archive_inputs(
+        std::slice::from_ref(&input),
+        &InputLimits::from(&StreamLimits::default()),
+        &cancel,
+    )
+    .unwrap();
+    let options = CreateOptions {
+        format: CreateFormat::stream(StreamFormat::Xz).unwrap(),
+        ..CreateOptions::default()
+    };
+    let mut phases = Vec::new();
+    let created = create_archive(
+        &inputs,
+        &folder.0.join("input.txt.xz"),
+        &options,
+        &limits,
+        &cancel,
+        &mut |sample| phases.push(sample.phase),
+    )
+    .unwrap();
+    assert_eq!(created.snapshot.entries.len(), 1);
+    assert!(phases.contains(&super::super::CreatePhase::Verifying));
+
+    // A cancel in any phase before publication leaves no output.
+    for stop in [
+        super::super::CreatePhase::Writing,
+        super::super::CreatePhase::Verifying,
+        super::super::CreatePhase::Publishing,
+    ] {
+        let cancel = CancellationToken::new();
+        let destination = folder.0.join(format!("{stop:?}.xz"));
+        let result = create_archive(
+            &inputs,
+            &destination,
+            &options,
+            &limits,
+            &cancel,
+            &mut |sample| {
+                if sample.phase == stop {
+                    cancel.cancel();
+                }
+            },
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::Cancelled)),
+            "{stop:?}: {result:?}"
+        );
+        assert!(!destination.exists(), "{stop:?}");
+    }
+    assert_eq!(
+        fs::read_dir(&folder.0).unwrap().count(),
+        2,
+        "only the input and the stream remain"
+    );
 }

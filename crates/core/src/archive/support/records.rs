@@ -706,7 +706,7 @@ pub const RECORDS: &[FormatRecord] = &[
         &["xz"],
         "The XZ stream header magic.",
         "Check type, and the decompressed size from the index of every concatenated stream.",
-        "Decodes every stream and checks its block checks, index and footer. Stream padding is accepted. A stream with check type None is reported unverified.",
+        "Decodes every stream and checks its block checks, each index record against its block, and the footer. Stream padding in groups of four zero bytes is accepted. A file with any stream of check type None is reported unverified.",
         writes(
             "One file at presets 0 to 6, default 6, with a CRC64 check. Presets 7 to 9 need 186 to 674 MiB to encode and are not offered.",
         ),
@@ -717,7 +717,7 @@ pub const RECORDS: &[FormatRecord] = &[
         &["lzma"],
         "Not from content, which has no signature: a .lzma name and a valid header, after every signature check fails.",
         "Properties, dictionary size, and the size when the header declares it.",
-        "Decodes to the end marker or the declared size. The format has no check, so a successful test is reported unverified.",
+        "Decodes to the end marker or the declared size, and accepts an end marker after a declared size. The format has no check, so a successful test is reported unverified.",
         READ_ONLY_LZMA,
         NO_COMMENTS,
     ),
@@ -726,7 +726,7 @@ pub const RECORDS: &[FormatRecord] = &[
         &["zst", "zstd"],
         "A Zstandard frame magic, or a skippable frame first.",
         "Window size and content checksum of the first frame. The size is unknown until the stream is read.",
-        "Decodes every frame, skips skippable frames and checks each content checksum. Frames without one are reported unverified; a frame that needs a dictionary is refused with its ID (#380).",
+        "Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified; a frame that needs a dictionary is refused with its ID (#380).",
         writes(
             "One file at the fastest level, the only level ruzstd implements (#380), with a content checksum.",
         ),
@@ -735,7 +735,7 @@ pub const RECORDS: &[FormatRecord] = &[
     stream!(
         StreamFormat::Brotli,
         &["br"],
-        "Not from content, which has no signature: a .br name and a plausible first byte, after every signature check fails.",
+        "Not from content, which has no signature: a .br name and a first byte that is not the large-window code, after every signature check fails.",
         "Window size. The size is unknown until the stream is read.",
         "Decodes the stream. The format has no check, so a successful test is reported unverified.",
         writes("One file at qualities 0 to 11, default 9, with a 4 MiB window."),
@@ -744,7 +744,7 @@ pub const RECORDS: &[FormatRecord] = &[
     stream!(
         StreamFormat::Lzip,
         &["lz"],
-        "Signature LZIP with version 1.",
+        "Signature LZIP. Version 1 is decoded; another version is refused as unsupported.",
         "Dictionary size, and the decompressed size from the trailer of every member.",
         "Decodes every member and checks its CRC-32, data size and member size.",
         writes("One file at presets 0 to 6, default 6, as one member."),
@@ -754,7 +754,7 @@ pub const RECORDS: &[FormatRecord] = &[
         StreamFormat::Compress,
         &["Z"],
         "Signature 1F 9D.",
-        "Largest code width and block mode. The size is unknown until the stream is read.",
+        "Largest code width. The size is unknown until the stream is read.",
         "Decodes every code. The format has no size or check, so a successful test is reported unverified, and a cut-short file reads as a shorter one.",
         READ_ONLY_COMPRESS,
         NO_COMMENTS,

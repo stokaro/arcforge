@@ -27,9 +27,19 @@ pub struct DecodeBudget<'a> {
     pub output_limit: &'a str,
     pub max_input: u64,
     pub input_limit: &'a str,
-    pub deadline: Instant,
+    /// When the work must end; `None` for work the user started and can
+    /// cancel, which runs as long as it needs.
+    pub deadline: Option<Instant>,
     pub time_limit: &'a str,
     pub cancel: &'a CancellationToken,
+}
+
+impl DecodeBudget<'_> {
+    /// Whether the deadline, if there is one, has passed.
+    fn expired(&self) -> bool {
+        self.deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+    }
 }
 
 /// A complete decode.
@@ -105,7 +115,7 @@ impl<'a> Input<'a> {
         if self.budget.cancel.is_cancelled() {
             return Err(self.stopped(StreamFailure::Cancelled));
         }
-        if Instant::now() >= self.budget.deadline {
+        if self.budget.expired() {
             return Err(self.stopped(StreamFailure::limit(self.budget.time_limit)));
         }
         if self.start > 0 {
@@ -257,7 +267,7 @@ impl Output<'_> {
             .cancel
             .check()
             .map_err(|_| StreamFailure::Cancelled)?;
-        if Instant::now() >= self.budget.deadline {
+        if self.budget.expired() {
             return Err(StreamFailure::limit(self.budget.time_limit));
         }
         let written = self.written + bytes.len() as u64;
@@ -593,40 +603,108 @@ fn xz_error(error: &io::Error) -> StreamFailure {
         io::ErrorKind::Unsupported => StreamFailure::Unsupported {
             detail: format!("the XZ stream uses a feature this build does not decode: {message}"),
         },
-        _ if message.contains("after stream") || message.contains("incomplete XZ magic") => {
-            StreamFailure::TrailingData { offset: None }
+        _ if message.contains("index unpadded size")
+            || message.contains("index uncompressed size") =>
+        {
+            StreamFailure::CheckMismatch { check: "XZ index" }
         }
-        _ if message.contains("checksum") || message.contains("CRC32 mismatch") => {
+        _ if message.contains("checksum mismatch") || message.contains("CRC32 mismatch") => {
             StreamFailure::CheckMismatch { check: "XZ check" }
         }
         _ => StreamFailure::damaged(message),
     }
 }
 
+const XZ_MAGIC: [u8; 6] = [0xfd, b'7', b'z', b'X', b'Z', 0];
+
 /// The check type in an XZ stream header: none, CRC32, CRC64 or SHA-256.
 fn xz_check(header: &[u8]) -> Option<u8> {
-    (header.len() >= 8 && header[..6] == [0xfd, b'7', b'z', b'X', b'Z', 0])
-        .then(|| header[7] & 0x0f)
+    (header.len() >= 8 && header[..6] == XZ_MAGIC).then(|| header[7] & 0x0f)
 }
 
+/// Decode XZ streams one at a time, so each stream's check type is seen:
+/// the data is checked only when every stream has a check. XzStream also
+/// compares every index record with the block it describes. Between
+/// streams only padding in groups of four zero bytes is accepted.
 fn xz(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
     let header = input.peek(12)?;
-    let check = xz_check(header).ok_or_else(|| {
-        let magic = [0xfd, b'7', b'z', b'X', b'Z', 0];
-        if header.len() < 12 && header.starts_with(&magic[..header.len().min(6)]) {
-            StreamFailure::Truncated
-        } else {
-            StreamFailure::damaged("the file does not start with an XZ stream header")
-        }
-    })?;
+    if xz_check(header).is_none() {
+        return Err(
+            if header.len() < 12 && header.starts_with(&XZ_MAGIC[..header.len().min(6)]) {
+                StreamFailure::Truncated
+            } else {
+                StreamFailure::damaged("the file does not start with an XZ stream header")
+            },
+        );
+    }
     let memory = u32::try_from(MAX_DECODER_MEMORY / 1024).unwrap_or(u32::MAX);
-    let mut decoder = lzma_rust2::XzReader::new_mem_limit(&mut *input, true, memory);
-    let copied = copy_member(&mut decoder, output, &mut |_| {});
-    drop(decoder);
-    copied.map_err(|error| error.into_failure(input, xz_error))?;
-    // The reader checked each stream's index and footer, and that nothing
-    // but padding follows. Concatenated streams are not counted separately.
-    Ok((1, check != 0))
+    let mut buffer = vec![0; CHUNK];
+    let mut streams = 0_u64;
+    let mut checked = true;
+    loop {
+        let mut decoder = lzma_rust2::XzStream::new_mem_limit(false, memory);
+        decoder
+            .set_stop_after_stream_header(true)
+            .map_err(|error| xz_error(&error))?;
+        let mut header_seen = false;
+        loop {
+            let available = input.available()?;
+            let action = if available.is_empty() {
+                lzma_rust2::Action::Finish
+            } else {
+                lzma_rust2::Action::Run
+            };
+            let result = decoder
+                .process(available, &mut buffer, action)
+                .map_err(|error| xz_error(&error))?;
+            input.consume(result.bytes_consumed);
+            output.write(&buffer[..result.bytes_produced])?;
+            if !header_seen && decoder.streams_started() > 0 {
+                header_seen = true;
+                checked &= decoder.check_type() != Some(lzma_rust2::CheckType::None);
+            }
+            if result.status == lzma_rust2::Status::StreamEnd {
+                break;
+            }
+            if action == lzma_rust2::Action::Finish
+                && result.bytes_consumed == 0
+                && result.bytes_produced == 0
+            {
+                return Err(StreamFailure::Truncated);
+            }
+        }
+        streams += 1;
+        let padding = input.position;
+        let mut zeros = 0_u64;
+        loop {
+            let bytes = input.available()?;
+            let run = bytes.iter().take_while(|&&byte| byte == 0).count();
+            let done = bytes.is_empty() || run < bytes.len();
+            input.consume(run);
+            zeros += run as u64;
+            if done {
+                break;
+            }
+        }
+        let next = input.peek(XZ_MAGIC.len())?;
+        if next.is_empty() && zeros.is_multiple_of(4) {
+            return Ok((streams, checked));
+        }
+        if !zeros.is_multiple_of(4) {
+            return Err(StreamFailure::TrailingData {
+                offset: Some(padding),
+            });
+        }
+        if next == XZ_MAGIC {
+            continue;
+        }
+        if next.len() < XZ_MAGIC.len() && XZ_MAGIC.starts_with(next) {
+            return Err(StreamFailure::Truncated);
+        }
+        return Err(StreamFailure::TrailingData {
+            offset: Some(input.position),
+        });
+    }
 }
 
 // LZMA (.lzma) -----------------------------------------------------------
@@ -672,6 +750,9 @@ fn lzma_alone(
     let memory = u32::try_from(MAX_DECODER_MEMORY / 1024).unwrap_or(u32::MAX);
     let mut decoder = lzma_rust2::LzmaReader::new_mem_limit(&mut *input, memory, None)
         .map_err(|error| lzma_error(&error))?;
+    // At a declared size, require the range coder's finished state, as
+    // liblzma does, and accept an end marker after the last byte.
+    decoder.set_relaxed_end_condition(false);
     let copied = copy_member(&mut decoder, output, &mut |_| {});
     let (_, unused) = decoder.into_parts();
     let unused = unused.to_vec();
@@ -721,6 +802,14 @@ fn lzip(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), S
                         && header.starts_with(&LZIP_SIGNATURE[..header.len().min(4)])
                     {
                         StreamFailure::Truncated
+                    } else if header.len() >= 5 && header[..4] == *LZIP_SIGNATURE && header[4] != 1
+                    {
+                        StreamFailure::Unsupported {
+                            detail: format!(
+                                "lzip version {}; only version 1 is defined",
+                                header[4]
+                            ),
+                        }
                     } else {
                         StreamFailure::damaged("the file does not start with a valid lzip header")
                     },
@@ -782,6 +871,7 @@ fn zstd_error(error: &ruzstd::decoding::errors::FrameDecoderError) -> StreamFail
     match error {
         E::DictNotProvided { dict_id } => StreamFailure::NeedsDictionary { id: Some(*dict_id) },
         E::WindowSizeTooBig { .. } => StreamFailure::limit("decoder memory"),
+        _ if ends_early(error) => StreamFailure::Truncated,
         _ if message.contains("failed to fill whole buffer")
             || message.contains("UnexpectedEof")
             || message.contains("unexpected end") =>
@@ -790,6 +880,21 @@ fn zstd_error(error: &ruzstd::decoding::errors::FrameDecoderError) -> StreamFail
         }
         _ => StreamFailure::damaged(message),
     }
+}
+
+/// Whether the input ending early is among an error's causes.
+fn ends_early(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut cause = Some(error);
+    while let Some(current) = cause {
+        if current
+            .downcast_ref::<io::Error>()
+            .is_some_and(|error| error.kind() == io::ErrorKind::UnexpectedEof)
+        {
+            return true;
+        }
+        cause = current.source();
+    }
+    false
 }
 
 fn zstd_read_error(error: &io::Error) -> StreamFailure {
@@ -851,6 +956,13 @@ fn zstd(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), S
             }
         }
         first = false;
+        // The frame header descriptor says whether the frame records its
+        // content size; ruzstd reports an absent size as zero.
+        let declares_size = input
+            .peek(5)?
+            .get(4)
+            .is_some_and(|&descriptor| descriptor >> 6 != 0 || descriptor & 0x20 != 0);
+        let frame_start = output.written;
         if let Err(error) = decoder.reset(&mut *input) {
             return Err(input.take_stop().unwrap_or_else(|| zstd_error(&error)));
         }
@@ -888,6 +1000,11 @@ fn zstd(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), S
             }
             (Some(_), _) => {}
             (None, _) => checked = false,
+        }
+        if declares_size && output.written - frame_start != decoder.content_size() {
+            return Err(StreamFailure::CheckMismatch {
+                check: "Zstandard frame content size",
+            });
         }
         frames += 1;
     }
@@ -968,14 +1085,18 @@ pub(super) fn plausible_start(format: StreamFormat, prefix: &[u8]) -> bool {
         StreamFormat::LzmaAlone => {
             lzma_header(prefix).is_some_and(|(_, dictionary, _)| dictionary >= 4096)
         }
-        // Every byte can start a Brotli stream; only the suffix chooses it.
-        StreamFormat::Brotli => !prefix.is_empty(),
+        // RFC 7932 leaves one window code invalid, low bits 0010001, which
+        // the large-window extension uses. Any other first byte can start a
+        // stream, so only the suffix chooses Brotli.
+        StreamFormat::Brotli => prefix.first().is_some_and(|&byte| byte & 0x7f != 0x11),
         _ => StreamFormat::from_signature(prefix) == Some(format),
     }
 }
 
 /// Read what the stream's first header and, where the format allows it, its
-/// trailers record. Reads at most a few KiB plus 26 bytes per lzip member.
+/// trailers record. Reads a few KiB, plus each lzip trailer or XZ footer,
+/// index and header for at most `MAX_TRAILERS` of them, and any XZ stream
+/// padding, all under the read budget, the deadline and cancellation.
 pub fn read_facts(
     format: StreamFormat,
     file: &mut File,
@@ -1007,12 +1128,25 @@ pub fn read_facts(
     match format {
         StreamFormat::Gzip => {
             file.seek(SeekFrom::Start(0)).map_err(io)?;
-            let mut limited = (&mut *file).take(2 * MAX_HEADER_TEXT as u64 + 70_000);
+            let cap = 2 * MAX_HEADER_TEXT as u64 + 70_000;
+            let mut limited = (&mut *file).take(cap);
             let mut input = Input::new(&mut limited, *budget);
-            let header = gzip_header(&mut input)?;
-            facts.stored_name = header.name.map(|bytes| latin1(&bytes));
-            facts.stored_comment = header.comment.map(|bytes| latin1(&bytes));
-            facts.stored_modified = (header.modified != 0).then_some(i64::from(header.modified));
+            match gzip_header(&mut input) {
+                Ok(header) => {
+                    facts.stored_name = header.name.map(|bytes| latin1(&bytes));
+                    facts.stored_comment = header.comment.map(|bytes| latin1(&bytes));
+                    facts.stored_modified =
+                        (header.modified != 0).then_some(i64::from(header.modified));
+                }
+                // RFC 1952 sets no length for the name, comment or extra
+                // field. A header longer than the facts read is shown without
+                // them; decoding reads and checks the whole header.
+                Err(StreamFailure::Truncated) if length > cap && head.len() >= 8 => {
+                    let modified = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
+                    facts.stored_modified = (modified != 0).then_some(i64::from(modified));
+                }
+                Err(failure) => return Err(failure),
+            }
             facts.check = Some("CRC-32 and size of each member");
         }
         StreamFormat::Zlib => facts.check = Some("Adler-32"),
@@ -1032,8 +1166,7 @@ pub fn read_facts(
                 Some(10) => Some("SHA-256 of each block"),
                 _ => Some("an unknown check"),
             };
-            file.seek(SeekFrom::Start(0)).map_err(io)?;
-            facts.size = lzma_rust2::xz_uncompressed_size(&mut *file).ok();
+            facts.size = xz_index_size(file, length, budget)?;
         }
         StreamFormat::LzmaAlone => {
             if let Some((_, dictionary, size)) = lzma_header(&head) {
@@ -1113,7 +1246,7 @@ fn lzip_members(
             .cancel
             .check()
             .map_err(|_| StreamFailure::Cancelled)?;
-        if Instant::now() >= budget.deadline {
+        if budget.expired() {
             return Err(StreamFailure::limit(budget.time_limit));
         }
         reads += 26;
@@ -1154,7 +1287,190 @@ fn lzip_members(
             trailer[..4].try_into().unwrap_or_default(),
         ));
         members += 1;
+        if members > MAX_TRAILERS {
+            return Ok(None);
+        }
         end = start;
     }
     Ok((members > 0).then_some((members, size, crc32.filter(|_| members == 1))))
+}
+
+/// At most this many lzip members or XZ streams are walked back from the
+/// end to sum the recorded size; past it the size is left unknown, so a
+/// file of many tiny members still opens within its time limit.
+const MAX_TRAILERS: u64 = 4096;
+/// An XZ index larger than this leaves the size unknown.
+const MAX_XZ_INDEX: u64 = 1 << 20;
+
+/// Read `buffer.len()` bytes at `offset` for the facts walk, charged to the
+/// read budget. False when the file cannot supply them.
+fn read_fact_bytes(
+    file: &mut File,
+    offset: u64,
+    buffer: &mut [u8],
+    reads: &mut u64,
+    budget: &DecodeBudget<'_>,
+) -> Result<bool, StreamFailure> {
+    budget
+        .cancel
+        .check()
+        .map_err(|_| StreamFailure::Cancelled)?;
+    if budget.expired() {
+        return Err(StreamFailure::limit(budget.time_limit));
+    }
+    *reads = reads.saturating_add(buffer.len() as u64);
+    if *reads > budget.max_input {
+        return Err(StreamFailure::limit(budget.input_limit));
+    }
+    Ok(file
+        .seek(SeekFrom::Start(offset))
+        .and_then(|_| file.read_exact(buffer))
+        .is_ok())
+}
+
+/// An XZ multibyte integer at the start of `bytes`, and its length.
+fn xz_integer(bytes: &[u8]) -> Option<(u64, usize)> {
+    let mut value = 0_u64;
+    for (index, &byte) in bytes.iter().take(9).enumerate() {
+        value |= u64::from(byte & 0x7f) << (7 * index);
+        if byte & 0x80 == 0 {
+            // A zero continuation byte is not the shortest encoding.
+            return (index == 0 || byte != 0).then_some((value, index + 1));
+        }
+    }
+    None
+}
+
+/// The uncompressed bytes and block bytes an XZ index records, when the
+/// index and its CRC32 are valid.
+fn xz_index_totals(index: &[u8]) -> Option<(u64, u64)> {
+    let (body, crc) = index.split_at(index.len().checked_sub(4)?);
+    if index.first() != Some(&0)
+        || u32::from_le_bytes(crc.try_into().ok()?) != crc32fast::hash(body)
+    {
+        return None;
+    }
+    let (records, mut at) = xz_integer(&body[1..])?;
+    at += 1;
+    let (mut uncompressed, mut blocks) = (0_u64, 0_u64);
+    for _ in 0..records {
+        let (unpadded, used) = xz_integer(body.get(at..)?)?;
+        at += used;
+        let (size, used) = xz_integer(body.get(at..)?)?;
+        at += used;
+        if unpadded == 0 {
+            return None;
+        }
+        uncompressed = uncompressed.checked_add(size)?;
+        blocks = blocks.checked_add(unpadded.checked_add(3)? & !3)?;
+    }
+    // Up to three zero bytes pad the index to a multiple of four.
+    let padding = body.get(at..)?;
+    (padding.len() < 4 && padding.iter().all(|&byte| byte == 0)).then_some((uncompressed, blocks))
+}
+
+/// The size the indexes of an XZ file record, walking its streams back
+/// from the end under the read budget, the deadline and cancellation.
+/// `None` when the structure is not as the format requires; decoding then
+/// reports what is wrong. Decoding also checks each index record against
+/// the block it describes.
+fn xz_index_size(
+    file: &mut File,
+    length: u64,
+    budget: &DecodeBudget<'_>,
+) -> Result<Option<u64>, StreamFailure> {
+    if !length.is_multiple_of(4) {
+        return Ok(None);
+    }
+    let mut end = length;
+    let mut size = 0_u64;
+    let mut streams = 0_u64;
+    let mut reads = 0_u64;
+    let mut chunk = vec![0; 4096];
+    while end > 0 {
+        let mut footer = [0; 12];
+        if end < 32 || !read_fact_bytes(file, end - 12, &mut footer, &mut reads, budget)? {
+            return Ok(None);
+        }
+        // Stream padding, groups of four zero bytes, is scanned for only
+        // when the bytes before `end` are not a footer.
+        if footer[10..] != *b"YZ" {
+            loop {
+                let take = end.min(chunk.len() as u64) as usize;
+                if !read_fact_bytes(
+                    file,
+                    end - take as u64,
+                    &mut chunk[..take],
+                    &mut reads,
+                    budget,
+                )? {
+                    return Ok(None);
+                }
+                match chunk[..take].iter().rposition(|&byte| byte != 0) {
+                    Some(last) => {
+                        let data_end = end - take as u64 + last as u64 + 1;
+                        if !(end - data_end).is_multiple_of(4) {
+                            return Ok(None);
+                        }
+                        end = data_end;
+                        break;
+                    }
+                    None if end > take as u64 => end -= take as u64,
+                    None => return Ok(None),
+                }
+            }
+            if end < 32 || !read_fact_bytes(file, end - 12, &mut footer, &mut reads, budget)? {
+                return Ok(None);
+            }
+        }
+        if footer[10..] != *b"YZ"
+            || footer[8] != 0
+            || u32::from_le_bytes([footer[0], footer[1], footer[2], footer[3]])
+                != crc32fast::hash(&footer[4..10])
+        {
+            return Ok(None);
+        }
+        let index_size = (u64::from(u32::from_le_bytes([
+            footer[4], footer[5], footer[6], footer[7],
+        ])) + 1)
+            * 4;
+        if index_size > MAX_XZ_INDEX || index_size + 24 > end {
+            return Ok(None);
+        }
+        let index_start = end - 12 - index_size;
+        let mut index = vec![0; index_size as usize];
+        if !read_fact_bytes(file, index_start, &mut index, &mut reads, budget)? {
+            return Ok(None);
+        }
+        let Some((uncompressed, blocks)) = xz_index_totals(&index) else {
+            return Ok(None);
+        };
+        let Some(start) = index_start
+            .checked_sub(blocks)
+            .and_then(|start| start.checked_sub(12))
+        else {
+            return Ok(None);
+        };
+        let mut header = [0; 12];
+        if !read_fact_bytes(file, start, &mut header, &mut reads, budget)? {
+            return Ok(None);
+        }
+        if header[..6] != XZ_MAGIC
+            || header[6..8] != footer[8..10]
+            || u32::from_le_bytes([header[8], header[9], header[10], header[11]])
+                != crc32fast::hash(&header[6..8])
+        {
+            return Ok(None);
+        }
+        let Some(total) = size.checked_add(uncompressed) else {
+            return Ok(None);
+        };
+        size = total;
+        streams += 1;
+        if streams > MAX_TRAILERS {
+            return Ok(None);
+        }
+        end = start;
+    }
+    Ok(Some(size))
 }

@@ -238,3 +238,91 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
     );
     assert!(!output.exists());
 }
+
+#[test]
+fn info_export_and_dry_run_describe_a_stream_as_it_is() {
+    let fixture = Fixture::new();
+    let gzip = fixture.0.join("notes.txt.gz");
+    fs::write(&gzip, corpus("gzip/no-name.gz")).unwrap();
+    let (size, _) = payload("text");
+
+    // gzip records no size, so the total is unknown, and a stream takes no
+    // edits, so it is read only although the format can be created.
+    let text = String::from_utf8(cli("info", &gzip, &[]).stdout).unwrap();
+    assert!(text.contains("\nUncompressed bytes: Unknown\n"), "{text}");
+    assert!(text.contains("\nRead-only: yes\n"), "{text}");
+    let info = success(cli("info", &gzip, &["--json"]));
+    assert_eq!(info["data"]["uncompressed_size"], Value::Null);
+
+    // Exporting the one file works without a recorded size, and for a
+    // format without a check it is written unverified, as extraction does.
+    for (name, fixture_name, verified) in [
+        ("notes.txt.gz", "gzip/no-name.gz", true),
+        ("page.html.br", "brotli/text.br", false),
+    ] {
+        let path = fixture.0.join(name);
+        fs::write(&path, corpus(fixture_name)).unwrap();
+        let inventory = success(cli("inventory", &path, &[]));
+        let view = inventory["view_revision"].as_str().unwrap();
+        let output = fixture.0.join(format!("{name}.out"));
+        let result = success(export_entry(&path, &output, "0", view, &[]));
+        assert_eq!(result["data"]["bytes_written"], size, "{name}");
+        assert_eq!(result["data"]["crc32_verified"], verified, "{name}");
+        assert_eq!(fs::metadata(&output).unwrap().len(), size);
+    }
+
+    // The dry run shows the stream policy, not the ZIP metadata mapping.
+    let input = fixture.0.join("report.txt");
+    fs::write(&input, "text\n").unwrap();
+    let target = fixture.0.join("report.txt.xz");
+    let args = [
+        "--dry-run",
+        "--format",
+        "xz",
+        "--output",
+        target.to_str().unwrap(),
+    ];
+    let text = String::from_utf8(create(&[&input], &args).stdout).unwrap();
+    assert!(
+        text.contains("One file as XZ level 6, without a ZIP."),
+        "{text}"
+    );
+    assert!(!text.contains("Keep disk mode"), "{text}");
+    assert!(!text.contains("DOS"), "{text}");
+    let mut json_args = vec!["--json"];
+    json_args.extend(args);
+    let plan = success(create(&[&input], &json_args));
+    assert!(
+        plan["data"]["metadata_policy"]["summary"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("A stream stores the file's data only"),
+        "{plan}"
+    );
+    assert!(
+        plan["data"]["plan"].get("metadata_policy").is_none(),
+        "{plan}"
+    );
+    assert!(
+        plan["data"]["plan"]["items"][0].get("metadata").is_none(),
+        "{plan}"
+    );
+    assert!(!target.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stream_whose_name_another_system_reserves_still_extracts() {
+    let fixture = Fixture::new();
+    for (name, payload_name) in [
+        ("backup-10:15.sql.gz", "backup-10_15.sql"),
+        ("con.txt.gz", "_con.txt"),
+    ] {
+        let path = fixture.0.join(name);
+        fs::write(&path, corpus("gzip/no-name.gz")).unwrap();
+        let output = fixture.0.join(format!("out-{payload_name}"));
+        let report = success(extract(&path, &output, &[]));
+        assert_eq!(report["data"]["report"]["status"], "completed", "{name}");
+        assert!(output.join(payload_name).is_file(), "{name}");
+    }
+}

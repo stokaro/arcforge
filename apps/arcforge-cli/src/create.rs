@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use arcforge_core::archive::stream::{StreamFormat, StreamWriteOptions};
+use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::{
     CancellationToken, CreateCompression, CreateFormat, CreateOptions, InputLimits, StreamLimits,
     ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation, create_archive,
@@ -11,8 +11,8 @@ use arcforge_core::archive::{
 };
 
 use super::{
-    Output, STREAM_LIMIT_OPTIONS, archive_error, json_output, plan_text, set_stream_limit,
-    usage_error, write_metadata_policy,
+    Output, STREAM_LIMIT_OPTIONS, archive_error, json_output, plan_rows, plan_text,
+    set_stream_limit, usage_error, write_metadata_policy,
 };
 
 struct Request {
@@ -52,20 +52,49 @@ fn combined(request: &Request, output: &Path) -> Output {
     if request.dry_run {
         let blocked =
             check_creation(&sources, output, &request.options, &request.limits, &cancel).err();
+        // A stream stores only data, so the plan's ZIP metadata mapping does
+        // not apply; the stream policy says what is dropped.
+        let stream = matches!(request.options.format, CreateFormat::Stream(_));
+        let policy = if stream {
+            Some(STREAM_CREATE_POLICY)
+        } else {
+            plan.metadata_policy
+        };
         return if request.json {
+            let mut plan_json = serde_json::to_value(plan).unwrap_or_default();
+            if stream && let Some(fields) = plan_json.as_object_mut() {
+                fields.remove("metadata_policy");
+                if let Some(items) = fields
+                    .get_mut("items")
+                    .and_then(|items| items.as_array_mut())
+                {
+                    for item in items.iter_mut().filter_map(|item| item.as_object_mut()) {
+                        item.remove("metadata");
+                    }
+                }
+            }
             json_output(&serde_json::json!({
                 "kind": "create-plan",
                 "data": {
                     "destination": output.to_string_lossy(),
                     "options": request.options,
                     "blocked": blocked,
-                    "plan": plan,
+                    "plan": plan_json,
+                    "metadata_policy": policy,
                     "summary": summary,
                 }
             }))
         } else {
-            let mut text = plan_text(plan, &summary, false);
-            write_metadata_policy(&mut text, plan.metadata_policy);
+            let mut text = plan_rows(plan, &summary, false, !stream);
+            if let CreateFormat::Stream(options) = request.options.format {
+                let _ = writeln!(
+                    text,
+                    "One file as {} level {}, without a ZIP.",
+                    options.format.name(),
+                    options.level
+                );
+            }
+            write_metadata_policy(&mut text, policy);
             if let Some(error) = blocked {
                 let _ = writeln!(text, "{}", escape_display(&error.to_string()));
             }

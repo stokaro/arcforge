@@ -314,11 +314,16 @@ impl NewArchive {
                     },
                 );
                 detail.truncate(detail.trim_end().len());
-                let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
+                // The ZIP write limits do not apply to one compressed file: it
+                // has no time or size limit, shows progress and stops when
+                // cancelled.
                 if stream.is_some() {
                     let _ = write!(detail, "\n\n{}", STREAM_CREATE_POLICY.summary);
-                } else if let Some(policy) = plan.metadata_policy() {
-                    let _ = write!(detail, "\n\n{}", policy.summary);
+                } else {
+                    let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
+                    if let Some(policy) = plan.metadata_policy() {
+                        let _ = write!(detail, "\n\n{}", policy.summary);
+                    }
                 }
                 if plan.separate() {
                     detail.push_str("\n\nEach ZIP is verified and saved separately. If the operation stops, the ZIPs already saved stay in the destination folder.");
@@ -878,6 +883,16 @@ impl ArchiveWorkspace {
         {
             return;
         }
+        if let Some(creation) = &self.new_archive
+            && let Some(stream) = creation.stream()
+        {
+            self.status = stream_progress(
+                sample,
+                stream.format.name(),
+                creation.single_file().and_then(Path::file_name),
+            );
+            return;
+        }
         let phase = match sample.phase {
             CreatePhase::Writing => "Writing",
             CreatePhase::Verifying => "Verifying",
@@ -1023,9 +1038,63 @@ impl ArchiveWorkspace {
     }
 }
 
+/// The status line while one file is compressed: the phase, the share of
+/// the file done and the bytes, so a long compression shows it is moving.
+fn stream_progress(sample: CreateProgress, format: &str, file: Option<&std::ffi::OsStr>) -> String {
+    let file = file.map_or_else(
+        || "the file".into(),
+        |name| escape_display(&name.to_string_lossy()),
+    );
+    let phase = match sample.phase {
+        CreatePhase::Writing => format!("Compressing {file} as {format}"),
+        CreatePhase::Verifying => format!("Verifying the {format} file"),
+        CreatePhase::Publishing => return format!("Saving the {format} file…"),
+    };
+    let percent = if sample.bytes_total == 0 {
+        100
+    } else {
+        (u128::from(sample.bytes_done.min(sample.bytes_total)) * 100
+            / u128::from(sample.bytes_total)) as u64
+    };
+    format!(
+        "{phase} · {percent}% · {} of {}",
+        super::format_bytes(sample.bytes_done),
+        super::format_bytes(sample.bytes_total)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compressing_one_file_reports_its_phase_share_and_bytes() {
+        let sample = |phase, done, total| CreateProgress {
+            phase,
+            entries_done: 0,
+            entries_total: 1,
+            bytes_done: done,
+            bytes_total: total,
+        };
+        let file = Some(std::ffi::OsStr::new("Agenda.txt"));
+        assert_eq!(
+            stream_progress(sample(CreatePhase::Writing, 3 << 20, 8 << 20), "XZ", file),
+            "Compressing Agenda.txt as XZ · 37% · 3.0 MiB of 8.0 MiB"
+        );
+        assert_eq!(
+            stream_progress(sample(CreatePhase::Verifying, 8 << 20, 8 << 20), "XZ", file),
+            "Verifying the XZ file · 100% · 8.0 MiB of 8.0 MiB"
+        );
+        assert_eq!(
+            stream_progress(sample(CreatePhase::Publishing, 0, 8 << 20), "gzip", file),
+            "Saving the gzip file…"
+        );
+        // An empty file is done as soon as it starts.
+        assert_eq!(
+            stream_progress(sample(CreatePhase::Writing, 0, 0), "gzip", None),
+            "Compressing the file as gzip · 100% · 0 B of 0 B"
+        );
+    }
 
     #[test]
     fn every_stream_page_has_distinct_access_keys_in_its_labels() {

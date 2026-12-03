@@ -104,7 +104,7 @@ impl ArchiveProvider for StreamProvider {
                 output_limit: "stream header output bytes",
                 max_input: limits.max_read_bytes,
                 input_limit: "stream header input bytes",
-                deadline: Instant::now() + limits.operation_timeout,
+                deadline: Some(Instant::now() + limits.operation_timeout),
                 time_limit: "stream header time",
                 cancel,
             },
@@ -358,7 +358,7 @@ impl ArchiveSession for StreamSession {
                 output_limit: "stream header output bytes",
                 max_input: limits.max_read_bytes,
                 input_limit: "stream header input bytes",
-                deadline: Instant::now() + limits.operation_timeout,
+                deadline: Some(Instant::now() + limits.operation_timeout),
                 time_limit: "stream header time",
                 cancel,
             },
@@ -403,7 +403,7 @@ impl ArchiveSession for StreamSession {
                     .max_preview_compressed_bytes
                     .min(limits.max_read_bytes),
                 input_limit: "compressed preview input bytes",
-                deadline: Instant::now() + limits.operation_timeout,
+                deadline: Some(Instant::now() + limits.operation_timeout),
                 time_limit: "preview time",
                 cancel,
             },
@@ -518,7 +518,10 @@ impl StreamEntries<'_> {
                 output_limit,
                 max_input: self.budget,
                 input_limit: "entry input bytes",
-                deadline: self.started + self.limits.operation_timeout,
+                // Extraction and testing share their time budget with ZIP:
+                // the shared job checks it between entries, and this stops
+                // a long decode at the same time instead of after it.
+                deadline: Some(self.started + self.limits.operation_timeout),
                 time_limit: "extraction time",
                 cancel: &self.cancel,
             },

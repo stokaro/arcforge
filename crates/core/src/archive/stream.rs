@@ -230,26 +230,42 @@ impl StreamFormat {
     }
 }
 
-/// Keep at most 255 bytes, cut on a character boundary, with no control
-/// characters or path separators.
+/// Make the payload name one extraction accepts on every system: at most
+/// 255 bytes cut on a character boundary, `_` for control characters, path
+/// separators and the characters Windows reserves, no trailing dot or space,
+/// and a leading `_` before a Windows device name. The name is ArcForge's
+/// own, so changing it never refuses an extraction.
 fn bounded_name(name: String) -> String {
     let clean: String = name
         .chars()
         .map(|character| {
-            if character.is_control() || character == '/' || character == '\\' {
+            if character.is_control()
+                || matches!(
+                    character,
+                    '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'
+                )
+            {
                 '_'
             } else {
                 character
             }
         })
         .collect();
-    let mut end = clean.len().min(255);
-    while !clean.is_char_boundary(end) {
+    let mut name = if super::extraction::reserved_device_name(&clean) {
+        format!("_{clean}")
+    } else {
+        clean
+    };
+    let mut end = name.len().min(255);
+    while !name.is_char_boundary(end) {
         end -= 1;
     }
-    match &clean[..end] {
-        "" | "." | ".." => "payload".to_owned(),
-        name => name.to_owned(),
+    name.truncate(end);
+    name.truncate(name.trim_end_matches(['.', ' ']).len());
+    if name.is_empty() {
+        "payload".to_owned()
+    } else {
+        name
     }
 }
 

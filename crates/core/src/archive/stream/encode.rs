@@ -8,12 +8,11 @@
 //! linked to the chosen name. Output is deterministic: no header gets a name
 //! or a time, so the same file and settings always give the same bytes.
 
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Seek as _, Write};
 use std::ops::RangeInclusive;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::time::{Duration, Instant};
 
 use same_file::Handle;
 use serde::Serialize;
@@ -29,7 +28,6 @@ use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CreatePhase, CreateProgress,
     CreateReport, CreatedArchive, FilenamePolicy, InputAction, NewArchiveInputs, StagedInput,
-    StreamLimits,
 };
 use super::{DecodeBudget, StreamFormat, StreamProvider, decode};
 
@@ -137,7 +135,6 @@ fn single_input<'a>(
     inputs: &'a NewArchiveInputs,
     options: &StreamWriteOptions,
     skip_problems: bool,
-    limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<&'a StagedInput, ArchiveError> {
     cancel.check()?;
@@ -184,21 +181,20 @@ fn single_input<'a>(
             )));
         }
     };
-    if only.size > limits.max_entry_bytes || only.size > limits.max_total_bytes {
-        return Err(ArchiveError::LimitExceeded("new stream input size".into()));
-    }
     Ok(only)
 }
 
 /// Check a confirmed plan and the stream options before choosing an output.
+/// The ZIP write limits do not apply: the input is the user's own file, the
+/// writer has no time limit and stops when cancelled, and verification is
+/// bounded by the staged file and the input's size.
 pub fn check_stream_creation(
     inputs: &NewArchiveInputs,
     options: &StreamWriteOptions,
     skip_problems: bool,
-    limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
-    single_input(inputs, options, skip_problems, limits, cancel).map(|_| ())
+    single_input(inputs, options, skip_problems, cancel).map(|_| ())
 }
 
 pub(in crate::archive) fn new_stream_destination(
@@ -208,14 +204,6 @@ pub(in crate::archive) fn new_stream_destination(
         DestinationParent::open_file(destination, "choose a filename under an existing parent")?;
     check_zip_destination(&target)?;
     Ok(target)
-}
-
-fn remaining(started: Instant, limits: &StreamLimits) -> Result<Duration, ArchiveError> {
-    limits
-        .operation_timeout
-        .checked_sub(started.elapsed())
-        .filter(|remaining| !remaining.is_zero())
-        .ok_or_else(|| ArchiveError::LimitExceeded("stream creation deadline".into()))
 }
 
 /// A writer that keeps the first error, for encoders that hide them.
@@ -344,8 +332,6 @@ fn encode_input<W: Write + Send>(
     input: &StagedInput,
     options: &StreamWriteOptions,
     sink: W,
-    started: Instant,
-    limits: &StreamLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64),
 ) -> Result<(W, InputDigest), ArchiveError> {
@@ -371,7 +357,7 @@ fn encode_input<W: Write + Send>(
                 );
                 target.into_result()
             });
-            let read = feed(input, &sender, started, limits, cancel, &mut |chunk| {
+            let read = feed(input, &sender, cancel, &mut |chunk| {
                 sha.update(chunk);
                 size += chunk.len() as u64;
                 progress(size);
@@ -394,7 +380,6 @@ fn encode_input<W: Write + Send>(
             },
         )?;
         copy_verified(input, cancel, |chunk| {
-            remaining(started, limits).map_err(io::Error::other)?;
             encoder.writer().write_all(chunk)?;
             sha.update(chunk);
             size += chunk.len() as u64;
@@ -416,13 +401,10 @@ fn encode_input<W: Write + Send>(
 fn feed(
     input: &StagedInput,
     sender: &SyncSender<Vec<u8>>,
-    started: Instant,
-    limits: &StreamLimits,
     cancel: &CancellationToken,
     observe: &mut dyn FnMut(&[u8]),
 ) -> Result<(), ArchiveError> {
     copy_verified(input, cancel, |chunk| {
-        remaining(started, limits).map_err(io::Error::other)?;
         observe(chunk);
         sender
             .send(chunk.to_vec())
@@ -477,17 +459,17 @@ impl Write for Digest256 {
 
 /// Write the one planned file as a new stream at an unused `destination`,
 /// verify the stage by decoding it, then publish it with an exclusive link.
+/// There is no time limit: progress reports each phase, and cancellation
+/// stops the work and removes the stage.
 pub fn create_stream(
     inputs: &NewArchiveInputs,
     destination: &Path,
     options: &StreamWriteOptions,
     skip_problems: bool,
-    limits: &StreamLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
-    let started = Instant::now();
-    let input = single_input(inputs, options, skip_problems, limits, cancel)?;
+    let input = single_input(inputs, options, skip_problems, cancel)?;
     let target = new_stream_destination(destination)?;
     let staging = StagingZip::new(&target)?;
     let (file, written_identity) = staging.create_file()?;
@@ -499,18 +481,11 @@ pub fn create_stream(
         bytes_total: input.size,
     };
     progress(sample);
-    let (writer, read) = encode_input(
-        input,
-        options,
-        BufWriter::new(file),
-        started,
-        limits,
-        cancel,
-        &mut |bytes| {
+    let (writer, read) =
+        encode_input(input, options, BufWriter::new(file), cancel, &mut |bytes| {
             sample.bytes_done = bytes;
             progress(sample);
-        },
-    )?;
+        })?;
     let file = writer
         .into_inner()
         .map_err(|error| ArchiveError::from(error.into_error()))?;
@@ -535,7 +510,6 @@ pub fn create_stream(
         sha: Sha256::new(),
         size: 0,
     };
-    let deadline = started + limits.operation_timeout;
     let decoded = decode(
         options.format,
         &mut staged,
@@ -544,10 +518,11 @@ pub fn create_stream(
             // One byte more than the input shows a longer result.
             max_output: read.size.saturating_add(1),
             output_limit: "stream verification output bytes",
-            max_input: limits.max_read_bytes,
+            // The stage is complete: its length bounds the reads.
+            max_input: bytes_written,
             input_limit: "stream verification input bytes",
-            deadline,
-            time_limit: "stream creation deadline",
+            deadline: None,
+            time_limit: "stream verification time",
             cancel,
         },
         &mut |bytes| {
@@ -561,19 +536,31 @@ pub fn create_stream(
             "the written stream does not decode to the selected file".into(),
         ));
     }
-    drop(staged);
+    if decoded.input_bytes != bytes_written {
+        return Err(ArchiveError::InvalidArchive(
+            "the written stream has bytes its decoder did not read".into(),
+        ));
+    }
+    // Open the verified stage under its new name before publishing, as the
+    // ZIP writer does, so nothing after publication can fail or be cancelled.
+    staged.rewind()?;
+    let snapshot = open_created(
+        ProviderSource {
+            path: target.path.clone(),
+            file: staged,
+        },
+        cancel,
+    )?;
 
     sample.phase = CreatePhase::Publishing;
     sample.entries_done = 1;
     progress(sample);
     cancel.check()?;
-    remaining(started, limits)?;
     staging.publish(&identity)?;
     let warning = target.sync_parent().err().map(|error| {
         format!("the new stream is published, but flushing its folder entry failed: {error}")
     });
     drop(staging);
-    let snapshot = open_created(&target.path, decoded.input_bytes, cancel)?;
     Ok(CreatedArchive {
         report: CreateReport {
             destination: target.path.to_string_lossy().into_owned(),
@@ -589,13 +576,12 @@ pub fn create_stream(
     })
 }
 
-/// Open the published stream as the document the caller shows.
+/// Open the verified stage as the document the caller shows.
 fn open_created(
-    path: &Path,
-    _verified_bytes: u64,
+    source: ProviderSource,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let source = ProviderSource::open(path)?;
+    let path = source.path.clone();
     let limits = ArchiveLimits::default();
     let policy = FilenamePolicy::default();
     let opened = StreamProvider.open(source, &policy, &limits, cancel)?;
@@ -608,7 +594,7 @@ fn open_created(
         .ok_or_else(|| ArchiveError::Unsupported("no descriptor for the written stream".into()))?;
     Ok(ArchiveSnapshot::from_parts(
         snapshot_id()?,
-        path.to_owned(),
+        path,
         opened.metadata_revision,
         opened.contents,
         policy,

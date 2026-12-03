@@ -242,7 +242,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
 | raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
-| test | partial |  | Decodes every stream and checks its block checks, index and footer. Stream padding is accepted. A stream with check type None is reported unverified. |
+| test | partial |  | Decodes every stream and checks its block checks, each index record against its block, and the footer. Stream padding in groups of four zero bytes is accepted. A file with any stream of check type None is reported unverified. |
 | create | partial |  | One file at presets 0 to 6, default 6, with a CRC64 check. Presets 7 to 9 need 186 to 674 MiB to encode and are not offered. |
 | rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
 | repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
@@ -272,7 +272,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
 | raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
-| test | partial |  | Decodes to the end marker or the declared size. The format has no check, so a successful test is reported unverified. |
+| test | partial |  | Decodes to the end marker or the declared size, and accepts an end marker after a declared size. The format has no check, so a successful test is reported unverified. |
 | create | unsupported |  | Read only: .lzma has no check value, and XZ, which ArcForge writes, replaces it. |
 | rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
 | repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
@@ -302,7 +302,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
 | raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
-| test | partial |  | Decodes every frame, skips skippable frames and checks each content checksum. Frames without one are reported unverified; a frame that needs a dictionary is refused with its ID (#380). |
+| test | partial |  | Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified; a frame that needs a dictionary is refused with its ID (#380). |
 | create | partial |  | One file at the fastest level, the only level ruzstd implements (#380), with a content checksum. |
 | rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
 | repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
@@ -326,7 +326,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | Not from content, which has no signature: a .br name and a plausible first byte, after every signature check fails. |
+| detect | partial |  | Not from content, which has no signature: a .br name and a first byte that is not the large-window code, after every signature check fails. |
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | Window size. The size is unknown until the stream is read. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
@@ -356,7 +356,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | Signature LZIP with version 1. |
+| detect | partial |  | Signature LZIP. Version 1 is decoded; another version is refused as unsupported. |
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | Dictionary size, and the decompressed size from the trailer of every member. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
@@ -388,7 +388,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | --- | --- | --- | --- |
 | detect | partial |  | Signature 1F 9D. |
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
-| metadata | partial |  | Largest code width and block mode. The size is unknown until the stream is read. |
+| metadata | partial |  | Largest code width. The size is unknown until the stream is read. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
 | raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |

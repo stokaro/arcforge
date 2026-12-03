@@ -127,13 +127,10 @@ pub fn check_creation_options(
 ) -> Result<(), ArchiveError> {
     match &options.format {
         CreateFormat::Zip => super::provider::check_zip_creation(inputs, options, limits, cancel),
-        CreateFormat::Stream(stream) => super::stream::check_stream_creation(
-            inputs,
-            stream,
-            options.skip_problems,
-            limits,
-            cancel,
-        ),
+        // The ZIP write limits do not apply to a single-file stream.
+        CreateFormat::Stream(stream) => {
+            super::stream::check_stream_creation(inputs, stream, options.skip_problems, cancel)
+        }
     }
 }
 
@@ -174,7 +171,6 @@ pub fn create_archive(
             destination,
             stream,
             options.skip_problems,
-            limits,
             cancel,
             progress,
         ),
