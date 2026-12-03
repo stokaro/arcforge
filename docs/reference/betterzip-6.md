@@ -639,6 +639,24 @@ of their keys. Unmodified arrows keep their existing row and outline behavior.
 [Dolphin's Go menu](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/command-reference.html) ·
 [Native folder navigation replays](../../screenshots/archive-folder-go/README.md)
 
+#### Desktop menu shortcut labels
+
+The Windows and Linux menus show keyboard shortcuts for common File and Edit
+commands, View modes, Search, and Help. The native Windows menus use a trailing
+shortcut column. The Linux menu keeps the selected view's radio indicator and
+displays its Ctrl-number shortcut beside the title. Windows shows Ctrl+Y for
+Redo and Linux shows Ctrl+Shift+Z. Both aliases remain available.
+
+Ctrl+W closes the archive and keeps the workspace window open. The key uses
+the same Close Archive command as the menu and asks what to do with staged
+changes. Cancel preserves the archive, edits, and search. A completed close
+clears the archive's search row and query. Holding the key does not repeat
+the close action. AppKit provides the corresponding
+Command+W action on macOS.
+[Windows keyboard accelerators](https://learn.microsoft.com/en-us/windows/apps/develop/input/keyboard-accelerators) ·
+[GNOME standard keyboard shortcuts](https://developer.gnome.org/hig/reference/keyboard.html) ·
+[Desktop archive shortcut captures](../../screenshots/desktop-menu-shortcuts/README.md)
+
 #### Linux application menu access
 
 The portable Linux window has no native menu bar host. The menu drawn in the

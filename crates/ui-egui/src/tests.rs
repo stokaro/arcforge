@@ -5000,10 +5000,94 @@ fn desktop_previews_a_complete_entry_at_the_25_mib_limit() {
 }
 
 #[test]
+fn desktop_close_shortcut_asks_before_discarding_staged_changes() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let before = fs::read(&fixture.path).unwrap();
+    let close_key = |pressed, modifiers| egui::Event::Key {
+        key: egui::Key::W,
+        physical_key: Some(egui::Key::W),
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    let size = egui::vec2(1024.0, 768.0);
+    let ctrl = egui::Modifiers::COMMAND | egui::Modifiers::CTRL;
+    let shifted = ctrl | egui::Modifiers::SHIFT;
+    workspace.show_search = true;
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        0,
+        vec![close_key(true, shifted), close_key(false, shifted)],
+    );
+    assert!(workspace.transition.is_none());
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        1,
+        vec![close_key(true, ctrl)],
+    );
+    assert!(
+        workspace
+            .transition
+            .as_ref()
+            .and_then(PendingTransition::prompt)
+            .is_some(),
+        "Ctrl+W must ask before closing an edited archive"
+    );
+    workspace.answer_transition(Decision::Cancel, &context);
+    assert!(workspace.has_staged_edits());
+    assert!(workspace.toolbar_state().search_visible);
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+    // egui determines repeats from the held key, not the raw repeat flag.
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![close_key(true, ctrl)],
+    );
+    assert!(workspace.transition.is_none());
+
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        vec![close_key(false, ctrl), close_key(true, ctrl)],
+    );
+    assert!(workspace.document.is_none());
+    assert!(!workspace.toolbar_state().search_visible);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        vec![egui::Event::Key {
+            key: egui::Key::F,
+            physical_key: Some(egui::Key::F),
+            pressed: true,
+            repeat: false,
+            modifiers: ctrl,
+        }],
+    );
+    assert!(!workspace.toolbar_state().search_visible);
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+}
+
+#[test]
 fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
     use egui::{Event, Key, Modifiers};
 
     let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
     configure_style(&context);
     let mut workspace = ArchiveWorkspace::new(None);
     let key = |key, modifiers, pressed| Event::Key {
@@ -5049,12 +5133,14 @@ fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
     let file = settle(&mut workspace);
     assert!(painted_text_rect(&file, "New archive…").is_some());
     assert!(painted_text_rect(&file, "ArcForge Help").is_none());
+    assert!(painted_text_rect(&file, "Ctrl+O").is_some());
 
     render(&mut workspace, tap(Key::ArrowDown, Modifiers::NONE));
     settle(&mut workspace);
     render(&mut workspace, tap(Key::ArrowRight, Modifiers::NONE));
     let edit = settle(&mut workspace);
     assert!(painted_text_rect(&edit, "Undo").is_some());
+    assert!(painted_text_rect(&edit, "Ctrl+F").is_some());
 
     render(
         &mut workspace,
@@ -5067,6 +5153,7 @@ fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
     assert!(!context.input(|input| input.events.contains(&Event::Text("v".into()))));
     let view = settle(&mut workspace);
     assert!(painted_text_rect(&view, "Files pane").is_some());
+    assert!(painted_text_rect(&view, "Ctrl+2").is_some());
     assert!(painted_text_rect(&view, "New archive…").is_none());
 
     render(&mut workspace, tap(Key::F10, Modifiers::NONE));

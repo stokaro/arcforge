@@ -2,12 +2,15 @@
 
 use arcforge_core::archive::UpdateMode;
 use arcforge_core::settings::ListView;
+use egui::{Key, KeyboardShortcut, Modifiers};
 
 use super::{
     Appearance, ArchiveWorkspace, FilesAction, HelpItem, ListingFormat, ListingScope, MenuCommand,
-    MenuEntry, ToolbarState, WorkspaceCommand as Command, appearance, native_path, preferences,
-    relocation,
+    MenuEntry, ToolbarState, WorkspaceCommand as Command, appearance, entry_views, native_path,
+    preferences, relocation,
 };
+
+const CLOSE_ARCHIVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
 
 const GO_ITEMS: [(&str, egui::KeyboardShortcut, Command); 4] = [
     (
@@ -33,7 +36,12 @@ const GO_ITEMS: [(&str, egui::KeyboardShortcut, Command); 4] = [
 ];
 
 fn action(title: &str, enabled: bool, command: Command) -> MenuEntry {
-    super::row_menu::item(title, enabled, None, MenuCommand::Workspace(command))
+    super::row_menu::item(
+        title,
+        enabled,
+        shortcut(&command),
+        MenuCommand::Workspace(command),
+    )
 }
 
 fn marked(title: &str, enabled: bool, checked: bool, radio: bool, command: Command) -> MenuEntry {
@@ -42,9 +50,43 @@ fn marked(title: &str, enabled: bool, checked: bool, radio: bool, command: Comma
         enabled,
         checked,
         radio,
-        shortcut: None,
+        shortcut: shortcut(&command),
         command: MenuCommand::Workspace(command),
     }
+}
+
+fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
+    let ctrl = Modifiers::COMMAND;
+    let shift_ctrl = ctrl | Modifiers::SHIFT;
+    let (modifiers, key) = match command {
+        Command::NewArchive => (ctrl, Key::N),
+        Command::OpenArchive => (ctrl, Key::O),
+        Command::CloseArchive => return Some(CLOSE_ARCHIVE),
+        Command::Save => (ctrl, Key::S),
+        Command::SaveAs => (shift_ctrl, Key::S),
+        Command::AddFiles(UpdateMode::AddReplace) => (ctrl, Key::D),
+        Command::NewFolder => (shift_ctrl, Key::N),
+        Command::OpenSettings => (ctrl, Key::Comma),
+        Command::Undo => (ctrl, Key::Z),
+        Command::Redo if cfg!(windows) => (ctrl, Key::Y),
+        Command::Redo => (shift_ctrl, Key::Z),
+        Command::Cut => (ctrl, Key::X),
+        Command::Copy => (ctrl, Key::C),
+        Command::Paste => (ctrl, Key::V),
+        Command::RenameSelected => (Modifiers::NONE, Key::F2),
+        Command::DeleteSelected => (Modifiers::NONE, Key::Delete),
+        Command::SelectAll => (ctrl, Key::A),
+        Command::FocusSearch => (ctrl, Key::F),
+        Command::OpenPreviewWindow => (Modifiers::NONE, Key::Space),
+        Command::ToggleFavorites => (ctrl, Key::B),
+        Command::ToggleHiddenFiles if !cfg!(any(windows, target_os = "macos")) => (ctrl, Key::H),
+        Command::Help(HelpItem::Documentation) => (Modifiers::NONE, Key::F1),
+        _ => {
+            let (_, _, key, _) = entry_views::VIEWS.iter().find(|view| &view.3 == command)?;
+            (ctrl, *key)
+        }
+    };
+    Some(KeyboardShortcut::new(modifiers, key))
 }
 
 fn submenu(title: &str, enabled: bool, entries: Vec<MenuEntry>) -> MenuEntry {
@@ -98,6 +140,10 @@ fn heading_access_key(title: &str) -> egui::Key {
 }
 
 fn consume_plain_key(ui: &egui::Ui, target: egui::Key) -> bool {
+    consume_single_press(ui, KeyboardShortcut::new(Modifiers::NONE, target))
+}
+
+fn consume_single_press(ui: &egui::Ui, shortcut: KeyboardShortcut) -> bool {
     ui.input_mut(|input| {
         let mut pressed = false;
         input.events.retain(|event| {
@@ -108,8 +154,8 @@ fn consume_plain_key(ui: &egui::Ui, target: egui::Key) -> bool {
                 repeat,
                 ..
             } = event
-                && *key == target
-                && modifiers.matches_exact(egui::Modifiers::NONE)
+                && *key == shortcut.logical_key
+                && modifiers.matches_exact(shortcut.modifiers)
             {
                 pressed |= !repeat;
                 return false;
@@ -172,6 +218,20 @@ enum MenuItemFocus {
 }
 
 impl ArchiveWorkspace {
+    pub(super) fn desktop_close_shortcut(&mut self, ui: &mut egui::Ui) {
+        if !ui.ctx().os().is_mac()
+            && self.document.is_some()
+            && !self.show_open_path
+            && !self.extraction.open
+            && !self.settings_block_workspace(ui.ctx())
+            && !self.preview_window_focused(ui.ctx())
+            && !egui::Popup::is_any_open(ui.ctx())
+            && consume_single_press(ui, CLOSE_ARCHIVE)
+        {
+            self.dispatch_command(Command::CloseArchive, ui.ctx());
+        }
+    }
+
     #[cfg(any(windows, test))]
     pub(super) fn show_windows_title_bar(
         &mut self,
@@ -584,7 +644,16 @@ impl ArchiveWorkspace {
                     command,
                 } => {
                     let response = if *radio {
-                        ui.add_enabled(*enabled, egui::RadioButton::new(*checked, title))
+                        let label = if let Some(shortcut) = shortcut {
+                            egui::Atoms::new((
+                                title.as_str(),
+                                egui::Atom::grow(),
+                                egui::RichText::new(ui.ctx().format_shortcut(shortcut)).weak(),
+                            ))
+                        } else {
+                            egui::Atoms::new(title.as_str())
+                        };
+                        ui.add_enabled(*enabled, egui::RadioButton::new(*checked, label))
                     } else {
                         let mut button = egui::Button::new(title).selected(*checked);
                         if let Some(shortcut) = shortcut {
@@ -747,15 +816,7 @@ impl ArchiveWorkspace {
                 state.can_choose_write_limits,
                 Command::ZipWriteLimits,
             ),
-            super::row_menu::item(
-                "Settings…",
-                state.can_open,
-                Some(egui::KeyboardShortcut::new(
-                    egui::Modifiers::COMMAND,
-                    egui::Key::Comma,
-                )),
-                MenuCommand::Workspace(Command::OpenSettings),
-            ),
+            action("Settings…", state.can_open, Command::OpenSettings),
             MenuEntry::Separator,
             action(
                 "Cancel operation",
