@@ -10,6 +10,8 @@ use arcforge_ui_egui::ArchiveWorkspace;
 mod applications;
 #[cfg(feature = "native-capture")]
 mod capture;
+#[cfg(target_os = "macos")]
+mod divider_timing_probe;
 mod platform;
 #[cfg(feature = "native-capture")]
 mod type_capture;
@@ -202,6 +204,8 @@ impl eframe::App for DesktopApp {
         input: &mut eframe::egui::RawInput,
     ) {
         self.native_shell.feed_input(context, input);
+        #[cfg(target_os = "macos")]
+        divider_timing_probe::input(input);
         #[cfg(feature = "native-capture")]
         if let Some(capture) = &mut self.capture {
             capture.feed_input(input);
@@ -234,10 +238,14 @@ impl eframe::App for DesktopApp {
         {
             return;
         }
+        #[cfg(target_os = "macos")]
+        let divider_frame_started = std::time::Instant::now();
         self.workspace.enable_filesystem_favorites(ui.ctx());
         self.native_shell
             .before_frame(&mut self.workspace, ui.ctx(), frame);
         self.workspace.show(ui);
+        #[cfg(target_os = "macos")]
+        let divider_frame_laid_out = std::time::Instant::now();
         #[cfg(feature = "native-capture")]
         let show_native_picker = self
             .capture
@@ -250,6 +258,14 @@ impl eframe::App for DesktopApp {
         }
         self.native_shell
             .after_frame(&mut self.workspace, ui.ctx(), frame);
+        #[cfg(target_os = "macos")]
+        divider_timing_probe::frame(
+            ui.ctx(),
+            divider_frame_started,
+            divider_frame_laid_out,
+            std::time::Instant::now(),
+            self.workspace.native_side_pane_widths()[0],
+        );
         #[cfg(not(target_os = "macos"))]
         {
             let observation = window_size::Observation::of(ui.ctx());
