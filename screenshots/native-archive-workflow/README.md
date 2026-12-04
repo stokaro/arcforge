@@ -60,5 +60,58 @@ starting bytes after both Save As branches.
 | Press Escape | [The workspace retains the staged deletion](plasma-wayland-arm64/06-save-cancel-preserves-stage.png) with no destination file. |
 | Retry Save As and confirm | [The edited copy](plasma-wayland-arm64/07-saved-copy.png) opens. Its only entry is Guide.txt with valid CRC and matching data. No save temporary file remains. |
 
-The full sequence on macOS and Windows is still tracked in #477. Earlier
-captures cover individual steps on those platforms.
+## macOS
+
+The replay used the clean ARM64 desktop package from commit
+`a10990ea9b62ae177577384954d663757404aa16` on macOS 26.7.2 (25G332),
+in light mode at 1×. The File menu capture shows the 1600 × 1200
+desktop. The remaining captures show the 1280 × 800 window.
+The [pinned driver](https://github.com/stokaro/arcforge/blob/b8841e0765b111cb4c817377de337e6cc889596d/scripts/check_macos_native_archive_workflow.swift)
+used Accessibility for the AppKit menus and Quartz keyboard input for
+the picker, the archive workspace, and Preview.
+[Original artifact](https://github.com/stokaro/arcforge/actions/runs/47396031599/artifacts/15871778916)
+· [Build identity](macos-arm64/build-info.json)
+· [Replay result](macos-arm64/replay.json)
+· [Display](macos-arm64/display.json)
+
+| Action | Observed result |
+| --- | --- |
+| Choose Open in the [File menu](macos-arm64/01-file-menu.png) | The workspace owns the [AppKit file picker](macos-arm64/02-system-open.png). |
+| Open the fixture, press Down, then Space | [Detached Preview](macos-arm64/03-detached-preview.png) opens. Command+A and Command+C copy all 36 expected bytes of Guide.txt. |
+| Press Escape | [Keyboard focus and the selected row](macos-arm64/04-workspace-focus.png) return to the same workspace. |
+| Stage deletion of Notes.txt and invoke Save As | The owned [AppKit Save As sheet](macos-arm64/05-system-save-as.png) opens. |
+| Cancel and retry Save As | [Cancel preserves the staged edit](macos-arm64/06-save-cancel-preserves-stage.png). Confirming on retry opens the [verified copy](macos-arm64/07-saved-copy.png). |
+
+## Windows
+
+The replay used the clean ARM64 and x64 packages from the same commit
+as macOS on Windows 11 ARM64 (build 26200) and Windows Server 2025 x64
+(build 26100). Both ran in a light interactive desktop at 96 DPI with
+a 920 × 610 client. The 922 × 611 workspace captures are composed
+window frames. The owned system file dialogs measure 611 × 473 and
+the detached Preview window measures 782 × 572. The desktop driver
+activated the File menu with Alt+F, used Win32 pointer and keyboard
+input, and checked the system dialogs and Preview through UI Automation.
+[Pinned driver](https://github.com/stokaro/arcforge/blob/da03ec5b9aea6da4b7e27d5d00cc494cc1239c57/scripts/check_windows_native_archive_workflow.ps1)
+· [Desktop setup](https://github.com/stokaro/arcforge/blob/da03ec5b9aea6da4b7e27d5d00cc494cc1239c57/scripts/probe_windows_native_archive_workflow_desktop.ps1)
+· [Source package run](https://github.com/stokaro/arcforge/actions/runs/47391932243)
+
+[ARM64 original artifact](https://github.com/stokaro/arcforge/actions/runs/47394522768/artifacts/15869694312)
+· [ARM64 replay](windows-arm64/replay.json)
+· [x64 original artifact](https://github.com/stokaro/arcforge/actions/runs/47394522768/artifacts/15872512478)
+· [x64 replay](windows-x64/replay.json)
+
+| Verified state | Windows 11 ARM64 | Windows Server 2025 x64 |
+| --- | --- | --- |
+| File menu | [File menu](windows-arm64/01-file-menu.png) | [File menu](windows-x64/01-file-menu.png) |
+| Owned file chooser | [Open](windows-arm64/02-system-open.png) | [Open](windows-x64/02-system-open.png) |
+| Detached Preview, with all 36 bytes copied | [Preview](windows-arm64/03-detached-preview.png) | [Preview](windows-x64/03-detached-preview.png) |
+| Focus and selection after Escape | [Workspace](windows-arm64/04-workspace-focus.png) | [Workspace](windows-x64/04-workspace-focus.png) |
+| Save As with the staged deletion | [Save As](windows-arm64/05-system-save-as.png) | [Save As](windows-x64/05-system-save-as.png) |
+| Staged deletion retained after cancellation | [Canceled save](windows-arm64/06-save-cancel-preserves-stage.png) | [Canceled save](windows-x64/06-save-cancel-preserves-stage.png) |
+| Reopened copy with verified contents | [Saved copy](windows-arm64/07-saved-copy.png) | [Saved copy](windows-x64/07-saved-copy.png) |
+
+An independent ZIP reader verified Guide.txt and its CRC in each
+saved copy. Each replay confirmed the source ZIP was byte-identical
+and no save temporary file remained. Windows x64 coverage refers to
+the Server desktop image used for this run.
