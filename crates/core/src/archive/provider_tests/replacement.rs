@@ -864,6 +864,32 @@ fn revalidating_a_deleted_source_is_a_change() {
     );
 }
 
+/// A source replaced by the last file of a split ZIP is a change, as one
+/// replaced by a damaged or unsupported file is: the document is not
+/// reopened, and the layout is not reported as a failure of its own.
+#[test]
+fn revalidating_a_source_replaced_by_a_split_zip_file_is_a_change() {
+    let fixture = two_entries();
+    let file = TempArchive::new(&fixture.bytes);
+    let source = file.open();
+    let mut split = fixture.bytes.clone();
+    split[fixture.eocd_offset + 4..fixture.eocd_offset + 8].copy_from_slice(&[1, 0, 1, 0]);
+    fs::write(&file.path, &split).unwrap();
+    assert!(matches!(
+        open_with_limits(&file.path, &ArchiveLimits::default()),
+        Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip))
+    ));
+    assert_eq!(
+        revalidate_archive(
+            &source,
+            &ArchiveLimits::default(),
+            &CancellationToken::new()
+        )
+        .err(),
+        Some(ArchiveError::SourceChanged)
+    );
+}
+
 #[cfg(any(target_os = "macos", windows))]
 fn save_over(source: &ArchiveSnapshot, target: &std::path::Path) -> SavedArchive {
     save_archive(

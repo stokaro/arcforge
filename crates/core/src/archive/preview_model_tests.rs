@@ -730,4 +730,16 @@ fn preview_hierarchy_empty_loading_and_unavailable_states_never_invent_totals() 
         PreviewFailure::from_archive_error(&ArchiveError::InvalidArchive("bad header".into())),
         PreviewFailure::Corrupt
     );
+    // A layout ArcForge recognizes and does not read is unsupported, as
+    // an unsupported format is, not an unreadable file.
+    for layout in [
+        UnsupportedLayout::SplitZip,
+        UnsupportedLayout::RarRecoveryVolume,
+        UnsupportedLayout::EnclosedRarVolume,
+    ] {
+        assert_eq!(
+            PreviewFailure::from_archive_error(&ArchiveError::UnsupportedLayout(layout)),
+            PreviewFailure::Unsupported
+        );
+    }
 }

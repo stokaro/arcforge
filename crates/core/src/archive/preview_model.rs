@@ -63,7 +63,7 @@ impl PreviewFailure {
     /// An unsupported operation is not guessed to be an encryption failure.
     pub fn from_archive_error(error: &ArchiveError) -> Self {
         match error {
-            ArchiveError::Unsupported(_) => Self::Unsupported,
+            ArchiveError::Unsupported(_) | ArchiveError::UnsupportedLayout(_) => Self::Unsupported,
             ArchiveError::SourceChanged => Self::SourceChanged,
             ArchiveError::Cancelled => Self::Cancelled,
             ArchiveError::LimitExceeded(_) => Self::Limit(PreviewLimit::Source),

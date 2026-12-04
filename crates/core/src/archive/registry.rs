@@ -1327,6 +1327,7 @@ pub fn revalidate_archive_with_progress(
         Err(
             ArchiveError::InvalidArchive(_)
             | ArchiveError::Unsupported(_)
+            | ArchiveError::UnsupportedLayout(_)
             | ArchiveError::InterpretationRequired { .. },
         ) => {
             return Err(ArchiveError::SourceChanged);
