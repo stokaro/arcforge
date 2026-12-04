@@ -71,6 +71,29 @@ func poll<T>(for seconds: TimeInterval, _ body: () -> T?) -> T? {
     return nil
 }
 
+func click(_ control: AXUIElement, in application: NSRunningApplication) -> Bool {
+    guard CGPreflightPostEventAccess(),
+          let position = attribute(control, "AXPosition"), CFGetTypeID(position) == AXValueGetTypeID(),
+          let size = attribute(control, "AXSize"), CFGetTypeID(size) == AXValueGetTypeID()
+    else { return false }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0
+    else { return false }
+    _ = application.activate()
+    guard poll(for: 3, {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
+    }) == true else { return false }
+    let center = CGPoint(x: origin.x + dimensions.width / 2, y: origin.y + dimensions.height / 2)
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.10))
+    }
+    return true
+}
+
 let environment = ProcessInfo.processInfo.environment
 guard environment["GITHUB_ACTIONS"] == "true",
       environment["RUNNER_ENVIRONMENT"] == "github-hosted",
@@ -106,12 +129,19 @@ for anchor in ["Display", "Motion"] {
         return toggle(in: target).map { ($0, app) }
     }
     if let (control, settings) = result {
-        let status = AXUIElementPerformAction(control, kAXPressAction as CFString)
-        guard status == .success, poll(for: 10, {
-            workspace.accessibilityDisplayShouldReduceMotion == requested ? true : nil
-        }) != nil else {
-            throw MotionError(description: "System Settings did not publish Reduce Motion=\(requested) after AXPress (\(status.rawValue)).")
+        let matches: () -> Bool = {
+            workspace.accessibilityDisplayShouldReduceMotion == requested
+                || (attribute(control, "AXValue") as? NSNumber)?.boolValue == requested
         }
+        let status = AXUIElementPerformAction(control, kAXPressAction as CFString)
+        var observed = poll(for: 3, { matches() ? true : nil }) == true
+        if !observed && click(control, in: settings) {
+            observed = poll(for: 8, { matches() ? true : nil }) == true
+        }
+        guard observed else {
+            throw MotionError(description: "The Reduce Motion switch did not change to \(requested) after AXPress (\(status.rawValue)) and pointer input.")
+        }
+        // The workflow checks the effective value from a fresh process.
         settings.hide()
         print(requested)
         exit(EXIT_SUCCESS)
