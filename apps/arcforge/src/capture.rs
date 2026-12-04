@@ -210,6 +210,9 @@ enum Phase {
     AwaitingPaint(ReadyScene),
     Painted(ReadyScene),
     Saving,
+    /// Every scene is saved; the last scene's alert closes and the
+    /// workspace undoes what the capture did for it before the run ends.
+    Closing,
     Finished,
 }
 
@@ -483,6 +486,26 @@ impl Session {
             }
             return;
         }
+        if matches!(self.phase, Phase::Closing) {
+            if let Some((scope, limit)) =
+                capture_timeout(self.started.elapsed(), self.scene_started.elapsed())
+            {
+                self.finish(
+                    Err(format!(
+                        "native capture exceeded the {scope} limit of {} seconds while the last scene's alert closed",
+                        limit.as_secs()
+                    )),
+                    context,
+                );
+                return;
+            }
+            match workspace.finish_native_capture() {
+                Ok(true) => self.finish(Ok(()), context),
+                Ok(false) => context.request_repaint_after(Duration::from_millis(25)),
+                Err(error) => self.finish(Err(error), context),
+            }
+            return;
+        }
         if let Some((scope, limit)) =
             capture_timeout(self.started.elapsed(), self.scene_started.elapsed())
         {
@@ -564,7 +587,13 @@ impl Session {
                     self.scene_started = Instant::now();
                     self.current_scene.set(self.scene_index);
                     if self.scene_index == Scene::ALL.len() {
-                        self.finish(Ok(()), context);
+                        // The last scene's panel or alert is answered as
+                        // usual; the run ends once the workspace has
+                        // handled the answer.
+                        self.phase = Phase::Closing;
+                        self.panel_to_cancel = self.panel_window_id.take();
+                        self.alert_to_cancel = self.alert_window_id.take();
+                        context.request_repaint();
                         return;
                     }
                     self.phase = Phase::Preparing;
@@ -1904,6 +1933,48 @@ mod tests {
                 ));
             }
         }
+    }
+
+    /// On Windows and Linux the last scene is an alert that the observer
+    /// closes from outside. The run must not end before the workspace has
+    /// handled that answer and undone what the capture did for the scene.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_run_ends_only_after_the_workspace_has_handled_the_last_alert() {
+        let directory = std::env::temp_dir().join(format!(
+            "arcforge-capture-closing-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(directory.join("client")).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(None);
+        let outcome = Outcome::default();
+        let mut session = Session::new(
+            directory.join("client"),
+            context.clone(),
+            outcome.clone(),
+            std::rc::Rc::default(),
+        )
+        .unwrap();
+        session.scene_index = Scene::ALL.len() - 1;
+        session.phase = Phase::Saving;
+        session.alert_window_id = Some(7);
+        session.event_sender.send(Event::Saved).unwrap();
+        let shell = NativeShell::default();
+        session.after_frame(&mut workspace, &context, &shell);
+        assert!(matches!(session.phase, Phase::Closing));
+        assert!(outcome.lock().unwrap().is_none());
+        assert_eq!(session.take_alert_to_cancel().map(|(id, _)| id), Some(7));
+        // Nothing is left to undo, so the next frame ends the run.
+        session.after_frame(&mut workspace, &context, &shell);
+        assert!(session.finished());
+        assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+        drop(session);
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[cfg(not(target_os = "macos"))]

@@ -1469,6 +1469,14 @@ impl ArchiveWorkspace {
             .flatten()
     }
 
+    /// After the last scene: wait for its alert to close and undo what the
+    /// capture did for it, as the start of another scene does. `Ok(false)`
+    /// waits; an error says what the alert left or what could not be
+    /// undone.
+    pub fn finish_native_capture(&mut self) -> Result<bool, String> {
+        self.capture_temporary_closed(None)
+    }
+
     /// Drive selection through the same commands used by the visible workspace.
     /// Call after `show`; `Some` means the requested state was actually drawn in
     /// that UI pass. The native harness separately waits for renderer callbacks.
@@ -1484,7 +1492,7 @@ impl ArchiveWorkspace {
         if !self.filesystem_favorites_ready() {
             return Ok(None);
         }
-        if !self.capture_password_closed(scene)? || !self.capture_temporary_closed(scene)? {
+        if !self.capture_password_closed(scene)? || !self.capture_temporary_closed(Some(scene))? {
             return Ok(None);
         }
         match scene {

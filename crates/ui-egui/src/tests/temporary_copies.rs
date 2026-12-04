@@ -574,9 +574,24 @@ impl std::future::Future for Held {
     }
 }
 
+/// Scene 84 is the last scene on Windows and Linux, where the observer
+/// closes the alert from outside: the presenters report closing the window
+/// as Cancel. The capture cleans up when the run ends, and also after
+/// Discard.
 #[cfg(feature = "native-capture")]
 #[test]
-fn capture_scenes_83_and_84_ask_about_a_changed_copy_and_offer_an_ended_session() {
+fn capture_scenes_83_and_84_clean_up_when_the_last_alert_is_canceled() {
+    capture_scenes_83_and_84(NativeAlertAnswer::Cancel);
+}
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn capture_scenes_83_and_84_clean_up_when_the_last_alert_is_discarded() {
+    capture_scenes_83_and_84(NativeAlertAnswer::Action(1));
+}
+
+#[cfg(feature = "native-capture")]
+fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
     use crate::filesystem::FilesystemBrowser;
     use crate::native_capture::{ReadyScene, Scene};
 
@@ -716,13 +731,32 @@ fn capture_scenes_83_and_84_ask_about_a_changed_copy_and_offer_an_ended_session(
         .join("sessions")
         .join(recovery.abandoned_session.as_deref().unwrap());
     assert!(ended.is_dir());
-    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+    *answer.lock().unwrap() = Some(recovery_answer);
 
-    // The next scene starts once the capture deleted that session.
-    let ReadyScene::Empty = ready(&mut workspace, Scene::Empty) else {
-        panic!("the empty window follows");
-    };
+    // The run ends once the alert is answered and the ended session is
+    // gone, whoever deleted it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !workspace
+        .finish_native_capture()
+        .unwrap_or_else(|error| panic!("finishing the capture: {error}"))
+    {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(1280.0, 800.0),
+            frame,
+            Vec::new(),
+        );
+        frame += 1;
+        workspace.service_native_picker(&NoNativeParent, &context);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the capture did not finish"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
     assert!(!ended.exists());
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(
         *asked.lock().unwrap(),
         [question.question.clone(), recovery.question.clone()]

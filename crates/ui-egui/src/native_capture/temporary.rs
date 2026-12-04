@@ -26,6 +26,11 @@ const EDIT: &[u8] = b"\nEdited in another app.\n";
 const RECOVERED_ENTRY: &str = "Field Notes/Data/readings.csv";
 /// The largest copy the capture reads back to undo its edit.
 const EDIT_LIMIT: u64 = 1024 * 1024;
+/// The status after Cancel on scene 83's question, which cancels quitting.
+const QUIT_CANCELED: &str = "Quitting was canceled. The temporary copies are kept.";
+/// The status after Cancel and after Discard on scene 84's alert.
+const RECOVERY_KEPT: &str = "The files ArcForge left when it ended unexpectedly are kept. It asks again the next time it opens.";
+const RECOVERY_DISCARDED: &str = "Deleted the files ArcForge left when it ended unexpectedly.";
 
 /// An alert about temporary copies, as the shell was asked to present it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -230,40 +235,48 @@ impl ArchiveWorkspace {
             .ok_or_else(|| "the session folder has no name".into())
     }
 
-    /// The alert of scene 83 or 84 closes before another scene starts.
-    /// `Ok(false)` waits for the observer's Cancel; an error means Cancel
-    /// did not keep the copies as it says, or the capture could not undo
-    /// what it did.
-    pub(super) fn capture_temporary_closed(&mut self, scene: Scene) -> Result<bool, String> {
+    /// The alert of scene 83 or 84 closes before the `next` scene starts,
+    /// or before the capture ends when it is the last scene (`None`), as
+    /// scene 84 is on Windows and Linux. `Ok(false)` waits for the
+    /// observer's answer. Once the alert is closed, the capture undoes what
+    /// the scene did, whatever the answer was; an error reports an answer
+    /// other than Cancel (or Discard for scene 84) and anything that could
+    /// not be undone.
+    pub(super) fn capture_temporary_closed(&mut self, next: Option<Scene>) -> Result<bool, String> {
         let Some(asked) = self.capture_temporary_scene else {
             return Ok(true);
         };
-        if asked == scene {
+        if next == Some(asked) {
             return Ok(true);
         }
         if !self.temporary.settled() {
             return Ok(false);
         }
-        let expected = match asked {
-            Scene::ChangedCopyQuestion => "Quitting was canceled. The temporary copies are kept.",
-            _ => {
-                "The files ArcForge left when it ended unexpectedly are kept. It asks again the next time it opens."
-            }
+        self.capture_temporary_scene = None;
+        let (undone, answers): (_, &[&str]) = match asked {
+            Scene::ChangedCopyQuestion => (self.undo_copy_edit(), &[QUIT_CANCELED]),
+            _ => (
+                self.discard_crashed_session(),
+                &[RECOVERY_KEPT, RECOVERY_DISCARDED],
+            ),
         };
-        if self.temporary.quitting() || self.error.is_some() || self.status != expected {
-            return Err(format!(
-                "{}: Cancel left the window with “{}” and {:?}",
+        let answered = !self.temporary.quitting()
+            && self.error.is_none()
+            && answers.contains(&self.status.as_str());
+        match (answered, undone) {
+            (true, Ok(())) => Ok(true),
+            (true, Err(error)) => Err(format!("{}: {error}", asked.name())),
+            (false, undone) => Err(format!(
+                "{}: the alert left the window with “{}” and {:?}{}",
                 asked.name(),
                 self.status,
-                self.error
-            ));
+                self.error,
+                undone
+                    .err()
+                    .map(|error| format!("; {error}"))
+                    .unwrap_or_default()
+            )),
         }
-        match asked {
-            Scene::ChangedCopyQuestion => self.undo_copy_edit()?,
-            _ => self.discard_crashed_session()?,
-        }
-        self.capture_temporary_scene = None;
-        Ok(true)
     }
 
     /// Restore the bytes and modification time scene 83 changed, so the
@@ -299,13 +312,19 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Delete the session scene 84 left, as Discard does.
+    /// Delete the session scene 84 left, as Discard does, unless the
+    /// alert's Discard already did.
     fn discard_crashed_session(&mut self) -> Result<(), String> {
         let name = self
             .capture_crashed_session
             .take()
             .ok_or("scene 84 lost its session")?;
         let session = self.temporary.session()?;
+        match session.root().join(&name).try_exists() {
+            Ok(false) => return Ok(()),
+            Ok(true) => {}
+            Err(error) => return Err(format!("could not look for {name}: {error}")),
+        }
         let scan = session.scan(&ScanLimits::default(), &CancellationToken::new());
         let mut found = scan
             .sessions
