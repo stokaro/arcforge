@@ -6,7 +6,8 @@
 //! it protects its entries, or otherwise a protected folder on the same mount,
 //! called a stage home here. The candidates, in order, are this process's
 //! temporary session, the system temporary folder, `/var/tmp`, the user's
-//! cache folder and the folders above the destination.
+//! cache folder and the folders above the destination that belong to this
+//! account, up to the root of its mount.
 
 #[cfg(unix)]
 use std::cell::RefCell;
@@ -600,28 +601,62 @@ fn search(
         }
     }
     if sources.ancestors {
-        // Resolve links first so the folders tried are the real ones above.
-        let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        let mut nearest = None;
-        for ancestor in real.ancestors().skip(1) {
-            let Ok(dir) = open(ancestor) else {
-                continue;
-            };
-            match refusal(&dir, volume, true) {
-                None => return Ok(found(dir, ancestor.to_owned())),
-                Some(why) if nearest.is_none() => nearest = Some(format!("{ancestor:?} {why}")),
-                Some(_) => {}
-            }
+        match ancestor_home(path, volume) {
+            Ok((dir, ancestor)) => return Ok(found(dir, ancestor)),
+            Err(why) => reasons.push(why),
         }
-        reasons.push(match nearest {
-            Some(nearest) => format!("no folder above it qualifies; the nearest, {nearest}"),
-            None => "no folder above it qualifies".to_owned(),
-        });
     }
     Err(format!(
         "No protected folder for extraction staging on the file system of {path:?}: {}",
         reasons.join("; ")
     ))
+}
+
+/// The nearest folder above the destination at `path` that can hold its
+/// stages, or why none can. The folders tried are those of this account
+/// on the destination's mount: the walk ends at the root of the mount and
+/// at a folder another account owns, since what is above that belongs to
+/// others, who could at least see a stage's name there. A destination
+/// another account owns is in such a tree itself.
+#[cfg(unix)]
+fn ancestor_home(path: &Path, volume: &Volume) -> Result<(Dir, PathBuf), String> {
+    use cap_std::fs::MetadataExt;
+
+    let uid = rustix::process::geteuid().as_raw();
+    let ours = |dir: &Dir| dir.dir_metadata().is_ok_and(|meta| meta.uid() == uid);
+    // Resolve links first so the folders tried are the real ones above.
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    if !open(&real).is_ok_and(|dir| ours(&dir)) {
+        return Err("the folders above it are not tried, because it is not this account's".into());
+    }
+    let mut nearest = None;
+    let mut end = "the root of its mount".to_owned();
+    for ancestor in real.ancestors().skip(1) {
+        let Ok(dir) = open(ancestor) else {
+            end = format!("{ancestor:?}, which could not be opened");
+            break;
+        };
+        let same_mount = Volume::of(&dir)
+            .is_ok_and(|home| home.device == volume.device && home.mount == volume.mount);
+        if !same_mount {
+            break;
+        }
+        if !ours(&dir) {
+            end = format!("{ancestor:?}, which is not this account's");
+            break;
+        }
+        match refusal(&dir, volume, true) {
+            None => return Ok((dir, ancestor.to_owned())),
+            Some(why) if nearest.is_none() => nearest = Some(format!("{ancestor:?} {why}")),
+            Some(_) => {}
+        }
+    }
+    Err(match nearest {
+        Some(nearest) => {
+            format!("no folder above it qualifies up to {end}; the nearest, {nearest}")
+        }
+        None => format!("no folder above it qualifies up to {end}"),
+    })
 }
 
 #[cfg(unix)]

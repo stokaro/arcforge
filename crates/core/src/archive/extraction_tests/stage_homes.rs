@@ -113,6 +113,78 @@ fn a_shared_destination_stages_in_a_protected_folder_above_it() {
     }
 }
 
+/// What is above a folder of another account belongs to others, who could
+/// at least see a stage's name there.
+#[test]
+fn the_folders_above_a_destination_are_tried_only_up_to_another_accounts() {
+    let _homes = Homes::only(stage::Sources {
+        ancestors: true,
+        ..stage::Sources::default()
+    });
+    // Only root can give a folder to another account; another account can
+    // check that its own folder ends no walk.
+    let root = rustix::process::geteuid().is_root();
+    let review = |fixture: &Fixture, folder: &Path| {
+        preview_extraction(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            folder,
+            &replace(false),
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+    };
+
+    let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
+    chmod(&fixture.0, 0o700);
+    let middle = fixture.0.join("middle");
+    fs::create_dir(&middle).unwrap();
+    let folder = middle.join("shared");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("target"), OLD).unwrap();
+    chmod(&folder, 0o777);
+    chmod(&middle, 0o755);
+    if root {
+        std::os::unix::fs::chown(&middle, Some(65534), None).unwrap();
+        let preview = review(&fixture, &folder);
+        assert_eq!(preview.blocked, 1);
+        let expected = format!("up to {middle:?}, which is not this account's");
+        assert!(
+            preview
+                .warnings
+                .iter()
+                .any(|warning| warning.contains(&expected)),
+            "{:?}",
+            preview.warnings
+        );
+    } else {
+        assert_eq!(review(&fixture, &folder).blocked, 0);
+        replace_target(&fixture, &folder, || {
+            assert_eq!(stages(&middle).len(), 1);
+            assert_eq!(stages(&fixture.0), Vec::<String>::new());
+        });
+    }
+
+    // Root extracting into a folder another account owns stages nothing in
+    // the folders above it, such as the root-owned folder of a volume.
+    if root {
+        let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
+        let folder = destination(&fixture, 0o755);
+        std::os::unix::fs::chown(&folder, Some(65534), None).unwrap();
+        let preview = review(&fixture, &folder);
+        assert_eq!(preview.blocked, 1);
+        assert!(
+            preview
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("the folders above it are not tried")),
+            "{:?}",
+            preview.warnings
+        );
+    }
+}
+
 #[test]
 fn a_sticky_destination_of_this_account_holds_its_own_stage() {
     let _homes = Homes::only(stage::Sources::default());
