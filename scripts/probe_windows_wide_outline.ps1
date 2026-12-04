@@ -102,13 +102,14 @@ try {
     $env:ARCFORGE_CAPTURE_WIDE_WINDOWS = '1'
     & cargo xtask gui-capture --target $env:TARGET --directory $capture
     if ($LASTEXITCODE -ne 0) { throw 'The native capture did not complete.' }
-    $scene = Get-Content -Raw (Join-Path $capture 'client/01-text-preview.json') | ConvertFrom-Json
+    $scene = Get-Content -Raw (Join-Path $capture 'client/02-image-preview.json') | ConvertFrom-Json
     $report.scene_pixels = $scene.pixel_dimensions
     $report.pixels_per_point = $scene.pixels_per_point
     $report.scene_panes = $scene.pane_widths_points
     if ($scene.pixel_dimensions[0] -ne 1280 -or $scene.pixels_per_point -ne 1 -or
         $scene.pane_widths_points[0] -le 0 -or $scene.pane_widths_points[2] -le 0 -or
-        -not (Test-Path -LiteralPath (Join-Path $capture '01-text-preview-native-window.png'))) {
+        $scene.preview_image_size[0] -ne 960 -or $scene.preview_image_size[1] -ne 640 -or
+        -not (Test-Path -LiteralPath (Join-Path $capture '02-image-preview-native-window.png'))) {
         throw 'The capture did not establish a composed 1280-point window with both panes open.'
     }
     $report.status = 'captured-native-1280'

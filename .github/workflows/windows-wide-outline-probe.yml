@@ -39,9 +39,9 @@ jobs:
           path: |
             ${{ runner.temp }}/arcforge-wide-display.json
             ${{ runner.temp }}/arcforge-wide-outline/capture-run.json
-            ${{ runner.temp }}/arcforge-wide-outline/01-text-preview-native-window.png
+            ${{ runner.temp }}/arcforge-wide-outline/02-image-preview-native-window.png
             ${{ runner.temp }}/arcforge-wide-outline/61-compact-toolbar-native-window.png
-            ${{ runner.temp }}/arcforge-wide-outline/client/01-text-preview.json
+            ${{ runner.temp }}/arcforge-wide-outline/client/02-image-preview.json
             ${{ runner.temp }}/arcforge-wide-outline/client/61-compact-toolbar.json
             ${{ runner.temp }}/arcforge-wide-outline/app.stderr.log
           if-no-files-found: warn
