@@ -12,6 +12,7 @@ use serde::Serialize;
 use super::rar::RarWriteOptions;
 use super::sevenz::SevenZipWriteOptions;
 use super::stream::{StreamFormat, StreamWriteOptions};
+use super::tar::TarWriteOptions;
 use super::{
     ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, NewArchiveInputs,
     StreamLimits,
@@ -50,6 +51,8 @@ pub enum CreateFormat {
     Rar(RarWriteOptions),
     /// A standalone 7z archive (#78).
     SevenZip(SevenZipWriteOptions),
+    /// A TAR, raw or inside a compressed stream (#79).
+    Tar(TarWriteOptions),
 }
 
 impl CreateFormat {
@@ -73,6 +76,7 @@ impl CreateFormat {
             Self::Stream(options) => options.format.extension(),
             Self::Rar(_) => "rar",
             Self::SevenZip(_) => "7z",
+            Self::Tar(options) => options.extension(),
         }
     }
 }
@@ -167,6 +171,10 @@ pub fn check_creation_options(
         CreateFormat::Rar(rar) => {
             super::rar::check_rar_creation(inputs, rar, options.skip_problems, cancel)
         }
+        // Nor to a TAR, for the same reasons.
+        CreateFormat::Tar(tar) => {
+            super::tar::check_tar_creation(inputs, tar, options.skip_problems, cancel)
+        }
     }
 }
 
@@ -185,6 +193,7 @@ pub fn check_creation(
         CreateFormat::Stream(_) => super::stream::new_stream_destination(destination).map(|_| ()),
         CreateFormat::Rar(_) => super::rar::new_rar_destination(destination).map(|_| ()),
         CreateFormat::SevenZip(_) => super::sevenz::new_destination(destination).map(|_| ()),
+        CreateFormat::Tar(_) => super::tar::new_tar_destination(destination).map(|_| ()),
     }
 }
 
@@ -248,6 +257,14 @@ pub fn create_archive_encrypted(
             destination,
             rar,
             encryption,
+            options.skip_problems,
+            cancel,
+            progress,
+        ),
+        CreateFormat::Tar(tar) => super::tar::create_tar(
+            inputs,
+            destination,
+            tar,
             options.skip_problems,
             cancel,
             progress,

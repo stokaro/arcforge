@@ -11,6 +11,7 @@ use arcforge_core::archive::sevenz::{
     SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions,
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
+use arcforge_core::archive::tar::{TAR_CREATE_POLICY, TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
     CancellationToken, CreateCompression, CreateFormat, CreateOptions, InputLimits,
     NewArchiveEncryption, StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch,
@@ -115,6 +116,7 @@ fn combined(request: &Request, output: &Path) -> Output {
             CreateFormat::Stream(_) => Some(STREAM_CREATE_POLICY),
             CreateFormat::Rar(_) => Some(RAR_CREATE_POLICY),
             CreateFormat::SevenZip(_) => Some(SEVENZ_CREATE_POLICY),
+            CreateFormat::Tar(_) => Some(TAR_CREATE_POLICY),
             CreateFormat::Zip => plan.metadata_policy,
         };
         let zip = request.options.format == CreateFormat::Zip;
@@ -160,6 +162,9 @@ fn combined(request: &Request, output: &Path) -> Output {
             }
             if let CreateFormat::SevenZip(options) = request.options.format {
                 let _ = writeln!(text, "A 7z archive with {}.", options.summary());
+            }
+            if let CreateFormat::Tar(options) = request.options.format {
+                let _ = writeln!(text, "A TAR archive: {}.", options.summary());
             }
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
@@ -230,6 +235,14 @@ fn combined(request: &Request, output: &Path) -> Output {
                     report.files,
                     report.folders,
                     rar.summary(),
+                    report.bytes_written
+                ),
+                CreateFormat::Tar(tar) => format!(
+                    "Created {} with {} files and {} folders: TAR {}, {} bytes.\n",
+                    escape_display(&report.destination),
+                    report.files,
+                    report.folders,
+                    tar.summary(),
                     report.bytes_written
                 ),
             };
@@ -352,6 +365,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut format = None;
     let mut size = false;
     let mut solid = false;
+    let mut tar_format = None;
     let mut json = false;
     let mut dry_run = false;
     let mut password = PasswordSource::None;
@@ -402,6 +416,14 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 });
             }
             "--format" => format = Some(create_format(value()?.to_str())?),
+            "--tar-format" => {
+                tar_format = Some(match value()?.to_str() {
+                    Some("ustar") => TarVariant::Ustar,
+                    Some("pax") => TarVariant::Pax,
+                    Some("gnu") => TarVariant::Gnu,
+                    _ => return Err("--tar-format must be ustar, pax or gnu".into()),
+                });
+            }
             "--compression" => {
                 stored = Some(match value()?.to_str() {
                     Some("stored") => true,
@@ -434,6 +456,9 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         }
     }
 
+    if tar_format.is_some() && !matches!(format, Some(Requested::Tar(_))) {
+        return Err("--tar-format applies to TAR formats only (--format tar, tar.gz, ...)".into());
+    }
     if solid && !matches!(format, Some(Requested::Rar(_))) {
         return Err("--solid applies to RAR only".into());
     }
@@ -550,10 +575,48 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 level,
             });
         }
+        Some(Requested::Tar(compression)) => {
+            if stored.is_some() || size {
+                return Err(
+                    "--compression and --size apply to ZIP only; choose the TAR's compression with --format, such as tar.gz".into(),
+                );
+            }
+            if matches!(output, Some(Destination::Separate(_))) {
+                return Err("--separate-into writes ZIPs only".into());
+            }
+            let compression = match compression {
+                None if level.is_some() => {
+                    return Err(
+                        "--level needs a compressed TAR format, such as tar.gz or tar.xz".into(),
+                    );
+                }
+                None => None,
+                Some(stream) => {
+                    let levels = stream.levels().unwrap_or(0..=0);
+                    let level = level.unwrap_or_else(|| stream.default_level().unwrap_or(0));
+                    if !levels.contains(&level) {
+                        return Err(format!(
+                            "{} --level must be an integer from {} to {}",
+                            stream.name(),
+                            levels.start(),
+                            levels.end()
+                        ));
+                    }
+                    Some(StreamWriteOptions {
+                        format: stream,
+                        level,
+                    })
+                }
+            };
+            options.format = CreateFormat::Tar(TarWriteOptions {
+                variant: tar_format.unwrap_or(TarVariant::Pax),
+                compression,
+            });
+        }
     }
-    // A RAR archive or a stream has no write limits unless the command sets
-    // them: like extraction, it is work the user started, with progress, and
-    // it stops when interrupted.
+    // A RAR, 7z or TAR archive or a stream has no write limits unless the
+    // command sets them: like extraction, it is work the user started, with
+    // progress, and it stops when interrupted.
     let mut limits = if options.format == CreateFormat::Zip {
         StreamLimits::default()
     } else {
@@ -580,9 +643,41 @@ enum Requested {
     Rar(RarVersion),
     SevenZip,
     Stream(StreamFormat),
+    /// A TAR, raw or in the stream.
+    Tar(Option<StreamFormat>),
 }
 
-/// `zip`, `7z`, `rar` (RAR 5), `rar4`, or a stream format this build writes.
+/// The compression a TAR format name asks for: `tar`, `tar.gz`, `tgz`,
+/// `tar.xz` and the like.
+fn tar_format(text: &str) -> Option<Result<Option<StreamFormat>, String>> {
+    let short = [
+        ("tgz", StreamFormat::Gzip),
+        ("tbz2", StreamFormat::Bzip2),
+        ("txz", StreamFormat::Xz),
+        ("tzst", StreamFormat::Zstd),
+    ];
+    let stream = if text == "tar" {
+        return Some(Ok(None));
+    } else if let Some(&(_, format)) = short.iter().find(|(name, _)| *name == text) {
+        format
+    } else {
+        let suffix = text.strip_prefix("tar.")?;
+        StreamFormat::ALL
+            .into_iter()
+            .find(|format| format.extension() == suffix)?
+    };
+    Some(if stream.writes() {
+        Ok(Some(stream))
+    } else {
+        Err(format!(
+            "ArcForge reads TARs in {}s and does not write them",
+            stream.label()
+        ))
+    })
+}
+
+/// `zip`, `7z`, `rar` (RAR 5), `rar4`, a TAR format, or a stream format
+/// this build writes.
 fn create_format(text: Option<&str>) -> Result<Requested, String> {
     let text = text.unwrap_or_default();
     match text {
@@ -591,6 +686,9 @@ fn create_format(text: Option<&str>) -> Result<Requested, String> {
         "rar" | "rar5" => return Ok(Requested::Rar(RarVersion::Rar5)),
         "rar4" => return Ok(Requested::Rar(RarVersion::Rar4)),
         _ => {}
+    }
+    if let Some(tar) = tar_format(text) {
+        return tar.map(Requested::Tar);
     }
     let writable: Vec<_> = StreamFormat::ALL
         .into_iter()
@@ -606,7 +704,7 @@ fn create_format(text: Option<&str>) -> Result<Requested, String> {
             format.label()
         )),
         None => Err(format!(
-            "--format must be zip, 7z, rar, rar4, {}",
+            "--format must be zip, 7z, rar, rar4, tar, tar.gz, tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz, {}",
             writable
                 .iter()
                 .map(|format| format.id())
@@ -629,7 +727,7 @@ mod tests {
     fn rar_and_streams_have_no_write_limits_unless_the_command_sets_them() {
         let zip = limits(&["--output", "a.zip", "--", "a"]);
         assert_eq!(zip.max_entry_bytes, StreamLimits::default().max_entry_bytes);
-        for format in ["rar", "rar4", "gzip"] {
+        for format in ["rar", "rar4", "gzip", "tar", "tar.gz"] {
             let open = limits(&["--output", "a.out", "--format", format, "--", "a"]);
             assert_eq!(open.max_entry_bytes, u64::MAX, "{format}");
             assert_eq!(open.max_total_bytes, u64::MAX, "{format}");

@@ -2125,6 +2125,9 @@ mod streams;
 #[path = "archive/rar.rs"]
 mod rar;
 
+#[path = "archive/tar.rs"]
+mod tar;
+
 #[path = "archive/passwords.rs"]
 mod passwords;
 

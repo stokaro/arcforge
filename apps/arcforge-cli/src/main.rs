@@ -62,6 +62,8 @@ Usage: arcforge-cli <command> [arguments]
                              Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
                              Brotli or lzip stream
   create [PATH...] --output 7Z --format 7z [--level N]
+  create [PATH...] --output TAR --format tar|tar.gz|tar.xz|... [--tar-format ustar|pax|gnu]
+         [--level N]         Create a TAR (PAX by default), raw or compressed
   create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
          [--ask-password | --password-stdin] [--encrypt-names]
                              Create a RAR 5 or RAR 4 archive, encrypted with a password
@@ -136,13 +138,15 @@ Options:
   --text-file FILE           Read the new archive comment from a UTF-8 text file
   --clear                    Remove the archive comment
   --format FORMAT            Listing format: csv (default) or text (escaped TSV);
-                             create: zip (default), rar (RAR 5), rar4, gzip, zlib,
-                             bzip2, xz, zstd, brotli or lzip
-  --level N                  create: Deflate 1-9 (default 6); for a stream, the
-                             format's range: gzip, zlib, bzip2 1-9; xz, lzip 0-6;
-                             zstd 1; brotli 0-11; RAR 0 (store) to 5 (default 3);
-                             RAR 5 also smallest, smaller than 5 and several
-                             times slower
+                             create: zip (default), rar (RAR 5), rar4, tar, tar.gz
+                             (tgz), tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz,
+                             gzip, zlib, bzip2, xz, zstd, brotli or lzip
+  --tar-format NAME          create: ustar, pax (default) or gnu
+  --level N                  create: Deflate 1-9 (default 6); for a stream or a
+                             compressed TAR, the format's range: gzip, zlib, bzip2
+                             1-9; xz, lzip 0-6; zstd 1; brotli 0-11; RAR 0 (store)
+                             to 5 (default 3); RAR 5 also smallest, smaller than 5
+                             and several times slower
   --solid                    create: compress RAR files as one stream
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding

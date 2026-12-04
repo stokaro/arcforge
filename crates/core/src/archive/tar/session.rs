@@ -9,18 +9,19 @@
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Instant, SystemTime};
 
 use crc32fast::Hasher;
 use same_file::Handle;
 
-use super::super::registry::{ArchiveSession, EntryAccess};
+use super::super::registry::{ArchiveSession, EntryAccess, WrittenArchive};
 use super::super::stream::{Decoded, StreamFacts, StreamFailure, StreamFormat};
 use super::super::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
-    EntryId, EntryStream, FilenamePolicy, FormatDetail, ProviderMetadataProperties, StreamLimits,
+    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
+    CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy, FormatDetail,
+    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, StreamLimits,
     StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::TarVariant;
@@ -76,6 +77,12 @@ pub(super) struct TarSession {
     pub members: Vec<usize>,
     /// The member whose data each entry reads, by entry ID.
     pub data: Vec<usize>,
+    pub revision: String,
+    /// Why a save cannot keep everything the archive holds.
+    pub edit_blocker: Option<String>,
+    /// Some name is neither UTF-8 nor declared UTF-8, so the archive's
+    /// names are in a legacy encoding.
+    pub legacy_names: bool,
 }
 
 impl TarSession {
@@ -271,6 +278,60 @@ impl ArchiveSession for TarSession {
         Ok(super::entries::build(&self.listing, policy, outer, cancel, &progress)?.entries)
     }
 
+    fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {
+        super::rewrite::check_rename(self, entry, name)
+    }
+
+    fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        matches!(
+            capability,
+            ArchiveCapability::Delete
+                | ArchiveCapability::Rename
+                | ArchiveCapability::SaveCopy
+                | ArchiveCapability::ReplaceArchive
+        )
+        .then_some(self.edit_blocker.as_ref())
+        .flatten()
+        .map(|reason| format!("this TAR archive cannot be edited: {reason}"))
+    }
+
+    fn save_limits(&self, _requested: &StreamLimits) -> StreamLimits {
+        StreamLimits::user_started()
+    }
+
+    fn preview_rewrite(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<RewriteMetadataPreview, ArchiveError> {
+        super::rewrite::preview(self, policy, edits, destination, publication, cancel)
+    }
+
+    fn save_copy_reviewed(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&ReviewRewrite<'_>>,
+    ) -> Result<WrittenArchive, ArchiveError> {
+        super::rewrite::save(
+            self,
+            policy,
+            edits,
+            destination,
+            publication,
+            cancel,
+            review,
+        )
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         ProviderMetadataProperties {
             header_encrypted: entry.is_none().then_some(false),
@@ -334,6 +395,12 @@ impl ArchiveSession for TarSession {
         })?;
         cancel.check()?;
         Ok(bytes)
+    }
+
+    /// A TAR records no checksum of a member's data, and a preview of a
+    /// compressed TAR stops before the stream's own check.
+    fn preview_checks_data(&self) -> bool {
+        false
     }
 
     fn begin_stream<'a>(

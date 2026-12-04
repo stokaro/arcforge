@@ -147,6 +147,8 @@ fn a_spilled_listing_previews_and_extracts_raw_and_compressed() {
         )
         .unwrap();
         assert_eq!(preview.bytes, b"content of file 199\n", "{name}");
+        // A TAR records no checksum of the data, so nothing was checked.
+        assert!(!preview.crc32_verified, "{name}");
         let output = folder.path(&format!("{name}-out"));
         let report = extract_archive(
             &snapshot,

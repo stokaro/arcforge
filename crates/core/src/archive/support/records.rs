@@ -592,17 +592,17 @@ const fn sevenz_codec(id: &'static str, encode: S) -> CodecRecord {
     }
 }
 
-const TAR_CREATE: OperationRecord = not_offered(
+const TAR_CREATE: OperationRecord = offered(
     O::Create,
-    S::Planned,
-    &[79],
-    "New Archive does not write TAR yet.",
+    S::Partial,
+    TAR_PROVIDER,
+    "Files and folders in USTAR, PAX or GNU, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with modification times (PAX to the nanosecond) and permissions. Owners are written as 0. USTAR refuses names, sizes and times it cannot hold. The stage is read back, member by member and through the stream's own check, before it is published.",
 );
-const TAR_REWRITE: OperationRecord = not_offered(
+const TAR_REWRITE: OperationRecord = offered(
     O::Rewrite,
-    S::Planned,
-    &[79],
-    "Saving an edited TAR is not offered yet.",
+    S::Partial,
+    TAR_PROVIDER,
+    "Delete and rename, saved as a new file or in place. Every kept member's header records and data are copied byte for byte and checked against the listing; a renamed member gets new name records in the archive's own style: a PAX path record, a GNU long name or the USTAR prefix. Hard links follow a renamed file, and deleting a file a kept hard link reads is refused. A compressed TAR must pass its stream's check and is compressed again in the same format. The stage is read back before it is published. Adding files, and saving a TAR in a stream ArcForge does not write or with trailing data, are not offered.",
 );
 
 /// A TAR variant read by `tar-rs`, raw or inside any stream `stream-rs`
@@ -699,14 +699,14 @@ macro_rules! tar {
                 ),
             ],
             codecs: &[
-                tar_codec("stored", "No compression around the TAR."),
-                tar_codec("deflate", "gzip or zlib around the TAR."),
-                tar_codec("bzip2", "bzip2 around the TAR."),
-                tar_codec("lzma2", "XZ around the TAR."),
-                tar_codec("lzma", "lzip or LZMA around the TAR."),
-                tar_codec("zstd", "Zstandard around the TAR."),
-                tar_codec("brotli", "Brotli around the TAR."),
-                tar_codec("lzw", "Unix compress around the TAR."),
+                tar_codec("stored", S::Partial, "No compression around the TAR."),
+                tar_codec("deflate", S::Partial, "gzip or zlib around the TAR, at their stream levels."),
+                tar_codec("bzip2", S::Partial, "bzip2 around the TAR, at its stream levels."),
+                tar_codec("lzma2", S::Partial, "XZ around the TAR, at its stream presets."),
+                tar_codec("lzma", S::Partial, "lzip around the TAR; .tar.lzma is read only."),
+                tar_codec("zstd", S::Partial, "Zstandard around the TAR, at the fastest level."),
+                tar_codec("brotli", S::Partial, "Brotli around the TAR, at its stream levels."),
+                tar_codec("lzw", S::Unsupported, "Unix compress around the TAR is read only."),
             ],
             pending: &[],
             boundary: "A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.",
@@ -714,11 +714,11 @@ macro_rules! tar {
     };
 }
 
-const fn tar_codec(id: &'static str, note: &'static str) -> CodecRecord {
+const fn tar_codec(id: &'static str, encode: S, note: &'static str) -> CodecRecord {
     CodecRecord {
         id,
         decode: S::Partial,
-        encode: S::Unsupported,
+        encode,
         evidence: None,
         pending: &[],
         note,

@@ -2146,17 +2146,22 @@ impl ArchiveWorkspace {
                     let (Some(document), Some(format)) = (&self.document, save_format) else {
                         return;
                     };
-                    let stem = document
-                        .snapshot
-                        .path()
-                        .file_stem()
-                        .unwrap_or(OsStr::new("Archive"));
-                    filter = Some((
-                        format!("{} archive", format.label),
-                        format.extension.to_owned(),
-                    ));
+                    let path = document.snapshot.path();
+                    // A TAR is saved in the compression it was read in, so
+                    // the copy keeps the source's suffix, .tar.gz or .tgz
+                    // included; the panel filters by its last part.
+                    let (stem, suffix) = if format.id.starts_with("tar-") {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        let (stem, suffix) = arcforge_core::archive::tar::split_name(&name);
+                        (stem.to_owned(), suffix.to_owned())
+                    } else {
+                        let stem = path.file_stem().unwrap_or(OsStr::new("Archive"));
+                        (stem.to_string_lossy().into_owned(), format.extension.clone())
+                    };
+                    let filtered = suffix.rsplit('.').next().unwrap_or_default().to_owned();
+                    filter = Some((format!("{} archive", format.label), filtered));
                     Save {
-                        name: format!("{} edited.{}", stem.to_string_lossy(), format.extension),
+                        name: format!("{stem} edited.{suffix}"),
                     }
                 }
                 NativePickerPurpose::ExportListing => {

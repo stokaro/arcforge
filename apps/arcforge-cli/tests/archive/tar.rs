@@ -1,0 +1,208 @@
+//! TAR through the CLI (#79): `create --format tar.gz` writes an archive
+//! that lists, tests and extracts, and delete and rename save it through
+//! the same review the other providers use.
+
+use super::*;
+
+fn create(sources: &[&Path], args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("create")
+        .args(args)
+        .arg("--")
+        .args(sources)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .expect("run create without a display")
+}
+
+fn names(archive: &Path) -> Vec<String> {
+    let listed = success(cli("list", archive, &["--json"]));
+    listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn id(archive: &Path, name: &str) -> String {
+    let listed = success(cli("list", archive, &["--json"]));
+    listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"]["display"] == name)
+        .unwrap_or_else(|| panic!("{name} is listed"))["id"]
+        .to_string()
+}
+
+fn sample(fixture: &Fixture) -> PathBuf {
+    let root = fixture.0.join("Field Notes");
+    fs::create_dir_all(root.join("Journal")).unwrap();
+    fs::write(root.join("readings.csv"), b"time,depth\n".repeat(400)).unwrap();
+    fs::write(root.join("Journal/monday.txt"), b"calm water\n").unwrap();
+    fs::write(root.join("Journal/tuesday.txt"), b"wind from the west\n").unwrap();
+    root
+}
+
+#[test]
+fn a_new_tar_gz_lists_tests_extracts_and_saves_edits() {
+    let fixture = Fixture::new();
+    let source = sample(&fixture);
+    let archive = fixture.0.join("notes.tar.gz");
+
+    let plan = create(
+        &[&source],
+        &[
+            "--format",
+            "tar.gz",
+            "--tar-format",
+            "gnu",
+            "--output",
+            archive.to_str().unwrap(),
+            "--dry-run",
+        ],
+    );
+    assert!(plan.status.success());
+    let plan = String::from_utf8(plan.stdout).unwrap();
+    assert!(plan.contains("A TAR archive: GNU · gzip 6.\n"), "{plan}");
+    assert!(!archive.exists());
+
+    let created = success(create(
+        &[&source],
+        &[
+            "--json",
+            "--format",
+            "tar.gz",
+            "--tar-format",
+            "gnu",
+            "--output",
+            archive.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(created["data"]["report"]["format"], "tar-gnu");
+    assert_eq!(created["data"]["report"]["files"], 3);
+
+    let info = success(cli("info", &archive, &["--json"]));
+    assert_eq!(info["data"]["capabilities"]["id"], "tar-gnu");
+    let operations = info["data"]["capabilities"]["operations"]
+        .as_array()
+        .unwrap();
+    for operation in ["delete", "rename", "save_copy", "replace_archive", "test"] {
+        assert!(
+            operations.iter().any(|value| value == operation),
+            "{operation}"
+        );
+    }
+    assert_eq!(
+        names(&archive),
+        [
+            "Field Notes/",
+            "Field Notes/Journal/",
+            "Field Notes/Journal/monday.txt",
+            "Field Notes/Journal/tuesday.txt",
+            "Field Notes/readings.csv",
+        ]
+    );
+    let tested = success(cli("test", &archive, &["--json"]));
+    assert_eq!(tested["data"]["report"]["outcome"], "verified");
+
+    // Delete into a new copy; the source stays as it was.
+    let original = fs::read(&archive).unwrap();
+    let deleted = fixture.0.join("deleted.tar.gz");
+    let report = success(cli(
+        "delete",
+        &archive,
+        &[
+            "--json",
+            "--entry",
+            &id(&archive, "Field Notes/Journal/monday.txt"),
+            "--output",
+            deleted.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(report["data"]["entries_removed"], 1);
+    assert_eq!(fs::read(&archive).unwrap(), original);
+    assert!(!names(&deleted).contains(&"Field Notes/Journal/monday.txt".to_owned()));
+
+    // A rename is reviewed first and saved in place with the review's ID.
+    let args = |extra: &[&str]| {
+        let mut args = vec![
+            "--folder",
+            "Field Notes/Journal",
+            "--name",
+            "Diary",
+            "--in-place",
+        ];
+        args.extend_from_slice(extra);
+        args.into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+    let review = cli(
+        "rename",
+        &deleted,
+        &args(&["--dry-run"]).iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    assert!(review.status.success());
+    let review = String::from_utf8(review.stdout).unwrap();
+    assert!(review.starts_with("TAR (GNU) metadata review\n"), "{review}");
+    let review = success(cli(
+        "rename",
+        &deleted,
+        &args(&["--dry-run", "--json"])
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+    ));
+    let review_id = review["data"]["review_id"].as_str().unwrap().to_owned();
+    let saved = success(cli(
+        "rename",
+        &deleted,
+        &args(&["--json", "--expect-rewrite", &review_id])
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+    ));
+    assert_eq!(saved["data"]["entries_renamed"], 2);
+    assert_eq!(
+        names(&deleted),
+        [
+            "Field Notes/",
+            "Field Notes/Diary/",
+            "Field Notes/Diary/tuesday.txt",
+            "Field Notes/readings.csv",
+        ]
+    );
+    let output = fixture.0.join("out");
+    success(extract(&deleted, &output, &[]));
+    assert_eq!(
+        fs::read(output.join("Field Notes/Diary/tuesday.txt")).unwrap(),
+        b"wind from the west\n"
+    );
+    assert_eq!(
+        fs::read(output.join("Field Notes/readings.csv")).unwrap(),
+        b"time,depth\n".repeat(400)
+    );
+}
+
+#[test]
+fn tar_create_options_are_checked_before_writing() {
+    let fixture = Fixture::new();
+    let source = sample(&fixture);
+    let archive = fixture.0.join("bad.tar");
+    for (args, message) in [
+        (vec!["--format", "tar", "--level", "3"], "--level needs a compressed TAR"),
+        (vec!["--format", "zip", "--tar-format", "gnu"], "--tar-format applies"),
+        (vec!["--format", "tar.Z"], "does not write them"),
+        (vec!["--format", "tar.gz", "--level", "12"], "from 1 to 9"),
+        (vec!["--format", "tar", "--tar-format", "v7"], "ustar, pax or gnu"),
+    ] {
+        let mut all = args.clone();
+        all.extend(["--output", archive.to_str().unwrap()]);
+        let output = create(&[&source], &all);
+        assert!(!output.status.success(), "{args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+        assert!(!archive.exists());
+    }
+}

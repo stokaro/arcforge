@@ -24,6 +24,8 @@ pub(super) struct Built {
     /// reads the file it links to.
     pub data: Vec<usize>,
     pub warnings: Vec<String>,
+    /// Some name is neither UTF-8 nor declared UTF-8.
+    pub legacy_names: bool,
 }
 
 /// The variant an archive is written in: GNU when any header uses GNU's
@@ -207,6 +209,7 @@ pub(super) fn build(
     let mut members = Vec::new();
     let mut data = Vec::new();
     let mut warnings = Vec::new();
+    let mut legacy_names = false;
     // The latest entry with each stored name, for hard links.
     let mut by_name: HashMap<Vec<u8>, EntryId> = HashMap::new();
     let mut displays: HashMap<String, EntryId> = HashMap::new();
@@ -233,6 +236,7 @@ pub(super) fn build(
             Role::Global(_) | Role::Root => return Ok(()),
         }
         let id = entries.len() as EntryId;
+        legacy_names |= !member.name_declared_utf8 && std::str::from_utf8(&member.name).is_err();
         let choice = policy.choice_for(id);
         let stored = trim_current(&member.name);
         let mut name = resolve(stored, member.name_declared_utf8, choice);
@@ -360,6 +364,7 @@ pub(super) fn build(
         members,
         data,
         warnings,
+        legacy_names,
     })
 }
 

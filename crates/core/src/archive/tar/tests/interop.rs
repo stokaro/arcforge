@@ -111,3 +111,137 @@ fn archives_from_the_system_tar_extract_to_the_same_tree() {
         assert_eq!(tree(&output), expected, "{name}");
     }
 }
+
+#[test]
+fn archives_arcforge_writes_and_saves_extract_with_the_system_tar() {
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    use super::super::super::stream::StreamFormat;
+    use super::super::super::{
+        ArchiveEdits, NO_STAGED_FILES, Renames, SaveTarget, StreamLimits, Utf8Conversions,
+        create_archive, save_archive,
+    };
+    use super::super::TarVariant;
+    use super::write::{plan, sample, tar_options};
+
+    let Some((tar, gnu)) = system_tar() else {
+        eprintln!("skipped: no tar program on this machine");
+        return;
+    };
+    let short_folder = Folder::new();
+    let short = sample(&short_folder, false);
+    let long_folder = Folder::new();
+    let long = sample(&long_folder, true);
+    let folder = Folder::new();
+    let cases = [
+        (TarVariant::Ustar, None, &short),
+        (TarVariant::Pax, None, &long),
+        (TarVariant::Gnu, None, &long),
+        (TarVariant::Pax, Some(StreamFormat::Gzip), &long),
+        (TarVariant::Gnu, Some(StreamFormat::Xz), &long),
+        (TarVariant::Pax, Some(StreamFormat::Bzip2), &long),
+        (TarVariant::Pax, Some(StreamFormat::Zstd), &long),
+    ];
+    for (variant, compression, source) in cases {
+        let options = tar_options(variant, compression);
+        let name = format!("{}.{}", variant.id(), options.format.extension());
+        let archive = folder.path(&name);
+        create_archive(
+            &plan(std::slice::from_ref(source)),
+            &archive,
+            &options,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        // GNU tar runs the zstd program; bsdtar decodes it itself.
+        if gnu
+            && compression == Some(StreamFormat::Zstd)
+            && !run(Command::new("zstd").arg("--version"))
+        {
+            continue;
+        }
+        let output = folder.path(&format!("{name}-out"));
+        fs::create_dir(&output).unwrap();
+        let listed = Command::new(&tar).arg("-tvf").arg(&archive).output().unwrap();
+        assert!(listed.status.success(), "{name}: {}", String::from_utf8_lossy(&listed.stderr));
+        assert!(listed.stderr.is_empty(), "{name}: {}", String::from_utf8_lossy(&listed.stderr));
+        assert!(
+            run(Command::new(&tar).arg("-xf").arg(&archive).arg("-C").arg(&output)),
+            "{name}"
+        );
+        assert_eq!(tree(&output.join("Field Notes")), tree(source), "{name}");
+    }
+
+    // An archive the system tar wrote, saved with a rename and a deletion.
+    let written = folder.path("system.tar.gz");
+    let mut command = Command::new(&tar);
+    command.arg("-czf").arg(&written);
+    if gnu {
+        command.args(["--format=posix", "--pax-option=ARCFORGE.note=kept"]);
+    } else {
+        command.arg("--format=pax");
+    }
+    command.arg("-C").arg(long.parent().unwrap()).arg("Field Notes");
+    assert!(run(&mut command));
+    let source = open(&written).unwrap();
+    let find = |name: &str| {
+        source
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+            .id
+    };
+    let removed = BTreeSet::from([find("Field Notes/days/noise.bin")]);
+    let renamed = Renames::from([(
+        find("Field Notes/readings.csv"),
+        Arc::<str>::from("Field Notes/renamed readings.csv"),
+    )]);
+    let saved_path = folder.path("saved.tar.gz");
+    let conversions = Utf8Conversions::new();
+    let saved = save_archive(
+        &source,
+        ArchiveEdits {
+            removed: &removed,
+            renamed: &renamed,
+            utf8: &conversions,
+            archive_comment: None,
+            new_folders: &super::super::super::editing::NO_NEW_FOLDERS,
+            files: &NO_STAGED_FILES,
+        },
+        SaveTarget::NewFile(&saved_path),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    if gnu {
+        let entry = saved
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "Field Notes/renamed readings.csv")
+            .unwrap();
+        let details = super::super::super::entry_properties(&saved.snapshot, entry).format_details;
+        assert!(
+            details
+                .iter()
+                .any(|detail| detail.label == "Other PAX records" && detail.value.contains("ARCFORGE.note")),
+            "{details:?}"
+        );
+    }
+    let output = folder.path("saved-out");
+    fs::create_dir(&output).unwrap();
+    assert!(run(Command::new(&tar).arg("-xzf").arg(&saved_path).arg("-C").arg(&output)));
+    let mut expected = tree(&long);
+    expected.retain(|(name, _)| name != "days/noise.bin");
+    for item in &mut expected {
+        if item.0 == "readings.csv" {
+            item.0 = "renamed readings.csv".into();
+        }
+    }
+    expected.sort();
+    assert_eq!(tree(&output.join("Field Notes")), expected);
+}

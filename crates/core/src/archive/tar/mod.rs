@@ -38,9 +38,14 @@ mod input;
 mod parse;
 mod pax;
 mod index;
+mod rewrite;
 mod session;
 #[cfg(test)]
 mod tests;
+mod write;
+
+pub use write::{TAR_CREATE_POLICY, TarWriteOptions, check_tar_creation, create_tar};
+pub(super) use write::new_tar_destination;
 
 use input::{FileInput, PipeInput, ReadBudget};
 use parse::{End, Listing, WalkBudget};
@@ -93,6 +98,38 @@ impl TarVariant {
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|variant| variant.id() == id)
     }
+}
+
+/// The stem and suffix of a TAR's file name, keeping a compressed TAR's two
+/// suffixes together: `notes.tar.gz` is `notes` and `tar.gz`, `notes.tgz`
+/// is `notes` and `tgz`. A name without a suffix gets `tar`.
+pub fn split_name(name: &str) -> (&str, &str) {
+    // ASCII lowercasing keeps every byte where it was.
+    let lower = name.to_ascii_lowercase();
+    if let Some(at) = lower.rfind(".tar.")
+        && at > 0
+        && at + 5 < lower.len()
+        && !lower[at + 5..].contains('.')
+    {
+        return (&name[..at], &name[at + 1..]);
+    }
+    match name.rsplit_once('.') {
+        Some((stem, suffix)) if !stem.is_empty() && !suffix.is_empty() => (stem, suffix),
+        _ => (name, "tar"),
+    }
+}
+
+/// The codecs a new TAR can have around it: none, or one of the compressed
+/// streams this build writes.
+pub(super) fn write_codecs() -> Vec<String> {
+    let mut codecs = vec!["stored".to_owned()];
+    for format in StreamFormat::ALL.into_iter().filter(|format| format.writes()) {
+        let codec = format.codec().to_owned();
+        if !codecs.contains(&codec) {
+            codecs.push(codec);
+        }
+    }
+    codecs
 }
 
 /// The codecs a TAR document can have around it: none, or one of the
@@ -159,17 +196,27 @@ fn variant(variant: TarVariant) -> FormatCapabilities {
             ArchiveCapability::Extract,
             ArchiveCapability::Test,
             ArchiveCapability::Hash,
+            ArchiveCapability::Create,
             ArchiveCapability::ReinterpretNames,
+            ArchiveCapability::Delete,
+            ArchiveCapability::Rename,
+            ArchiveCapability::SaveCopy,
+            ArchiveCapability::ReplaceArchive,
         ],
         preview_compression: codecs.clone(),
         extraction_compression: codecs,
-        write_compression: Vec::new(),
+        write_compression: write_codecs(),
         encrypted_content: false,
         multi_disk: false,
         encrypted_headers: false,
         solid_streams: true,
-        metadata_policies: vec![TAR_EXTRACT_POLICY, TAR_EXTRACT_WITH_METADATA_POLICY],
-        write: false,
+        metadata_policies: vec![
+            TAR_CREATE_POLICY,
+            rewrite::TAR_REWRITE_POLICY,
+            TAR_EXTRACT_POLICY,
+            TAR_EXTRACT_WITH_METADATA_POLICY,
+        ],
+        write: true,
     }
 }
 
@@ -393,6 +440,7 @@ fn finish_open(
         progress,
     )?;
     let mut warnings = built.warnings;
+    let legacy_names = built.legacy_names;
     match listing.end {
         End::Marker => {}
         End::SingleBlock => warnings.push(
@@ -440,7 +488,8 @@ fn finish_open(
         .iter()
         .map(|entry| entry.size)
         .fold(0_u64, u64::saturating_add);
-    let session = TarSession {
+    let revision = hex(&revision.finalize());
+    let mut session = TarSession {
         path,
         file: Mutex::new(file),
         identity,
@@ -450,10 +499,19 @@ fn finish_open(
         listing,
         members: built.members,
         data: built.data,
+        revision: revision.clone(),
+        edit_blocker: None,
+        legacy_names,
     };
+    session.edit_blocker = rewrite::editing_blocker(&session);
+    let mut disabled = Vec::new();
+    if let Some(reason) = &session.edit_blocker {
+        warnings.push(format!("Editing is turned off: {reason}."));
+        disabled.push(ArchiveCapability::SaveCopy);
+    }
     Ok(OpenedArchive {
         format: variant.id().into(),
-        metadata_revision: hex(&revision.finalize()),
+        metadata_revision: revision,
         contents: ArchiveContents {
             entries: built.entries,
             compressed_size: stamp.length,
@@ -461,7 +519,7 @@ fn finish_open(
             comment_hex: String::new(),
             warnings,
         },
-        disabled: Vec::new(),
+        disabled,
         session: Arc::new(session),
     })
 }

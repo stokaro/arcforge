@@ -370,6 +370,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// Whether [`preview`](Self::preview) checks the bytes against a
+    /// checksum the archive records. A TAR records none.
+    fn preview_checks_data(&self) -> bool {
+        true
+    }
+
     fn begin_stream<'a>(
         &'a self,
         _policy: &'a FilenamePolicy,
@@ -900,7 +906,7 @@ pub fn preview_entry(
         bytes,
         data_hex,
         text,
-        crc32_verified: true,
+        crc32_verified: snapshot.session.preview_checks_data(),
     })
 }
 
@@ -921,7 +927,7 @@ pub fn preview_entry_payload(
     Ok(EntryPreviewPayload {
         entry_id: entry,
         bytes: Arc::new(bytes),
-        crc32_verified: true,
+        crc32_verified: snapshot.session.preview_checks_data(),
     })
 }
 

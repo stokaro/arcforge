@@ -188,8 +188,8 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 | raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices and FIFOs are skipped and reported. |
 | transformed_export | unsupported |  | TAR stores each member's bytes as they are; there is no decoded representation to export. |
 | test | partial |  | Reads every member and checks headers, sizes and sparse maps. Members are verified only by a compressed stream's own check, which the test reads to its end; raw TAR records no data check, so its members are reported unverified. |
-| create | planned | #79 | New Archive does not write TAR yet. |
-| rewrite | planned | #79 | Saving an edited TAR is not offered yet. |
+| create | partial |  | Files and folders in USTAR, PAX or GNU, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with modification times (PAX to the nanosecond) and permissions. Owners are written as 0. USTAR refuses names, sizes and times it cannot hold. The stage is read back, member by member and through the stream's own check, before it is published. |
+| rewrite | partial |  | Delete and rename, saved as a new file or in place. Every kept member's header records and data are copied byte for byte and checked against the listing; a renamed member gets new name records in the archive's own style: a PAX path record, a GNU long name or the USTAR prefix. Hard links follow a renamed file, and deleting a file a kept hard link reads is refused. A compressed TAR must pass its stream's check and is compressed again in the same format. The stage is read back before it is published. Adding files, and saving a TAR in a stream ArcForge does not write or with trailing data, are not offered. |
 | repair | unsupported |  | Damage is reported; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
@@ -203,14 +203,14 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | unsupported |  | No compression around the TAR. |
-| deflate | partial | unsupported |  | gzip or zlib around the TAR. |
-| bzip2 | partial | unsupported |  | bzip2 around the TAR. |
-| lzma2 | partial | unsupported |  | XZ around the TAR. |
-| lzma | partial | unsupported |  | lzip or LZMA around the TAR. |
-| zstd | partial | unsupported |  | Zstandard around the TAR. |
-| brotli | partial | unsupported |  | Brotli around the TAR. |
-| lzw | partial | unsupported |  | Unix compress around the TAR. |
+| stored | partial | partial |  | No compression around the TAR. |
+| deflate | partial | partial |  | gzip or zlib around the TAR, at their stream levels. |
+| bzip2 | partial | partial |  | bzip2 around the TAR, at its stream levels. |
+| lzma2 | partial | partial |  | XZ around the TAR, at its stream presets. |
+| lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
+| zstd | partial | partial |  | Zstandard around the TAR, at the fastest level. |
+| brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
+| lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
 ### TAR (PAX) (`tar-pax`)
 
@@ -225,8 +225,8 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 | raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices and FIFOs are skipped and reported. |
 | transformed_export | unsupported |  | TAR stores each member's bytes as they are; there is no decoded representation to export. |
 | test | partial |  | Reads every member and checks headers, sizes and sparse maps. Members are verified only by a compressed stream's own check, which the test reads to its end; raw TAR records no data check, so its members are reported unverified. |
-| create | planned | #79 | New Archive does not write TAR yet. |
-| rewrite | planned | #79 | Saving an edited TAR is not offered yet. |
+| create | partial |  | Files and folders in USTAR, PAX or GNU, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with modification times (PAX to the nanosecond) and permissions. Owners are written as 0. USTAR refuses names, sizes and times it cannot hold. The stage is read back, member by member and through the stream's own check, before it is published. |
+| rewrite | partial |  | Delete and rename, saved as a new file or in place. Every kept member's header records and data are copied byte for byte and checked against the listing; a renamed member gets new name records in the archive's own style: a PAX path record, a GNU long name or the USTAR prefix. Hard links follow a renamed file, and deleting a file a kept hard link reads is refused. A compressed TAR must pass its stream's check and is compressed again in the same format. The stage is read back before it is published. Adding files, and saving a TAR in a stream ArcForge does not write or with trailing data, are not offered. |
 | repair | unsupported |  | Damage is reported; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
@@ -240,14 +240,14 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | unsupported |  | No compression around the TAR. |
-| deflate | partial | unsupported |  | gzip or zlib around the TAR. |
-| bzip2 | partial | unsupported |  | bzip2 around the TAR. |
-| lzma2 | partial | unsupported |  | XZ around the TAR. |
-| lzma | partial | unsupported |  | lzip or LZMA around the TAR. |
-| zstd | partial | unsupported |  | Zstandard around the TAR. |
-| brotli | partial | unsupported |  | Brotli around the TAR. |
-| lzw | partial | unsupported |  | Unix compress around the TAR. |
+| stored | partial | partial |  | No compression around the TAR. |
+| deflate | partial | partial |  | gzip or zlib around the TAR, at their stream levels. |
+| bzip2 | partial | partial |  | bzip2 around the TAR, at its stream levels. |
+| lzma2 | partial | partial |  | XZ around the TAR, at its stream presets. |
+| lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
+| zstd | partial | partial |  | Zstandard around the TAR, at the fastest level. |
+| brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
+| lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
 ### TAR (GNU) (`tar-gnu`)
 
@@ -262,8 +262,8 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 | raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices and FIFOs are skipped and reported. |
 | transformed_export | unsupported |  | TAR stores each member's bytes as they are; there is no decoded representation to export. |
 | test | partial |  | Reads every member and checks headers, sizes and sparse maps. Members are verified only by a compressed stream's own check, which the test reads to its end; raw TAR records no data check, so its members are reported unverified. |
-| create | planned | #79 | New Archive does not write TAR yet. |
-| rewrite | planned | #79 | Saving an edited TAR is not offered yet. |
+| create | partial |  | Files and folders in USTAR, PAX or GNU, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with modification times (PAX to the nanosecond) and permissions. Owners are written as 0. USTAR refuses names, sizes and times it cannot hold. The stage is read back, member by member and through the stream's own check, before it is published. |
+| rewrite | partial |  | Delete and rename, saved as a new file or in place. Every kept member's header records and data are copied byte for byte and checked against the listing; a renamed member gets new name records in the archive's own style: a PAX path record, a GNU long name or the USTAR prefix. Hard links follow a renamed file, and deleting a file a kept hard link reads is refused. A compressed TAR must pass its stream's check and is compressed again in the same format. The stage is read back before it is published. Adding files, and saving a TAR in a stream ArcForge does not write or with trailing data, are not offered. |
 | repair | unsupported |  | Damage is reported; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
@@ -277,14 +277,14 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | unsupported |  | No compression around the TAR. |
-| deflate | partial | unsupported |  | gzip or zlib around the TAR. |
-| bzip2 | partial | unsupported |  | bzip2 around the TAR. |
-| lzma2 | partial | unsupported |  | XZ around the TAR. |
-| lzma | partial | unsupported |  | lzip or LZMA around the TAR. |
-| zstd | partial | unsupported |  | Zstandard around the TAR. |
-| brotli | partial | unsupported |  | Brotli around the TAR. |
-| lzw | partial | unsupported |  | Unix compress around the TAR. |
+| stored | partial | partial |  | No compression around the TAR. |
+| deflate | partial | partial |  | gzip or zlib around the TAR, at their stream levels. |
+| bzip2 | partial | partial |  | bzip2 around the TAR, at its stream levels. |
+| lzma2 | partial | partial |  | XZ around the TAR, at its stream presets. |
+| lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
+| zstd | partial | partial |  | Zstandard around the TAR, at the fastest level. |
+| brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
+| lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
 ### gzip stream (`gzip`)
 
