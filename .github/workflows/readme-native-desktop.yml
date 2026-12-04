@@ -1,0 +1,91 @@
+name: Composed desktop captures for README
+on:
+  push:
+    branches: [probe/readme-native-desktop]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  capture:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    env:
+      TARGET: ${{ matrix.target }}
+      PACKAGE_RUN: '47234806028'
+      SOURCE_COMMIT: 780897f0983221a8b4c305a5dd4f5677e25998b5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Set the capture output path
+        run: printf 'OUTPUT=%s/readme-native\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Fetch and verify the source-bound ArcForge package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUTPUT" "$RUNNER_TEMP/package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          test "$(gh run view "$PACKAGE_RUN" --json headSha --jq .headSha)" = "$SOURCE_COMMIT"
+          if [[ "$RUNNER_OS" == macOS ]]; then archive="$bundle.zip"; else archive="$bundle.tar.gz"; fi
+          cd "$RUNNER_TEMP/package"
+          for attempt in {1..32}; do
+            if gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D .; then break; fi
+            printf 'Waiting for the development bundle (%s/32)\n' "$attempt"
+            sleep 15
+          done
+          test -f "$archive" && shasum -c "$archive.sha256"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            ditto -x -k "$archive" .
+            app="$PWD/$bundle/ArcForge.app/Contents/MacOS/arcforge"
+          else
+            tar -xf "$archive"
+            app="$PWD/$bundle/arcforge"
+          fi
+          info="$PWD/$bundle/BUILD-INFO.json"
+          source="$(jq -er --arg target "$TARGET" 'select(.target == $target and .source_dirty == false).source_commit' "$info")"
+          test "$source" = "$SOURCE_COMMIT"
+          test -x "$app"
+          cp "$info" "$OUTPUT/build-info.json"
+          printf 'APP=%s\n' "$app" >> "$GITHUB_ENV"
+      - name: Prepare the portable scene
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUTPUT/settings"
+          printf '{"appearance":"light","pane_sizes":{"favorites":230,"inspector":385}}\n' > "$OUTPUT/settings/settings.json"
+          python3 scripts/generate_ui_fixture.py "$OUTPUT/workspace-demo.zip" --images
+      - name: Capture the visible macOS window with material behind the panes
+        if: runner.os == 'macOS'
+        run: |
+          swiftc scripts/check_macos_readme_window.swift -o "$RUNNER_TEMP/check-macos-readme"
+          "$RUNNER_TEMP/check-macos-readme" "$APP" "$OUTPUT"
+      - name: Install an isolated Linux display and window manager
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends xvfb xauth xfwm4 greybird-gtk-theme \
+            xdotool imagemagick tesseract-ocr tesseract-ocr-eng libadwaita-1-0 \
+            libxkbcommon-x11-0 libgl1-mesa-dri dbus-x11
+      - name: Capture the Linux workspace and XFCE caption
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -nolisten tcp' \
+            dbus-run-session bash scripts/check_linux_readme_window.sh "$APP" "$OUTPUT"
+      - name: Upload original native window image and capture metadata
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: readme-native-${{ matrix.target }}
+          path: |
+            ${{ env.OUTPUT }}/*.png
+            ${{ env.OUTPUT }}/*.json
+          if-no-files-found: warn
+          retention-days: 7
