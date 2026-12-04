@@ -759,6 +759,119 @@ mod terminal {
         assert!(String::from_utf8_lossy(&output.stderr).contains("--password-stdin"));
     }
 
+    /// The open before --ask-password asks, which fails for want of the
+    /// password, leaves the command's budget for the open with it: an
+    /// encrypted-header volume set with a volume given by --sidecar, and an
+    /// encrypted archive opened with --open-as, both open once the password
+    /// is typed (#84).
+    #[test]
+    fn ask_password_opens_a_set_with_a_sidecar_and_an_archive_opened_as_rar() {
+        become_cli();
+        let fixture = Fixture::new();
+        let input = fixture.0.join("notes");
+        fs::create_dir(&input).unwrap();
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let noise: Vec<u8> = (0..40_000)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 40) as u8
+            })
+            .collect();
+        fs::write(input.join("noise.bin"), noise).unwrap();
+        let first = fixture.0.join("locked.rar");
+        let created = with_stdin(
+            &[
+                "create".as_ref(),
+                "--format".as_ref(),
+                "rar".as_ref(),
+                "--password-stdin".as_ref(),
+                "--encrypt-names".as_ref(),
+                "--volume-size".as_ref(),
+                "8KiB".as_ref(),
+                "--output".as_ref(),
+                first.as_os_str(),
+                input.as_os_str(),
+            ],
+            format!("{SENTINEL}\n").as_bytes(),
+        );
+        assert!(created.status.success(), "{}", text(&created));
+        let mut volumes: Vec<PathBuf> = fs::read_dir(&fixture.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("locked.part")
+            })
+            .collect();
+        volumes.sort();
+        assert!(volumes.len() > 2, "{volumes:?}");
+        let elsewhere = fixture.0.join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        let second_name = volumes[1].file_name().unwrap().to_owned();
+        let moved = elsewhere.join(&second_name);
+        fs::rename(&volumes[1], &moved).unwrap();
+        let mut sidecar = second_name;
+        sidecar.push("=");
+        sidecar.push(&moved);
+        let single = vendored("rar50/header_encrypted.rar", &fixture);
+
+        for (args, password) in [
+            (
+                vec![
+                    "list".as_ref(),
+                    "--json".as_ref(),
+                    "--ask-password".as_ref(),
+                    "--sidecar".as_ref(),
+                    sidecar.as_os_str(),
+                    "--".as_ref(),
+                    volumes[0].as_os_str(),
+                ],
+                SENTINEL,
+            ),
+            (
+                vec![
+                    "list".as_ref(),
+                    "--json".as_ref(),
+                    "--ask-password".as_ref(),
+                    "--open-as".as_ref(),
+                    "rar".as_ref(),
+                    "--".as_ref(),
+                    single.as_os_str(),
+                ],
+                FIXTURE_PASSWORD,
+            ),
+        ] {
+            let mut pty = pty();
+            let child = spawn(
+                "passwords::terminal::ask_password_opens_a_set_with_a_sidecar_and_an_archive_opened_as_rar",
+                &pty.slave,
+                &args,
+            );
+            pty.wait_for("Password for");
+            pty.master
+                .write_all(format!("{password}\r").as_bytes())
+                .unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(
+                output.status.success(),
+                "{args:?}: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let json = &stdout[stdout.find('{').expect("JSON from the CLI")..];
+            let value: Value = serde_json::from_str(json).unwrap();
+            assert!(
+                !value["data"]["entries"].as_array().unwrap().is_empty(),
+                "{args:?}"
+            );
+        }
+    }
+
     #[test]
     fn create_asks_twice_and_refuses_a_mismatch() {
         become_cli();

@@ -2206,9 +2206,7 @@ impl ArchiveSession for RarSession {
                 options,
                 &OpenProgressSink::default(),
             )
-            .map_err(|error| {
-                header_password_error(&file, self.start, &error, &AtomicU64::new(0))
-            })?
+            .map_err(|error| header_password_error(&file, self.start, &error, &AtomicU64::new(0)))?
             .members()
             .collect(),
         };

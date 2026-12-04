@@ -655,12 +655,8 @@ fn open_interpretation(
                         )?
                     };
                     let host = spool.host_window().ok_or_else(unrecognized)??;
-                    let opened = open_whole(
-                        provider,
-                        (host.path, host.file, spool.len()),
-                        None,
-                        request,
-                    )?;
+                    let opened =
+                        open_whole(provider, (host.path, host.file, spool.len()), None, request)?;
                     origin = Some(spool);
                     opened
                 }

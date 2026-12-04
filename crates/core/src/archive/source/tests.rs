@@ -1415,9 +1415,10 @@ fn every_open_reports_its_progress_to_the_request_s_sink() {
 }
 
 /// A ZIP named as part 1 of a split, beside an unrelated shorter file
-/// named as part 2, opens alone and editable, although the joined reading
-/// was tried first and failed; the parts joined stay an Open As choice. A
-/// lone part offers its bytes once, not again as a split (#84).
+/// named as part 2, opens alone and editable, with an open's default
+/// limits too, although the joined reading was tried first and failed;
+/// the parts joined stay an Open As choice. A lone part offers its bytes
+/// once, not again as a split (#84).
 #[test]
 fn an_archive_that_ends_inside_part_one_opens_alone() {
     let folder = Folder::new();
@@ -1445,6 +1446,17 @@ fn an_archive_that_ends_inside_part_one_opens_alone() {
         assert_eq!(snapshot.entries.len(), 2, "{case}");
     };
     expect_alone(&open(&first, &budget(), None).unwrap(), "unlimited");
+    let defaults = builtin_registry()
+        .open_with_progress(
+            &first,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+            None,
+            &crate::archive::OpenProgressSink::default(),
+        )
+        .unwrap();
+    expect_alone(&defaults, "default limits");
     // Joined, the bytes after the ZIP's end record are not a ZIP.
     assert!(open(&first, &budget(), Some(SPLIT_CHOICE)).is_err());
 
