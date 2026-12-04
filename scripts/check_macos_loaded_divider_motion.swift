@@ -450,11 +450,15 @@ func exerciseAuxiliaryWindows(app: Process, mainWindow: CGWindowID, output: URL)
     try await Task.sleep(for: .milliseconds(240))
     try capture(preview.0, into: "detached-preview.png")
     let previewFocus = focusedTitle() == preview.1
-    let attributes: [String]
-    if let focused = attribute(target, "AXFocusedWindow"), CFGetTypeID(focused) == AXUIElementGetTypeID() {
-        attributes = textDescendants(focused as! AXUIElement, depth: 8)
-    } else {
-        attributes = []
+    var attributes: [String] = []
+    var previewExposesTabs = false
+    for _ in 0..<30 {
+        if let focused = attribute(target, "AXFocusedWindow"), CFGetTypeID(focused) == AXUIElementGetTypeID() {
+            attributes = textDescendants(focused as! AXUIElement, depth: 8)
+            previewExposesTabs = attributes.contains("Text (UTF-8)") && attributes.contains("Hex")
+            if previewExposesTabs { break }
+        }
+        try await Task.sleep(for: .milliseconds(100))
     }
     try await key(53)
     try await waitForArchive()
@@ -462,8 +466,11 @@ func exerciseAuxiliaryWindows(app: Process, mainWindow: CGWindowID, output: URL)
         "settingsFocused": settingsFocus,
         "previewFocused": previewFocus,
         "previewAccessibility": attributes,
+        "previewExposesTabs": previewExposesTabs,
         "archiveFocusRestored": true,
     ]
     let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
     try data.write(to: output.appendingPathComponent("auxiliary-windows.json"))
+    try require(settingsFocus && previewFocus, "The child window did not take keyboard focus")
+    try require(previewExposesTabs, "Preview did not expose both Text and Hex through AX")
 }

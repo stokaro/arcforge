@@ -38,14 +38,14 @@ jobs:
           "$RUNNER_TEMP/arcforge-window-helper" --hidpi-desktop > "$out/display.json"
           python3 scripts/generate_ui_fixture.py "$out/workspace-demo.zip" --images
           shasum -a 256 "$out/workspace-demo.zip" > "$out/fixture.sha256"
-          python3 scripts/prepare_macos_divider_probe.py "$out" transaction-1 atomic-1 atomic-2 transaction-2
+          python3 scripts/prepare_macos_divider_probe.py "$out" glow-1 transaction-1 transaction-2
           swiftc -O -parse-as-library scripts/check_macos_loaded_divider_motion.swift -o "$RUNNER_TEMP/arcforge-loaded-divider-probe"
           binary="$GITHUB_WORKSPACE/target/$TARGET/release/arcforge"
           xcrun vtool -show-build "$binary" > "$out/macho-build.txt"
           ARCFORGE_PROBE_SOURCE="$(git rev-parse HEAD)"
           export ARCFORGE_PROBE_SOURCE
           failures=0
-          for variant in transaction-1 atomic-1 atomic-2 transaction-2; do
+          for variant in glow-1 transaction-1 transaction-2; do
             export ARCFORGE_PROBE_RENDERER="${variant%-*}"
             export WGPU_BACKEND=metal
             export ARCFORGE_PROBE_AUXILIARY_WINDOWS=1
