@@ -2211,7 +2211,7 @@ impl<'p> Output<'_, 'p> {
             FileTarget::Write { file, name, how } => (file, name, how),
         };
         let on_disk = match &how {
-            WriteKind::Replace { stage, .. } => join(&parent_actual, &stage.relative_path()),
+            WriteKind::Replace { stage, .. } => stage.path(&parent_actual),
             _ => join(&parent_actual, &written),
         };
         let output_path = join(&parent_actual, &written);
@@ -2997,11 +2997,16 @@ fn apply_published_directory_acl(
     acl.apply(directory)
 }
 
+/// A private folder for work that is renamed into `parent` when complete.
+/// Methods taking `parent` expect the destination folder the stage serves.
 #[cfg(unix)]
 struct PrivateStage {
     leaf: String,
     path: String,
     directory: Dir,
+    /// The protected temporary folder holding the stage when the destination
+    /// is shared, or `None` when the stage is in the destination itself.
+    home: Option<Dir>,
 }
 
 #[cfg(unix)]
@@ -3013,26 +3018,16 @@ impl PrivateStage {
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
-            use rustix::fs::{RenameFlags, renameat_with};
-
+            // Unix removes a folder by name, and other accounts can rename
+            // entries in a shared destination. A stage there could never be
+            // removed safely, so it stays in the protected temporary folder
+            // on the same mount, and its contents move from there.
             let (temporary, temporary_path) = protected_temporary_parent(parent, parent_path)?;
             let mut stage = Self::create(&temporary, &temporary_path.to_string_lossy(), prefix)?;
-            if let Err(error) = stage.inherit_relocated_stage(&temporary, parent) {
+            if let Err(error) = stage.inherit_destination_policy(&temporary, parent) {
                 return Err(stage.setup_error(&temporary, error));
             }
-            if let Err(error) = renameat_with(
-                &temporary,
-                &stage.leaf,
-                parent,
-                &stage.leaf,
-                RenameFlags::NOREPLACE,
-            ) {
-                let error = io::Error::other(format!(
-                    "could not publish the protected extraction stage: {error}"
-                ));
-                return Err(stage.setup_error(&temporary, error));
-            }
-            stage.path = join(parent_path, &stage.leaf);
+            stage.home = Some(temporary);
             if let Err(error) = stage.verify(parent) {
                 return Err(stage.setup_error(parent, error));
             }
@@ -3063,6 +3058,7 @@ impl PrivateStage {
             leaf,
             path,
             directory,
+            home: None,
         };
         if let Err(error) = stage.verify(parent).and_then(|()| stage.prepare(parent)) {
             return Err(stage.setup_error(parent, error));
@@ -3071,7 +3067,7 @@ impl PrivateStage {
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    fn inherit_relocated_stage(&self, temporary: &Dir, parent: &Dir) -> io::Result<()> {
+    fn inherit_destination_policy(&self, temporary: &Dir, parent: &Dir) -> io::Result<()> {
         use cap_std::fs::MetadataExt;
         use rustix::fs::{Gid, Mode, fchmod, fchown, fstat};
 
@@ -3132,10 +3128,15 @@ impl PrivateStage {
         self.verify(parent)
     }
 
+    /// The folder that holds the stage by name.
+    fn holder<'a>(&'a self, parent: &'a Dir) -> &'a Dir {
+        self.home.as_ref().unwrap_or(parent)
+    }
+
     fn verify(&self, parent: &Dir) -> io::Result<()> {
         use cap_std::fs::MetadataExt;
         let open = self.directory.dir_metadata()?;
-        let named = parent.symlink_metadata(&self.leaf)?;
+        let named = self.holder(parent).symlink_metadata(&self.leaf)?;
         if !named.is_dir() || named.dev() != open.dev() || named.ino() != open.ino() {
             return Err(io::Error::other("another folder now has the staging name"));
         }
@@ -3156,22 +3157,25 @@ impl PrivateStage {
     fn remove(&self, parent: &Dir) -> io::Result<()> {
         // Unix removes a directory by name. Only clean up below a parent
         // whose access policy keeps other users from changing that name.
-        if !private_cleanup_parent(parent)? {
+        let holder = self.holder(parent);
+        if !private_cleanup_parent(holder)? {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "the parent directory is shared or its permissions could not be verified",
             ));
         }
         self.verify(parent)?;
-        parent.remove_dir(&self.leaf)
+        holder.remove_dir(&self.leaf)
     }
 
     fn finish_cleanup(&self, parent: &Dir, warnings: &mut Vec<String>) {
         if let Err(error) = self.remove(parent) {
-            let outcome = if self.verify(parent).is_ok() {
-                "Retained extraction staging in the opened destination at"
-            } else {
+            let outcome = if self.verify(parent).is_err() {
                 "Could not confirm cleanup of extraction staging formerly at"
+            } else if self.home.is_some() {
+                "Retained extraction staging in the temporary folder at"
+            } else {
+                "Retained extraction staging in the opened destination at"
             };
             warnings.push(format!("{outcome} {:?}: {error}", self.path));
         }
@@ -3563,14 +3567,16 @@ impl ReplacementStage {
         }
     }
 
-    fn relative_path(&self) -> String {
+    /// The staged copy's path for messages: below `parent_path`, the folder
+    /// the stage was made for, or in the protected temporary folder.
+    fn path(&self, _parent_path: &str) -> String {
         #[cfg(unix)]
         {
-            join(&self.scratch.leaf, Self::PAYLOAD)
+            join(&self.scratch.path, Self::PAYLOAD)
         }
         #[cfg(not(unix))]
         {
-            self.leaf.clone()
+            join(_parent_path, &self.leaf)
         }
     }
 
@@ -3607,7 +3613,7 @@ fn finish_replacement_stage(
 ) {
     let (directory, name) = stage.location(parent);
     if discard && let Err(error) = remove_temporary(directory, name, file) {
-        let path = join(parent_path, &stage.relative_path());
+        let path = stage.path(parent_path);
         warnings.push(format!(
             "Could not remove replacement staging at {path:?}: {error}"
         ));

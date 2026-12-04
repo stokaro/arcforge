@@ -18,6 +18,7 @@ impl Fixture {
         let output = self.output();
         if !output.exists() {
             fs::create_dir(&output).unwrap();
+            private_to_owner(&output);
         }
         output
     }
@@ -51,10 +52,28 @@ impl Fixture {
     }
 
     fn existing(&self, relative: &str, data: &[u8]) -> PathBuf {
-        let path = self.existing_root().join(relative);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let root = self.existing_root();
+        let path = root.join(relative);
+        let parent = path.parent().unwrap();
+        if !parent.exists() {
+            fs::create_dir_all(parent).unwrap();
+            for folder in parent.ancestors().take_while(|folder| *folder != root) {
+                private_to_owner(folder);
+            }
+        }
         fs::write(&path, data).unwrap();
         path
+    }
+}
+
+/// Give a folder the test made the usual owner-only write access. A process
+/// umask of 0 (common in containers) would otherwise leave it writable by
+/// every account, which changes where extraction stages its work.
+fn private_to_owner(_folder: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(_folder, fs::Permissions::from_mode(0o755)).unwrap();
     }
 }
 
@@ -900,34 +919,82 @@ fn storage_full_during_replacement_keeps_the_old_file_and_removes_the_partial_co
 
 #[cfg(unix)]
 #[test]
-fn replacement_retains_and_reports_the_empty_stage_in_a_shared_parent() {
+fn a_shared_parent_never_holds_a_stage_and_keeps_nothing_behind() {
     use std::os::unix::fs::PermissionsExt;
 
-    let fixture = Fixture::new(&[Entry::file("docs/target", b"verified replacement")]);
-    let destination = fixture.existing("docs/target", b"old destination");
-    let parent = destination.parent().unwrap();
-    let unrelated = parent.join("unrelated");
-    fs::create_dir(&unrelated).unwrap();
-    fs::set_permissions(parent, fs::Permissions::from_mode(0o777)).unwrap();
-    let report = completed(
-        fixture
-            .extract_with(&options(ConflictChoice::Replace, ConflictChoice::Merge))
-            .unwrap(),
-    );
-    assert_eq!(fs::read(&destination).unwrap(), b"verified replacement");
-    assert!(unrelated.is_dir());
-    let stage = staged_replacement(parent);
-    let stage_dir = stage.parent().unwrap();
-    assert_eq!(fs::read_dir(stage_dir).unwrap().count(), 0);
-    let retained = format!("docs/{}", stage_dir.file_name().unwrap().to_str().unwrap());
-    assert!(
-        report
-            .warnings
-            .iter()
-            .any(|warning| warning.contains(&retained) && warning.contains("shared")),
-        "{:?}",
-        report.warnings
-    );
+    // Other accounts can rename entries in a shared folder, so a stage there
+    // could not be removed safely by name. The replacement and the folder
+    // made with its metadata are both staged elsewhere.
+    let mut shares = vec![(0o777, None)];
+    if rustix::process::geteuid().is_root() {
+        // Runs only as root: a folder another account owns is shared with
+        // that account, as when root extracts into a user's folder.
+        shares.push((0o755, Some(rustix::fs::Uid::from_raw(65534))));
+    }
+    for (mode, owner) in shares {
+        let fixture = Fixture::new(&[
+            Entry::file("target", b"verified replacement"),
+            Entry {
+                extra: extended_time(1_600_000_000),
+                ..Entry::directory("folder/")
+            },
+        ]);
+        let destination = fixture.existing("target", b"old destination");
+        let parent = destination.parent().unwrap();
+        let unrelated = parent.join("unrelated");
+        fs::create_dir(&unrelated).unwrap();
+        fs::set_permissions(parent, fs::Permissions::from_mode(mode)).unwrap();
+        if owner.is_some() {
+            rustix::fs::chown(parent, owner, None).unwrap();
+        }
+        let staged_here = || {
+            fs::read_dir(parent)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| name.starts_with(".arcforge"))
+                .collect::<Vec<_>>()
+        };
+        let inspected = std::cell::Cell::new(false);
+        let report = extract_impl(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            parent,
+            &ExtractionOptions {
+                preserve_metadata: true,
+                ..options(ConflictChoice::Replace, ConflictChoice::Merge)
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+            Some(&|stage| {
+                if let TestStage::BeforeReplace(_) = stage {
+                    assert_eq!(staged_here(), Vec::<String>::new());
+                    assert_eq!(fs::read(&destination)?, b"old destination");
+                    inspected.set(true);
+                }
+                Ok(())
+            }),
+        )
+        .unwrap();
+        assert!(inspected.get(), "{mode:o} {owner:?}");
+        let report = completed(report);
+        assert_eq!(report.files_written, 1);
+        assert_eq!(fs::read(&destination).unwrap(), b"verified replacement");
+        assert_eq!(
+            fs::metadata(parent.join("folder"))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            UNIX_EPOCH + Duration::from_secs(1_600_000_000)
+        );
+        assert!(unrelated.is_dir());
+        assert_eq!(staged_here(), Vec::<String>::new());
+        assert!(
+            report.warnings.is_empty(),
+            "{mode:o} {owner:?}: {:?}",
+            report.warnings
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -1049,6 +1116,11 @@ fn a_protected_stage_preserves_inheritance_in_a_shared_linux_parent() {
     };
     assert_eq!(read_acl(&placed), read_acl(&direct));
     assert_eq!(read_acl(&placed), acl);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    for entry in fs::read_dir(&root).unwrap() {
+        let name = entry.unwrap().file_name();
+        assert!(!name.to_string_lossy().starts_with(".arcforge"), "{name:?}");
+    }
 }
 
 #[cfg(unix)]
@@ -1262,59 +1334,66 @@ fn an_inherited_delete_grant_disqualifies_a_sticky_stage_parent() {
 fn replacement_private_directory_does_not_keep_inherited_acl_grants() {
     use std::process::Command;
 
-    let fixture = Fixture::new(&[Entry::file("target", b"replacement")]);
-    let destination = fixture.existing("target", b"old destination");
-    let granted = Command::new("/bin/chmod")
-        .args([
-            "+a",
+    // A read-only grant leaves the destination private, so the stage is made
+    // there and must drop what it inherits. A grant that lets others change
+    // entries makes the destination shared, and the stage stays out of it.
+    for (grant, staged_in_destination) in [
+        (
+            "everyone allow list,search,readattr,file_inherit,directory_inherit",
+            true,
+        ),
+        (
             "everyone allow list,search,add_file,delete_child,file_inherit,directory_inherit",
-        ])
-        .arg(fixture.output())
-        .output()
+            false,
+        ),
+    ] {
+        let fixture = Fixture::new(&[Entry::file("target", b"replacement")]);
+        let destination = fixture.existing("target", b"old destination");
+        let granted = Command::new("/bin/chmod")
+            .args(["+a", grant])
+            .arg(fixture.output())
+            .output()
+            .unwrap();
+        assert!(
+            granted.status.success(),
+            "{}",
+            String::from_utf8_lossy(&granted.stderr)
+        );
+        let inspected = std::cell::Cell::new(false);
+        let report = extract_impl(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &options(ConflictChoice::Replace, ConflictChoice::Merge),
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+            Some(&|stage| {
+                if let TestStage::BeforeReplace(_) = stage {
+                    if staged_in_destination {
+                        let staged = staged_replacement(&fixture.output());
+                        let listing = Command::new("/bin/ls")
+                            .arg("-lde")
+                            .arg(staged.parent().unwrap())
+                            .output()?;
+                        assert!(listing.status.success());
+                        assert_eq!(String::from_utf8_lossy(&listing.stdout).lines().count(), 1);
+                    } else {
+                        assert_no_temporary_files(&fixture.output());
+                    }
+                    inspected.set(true);
+                }
+                Ok(())
+            }),
+        )
         .unwrap();
-    assert!(
-        granted.status.success(),
-        "{}",
-        String::from_utf8_lossy(&granted.stderr)
-    );
-    let inspected = std::cell::Cell::new(false);
-    let report = extract_impl(
-        &fixture.snapshot(),
-        &ExtractionSelection::All,
-        &fixture.output(),
-        &options(ConflictChoice::Replace, ConflictChoice::Merge),
-        &ExtractionLimits::default(),
-        &CancellationToken::new(),
-        &mut |_| {},
-        Some(&|stage| {
-            if let TestStage::BeforeReplace(_) = stage {
-                let staged = staged_replacement(&fixture.output());
-                let listing = Command::new("/bin/ls")
-                    .arg("-lde")
-                    .arg(staged.parent().unwrap())
-                    .output()?;
-                assert!(listing.status.success());
-                assert_eq!(String::from_utf8_lossy(&listing.stdout).lines().count(), 1);
-                inspected.set(true);
-            }
-            Ok(())
-        }),
-    )
-    .unwrap();
-    assert!(inspected.get());
-    let report = completed(report);
-    assert_eq!(report.files_written, 1);
-    assert_eq!(fs::read(destination).unwrap(), b"replacement");
-    let staged = staged_replacement(&fixture.output());
-    assert_eq!(fs::read_dir(staged.parent().unwrap()).unwrap().count(), 0);
-    assert!(
-        report
-            .warnings
-            .iter()
-            .any(|warning| warning.contains("shared")),
-        "{:?}",
-        report.warnings
-    );
+        assert!(inspected.get(), "{grant}");
+        let report = completed(report);
+        assert_eq!(report.files_written, 1);
+        assert_eq!(fs::read(destination).unwrap(), b"replacement");
+        assert_no_temporary_files(&fixture.output());
+        assert!(report.warnings.is_empty(), "{grant}: {:?}", report.warnings);
+    }
 }
 
 #[cfg(target_os = "macos")]
