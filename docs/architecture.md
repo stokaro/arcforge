@@ -189,7 +189,7 @@ A changed source stops publication and the workspace keeps the staged edits.
 Reopen can rebind the document and keep its edits if the metadata revision is
 unchanged. Otherwise it asks what to do with the edits.
 
-Desktop opening takes an exact visible entry ID, plans it through the core extraction checks and streams it into a private temporary directory. The same exclusive worker ticket spans extraction and OS dispatch, keeping the temp directory alive through the terminal result. Before dispatch, errors and cancellation drop the temporary copy. After a successful dispatch, the application retains the copy beyond the lifetime of the document. macOS uses `/usr/bin/open`, Windows uses `ShellExecuteExW` through the `open` dependency, and Linux uses `gio open`. The launcher receives the absolute file path as a native argument.
+Desktop opening takes an exact visible entry ID, plans it through the core extraction checks and streams it into a copy folder of the window's session (`arcforge_core::archive::temporary`). The same exclusive worker ticket spans extraction and OS dispatch, keeping the copy alive through the terminal result. Before dispatch, errors and cancellation drop the temporary copy, which removes it. After a successful dispatch, the workspace owns the copy: an ordinary copy until ArcForge quits, a decrypted copy until its document closes, another document opens, or its password is forgotten. Releasing, keeping and recovering copies run on a background thread; the workspace presents the native alerts and panels one at a time and only while it is otherwise idle. Quitting waits for that work and for the answers before it closes the window. macOS uses `/usr/bin/open`, Windows uses `ShellExecuteExW` through the `open` dependency, and Linux uses `gio open`. The launcher receives the absolute file path as a native argument.
 
 Linux Open With → Other Application prepares its window identifier on the
 UI event loop. The worker keeps the export and private file alive until
@@ -213,6 +213,10 @@ and accepts confirmation only in the same document generation. Applying the
 plan creates one edit batch with the staged file changes and any
 synchronized deletions. Providers continue to receive real archive entry
 IDs and do not see provisional list rows.
+
+## Temporary work and crash recovery
+
+`arcforge_core::archive::temporary` owns every file ArcForge writes for another program, independent of the UI. A process has one `Session` folder in the user's recovery root; `process_session()` shares it between the desktop's copies and core components such as spools, which create a `PrivateFolder` in it. The session holds an exclusive file lock for its lifetime and writes its marker after taking it, so a marker without a held lock belongs to a process that ended. A copy's record is written after its payload; a copy folder without a record is partial output. Records hold the archive path, entry ID, generation and revision, never a password, and never an entry name for a sensitive copy. `TemporaryCopy::release` removes an unchanged copy and hands back a changed one or the only copy of a missing archive; dropping a copy without a decision removes it only when it is unchanged and its archive exists, and otherwise marks it retained, so a crash or a forgotten decision never deletes work. The startup scan is bounded, takes the lock of each abandoned session it examines and holds it until the user decides, and deletes through handles opened inside the root without following links. Save stages live beside the target, outside the root, so the scan cannot reach an uncommitted save.
 
 ## Large files and checked offsets
 
