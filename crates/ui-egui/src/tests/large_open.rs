@@ -136,7 +136,7 @@ fn stop_ends_an_open_at_once_and_keeps_no_document() {
 }
 
 #[test]
-fn a_large_directory_waits_for_load_preview_instead_of_a_limit_error() {
+fn a_large_directory_waits_for_load_preview_and_an_asked_preview_loads_at_once() {
     // Fewer entries than an automatic preview's count limit, but a central
     // directory over its 32 MiB: each preview rechecks the whole directory.
     let fixture = Fixture::new(b"unused.txt");
@@ -178,6 +178,25 @@ fn a_large_directory_waits_for_load_preview_instead_of_a_limit_error() {
 
     // Load Preview reads it, bound only by the preview size limit.
     workspace.load_preview(crate::jobs::PreviewLoad::OnDemand, &context);
+    finish_job_with_timeout(&mut workspace, Duration::from_secs(600));
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 0);
+
+    // The Preview command is the user asking: it loads at once.
+    workspace.clear_preview();
+    workspace.dispatch_command(WorkspaceCommand::PreviewSelected, &context);
+    assert!(workspace.current.is_some(), "the preview did not start");
+    finish_job_with_timeout(&mut workspace, Duration::from_secs(600));
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 0);
+
+    // So is opening the preview window.
+    workspace.clear_preview();
+    workspace.open_preview_window(&context);
+    assert!(
+        workspace.current.is_some(),
+        "the window's preview did not start"
+    );
     finish_job_with_timeout(&mut workspace, Duration::from_secs(600));
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 0);

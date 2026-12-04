@@ -1757,7 +1757,7 @@ impl ArchiveWorkspace {
                 if self.uses_inspector_tabs() {
                     self.inspector_tab = 0;
                 }
-                self.preview_selected(context);
+                self.preview_requested(context);
             }
             WorkspaceCommand::OpenPreviewWindow => self.open_preview_window(context),
             WorkspaceCommand::SelectAllPreview if self.preview_window.is_some() => {
@@ -3734,8 +3734,17 @@ impl ArchiveWorkspace {
         self.preview_show_image = false;
     }
 
+    /// Preview the selection without being asked, as on a selection change:
+    /// only within the short background budget.
     fn preview_selected(&mut self, context: &egui::Context) {
         self.load_preview(jobs::PreviewLoad::Automatic, context);
+    }
+
+    /// Preview the selection because the user asked for it: it loads at
+    /// once, however large the archive, bound only by the preview size
+    /// limit.
+    fn preview_requested(&mut self, context: &egui::Context) {
+        self.load_preview(jobs::PreviewLoad::OnDemand, context);
     }
 
     fn load_preview(&mut self, load: jobs::PreviewLoad, context: &egui::Context) {
@@ -3811,7 +3820,7 @@ impl ArchiveWorkspace {
                     .is_ok()
             })
         {
-            self.preview_selected(context);
+            self.preview_requested(context);
         }
     }
 
@@ -3900,7 +3909,7 @@ impl ArchiveWorkspace {
                         )
                         .clicked()
                     {
-                        self.preview_selected(ui.ctx());
+                        self.preview_requested(ui.ctx());
                     }
                 }
             };
@@ -7465,7 +7474,7 @@ impl ArchiveWorkspace {
                             ui.weak("Select a small file to preview its text, image, or bytes.");
                             ui.small("Stored/Deflate, up to 25 MiB. The complete payload is checked against its CRC32.");
                             if ui.add_enabled(!self.blocks_selection && !self.source_changed && self.workspace_idle(), egui::Button::new("Load preview")).clicked() {
-                                self.preview_selected(ui.ctx());
+                                self.preview_requested(ui.ctx());
                             }
                         }
                     } else {
@@ -7719,7 +7728,7 @@ impl ArchiveWorkspace {
             )
             .clicked()
         {
-            self.preview_selected(ui.ctx());
+            self.preview_requested(ui.ctx());
         }
     }
 
@@ -8215,7 +8224,7 @@ impl ArchiveWorkspace {
                     );
                     remember_checksum_focus(&refresh);
                     if refresh.clicked() {
-                        self.preview_selected(ui.ctx());
+                        self.preview_requested(ui.ctx());
                     }
                 }
                 ChecksumAlgorithm::Sha256 => {
