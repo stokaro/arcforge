@@ -41,3 +41,9 @@ The child requests its own compositor frame callback when presenting, so
 continuous repaint requests keep the normal Wayland pacing. The
 [Wayland child window replay](../../screenshots/wayland-child-redraw/README.md)
 records Settings and the detached preview in both appearances.
+
+The Glow backend keeps the initial size configured by the Wayland compositor.
+The viewport builder gives Winit an initial logical size that already includes
+application zoom. Reapplying that requested size after the first configuration
+would undo the compositor's work-area bounds. Separate size limits and later
+resize commands use the existing paths.
