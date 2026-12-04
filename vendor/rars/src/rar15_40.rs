@@ -3945,9 +3945,8 @@ mod tests {
                 file.name = b"../entry".to_vec();
                 file.unicode_name = Some(b"../entry\0".to_vec());
             } else {
-                let mut raw = crate::filename::encode_legacy_unicode(b"entry").unwrap();
-                // Full UTF-16 commands leave the decoded name independent of this fallback.
-                raw[..5].copy_from_slice(b"/evil");
+                // One-byte commands leave the decoded name independent of this fallback.
+                let raw = b"/evil\0\0\0entr\0y".to_vec();
                 assert_eq!(decode_file_name(&raw, FHD_UNICODE), b"entry");
                 file.unicode_name = Some(raw);
             }

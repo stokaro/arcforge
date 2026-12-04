@@ -193,6 +193,10 @@ name = "legacy_streaming_volumes"
 path = "tests/legacy_streaming_volumes.rs"
 
 [[test]]
+name = "legacy_unicode_names"
+path = "tests/legacy_unicode_names.rs"
+
+[[test]]
 name = "legacy_volume_set_members"
 path = "tests/legacy_volume_set_members.rs"
 

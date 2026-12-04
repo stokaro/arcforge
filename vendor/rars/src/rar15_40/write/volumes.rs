@@ -355,6 +355,7 @@ pub(super) fn split_members(
         let volume_member = VolumeMember {
             head: FragmentHead {
                 name,
+                unicode_name: member.unicode_name,
                 target: options.target,
                 unpacked_size,
                 file_time: member.file_time,
@@ -549,7 +550,7 @@ fn header_len_bound(member: &Member<'_>, target: ArchiveVersion) -> Result<u64> 
         &mut header,
         &FileRecord {
             head_type: FILE_HEAD,
-            name: member.name,
+            name: member.unicode_name.unwrap_or(member.name),
             unpacked_size,
             file_crc: 0,
             // Coding or cipher padding can make the packed size the larger.
@@ -571,6 +572,8 @@ fn header_len_bound(member: &Member<'_>, target: ArchiveVersion) -> Result<u64> 
 /// What every fragment header of a member says, apart from the fragment's size and CRC.
 struct FragmentHead<'a> {
     name: &'a [u8],
+    /// The `FHD_UNICODE` name field written in place of `name`, if any.
+    unicode_name: Option<&'a [u8]>,
     target: ArchiveVersion,
     unpacked_size: u64,
     file_time: u32,
@@ -598,12 +601,15 @@ impl FragmentHead<'_> {
         if split_after {
             flags |= FHD_SPLIT_AFTER;
         }
+        if self.unicode_name.is_some() {
+            flags |= FHD_UNICODE;
+        }
         let mut header = Vec::new();
         write_file_header(
             &mut header,
             &FileRecord {
                 head_type: FILE_HEAD,
-                name: self.name,
+                name: self.unicode_name.unwrap_or(self.name),
                 unpacked_size: self.unpacked_size,
                 file_crc,
                 packed_size,
@@ -998,6 +1004,7 @@ fn stream_member_into(
     let mut out = StreamedFragments {
         head: FragmentHead {
             name: member.name,
+            unicode_name: member.unicode_name,
             target: options.target,
             unpacked_size: member.unpacked_size()?,
             file_time: member.file_time,
