@@ -19,7 +19,7 @@ use arcforge_core::archive::{
 };
 
 use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow, check_cancel};
-use super::{ArchiveWorkspace, ExtractionScope, NativePickerPurpose, encoding_picker};
+use super::{ArchiveWorkspace, ExtractionScope, NativePickerPurpose, appearance, encoding_picker};
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct PreferenceState {
@@ -914,7 +914,10 @@ impl ArchiveWorkspace {
                                             .show(ui, |ui| {
                                                 ui.style_mut().wrap_mode =
                                                     Some(egui::TextWrapMode::Extend);
-                                                ui.strong(format!("Entry {}", row.entry_id));
+                                                ui.label(appearance::strong(
+                                                    ui,
+                                                    format!("Entry {}", row.entry_id),
+                                                ));
                                                 ui.label(format!(
                                                     "Previous: {}",
                                                     super::escape_display(&row.previous_path)
@@ -993,7 +996,7 @@ impl ArchiveWorkspace {
                             ui.allocate_ui(egui::vec2(ui.available_width().max(760.0), 158.0), |ui| {
                                 egui::Frame::NONE.inner_margin(egui::Margin::symmetric(2, 0)).show(ui, |ui| {
                                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                                ui.strong(format!("Entry {}{}", row.entry_id, if row.representation_changed { " · UTF-8 representation change" } else { " · Unchanged" }));
+                                ui.label(appearance::strong(ui, format!("Entry {}{}", row.entry_id, if row.representation_changed { " · UTF-8 representation change" } else { " · Unchanged" })));
                                 ui.label(format!("Previous: {}", super::escape_display(&row.name_before)));
                                 ui.label(format!("Proposed: {}", super::escape_display(&row.name_after)));
                                 ui.small(format!("Comment bytes: {}", row.comment_before_hex));

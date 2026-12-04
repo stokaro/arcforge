@@ -227,7 +227,7 @@ pub(crate) struct NativeShell {
     menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
     /// Whether Win32 popup menus were last made dark.
     #[cfg(windows)]
-    menus_dark: Option<bool>,
+    menu_appearance: Option<arcforge_platform_windows::MenuAppearance>,
     /// Makes the dismiss check for a native context menu as it opens; the
     /// menu closes as dismissed once that check returns true.
     #[cfg(feature = "native-capture")]
@@ -362,7 +362,40 @@ impl NativeShell {
         }
         #[cfg(windows)]
         {
+            use arcforge_platform_windows::MenuAppearance;
+            use eframe::egui::{Color32, Theme};
+
             self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
+            let contrast = arcforge_platform_windows::system_contrast_colors();
+            workspace.set_system_contrast(contrast.map(|colors| {
+                let rgb = |[r, g, b]| Color32::from_rgb(r, g, b);
+                arcforge_ui_egui::SystemContrast {
+                    window: rgb(colors.window),
+                    window_text: rgb(colors.window_text),
+                    control: rgb(colors.control),
+                    control_text: rgb(colors.control_text),
+                    selection: rgb(colors.selection),
+                    selected_text: rgb(colors.selected_text),
+                    disabled_text: rgb(colors.disabled_text),
+                    hyperlink: rgb(colors.hyperlink),
+                }
+            }));
+            let menu = if contrast.is_some() {
+                MenuAppearance::System
+            } else if context.theme() == Theme::Dark {
+                MenuAppearance::Dark
+            } else {
+                MenuAppearance::Light
+            };
+            if self.menu_appearance != Some(menu) {
+                let first = self.menu_appearance.is_none();
+                self.menu_appearance = Some(menu);
+                if !arcforge_platform_windows::set_menu_appearance(menu) && first {
+                    eprintln!(
+                        "arcforge: this Windows build cannot choose the context menus' appearance"
+                    );
+                }
+            }
             self.service_windows_menu(workspace, context, frame);
         }
         #[cfg(target_os = "macos")]
@@ -481,27 +514,6 @@ impl NativeShell {
         if let Some(choice) = self.menu_answer.take() {
             workspace.answer_context_menu(choice, context);
         }
-        // egui resolves System to the theme Windows reports, and follows it
-        // when it changes, so menus follow the window under every choice.
-        #[cfg(windows)]
-        {
-            let dark = context.theme() == eframe::egui::Theme::Dark;
-            if self.menus_dark != Some(dark) {
-                use arcforge_platform_windows::MenuAppearance;
-                let first = self.menus_dark.is_none();
-                self.menus_dark = Some(dark);
-                let applied = arcforge_platform_windows::set_menu_appearance(if dark {
-                    MenuAppearance::Dark
-                } else {
-                    MenuAppearance::Light
-                });
-                if !applied && first {
-                    eprintln!(
-                        "arcforge: context menus stay light: this Windows build cannot choose their appearance"
-                    );
-                }
-            }
-        }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             use arcforge_platform_linux::AppearanceChange;
@@ -576,7 +588,8 @@ impl NativeShell {
         if !std::mem::replace(&mut self.desktop_menu_attempted, true)
             && let Some(owner) = owner_window()
         {
-            self.title_bar = TitleBar::attach(owner);
+            let repaint = context.clone();
+            self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
             attach_standard_menu = self.title_bar.is_none();
         }
         if let Some(band) = &self.title_bar {

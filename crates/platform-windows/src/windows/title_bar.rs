@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SM_CXPADDEDBORDER, SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_NCCALCSIZE,
     WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
-    WS_MAXIMIZE,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -37,6 +37,7 @@ struct State {
     height: Cell<i32>,
     menu_right: Cell<i32>,
     buttons: Cell<i32>,
+    repaint: Box<dyn Fn()>,
 }
 
 /// The title band on a composited Windows 11 window, owned by its UI thread.
@@ -47,7 +48,7 @@ pub struct TitleBar {
 }
 
 impl TitleBar {
-    pub fn attach(owner: OwnerWindow) -> Option<Self> {
+    pub fn attach(owner: OwnerWindow, repaint: impl Fn() + 'static) -> Option<Self> {
         if super::windows_build()? < 22_000 {
             return None;
         }
@@ -71,6 +72,7 @@ impl TitleBar {
             height: Cell::new(size.height_px),
             menu_right: Cell::new(i32::MAX),
             buttons: Cell::new(size.caption_buttons_px),
+            repaint: Box::new(repaint),
         });
         // SAFETY: Registration is on the owner thread. The boxed state has
         // a stable address throughout the subclass's lifetime.
@@ -293,6 +295,7 @@ unsafe extern "system" fn window_message(
         }
     }
     match message {
+        WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (state.repaint)(),
         WM_NCCALCSIZE if wparam != 0 && lparam != 0 => {
             let params = lparam as *mut NCCALCSIZE_PARAMS;
             // SAFETY: With wParam true, lParam points to NCCALCSIZE_PARAMS.

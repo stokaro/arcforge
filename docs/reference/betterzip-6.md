@@ -749,6 +749,14 @@ AT-SPI on Openbox X11, GNOME Shell Wayland and Plasma Wayland.
 
 ### Light and dark appearance — 2026-11-29
 
+Windows contrast themes supply a separate palette for the workspace. Read
+the active system colors through the Win32 adapter and apply the paired
+Window, Button Face, and Highlight foregrounds to their matching surfaces.
+The saved Light, Dark, or System choice resumes when contrast mode ends.
+Both Windows caption paths request a fresh frame on the system theme and
+color notifications. Native popup menus follow the system during contrast
+mode. [Microsoft contrast themes](https://learn.microsoft.com/en-us/windows/apps/design/accessibility/high-contrast-themes) · [Win32 contrast parameter](https://learn.microsoft.com/en-us/windows/win32/winauto/high-contrast-parameter)
+
 **ArcForge decision (#173, #182):** ArcForge follows the system appearance by
 default and offers **System**, **Light** and **Dark** in **View > Appearance**,
 where Xcode, Mail and Safari's Reader keep the choice on macOS. The System item

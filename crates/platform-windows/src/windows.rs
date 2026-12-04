@@ -7,8 +7,10 @@
 //! array owned by this function's stack frame, which outlives the call.
 //! `TaskDialogIndirect` does not retain them after it returns.
 
+mod contrast;
 mod menu_bar;
 mod title_bar;
+pub use contrast::system_contrast_colors;
 pub use menu_bar::DesktopMenuBar;
 pub use title_bar::{TitleBar, TitleBarMetrics};
 
@@ -352,6 +354,7 @@ pub(super) fn set_menu_appearance(appearance: MenuAppearance) -> bool {
         )
     };
     let mode = match appearance {
+        MenuAppearance::System => 0,
         MenuAppearance::Light => FORCE_LIGHT,
         MenuAppearance::Dark => FORCE_DARK,
     };

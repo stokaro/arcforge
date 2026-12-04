@@ -5,6 +5,7 @@
 use arcforge_core::archive::MAX_ARCHIVE_COMMENT_BYTES;
 
 use super::ArchiveWorkspace;
+use super::appearance;
 use super::edits::EditAction;
 use super::jobs::PreparedDocument;
 
@@ -84,7 +85,7 @@ impl ArchiveWorkspace {
         document: &PreparedDocument,
     ) {
         ui.add_space(14.0);
-        ui.label(egui::RichText::new("Comment").strong());
+        ui.label(appearance::strong(ui, "Comment"));
         let Some(effective) = effective_comment(document) else {
             ui.weak("The comment's encoding is unknown, so it cannot be edited here.");
             return;

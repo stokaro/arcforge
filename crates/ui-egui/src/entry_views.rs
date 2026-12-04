@@ -1,9 +1,9 @@
 use egui::{Key, Modifiers, PointerButton, Rect, Sense, Ui, pos2, vec2};
 
 use super::{
-    ArchiveWorkspace, METRICS, RowKey, WorkspaceCommand, jobs, moving, paint_file_type_icon,
-    paint_mark, paint_name_cell, row_display_name, row_full_path, row_key, row_mark,
-    selection_color, typography,
+    ArchiveWorkspace, METRICS, RowKey, WorkspaceCommand, appearance, jobs, moving,
+    paint_file_type_icon, paint_mark, paint_name_cell, palette, row_display_name, row_full_path,
+    row_key, row_mark, typography, workspace_selection_color,
 };
 use jobs::{PreparedDocument, ViewMode};
 
@@ -309,16 +309,22 @@ impl ArchiveWorkspace {
             self.selected_row_rect = Some(rect);
         }
         let native_colors = self.native_workspace_colors.as_ref();
+        let contrast = appearance::system_contrast(ui.ctx());
         let color = if selected {
-            let fill =
-                native_colors.map_or_else(selection_color, |colors| colors.selected_background);
+            let fill = native_colors.map_or_else(
+                || workspace_selection_color(ui),
+                |colors| colors.selected_background,
+            );
             let selection = if grid {
                 rect.shrink(5.0)
             } else {
                 rect.shrink2(vec2(3.0, 0.0))
             };
             ui.painter().rect_filled(selection, 6, fill);
-            native_colors.map_or(egui::Color32::WHITE, |colors| colors.selected_text)
+            native_colors.map_or_else(
+                || contrast.map_or(egui::Color32::WHITE, |colors| colors.selected_text),
+                |colors| colors.selected_text,
+            )
         } else {
             if active_path {
                 ui.painter().rect_filled(
@@ -327,13 +333,17 @@ impl ArchiveWorkspace {
                     super::sidebar_selection_color(ui),
                 );
             }
-            ui.visuals().text_color()
+            if active_path && let Some(contrast) = contrast {
+                contrast.selected_text
+            } else {
+                ui.visuals().text_color()
+            }
         };
         if self.menu_target() == Some(&key) {
             ui.painter().rect_stroke(
                 rect.shrink(1.0),
                 6,
-                egui::Stroke::new(2.0, selection_color()),
+                egui::Stroke::new(2.0, workspace_selection_color(ui)),
                 egui::StrokeKind::Inside,
             );
         }
@@ -365,7 +375,7 @@ impl ArchiveWorkspace {
                 ui.painter(),
                 icon,
                 super::content_color(ui),
-                ui.visuals().dark_mode,
+                palette(ui),
                 mark.kind,
             );
         }
@@ -437,7 +447,7 @@ impl ArchiveWorkspace {
             ui.painter().rect_stroke(
                 rect.shrink(1.0),
                 6,
-                egui::Stroke::new(2.0, selection_color()),
+                egui::Stroke::new(2.0, workspace_selection_color(ui)),
                 egui::StrokeKind::Inside,
             );
             if let Some((payload, target)) = self.released_drop(&response, &target) {

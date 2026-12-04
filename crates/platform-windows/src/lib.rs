@@ -10,8 +10,21 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{
     DesktopMenuBar, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
-    reduce_motion,
+    reduce_motion, system_contrast_colors,
 };
+
+/// Semantic RGB colors from the active Windows contrast theme.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ContrastColors {
+    pub window: [u8; 3],
+    pub window_text: [u8; 3],
+    pub control: [u8; 3],
+    pub control_text: [u8; 3],
+    pub selection: [u8; 3],
+    pub selected_text: [u8; 3],
+    pub disabled_text: [u8; 3],
+    pub hyperlink: [u8; 3],
+}
 
 /// The task dialog's main icon. The Windows guidelines give a question no
 /// icon, a warning the warning icon and an error the error icon.
@@ -404,6 +417,7 @@ pub fn open_menu(request: MenuRequest) {
 /// library does not call.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MenuAppearance {
+    System,
     Light,
     Dark,
 }
