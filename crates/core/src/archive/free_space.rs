@@ -1,11 +1,14 @@
 //! Free space on the volume that extraction or an archive write goes to.
 //!
-//! Work the user starts and can cancel, such as Extract or a ZIP save with
-//! No Limits, has no size limit. What keeps a decompression bomb or a very
+//! Work the user starts and can cancel, such as Extract, a RAR write, a
+//! split or a ZIP save with No Limits, has no size limit. What keeps a decompression bomb or a very
 //! large write from filling the disk is this check: a write stops while the
 //! volume's reserve is still free.
 
 use std::io::{self, Seek, SeekFrom, Write};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use super::ArchiveError;
 
@@ -137,8 +140,8 @@ impl<T: std::os::windows::io::AsHandle> OnVolume for T {}
 
 /// A stage file that keeps the free-space reserve of its volume: every
 /// [`CHECK_INTERVAL`] bytes it checks the space left before writing more.
-/// A TAR or ZIP write that has no size limit stops there instead of filling
-/// the disk.
+/// A TAR or ZIP write, a RAR volume, a split's part or a joined file, none
+/// of which has a size limit, stops there instead of filling the disk.
 pub(crate) struct SpaceChecked<F = std::fs::File> {
     file: F,
     unchecked: u64,
@@ -185,6 +188,95 @@ impl<F: Write + OnVolume> Write for SpaceChecked<F> {
 impl<F: Seek> Seek for SpaceChecked<F> {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
         self.file.seek(position)
+    }
+}
+
+/// Most time between two free-space queries of a [`SpaceWatch`]. A writer
+/// that keeps the disk busy writes about [`CHECK_INTERVAL`] in it.
+const WATCH_INTERVAL: Duration = Duration::from_millis(10);
+
+/// Keeps the free-space reserve for a writer that writes a plain file
+/// itself and polls for cancellation as it works, as rars does: it takes
+/// only a `std::fs::File` for an archive it seeks back in, so a
+/// [`SpaceChecked`] cannot sit between them. The writer's poll asks
+/// [`exhausted`](Self::exhausted) instead, from any of its threads, and
+/// stops once the volume has no more than its reserve free. The query asks
+/// the volume itself, so what the writer spools or stages beside the
+/// output counts too.
+pub(crate) struct SpaceWatch {
+    /// A handle to the file being written, or to the folder it goes in.
+    volume: VolumeHandle,
+    started: Instant,
+    /// When the next query is due, in nanoseconds after `started`.
+    due: AtomicU64,
+    stopped: AtomicBool,
+    failure: Mutex<Option<ArchiveError>>,
+    /// The space a test set on the thread that made the watch, since the
+    /// writer polls from threads of its own.
+    #[cfg(test)]
+    space: Option<Space>,
+}
+
+#[cfg(unix)]
+type VolumeHandle = std::os::fd::OwnedFd;
+#[cfg(windows)]
+type VolumeHandle = std::os::windows::io::OwnedHandle;
+
+impl SpaceWatch {
+    pub(crate) fn new(volume: impl Into<VolumeHandle>) -> Self {
+        Self {
+            volume: volume.into(),
+            started: Instant::now(),
+            // The first poll queries.
+            due: AtomicU64::new(0),
+            stopped: AtomicBool::new(false),
+            failure: Mutex::new(None),
+            #[cfg(test)]
+            space: test_space::get(),
+        }
+    }
+
+    /// Whether the writer must stop. Queries the volume at most every
+    /// [`WATCH_INTERVAL`]; between two queries it answers at once.
+    pub(crate) fn exhausted(&self) -> bool {
+        if self.stopped.load(Ordering::Relaxed) {
+            return true;
+        }
+        let now = u64::try_from(self.started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let due = self.due.load(Ordering::Relaxed);
+        let next = now.saturating_add(WATCH_INTERVAL.as_nanos() as u64);
+        // One poll queries; the others carry on meanwhile.
+        if now < due
+            || self
+                .due
+                .compare_exchange(due, next, Ordering::Relaxed, Ordering::Relaxed)
+                .is_err()
+        {
+            return false;
+        }
+        #[cfg(test)]
+        let space = self.space.or_else(|| volume_space(&self.volume));
+        #[cfg(not(test))]
+        let space = volume_space(&self.volume);
+        match space {
+            Some(space) if space.available <= space.reserve => {
+                self.failure
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(space.shortage(None));
+                self.stopped.store(true, Ordering::Relaxed);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The shortage that stopped the writer, once it has stopped.
+    pub(crate) fn take_failure(&self) -> Option<ArchiveError> {
+        self.failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
 
@@ -290,6 +382,36 @@ mod tests {
             Err(ArchiveError::InsufficientSpace {
                 available: FREE_SPACE_RESERVE + 10,
                 needed: Some(11),
+                reserve: FREE_SPACE_RESERVE,
+            })
+        );
+    }
+
+    #[test]
+    fn a_watch_stops_a_writer_at_the_reserve_from_any_thread() {
+        let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let volume = || std::fs::File::open(manifest).unwrap();
+        let roomy = {
+            let _space = test_space::set(FREE_SPACE_RESERVE + 1);
+            SpaceWatch::new(volume())
+        };
+        assert!(!roomy.exhausted());
+        assert_eq!(roomy.take_failure(), None);
+        let full = {
+            let _space = test_space::set(FREE_SPACE_RESERVE);
+            SpaceWatch::new(volume())
+        };
+        // Polled from another thread, which sets no space of its own.
+        assert!(std::thread::scope(|scope| scope
+            .spawn(|| full.exhausted())
+            .join()
+            .unwrap()));
+        assert!(full.exhausted());
+        assert_eq!(
+            full.take_failure(),
+            Some(ArchiveError::InsufficientSpace {
+                available: FREE_SPACE_RESERVE,
+                needed: None,
                 reserve: FREE_SPACE_RESERVE,
             })
         );

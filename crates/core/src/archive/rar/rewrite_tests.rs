@@ -886,6 +886,60 @@ fn a_source_change_before_publication_keeps_the_other_applications_bytes() {
     assert_eq!(files, BTreeSet::from(["source.rar".to_owned()]));
 }
 
+/// A RAR edit has no size limit, so its stage keeps the free-space reserve
+/// of its volume: rars writes the archive itself and stops at its next
+/// cancellation poll, and the program in front of a self-extracting archive
+/// is copied through the same check as a ZIP save. A save that would go
+/// below the reserve, as a new file or in place, is refused, leaves no
+/// stage and keeps the source.
+#[test]
+fn a_rar_edit_keeps_the_free_space_reserve_and_leaves_nothing() {
+    use super::super::free_space::{FREE_SPACE_RESERVE, test_space};
+    use super::sfx_tests::{Stub, self_extracting};
+
+    for case in ["rar5", "rar4 solid", "self-extracting rar4"] {
+        let scratch = Scratch::new();
+        let (made, _) = match case {
+            "rar5" => created(&scratch, RarVersion::Rar5, 3, false),
+            _ => created(&scratch, RarVersion::Rar4, 1, true),
+        };
+        let folder = scratch.0.join("only");
+        fs::create_dir(&folder).unwrap();
+        let path = if case == "self-extracting rar4" {
+            let archive = fs::read(&made).unwrap();
+            self_extracting(&folder, "setup.exe", Stub::Linux, 4_096, &archive).0
+        } else {
+            let path = folder.join("source.rar");
+            fs::rename(&made, &path).unwrap();
+            path
+        };
+        let original = fs::read(&path).unwrap();
+        let before = file_names(&folder);
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+        let _space = test_space::set(FREE_SPACE_RESERVE);
+        for target in [
+            SaveTarget::NewFile(&folder.join("edited.rar")),
+            SaveTarget::ReplaceSource,
+        ] {
+            let error = save_archive(
+                &source,
+                edits(&removed, &Renames::new(), None),
+                target,
+                &StreamLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(error, ArchiveError::InsufficientSpace { .. }),
+                "{case}: {error:?}"
+            );
+            assert_eq!(fs::read(&path).unwrap(), original, "{case}");
+            assert_eq!(file_names(&folder), before, "{case}");
+        }
+    }
+}
+
 #[test]
 fn a_failed_replacement_keeps_the_source_and_the_verified_output() {
     let scratch = Scratch::new();

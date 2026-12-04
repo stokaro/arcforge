@@ -56,6 +56,7 @@ use rars::{
 use same_file::Handle;
 
 use super::super::destination::DestinationParent;
+use super::super::free_space::{SpaceChecked, SpaceWatch};
 use super::super::metadata_policy::{
     MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
     MetadataRuleGroup, MetadataScope,
@@ -755,6 +756,9 @@ struct Watch {
     total: u64,
     entries: AtomicU64,
     bytes: AtomicU64,
+    /// Stops the writer once the stage's volume has no more than its
+    /// free-space reserve left: rars writes the stage itself.
+    space: Option<SpaceWatch>,
 }
 
 impl Watch {
@@ -765,7 +769,20 @@ impl Watch {
             total: total as u64,
             entries: AtomicU64::new(0),
             bytes: AtomicU64::new(0),
+            space: None,
         }
+    }
+
+    fn keeping_reserve(self, space: SpaceWatch) -> Self {
+        Self {
+            space: Some(space),
+            ..self
+        }
+    }
+
+    /// The shortage that stopped the writer, if one did.
+    fn shortage(&self) -> Option<ArchiveError> {
+        self.space.as_ref().and_then(SpaceWatch::take_failure)
     }
 }
 
@@ -798,7 +815,7 @@ impl WriteProgress for Watch {
     }
 
     fn is_cancelled(&self) -> bool {
-        self.cancel.is_cancelled()
+        self.cancel.is_cancelled() || self.space.as_ref().is_some_and(SpaceWatch::exhausted)
     }
 }
 
@@ -861,7 +878,10 @@ pub(super) fn save(
         .map(Path::to_path_buf)
         .ok_or_else(|| ArchiveError::Io("the private save folder has no path".into()))?;
     progress.step(WorkPhase::Writing, 0, expected.len() as u64, 0);
-    let watch = Arc::new(Watch::new(cancel, progress, expected.len()));
+    let watch = Arc::new(
+        Watch::new(cancel, progress, expected.len())
+            .keeping_reserve(SpaceWatch::new(file.try_clone()?.into_std())),
+    );
     write(session, &mut writer, &payloads, &file, &directory, &watch)?;
     drop(writer);
     progress.step(
@@ -1225,7 +1245,7 @@ fn same_bytes(
 /// after it, at the stage's position.
 fn copy_program(
     session: &RarSession,
-    output: &mut File,
+    output: &mut dyn Write,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     if session.start == 0 {
@@ -1284,7 +1304,7 @@ fn write(
 ) -> Result<(), ArchiveError> {
     let cancel = &watch.cancel;
     let mut output = file.try_clone()?.into_std();
-    copy_program(session, &mut output, cancel)?;
+    copy_program(session, &mut SpaceChecked::new(&mut output), cancel)?;
     let staging = RewriteStaging {
         directory: PathBuf::from(directory),
         max_staged_bytes: rars::rewrite_payload_bytes(payloads)
@@ -1307,6 +1327,9 @@ fn write(
         builder,
         |builder| builder.write_to_file(&mut output, &resources, Some(&**watch)),
     );
+    if let Some(error) = watch.shortage() {
+        return Err(error);
+    }
     cancel.check()?;
     written.map_err(|error| {
         // Opening reads only headers, so a damaged file in the source shows

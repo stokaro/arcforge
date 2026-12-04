@@ -570,6 +570,70 @@ fn splitting_refuses_an_existing_part_and_leaves_nothing_on_cancel() {
     ));
 }
 
+/// A split's parts and a joined file have no size limit, so each keeps the
+/// free-space reserve of its volume, as a ZIP stage does. Room for the
+/// whole file passes the check before writing; once the volume has no more
+/// than its reserve free, the next check stops the write, at the next part
+/// of a split or within 32 MiB of one file, and nothing is left (#84).
+#[test]
+fn splitting_and_joining_keep_the_free_space_reserve_and_leave_nothing() {
+    use super::super::free_space::{CHECK_INTERVAL, FREE_SPACE_RESERVE, test_space};
+    let scratch = Scratch::new();
+    let input = scratch.0.join("small.bin");
+    fs::write(&input, [0x5a; 3_000]).unwrap();
+    // A joined file past one check interval, so it is checked again while
+    // it is written. Its parts are written here, without a check.
+    let parts_folder = scratch.0.join("parts");
+    fs::create_dir(&parts_folder).unwrap();
+    let part = vec![0x5a; (CHECK_INTERVAL / 2 + 1024 * 1024) as usize];
+    let parts: Vec<PathBuf> = (1..=3)
+        .map(|index| {
+            let path = parts_folder.join(format!("big.bin.{index:03}"));
+            fs::write(&path, &part).unwrap();
+            path
+        })
+        .collect();
+    let output = scratch.0.join("out");
+    fs::create_dir(&output).unwrap();
+    // The volume fills once the first bytes are written.
+    let filling = || {
+        WorkProgressSink::new(|sample| {
+            if sample.phase == WorkPhase::Writing && sample.bytes > 0 {
+                test_space::replace(FREE_SPACE_RESERVE);
+            }
+        })
+    };
+    let room = FREE_SPACE_RESERVE + 4 * part.len() as u64;
+    let _space = test_space::set(room);
+    let split = split_file(
+        &input,
+        &output.join("small.bin"),
+        1_000,
+        &CancellationToken::new(),
+        &filling(),
+    );
+    assert!(
+        matches!(split, Err(ArchiveError::InsufficientSpace { .. })),
+        "{split:?}"
+    );
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
+
+    test_space::replace(room);
+    let joined = join_parts(
+        &parts[0],
+        &output.join("joined.bin"),
+        None,
+        &CancellationToken::new(),
+        &filling(),
+    );
+    assert!(
+        matches!(joined, Err(ArchiveError::InsufficientSpace { .. })),
+        "{joined:?}"
+    );
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(&parts_folder).unwrap().count(), 3);
+}
+
 /// A file rewritten in place while it is split keeps its identity and
 /// length; its modification and change times give it away, and no part is
 /// written (#84).

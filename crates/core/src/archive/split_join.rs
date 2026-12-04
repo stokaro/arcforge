@@ -14,7 +14,6 @@
 //! split must have; it never "repairs" a damaged split or a native
 //! multi-volume archive.
 
-use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -22,7 +21,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::destination::DestinationParent;
-use super::free_space::{self, CHECK_INTERVAL};
+use super::free_space::{self, SpaceChecked};
 use super::provider::{SourceStamp, StagingZip};
 use super::source::split::{SplitName, open_split};
 use super::source::{FileKey, ReadSource, SidecarPolicy, TraversalBudget, TraversalLimits};
@@ -47,45 +46,6 @@ pub struct SplitReport {
 
 fn hex(digest: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// Write `bytes` to a staged file, checking the destination volume's free
-/// space every [`CHECK_INTERVAL`] bytes. The caller flushes the file to
-/// stable storage before it is published.
-struct Guarded {
-    file: File,
-    unchecked: u64,
-}
-
-impl Guarded {
-    fn new(file: File) -> Self {
-        Self {
-            file,
-            unchecked: CHECK_INTERVAL,
-        }
-    }
-
-    fn write_all(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
-        if self.unchecked >= CHECK_INTERVAL {
-            self.unchecked = 0;
-            if let Some(space) = free_space::volume_space(&self.file)
-                && space.available < space.reserve.saturating_add(bytes.len() as u64)
-            {
-                return Err(ArchiveError::InsufficientSpace {
-                    available: space.available,
-                    needed: None,
-                    reserve: space.reserve,
-                });
-            }
-        }
-        self.file.write_all(bytes)?;
-        self.unchecked = self.unchecked.saturating_add(bytes.len() as u64);
-        Ok(())
-    }
-
-    fn finish(self) -> File {
-        self.file
-    }
 }
 
 /// Read a staged file back: its length and SHA-256 must be what was
@@ -186,7 +146,7 @@ pub fn split_file(
     let mut done = 0_u64;
     for (index, leaf) in leaves.iter().enumerate() {
         let length = part_size.min(total - done);
-        let mut output = Guarded::new(staging.create_named(leaf)?);
+        let mut output = SpaceChecked::new(staging.create_named(leaf)?);
         let mut left = length;
         while left > 0 {
             cancel.check()?;
@@ -205,7 +165,7 @@ pub fn split_file(
         // written through, and the handle closed: FAT on macOS numbers an
         // empty file provisionally, and a split of many parts must not
         // hold a handle for each.
-        let key = FileKey::of(&output.finish())?;
+        let key = FileKey::of(&output.finish()?)?;
         staged.push((leaf.clone(), key, length));
     }
     // The input must have been one unchanged file throughout.
@@ -335,7 +295,7 @@ pub fn join_parts(
     free_space::check_needed(free_space::volume_space(&target.parent), total)?;
     let leaf = PathBuf::from(target.leaf.clone());
     let staging = StagingZip::new(&target)?;
-    let mut output = Guarded::new(staging.create_named(&leaf)?);
+    let mut output = SpaceChecked::new(staging.create_named(&leaf)?);
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; CHUNK];
     let mut done = 0_u64;
@@ -359,7 +319,7 @@ pub fn join_parts(
         );
     }
     // Taken once written, through the handle written: see split_file.
-    let file = output.finish();
+    let file = output.finish()?;
     crate::durable::sync_all(&file)?;
     let key = FileKey::of(&file)?;
     drop(file);

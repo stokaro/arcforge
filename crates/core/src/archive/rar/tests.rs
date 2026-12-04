@@ -1166,6 +1166,53 @@ fn creating_a_rar_stops_when_cancelled_in_any_phase_and_refuses_an_existing_file
     assert_eq!(fs::read(&existing).unwrap(), b"keep");
 }
 
+/// A new RAR archive or volume set has no size limit, so it keeps the
+/// free-space reserve of the volume it is written to, in RAR 5 and RAR 4
+/// alike: a single archive through rars's cancellation poll, since rars
+/// writes the file itself, and each volume through the same check as a ZIP
+/// stage. A write that would go below the reserve is refused and leaves
+/// nothing behind.
+#[test]
+fn a_new_rar_and_a_rar_volume_set_keep_the_free_space_reserve() {
+    use super::super::free_space::{FREE_SPACE_RESERVE, test_space};
+
+    let scratch = Scratch::new();
+    let (root, _) = sample_folder(&scratch, false);
+    let inputs = plan(std::slice::from_ref(&root));
+    let _space = test_space::set(FREE_SPACE_RESERVE);
+    for version in [RarVersion::Rar5, RarVersion::Rar4] {
+        for volume_size in [None, Some(4 * 1024)] {
+            let case = format!("{version:?} {volume_size:?}");
+            let options = CreateOptions {
+                format: CreateFormat::Rar(RarWriteOptions {
+                    version,
+                    level: 3,
+                    solid: false,
+                    volume_size,
+                }),
+                ..CreateOptions::default()
+            };
+            let result = create_archive(
+                &inputs,
+                &scratch.0.join("new.rar"),
+                &options,
+                &StreamLimits::user_started(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            );
+            assert!(
+                matches!(result, Err(ArchiveError::InsufficientSpace { .. })),
+                "{case}: {result:?}"
+            );
+            let left: Vec<_> = fs::read_dir(&scratch.0)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(left, [std::ffi::OsString::from("Field Notes")], "{case}");
+        }
+    }
+}
+
 /// Smallest packs RAR 5 with rars's own search at level 5, which the archive
 /// records as RAR's Best; RAR 4 offers RAR's levels only.
 #[test]

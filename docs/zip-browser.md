@@ -654,7 +654,12 @@ name, kind and size and decode to the CRC32 that was read from disk. Only then
 is the stage opened as the new document and published under the chosen name.
 The ZIP write limits do not apply, as for a stream: the inputs are planned
 without them, and the work has no time or size limit, shows progress and stops
-when cancelled. New Archive plans the inputs again when RAR or a stream is
+when cancelled. Like a ZIP stage, it keeps the free-space reserve of its
+volume (256 MiB, or a twentieth of a volume under 5 GiB) and stops, leaving
+nothing, before it would use it. rars writes the archive itself, so it is
+asked to stop through the same poll as Cancel, within 10 ms of the volume
+reaching its reserve, which covers what rars spools beside the archive too;
+each volume of a set is also checked as a ZIP stage is, every 32 MiB. New Archive plans the inputs again when RAR or a stream is
 chosen after a plan made for a ZIP, or the other way round. In the CLI,
 `--max-entries` and the other limit options still apply when given.
 
@@ -706,7 +711,7 @@ volume of the set could be named as, in any case, refuses the set
 `name.r00` on for RAR 4); another file, such as `name.rar` beside a RAR 5
 set, stays. A file that is already there is never replaced; if one volume
 cannot be published, the volumes already published are removed again, and
-cancelling leaves no volume. A volume size too small for a volume's headers
+cancelling, or a volume down to its free-space reserve, leaves no volume. A volume size too small for a volume's headers
 and the header of a file to add stops the set with that reason (exit 2 in the
 CLI, as for another option that cannot be used), and leaves nothing. RAR 4
 sets are not written encrypted, since rars writes no such set: the review
@@ -747,7 +752,9 @@ saves only as a new file: Save As writes the whole archive, and Save, which
 would write one file over the first part, is turned off with that reason. `arcforge-cli split FILE
 --part-size SIZE` and `arcforge-cli join PART --output FILE` write parts
 (`.001` on, with no limit on their count) or a joined file through a stage, checking every length and the SHA-256 before
-any output appears. Every part is flushed to stable storage before any is
+any output appears. Each part and the joined file keep the free-space
+reserve of their volume as a ZIP stage does, and a write that would use it
+stops and leaves nothing. Every part is flushed to stable storage before any is
 published, once all are written, with one full flush (on macOS the drive's
 cache too) for the whole split rather than one per part. Like a save, both
 show on a terminal the parts written with their bytes and then those read
@@ -1219,7 +1226,10 @@ one atomic rename over a replaced file, which keeps its permissions, extended
 attributes and download mark. The save review and the CLI's `--dry-run` and
 `--expect-rewrite` work the same way. The ZIP write limits do not apply: the
 work has no time or size limit and stops when canceled, and the save review
-waits for an answer without a deadline. The CLI's `--max-*` and
+waits for an answer without a deadline. The stage keeps the free-space
+reserve of its volume as a new RAR archive does, the files rars decodes
+into the private save folder included, and a save that would use it is
+refused, leaves no stage and keeps the source. The CLI's `--max-*` and
 `--time-limit-seconds` options do not apply to a RAR edit. Creation times,
 access times, sub-second modification times and file comments are kept by the
 writer but not compared in the read-back. A file comment larger than 1 MiB, or

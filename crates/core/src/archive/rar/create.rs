@@ -47,6 +47,7 @@ use same_file::Handle;
 use serde::Serialize;
 
 use super::super::destination::DestinationParent;
+use super::super::free_space::{SpaceChecked, SpaceWatch};
 use super::super::metadata_policy::{
     MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
     MetadataRuleGroup, MetadataScope,
@@ -585,14 +586,18 @@ impl Seek for InputReader {
     }
 }
 
-/// Stops the writer when the caller cancels.
-struct Watch(CancellationToken);
+/// Stops the writer when the caller cancels, or once the output's volume
+/// has no more than its free-space reserve left.
+struct Watch<'s> {
+    cancel: CancellationToken,
+    space: &'s SpaceWatch,
+}
 
-impl WriteProgress for Watch {
+impl WriteProgress for Watch<'_> {
     fn report(&self, _event: WriteProgressEvent<'_>) {}
 
     fn is_cancelled(&self) -> bool {
-        self.0.is_cancelled()
+        self.cancel.is_cancelled() || self.space.exhausted()
     }
 }
 
@@ -705,6 +710,9 @@ pub fn create_rar(
     let staging = StagingZip::new(&target)?;
     let file = staging.create_file()?;
     let mut file = file.into_std();
+    // rars writes the file itself, so it keeps the reserve through its
+    // cancellation poll.
+    let space = SpaceWatch::new(file.try_clone()?);
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -723,7 +731,10 @@ pub fn create_rar(
         // file system.
         resources = resources.with_temp_dir(parent);
     }
-    let watch = Watch(cancel.clone());
+    let watch = Watch {
+        cancel: cancel.clone(),
+        space: &space,
+    };
     let written = std::thread::scope(|scope| {
         let (done, finished) = mpsc::channel::<()>();
         let writer = scope.spawn(|| {
@@ -744,7 +755,7 @@ pub fn create_rar(
             .join()
             .unwrap_or(Err(rars::Error::InvalidArgument("the RAR writer panicked")))
     });
-    if let Some(error) = shared.take_failure() {
+    if let Some(error) = shared.take_failure().or_else(|| space.take_failure()) {
         return Err(error);
     }
     cancel.check()?;
@@ -872,8 +883,7 @@ impl StageSink<'_, '_> {
             length: None,
         });
         Ok(GuardedVolume {
-            file,
-            unchecked: super::super::free_space::CHECK_INTERVAL,
+            file: SpaceChecked::new(file),
             shared: Arc::clone(self.shared),
         })
     }
@@ -908,31 +918,25 @@ impl VolumeSink for StageSink<'_, '_> {
     }
 }
 
-/// A staged volume that stops being written once the destination volume
-/// has less than its free-space reserve left, as extraction does.
+/// A staged volume that keeps its volume's free-space reserve. rars sees
+/// only a generic I/O error, so the shortage is kept for the caller.
 struct GuardedVolume {
-    file: File,
-    unchecked: u64,
+    file: SpaceChecked<File>,
     shared: Arc<Shared>,
 }
 
 impl Write for GuardedVolume {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        if self.unchecked >= super::super::free_space::CHECK_INTERVAL {
-            self.unchecked = 0;
-            if let Some(space) = super::super::free_space::volume_space(&self.file)
-                && space.available < space.reserve
+        self.file.write(buffer).map_err(|error| {
+            if error
+                .get_ref()
+                .is_some_and(|inner| inner.is::<ArchiveError>())
             {
-                return Err(self.shared.fail(ArchiveError::InsufficientSpace {
-                    available: space.available,
-                    needed: None,
-                    reserve: space.reserve,
-                }));
+                self.shared.fail(ArchiveError::from(error))
+            } else {
+                error
             }
-        }
-        let written = self.file.write(buffer)?;
-        self.unchecked = self.unchecked.saturating_add(written as u64);
-        Ok(written)
+        })
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -942,7 +946,7 @@ impl Write for GuardedVolume {
 
 impl Read for GuardedVolume {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.file.read(buffer)
+        self.file.get_mut().read(buffer)
     }
 }
 
@@ -1002,7 +1006,13 @@ fn create_volumes(
     };
     progress(sample);
     let resources = WriterResources::default().with_temp_dir(&target.parent_path);
-    let watch = Watch(cancel.clone());
+    // Each volume keeps the reserve as a SpaceChecked file; the watch on
+    // the folder covers what rars spools there before a volume grows.
+    let space = SpaceWatch::new(target.parent.try_clone()?);
+    let watch = Watch {
+        cancel: cancel.clone(),
+        space: &space,
+    };
     let mut sink = StageSink {
         staging: &staging,
         shared: &shared,
@@ -1029,7 +1039,7 @@ fn create_volumes(
             .join()
             .unwrap_or(Err(rars::Error::InvalidArgument("the RAR writer panicked")))
     });
-    if let Some(error) = shared.take_failure() {
+    if let Some(error) = shared.take_failure().or_else(|| space.take_failure()) {
         return Err(error);
     }
     cancel.check()?;
@@ -1607,4 +1617,45 @@ fn open_snapshot(
         ArchiveCapabilities::new(&descriptor, format).with_disabled(&opened.disabled),
         Arc::clone(&opened.session),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::free_space::{FREE_SPACE_RESERVE, test_space};
+    use super::super::tests::Scratch;
+    use super::*;
+
+    /// rars sees only a generic I/O error from a volume, so a volume that
+    /// would go below its free-space reserve keeps the shortage for the
+    /// caller to report.
+    #[test]
+    fn a_volume_at_its_reserve_keeps_the_shortage_for_the_caller() {
+        let scratch = Scratch::new();
+        let shared = Arc::new(Shared {
+            cancel: CancellationToken::new(),
+            failure: Mutex::new(None),
+            read: AtomicU64::new(0),
+            finished: AtomicU64::new(0),
+            crc32: Mutex::new(Vec::new()),
+            opened: Mutex::new(Vec::new()),
+        });
+        let volume = |name: &str| GuardedVolume {
+            file: SpaceChecked::new(File::create(scratch.0.join(name)).unwrap()),
+            shared: Arc::clone(&shared),
+        };
+        let roomy = test_space::set(FREE_SPACE_RESERVE + 1_000);
+        volume("roomy").write_all(&[1; 1_000]).unwrap();
+        assert_eq!(shared.take_failure(), None);
+        drop(roomy);
+        let _space = test_space::set(FREE_SPACE_RESERVE);
+        assert!(volume("full").write(&[1]).is_err());
+        assert_eq!(
+            shared.take_failure(),
+            Some(ArchiveError::InsufficientSpace {
+                available: FREE_SPACE_RESERVE,
+                needed: None,
+                reserve: FREE_SPACE_RESERVE,
+            })
+        );
+    }
 }
