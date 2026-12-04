@@ -12,8 +12,15 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{
     DesktopMenuBar, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
-    reduce_motion, system_contrast_colors,
+    open_path, reduce_motion, system_contrast_colors,
 };
+
+/// Text in the path entry when the native dialog closes.
+#[cfg(windows)]
+pub struct OpenPathAnswer {
+    pub draft: std::ffi::OsString,
+    pub accepted: bool,
+}
 
 /// Semantic RGB colors from the active Windows contrast theme.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

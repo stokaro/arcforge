@@ -502,7 +502,8 @@ impl Action {
     fn enabled(self, state: &State) -> bool {
         match self {
             Self::Unavailable => false,
-            Self::NewArchive | Self::Open | Self::OpenByPath | Self::Settings => state.can_open,
+            Self::NewArchive | Self::Open | Self::Settings => state.can_open,
+            Self::OpenByPath => state.can_open_by_path,
             Self::ZipWriteLimits => state.can_choose_write_limits,
             Self::Close => state.can_close,
             Self::ExtractAll => state.can_extract_all,

@@ -67,6 +67,58 @@ fn assert_no_sentinel(workspace: &ArchiveWorkspace, asked: &[PasswordRequest]) {
 }
 
 #[test]
+fn open_by_path_waits_while_a_password_is_pending() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_open_path_attached(true);
+    let asked = prompt_answers(&mut workspace, &[None]);
+    workspace.ask_password(
+        crate::password_prompt::Purpose::Open {
+            path: "locked.rar".into(),
+            generation: 0,
+        },
+        None,
+    );
+
+    assert!(workspace.toolbar_state().can_open);
+    assert!(!workspace.toolbar_state().can_open_by_path);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert!(workspace.native_open_path_draft().is_none());
+
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert!(workspace.toolbar_state().can_open_by_path);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert!(workspace.native_open_path_draft().is_some());
+}
+
+#[test]
+fn a_waiting_password_prompt_opens_after_the_path_dialog_closes() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_open_path_attached(true);
+    let asked = prompt_answers(&mut workspace, &[None]);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    workspace.ask_password(
+        crate::password_prompt::Purpose::Open {
+            path: "locked.rar".into(),
+            generation: 0,
+        },
+        Some(Retry::Wrong(PasswordEvidence::CheckValue)),
+    );
+
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(asked.lock().unwrap().is_empty());
+    assert!(workspace.native_open_path_draft().is_some());
+
+    workspace.answer_native_open_path(OsString::new(), false, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].retry);
+}
+
+#[test]
 fn encrypted_headers_ask_for_the_password_and_ask_again_after_a_wrong_one() {
     let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
     let context = egui::Context::default();

@@ -255,12 +255,31 @@ settings reset use sheets owned by the Settings panel. Cancel dismisses the
 reset sheet and returns to Settings. The archive window keeps its own toolbar
 and document commands.
 
-### Open by Path on macOS — 2026-12-03
+### Open by Path
 
 `File → Open by Path…` presents an AppKit sheet attached to the archive
 window. The focused field scrolls horizontally for long paths. Return opens
 the entered path, and Escape preserves the current archive and the draft.
 [Native path sheet captures and keyboard verification](../../screenshots/macos-open-by-path/README.md)
+
+Windows presents an owned Win32 dialog with a labeled Unicode edit control,
+Open and Cancel. It uses a focused, single-line field so a pasted path can
+be submitted without navigating a file picker. The desktop stores the draft
+as a native path string across cancellation. The archive uses its ordinary
+open transition after confirmation, including the unsaved-changes decision.
+The [Windows dialog guidance](https://learn.microsoft.com/en-us/windows/win32/dlgbox/using-dialog-boxes)
+describes the system's modal behavior. The [native replay](../../scripts/check_windows_marquee.ps1)
+checks the owner, field focus, Unicode text, Escape, and Return.
+Linux provides an owned libadwaita path prompt under GNOME and an owned
+Qt/Breeze prompt when the Plasma companion is installed. Both focus the
+path field and use the same Open and Cancel behavior as the other platforms.
+Plasma can use the GTK helper when its Qt companion is unavailable. The
+workspace form remains available when the compositor cannot export an owner
+or a compatible helper is unavailable. The [Linux X11 and Wayland replays](../../screenshots/linux-open-by-path/README.md)
+cover the GTK and Qt/Breeze prompts, Escape, reopening the retained path,
+and submitting it with Return.
+See [#166](https://github.com/stokaro/arcforge/issues/166).
+
 
 ### macOS filename review — 2026-12-01
 
@@ -852,6 +871,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Running / cancelled / failed extraction | Documented operations; shared-core safety contract | Actual byte/entry progress, cancellable worker, preserved partial-output report | ETA, independent queued jobs and longer-job cancellation confirmation |
 | Empty document | Owner's `image(20261128-100624).png`, with the current v6 shell reference | The empty workspace keeps the Files pane, the archive drop target with Open Archive and New Archive, and an Inspector with a short hint. The gallery shows a fresh macOS startup and the empty state after Close on Windows and Linux | The macOS evidence covers both startup actions. Fresh-process startup and picker interactions for the other platforms remain outside these scenes |
 | Loading / filtered / error | Reference evidence per state, OpenZip where unclear | Clear status, stable selection and focus, honest action availability | Expanded visual inventory across all OS families |
+| New 7z Archive | Existing ArcForge New Archive action and ZIP input review | 7z Archive is available before input planning and from the existing compression options. Store and LZMA2 use the same source review and system destination panel. The result opens as a new document after verification. [7z contract](../sevenz.md) | Solid creation, encryption and editing are tracked by [#78](https://github.com/stokaro/arcforge/issues/78) |
 | Archive comment | [Comments](https://macitbetter.com/library/betterzip/docs/comments/) | With nothing selected, the inspector shows an editable archive comment; a draft offers Cancel and Save, and Save stages the comment for the next archive save, as BetterZip's normal (non-direct) mode does. Written as UTF-8. [Native capture](../../screenshots/zip-archive-comment/README.md) | BetterZip edits the comment in an overlay at the bottom of the preview sidebar; ArcForge uses an inline field in the inspector. Entry comments stay read-only in both |
 | Delete / Undo / Save / Save As | [Delete](https://macitbetter.com/library/betterzip/docs/delete/) and [staged document mode](https://macitbetter.com/library/betterzip/docs/) | Delete updates the classic ZIP workspace and creates an undo step. The toolbar Save button and File > Save (Command-S) replace the opened archive after verification; Save As (Shift-Command-S) uses the system file panel, which confirms an existing name. A source changed by another application is not overwritten; the status bar offers Reopen. macOS uses AppKit menu actions and the window's document-edited indicator. Leaving staged edits asks Save, Don't Save or Cancel in the standard AppKit document alert sheet; File > Revert to Saved reloads after a confirmation. [Native captures](../../screenshots/zip-save-transaction/README.md); [unsaved-changes alert](../../screenshots/zip-document-lifecycle/README.md) | Delete with Filter, save settings and external-editor round trips |
 | Password / encryption | Owner's New password sheet | Encrypted RAR archives ask for a session password in the platform's own prompt (an AppKit sheet with secure fields, a Win32 password dialog, the GTK or KDE helper), and ask again after a wrong one. New Archive's Password… types a new password twice, with Password and Verify fields on macOS as in the reference sheet. ArcForge keeps no password manager and no master password: the password lives only as long as the document | Remembered passwords in the OS credential store, passphrase suggestions and a reveal toggle are planned (#49) |

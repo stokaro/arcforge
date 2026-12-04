@@ -156,7 +156,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             Dependency {
                 name: SEVENZ_PROVIDER,
                 version: SEVENZ_VERSION,
-                features: &[],
+                features: &["compress"],
             },
             Dependency {
                 name: "lzma-rust2",
@@ -567,14 +567,14 @@ macro_rules! stream {
     };
 }
 
-const fn sevenz_codec(id: &'static str) -> CodecRecord {
+const fn sevenz_codec(id: &'static str, encode: S) -> CodecRecord {
     CodecRecord {
         id,
         decode: S::Partial,
-        encode: S::Planned,
+        encode,
         evidence: None,
         pending: &[78],
-        note: "Single-coder blocks with a bounded dictionary. Filter chains need separate coverage.",
+        note: "One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded.",
     }
 }
 
@@ -775,13 +775,13 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Metadata,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Names, types, sizes, modification times, and member CRCs where recorded. Solid blocks share packed bytes.",
+                "Names, types, sizes, modification times, member CRCs, and supported filters. Solid blocks share packed bytes.",
             ),
             offered(
                 O::ReadStream,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Stored, LZMA, and LZMA2 blocks. Preview checks the member CRC and bounds both the requested output and its solid prefix.",
+                "Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead.",
             ),
             offered(
                 O::RawExtract,
@@ -796,11 +796,11 @@ pub const RECORDS: &[FormatRecord] = &[
                 SEVENZ_PROVIDER,
                 "Checks entry sizes, recorded CRCs, and completed compression blocks.",
             ),
-            not_offered(
+            offered(
                 O::Create,
-                S::Planned,
-                &[78],
-                "Creation requires independent round-trip validation.",
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication.",
             ),
             not_offered(
                 O::Rewrite,
@@ -827,7 +827,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::SolidStreams,
                 S::Partial,
                 &[78],
-                "Supports solid blocks that use one supported codec.",
+                "Supports one packed stream and retains decoder and filter state across members.",
             ),
             feature(
                 F::Volumes,
@@ -849,9 +849,9 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         codecs: &[
-            sevenz_codec("stored"),
-            sevenz_codec("lzma"),
-            sevenz_codec("lzma2"),
+            sevenz_codec("stored", S::Partial),
+            sevenz_codec("lzma", S::Planned),
+            sevenz_codec("lzma2", S::Partial),
         ],
         pending: &[78],
         boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for reproduction and limits.",

@@ -14,6 +14,8 @@ use x11rb::wrapper::ConnectionExt as _;
 
 use crate::request::{Appearance, ColorScheme, Parent, Password, Request};
 
+pub const MAX_PATH_CHARS: u32 = 16_384;
+
 /// The response chosen and, in a password prompt, the text typed.
 pub struct Answer {
     pub response: String,
@@ -26,6 +28,15 @@ pub struct Answer {
 /// Show the dialog and return the chosen response. An error means the
 /// dialog was never shown.
 pub fn ask(request: &Request) -> Result<Answer, String> {
+    show(request, None).map(|(answer, _)| answer)
+}
+
+pub fn ask_path(request: &Request, draft: &str) -> Result<(bool, Option<String>), String> {
+    let (answer, edited) = show(request, Some(draft))?;
+    Ok((answer.response == "action-0", edited))
+}
+
+fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String>), String> {
     // The window class on X11 and the application ID on Wayland: the
     // ArcForge window's own, so a dialog the window manager could not
     // attach still groups with ArcForge and shows its icon.
@@ -57,33 +68,41 @@ pub fn ask(request: &Request) -> Result<Answer, String> {
             },
         );
     }
-    let fields = match &request.password {
-        Some(password) => password_fields(&dialog, request, password),
-        None => Vec::new(),
-    };
-    match (fields.is_empty(), &request.details) {
-        (true, None) => {}
-        (true, Some(details)) => dialog.set_extra_child(Some(&details_expander(details))),
-        (false, details) => {
-            let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
-            if let Some(password) = &request.password {
-                let labels = std::iter::once(&password.field).chain(password.confirm.as_ref());
-                for (field, label) in fields.iter().zip(labels) {
-                    extra.append(&labeled(label, field));
-                }
-            }
-            if let Some(details) = details {
-                extra.append(&details_expander(details));
-            }
-            dialog.set_extra_child(Some(&extra));
+    let entry = draft.map(|draft| {
+        let field = path_entry(&dialog, draft);
+        let initial = field.text();
+        (field, initial)
+    });
+    let fields = if let Some(password) = &request.password {
+        let fields = password_fields(&dialog, request, password);
+        let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        let labels = std::iter::once(&password.field).chain(password.confirm.as_ref());
+        for (field, label) in fields.iter().zip(labels) {
+            extra.append(&labeled(label, field));
         }
-    }
+        if let Some(details) = &request.details {
+            extra.append(&details_expander(details));
+        }
+        dialog.set_extra_child(Some(&extra));
+        fields
+    } else {
+        if entry.is_none()
+            && let Some(details) = &request.details
+        {
+            dialog.set_extra_child(Some(&details_expander(details)));
+        }
+        Vec::new()
+    };
     dialog.set_default_response(request.default.as_deref());
     dialog.set_close_response(&request.close);
     dialog.set_modal(true);
     // The dialog draws no title bar; window lists and screen readers still
     // name the window.
-    dialog.set_title(Some("ArcForge"));
+    dialog.set_title(Some(if entry.is_some() {
+        "Open Archive by Path"
+    } else {
+        "ArcForge"
+    }));
 
     let main_loop = glib::MainLoop::new(None, false);
     let chosen = Rc::new(RefCell::new(None));
@@ -109,6 +128,20 @@ pub fn ask(request: &Request) -> Result<Answer, String> {
             main_loop.quit();
         }
     });
+    if let Some(parent) = &request.parent {
+        // The surface exists once the window is realized, before it is
+        // shown, so the window manager sees the parent when it maps.
+        gtk::prelude::WidgetExt::realize(&dialog);
+        if let Err(error) = attach(&dialog, parent) {
+            if entry.is_some() {
+                return Err(error);
+            }
+            // An alert without a parent still asks its question.
+            eprintln!("arcforge-alert-gtk: not attached to the window: {error}");
+        }
+    } else if entry.is_some() {
+        return Err("the path input requires a window owner".into());
+    }
     let dismissal = if request.dismiss_on_stdin_eof {
         let closed = Arc::new(AtomicBool::new(false));
         let signal = closed.clone();
@@ -133,14 +166,8 @@ pub fn ask(request: &Request) -> Result<Answer, String> {
     } else {
         None
     };
-    if let Some(parent) = &request.parent {
-        // The surface exists once the window is realized, before it is
-        // shown, so the window manager sees the parent when it maps.
-        gtk::prelude::WidgetExt::realize(&dialog);
-        if let Err(error) = attach(&dialog, parent) {
-            // An alert without a parent still asks its question.
-            eprintln!("arcforge-alert-gtk: not attached to the window: {error}");
-        }
+    if let Some((field, _)) = &entry {
+        gtk::prelude::GtkWindowExt::set_focus(&dialog, Some(field));
     }
     if let Some(first) = fields.first() {
         GtkWindowExt::set_focus(&dialog, Some(first));
@@ -155,9 +182,45 @@ pub fn ask(request: &Request) -> Result<Answer, String> {
     }
     // The loop ends only with a response; closing the window gives the
     // close response.
-    chosen
-        .take()
-        .ok_or_else(|| "the dialog closed without a response".to_owned())
+    let answer = chosen.take().unwrap_or_else(|| Answer {
+        response: request.close.clone(),
+        secrets: Vec::new(),
+    });
+    let edited = entry.and_then(|(entry, initial)| {
+        let text = entry.text();
+        (text != initial).then(|| text.to_string())
+    });
+    Ok((answer, edited))
+}
+
+fn path_entry(dialog: &adw::MessageDialog, draft: &str) -> gtk::Entry {
+    let entry = gtk::Entry::builder()
+        .activates_default(true)
+        .max_length(MAX_PATH_CHARS as i32)
+        .width_chars(40)
+        .build();
+    entry.set_text(draft);
+    let label = gtk::Label::builder()
+        .label("Archive _path")
+        .use_underline(true)
+        .xalign(0.0)
+        .mnemonic_widget(&entry)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.append(&label);
+    content.append(&entry);
+    dialog.set_extra_child(Some(&content));
+    dialog.set_response_enabled("action-0", !entry.text().is_empty());
+    entry.connect_changed({
+        let dialog = dialog.downgrade();
+        move |entry| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.set_response_enabled("action-0", !entry.text().is_empty());
+            }
+        }
+    });
+    entry.select_region(0, -1);
+    entry
 }
 
 /// The password entry, and the confirmation entry for a new password. Each

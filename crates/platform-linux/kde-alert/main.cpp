@@ -23,17 +23,22 @@
 #include <QAbstractItemModel>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMap>
 #include <QMessageBox>
 #include <QPluginLoader>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSocketNotifier>
+#include <QStringDecoder>
 #include <QTextDocument>
+#include <QVBoxLayout>
 #include <QWindow>
 
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <unistd.h>
 
@@ -111,9 +116,9 @@ bool parseResponse(const QString &value, Request &request) {
     return true;
 }
 
-bool parse(int argc, char **argv, Request &request) {
+bool parse(int argc, char **argv, Request &request, int first) {
     QMap<QString, QString> options;
-    for (int index = 1; index < argc; ++index) {
+    for (int index = first; index < argc; ++index) {
         const auto argument = QString::fromUtf8(argv[index]);
         const auto equals = argument.indexOf('=');
         if (!argument.startsWith(QStringLiteral("--")) || equals < 3) {
@@ -251,6 +256,18 @@ bool attach(QWindow *window, const QString &parent) {
     return false;
 }
 
+void dismissOnParentExit(QSocketNotifier &dismissal, QDialog &dialog, bool enabled) {
+    dismissal.setEnabled(enabled);
+    QObject::connect(&dismissal, &QSocketNotifier::activated, &dialog, [&] {
+        char buffer[128];
+        const auto count = ::read(STDIN_FILENO, buffer, sizeof(buffer));
+        if (count == 0 || (count < 0 && errno != EINTR && errno != EAGAIN)) {
+            dismissal.setEnabled(false);
+            dialog.reject();
+        }
+    });
+}
+
 bool writeAll(const char *data, qsizetype size) {
     while (size > 0) {
         const auto written = ::write(STDOUT_FILENO, data, static_cast<size_t>(size));
@@ -341,15 +358,7 @@ int askPassword(const Request &request) {
     }
 
     QSocketNotifier dismissal(STDIN_FILENO, QSocketNotifier::Read);
-    dismissal.setEnabled(request.dismissOnEof);
-    QObject::connect(&dismissal, &QSocketNotifier::activated, dialog, [&] {
-        char buffer[128];
-        const auto count = ::read(STDIN_FILENO, buffer, sizeof(buffer));
-        if (count == 0 || (count < 0 && errno != EINTR && errno != EAGAIN)) {
-            dismissal.setEnabled(false);
-            dialog->reject();
-        }
-    });
+    dismissOnParentExit(dismissal, *dialog, request.dismissOnEof);
     bool written = false;
     if (dialog->exec() == QDialog::Accepted) {
         const auto password = existing ? existing->password() : fresh->password();
@@ -366,13 +375,81 @@ int askPassword(const Request &request) {
     }
     return 0;
 }
+
+int openPath(const Request &request, const QString &draft) {
+    constexpr int maxLength = 16'384;
+    if (draft.size() > maxLength) {
+        return 2;
+    }
+    QDialog dialog;
+    dialog.setWindowTitle(request.heading);
+    dialog.setWindowModality(Qt::WindowModal);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *label = new QLabel(QStringLiteral("Archive &path"), &dialog);
+    auto *entry = new QLineEdit(&dialog);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
+    auto *open = buttons->button(QDialogButtonBox::Open);
+    label->setBuddy(entry);
+    layout->addWidget(label);
+    layout->addWidget(entry);
+    layout->addWidget(buttons);
+    dialog.setMinimumWidth(dialog.fontMetrics().averageCharWidth() * 48);
+
+    entry->setMaxLength(maxLength);
+    entry->setText(draft);
+    open->setEnabled(!entry->text().isEmpty());
+    open->setDefault(true);
+    QObject::connect(entry, &QLineEdit::textChanged, open, [open](const QString &text) {
+        open->setEnabled(!text.isEmpty());
+    });
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    entry->selectAll();
+    entry->setFocus();
+
+    dialog.winId();
+    if (!attach(dialog.windowHandle(), request.parent)) {
+        return 3;
+    }
+    QSocketNotifier dismissal(STDIN_FILENO, QSocketNotifier::Read);
+    dismissOnParentExit(dismissal, dialog, true);
+    const auto initial = entry->text();
+    const auto accepted = dialog.exec() == QDialog::Accepted && !entry->text().isEmpty();
+    const auto current = entry->text();
+    const auto edited = current != initial;
+    std::printf("%s%s\n", accepted ? "open" : "cancel", edited ? "-edited" : "");
+    if (edited) {
+        const auto utf8 = current.toUtf8();
+        std::fwrite(utf8.constData(), 1, static_cast<size_t>(utf8.size()), stdout);
+    }
+    return 0;
+}
 }
 
 int main(int argc, char **argv) {
     Request request;
-    if (!parse(argc, argv, request)) {
+    const bool pathEntry = argc > 1 && std::strcmp(argv[1], "--open-path") == 0;
+    if (!parse(argc, argv, request, pathEntry ? 2 : 1)) {
         std::fputs("arcforge-alert-kde: invalid alert request\n", stderr);
         return 2;
+    }
+
+    QString draft;
+    if (pathEntry) {
+        if (!request.dismissOnEof || !request.field.isEmpty()) {
+            return 2;
+        }
+        QByteArray encoded;
+        int next = std::getchar();
+        while (next != 0 && next != EOF && encoded.size() < 65'536) {
+            encoded.append(static_cast<char>(next));
+            next = std::getchar();
+        }
+        QStringDecoder decoder(QStringDecoder::Utf8, QStringConverter::Flag::ConvertInitialBom);
+        draft = decoder(encoded);
+        if (next != 0 || decoder.hasError()) {
+            return 2;
+        }
     }
 
     int toolkitArgc = 1;
@@ -386,6 +463,10 @@ int main(int argc, char **argv) {
     }
     if (!request.field.isEmpty()) {
         return askPassword(request);
+    }
+
+    if (pathEntry) {
+        return openPath(request, draft);
     }
 
     QMessageBox dialog;

@@ -129,3 +129,205 @@ fn packed_lzma2_reads_without_a_tool_on_path() {
         "archive members stay separate\n"
     );
 }
+
+#[test]
+fn reference_solid_filters_decode_both_members_without_an_external_program() {
+    let delta: Vec<_> = (32_u8..127).collect();
+    for (name, hex, pattern) in [
+        (
+            "bcj-x86",
+            include_str!("../../../../tests/fixtures/7zip-26.06-bcj-x86.hex"),
+            &[0xe8, 1, 0, 0, 0, 0x90][..],
+        ),
+        (
+            "bcj-arm64",
+            include_str!("../../../../tests/fixtures/7zip-26.06-bcj-arm64.hex"),
+            &[1, 0, 0, 0x94][..],
+        ),
+        (
+            "delta4",
+            include_str!("../../../../tests/fixtures/7zip-26.06-delta4.hex"),
+            delta.as_slice(),
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let original = fixture_bytes(hex);
+        let path = fixture.0.join(format!("{name}.7z"));
+        let destination = fixture.0.join("extracted");
+        fs::write(&path, &original).unwrap();
+        let checked = success(
+            Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+                .args(["test", "--json", "--"])
+                .arg(&path)
+                .current_dir(&fixture.0)
+                .env("PATH", "")
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(checked["data"]["report"]["outcome"], "verified", "{name}");
+        assert_eq!(checked["data"]["report"]["verified"], 2, "{name}");
+        let second = success(cli("list", &path, &["--json", "--container"]))["data"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["path"] == "02.dat")
+            .unwrap()["id"]["id"]
+            .as_u64()
+            .unwrap()
+            .to_string();
+
+        success(extract(&path, &destination, &[]));
+        for (member, len) in [("01.dat", 4093), ("02.dat", 5009)] {
+            let expected: Vec<_> = pattern.iter().copied().cycle().take(len).collect();
+            assert_eq!(
+                fs::read(destination.join(member)).unwrap(),
+                expected,
+                "{name}"
+            );
+        }
+        let selected = fixture.0.join("selected");
+        success(extract(&path, &selected, &["--entry", &second]));
+        assert!(!selected.join("01.dat").exists(), "{name}");
+        assert_eq!(
+            fs::read(selected.join("02.dat")).unwrap(),
+            pattern
+                .iter()
+                .copied()
+                .cycle()
+                .take(5009)
+                .collect::<Vec<_>>(),
+            "{name}"
+        );
+        assert_eq!(fs::read(path).unwrap(), original);
+    }
+}
+
+#[test]
+fn multistream_bcj2_remains_listable_and_refuses_extraction_before_writing() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("bcj2.7z");
+    let original = fixture_bytes(include_str!(
+        "../../../../tests/fixtures/7zip-26.06-bcj2.hex"
+    ));
+    fs::write(&path, &original).unwrap();
+    let listing = success(cli("list", &path, &["--json"]));
+    assert_eq!(listing["data"]["entries"].as_array().unwrap().len(), 2);
+
+    let destination = fixture.0.join("out");
+    let attempted = extract(&path, &destination, &[]);
+    let message = format!(
+        "{}{}",
+        String::from_utf8_lossy(&attempted.stdout),
+        String::from_utf8_lossy(&attempted.stderr),
+    );
+    assert!(!attempted.status.success(), "{message}");
+    assert!(message.contains("multi-stream blocks"), "{message}");
+    assert!(!destination.exists());
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn cli_creates_and_reopens_a_7z_without_an_external_program() {
+    for level in ["0", "5", "9"] {
+        let fixture = Fixture::new();
+        let docs = fixture.0.join("Документы");
+        fs::create_dir(&docs).unwrap();
+        let data = b"ArcForge standalone 7z\n".repeat(4096);
+        fs::write(docs.join("Guide.txt"), &data).unwrap();
+        fs::write(docs.join("Blank.txt"), []).unwrap();
+        fs::create_dir(docs.join("Empty")).unwrap();
+
+        let path = fixture.0.join("created.7z");
+        let create = || {
+            Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+                .args([
+                    "create", "--format", "7z", "--level", level, "--json", "--output",
+                ])
+                .arg(&path)
+                .arg("--")
+                .arg(&docs)
+                .env("PATH", "")
+                .output()
+                .unwrap()
+        };
+        let report = success(create());
+        assert_eq!(report["data"]["report"]["format"], "7z");
+        assert_eq!(report["data"]["report"]["files"], 2);
+        assert_eq!(report["data"]["report"]["folders"], 2);
+        let checked = success(cli("test", &path, &["--json"]));
+        assert_eq!(checked["data"]["report"]["outcome"], "verified");
+
+        let output = fixture.0.join("out");
+        success(extract(&path, &output, &[]));
+        let extracted = output.join("Документы");
+        assert_eq!(fs::read(extracted.join("Guide.txt")).unwrap(), data);
+        assert_eq!(fs::metadata(extracted.join("Blank.txt")).unwrap().len(), 0);
+        assert!(extracted.join("Empty").is_dir());
+
+        let original = fs::read(&path).unwrap();
+        assert!(!create().status.success());
+        assert_eq!(fs::read(&path).unwrap(), original);
+    }
+}
+
+#[test]
+fn written_lzma2_supports_matches_past_the_previous_dictionary_power_of_two() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("long-match.bin");
+    let mut random = 0x931a_d951_u32;
+    let mut data: Vec<u8> = (0..10_000)
+        .map(|_| {
+            random ^= random << 13;
+            random ^= random >> 17;
+            random ^= random << 5;
+            random as u8
+        })
+        .collect();
+    data.extend_from_within(..1000);
+    fs::write(&source, &data).unwrap();
+    let path = fixture.0.join("dictionary.7z");
+    success(
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args([
+                "create", "--format", "7z", "--level", "9", "--json", "--output",
+            ])
+            .arg(&path)
+            .arg("--")
+            .arg(&source)
+            .output()
+            .unwrap(),
+    );
+    let out = fixture.0.join("out");
+    success(extract(&path, &out, &[]));
+    assert_eq!(
+        fs::read(out.join(source.file_name().unwrap())).unwrap(),
+        data
+    );
+}
+
+#[test]
+fn sevenz_creation_does_not_publish_when_verification_exceeds_its_read_budget() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("input.txt");
+    fs::write(&source, b"source data").unwrap();
+    let path = fixture.0.join("budget.7z");
+    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args([
+            "create",
+            "--format",
+            "7z",
+            "--max-read-bytes",
+            "32",
+            "--json",
+            "--output",
+        ])
+        .arg(&path)
+        .arg("--")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(!path.exists());
+    assert_eq!(fs::read(&source).unwrap(), b"source data");
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+}

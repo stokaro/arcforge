@@ -53,6 +53,9 @@ fn main() -> ExitCode {
     }
 
     let mut arguments = std::env::args().skip(1).peekable();
+    let path_entry = arguments
+        .next_if(|argument| argument == "--open-path")
+        .is_some();
     if arguments
         .next_if(|argument| argument == "--file-type-icon")
         .is_some()
@@ -69,6 +72,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if path_entry {
+        return show_path(&request);
+    }
     show(&request)
 }
 
@@ -120,5 +126,56 @@ fn print_password(answer: &dialog::Answer) -> ExitCode {
 #[cfg(not(target_os = "linux"))]
 fn show(_: &request::Request) -> ExitCode {
     eprintln!("arcforge-alert-gtk: this dialog exists only on Linux");
+    ExitCode::from(UNAVAILABLE)
+}
+
+#[cfg(target_os = "linux")]
+fn show_path(request: &request::Request) -> ExitCode {
+    use std::io::{BufRead, Read};
+
+    if !request.dismiss_on_stdin_eof
+        || request.password.is_some()
+        || request.default.as_deref() != Some("action-0")
+        || request.close == "action-0"
+    {
+        return ExitCode::from(2);
+    }
+
+    // The owner sends the UTF-8 draft and a NUL. The same pipe remains open
+    // for the lifetime of the dialog, so losing the owner closes the prompt.
+    let mut draft = Vec::new();
+    if std::io::stdin()
+        .lock()
+        .take(u64::from(dialog::MAX_PATH_CHARS) * 4 + 1)
+        .read_until(0, &mut draft)
+        .is_err()
+        || draft.pop() != Some(0)
+    {
+        return ExitCode::from(2);
+    }
+    let Ok(draft) = String::from_utf8(draft) else {
+        return ExitCode::from(2);
+    };
+    if draft.chars().count() > dialog::MAX_PATH_CHARS as usize {
+        return ExitCode::from(2);
+    }
+    match dialog::ask_path(request, &draft) {
+        Ok((accepted, edited)) => {
+            let action = if accepted { "open" } else { "cancel" };
+            match edited {
+                None => println!("{action}"),
+                Some(path) => print!("{action}-edited\n{path}"),
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("arcforge-alert-gtk: {error}");
+            ExitCode::from(UNAVAILABLE)
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn show_path(_: &request::Request) -> ExitCode {
     ExitCode::from(UNAVAILABLE)
 }
