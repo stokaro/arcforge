@@ -37,6 +37,19 @@ pub enum ColorScheme {
     Dark,
 }
 
+/// The fields of a password prompt (#49). The labels only; the helper is
+/// never given a password.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Password {
+    /// The password field's label, shown as its placeholder and read by
+    /// screen readers.
+    pub field: String,
+    /// A second field that must match, for a new password.
+    pub confirm: Option<String>,
+    /// Asked again after a wrong password: the field is marked.
+    pub retry: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Request {
     pub heading: String,
@@ -52,10 +65,14 @@ pub struct Request {
     pub parent: Option<Parent>,
     pub color_scheme: ColorScheme,
     pub dismiss_on_stdin_eof: bool,
+    /// A password prompt: every response but the close one returns the
+    /// text typed.
+    pub password: Option<Password>,
 }
 
 pub const USAGE: &str = "usage: arcforge-alert-gtk --heading=TEXT --body=TEXT [--details=TEXT] \
 --response=ID:default|suggested|destructive:LABEL... --close=ID [--default=ID] \
+[--field=LABEL [--confirm=LABEL] [--retry=yes]] \
 [--parent=x11:HEX|wayland:HANDLE] [--color-scheme=light|dark] [--dismiss-on-stdin=eof]";
 
 fn response(value: &str) -> Result<Response, String> {
@@ -127,6 +144,9 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
     let mut window = None;
     let mut color_scheme = ColorScheme::System;
     let mut dismiss_on_stdin_eof = false;
+    let mut field = None;
+    let mut confirm = None;
+    let mut retry = false;
     for argument in arguments {
         let Some((name, value)) = argument.split_once('=') else {
             return Err(format!("{argument}: expected --name=value"));
@@ -146,6 +166,11 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
             "--close" => close = Some(value.to_owned()),
             "--parent" => window = Some(parent(value)?),
             "--dismiss-on-stdin" if value == "eof" => dismiss_on_stdin_eof = true,
+            "--field" if !value.is_empty() => field = Some(value.to_owned()),
+            "--confirm" if !value.is_empty() => confirm = Some(value.to_owned()),
+            "--retry" if value == "yes" => retry = true,
+            "--field" | "--confirm" => return Err(format!("{name}=: the label is empty")),
+            "--retry" => return Err(format!("--retry={value}: use yes")),
             "--color-scheme" => {
                 color_scheme = match value {
                     "light" => ColorScheme::Light,
@@ -169,6 +194,23 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
             return Err(format!("{option}={id}: no response has this ID"));
         }
     }
+    let password = match field {
+        Some(field) => {
+            // Enter in the field must choose a response that returns it.
+            if default.as_ref().is_none_or(|default| *default == close) {
+                return Err("--field needs a --default other than --close".into());
+            }
+            Some(Password {
+                field,
+                confirm,
+                retry,
+            })
+        }
+        None if confirm.is_some() || retry => {
+            return Err("--confirm and --retry need --field".into());
+        }
+        None => None,
+    };
     Ok(Request {
         heading,
         body,
@@ -179,6 +221,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
         parent: window,
         color_scheme,
         dismiss_on_stdin_eof,
+        password,
     })
 }
 
@@ -246,6 +289,67 @@ mod tests {
         assert_eq!(request.default, None);
         assert_eq!(request.details, None);
         assert_eq!(request.color_scheme, ColorScheme::System);
+        assert_eq!(request.password, None);
+    }
+
+    #[test]
+    fn a_password_prompt_names_its_fields_and_the_response_that_returns_them() {
+        let base = [
+            "--heading=Enter the password for “locked.rar”.",
+            "--body=",
+            "--response=cancel:default:_Cancel",
+            "--response=accept:suggested:_Unlock",
+            "--default=accept",
+            "--close=cancel",
+        ];
+        let mut list = base.to_vec();
+        list.push("--field=Password");
+        let request = parse(arguments(&list)).unwrap();
+        assert_eq!(
+            request.password,
+            Some(Password {
+                field: "Password".into(),
+                confirm: None,
+                retry: false,
+            })
+        );
+        list.extend(["--confirm=Confirm Password", "--retry=yes"]);
+        let request = parse(arguments(&list)).unwrap();
+        assert_eq!(
+            request.password,
+            Some(Password {
+                field: "Password".into(),
+                confirm: Some("Confirm Password".into()),
+                retry: true,
+            })
+        );
+        for (extra, reason) in [
+            (vec!["--confirm=Confirm"], "need --field"),
+            (vec!["--retry=yes"], "need --field"),
+            (vec!["--field="], "label is empty"),
+            (vec!["--field=Password", "--confirm="], "label is empty"),
+            (vec!["--field=Password", "--retry=1"], "use yes"),
+            (
+                vec!["--field=Password", "--default=cancel"],
+                "other than --close",
+            ),
+        ] {
+            let mut list = base.to_vec();
+            list.extend(extra.iter());
+            let error = parse(arguments(&list)).unwrap_err();
+            assert!(error.contains(reason), "{list:?}: {error}");
+        }
+        let without_default: Vec<_> = base
+            .iter()
+            .copied()
+            .filter(|argument| !argument.starts_with("--default"))
+            .chain(["--field=Password"])
+            .collect();
+        assert!(
+            parse(arguments(&without_default))
+                .unwrap_err()
+                .contains("other than --close")
+        );
     }
 
     #[test]

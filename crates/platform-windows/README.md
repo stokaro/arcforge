@@ -4,8 +4,8 @@ This crate shows Windows' own task dialog for questions that need a native
 answer, starting with the unsaved-changes alert (#171). The desktop app
 translates the workspace's toolkit-free `NativeAlert` into an `Alert` and
 back. The crate also provides Windows caption integration, the fallback menu
-bar, and native popup menus. Its inputs describe available commands and icons
-without importing egui or the archive core.
+bar, native popup menus, and the archive password dialog. Its inputs describe
+available commands and icons without importing egui or the archive core.
 
 The task dialog shows the question as the main instruction in the larger
 font and the consequence below it. Buttons carry access keys (`&Save`,
@@ -67,6 +67,52 @@ and COM interfaces on the same thread.
 - A failed call returns its `HRESULT` as `Answer::Unavailable`; the workspace
   logs it and keeps the document. An unknown button ID is reported as Cancel.
 
+- Archive passwords (#49) are asked in a modal dialog built from an in-memory
+  `DLGTEMPLATE` and run by `DialogBoxIndirectParamW`. CredUI was rejected:
+  `CredUIPromptForWindowsCredentialsW` and `CredUIPromptForCredentialsW` ask
+  for a user name or show a Windows credential tile, and an archive password
+  has no user. Safe code in `src/password_dialog.rs` builds the template and
+  its layout, and is tested on every platform. The template is held in a
+  `Vec<u32>`, so it starts on a 4-byte boundary, and each item is aligned to
+  4 bytes. Controls use the predefined button, edit and static class atoms.
+  Strings are NUL-terminated UTF-16 with any inner NUL removed. Compile-time
+  assertions compare the template's style constants with windows-sys.
+- The dialog has a heading and a detail (`SS_NOPREFIX`), and a label above
+  each `ES_PASSWORD | ES_AUTOHSCROLL` edit with `WS_EX_CLIENTEDGE`. A label
+  gets a colon and an access key that moves to its field. The second edit
+  exists only for a new password. OK (`IDOK`, the default button) and Cancel
+  (`IDCANCEL`) sit at the bottom right; Enter and Escape choose them, and
+  the focus starts in the first edit. The font is the system message font
+  that task dialogs use, read with `SystemParametersInfoForDpi` at 96 DPI
+  (Segoe UI 9 pt on English Windows). "MS Shell Dlg" is not used: in a
+  `DLGTEMPLATE` it resolves to Microsoft Sans Serif, and `DS_SHELLFONT`
+  applies only to `DLGTEMPLATEEX`, where it gives Tahoma.
+- On `WM_INITDIALOG` the dialog measures its text with `DrawTextW` in its
+  own fonts, places the controls with the guideline spacing (7 DLU margins,
+  14 DLU high buttons at least 50 DLU wide), fits its height, and centers on
+  the owner inside the owner's monitor work area. The heading takes the
+  theme's main instruction color and its size relative to body text
+  (`TEXTSTYLE`, `TEXT_MAININSTRUCTION`); under High Contrast it keeps the
+  system color. After `WM_DPICHANGED` the dialog measures itself again. The
+  heading font is deleted after the dialog is destroyed.
+- The dialog procedure reaches its session through `GWLP_USERDATA`, set from
+  the `lParam` of `WM_INITDIALOG`. The session lives on the calling frame
+  until `DialogBoxIndirectParamW` returns, after the dialog's last message.
+  Messages before `WM_INITDIALOG` find no session and go to the dialog
+  manager. With a dismissal signal, a 100 ms timer on the dialog polls it
+  and ends the dialog as Cancel.
+- On OK each edit is read with `GetWindowTextLengthW` and `GetWindowTextW`
+  into a `Vec<u16>`, decoded into a `String` allocated large enough that it
+  never reallocates, and the `Vec` is zeroed with volatile writes. On OK,
+  Cancel, a dismissal, or a `WM_DESTROY` that comes first, each edit's text
+  is overwritten with spaces of the same length, then emptied, and its undo
+  buffer cleared. The control's memory belongs to Windows, so this is best
+  effort. The caller receives the strings and moves them into zeroizing
+  buffers; a reply turned into Cancel by a dismissal wipes them first.
+  `PasswordReply` has no `Clone`, and its `Debug` output shows neither
+  string. `Unavailable` carries only the Win32 error number: -1 from
+  `DialogBoxIndirectParamW` reports `GetLastError`, and 0 an invalid owner.
+
 - Popup menus follow View > Appearance (#182). Windows gives dark menus
   only to a process that asks for them, through two uxtheme exports that
   have numbers but no names: 135, `SetPreferredAppMode`, and 136,
@@ -104,5 +150,6 @@ and COM interfaces on the same thread.
 The crate depends on `windows-sys` 0.61 (`Wdk_System_SystemServices`,
 `Win32_Foundation`, `Win32_Graphics_Dwm`, `Win32_Graphics_Gdi`, `Win32_System_Com`,
 `Win32_System_LibraryLoader`, `Win32_System_SystemInformation`,
-`Win32_UI_Controls`, `Win32_UI_HiDpi`, `Win32_UI_Shell`, `Win32_UI_WindowsAndMessaging`). The desktop
-executable's Common Controls v6 manifest provides `TaskDialogIndirect`.
+`Win32_UI_Accessibility`, `Win32_UI_Controls`, `Win32_UI_HiDpi`, `Win32_UI_Shell`, `Win32_UI_WindowsAndMessaging`). The desktop
+executable's Common Controls v6 manifest provides `TaskDialogIndirect` and the
+themed edit and button controls of the password dialog.

@@ -64,6 +64,17 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   alert sheet's window number and passes it to `NSApplication`'s
   `sendEvent:`, the path a real key press takes; it posts nothing to the
   window server or other applications.
+- The archive password sheet (#49) is an `NSAlert` on the document window with
+  one `NSSecureTextField`, or two when a new password is typed twice, in a
+  280 pt accessory view. The only unsafe calls are the accessibility label
+  setter, the unretained key-view loop between the two fields (both retained by
+  the accessory view and the completion block) and the close-request timer
+  shared with the Save confirmation. The completion handler reads each field
+  once, after the sheet has ended, into an owned `String`, aborts any edit and
+  empties the field before the alert is released. Cancel and a close request
+  answer `Cancel`, and the typed text is never logged; `PasswordReply`'s
+  `Debug` output redacts it. The caller moves the text into a zeroized buffer.
+  [NSSecureTextField](https://developer.apple.com/documentation/appkit/nssecuretextfield)
 - Capture-only sheet cancellation checks that the attached window is an
   `NSOpenPanel`, that its sheet parent is this exact retained NSWindow, and that
   the requested window number still matches. It sends the documented `cancel:`
