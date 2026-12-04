@@ -8,6 +8,10 @@ permissions:
   actions: read
   contents: read
 
+concurrency:
+  group: windows-history-mouse-probe-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   SOURCE: 3744ed44ba6e87b4fab0075efe4c2fccf1ecaee1
 
@@ -83,7 +87,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows-history-mouse-${{ matrix.target }}
-          path: ${{ runner.temp }}/detached-preview/
+          path: ${{ runner.temp }}/history-mouse/
           retention-days: 7
       - name: Remove the capture driver
         if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
