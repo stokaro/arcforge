@@ -151,7 +151,7 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Pro
 | detect | partial |  | Recognizes the signature of a standalone archive. |
 | list | partial |  | Plain and compressed headers with supported, unencrypted header codecs. |
 | metadata | partial |  | Names, types, sizes, modification times, and member CRCs where recorded. Solid blocks share packed bytes. |
-| read_stream | partial |  | Stored, LZMA, and LZMA2 blocks. Preview checks the member CRC and bounds both the requested output and its solid prefix. |
+| read_stream | partial |  | Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead. |
 | raw_extract | partial |  | Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. |
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
 | test | partial |  | Checks entry sizes, recorded CRCs, and completed compression blocks. |
@@ -163,16 +163,16 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Pro
 | --- | --- | --- | --- |
 | content_encryption | planned | #78 | Encrypted payloads are refused. |
 | header_encryption | planned | #78 | Encrypted headers are refused. |
-| solid_streams | partial | #78 | Supports solid blocks that use one supported codec. |
+| solid_streams | partial | #78 | Supports one packed stream and retains decoder and filter state across members. |
 | volumes | planned | #84 | Only complete single-file archives open. |
 | comments | unsupported |  | Comments are not exposed. |
 | metadata_preservation | partial |  | The explicit metadata option restores recorded UTC modification times on verified outputs. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | partial | #78 | Single-coder blocks with a bounded dictionary. Filter chains need separate coverage. |
-| lzma | partial | planned | #78 | Single-coder blocks with a bounded dictionary. Filter chains need separate coverage. |
-| lzma2 | partial | partial | #78 | Single-coder blocks with a bounded dictionary. Filter chains need separate coverage. |
+| stored | partial | partial | #78 | Length-preserving supported filters can follow the codec during decoding. |
+| lzma | partial | planned | #78 | Bounded dictionary and up to one supported filter during decoding. |
+| lzma2 | partial | partial | #78 | Bounded dictionary and up to one supported filter during decoding. |
 
 ### gzip stream (`gzip`)
 

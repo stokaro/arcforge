@@ -71,6 +71,18 @@ and the [bundled dependency notices](licenses/dependency-source-notices.md).
 The [PDF renderer inventory](docs/reference/pdfcraft-renderer.md) records
 the individual crates, modifications, and embedded asset licenses.
 
+## 7z parser source
+
+[`vendor/sevenz-rust2`](vendor/sevenz-rust2/) contains the published
+[`sevenz-rust2` 0.27.0](https://crates.io/crates/sevenz-rust2/0.27.0) source
+from [upstream commit `f4f532c`](https://github.com/hasenbanck/sevenz-rust2/tree/f4f532cc68d720235f2399a70af17e6ff704a682).
+The only source change is a read-only accessor for a coder's input stream
+count in [`src/block.rs`](vendor/sevenz-rust2/src/block.rs). ArcForge uses
+it to validate a linear decoder chain before dispatch. The
+[upstream Apache-2.0 license](vendor/sevenz-rust2/LICENSE) is unchanged and
+the [dependency source notices](licenses/dependency-source-notices.md)
+include its full text for binary distribution.
+
 ## rars source
 
 [`vendor/rars`](vendor/rars/) holds the `rars` 0.13.2 crate as published on
