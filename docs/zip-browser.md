@@ -716,7 +716,11 @@ splitters and 7-Zip's volumes write it, opens from any part as the archive
 its parts make. A file only named like a part is read for what it is: when
 the parts do not join into an archive, the file opens alone, and an error of
 its own, such as the password an archive with encrypted headers needs, is
-reported rather than a missing part. The way not taken is offered in Open
+reported rather than a missing part. When the file alone lists the same
+archive as the joined parts, the archive ends inside it and the files after
+it are not its parts, so it opens alone and can be saved in place. A lone
+part, with no others beside it, is the file's own bytes and is offered only
+once. The way not taken is offered in Open
 As: the joined parts as **Split**, and the file alone as its formats. In
 the CLI, `--open-as split` reads the parts joined; the interpretations of
 the joined bytes have IDs such as `split:zip@0`, and any other choice reads

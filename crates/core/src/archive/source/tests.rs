@@ -1414,6 +1414,48 @@ fn every_open_reports_its_progress_to_the_request_s_sink() {
     assert!(nested.contains(&OpenPhase::Listing), "{nested:?}");
 }
 
+/// A ZIP named as part 1 of a split, beside an unrelated shorter file
+/// named as part 2, opens alone and editable, although the joined reading
+/// was tried first and failed; the parts joined stay an Open As choice. A
+/// lone part offers its bytes once, not again as a split (#84).
+#[test]
+fn an_archive_that_ends_inside_part_one_opens_alone() {
+    let folder = Folder::new();
+    let bytes = zip(&[("a.bin", &[7; 30_000]), ("b.txt", b"hello\n")]);
+    let first = folder.0.join("y.001");
+    fs::write(&first, &bytes).unwrap();
+    fs::write(folder.0.join("y.002"), [0x5a; 5_000]).unwrap();
+    let expect_alone = |snapshot: &ArchiveSnapshot, case: &str| {
+        let layer = snapshot.location.as_ref().unwrap().layers.last().unwrap();
+        assert_eq!(layer.interpretation.id, "zip@0", "{case}");
+        assert!(
+            layer
+                .alternatives
+                .iter()
+                .any(|choice| choice.id == SPLIT_CHOICE),
+            "{case}: {:?}",
+            layer.alternatives
+        );
+        assert!(
+            snapshot
+                .capabilities()
+                .supports(crate::archive::ArchiveCapability::ReplaceArchive),
+            "{case}"
+        );
+        assert_eq!(snapshot.entries.len(), 2, "{case}");
+    };
+    expect_alone(&open(&first, &budget(), None).unwrap(), "unlimited");
+    // Joined, the bytes after the ZIP's end record are not a ZIP.
+    assert!(open(&first, &budget(), Some(SPLIT_CHOICE)).is_err());
+
+    let lone = folder.0.join("w.001");
+    fs::write(&lone, &bytes).unwrap();
+    let snapshot = open(&lone, &budget(), None).unwrap();
+    let layer = snapshot.location.as_ref().unwrap().layers.last().unwrap();
+    assert_eq!(layer.interpretation.id, "zip@0");
+    assert!(layer.alternatives.is_empty(), "{:?}", layer.alternatives);
+}
+
 /// A split of several parts opens through a private copy that the open's
 /// budget does not pay for, past its read limit, and reports the copy. It
 /// saves only as a new file: Save As writes the archive whole, and nothing

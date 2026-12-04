@@ -335,9 +335,11 @@ fn a_file_named_like_a_part_keeps_its_own_reading_and_errors() {
     let snapshot = open(&scan).unwrap();
     assert_eq!(names(&snapshot), names(&open(&fixture(SOURCE)).unwrap()));
 
-    // With a shorter part 2 the parts join, and RAR reads the archive
-    // with the other file's bytes after it. Open As offers the file alone,
-    // and from there the joined parts again.
+    // With a shorter part 2 the parts join, and RAR reads the same archive
+    // from them, with the other file's bytes after it: the archive ends
+    // inside part 1, so the file opens alone and editable, and Open As
+    // offers the joined parts, which would copy the other file and drop
+    // Save.
     fs::write(scratch.0.join("scan.002"), b"unrelated").unwrap();
     let ids = |snapshot: &super::super::ArchiveSnapshot| {
         let layer = snapshot.location.as_ref().unwrap().current().unwrap();
@@ -350,16 +352,18 @@ fn a_file_named_like_a_part_keeps_its_own_reading_and_errors() {
                 .collect::<Vec<_>>(),
         )
     };
-    let joined = open(&scan).unwrap();
-    assert_eq!(ids(&joined), ("split:rar@0".into(), vec!["rar@0".into()]));
-    let alone = open_as(&scan, "rar@0").unwrap();
-    assert_eq!(names(&alone), names(&joined));
+    let alone = open(&scan).unwrap();
     assert_eq!(ids(&alone), ("rar@0".into(), vec![SPLIT_CHOICE.into()]));
     assert!(
         alone
             .capabilities()
             .supports(super::super::ArchiveCapability::ReplaceArchive)
     );
+    let joined = open_as(&scan, SPLIT_CHOICE).unwrap();
+    assert_eq!(names(&alone), names(&joined));
+    assert_eq!(ids(&joined), ("split:rar@0".into(), vec!["rar@0".into()]));
+    assert!(joined.capabilities().save_as_only.is_some());
+    assert_eq!(ids(&open_as(&scan, "rar@0").unwrap()), ids(&alone));
 }
 
 /// `--open-as` chooses between the parts joined and the file alone: `split`

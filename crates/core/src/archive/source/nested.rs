@@ -254,19 +254,36 @@ fn open_named_part(
     }
     let joined = super::split::open_split(path, split, request.sidecars, request.budget);
     if let Some(Some(inner)) = chosen {
-        return open_joined(registry, joined?, split, path, inner, request);
+        let snapshot = open_joined(registry, joined?, split, path, inner, request)?;
+        let alone = file_interpretations(registry, path, request)?;
+        return Ok(alone
+            .into_iter()
+            .fold(snapshot, |snapshot, choice| offer(snapshot, Some(choice))));
     }
     let (split_error, offered) = match joined {
+        // A part with no others beside it is the file's own bytes.
+        Ok(joined) if joined.joined_parts() < 2 => return open_file(registry, path, request),
         Ok(joined) => {
-            let offered = (joined.joined_parts() > 1).then(|| split_interpretation(&joined));
+            let offered = split_interpretation(&joined);
             match open_joined(registry, joined, split, path, None, request) {
                 Ok(snapshot) => {
+                    // An archive that ends inside the selected file reads
+                    // the same alone: the files after it are not its
+                    // parts, so the file opens alone, editable, and the
+                    // parts joined stay an Open As choice.
+                    match open_file(registry, path, request) {
+                        Ok(alone) if same_entries(&alone, &snapshot) => {
+                            return Ok(offer(alone, Some(offered)));
+                        }
+                        Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
+                        _ => {}
+                    }
                     let alone = file_interpretations(registry, path, request)?;
                     return Ok(alone
                         .into_iter()
                         .fold(snapshot, |snapshot, choice| offer(snapshot, Some(choice))));
                 }
-                Err(error) if not_an_archive(&error) => (error, offered),
+                Err(error) if not_an_archive(&error) => (error, Some(offered)),
                 Err(error) => return Err(error),
             }
         }
@@ -306,6 +323,20 @@ fn file_interpretations(
         Err(ArchiveError::Cancelled) => Err(ArchiveError::Cancelled),
         Err(_) => Ok(Vec::new()),
     }
+}
+
+/// Whether two openings list the same records: the same raw names,
+/// kinds, sizes and checks in the same order.
+fn same_entries(alone: &ArchiveSnapshot, joined: &ArchiveSnapshot) -> bool {
+    alone.capabilities().provider == joined.capabilities().provider
+        && alone.entries.len() == joined.entries.len()
+        && alone.entries.iter().zip(&joined.entries).all(|(a, b)| {
+            a.raw_name_hex == b.raw_name_hex
+                && a.kind == b.kind
+                && a.size == b.size
+                && a.compressed_size == b.compressed_size
+                && a.crc32 == b.crc32
+        })
 }
 
 /// Whether `error` says only that the bytes are not an archive ArcForge
