@@ -99,6 +99,16 @@ reopened to their original widths from the toolbar. This replay covers
 the composed window and real Win32 input.
 [Windows ARM64 divider replay](../../../../screenshots/sidebar-resize/README.md#windows-11-arm64)
 
+## Supplemental Windows Preview evidence
+
+Windows 11 ARM64 and Windows Server 2025 x64 verified the separately titled
+Preview window, Text and Hex Toggle actions through UI Automation, and
+Ctrl+A and Ctrl+C through the system clipboard. Escape restores Win32
+foreground focus to the same archive with its selection, and Down selects
+the next row. Both used the light appearance at 96 DPI. Preview resizing,
+Narrator speech, and nondefault DPI remain open.
+[Windows detached Preview replays](../../../../screenshots/windows-detached-preview/README.md)
+
 ## Keep acceptance auditable
 
 Record gaps against [#334](https://github.com/stokaro/arcforge/issues/334) or the listed implementation owner. Link evidence for the actual desktop and relevant revision before changing I, G or U to V. Keep the known gaps in [#186](https://github.com/stokaro/arcforge/issues/186) and [#210](https://github.com/stokaro/arcforge/issues/210) open until their own native scenarios pass. Use [#180](https://github.com/stokaro/arcforge/issues/180) for native input and reuse the cross-platform [capture harness](../../../../docs/native-captures.md).
