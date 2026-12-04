@@ -1,0 +1,142 @@
+{
+  "source": "689a4c7e02ed9a050f080ddfebaf429e6b76c5ac",
+  "appearance": "dark",
+  "ui_zoom": 2.4,
+  "settings": {
+    "surface": "68",
+    "commits": [
+      {
+        "buffer": [
+          1200,
+          1200
+        ],
+        "destination": [
+          1200,
+          1200
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          1200
+        ],
+        "destination": [
+          1200,
+          833
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          833
+        ],
+        "destination": [
+          1200,
+          833
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          833
+        ],
+        "destination": [
+          1200,
+          833
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          833
+        ],
+        "destination": [
+          1200,
+          833
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          833
+        ],
+        "destination": [
+          1200,
+          833
+        ]
+      }
+    ],
+    "frames_before_key": 3,
+    "callback_requests": 5,
+    "restored_workspace_focus": true
+  },
+  "preview": {
+    "surface": "56",
+    "commits": [
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1872,
+          1296
+        ]
+      },
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1440,
+          833
+        ]
+      },
+      {
+        "buffer": [
+          1440,
+          833
+        ],
+        "destination": [
+          1440,
+          833
+        ]
+      },
+      {
+        "buffer": [
+          1440,
+          833
+        ],
+        "destination": [
+          1440,
+          833
+        ]
+      },
+      {
+        "buffer": [
+          1440,
+          833
+        ],
+        "destination": [
+          1440,
+          833
+        ]
+      },
+      {
+        "buffer": [
+          1440,
+          833
+        ],
+        "destination": [
+          1440,
+          833
+        ]
+      }
+    ],
+    "frames_before_key": 3,
+    "callback_requests": 5,
+    "restored_workspace_focus": true
+  },
+  "archive_unchanged": true
+}

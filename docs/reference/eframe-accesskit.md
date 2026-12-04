@@ -38,6 +38,6 @@ fully covers the parent can still receive input and compositor redraws while
 Wayland withholds the parent's frame callback. The patched Glow integration
 runs the parent pass directly when such a live Wayland child needs a frame.
 The child requests its own compositor frame callback when presenting, so
-continuous repaint requests keep the normal Wayland pacing. The same change
-applies to Settings and the detached preview without changing their window
-controls or visibility rules.
+continuous repaint requests keep the normal Wayland pacing. The
+[Wayland child window replay](../../screenshots/wayland-child-redraw/README.md)
+records Settings and the detached preview in both appearances.
