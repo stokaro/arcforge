@@ -32,7 +32,7 @@ a pinned folder selected. The other four commands depend on the selection.
 
 At this combination of width and app zoom, the table can show only part of its
 headers and the Inspector tabs wrap. These frames qualify the Files controls
-and status strip. The corresponding Windows capture at 2.4× app zoom remains open.
+and status strip. See the Windows and Plasma replays below for the same app zoom.
 
 ## Original frames
 
@@ -97,3 +97,36 @@ commands are unavailable, and the archive remains unchanged.
 | Dark | [Startup: Files actions](plasma-compact-footer/dark/empty/03-files-actions.png) | `8a4d89a59dad016b77bc8e25d50e8aa4173f38e0267418c96896538b2cf31c71` |
 | Dark | [PNG selected: 2.4× layout](plasma-compact-footer/dark/archive/02-compact-files-and-status.png) | `9fdeeb40fa94e64319e053b5afba6f92a5241dcc7ed3d16ad8ff4b365d3a0d7b` |
 | Dark | [PNG selected: Files actions](plasma-compact-footer/dark/archive/03-files-actions.png) | `02382570f895cd1662226f09f351d5b8b3561da19c449b2b1dfb757e744cc1fc` |
+
+## Windows 11 ARM64 at 125% display scale
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47374907013)
+opened the exact [Windows ARM64 release bundle](https://github.com/stokaro/arcforge/actions/runs/47362427033/artifacts/15855243368)
+for clean source `2f263f889376bf879ce88ad8469ac9d92a25f218`. The archive
+SHA-256 is `a4e662e5bba206f4711f9d36678c1d526a3ef8c1de5cb27a1419f5b1f9044462`.
+Windows 11 build 26200 used a 1920 × 1080 isolated desktop and 120 DPI.
+The default and compact cases use a 900 × 660 requested outer window and
+include the Windows caption, menus, and the 1109 × 817 DWM frame. The native
+popup is a separate, unaltered desktop capture. The [driver](https://github.com/stokaro/arcforge/blob/82a64305e52fcfd97caaf49dd97ea1fe5b76f072/scripts/probe_windows_workspace_475.ps1)
+sends Ctrl+= 14 times and measures 2.4× growth of the Files search field.
+
+Startup and the selected PNG passed in both themes. UI Automation measured
+Desktop above Search Files and both status labels at y = 749 px relative to
+the DWM frame. The real pointer click opened an ArcForge-owned native popup
+with all six actions. Refresh and Pin are enabled, and the four pin-dependent
+items are disabled until a folder is pinned. The archive remained unchanged.
+The empty Inspector hint still breaks a word at this extreme zoom, and packed
+columns and the startup actions have their own reachability checks.
+[Replay](windows-compact-footer/replay.json) · [Display scale restored](windows-compact-footer/display-scale-restored.json)
+· [Original run artifact](https://github.com/stokaro/arcforge/actions/runs/47374907013/artifacts/15860278501)
+
+| Appearance | Workspace | Original capture | Pixels | PNG SHA-256 |
+| --- | --- | --- | --- | --- |
+| Light | Startup | [2.4× window](windows-compact-footer/light-900-empty/02-compact-files-and-status.png) | 1109 × 817 | `7aea0e94d2f6156dd898bd99b9a8593d22fe0a1cab20cf9139a97e72c54d6c2a` |
+| Light | Startup | [Native Files actions popup](windows-compact-footer/light-900-empty/03-files-actions.png) | 262 × 162 | `9125d8aa8d205be7c5683fe4f0a5590d038794c34efb9afebc38f0686ad78775` |
+| Light | PNG selected | [2.4× window](windows-compact-footer/light-900-archive/02-compact-files-and-status.png) | 1109 × 817 | `4c435d35163a140f5897427226fd5cf91a22f61c24ba4f1560d95e604c8ebdaa` |
+| Light | PNG selected | [Native Files actions popup](windows-compact-footer/light-900-archive/03-files-actions.png) | 262 × 162 | `9125d8aa8d205be7c5683fe4f0a5590d038794c34efb9afebc38f0686ad78775` |
+| Dark | Startup | [2.4× window](windows-compact-footer/dark-900-empty/02-compact-files-and-status.png) | 1109 × 817 | `d67900de90f99dcb262ea8954a9e7d625917f4661456ea2aa70b458652b2919b` |
+| Dark | Startup | [Native Files actions popup](windows-compact-footer/dark-900-empty/03-files-actions.png) | 262 × 162 | `a55b45f72e4efebe9b03d048d84d60b2e72c57ce20311b3fc36025d581ef240e` |
+| Dark | PNG selected | [2.4× window](windows-compact-footer/dark-900-archive/02-compact-files-and-status.png) | 1109 × 817 | `e8a6ba19db478ec5675e4b81254d4bdec92a32c44b691d2b9fba38b0eed2877f` |
+| Dark | PNG selected | [Native Files actions popup](windows-compact-footer/dark-900-archive/03-files-actions.png) | 262 × 162 | `a55b45f72e4efebe9b03d048d84d60b2e72c57ce20311b3fc36025d581ef240e` |
