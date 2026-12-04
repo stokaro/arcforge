@@ -7,6 +7,8 @@ The [native rectangle selection captures](../desktop-marquee/README.md) exercise
 The [GNOME and Plasma Wayland layout replay](wayland-layout.md) records empty startup, the image inspector, and compact column coverage.
 The [Windows 11 ARM64 layout replay](windows-11-layout.md) records the same states in both appearances with the native window frame.
 
+The [compact GNOME footer replay](compact-footer.md) records the Files controls and status strip at default and 2.4× app zoom.
+
 ## Reproduction
 
 Run `cargo xtask gui-capture --directory target/native-gui/desktop-workspace` in the native desktop session. On Linux, run the [Openbox and GTK portal wrapper](../../docs/native-captures.md) for the corresponding X11 evidence. The harness generates the original `workspace-demo.zip` fixture with `scripts/generate_ui_fixture.py --images`, then drives the application through the ordinary selection, rendering, and drag paths.
