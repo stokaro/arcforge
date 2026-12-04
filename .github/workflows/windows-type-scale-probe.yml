@@ -81,8 +81,9 @@ jobs:
           $original = [ArcForge.TypeProbe.Smoothing]::GetType()
           $expected = [int]$env:EXPECTED_DPI
           $out = Join-Path $env:RUNNER_TEMP 'native-type-scale'
+          $modes = [ordered]@{ cleartype = 2; grayscale = 1 }
           try {
-            foreach ($mode in [ordered]@{ cleartype = 2; grayscale = 1 }.GetEnumerator()) {
+            foreach ($mode in $modes.GetEnumerator()) {
               [ArcForge.TypeProbe.Smoothing]::SetType($mode.Value)
               foreach ($theme in 'light', 'dark') {
                 $prefix = Join-Path $out "$($mode.Key)-$theme"
