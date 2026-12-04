@@ -1253,6 +1253,8 @@ pub fn preview_extraction(
         &homes,
     )?;
     let metadata = if options.preserve_metadata {
+        // A folder made without a stage keeps the file system's metadata;
+        // the warning about its folder says why.
         let excluded: HashSet<_> = walk
             .items
             .iter()
@@ -1263,6 +1265,7 @@ pub fn preview_extraction(
                 )
             })
             .filter_map(|item| item.entry_id)
+            .chain(walk.unstaged.iter().copied())
             .collect();
         let planned: HashSet<EntryId> = plan.entries.iter().map(|entry| entry.entry_id).collect();
         let mut entries = Vec::new();
@@ -1474,6 +1477,9 @@ struct Walk {
     created: u64,
     items: Vec<PreviewItem>,
     blocked: u64,
+    /// New folders with metadata that no stage can be made for. They are
+    /// created in place, and their metadata is not restored.
+    unstaged: HashSet<EntryId>,
 }
 
 #[derive(Clone, Copy)]
@@ -1506,8 +1512,10 @@ fn directory_needs_staging(
             .is_some_and(|entry| ExtractionEntryMetadata::from_entry(entry).has_restorable_fields())
 }
 
-/// Warn when the folders with metadata of a new destination below `parent`
-/// cannot be staged.
+/// The folders with metadata of a new destination below `parent` that
+/// cannot be staged, with a warning when there are any. Every folder of the
+/// new destination shares its file system and inherited ACL, so either all
+/// of them can be staged or none.
 #[cfg(unix)]
 fn check_new_directory_staging(
     plan: &ExtractionPlan,
@@ -1515,20 +1523,24 @@ fn check_new_directory_staging(
     (options, snapshot): (&ExtractionOptions, &ArchiveSnapshot),
     homes: &StageHomes,
     check: impl Fn() -> Result<(), ArchiveError>,
-) -> Result<(), ArchiveError> {
+) -> Result<HashSet<EntryId>, ArchiveError> {
+    let mut pinned = HashSet::new();
     if options.preserve_metadata {
         for node in &plan.outputs {
             check()?;
             if node.directory && directory_needs_staging(options, snapshot, node.entry) {
-                let path = homes.absolute("");
-                if let Err(message) = homes.probe_below(parent, &path)? {
-                    homes.note_unavailable(&path, &message);
-                }
-                break;
+                pinned.extend(node.entry);
             }
         }
     }
-    Ok(())
+    if !pinned.is_empty() {
+        let path = homes.absolute("");
+        if let Err(message) = homes.probe_below(parent, &path)? {
+            homes.note_unavailable(&path, &message);
+            return Ok(pinned);
+        }
+    }
+    Ok(HashSet::new())
 }
 
 /// Check every output against the destination as it is now. A stage that
@@ -1564,13 +1576,17 @@ fn preflight(
             })
             .collect(),
         blocked: 0,
+        unstaged: HashSet::new(),
     };
     let (root, source) = root;
     let Some(source) = source else {
         #[cfg(unix)]
-        check_new_directory_staging(plan, root, (options, snapshot), homes, || {
-            check_job(started, limits, cancel)
-        })?;
+        {
+            walk.unstaged =
+                check_new_directory_staging(plan, root, (options, snapshot), homes, || {
+                    check_job(started, limits, cancel)
+                })?;
+        }
         walk.created = plan.outputs.len() as u64;
         return Ok(walk);
     };
@@ -1618,6 +1634,7 @@ fn preflight(
                     let at = homes.absolute(_volume_at);
                     if let Err(message) = homes.probe_below(directory, &at)? {
                         homes.note_unavailable(&homes.absolute(parent), &message);
+                        walk.unstaged.extend(node.entry);
                     }
                 }
                 walk.created += 1;
@@ -1628,8 +1645,8 @@ fn preflight(
                 match probe(directory, name)? {
                     None => {
                         #[cfg(unix)]
-                        if pinned {
-                            probe_stage(homes, directory, parent)?;
+                        if pinned && !probe_stage(homes, directory, parent)? {
+                            walk.unstaged.extend(node.entry);
                         }
                         walk.created += 1;
                         PlannedFolder::New(parent)
@@ -1653,8 +1670,9 @@ fn preflight(
                                 let action = if probe_stage(homes, directory, parent)? {
                                     OutputAction::Replace
                                 } else {
-                                    OutputAction::Skip {
-                                        reason: SkipReason::StageUnavailable,
+                                    walk.blocked += 1;
+                                    OutputAction::Blocked {
+                                        reason: BlockReason::StageUnavailable,
                                     }
                                 };
                                 #[cfg(not(unix))]
@@ -1664,8 +1682,8 @@ fn preflight(
                             }
                             Decision::KeepBoth => {
                                 #[cfg(unix)]
-                                if pinned {
-                                    probe_stage(homes, directory, parent)?;
+                                if pinned && !probe_stage(homes, directory, parent)? {
+                                    walk.unstaged.extend(node.entry);
                                 }
                                 let candidate = keep_both_candidate(
                                     directory,
@@ -2879,11 +2897,9 @@ impl<'a> Placer<'a> {
                                 time,
                             },
                         }),
-                        #[cfg(unix)]
-                        Err(StageError::Unavailable(message)) => {
-                            self.homes.note_unavailable(&folder, &message);
-                            Ok(FileTarget::Skip(SkipReason::StageUnavailable))
-                        }
+                        // Review blocks a replacement without a stage, so
+                        // the folder changed since: stop rather than leave
+                        // a requested replacement undone.
                         Err(error) => Err(error.into()),
                     }
                 }

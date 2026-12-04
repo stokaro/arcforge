@@ -150,10 +150,6 @@ pub enum SkipReason {
     /// TAR appended to with `tar -r`, has the same path. The later entry
     /// is extracted, as `tar` does.
     Superseded,
-    /// Replacing the existing item needs a private stage on the
-    /// destination's mount, and no folder there can hold one safely. A
-    /// warning names the folder and why each candidate was refused.
-    StageUnavailable,
 }
 
 /// Why an output stops the extraction until it gets another choice.
@@ -170,6 +166,11 @@ pub enum BlockReason {
     /// The archive being extracted, or another name for the same file, is at
     /// the path. It is never replaced.
     SourceArchive,
+    /// The choice replaces the existing item, which needs a private stage on
+    /// the destination's mount, and no folder there can hold one safely.
+    /// Skip or Keep Both resolve it. A warning names the folder and says
+    /// why each candidate was refused.
+    StageUnavailable,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

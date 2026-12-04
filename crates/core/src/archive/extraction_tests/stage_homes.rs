@@ -4,7 +4,7 @@
 use super::placement::{completed, extended_time};
 use super::*;
 use std::cell::{Cell, RefCell};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::time::{Duration, UNIX_EPOCH};
 
 const OLD: &[u8] = b"old destination";
@@ -204,7 +204,7 @@ fn the_session_folder_holds_stages_and_goes_with_the_operation() {
 }
 
 #[test]
-fn without_a_stage_home_only_the_entries_that_need_one_are_skipped() {
+fn without_a_stage_home_only_the_entries_that_need_one_are_held_back() {
     let fixture = Fixture::new(&[
         Entry::file("target", b"verified replacement"),
         Entry::file("fresh", b"new file"),
@@ -221,63 +221,97 @@ fn without_a_stage_home_only_the_entries_that_need_one_are_skipped() {
         warnings
             .iter()
             .filter(|warning| warning.starts_with("No protected folder for extraction staging"))
-            .inspect(|warning| assert!(warning.contains(&format!("{folder:?}")), "{warning}"))
+            .inspect(|warning| {
+                assert!(warning.contains(&format!("{folder:?}")), "{warning}");
+                assert!(warning.contains("mode 0700 less the umask"), "{warning}");
+            })
             .count()
     };
+    let preview = |options: &ExtractionOptions| {
+        preview_extraction(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &folder,
+            options,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+    };
+    let extract = |options: &ExtractionOptions| {
+        extract_archive_with(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &folder,
+            options,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    };
 
-    let preview = preview_extraction(
-        &fixture.snapshot(),
-        &ExtractionSelection::All,
-        &folder,
-        &options,
-        &ExtractionLimits::default(),
-        &CancellationToken::new(),
-    )
-    .unwrap();
-    assert_eq!(preview.blocked, 0);
-    let target = preview
+    // A requested replacement that cannot be staged is blocked, not
+    // silently skipped, and the folder made without a stage is not listed
+    // with metadata it will not get.
+    let review = preview(&options);
+    assert_eq!(review.blocked, 1);
+    let target = review
         .items
         .iter()
         .find(|item| item.path == "target")
         .unwrap();
     assert_eq!(
         target.action,
-        OutputAction::Skip {
-            reason: SkipReason::StageUnavailable
+        OutputAction::Blocked {
+            reason: BlockReason::StageUnavailable
         }
     );
-    assert_eq!(named(&preview.warnings), 1, "{:?}", preview.warnings);
+    assert_eq!(named(&review.warnings), 1, "{:?}", review.warnings);
+    let listed: Vec<_> = review
+        .metadata
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|item| item.path.as_str())
+        .collect();
+    assert_eq!(listed, ["fresh", "folder/inner"]);
 
-    let report = completed(
-        extract_archive_with(
-            &fixture.snapshot(),
-            &ExtractionSelection::All,
-            &folder,
-            &options,
-            &ExtractionLimits::default(),
-            &CancellationToken::new(),
-            &mut |_| {},
-        )
-        .unwrap(),
+    // The extraction refuses it before writing anything.
+    let error = extract(&options).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::OutputConflicts { count: 1, paths } if paths == &["target"]),
+        "{error:?}"
     );
+    assert_eq!(fs::read(folder.join("target")).unwrap(), OLD);
+    assert!(!folder.join("fresh").exists());
+
+    // Another choice for it lets the rest go ahead.
+    let mut skip = options.clone();
+    skip.choices.insert("target".into(), ConflictChoice::Skip);
+    assert_eq!(preview(&skip).blocked, 0);
+    let report = completed(extract(&skip).unwrap());
     assert_eq!(fs::read(folder.join("target")).unwrap(), OLD);
     assert_eq!(fs::read(folder.join("fresh")).unwrap(), b"new file");
     assert_eq!(fs::read(folder.join("folder/inner")).unwrap(), b"inner");
     // Without a stage another account could swap the folder before its
-    // metadata is set, so its time is not restored.
+    // metadata is set, so it keeps what an extraction without metadata
+    // gives a folder.
+    let made = fs::metadata(folder.join("folder")).unwrap();
     assert_ne!(
-        fs::metadata(folder.join("folder"))
-            .unwrap()
-            .modified()
-            .unwrap(),
+        made.modified().unwrap(),
         UNIX_EPOCH + Duration::from_secs(1_600_000_000)
+    );
+    let ordinary = fixture.0.join("ordinary");
+    fs::DirBuilder::new().mode(0o700).create(&ordinary).unwrap();
+    assert_eq!(
+        made.permissions().mode() & 0o7777,
+        fs::metadata(&ordinary).unwrap().permissions().mode() & 0o7777
     );
     assert!(
         report
             .skipped
             .iter()
-            .any(|skipped| skipped.path == "target"
-                && skipped.reason == SkipReason::StageUnavailable),
+            .any(|skipped| skipped.path == "target" && skipped.reason == SkipReason::Chosen),
         "{:?}",
         report.skipped
     );

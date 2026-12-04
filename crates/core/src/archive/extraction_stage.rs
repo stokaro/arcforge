@@ -394,7 +394,7 @@ impl StageHomes {
         let mut state = self.state.borrow_mut();
         if state.warned.insert(folder.to_owned()) {
             state.warnings.push(format!(
-                "{message}. Items there that would replace existing ones are skipped, and folders created there keep the file system's time and permissions."
+                "{message}. Existing items there cannot be replaced; choose Skip or Keep Both for them. Folders created there do not get the archive's time and permissions: they get the file system's time and mode 0700 less the umask, as without metadata."
             ));
         }
     }

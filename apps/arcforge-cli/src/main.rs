@@ -2521,7 +2521,6 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::UnknownType => "the entry type has no file to create",
         R::LinkUnresolved => "the hard link names no file in the archive",
         R::Superseded => "a later entry has the same path",
-        R::StageUnavailable => "no protected staging folder on this file system",
     }
 }
 
@@ -2532,6 +2531,9 @@ fn block_reason(reason: arcforge_core::archive::BlockReason) -> &'static str {
         R::FolderInTheWay => "a folder has this name",
         R::NotAFolder => "a file or link has this name",
         R::SourceArchive => "it is the archive being extracted",
+        R::StageUnavailable => {
+            "it cannot be replaced without a protected staging folder on this file system"
+        }
     }
 }
 

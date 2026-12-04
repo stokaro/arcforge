@@ -292,9 +292,12 @@ pub(super) fn allowed(item: &PreviewItem) -> &'static [ConflictChoice] {
     };
     let folder_there = item.existing == Some(ExistingKind::Directory);
     match reason {
-        BlockReason::FolderInTheWay | BlockReason::NotAFolder | BlockReason::SourceArchive => {
-            &[C::KeepBoth, C::Skip]
-        }
+        // Without a stage the item cannot be replaced safely; the review's
+        // warning says why.
+        BlockReason::FolderInTheWay
+        | BlockReason::NotAFolder
+        | BlockReason::SourceArchive
+        | BlockReason::StageUnavailable => &[C::KeepBoth, C::Skip],
         // The core names the kind mismatch; this also covers an item whose
         // kind does not match the output.
         BlockReason::Exists if item.directory != folder_there => &[C::KeepBoth, C::Skip],

@@ -1221,15 +1221,9 @@ impl<'p> Output<'_, 'p> {
             const STAGED: &str = super::stage::LINK;
             let homes = &self.placer.homes;
             let folder = homes.absolute(_parent_actual);
-            let stage = match super::PrivateStage::new(directory, &folder, ".arcforge-link-", homes)
-            {
-                Ok(stage) => stage,
-                Err(super::StageError::Unavailable(message)) => {
-                    homes.note_unavailable(&folder, &message);
-                    return Ok(Placed::Skipped(SkipReason::StageUnavailable));
-                }
-                Err(super::StageError::Io(error)) => return Err(error.into()),
-            };
+            // Review blocks a replacement without a stage, so a missing
+            // home means the folder changed since: stop, as for a file.
+            let stage = super::PrivateStage::new(directory, &folder, ".arcforge-link-", homes)?;
             let result = (|| {
                 if let Err(error) = create(&stage.directory, STAGED) {
                     return Ok(Placed::Failed(error));
