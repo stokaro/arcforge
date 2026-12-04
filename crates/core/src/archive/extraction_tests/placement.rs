@@ -2293,3 +2293,85 @@ fn an_extended_timestamp_with_the_high_bit_set_is_not_trusted() {
     completed(fixture.extract_with(&newer).unwrap());
     assert_eq!(fs::read(&existing).unwrap(), b"disk");
 }
+
+#[test]
+fn a_mark_set_by_path_gets_the_staged_copy_below_the_destination() {
+    let fixture = Fixture::new(&[]);
+    fixture.existing("sub/a.txt", b"old");
+    let root = fixture.existing_root();
+    let homes = StageHomes::new(&root);
+    let dir = Dir::open_ambient_dir(root.join("sub"), ambient_authority()).unwrap();
+    assert_eq!(
+        WriteKind::New.marked_path("sub", "a.txt").as_deref(),
+        Some("sub/a.txt")
+    );
+    let (stage, file) = ReplacementStage::new(&dir, &homes.absolute("sub"), &homes, false).unwrap();
+    let how = WriteKind::Replace {
+        stage,
+        choice: ConflictChoice::Replace,
+        time: ModifiedTime::default(),
+    };
+    let marked = how.marked_path("sub", "a.txt");
+    // Unix stages a replacement outside the destination and marks it
+    // through the open file.
+    assert_eq!(marked.is_none(), cfg!(unix), "{marked:?}");
+    // Windows marks by path: a path below the root, never one that starts
+    // again at a drive or the file system's root.
+    if let Some(relative) = marked {
+        let leaf = relative.strip_prefix("sub/").expect(&relative);
+        assert!(leaf.starts_with(".arcforge-extract-"), "{relative}");
+        assert!(!leaf.contains(['/', '\\', ':']), "{relative}");
+        assert!(root.join("sub").join(leaf).is_file(), "{relative}");
+    }
+    let WriteKind::Replace { stage, .. } = &how else {
+        unreachable!();
+    };
+    let mut warnings = Vec::new();
+    finish_replacement_stage(stage, &dir, &file, true, &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn a_replacement_from_a_marked_archive_is_marked() {
+    let fixture = Fixture::new(&[Entry::file("folder/top.txt", b"new")]);
+    if !marks::set(&fixture.archive()) {
+        eprintln!("skipped: no download mark on this system or temporary file system");
+        return;
+    }
+    let existing = fixture.existing("folder/top.txt", b"old");
+    let replace = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    let report = completed(fixture.extract_with(&replace).unwrap());
+    assert_eq!(report.replaced.len(), 1, "{report:?}");
+    assert_eq!(report.download_mark, DownloadMarkOutcome::Kept);
+    assert_eq!(fs::read(&existing).unwrap(), b"new");
+    assert_eq!(marks::get(&existing).as_deref(), Some(marks::VALUE));
+}
+
+/// A destination typed with forward slashes, such as `C:/Users/me/dest`,
+/// once sent the mark of a replacement to a drive-relative path.
+#[cfg(windows)]
+#[test]
+fn a_marked_replacement_works_in_a_destination_written_with_forward_slashes() {
+    let fixture = Fixture::new(&[Entry::file("folder/top.txt", b"new")]);
+    if !marks::set(&fixture.archive()) {
+        eprintln!("skipped: the temporary file system has no streams");
+        return;
+    }
+    let existing = fixture.existing("folder/top.txt", b"old");
+    let typed = fixture.existing_root().to_string_lossy().replace('\\', "/");
+    assert!(typed.contains(":/"), "{typed}");
+    let report = extract_archive_with(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        Path::new(&typed),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let report = completed(report);
+    assert_eq!(report.replaced.len(), 1, "{report:?}");
+    assert_eq!(fs::read(&existing).unwrap(), b"new");
+    assert_eq!(marks::get(&existing).as_deref(), Some(marks::VALUE));
+}

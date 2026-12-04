@@ -622,7 +622,7 @@ impl SpoolWriter {
             .path
             .parent()
             .ok_or_else(|| ArchiveError::Io("the spool has no folder".into()))?;
-        Ok(mark.set_on_file(&file, folder, &name)?)
+        Ok(mark.set_on_file(&file, folder, Some(&name))?)
     }
 
     /// The finished spool. `backing` is checked whenever the spool is,

@@ -2246,10 +2246,7 @@ impl<'p> Output<'_, 'p> {
             }
             FileTarget::Write { file, name, how } => (file, name, how),
         };
-        let on_disk = match &how {
-            WriteKind::Replace { stage, .. } => stage.path(),
-            _ => join(&parent_actual, &written),
-        };
+        let on_disk = how.marked_path(&parent_actual, &written);
         let output_path = join(&parent_actual, &written);
         self.report.incomplete = Some(IncompleteExtractionEntry {
             entry_id: entry.entry_id,
@@ -2262,7 +2259,8 @@ impl<'p> Output<'_, 'p> {
         let copied = (|| -> Result<bool, ArchiveError> {
             // Marked before any byte is written, so a payload never
             // exists without the mark when the destination can store it.
-            self.marker.file(&file, self.display_root, &on_disk)?;
+            self.marker
+                .file(&file, self.display_root, on_disk.as_deref())?;
             let volume = file.try_clone()?;
             let verified = {
                 #[cfg(test)]
@@ -2633,6 +2631,19 @@ enum WriteKind {
         choice: ConflictChoice,
         time: ModifiedTime,
     },
+}
+
+impl WriteKind {
+    /// The path below the extraction root of the file being written, for a
+    /// mark that is set by path, or `None` when the file is outside the
+    /// destination: a Unix replacement is staged in a protected folder
+    /// elsewhere, and its mark goes through the open file.
+    fn marked_path(&self, parent: &str, written: &str) -> Option<String> {
+        match self {
+            Self::Replace { stage, .. } => stage.relative_path(parent),
+            Self::New | Self::KeepBoth => Some(join(parent, written)),
+        }
+    }
 }
 
 impl<'a> Placer<'a> {
@@ -3581,6 +3592,20 @@ impl ReplacementStage {
         }
     }
 
+    /// The staged copy's path below the extraction root, where `parent` is
+    /// the output folder it replaces a file in, or `None` when the stage is
+    /// outside the destination, as on Unix.
+    fn relative_path(&self, _parent: &str) -> Option<String> {
+        #[cfg(unix)]
+        {
+            None
+        }
+        #[cfg(not(unix))]
+        {
+            Some(join(_parent, &self.leaf))
+        }
+    }
+
     /// The staged copy's absolute path, for messages.
     fn path(&self) -> String {
         #[cfg(unix)]
@@ -3805,11 +3830,13 @@ impl Marker<'_> {
         Ok(())
     }
 
+    /// Mark `file`, at `relative` below `root` when it is inside the
+    /// destination.
     fn file(
         &mut self,
         file: &cap_std::fs::File,
         root: &Path,
-        relative: &str,
+        relative: Option<&str>,
     ) -> Result<(), ArchiveError> {
         if let Some(mark) = self.mark
             && !mark.set_on_file(file, root, relative)?
