@@ -1,0 +1,182 @@
+{
+  "source": "ef05f8b6b59660ae936a6383fc9dacd7f10915ae",
+  "appearance": "light",
+  "ui_zoom": 2.4,
+  "settings": {
+    "surface": "46",
+    "commits": [
+      {
+        "buffer": [
+          1200,
+          1200
+        ],
+        "destination": [
+          1200,
+          1200
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          1200
+        ],
+        "destination": [
+          1200,
+          1200
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          1200
+        ],
+        "destination": [
+          1200,
+          1200
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          1200
+        ],
+        "destination": [
+          1200,
+          1200
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          1200
+        ],
+        "destination": [
+          1200,
+          1200
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          1200
+        ],
+        "destination": [
+          1200,
+          1200
+        ]
+      },
+      {
+        "buffer": [
+          1200,
+          1200
+        ],
+        "destination": [
+          1200,
+          1200
+        ]
+      }
+    ],
+    "frames_before_key": 1,
+    "callback_requests": 7,
+    "restored_workspace_focus": true
+  },
+  "preview": {
+    "surface": "65",
+    "commits": [
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1872,
+          1296
+        ]
+      },
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1872,
+          1296
+        ]
+      },
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1872,
+          1296
+        ]
+      },
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1872,
+          1296
+        ]
+      },
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1872,
+          1296
+        ]
+      },
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1872,
+          1296
+        ]
+      },
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1872,
+          1296
+        ]
+      },
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1872,
+          1296
+        ]
+      },
+      {
+        "buffer": [
+          1872,
+          1296
+        ],
+        "destination": [
+          1872,
+          1296
+        ]
+      }
+    ],
+    "frames_before_key": 7,
+    "callback_requests": 9,
+    "restored_workspace_focus": true
+  },
+  "archive_unchanged": true
+}

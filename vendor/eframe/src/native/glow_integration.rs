@@ -680,26 +680,46 @@ impl GlowWinitRunning<'_> {
             return Ok(EventResult::Wait);
         };
 
+        let immediate_parent = {
+            let glutin = self.glutin.borrow();
+            let viewport = &glutin.viewports[&viewport_id];
+            if viewport.viewport_ui_cb.is_none() && viewport_id != ViewportId::ROOT {
+                let Some(parent) = glutin
+                    .viewports
+                    .get(&viewport.ids.parent)
+                    .and_then(|viewport| viewport.window.as_ref())
+                else {
+                    return Ok(EventResult::Wait);
+                };
+                let wayland = viewport
+                    .window
+                    .as_ref()
+                    .and_then(|window| window.window_handle().ok())
+                    .is_some_and(|handle| {
+                        matches!(
+                            handle.as_raw(),
+                            raw_window_handle::RawWindowHandle::Wayland(_)
+                        )
+                    });
+                Some((parent.id(), wayland))
+            } else {
+                None
+            }
+        };
+        if let Some((parent, wayland)) = immediate_parent {
+            // Immediate views run inside their parent's UI pass. A Wayland child
+            // can fully cover its parent, so scheduling the parent's redraw may
+            // wait for a frame callback it won't receive while the child is open.
+            if wayland && mode == PassMode::Full {
+                return self.run_ui_and_paint(event_loop, parent, mode);
+            }
+            return Ok(EventResult::RepaintNext(parent));
+        }
+
         profiling::finish_frame!();
 
         let mut frame_timer = crate::stopwatch::Stopwatch::new();
         frame_timer.start();
-
-        {
-            let glutin = self.glutin.borrow();
-            let viewport = &glutin.viewports[&viewport_id];
-            let is_immediate = viewport.viewport_ui_cb.is_none();
-            if is_immediate && viewport_id != ViewportId::ROOT {
-                // This will only happen if this is an immediate viewport.
-                // That means that the viewport cannot be rendered by itself and needs his parent to be rendered.
-                if let Some(parent_viewport) = glutin.viewports.get(&viewport.ids.parent)
-                    && let Some(window) = parent_viewport.window.as_ref()
-                {
-                    return Ok(EventResult::RepaintNext(window.id()));
-                }
-                return Ok(EventResult::Wait);
-            }
-        }
 
         let (raw_input, viewport_ui_cb, is_visible, show_ui) = {
             let mut glutin = self.glutin.borrow_mut();
@@ -1916,6 +1936,9 @@ fn render_immediate_viewport(
 
     {
         profiling::scope!("swap_buffers");
+        // Like other Glow windows, pace Wayland child redraws using the
+        // frame callback for the surface that just painted.
+        window.pre_present_notify();
         if let Err(err) = gl_surface.swap_buffers(current_gl_context) {
             log::error!("swap_buffers failed: {err}");
         }
