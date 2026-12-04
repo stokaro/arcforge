@@ -28,7 +28,7 @@ use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 
 use rars::extract_engine::{VolumeSelection, VolumeSet as RarsVolumeSet, walk_selected_volumes};
 use rars::volume_order::VolumeOrder;
@@ -39,10 +39,6 @@ use rars::{
 
 use super::super::source::{PartFile, Parts, SidecarAccess, SidecarKind, SidecarReference};
 use super::super::{ArchiveError, ArchiveLimits, CancellationToken};
-
-/// The most volumes one set may have. RAR's older naming stops at 901;
-/// part names have no end, but a set this long is not a real one.
-pub(super) const MAX_VOLUMES: usize = 1 << 16;
 
 /// Volumes Info names one by one before it says how many more there are.
 const VOLUMES_LISTED: usize = 12;
@@ -344,15 +340,11 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
         .map_err(|error| volume_error(0, &selected_name, &error))?;
     let selected = selected_place(&selected_archive, path)?;
     let mut chain = vec![access.selected];
+    // Opening a set is work the user started and can cancel; it has no
+    // size or time limit of its own beyond the open's budget.
     let check_budget = || -> Result<(), ArchiveError> {
         cancel.check()?;
-        access.budget.check()?;
-        if read.load(Ordering::Relaxed) > limits.max_read_bytes {
-            return Err(ArchiveError::LimitExceeded(
-                "archive bytes read while opening the volume set".into(),
-            ));
-        }
-        Ok(())
+        access.budget.check()
     };
 
     // The first volume: the selected file, or found by name.
@@ -483,11 +475,6 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
             break;
         }
         check_budget()?;
-        if index >= MAX_VOLUMES {
-            return Err(ArchiveError::LimitExceeded(format!(
-                "a volume set of more than {MAX_VOLUMES} volumes"
-            )));
-        }
         let checked = if index == selected {
             if !chain.contains(&selected_file.key()) {
                 chain.push(selected_file.key());
@@ -580,9 +567,6 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
                 format_args!("does not follow the volume before it: {error}"),
             )
         })?;
-        if members.members().len() as u64 > limits.max_entries {
-            return Err(ArchiveError::LimitExceeded("archive entry count".into()));
-        }
         previous = archive.clone();
         archives.push(archive);
         volumes.push(VolumeInfo {
