@@ -614,7 +614,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn run_files_action(&mut self, action: FilesAction, context: &egui::Context) {
-        if !self.workspace_idle() || self.native_picker_pending() {
+        if !matches!(action, FilesAction::RefreshSelectedFolder)
+            && (!self.workspace_idle() || self.native_picker_pending())
+        {
             return;
         }
         match action {
@@ -663,25 +665,25 @@ impl ArchiveWorkspace {
                 self.selected_place.is_some(),
                 Action::RefreshSelectedFolder,
             ),
-            ("Pin Folder to Sidebar", true, Action::PinFolder),
+            ("Pin Folder to Sidebar", can_manage, Action::PinFolder),
             (
                 "Unpin Folder",
-                selected.is_some(),
+                can_manage && selected.is_some(),
                 Action::UnpinSelectedFolder,
             ),
             (
                 "Rename Pinned Folder",
-                selected.is_some(),
+                can_manage && selected.is_some(),
                 Action::RenameSelectedFolder,
             ),
             (
                 "Move Location Up",
-                selected.is_some_and(|index| index > 0),
+                can_manage && selected.is_some_and(|index| index > 0),
                 Action::MoveSelectedLocation(-1),
             ),
             (
                 "Move Location Down",
-                selected.is_some_and(|index| index + 1 < self.favorite_places.len()),
+                can_manage && selected.is_some_and(|index| index + 1 < self.favorite_places.len()),
                 Action::MoveSelectedLocation(1),
             ),
         ];
@@ -689,12 +691,7 @@ impl ArchiveWorkspace {
             actions
                 .into_iter()
                 .map(|(title, enabled, action)| {
-                    item(
-                        title,
-                        can_manage && enabled,
-                        None,
-                        MenuCommand::Files(action),
-                    )
+                    item(title, enabled, None, MenuCommand::Files(action))
                 })
                 .collect(),
             anchor,

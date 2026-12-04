@@ -5986,7 +5986,7 @@ impl ArchiveWorkspace {
                             ui,
                             LineIcon::More,
                             "Files actions",
-                            can_manage,
+                            can_manage || self.selected_place.is_some(),
                             search,
                         );
                         if actions.clicked() {

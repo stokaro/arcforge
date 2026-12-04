@@ -695,6 +695,25 @@ fn compact_files_keeps_rows_above_search_and_puts_actions_in_the_menu() {
         workspace.native_picker_request,
         Some(NativePickerPurpose::Favorite)
     ));
+
+    workspace.selected_place = Some(PathBuf::from("Desk"));
+    workspace.open_compact_files_menu(button);
+    let busy_menu = workspace
+        .take_context_menu()
+        .expect("compact Files menu while busy");
+    assert!(matches!(
+        busy_menu.entry(0),
+        Some(MenuEntry::Item {
+            enabled: true,
+            command: MenuCommand::Files(FilesAction::RefreshSelectedFolder),
+            ..
+        })
+    ));
+    assert!(
+        busy_menu.entries[1..]
+            .iter()
+            .all(|entry| matches!(entry, MenuEntry::Item { enabled: false, .. }))
+    );
 }
 
 #[cfg(target_os = "macos")]
