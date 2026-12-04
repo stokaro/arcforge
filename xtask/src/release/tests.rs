@@ -511,7 +511,7 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
             "encrypted_content":false,
         }, {
             "name":"sevenz-rust2",
-            "operations":["list","info","preview","extract","test","hash","create"],
+            "operations":["list","info","preview","create","extract","test","hash"],
             "extraction_compression":["stored","lzma","lzma2"],
             "write":true,
         }],
