@@ -779,11 +779,7 @@ impl ArchiveWorkspace {
                 state.can_open && !self.recent_archives.is_empty(),
                 recent,
             ),
-            action(
-                "Open by path…",
-                self.can_open_by_path(),
-                Command::OpenByPath,
-            ),
+            action("Open by path…", state.can_open_by_path, Command::OpenByPath),
             action("Close archive", state.can_close, Command::CloseArchive),
             action("Revert to saved", state.can_reopen, Command::ReopenArchive),
         ];

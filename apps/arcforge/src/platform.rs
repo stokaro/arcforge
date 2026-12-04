@@ -1502,6 +1502,7 @@ fn native_state(
         can_export_listing: state.can_export_listing,
         can_export_listing_selection: state.can_export_listing_selection,
         can_open: state.can_open,
+        can_open_by_path: state.can_open_by_path,
         can_choose_write_limits: state.can_choose_write_limits,
         can_close: state.can_close,
         can_extract_all: state.can_extract_all,

@@ -80,11 +80,14 @@ fn open_by_path_waits_while_a_password_is_pending() {
         None,
     );
 
+    assert!(workspace.toolbar_state().can_open);
+    assert!(!workspace.toolbar_state().can_open_by_path);
     workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
     assert!(workspace.native_open_path_draft().is_none());
 
     workspace.service_native_picker(&NoNativeParent, &context);
     assert_eq!(asked.lock().unwrap().len(), 1);
+    assert!(workspace.toolbar_state().can_open_by_path);
     workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
     assert!(workspace.native_open_path_draft().is_some());
 }
