@@ -525,6 +525,11 @@ pub(super) fn conflicts_ui(
         "Choose what to do with each one. Nothing has been written yet."
     });
     ui.small(conflicts.summary());
+    // Why an item cannot be replaced, or a folder gets no metadata.
+    for warning in &conflicts.preview.warnings {
+        ui.add_space(6.0);
+        ui.label(escape_display(warning));
+    }
     let mut step = ConflictStep::Stay;
     if count > 0 {
         ui.add_space(8.0);

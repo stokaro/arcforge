@@ -34,6 +34,8 @@ struct Preview {
     entries: Vec<ExtractionMetadataItem>,
     time_count: u64,
     permission_count: u64,
+    /// What the extraction cannot do as asked, from the core's review.
+    warnings: Vec<String>,
     page: usize,
 }
 
@@ -140,6 +142,7 @@ impl Preview {
             entries,
             time_count,
             permission_count,
+            warnings: plan.warnings,
             page: 0,
         }
     }
@@ -169,6 +172,11 @@ impl Preview {
         );
         if let Some(policy) = policy {
             let _ = write!(detail, "\n\n{}", policy.summary);
+        }
+        // On every page: a folder these name gets no metadata, so it is not
+        // listed below.
+        for warning in &self.warnings {
+            let _ = write!(detail, "\n\n{}", escape_display(warning));
         }
         let mut actions = vec![AlertAction {
             label: "Extract with Metadata".into(),

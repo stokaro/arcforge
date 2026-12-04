@@ -828,3 +828,69 @@ fn names(directory: &Path) -> Vec<String> {
     names.sort();
     names
 }
+
+/// A review from the core for an existing folder, with what it warns about.
+fn reviewed(
+    destination: &Path,
+    items: Vec<arcforge_core::archive::PreviewItem>,
+    metadata: bool,
+    warning: &str,
+) -> arcforge_core::archive::ExtractionPreview {
+    let blocked = items
+        .iter()
+        .filter(|item| matches!(item.action, OutputAction::Blocked { .. }))
+        .count() as u64;
+    arcforge_core::archive::ExtractionPreview {
+        snapshot_id: "snapshot".into(),
+        metadata_revision: "revision".into(),
+        destination: destination.to_string_lossy().into_owned(),
+        placement: Placement::ExistingDirectory,
+        created: 1,
+        items,
+        blocked,
+        total_bytes: 3,
+        metadata: metadata.then(Vec::new),
+        metadata_policy: None,
+        single_top_level: None,
+        warnings: vec![warning.into()],
+    }
+}
+
+#[test]
+fn the_review_shows_why_an_item_cannot_be_replaced() {
+    let fixture = archive(&[(b"target", b"new")]);
+    let out = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    let warning = "No protected folder for extraction staging on the file system of \"out\"";
+    let item = arcforge_core::archive::PreviewItem {
+        entry_id: Some(0),
+        path: "target".into(),
+        directory: false,
+        existing: Some(ExistingKind::File),
+        action: OutputAction::Blocked {
+            reason: BlockReason::StageUnavailable,
+        },
+    };
+    workspace.apply_extraction_preview(reviewed(&out, vec![item.clone()], false, warning));
+
+    // Replace cannot be done safely, so it is not offered.
+    assert_eq!(
+        allowed(&item),
+        [ConflictChoice::KeepBoth, ConflictChoice::Skip]
+    );
+    assert!(!conflicts(&mut workspace).any_allows(ConflictChoice::Replace));
+    let text = frame(&mut workspace);
+    assert!(text.contains("1 item already exists in “out”"), "{text}");
+    assert!(text.contains(warning), "{text}");
+
+    // The native metadata review carries the same warning.
+    workspace.apply_extraction_preview(reviewed(&out, Vec::new(), true, warning));
+    let alert = workspace
+        .extraction
+        .metadata_review
+        .as_ref()
+        .expect("a metadata review")
+        .native_alert(&out, workspace.appearance, false);
+    assert!(alert.detail.contains(warning), "{}", alert.detail);
+}
