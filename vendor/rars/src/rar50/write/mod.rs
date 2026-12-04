@@ -2029,6 +2029,57 @@ mod tests {
     }
 
     #[test]
+    fn a_named_rar7_dictionary_is_the_most_the_writer_uses() {
+        const MIB: u64 = 1024 * 1024;
+        const GIB: u64 = 1024 * MIB;
+        let options = |named: u64| {
+            WriterOptions::new(ArchiveVersion::Rar70, FeatureSet::store_only())
+                .with_compression_level(3)
+                .with_dictionary_size(named)
+        };
+        let fitted = |named: u64, content: u64| {
+            dictionary_size_for_options(options(named), content, u64::MAX).unwrap()
+        };
+
+        // The smallest of the format's sizes that holds the data, without
+        // the level's cap.
+        assert_eq!(fitted(4224 * MIB, 0), 128 * 1024);
+        assert_eq!(fitted(4224 * MIB, 64 * 1024), 128 * 1024);
+        assert_eq!(fitted(4224 * MIB, 200_000), 256 * 1024);
+        assert_eq!(fitted(4224 * MIB, 64 * MIB), 64 * MIB);
+        assert_eq!(fitted(4224 * MIB, 64 * MIB + 1), 128 * MIB);
+        assert_eq!(fitted(4224 * MIB, 3 * GIB), 4 * GIB);
+        // Data of exactly 4 GiB fits the largest RAR 5 size. Only more keeps
+        // a dictionary over it, and a source of unknown length keeps the
+        // named size.
+        assert_eq!(fitted(4224 * MIB, 4 * GIB), 4 * GIB);
+        assert_eq!(fitted(4224 * MIB, 4 * GIB + 1), 4224 * MIB);
+        assert_eq!(fitted(4224 * MIB, u64::MAX), 4224 * MIB);
+        // A size between two powers of two stands once the one below it is
+        // too small.
+        assert_eq!(fitted(192 * 1024, 100 * 1024), 128 * 1024);
+        assert_eq!(fitted(192 * 1024, 128 * 1024), 128 * 1024);
+        assert_eq!(fitted(192 * 1024, 128 * 1024 + 1), 192 * 1024);
+
+        // Every fitted size of 4 GiB or less is written as a v50 member.
+        for (named, content) in [
+            (4224 * MIB, 3 * GIB),
+            (4224 * MIB, 4 * GIB),
+            (192 * 1024, 100 * 1024),
+        ] {
+            let size = fitted(named, content);
+            assert_eq!(rar50_algorithm_version(options(named), size).unwrap(), 0);
+        }
+        assert_eq!(
+            rar50_algorithm_version(options(4224 * MIB), fitted(4224 * MIB, 4 * GIB + 1)).unwrap(),
+            1
+        );
+
+        // The named size is checked before it is fitted.
+        assert!(dictionary_size_for_options(options(100 * 1024), 0, u64::MAX).is_err());
+    }
+
+    #[test]
     fn the_cap_on_a_fitted_dictionary_climbs_with_the_level() {
         let plenty = 64 * 1024 * 1024;
         let capped = |level: u8| {
@@ -2931,7 +2982,8 @@ mod tests {
 
     #[test]
     fn writer_uses_rar7_dictionary_fields_when_size_needs_v1_encoding() {
-        let data = b"RAR7 dictionary-size writer option fixture".repeat(64);
+        // More than 128 KiB, so the named size is not fitted down to it.
+        let data = b"RAR7 dictionary-size writer option fixture".repeat(3200);
         let options =
             WriterOptions::new(crate::ArchiveVersion::Rar70, crate::FeatureSet::default())
                 .with_dictionary_size(192 * 1024);
