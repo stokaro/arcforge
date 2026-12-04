@@ -388,8 +388,9 @@ outside the window. UI Automation supplies the selected count and first
 visible row. The downward drag selects at least five viewports to leave
 room for the upward drag to cover at least two. The pointer stays outside
 through mouse-up. The driver checks that further rows remain scrollable at
-release and that selection and scrolling settle. The source ZIP must retain
-its original hash.
+release and that selection and scrolling settle. If the rows change while UI
+Automation enumerates them, the driver waits for a readable Outline within the
+observation deadline. The source ZIP must retain its original hash.
 
 The `native-marquee-<target>` artifact has one composed desktop copy for each
 in-list drag, held pointer outside the window, and state after release.
