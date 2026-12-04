@@ -182,3 +182,117 @@ fn user_started_limits_lift_counts_sizes_and_time_but_keep_preview_bounds() {
         defaults.max_preview_compressed_bytes
     );
 }
+
+/// A local header for an empty stored file with `name` and `extra`.
+fn push_local(bytes: &mut Vec<u8>, name: &[u8], extra: &[u8]) {
+    push32(bytes, 0x0403_4b50);
+    for value in [10, 0, 0, 0x6000, 0x5921] {
+        push16(bytes, value);
+    }
+    for _ in 0..3 {
+        push32(bytes, 0);
+    }
+    push16(bytes, u16_len(name));
+    push16(bytes, u16_len(extra));
+    bytes.extend_from_slice(name);
+    bytes.extend_from_slice(extra);
+}
+
+/// The central directory and end record for empty stored files named
+/// `f0000000`, `f0000001` and so on, at the local offsets given.
+fn push_directory(bytes: &mut Vec<u8>, local_offsets: &[u32]) {
+    let directory_offset = u32_len(bytes);
+    for (index, &offset) in local_offsets.iter().enumerate() {
+        let name = format!("f{index:07}");
+        push32(bytes, 0x0201_4b50);
+        for value in [0x031e, 10, 0, 0, 0x6000, 0x5921] {
+            push16(bytes, value);
+        }
+        for _ in 0..3 {
+            push32(bytes, 0);
+        }
+        push16(bytes, u16_len(name.as_bytes()));
+        for _ in 0..4 {
+            push16(bytes, 0);
+        }
+        push32(bytes, 0o100_644 << 16);
+        push32(bytes, offset);
+        bytes.extend_from_slice(name.as_bytes());
+    }
+    let size = u32_len(bytes) - directory_offset;
+    let count = u16::try_from(local_offsets.len()).unwrap();
+    push32(bytes, 0x0605_4b50);
+    push16(bytes, 0);
+    push16(bytes, 0);
+    push16(bytes, count);
+    push16(bytes, count);
+    push32(bytes, size);
+    push32(bytes, directory_offset);
+    push16(bytes, 0);
+}
+
+fn open_user_started(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
+    open_archive_with_progress(
+        path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &OpenProgressSink::default(),
+    )
+}
+
+#[test]
+fn entries_that_share_one_local_header_are_refused_before_its_name_is_copied() {
+    // The review's probe: one local header with a 64 KiB name and a 64 KiB
+    // extra field, and thousands of small central records pointing at it.
+    // Each record used to copy that header's name and extra field, so a
+    // file of a few hundred kilobytes made the open hold gigabytes.
+    let mut bytes = Vec::new();
+    let mut extra = Vec::new();
+    push16(&mut extra, 0x6666);
+    push16(&mut extra, 65531);
+    extra.resize(65535, 0);
+    push_local(&mut bytes, &[b'a'; 65535], &extra);
+    push_directory(&mut bytes, &[0; 6000]);
+    let file = TempArchive::new(&bytes);
+
+    let started = Instant::now();
+    let opened = open_user_started(&file.path);
+    assert!(
+        matches!(&opened, Err(ArchiveError::InvalidArchive(message)) if message.contains("one local header")),
+        "{opened:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_local_header_that_runs_into_the_next_one_is_refused() {
+    // The first header declares a 40-byte name, but the second header
+    // starts 5 bytes after it.
+    let mut bytes = Vec::new();
+    push_local(&mut bytes, &[b'a'; 40], b"");
+    bytes.truncate(35);
+    push_local(&mut bytes, b"b", b"");
+    push_directory(&mut bytes, &[0, 35]);
+    let file = TempArchive::new(&bytes);
+
+    let opened = open_user_started(&file.path);
+    assert!(
+        matches!(&opened, Err(ArchiveError::InvalidArchive(message)) if message.contains("overlaps the next")),
+        "{opened:?}"
+    );
+}
+
+#[test]
+fn disjoint_local_headers_still_open() {
+    let mut bytes = Vec::new();
+    push_local(&mut bytes, b"f0000000", b"");
+    push_local(&mut bytes, b"f0000001", b"");
+    push_directory(&mut bytes, &[0, 38]);
+    let file = TempArchive::new(&bytes);
+
+    let snapshot = open_user_started(&file.path).unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert_eq!(snapshot.entries[1].name.display, "f0000001");
+}

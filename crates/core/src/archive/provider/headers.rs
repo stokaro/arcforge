@@ -74,11 +74,17 @@ impl LocalRecord {
     }
 }
 
+/// Read the local header `central` points at. `room` is the distance to the
+/// next entry's local header, or to the central directory: local headers of
+/// an honest archive are disjoint, and refusing one that runs into the next
+/// before allocating its name and extra field keeps the names and extra
+/// fields an open holds within the bytes the file has.
 pub(super) fn read_local(
     reader: &mut BudgetReader,
     central: &CentralRecord,
     directory_offset: u64,
     remaining_metadata: u64,
+    room: u64,
 ) -> Result<LocalRecord, ArchiveError> {
     checked_end(central.local_offset, 30, directory_offset, "local header")?;
     let mut header = [0; 30];
@@ -92,6 +98,9 @@ pub(super) fn read_local(
     let name_len = usize::from(u16_at(&header, 26));
     let extra_len = usize::from(u16_at(&header, 28));
     let metadata_len = 30 + name_len as u64 + extra_len as u64;
+    if metadata_len > room {
+        return invalid("a local header overlaps the next entry's local header");
+    }
     if metadata_len > remaining_metadata {
         return Err(ArchiveError::LimitExceeded(
             "raw central and local metadata bytes".into(),

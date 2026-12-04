@@ -477,6 +477,7 @@ fn read_zip(
         return invalid("central-directory count and byte extent disagree");
     }
     files.reader_mut().resume_file_reads()?;
+    let starts = local_header_starts(&central_records)?;
     let mut records = Vec::with_capacity(count);
     let mut metadata_bytes = footer.directory_size + footer.comment.len() as u64;
     for (index, (raw, metadata)) in central_records.into_iter().enumerate() {
@@ -491,6 +492,7 @@ fn read_zip(
             &raw,
             footer.directory_offset,
             limits.max_metadata_bytes.saturating_sub(metadata_bytes),
+            room_before_next(&starts, raw.local_offset, footer.directory_offset),
         )?;
         metadata_bytes += local.metadata_len(); // bounded by the remaining allowance
         records.push(ProviderRecord {
@@ -538,6 +540,35 @@ fn read_zip(
             records,
         },
     })
+}
+
+/// Every entry's local-header offset, in file order. Two entries that point
+/// at one local header are refused: each would hold its own copy of that
+/// header's name and extra field, so a small file could make an open hold
+/// far more than its own size.
+fn local_header_starts(
+    records: &[(CentralRecord, OwnedZipFileEntry)],
+) -> Result<Vec<u64>, ArchiveError> {
+    let mut starts = Vec::new();
+    starts.try_reserve_exact(records.len()).map_err(|_| {
+        ArchiveError::LimitExceeded("could not reserve the local-header offsets".into())
+    })?;
+    starts.extend(records.iter().map(|(raw, _)| raw.local_offset));
+    starts.sort_unstable();
+    if starts.windows(2).any(|pair| pair[0] == pair[1]) {
+        return invalid("two entries point at one local header");
+    }
+    Ok(starts)
+}
+
+/// The bytes from `start` to the next local header in `starts`, or to the
+/// central directory after the last one.
+fn room_before_next(starts: &[u64], start: u64, directory_offset: u64) -> u64 {
+    let next = starts[starts.partition_point(|&other| other <= start)..]
+        .first()
+        .copied()
+        .unwrap_or(directory_offset);
+    next.saturating_sub(start)
 }
 
 impl ArchiveSession for SourceState {
