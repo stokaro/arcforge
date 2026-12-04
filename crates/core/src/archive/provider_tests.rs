@@ -31,6 +31,7 @@ mod portable_cleanup;
 mod recovery;
 mod replacement;
 mod rewrite_metadata;
+mod sevenz;
 #[cfg(windows)]
 mod windows_inputs;
 

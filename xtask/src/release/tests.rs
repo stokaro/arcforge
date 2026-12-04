@@ -490,9 +490,9 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
     let doctor = json!({"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":3,
+        "archive_provider_count":4,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
-            "brotli","lzip","compress","rar"],
+            "brotli","lzip","compress","rar","7z"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","test","add_files","hash"],
@@ -509,6 +509,11 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
                 "rename","edit_comment","test","hash"],
             "write":true,
             "encrypted_content":true,
+        }, {
+            "name":"sevenz-rust2",
+            "operations":["list","info","preview","extract","test","hash"],
+            "extraction_compression":["stored","lzma","lzma2"],
+            "write":false,
         }],
     }});
     validate_smoke_output(2, &serde_json::to_vec(&doctor)?)?;

@@ -5,9 +5,11 @@ use arcforge_core::archive::UpdateMode;
 use arcforge_core::settings::{DesktopToolbar, ToolbarItem, ToolbarLabels};
 use egui::{Align, Button, Color32, Frame, Layout, Margin, Rect, Response, Ui, pos2, vec2};
 
+use super::appearance::ContrastScroll as _;
 use super::{
     ArchiveWorkspace, LineIcon, MenuCommand, MenuEntry, ToolbarState, WorkspaceCommand as Command,
-    chrome_color, desktop_menu, horizontal_hairline, paint_icon, selection_color, side_pane,
+    appearance, chrome_color, desktop_menu, horizontal_hairline, paint_icon, selection_color,
+    side_pane,
 };
 
 impl ArchiveWorkspace {
@@ -113,18 +115,18 @@ impl ArchiveWorkspace {
                 (ToolbarLabels::IconsAndText, "Icons and text"),
                 (ToolbarLabels::Text, "Text only"),
             ] {
-                ui.radio_value(&mut layout.labels, mode, label);
+                ui.radio_value(&mut layout.labels, mode, appearance::window_text(ui, label));
             }
         });
         ui.add_space(12.0);
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_contrasted(ui, |ui| {
                 egui::Grid::new("desktop_toolbar_order")
                     .min_col_width(82.0)
                     .show(ui, |ui| {
-                        ui.strong("Command");
-                        ui.strong("Show");
+                        ui.label(appearance::strong(ui, "Command"));
+                        ui.label(appearance::strong(ui, "Show"));
                         ui.end_row();
                         for &(item, mut visible) in self.desktop_toolbar_layout.items() {
                             let label = tool(item, &state).label;
@@ -444,29 +446,32 @@ impl Tool {
 
     fn show(self, ui: &mut Ui, mode: ToolbarLabels) -> Response {
         let dark = ui.visuals().dark_mode;
+        let contrast = appearance::system_contrast(ui.ctx());
         let label = self.label(ui, mode != ToolbarLabels::Icons);
         let icon_size = 17.0;
         let content_width = self.content_width(mode, label.as_deref());
         let selected = self.selected == Some(true);
         let response = ui
             .scope(|ui| {
-                let widgets = &mut ui.visuals_mut().widgets;
-                widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-                widgets.inactive.bg_stroke = egui::Stroke::NONE;
-                widgets.hovered.weak_bg_fill = if dark {
-                    Color32::from_white_alpha(20)
-                } else {
-                    Color32::from_black_alpha(14)
-                };
-                widgets.hovered.bg_stroke = egui::Stroke::NONE;
-                widgets.active.weak_bg_fill = if dark {
-                    Color32::from_white_alpha(30)
-                } else {
-                    Color32::from_black_alpha(24)
-                };
-                widgets.active.bg_stroke = egui::Stroke::NONE;
-                ui.visuals_mut().selection.bg_fill = selection_color().gamma_multiply(0.18);
-                ui.visuals_mut().selection.stroke = egui::Stroke::NONE;
+                if contrast.is_none() {
+                    let widgets = &mut ui.visuals_mut().widgets;
+                    widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                    widgets.inactive.bg_stroke = egui::Stroke::NONE;
+                    widgets.hovered.weak_bg_fill = if dark {
+                        Color32::from_white_alpha(20)
+                    } else {
+                        Color32::from_black_alpha(14)
+                    };
+                    widgets.hovered.bg_stroke = egui::Stroke::NONE;
+                    widgets.active.weak_bg_fill = if dark {
+                        Color32::from_white_alpha(30)
+                    } else {
+                        Color32::from_black_alpha(24)
+                    };
+                    widgets.active.bg_stroke = egui::Stroke::NONE;
+                    ui.visuals_mut().selection.bg_fill = selection_color().gamma_multiply(0.18);
+                    ui.visuals_mut().selection.stroke = egui::Stroke::NONE;
+                }
                 ui.add_enabled(
                     self.enabled,
                     Button::new("")
@@ -485,7 +490,21 @@ impl Tool {
             None => egui::WidgetInfo::labeled(egui::Role::Button, enabled, self.label),
         });
         let center = response.rect.center();
-        let color = if enabled {
+        let color = if let Some(colors) = contrast {
+            if !enabled {
+                colors.disabled_text
+            } else if selected {
+                colors.selected_text
+            } else if response.hovered()
+                || response.has_focus()
+                || response.is_pointer_button_down_on()
+                || response.clicked()
+            {
+                ui.style().interact(&response).fg_stroke.color
+            } else {
+                colors.window_text
+            }
+        } else if enabled {
             ui.visuals().text_color()
         } else {
             ui.visuals().weak_text_color()
@@ -527,7 +546,7 @@ impl Tool {
             ui.painter().rect_stroke(
                 response.rect.shrink(1.0),
                 4,
-                egui::Stroke::new(1.0, selection_color()),
+                egui::Stroke::new(1.0, contrast.map_or_else(selection_color, |_| color)),
                 egui::StrokeKind::Inside,
             );
         }

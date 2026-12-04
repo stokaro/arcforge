@@ -30,6 +30,7 @@ mod recovery;
 mod registry;
 mod relocation;
 mod rewrite_metadata;
+mod sevenz;
 pub mod stream;
 pub mod support;
 pub mod temporary;

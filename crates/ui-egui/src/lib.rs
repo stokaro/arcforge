@@ -47,6 +47,8 @@ pub mod zenity;
 mod desktop_menu;
 mod desktop_toolbar;
 
+use appearance::ContrastScroll as _;
+pub use appearance::SystemContrast;
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 use arcforge_core::settings::{DesktopToolbar, ToolbarItem};
 pub use columns::Column;
@@ -578,6 +580,7 @@ pub struct ArchiveWorkspace {
     native_startup_controls: [Option<(egui::Rect, bool)>; 2],
     native_filename_review_attached: bool,
     native_workspace_colors: Option<NativeWorkspaceColors>,
+    system_contrast: Option<SystemContrast>,
     native_text_editing: bool,
     native_files_scrollbar_always_visible: bool,
     native_disclosure_icons: Option<[egui::TextureHandle; 2]>,
@@ -883,6 +886,7 @@ impl ArchiveWorkspace {
             native_startup_controls: [None; 2],
             native_filename_review_attached: false,
             native_workspace_colors: None,
+            system_contrast: None,
             native_text_editing: false,
             native_files_scrollbar_always_visible: false,
             native_disclosure_icons: None,
@@ -2261,6 +2265,7 @@ impl ArchiveWorkspace {
             }
             Some(_) => {}
         }
+        appearance::synchronize_contrast(ui, self.system_contrast);
         if let Some(colors) = &self.native_workspace_colors {
             let width = side_pane::hairline_width(ui.ctx().pixels_per_point());
             let titlebar_surface = if ui.visuals().dark_mode {
@@ -4972,7 +4977,7 @@ impl ArchiveWorkspace {
             let (target, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
             let highlight = ui.input(|input| !input.raw.hovered_files.is_empty());
             let color = if highlight {
-                selection_color()
+                workspace_selection_color(ui)
             } else {
                 quiet_color(ui)
             };
@@ -5130,7 +5135,7 @@ impl ArchiveWorkspace {
                         ),
                         false,
                     );
-                    let color = ui.visuals().strong_text_color();
+                    let color = appearance::strong_color(ui);
                     let mut job = egui::text::LayoutJob::simple_singleline(
                         title.clone(),
                         typography::semibold(METRICS.section),
@@ -5315,17 +5320,17 @@ impl ArchiveWorkspace {
     }
 
     fn archive_search_field(&mut self, ui: &mut egui::Ui, idle: bool, width: f32) {
-        if ui
-            .add_enabled(
-                self.document.is_some() && idle && !self.source_changed,
-                egui::TextEdit::singleline(&mut self.query)
-                    .id(egui::Id::unique("archive_search"))
-                    .font(typography::regular(METRICS.body))
-                    .hint_text("Search archive")
-                    .desired_width(width),
-            )
-            .changed()
-        {
+        let edit = ui.add_enabled(
+            self.document.is_some() && idle && !self.source_changed,
+            egui::TextEdit::singleline(&mut self.query)
+                .text_color_opt(appearance::editor_color(ui))
+                .id(egui::Id::unique("archive_search"))
+                .font(typography::regular(METRICS.body))
+                .hint_text("Search archive")
+                .desired_width(width),
+        );
+        appearance::editor_outline(ui, &edit);
+        if edit.changed() {
             self.filter(ui.ctx());
         }
     }
@@ -5363,8 +5368,11 @@ impl ArchiveWorkspace {
             ui.close();
         }
         ui.separator();
-        ui.checkbox(&mut self.show_sidebar, "Files");
-        ui.checkbox(&mut self.show_inspector, "Info and Preview");
+        ui.checkbox(&mut self.show_sidebar, appearance::window_text(ui, "Files"));
+        ui.checkbox(
+            &mut self.show_inspector,
+            appearance::window_text(ui, "Info and Preview"),
+        );
         // Explorer's View > Show > Hidden items; GNOME Files' Show Hidden
         // Files with Ctrl+H.
         let mut hidden = self.show_hidden_files;
@@ -5870,9 +5878,11 @@ impl ArchiveWorkspace {
                         ui.label("Location name");
                         let edit = ui.add(
                             egui::TextEdit::singleline(label)
+                                .text_color_opt(appearance::editor_color(ui))
                                 .font(typography::regular(METRICS.body))
                                 .desired_width(ui.available_width()),
                         );
+                        appearance::editor_outline(ui, &edit);
                         if edit.lost_focus()
                             && ui.input(|input| input.key_pressed(egui::Key::Enter))
                         {
@@ -5897,16 +5907,17 @@ impl ArchiveWorkspace {
                     } else {
                         let controls = |ui: &mut egui::Ui| {
                             let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
-                            if ui
+                            let edit = ui
                                 .add(
                                     egui::TextEdit::singleline(&mut self.favorites_query)
+                                        .text_color_opt(appearance::editor_color(ui))
                                         .hint_text("Search Files")
                                         .font(typography::regular(METRICS.body))
                                         .desired_width(available),
                                 )
-                                .on_hover_text("Search Files")
-                                .changed()
-                            {
+                                .on_hover_text("Search Files");
+                            appearance::editor_outline(ui, &edit);
+                            if edit.changed() {
                                 self.rebuild_favorites_rows();
                             }
                             if icon_button(
@@ -6055,7 +6066,7 @@ impl ArchiveWorkspace {
                     None => scroll,
                 };
                 let layout_right = ui.max_rect().right();
-                scroll.auto_shrink([false, false]).show_rows(
+                scroll.auto_shrink([false, false]).show_rows_contrasted(
                     ui,
                     METRICS.sidebar_row,
                     self.favorites_rows.len(),
@@ -6128,8 +6139,16 @@ impl ArchiveWorkspace {
                             let mut label_right = row_right;
                             let enabled = !self.native_picker_pending()
                                 && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
-                            let color = if matches!(row.kind, FavoritesRowKind::Notice) || !enabled
-                            {
+                            let contrast = appearance::system_contrast(ui.ctx());
+                            let color = if let Some(colors) = contrast {
+                                if selected {
+                                    colors.selected_text
+                                } else if !enabled {
+                                    colors.disabled_text
+                                } else {
+                                    colors.window_text
+                                }
+                            } else if matches!(row.kind, FavoritesRowKind::Notice) || !enabled {
                                 quiet_color(ui)
                             } else {
                                 ui.visuals().text_color()
@@ -6186,25 +6205,37 @@ impl ArchiveWorkspace {
                                         ui.painter().rect_filled(
                                             badge,
                                             badge_size.y / 2.0,
-                                            egui::Color32::from_rgb(166, 184, 210),
+                                            contrast.map_or(
+                                                egui::Color32::from_rgb(166, 184, 210),
+                                                |colors| colors.control,
+                                            ),
                                         );
                                         ui.painter().text(
                                             badge.center(),
                                             egui::Align2::CENTER_CENTER,
                                             count.to_string(),
                                             typography::semibold(METRICS.small),
-                                            egui::Color32::WHITE,
+                                            contrast.map_or(egui::Color32::WHITE, |colors| {
+                                                colors.control_text
+                                            }),
                                         );
                                         label_right = badge.left() - 3.0;
                                     }
                                     if !prioritize_names && let Some(status) = &row.status {
                                         let status = bounded_display(status);
+                                        // Font shaping holds the context lock. Look up the
+                                        // desktop palette before entering its callback.
+                                        let status_color = if contrast.is_some() {
+                                            color
+                                        } else {
+                                            quiet_color(ui)
+                                        };
                                         let status_width = ui.fonts_mut(|fonts| {
                                             fonts
                                                 .layout_no_wrap(
                                                     status.to_string(),
                                                     typography::regular(METRICS.small),
-                                                    quiet_color(ui),
+                                                    status_color,
                                                 )
                                                 .size()
                                                 .x
@@ -6215,7 +6246,7 @@ impl ArchiveWorkspace {
                                             egui::pos2(status_left, rect.top()),
                                             egui::pos2(row_right, rect.bottom()),
                                         );
-                                        paint_clipped_cell(ui, rect, &status, quiet_color(ui));
+                                        paint_clipped_cell(ui, rect, &status, status_color);
                                         label_right = status_left - 5.0;
                                     }
                                 }
@@ -6667,7 +6698,7 @@ impl ArchiveWorkspace {
             .stick_to_right(true)
             .animated(false)
             .auto_shrink([false, true])
-            .show(ui, |ui| {
+            .show_contrasted(ui, |ui| {
                 ui.horizontal(|ui| {
                     let root = button(ui, &name);
                     let mut tail = root.rect;
@@ -6836,7 +6867,7 @@ impl ArchiveWorkspace {
             let mut clicked_empty = false;
             // Trackpad momentum ends at the outline's last row (or column).
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
-            self.contents_scroll_area(ui, egui::ScrollArea::horizontal(), "contents_horizontal").show(ui, |ui| {
+            self.contents_scroll_area(ui, egui::ScrollArea::horizontal(), "contents_horizontal").show_contrasted(ui, |ui| {
                 #[cfg(target_os = "linux")]
                 let table_id = ui.unique_id();
                 #[cfg(target_os = "linux")]
@@ -6918,7 +6949,7 @@ impl ArchiveWorkspace {
                     {
                         scrolling = scrolling.vertical_scroll_offset(index.saturating_sub(3) as f32 * row_height);
                     }
-                    let scrolling = scrolling.show_rows(ui, row_height, self.rows.len(), |ui, range| {
+                    let scrolling = scrolling.show_rows_contrasted(ui, row_height, self.rows.len(), |ui, range| {
                             self.visible_rows = range.clone();
                             content_origin_y = ui.max_rect().top() - range.start as f32 * row_height;
                             self.track_marquee_lane(ui, marquee::Lane::new(
@@ -6980,7 +7011,7 @@ impl ArchiveWorkspace {
                                 });
                                 let native_colors = self.native_workspace_colors.as_ref();
                                 let fill = if selected {
-                                    native_colors.map_or_else(selection_color, |colors| colors.selected_background)
+                                    native_colors.map_or_else(|| workspace_selection_color(ui), |colors| colors.selected_background)
                                 } else if index % 2 == 1 {
                                     stripe_color(ui)
                                 } else {
@@ -6999,10 +7030,12 @@ impl ArchiveWorkspace {
                                 // selecting it, ringed as NSTableView rings its
                                 // clicked row.
                                 if self.menu_target() == Some(&key) {
-                                    ui.painter().rect_stroke(rect.shrink(1.0), 4, egui::Stroke::new(2.0, selection_color()), egui::StrokeKind::Inside);
+                                    ui.painter().rect_stroke(rect.shrink(1.0), 4, egui::Stroke::new(2.0, workspace_selection_color(ui)), egui::StrokeKind::Inside);
                                 }
                                 let color = if selected {
-                                    native_colors.map_or(egui::Color32::WHITE, |colors| colors.selected_text)
+                                    let foreground = appearance::system_contrast(ui.ctx())
+                                        .map_or(egui::Color32::WHITE, |colors| colors.selected_text);
+                                    native_colors.map_or(foreground, |colors| colors.selected_text)
                                 } else {
                                     ui.visuals().text_color()
                                 };
@@ -7076,7 +7109,7 @@ impl ArchiveWorkspace {
                                     // On a selected row the list's own background rings the
                                     // marker, so it stands apart from the selection.
                                     let ring = if selected { content_color(ui) } else { fill };
-                                    paint_mark(ui.painter(), icon_rect, ring, ui.visuals().dark_mode, mark.kind);
+                                    paint_mark(ui.painter(), icon_rect, ring, palette(ui), mark.kind);
                                 }
                                 let name_rect = egui::Rect::from_min_max(egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
                                 let editing_name = self.rename_cell(ui, &key, name_rect);
@@ -7220,7 +7253,7 @@ impl ArchiveWorkspace {
                             row_paths.iter().filter(|(_, path)| path.starts_with(&key)).map(|(rect, _)| *rect).reduce(|a, b| a.union(b))
                         };
                         let outline = group.map_or(list, |rect| rect.intersect(list));
-                        ui.painter().rect_stroke(outline.shrink(1.0), 4, egui::Stroke::new(2.0, selection_color()), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(outline.shrink(1.0), 4, egui::Stroke::new(2.0, workspace_selection_color(ui)), egui::StrokeKind::Inside);
                         #[cfg(feature = "native-capture")]
                         {
                             self.capture_drop_group = row_paths.iter().filter(|(rect, _)| outline.contains(rect.center())).map(|(_, path)| path.clone()).collect();
@@ -7349,7 +7382,7 @@ impl ArchiveWorkspace {
                             kinetic: ui.spacing().scroll.kinetic,
                             ..egui::style::ScrollStyle::solid()
                         };
-                        egui::ScrollArea::vertical().id_salt("information_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                        egui::ScrollArea::vertical().id_salt("information_scroll").auto_shrink([false, false]).show_contrasted(ui, |ui| {
                             self.inspector_info(ui, &document);
                         });
                     });
@@ -7358,7 +7391,7 @@ impl ArchiveWorkspace {
                     .frame(egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(10, 5)))
                     .show(ui, |ui| {
                         if compact {
-                            egui::ScrollArea::vertical().id_salt("checksum_controls").show(ui, |ui| {
+                            egui::ScrollArea::vertical().id_salt("checksum_controls").show_contrasted(ui, |ui| {
                                 self.checksum_bar(ui, &document, compact);
                             });
                         } else {
@@ -7465,7 +7498,7 @@ impl ArchiveWorkspace {
         egui::ScrollArea::vertical()
             .id_salt(("inspector_tab", self.inspector_tab))
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_contrasted(ui, |ui| {
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(12, 16))
                     .show(ui, |ui| match self.inspector_tab {
@@ -7844,10 +7877,10 @@ impl ArchiveWorkspace {
                 let mut selected_candidate = None;
                 ui.add_enabled_ui(!self.source_changed && !self.blocks_selection && self.workspace_idle(), |ui| {
                     if !entry.name.candidates.is_empty() {
-                        ui.strong("Names recorded in the archive");
+                        ui.label(appearance::strong(ui, "Names recorded in the archive"));
                         for candidate in &entry.name.candidates {
                             let label = format!("{}: {}", name_candidate_origin(candidate.id), bounded_display(&candidate.display));
-                            let response = ui.radio(choice.representation == Some(candidate.id), label);
+                            let response = ui.radio(choice.representation == Some(candidate.id), appearance::window_text(ui, label));
                             #[cfg(feature = "native-capture")]
                             if candidate.id == NameCandidateId::LocalUnicode(0) {
                                 self.capture_filename_control = Some((response.rect, ui.clip_rect()));
@@ -7862,7 +7895,7 @@ impl ArchiveWorkspace {
                         ui.small("Choose a recorded name, or use a codec below to read the original bytes.");
                         ui.add_space(6.0);
                     }
-                    changed |= ui.checkbox(&mut overridden, "Override this entry's filename interpretation").changed();
+                    changed |= ui.checkbox(&mut overridden, appearance::window_text(ui, "Override this entry's filename interpretation")).changed();
                     if overridden {
                         changed |= encoding_picker(ui, ("entry_encoding", entry.id), &mut choice);
                     }
@@ -8424,7 +8457,7 @@ impl ArchiveWorkspace {
             .id_salt(("preview", preview.preview.entry_id, show_hex, page.start))
             .auto_shrink([false, true])
             .max_height(height)
-            .show_rows(
+            .show_rows_contrasted(
                 ui,
                 ui.text_style_height(&egui::TextStyle::Monospace),
                 page.len(),
@@ -8449,7 +8482,9 @@ impl ArchiveWorkspace {
                                 section.format.color = ui.visuals().selection.stroke.color;
                             }
                             egui::Label::new(job)
-                        } else if let Some(spans) = spans {
+                        } else if let Some(spans) =
+                            spans.filter(|_| appearance::system_contrast(ui.ctx()).is_none())
+                        {
                             egui::Label::new(preview_syntax::layout(ui, row, spans))
                         } else {
                             egui::Label::new(egui::RichText::new(row).monospace())
@@ -8497,8 +8532,11 @@ impl ArchiveWorkspace {
                 ui.set_width(480.0);
                 ui.label("Archive path:");
                 let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.path_input).desired_width(f32::INFINITY),
+                    egui::TextEdit::singleline(&mut self.path_input)
+                        .text_color_opt(appearance::editor_color(ui))
+                        .desired_width(f32::INFINITY),
                 );
+                appearance::editor_outline(ui, &field);
                 open = ui
                     .add_enabled(!self.path_input.is_empty(), egui::Button::new("Open"))
                     .clicked()
@@ -8568,9 +8606,9 @@ impl ArchiveWorkspace {
                     ui.horizontal(|ui| {
                         ui.label("Scope");
                         ui.add_enabled_ui(selected > 0, |ui| {
-                            ui.radio_value(&mut self.extraction.scope, ExtractionScope::Selected, format!("Selected ({selected})"));
+                            ui.radio_value(&mut self.extraction.scope, ExtractionScope::Selected, appearance::window_text(ui, format!("Selected ({selected})")));
                         });
-                        ui.radio_value(&mut self.extraction.scope, ExtractionScope::All, format!("All entries ({total})"));
+                        ui.radio_value(&mut self.extraction.scope, ExtractionScope::All, appearance::window_text(ui, format!("All entries ({total})")));
                     });
                     ui.small("Selected folders include their descendants. Paths inside the archive are preserved.");
                     if !self.selected_staged.is_empty() {
@@ -8596,14 +8634,15 @@ impl ArchiveWorkspace {
                     });
                     ui.add_space(6.0);
                     let parent_name = extract_into::folder_name(&parent);
-                    self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::ExistingDirectory, format!("Directly in “{parent_name}”")).clicked();
+                    self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::ExistingDirectory, appearance::window_text(ui, format!("Directly in “{parent_name}”"))).clicked();
                     let field = ui.horizontal(|ui| {
-                        self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::NewDirectory, "In a new folder").clicked();
+                        self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::NewDirectory, appearance::window_text(ui, "In a new folder")).clicked();
                         let new_folder = self.extraction.placement == Placement::NewDirectory;
-                        ui.add_enabled(new_folder, egui::TextEdit::singleline(&mut self.extraction.name_input)
+                        ui.add_enabled(new_folder, egui::TextEdit::singleline(&mut self.extraction.name_input).text_color_opt(appearance::editor_color(ui))
                             .desired_width(f32::INFINITY)
                             .hint_text("Folder name"))
                     }).inner;
+                    appearance::editor_outline(ui, &field);
                     let new_folder = self.extraction.placement == Placement::NewDirectory;
                     let name_valid = valid_new_folder_name(&self.extraction.name_input);
                     if field.changed() && name_valid {
@@ -8646,7 +8685,7 @@ impl ArchiveWorkspace {
                         });
                     }
                     ui.add_space(6.0);
-                    ui.checkbox(&mut self.extraction_defaults.flatten, "Leave out the archive's folders");
+                    ui.checkbox(&mut self.extraction_defaults.flatten, appearance::window_text(ui, "Leave out the archive's folders"));
                     if new_folder && self.extraction_defaults.flatten {
                         // Nothing exists in a new folder, so only files of the
                         // same name can meet; there is no list to ask with.
@@ -8662,7 +8701,7 @@ impl ArchiveWorkspace {
                         });
                     }
                     ui.add_enabled_ui(!self.extraction_defaults.flatten, |ui| {
-                        ui.checkbox(&mut self.extraction_defaults.skip_empty_folders, "Leave out empty folders");
+                        ui.checkbox(&mut self.extraction_defaults.skip_empty_folders, appearance::window_text(ui, "Leave out empty folders"));
                     });
                     ui.add_space(8.0);
                     ui.small(if new_folder {
@@ -8903,7 +8942,7 @@ impl ArchiveWorkspace {
                 return;
             }
         }
-        ui.strong("Archive filename fallback");
+        ui.label(appearance::strong(ui, "Archive filename fallback"));
         ui.small("Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata.");
         let mut policy = self.policy.clone();
         let mut changed = false;
@@ -9250,10 +9289,35 @@ impl Palette {
     fn of(dark: bool) -> &'static Self {
         if dark { &Self::DARK } else { &Self::LIGHT }
     }
+
+    fn for_contrast(colors: SystemContrast) -> Self {
+        Self {
+            text: colors.window_text,
+            control_text: colors.control_text,
+            quiet: colors.window_text,
+            chrome: colors.window,
+            sidebar: colors.window,
+            inactive_sidebar: colors.window,
+            content: colors.window,
+            stripe: colors.window,
+            sidebar_selection: colors.selection,
+            panel: colors.window,
+            window: colors.window,
+            toolbar_group: colors.control,
+            toolbar_group_stroke: colors.control_text,
+            added: colors.selection,
+            moved: colors.selection,
+            contains: colors.window_text,
+            mark_glyph: colors.selected_text,
+        }
+    }
 }
 
-fn palette(ui: &egui::Ui) -> &'static Palette {
-    Palette::of(ui.visuals().dark_mode)
+fn palette(ui: &egui::Ui) -> Palette {
+    appearance::system_contrast(ui.ctx()).map_or_else(
+        || *Palette::of(ui.visuals().dark_mode),
+        Palette::for_contrast,
+    )
 }
 
 fn chrome_color(ui: &egui::Ui) -> egui::Color32 {
@@ -9300,6 +9364,10 @@ fn stripe_color(ui: &egui::Ui) -> egui::Color32 {
 /// White row text on it meets WCAG AA in both appearances.
 fn selection_color() -> egui::Color32 {
     egui::Color32::from_rgb(24, 112, 232)
+}
+
+fn workspace_selection_color(ui: &egui::Ui) -> egui::Color32 {
+    appearance::system_contrast(ui.ctx()).map_or_else(selection_color, |colors| colors.selection)
 }
 
 fn quiet_color(ui: &egui::Ui) -> egui::Color32 {
@@ -9378,19 +9446,25 @@ fn toolbar_icon(
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, enabled && ui.is_enabled(), label)
     });
+    let contrast = appearance::system_contrast(ui.ctx());
     if selected {
         ui.painter().rect_filled(
             response.rect.shrink(2.0),
             9,
-            selection_color().gamma_multiply(0.10),
+            contrast.map_or_else(
+                || selection_color().gamma_multiply(0.10),
+                |colors| colors.selection,
+            ),
         );
     }
-    let color = if !enabled || !ui.is_enabled() {
+    let color = if let Some(colors) = contrast {
+        contrast_icon_foreground(colors, enabled && ui.is_enabled(), selected)
+    } else if !enabled || !ui.is_enabled() {
         quiet_color(ui).gamma_multiply(0.5)
     } else if selected {
         selection_color()
     } else {
-        ui.visuals().strong_text_color()
+        appearance::strong_color(ui)
     };
     paint_icon(
         ui.painter(),
@@ -9417,7 +9491,7 @@ fn toolbar_menu(
             )
             .ui(ui, contents);
             let color = if ui.is_enabled() {
-                ui.visuals().strong_text_color()
+                appearance::strong_color(ui)
             } else {
                 quiet_color(ui).gamma_multiply(0.5)
             };
@@ -9513,14 +9587,23 @@ fn draw_icon_button(
             .min_size(egui::vec2(29.0, 27.0))
             .frame(false),
     );
+    let contrast = appearance::system_contrast(ui.ctx());
     if selected {
-        ui.painter()
-            .rect_filled(response.rect, 5, selection_color().gamma_multiply(0.12));
+        ui.painter().rect_filled(
+            response.rect,
+            5,
+            contrast.map_or_else(
+                || selection_color().gamma_multiply(0.12),
+                |colors| colors.selection,
+            ),
+        );
     }
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, enabled && ui.is_enabled(), label)
     });
-    let color = if !enabled || !ui.is_enabled() {
+    let color = if let Some(colors) = contrast {
+        contrast_icon_foreground(colors, enabled && ui.is_enabled(), selected)
+    } else if !enabled || !ui.is_enabled() {
         ui.visuals().weak_text_color().gamma_multiply(0.45)
     } else if selected {
         selection_color()
@@ -9534,6 +9617,20 @@ fn draw_icon_button(
         color,
     );
     response
+}
+
+fn contrast_icon_foreground(
+    colors: SystemContrast,
+    enabled: bool,
+    selected: bool,
+) -> egui::Color32 {
+    if selected {
+        colors.selected_text
+    } else if enabled {
+        colors.window_text
+    } else {
+        colors.disabled_text
+    }
 }
 
 // Original geometric line icons. No platform symbol artwork or reference assets.
@@ -10356,7 +10453,7 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Opti
                 center - egui::vec2(0.0, y),
                 center + egui::vec2(3.0, y),
             ],
-            egui::Stroke::new(1.0, ui.visuals().strong_text_color()),
+            egui::Stroke::new(1.0, appearance::strong_color(ui)),
         );
         rect.max.x -= 13.0;
     }
@@ -10380,7 +10477,7 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Opti
             },
             column.title(),
             font,
-            ui.visuals().strong_text_color(),
+            appearance::strong_color(ui),
         );
 }
 
@@ -10496,7 +10593,7 @@ fn macos_inspector_card_with_height<S: AsRef<str>>(
             egui::Label::new(
                 egui::RichText::new(name.as_ref())
                     .font(typography::regular(METRICS.body))
-                    .color(ui.visuals().strong_text_color()),
+                    .color(appearance::strong_color(ui)),
             )
             .truncate(),
         );
@@ -10861,13 +10958,12 @@ fn paint_mark(
     painter: &egui::Painter,
     icon: egui::Rect,
     ring: egui::Color32,
-    dark: bool,
+    palette: Palette,
     kind: MarkKind,
 ) {
     let s = icon_scale(icon);
     let radius = added_mark_radius(icon);
     let center = icon.right_bottom() - egui::vec2(3.0 * s, 3.5 * s);
-    let palette = Palette::of(dark);
     let color = match kind {
         MarkKind::Added => palette.added,
         MarkKind::Renamed | MarkKind::Moved => palette.moved,
@@ -11093,7 +11189,7 @@ fn encoding_picker(
     if choice.encoding.is_none() {
         choice.recovery = false;
     }
-    ui.add_enabled(choice.encoding.is_some(), egui::Checkbox::new(&mut choice.recovery, "Recovery: ignore filename metadata"))
+    ui.add_enabled(choice.encoding.is_some(), egui::Checkbox::new(&mut choice.recovery, appearance::window_text(ui, "Recovery: ignore filename metadata")))
         .on_hover_text("Explicit recovery overrides conflicting or invalid filename metadata; original bytes are preserved.");
     *choice != previous
 }
@@ -11287,7 +11383,7 @@ fn show_hex(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, text:
     egui::ScrollArea::both()
         .id_salt(id)
         .max_height(110.0)
-        .show_rows(
+        .show_rows_contrasted(
             ui,
             ui.text_style_height(&egui::TextStyle::Monospace),
             count,

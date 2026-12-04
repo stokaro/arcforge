@@ -8,6 +8,7 @@ use super::{
     ProviderRecord, ProviderRoute, SupportFeature as F, SupportOperation as O, SupportStatus as S,
 };
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
+use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 
 /// The release targets in `release/targets.json`.
@@ -145,6 +146,31 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: RAR_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims",
+    },
+    ProviderRecord {
+        id: SEVENZ_PROVIDER,
+        version: SEVENZ_VERSION,
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[
+            Dependency {
+                name: SEVENZ_PROVIDER,
+                version: SEVENZ_VERSION,
+                features: &[],
+            },
+            Dependency {
+                name: "lzma-rust2",
+                version: "0.26.0",
+                features: &["std", "optimization"],
+            },
+            Dependency {
+                name: "crc32fast",
+                version: "1.5.6",
+                features: &[],
+            },
+        ],
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file whose first bytes are the 7z signature",
     },
 ];
 
@@ -541,6 +567,17 @@ macro_rules! stream {
     };
 }
 
+const fn sevenz_codec(id: &'static str) -> CodecRecord {
+    CodecRecord {
+        id,
+        decode: S::Partial,
+        encode: S::Planned,
+        evidence: None,
+        pending: &[78],
+        note: "Single-coder blocks with a bounded dictionary. Filter chains need separate coverage.",
+    }
+}
+
 pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "zip",
@@ -714,14 +751,111 @@ pub const RECORDS: &[FormatRecord] = &[
         &[77],
         "Semantic and signature validity is separate from repacking. CBR, CB7 and CBT map to their actual RAR, 7z or TAR container.",
     ),
-    pending(
-        "7z",
-        "7z",
-        3,
-        &[],
-        &[78],
-        "Decoding a codec does not imply encoding it; rewrites share the safe writer contract.",
-    ),
+    FormatRecord {
+        id: "7z",
+        label: "7z",
+        matrix_row: MATRIX_ROWS[3],
+        aliases: &[],
+        extensions: &["7z"],
+        provider: Some(SEVENZ_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Recognizes the signature of a standalone archive.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Plain and compressed headers with supported, unencrypted header codecs.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Names, types, sizes, modification times, and member CRCs where recorded. Solid blocks share packed bytes.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Stored, LZMA, and LZMA2 blocks. Preview checks the member CRC and bounds both the requested output and its solid prefix.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Checks entry sizes, recorded CRCs, and completed compression blocks.",
+            ),
+            not_offered(
+                O::Create,
+                S::Planned,
+                &[78],
+                "Creation requires independent round-trip validation.",
+            ),
+            not_offered(
+                O::Rewrite,
+                S::Planned,
+                &[78],
+                "Rewriting requires a preservation contract for blocks and metadata.",
+            ),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Planned,
+                &[78],
+                "Encrypted payloads are refused.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Planned,
+                &[78],
+                "Encrypted headers are refused.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Partial,
+                &[78],
+                "Supports solid blocks that use one supported codec.",
+            ),
+            feature(
+                F::Volumes,
+                S::Planned,
+                &[84],
+                "Only complete single-file archives open.",
+            ),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "Comments are not exposed.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "The explicit metadata option restores recorded UTC modification times on verified outputs.",
+            ),
+        ],
+        codecs: &[
+            sevenz_codec("stored"),
+            sevenz_codec("lzma"),
+            sevenz_codec("lzma2"),
+        ],
+        pending: &[78],
+        boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for reproduction and limits.",
+    },
     pending(
         "7z-volumes-sfx",
         "7z volumes and self-extracting archives",
