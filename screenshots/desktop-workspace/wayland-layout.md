@@ -2,6 +2,8 @@
 
 These are original composed desktop frames from [the Linux ARM64 development package](https://github.com/stokaro/arcforge/actions/runs/47330331935/artifacts/15838924690). The archive checksum passed. The package manifest identifies a clean checkout of `0adc1ee12e8ae55ed121ffc1012001b15a324184` (tree `63ee8469a5475238618ba332d49dabeb4ea8cba0`). ArcForge used its normal Glow renderer and Wayland window.
 
+The [hosted replay](#hosted-compact-gnome-replay) extends the initial compact GNOME coverage with the dark appearance and scrollbar input in both themes.
+
 | Desktop | Normal, light | Compact, light | Normal, dark | Compact, dark |
 | --- | --- | --- | --- | --- |
 | GNOME Shell 46.0 and Mutter 46.2, Ubuntu 24.04.5 ARM64 | [Startup](wayland-layout/gnome/light-wide/01-empty-workspace.png) · [PNG inspector](wayland-layout/gnome/light-wide/02-image-inspector.png) | [Startup](wayland-layout/gnome/light-compact/01-empty-workspace.png) · [PNG inspector](wayland-layout/gnome/light-compact/02-image-inspector.png) · [Ratio](wayland-layout/gnome/light-compact/03-trailing-column.png) | [Startup](wayland-layout/gnome/dark-wide/01-empty-workspace.png) · [PNG inspector](wayland-layout/gnome/dark-wide/02-image-inspector.png) | [Startup](wayland-layout/gnome/dark-compact/01-empty-workspace.png) · [PNG inspector](wayland-layout/gnome/dark-compact/02-image-inspector.png) · [Ratio](wayland-layout/gnome/dark-compact/03-trailing-column.png) |
@@ -15,8 +17,6 @@ Both use a 1440 × 900 Wayland output at 1×. The complete 1600 × 1000 captures
 - In the open archive, select `Photos/Color-study.png`. The Inspector shows the image, file properties, and a collapsed **Filename and archive metadata** section in that order. The status shows 7,782 bytes and a verified CRC32.
 - All five default columns are visible at the normal width. On Plasma, real horizontal wheel input in the compact Outline reveals Size, Kind, and Ratio while keeping the selection and image in the Inspector.
 - The fixture is byte-identical in the completed runs. The traces identify keyboard focus in the tested ArcForge windows and server-side decoration in KWin.
-
-### Initial replay coverage
 
 Plasma passed all four layout scenes and both compact column checks. GNOME passed the normal-width scenes and rendered the compact light workspace. The nested Mutter session omitted wheel events from the outer X11 replay, so the compact column reachability check remains open on GNOME. The compact dark GNOME scene, Windows 11, macOS, the full command inventory at compact width, and nondefault display scales still need checks. [Tracking issue #475](https://github.com/stokaro/arcforge/issues/475)
 
