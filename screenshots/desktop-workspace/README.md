@@ -19,14 +19,14 @@ Expand Documents, select `Guide.txt`, and wait for the text preview and verified
 
 | Original frame | Native session and visible state |
 | --- | --- |
-| [macOS](macos-26-composed/01-text-preview.png) | macOS 26.7.2 ARM64, light appearance at 1×. The 1280 × 780 display region shows AppKit chrome and the rendered pane backgrounds. [Capture artifact](https://github.com/stokaro/arcforge/actions/runs/47236592874/artifacts/15788929194) |
+| [macOS](macos-26-composed/01-text-preview.png) | macOS 26.7.2 ARM64, light appearance at 1× with Reduce Transparency off. The 1280 × 780 display region shows AppKit chrome and the rendered pane backgrounds. [Capture artifact](https://github.com/stokaro/arcforge/actions/runs/47238561750/artifacts/15789669270) |
 | [Linux](linux-xfce-x64/01-text-preview.png) | Ubuntu 24.04.5 x64 on X11 with XFCE 4.18 and Greybird, light appearance at 96 DPI. The 1290 × 814 frame contains the 1280 × 780 client, native caption, and window buttons. [Capture artifact](https://github.com/stokaro/arcforge/actions/runs/47236592874/artifacts/15789735319) |
 
-The macOS replay captured the scene with `screencapture -x -R`. Its automated
-OCR comparison failed. Inspection of the original PNG and an independent OCR
-pass confirmed the selected row, the guide text, and the composed pane
-backgrounds. The Linux replay captured the framed X11 window with ImageMagick
-and verified the guide text.
+The macOS replay captured the visible display region with `screencapture -x -R`
+using the normal material settings on the disposable desktop. The Linux replay
+captured the rendered X11 window and its frame with ImageMagick. The replay and
+a separate inspection of the original frames confirmed the selected row and
+the guide text on both platforms.
 
 ## macOS 26.7.2 ARM64
 
