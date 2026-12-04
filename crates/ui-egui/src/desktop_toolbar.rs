@@ -5,6 +5,7 @@ use arcforge_core::archive::UpdateMode;
 use arcforge_core::settings::{DesktopToolbar, ToolbarItem, ToolbarLabels};
 use egui::{Align, Button, Color32, Frame, Layout, Margin, Rect, Response, Ui, pos2, vec2};
 
+use super::appearance::ContrastScroll as _;
 use super::{
     ArchiveWorkspace, LineIcon, MenuCommand, MenuEntry, ToolbarState, WorkspaceCommand as Command,
     appearance, chrome_color, desktop_menu, horizontal_hairline, paint_icon, selection_color,
@@ -120,7 +121,7 @@ impl ArchiveWorkspace {
         ui.add_space(12.0);
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_contrasted(ui, |ui| {
                 egui::Grid::new("desktop_toolbar_order")
                     .min_col_width(82.0)
                     .show(ui, |ui| {

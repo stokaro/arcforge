@@ -18,6 +18,7 @@ use arcforge_core::archive::{
     preview_filename_decision, preview_filename_policy, reinterpret, remember_filename_policy,
 };
 
+use super::appearance::ContrastScroll as _;
 use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow, check_cancel};
 use super::{ArchiveWorkspace, ExtractionScope, NativePickerPurpose, appearance, encoding_picker};
 
@@ -795,7 +796,7 @@ impl ArchiveWorkspace {
                 if let ReviewScope::Entry(id) = self.filename_review.scope
                     && let Some(entry) = self.document.as_ref().and_then(|document| document.entry(id)) {
                     for candidate in &entry.name.candidates {
-                        let response = ui.radio(self.filename_review.choice.representation == Some(candidate.id), format!("{}: {}", super::name_candidate_origin(candidate.id), super::escape_display(&candidate.display)));
+                        let response = ui.radio(self.filename_review.choice.representation == Some(candidate.id), appearance::window_text(ui, format!("{}: {}", super::name_candidate_origin(candidate.id), super::escape_display(&candidate.display))));
                         if response.clicked() {
                             self.filename_review.choice = FilenameChoice { representation: Some(candidate.id), ..FilenameChoice::default() };
                             changed = true;
@@ -805,7 +806,7 @@ impl ArchiveWorkspace {
                 let preferences = self.document.as_ref().map(|document| document.filename_preferences.clone()).unwrap_or_default();
                 ui.horizontal_wrapped(|ui| {
                     let private = self.document.as_ref().is_some_and(|document| document.properties.archive.encrypted_entries != 0 || document.properties.header_encrypted == Some(true));
-                    let _remember = ui.add_enabled(self.filename_preferences_path.is_some() && !private, egui::Checkbox::new(&mut self.filename_review.remember, "Remember for this archive"));
+                    let _remember = ui.add_enabled(self.filename_preferences_path.is_some() && !private, egui::Checkbox::new(&mut self.filename_review.remember, appearance::window_text(ui, "Remember for this archive")));
                     #[cfg(feature = "native-capture")]
                     self.filename_review.controls.insert("remember", _remember.rect);
                     if private { ui.weak("Encrypted archive: session only"); }
@@ -903,7 +904,7 @@ impl ArchiveWorkspace {
                     egui::ScrollArea::both()
                         .id_salt("filename_decision_rows")
                         .auto_shrink([false, false])
-                        .show_rows(ui, 166.0, preview.rows.len(), |ui, range| {
+                        .show_rows_contrasted(ui, 166.0, preview.rows.len(), |ui, range| {
                             for index in range {
                                 let row = &preview.rows[index];
                                 ui.allocate_ui(
@@ -990,7 +991,7 @@ impl ArchiveWorkspace {
                     } else if let Some(policy) = plan.metadata_policy {
                         ui.weak(policy.summary);
                     }
-                    egui::ScrollArea::both().id_salt("filename_conversion_rows").auto_shrink([false, false]).show_rows(ui, 158.0, plan.rows.len(), |ui, range| {
+                    egui::ScrollArea::both().id_salt("filename_conversion_rows").auto_shrink([false, false]).show_rows_contrasted(ui, 158.0, plan.rows.len(), |ui, range| {
                         for index in range {
                             let row = &plan.rows[index];
                             ui.allocate_ui(egui::vec2(ui.available_width().max(760.0), 158.0), |ui| {

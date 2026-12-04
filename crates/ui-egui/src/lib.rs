@@ -5137,18 +5137,17 @@ impl ArchiveWorkspace {
     }
 
     fn archive_search_field(&mut self, ui: &mut egui::Ui, idle: bool, width: f32) {
-        if ui
-            .add_enabled(
-                self.document.is_some() && idle && !self.source_changed,
-                egui::TextEdit::singleline(&mut self.query)
-                    .text_color_opt(appearance::editor_color(ui))
-                    .id(egui::Id::unique("archive_search"))
-                    .font(typography::regular(METRICS.body))
-                    .hint_text("Search archive")
-                    .desired_width(width),
-            )
-            .changed()
-        {
+        let edit = ui.add_enabled(
+            self.document.is_some() && idle && !self.source_changed,
+            egui::TextEdit::singleline(&mut self.query)
+                .text_color_opt(appearance::editor_color(ui))
+                .id(egui::Id::unique("archive_search"))
+                .font(typography::regular(METRICS.body))
+                .hint_text("Search archive")
+                .desired_width(width),
+        );
+        appearance::editor_outline(ui, &edit);
+        if edit.changed() {
             self.filter(ui.ctx());
         }
     }
@@ -5700,6 +5699,7 @@ impl ArchiveWorkspace {
                                 .font(typography::regular(METRICS.body))
                                 .desired_width(ui.available_width()),
                         );
+                        appearance::editor_outline(ui, &edit);
                         if edit.lost_focus()
                             && ui.input(|input| input.key_pressed(egui::Key::Enter))
                         {
@@ -5724,7 +5724,7 @@ impl ArchiveWorkspace {
                     } else {
                         let controls = |ui: &mut egui::Ui| {
                             let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
-                            if ui
+                            let edit = ui
                                 .add(
                                     egui::TextEdit::singleline(&mut self.favorites_query)
                                         .text_color_opt(appearance::editor_color(ui))
@@ -5732,9 +5732,9 @@ impl ArchiveWorkspace {
                                         .font(typography::regular(METRICS.body))
                                         .desired_width(available),
                                 )
-                                .on_hover_text("Search Files")
-                                .changed()
-                            {
+                                .on_hover_text("Search Files");
+                            appearance::editor_outline(ui, &edit);
+                            if edit.changed() {
                                 self.rebuild_favorites_rows();
                             }
                             if icon_button(
@@ -7666,7 +7666,7 @@ impl ArchiveWorkspace {
                         ui.label(appearance::strong(ui, "Names recorded in the archive"));
                         for candidate in &entry.name.candidates {
                             let label = format!("{}: {}", name_candidate_origin(candidate.id), bounded_display(&candidate.display));
-                            let response = ui.radio(choice.representation == Some(candidate.id), label);
+                            let response = ui.radio(choice.representation == Some(candidate.id), appearance::window_text(ui, label));
                             #[cfg(feature = "native-capture")]
                             if candidate.id == NameCandidateId::LocalUnicode(0) {
                                 self.capture_filename_control = Some((response.rect, ui.clip_rect()));
@@ -8276,6 +8276,7 @@ impl ArchiveWorkspace {
                         .text_color_opt(appearance::editor_color(ui))
                         .desired_width(f32::INFINITY),
                 );
+                appearance::editor_outline(ui, &field);
                 open = ui
                     .add_enabled(!self.path_input.is_empty(), egui::Button::new("Open"))
                     .clicked()
@@ -8381,6 +8382,7 @@ impl ArchiveWorkspace {
                             .desired_width(f32::INFINITY)
                             .hint_text("Folder name"))
                     }).inner;
+                    appearance::editor_outline(ui, &field);
                     let new_folder = self.extraction.placement == Placement::NewDirectory;
                     let name_valid = valid_new_folder_name(&self.extraction.name_input);
                     if field.changed() && name_valid {
@@ -10874,7 +10876,7 @@ fn encoding_picker(
     if choice.encoding.is_none() {
         choice.recovery = false;
     }
-    ui.add_enabled(choice.encoding.is_some(), egui::Checkbox::new(&mut choice.recovery, "Recovery: ignore filename metadata"))
+    ui.add_enabled(choice.encoding.is_some(), egui::Checkbox::new(&mut choice.recovery, appearance::window_text(ui, "Recovery: ignore filename metadata")))
         .on_hover_text("Explicit recovery overrides conflicting or invalid filename metadata; original bytes are preserved.");
     *choice != previous
 }

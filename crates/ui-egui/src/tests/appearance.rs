@@ -185,6 +185,23 @@ fn contrast_theme_recolors_the_workspace_and_restores_the_chosen_appearance() {
             && rect.rect.width() < 24.0 && rect.rect.height() > 25.0
     )));
 
+    let mut query = String::new();
+    let input_id = egui::Id::new("contrast-test-search");
+    context.memory_mut(|memory| memory.request_focus(input_id));
+    let search = context.run_ui(egui::RawInput::default(), |ui| {
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut query)
+                .id(input_id)
+                .text_color_opt(crate::appearance::editor_color(ui)),
+        );
+        assert!(response.has_focus());
+        crate::appearance::editor_outline(ui, &response);
+    });
+    assert!(search.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        Shape::Rect(rect) if rect.stroke == egui::Stroke::new(2.0, contrast.window_text)
+    )));
+
     workspace.set_system_contrast(None);
     let restored = frame(&context, &mut workspace, Some(egui::Theme::Light));
     assert!(
