@@ -468,6 +468,7 @@ pub struct ArchiveWorkspace {
     /// A drop released while the list was updating, applied when it is ready.
     /// A drop waiting for the list, and whether it copies.
     pending_drop: Option<(Arc<moving::MovePayload>, String, bool)>,
+    contents_view_generation: u64,
     visible_rows: std::ops::Range<usize>,
     reveal_keyboard_row: Option<usize>,
     icon_columns: usize,
@@ -789,6 +790,7 @@ impl ArchiveWorkspace {
             clipboard: None,
             spring: None,
             pending_drop: None,
+            contents_view_generation: 0,
             visible_rows: 0..0,
             reveal_keyboard_row: None,
             icon_columns: 1,
@@ -3351,10 +3353,13 @@ impl ArchiveWorkspace {
         );
     }
 
-    /// Reset selection, navigation, filters and per-document dialogs for a
+    /// Reset selection, navigation, scrolling, filters and per-document dialogs for a
     /// newly opened or reverted document.
     fn reset_document_view(&mut self) {
         self.clear_selection();
+        self.contents_view_generation = self.generation;
+        self.visible_rows = 0..0;
+        self.reveal_keyboard_row = None;
         self.view_mode = self.preferred_view;
         self.applied_view_mode = self.preferred_view;
         self.show_changes = false;
@@ -3375,6 +3380,26 @@ impl ArchiveWorkspace {
         self.applied_query.clear();
         self.applied_folder = None;
         self.source_changed = false;
+    }
+
+    fn contents_scroll_area(
+        &self,
+        ui: &egui::Ui,
+        scroll: egui::ScrollArea,
+        widget_key: &'static str,
+    ) -> egui::ScrollArea {
+        // Use the same ID as ScrollArea to reset this widget's state.
+        let id = ui.make_persistent_id(egui::IdSalt::new(widget_key));
+        let generation_id = id.with("document_generation");
+        ui.data_mut(|data| {
+            if data.get_temp::<u64>(generation_id) != Some(self.contents_view_generation) {
+                // Reset offsets and momentum the first time this view appears in
+                // the new archive. Keep the widget IDs stable across archives.
+                data.remove::<egui::scroll_area::State>(id);
+                data.insert_temp(generation_id, self.contents_view_generation);
+            }
+        });
+        scroll.id_salt(widget_key).auto_shrink([false, false])
     }
 
     fn close(&mut self, context: &egui::Context) {
@@ -6842,7 +6867,7 @@ impl ArchiveWorkspace {
             let mut clicked_empty = false;
             // Trackpad momentum ends at the outline's last row (or column).
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
-            egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show_contrasted(ui, |ui| {
+            self.contents_scroll_area(ui, egui::ScrollArea::horizontal(), "contents_horizontal").show_contrasted(ui, |ui| {
                 #[cfg(target_os = "linux")]
                 let table_id = ui.unique_id();
                 #[cfg(target_os = "linux")]
@@ -6917,7 +6942,7 @@ impl ArchiveWorkspace {
                     let background = ui.painter().add(egui::Shape::Noop);
                     let mut content_origin_y = ui.cursor().top();
                     let marquee_id = ui.scope_id().with("archive_rows_marquee");
-                    let mut scrolling = egui::ScrollArea::vertical().id_salt("contents_rows").auto_shrink([false, false]);
+                    let mut scrolling = self.contents_scroll_area(ui, egui::ScrollArea::vertical(), "contents_rows");
                     if let Some(index) = self.inline_rename.as_mut().and_then(|rename| rename.reveal.take())
                         .or_else(|| self.reveal_keyboard_row.take())
                         && !self.visible_rows.contains(&index)
