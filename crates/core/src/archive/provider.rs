@@ -428,6 +428,10 @@ impl SourceStamp {
     pub(in crate::archive) fn of_path(path: &Path) -> Result<Self, ArchiveError> {
         Self::of(&File::open(path)?)
     }
+
+    pub(in crate::archive) fn modified(&self) -> Option<SystemTime> {
+        self.modified
+    }
 }
 
 #[cfg(unix)]

@@ -351,3 +351,33 @@ fn split_and_join_check_their_hashes_and_a_split_opens_from_any_part() {
     let usage = run(&["split".as_ref(), input.as_os_str()]);
     assert_eq!(usage.status.code(), Some(2));
 }
+
+/// A file only named like a split's part keeps its own errors: an archive
+/// with encrypted headers exits 15 for its password, not 17 for a missing
+/// part. `--open-as` reads a real split's parts joined with `split`, or its
+/// first part alone with a format (#84).
+#[test]
+fn a_file_named_like_a_part_keeps_its_errors_and_open_as_chooses() {
+    let fixture = Fixture::new();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars");
+    let notes = fixture.0.join("notes.123");
+    fs::copy(fixtures.join("rar50/header_encrypted.rar"), &notes).unwrap();
+    failure(&cli("list", &notes, &["--json"]), 15);
+
+    let input = fixture.0.join("Notes.rar");
+    fs::copy(fixtures.join("rar50/m3_default.rar"), &input).unwrap();
+    let split = success(run(&[
+        "split".as_ref(),
+        input.as_os_str(),
+        "--part-size".as_ref(),
+        "4000".as_ref(),
+        "--json".as_ref(),
+    ]));
+    let first = PathBuf::from(split["data"]["report"]["written"][0].as_str().unwrap());
+    let joined = success(cli("list", &first, &["--open-as", "split", "--json"]));
+    let original = success(cli("list", &input, &["--json"]));
+    assert_eq!(joined["data"]["entries"], original["data"]["entries"]);
+    // The first part alone is a RAR archive cut short.
+    let alone = cli("list", &first, &["--open-as", "rar", "--json"]);
+    assert!(!alone.status.success());
+}

@@ -713,7 +713,14 @@ before the destination panel refuses them, and the CLI refuses
 
 A numbered byte split (`name.zip.001`, `name.7z.001`, `name.001`), as file
 splitters and 7-Zip's volumes write it, opens from any part as the archive
-its parts make. Its parts are found as volumes are. A part number has three
+its parts make. A file only named like a part is read for what it is: when
+the parts do not join into an archive, the file opens alone, and an error of
+its own, such as the password an archive with encrypted headers needs, is
+reported rather than a missing part. The way not taken is offered in Open
+As: the joined parts as **Split**, and the file alone as its formats. In
+the CLI, `--open-as split` reads the parts joined; the interpretations of
+the joined bytes have IDs such as `split:zip@0`, and any other choice reads
+the file alone. Its parts are found as volumes are. A part number has three
 digits or more: 7-Zip follows `.999` with `.1000`, and some splitters start
 at `.0001`, so a number without a leading zero is tried with each width part
 1 may have. A split records neither its part count nor its part lengths, so

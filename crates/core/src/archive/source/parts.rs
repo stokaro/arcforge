@@ -536,4 +536,11 @@ impl ReadSource for JoinedSource {
     fn joined_parts(&self) -> usize {
         self.files.len()
     }
+
+    fn joined_modified(&self) -> Option<std::time::SystemTime> {
+        self.files
+            .iter()
+            .filter_map(|file| file.stamp.modified())
+            .max()
+    }
 }

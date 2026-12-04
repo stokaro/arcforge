@@ -33,6 +33,17 @@ fn three_parts(scratch: &Scratch, base: &str) -> Vec<PathBuf> {
     report.written.iter().map(PathBuf::from).collect()
 }
 
+/// Open `path` as `choice`, as `--open-as` does.
+fn open_as(path: &Path, choice: &str) -> Result<super::super::ArchiveSnapshot, ArchiveError> {
+    use super::super::source::{OpenRequest, TraversalBudget, TraversalLimits};
+    let policy = super::super::FilenamePolicy::default();
+    let limits = super::super::ArchiveLimits::default();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.open_as = Some(choice);
+    super::super::builtin_registry().open_request(path, &request)
+}
+
 fn entry_names(path: &Path) -> Vec<String> {
     names(&open(path).unwrap())
         .into_iter()
@@ -179,6 +190,90 @@ fn part_numbers_past_999_widen_as_7_zip_writes_them() {
     for opened in [&renamed[1], &renamed[999], renamed.last().unwrap()] {
         assert_eq!(entry_names(opened), expected, "{}", opened.display());
     }
+}
+
+/// A file only named like a split's part is read for what it is: an
+/// archive whose own error is a password keeps that error, not a missing
+/// part's, and a real archive beside an unrelated file of the next number
+/// opens, offering the joined parts for Open As when they exist (#84).
+#[test]
+fn a_file_named_like_a_part_keeps_its_own_reading_and_errors() {
+    use super::super::source::SPLIT_CHOICE;
+    // Encrypted headers: the password is what the archive needs.
+    let scratch = Scratch::new();
+    let notes = scratch.0.join("notes.123");
+    fs::copy(fixture("rar50/header_encrypted.rar"), &notes).unwrap();
+    assert!(
+        matches!(open(&notes), Err(ArchiveError::PasswordRequired { .. })),
+        "{:?}",
+        open(&notes)
+    );
+
+    // A real archive as part 1, with an unrelated, longer file as part 2.
+    let scratch = Scratch::new();
+    let scan = scratch.0.join("scan.001");
+    fs::copy(fixture(SOURCE), &scan).unwrap();
+    fs::write(scratch.0.join("scan.002"), vec![b'x'; 20_000]).unwrap();
+    let snapshot = open(&scan).unwrap();
+    assert_eq!(names(&snapshot), names(&open(&fixture(SOURCE)).unwrap()));
+
+    // With a shorter part 2 the parts join, and RAR reads the archive
+    // with the other file's bytes after it. Open As offers the file alone,
+    // and from there the joined parts again.
+    fs::write(scratch.0.join("scan.002"), b"unrelated").unwrap();
+    let ids = |snapshot: &super::super::ArchiveSnapshot| {
+        let layer = snapshot.location.as_ref().unwrap().current().unwrap();
+        (
+            layer.interpretation.id.clone(),
+            layer
+                .alternatives
+                .iter()
+                .map(|alternative| alternative.id.clone())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let joined = open(&scan).unwrap();
+    assert_eq!(ids(&joined), ("split:rar@0".into(), vec!["rar@0".into()]));
+    let alone = open_as(&scan, "rar@0").unwrap();
+    assert_eq!(names(&alone), names(&joined));
+    assert_eq!(ids(&alone), ("rar@0".into(), vec![SPLIT_CHOICE.into()]));
+    assert!(
+        alone
+            .capabilities()
+            .supports(super::super::ArchiveCapability::ReplaceArchive)
+    );
+}
+
+/// `--open-as` chooses between the parts joined and the file alone: `split`
+/// or a `split:` ID reads the parts, any other choice the file alone, and
+/// reopening a joined split keeps reading the parts (#84).
+#[test]
+fn open_as_chooses_the_joined_parts_or_the_file_alone() {
+    use super::super::revalidate_archive;
+    let scratch = Scratch::new();
+    let parts = three_parts(&scratch, "Notes.rar");
+    let joined = open(&parts[0]).unwrap();
+    let layer = joined.location.as_ref().unwrap().current().unwrap();
+    assert!(
+        layer.interpretation.id.starts_with("split:rar"),
+        "{layer:?}"
+    );
+    let id = layer.interpretation.id.clone();
+    for choice in ["split", "SPLIT", id.as_str()] {
+        let snapshot =
+            open_as(&parts[0], choice).unwrap_or_else(|error| panic!("{choice}: {error}"));
+        assert_eq!(names(&snapshot), names(&joined), "{choice}");
+    }
+    // The first part alone is a RAR archive cut short.
+    let alone = open_as(&parts[0], "rar");
+    assert!(alone.is_err(), "{alone:?}");
+    let reopened = revalidate_archive(
+        &joined,
+        &super::super::ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(reopened.metadata_revision, joined.metadata_revision);
 }
 
 #[test]

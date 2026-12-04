@@ -177,24 +177,20 @@ pub(in crate::archive) fn open_host(
             "source is not a regular file".into(),
         ));
     }
-    // A numbered part of a byte split opens as the file its parts make.
+    // A file named as a numbered part of a byte split may be one, or a
+    // file of its own that happens to have such a name.
     if let Some(split) = super::SplitName::parse(path) {
-        match super::split::open_split(path, &split, request.sidecars, request.budget) {
-            Ok(joined) => {
-                let source: Arc<dyn ReadSource> = Arc::new(joined);
-                return open_detected(registry, source, &split.joined(), path, None, request);
-            }
-            // A file only named like a later part opens on its own; when it
-            // does not, the missing part is what to report.
-            Err(missing @ ArchiveError::MissingSidecar { .. }) if split.index > 1 => {
-                let host = HostFile::open_selected(path)?;
-                let name = file_name(path);
-                return open_detected(registry, Arc::new(host), &name, path, None, request)
-                    .map_err(|_| missing);
-            }
-            Err(error) => return Err(error),
-        }
+        return open_named_part(registry, path, &split, request);
     }
+    open_file(registry, path, request)
+}
+
+/// Open the selected file itself, through detection.
+fn open_file(
+    registry: &ProviderRegistry,
+    path: &Path,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
     let host = HostFile::open_selected(path)?;
     let path = host.path().to_owned();
     let name = file_name(&path);
@@ -203,6 +199,196 @@ pub(in crate::archive) fn open_host(
     let snapshot = open_detected(registry, source, &name, &path, None, request)?;
     let read = request.budget.usage().read_bytes.saturating_sub(before);
     Ok(snapshot.with_opened_read(read))
+}
+
+/// The Open As choice that reads a split's parts joined (#84). The
+/// interpretations of the joined bytes have IDs with [`SPLIT_PREFIX`]
+/// before theirs, such as `split:zip@0`, so a choice says which bytes it
+/// reads; any other choice reads the selected file alone.
+pub const SPLIT_CHOICE: &str = "split";
+pub const SPLIT_PREFIX: &str = "split:";
+
+/// What an Open As choice asks of a file named as a split's part: `None`
+/// for the file alone, `Some(None)` for the joined parts by default, and
+/// `Some(Some(id))` for one interpretation of them.
+fn split_choice(choice: &str) -> Option<Option<&str>> {
+    if choice.eq_ignore_ascii_case(SPLIT_CHOICE) {
+        return Some(None);
+    }
+    let (head, rest) = choice.split_at_checked(SPLIT_PREFIX.len())?;
+    head.eq_ignore_ascii_case(SPLIT_PREFIX)
+        .then_some((!rest.is_empty()).then_some(rest))
+}
+
+/// Open a file named as part `split.index` of a split: its parts joined,
+/// when they make an archive, or else the file alone, unless the request
+/// chooses one. A real error of either, such as a password the archive
+/// needs, is reported as it is; when neither is an archive, the reason the
+/// parts did not make one is, such as the part that is missing. The way
+/// not taken is offered for Open As when it exists.
+fn open_named_part(
+    registry: &ProviderRegistry,
+    path: &Path,
+    split: &super::SplitName,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let chosen = request.open_as.map(split_choice);
+    if let Some(None) = chosen {
+        // An interpretation of the file itself: nothing is joined.
+        let snapshot = open_file(registry, path, request)?;
+        let offered = match super::split::open_split(path, split, request.sidecars, request.budget)
+        {
+            Ok(joined) => (joined.joined_parts() > 1).then(|| split_interpretation(&joined)),
+            Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
+            Err(_) => None,
+        };
+        return Ok(offer(snapshot, offered));
+    }
+    let joined = super::split::open_split(path, split, request.sidecars, request.budget);
+    if let Some(Some(inner)) = chosen {
+        return open_joined(registry, joined?, split, path, inner, request);
+    }
+    let (split_error, offered) = match joined {
+        Ok(joined) => {
+            let offered = (joined.joined_parts() > 1).then(|| split_interpretation(&joined));
+            match open_joined(registry, joined, split, path, None, request) {
+                Ok(snapshot) => {
+                    let alone = file_interpretations(registry, path, request)?;
+                    return Ok(alone
+                        .into_iter()
+                        .fold(snapshot, |snapshot, choice| offer(snapshot, Some(choice))));
+                }
+                Err(error) if not_an_archive(&error) => (error, offered),
+                Err(error) => return Err(error),
+            }
+        }
+        Err(
+            error @ (ArchiveError::MissingSidecar { .. }
+            | ArchiveError::SidecarDenied { .. }
+            | ArchiveError::InvalidArchive(_)),
+        ) => (error, None),
+        Err(error) => return Err(error),
+    };
+    match open_file(registry, path, request) {
+        Ok(snapshot) => Ok(offer(snapshot, offered)),
+        Err(error) if not_an_archive(&error) => Err(split_error),
+        Err(error) => Err(error),
+    }
+}
+
+/// The ways the selected file alone could be read, for Open As beside its
+/// joined parts. A file that cannot be read offers none.
+fn file_interpretations(
+    registry: &ProviderRegistry,
+    path: &Path,
+    request: &OpenRequest<'_>,
+) -> Result<Vec<Interpretation>, ArchiveError> {
+    let Ok(host) = HostFile::open_selected(path) else {
+        return Ok(Vec::new());
+    };
+    let source: Arc<dyn ReadSource> = Arc::new(host);
+    match detect(
+        registry,
+        &source,
+        &file_name(path),
+        request.budget,
+        request.limits,
+    ) {
+        Ok(detection) => Ok(detection.interpretations),
+        Err(ArchiveError::Cancelled) => Err(ArchiveError::Cancelled),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+/// Whether `error` says only that the bytes are not an archive ArcForge
+/// reads, so another reading of them may be.
+fn not_an_archive(error: &ArchiveError) -> bool {
+    matches!(
+        error,
+        ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)
+    )
+}
+
+/// Open a split's joined parts, by default or as interpretation `inner`
+/// of them, and give their interpretations [`SPLIT_PREFIX`].
+fn open_joined(
+    registry: &ProviderRegistry,
+    joined: super::JoinedSource,
+    split: &super::SplitName,
+    path: &Path,
+    inner: Option<&str>,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let prefixed = |mut interpretation: Interpretation| {
+        interpretation.id.insert_str(0, SPLIT_PREFIX);
+        interpretation
+    };
+    let mut joined_request = request.clone();
+    joined_request.open_as = inner;
+    let source: Arc<dyn ReadSource> = Arc::new(joined);
+    match open_detected(
+        registry,
+        source,
+        &split.joined(),
+        path,
+        None,
+        &joined_request,
+    ) {
+        Ok(mut snapshot) => {
+            if let Some(layer) = snapshot
+                .location
+                .as_mut()
+                .and_then(|location| location.layers.last_mut())
+            {
+                layer.interpretation = prefixed(layer.interpretation.clone());
+                layer.alternatives = std::mem::take(&mut layer.alternatives)
+                    .into_iter()
+                    .map(prefixed)
+                    .collect();
+            }
+            Ok(snapshot)
+        }
+        Err(ArchiveError::InterpretationRequired {
+            interpretations,
+            choice,
+        }) => Err(ArchiveError::InterpretationRequired {
+            interpretations: interpretations.into_iter().map(prefixed).collect(),
+            choice: choice.map(|choice| format!("{SPLIT_PREFIX}{choice}")),
+        }),
+        Err(error) => Err(error),
+    }
+}
+
+/// The Open As choice of a split's parts joined.
+fn split_interpretation(joined: &super::JoinedSource) -> Interpretation {
+    Interpretation {
+        id: SPLIT_CHOICE.into(),
+        format: "split-volumes".into(),
+        label: "Split".into(),
+        provider: SPLIT_CHOICE.into(),
+        offset: 0,
+        length: joined.len(),
+        confidence: Confidence::Name,
+        evidence: format!(
+            "named as a numbered part; {} parts join into {} bytes",
+            joined.joined_parts(),
+            joined.len()
+        ),
+        route: Route::Window,
+    }
+}
+
+/// `snapshot` with `offered` among its Open As choices.
+fn offer(mut snapshot: ArchiveSnapshot, offered: Option<Interpretation>) -> ArchiveSnapshot {
+    if let Some(offered) = offered
+        && let Some(layer) = snapshot
+            .location
+            .as_mut()
+            .and_then(|location| location.layers.last_mut())
+    {
+        layer.alternatives.push(offered);
+    }
+    snapshot
 }
 
 /// The parent side of a nested open.
@@ -390,6 +576,8 @@ fn open_interpretation(
                             },
                             budget.cancellation(),
                         );
+                        // The copy takes the parts' latest time, so its
+                        // archive keeps its revision while they stay.
                         spool_window(
                             source,
                             chosen,
@@ -397,6 +585,7 @@ fn open_interpretation(
                             &copying,
                             request.spool_limit.unwrap_or(u64::MAX),
                             &request.progress,
+                            source.joined_modified(),
                         )?
                     } else {
                         spool_window(
@@ -406,6 +595,7 @@ fn open_interpretation(
                             budget,
                             request.spool_limit(),
                             &request.progress,
+                            None,
                         )?
                     };
                     let host = spool.host_window().ok_or_else(unrecognized)??;
@@ -619,7 +809,8 @@ fn charge_attempt(
 }
 
 /// Copy the interpretation's bytes out of `source` into a private file of
-/// at most `limit` bytes, under `budget`, reporting to `progress`.
+/// at most `limit` bytes, under `budget`, reporting to `progress`; the copy
+/// gets `modified` as its time when it is given.
 fn spool_window(
     source: &Arc<dyn ReadSource>,
     chosen: &Interpretation,
@@ -627,14 +818,16 @@ fn spool_window(
     budget: &TraversalBudget,
     limit: u64,
     progress: &OpenProgressSink,
+    modified: Option<std::time::SystemTime>,
 ) -> Result<Arc<dyn ReadSource>, ArchiveError> {
     let slice: Arc<dyn ReadSource> = Arc::new(SourceSlice::new(
         Arc::clone(source),
         chosen.offset,
         chosen.length,
     )?);
-    let mut writer =
-        SpoolWriter::create(budget, name, Some(chosen.length), limit)?.with_progress(progress);
+    let mut writer = SpoolWriter::create(budget, name, Some(chosen.length), limit)?
+        .with_progress(progress)
+        .with_modified(modified);
     let mut cursor = SourceCursor::new(Arc::clone(&slice), budget);
     let _memory = budget.reserve_memory(super::READ_CHUNK as u64)?;
     std::io::copy(&mut cursor, &mut writer)?;

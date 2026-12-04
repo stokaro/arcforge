@@ -34,7 +34,10 @@ mod tests;
 pub use budget::{BudgetUsage, Reservation, TraversalBudget, TraversalLimits};
 pub use detect::{Confidence, Detection, Interpretation, detect};
 pub(in crate::archive) use nested::open_host;
-pub use nested::{LayerEntry, OpenRequest, SourceLayerInfo, SourceLocation, open_nested};
+pub use nested::{
+    LayerEntry, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, SourceLayerInfo, SourceLocation,
+    open_nested,
+};
 pub use parts::{JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, Parts, SidecarAccess};
 pub(in crate::archive) use sidecar::HandleSlot as HeldHandle;
 pub use sidecar::{
@@ -96,6 +99,13 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     /// other source.
     fn joined_parts(&self) -> usize {
         1
+    }
+
+    /// The latest modification time of the files of a split these bytes
+    /// are joined from, which their private copy takes; `None` for any
+    /// other source.
+    fn joined_modified(&self) -> Option<std::time::SystemTime> {
+        None
     }
 }
 
@@ -492,6 +502,8 @@ pub struct SpoolWriter {
     /// The system temporary folder that holds the recovery root: the
     /// folder the user can free space in.
     temporary: PathBuf,
+    /// The modification time the copy gets when it is finished.
+    modified: Option<std::time::SystemTime>,
     /// `None` once the spool took it over; after `file`, see [`Spool`].
     folder: Option<SharedFolder>,
 }
@@ -551,6 +563,7 @@ impl SpoolWriter {
             unchecked: 0,
             progress: OpenProgressSink::default(),
             temporary,
+            modified: None,
             folder: Some(folder),
         };
         // A copy the recorded size already shows would not fit is refused
@@ -594,6 +607,17 @@ impl SpoolWriter {
     /// [`OpenPhase::Copying`] of the declared length, when there is one.
     pub fn with_progress(mut self, progress: &OpenProgressSink) -> Self {
         self.progress = progress.clone();
+        self
+    }
+
+    /// Give the finished copy `modified` as its modification time, so an
+    /// archive whose revision includes its file's time keeps the revision
+    /// while what was copied stays the same.
+    pub(in crate::archive) fn with_modified(
+        mut self,
+        modified: Option<std::time::SystemTime>,
+    ) -> Self {
+        self.modified = modified;
         self
     }
 
@@ -660,6 +684,9 @@ impl SpoolWriter {
         file.flush()?;
         if file.metadata()?.len() != self.written {
             return Err(ArchiveError::SourceChanged);
+        }
+        if let Some(modified) = self.modified {
+            file.set_modified(modified)?;
         }
         let stamp = SourceStamp::of(file)?;
         let handle = Handle::from_file(file.try_clone()?)?;
