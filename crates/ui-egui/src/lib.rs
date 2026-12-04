@@ -3386,10 +3386,10 @@ impl ArchiveWorkspace {
         &self,
         ui: &egui::Ui,
         scroll: egui::ScrollArea,
-        salt: &'static str,
+        widget_key: &'static str,
     ) -> egui::ScrollArea {
-        // ScrollArea converts the supplied salt to IdSalt before deriving its ID.
-        let id = ui.make_persistent_id(egui::IdSalt::new(salt));
+        // Use the same ID as ScrollArea to reset this widget's state.
+        let id = ui.make_persistent_id(egui::IdSalt::new(widget_key));
         let generation_id = id.with("document_generation");
         ui.data_mut(|data| {
             if data.get_temp::<u64>(generation_id) != Some(self.contents_view_generation) {
@@ -3399,7 +3399,7 @@ impl ArchiveWorkspace {
                 data.insert_temp(generation_id, self.contents_view_generation);
             }
         });
-        scroll.id_salt(salt).auto_shrink([false, false])
+        scroll.id_salt(widget_key).auto_shrink([false, false])
     }
 
     fn close(&mut self, context: &egui::Context) {

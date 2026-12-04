@@ -210,7 +210,13 @@ public static class ArcForgeOpenScroll
                     var bounds = info.BoundingRectangle;
                     if (info.IsEnabled && !info.IsOffscreen && !bounds.IsEmpty)
                     {
+                        // The native dialog can leave the pointer at Open when it closes.
+                        // Re-enter the button so egui receives new pointer coordinates.
+                        var frame = Frame(window);
+                        Move(window, new Point(frame.Left + frame.Width / 2, frame.Top + 8));
+                        Thread.Sleep(65);
                         Move(window, new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2)));
+                        Thread.Sleep(65);
                         Mouse(0x0002);
                         try { Thread.Sleep(60); }
                         finally { Mouse(0x0004); }
