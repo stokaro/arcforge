@@ -31,4 +31,8 @@ xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -nolisten tcp' \
     ' sh /path/to/arcforge /path/to/new-output 58e68524a35418985972eff9d7ad2db32aa6b23c
 ```
 
-This replay covers Outline on Linux X11. The native replacement sequence on GNOME Wayland, Plasma Wayland, Windows, and macOS remains unverified.
+## Windows replay
+
+The [Windows replay](../../scripts/check_windows_archive_open_scroll.ps1) runs on the hosted Windows desktop in CI. It uses a real wheel gesture and clicks the Open toolbar button. The owned system picker receives Cancel or an Open command with the synthetic filename set through UI Automation. The replay compares the first visible row and its screen position after Cancel and requires the new archive to start at row zero in the same window. It records workspace and picker captures under `archive-open-scroll` in the `native-marquee` artifact.
+
+This evidence gallery covers Outline on Linux X11. Verified output from the Windows replay and the native replacement sequence on GNOME Wayland, Plasma Wayland, and macOS are pending.
