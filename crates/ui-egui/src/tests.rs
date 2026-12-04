@@ -9421,28 +9421,19 @@ fn narrow_native_inspector_preserves_the_open_preview_control() {
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);
     assert!(workspace.can_open_preview_window());
-    let entry = workspace
-        .document
-        .as_ref()
-        .unwrap()
-        .entry(0)
-        .unwrap()
-        .clone();
-    let frame = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(80.0, 100.0));
-    let mut output = context.run_ui(
-        egui::RawInput {
-            screen_rect: Some(frame),
-            ..Default::default()
-        },
-        |ui| workspace.inspector_file_heading(ui, &entry, true),
-    );
-    output.textures_delta.clear();
+    workspace.inspector_width = 300.0;
+    let zoom = 2.4;
+    let size = egui::vec2(900.0, 608.0) / zoom;
+    let frame = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    context.set_zoom_factor(zoom);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
     let control = workspace
         .native_preview_control()
         .expect("compact inspector reserves its AppKit Preview button");
     assert!(
-        frame.contains_rect(control),
-        "{control:?} outside {frame:?}"
+        frame.contains_rect(control) && control.center().x > size.x * 0.77,
+        "{control:?} outside the Inspector in {frame:?}"
     );
     assert!(painted_text_rect(&output, "Open Preview Window").is_none());
 }
