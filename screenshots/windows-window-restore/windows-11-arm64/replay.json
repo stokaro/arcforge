@@ -1,0 +1,105 @@
+{
+  "status": "captured",
+  "source": "93fb14659963b2bcf84bf209121147d2cf0180d2",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "stages": [
+    {
+      "dpi": 96,
+      "name": "01-default-toolbar",
+      "pixels": [
+        922,
+        611
+      ]
+    },
+    {
+      "dpi": 96,
+      "name": "02-resized-before-relaunch",
+      "pixels": [
+        962,
+        641
+      ]
+    },
+    {
+      "dpi": 96,
+      "name": "03-after-relaunch",
+      "pixels": [
+        962,
+        641
+      ]
+    },
+    {
+      "dpi": 96,
+      "name": "04-after-relaunch",
+      "pixels": [
+        962,
+        641
+      ]
+    },
+    {
+      "dpi": 96,
+      "name": "05-maximized-relaunch",
+      "pixels": [
+        1024,
+        720
+      ]
+    },
+    {
+      "dpi": 96,
+      "name": "06-restored-from-maximized",
+      "pixels": [
+        962,
+        641
+      ]
+    }
+  ],
+  "reason": null,
+  "compact_client": null,
+  "launches": [
+    {
+      "frame": [
+        922,
+        611
+      ],
+      "client": [
+        920,
+        610
+      ]
+    },
+    {
+      "frame": [
+        962,
+        641
+      ],
+      "client": [
+        960,
+        640
+      ]
+    },
+    {
+      "frame": [
+        962,
+        641
+      ],
+      "client": [
+        960,
+        640
+      ]
+    }
+  ],
+  "saved_window": {
+    "height": 640.0,
+    "maximized": false,
+    "width": 960.0
+  },
+  "restored_from_maximized": {
+    "frame": [
+      962,
+      641
+    ],
+    "client": [
+      960,
+      640
+    ]
+  }
+}
