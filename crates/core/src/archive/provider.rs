@@ -19,6 +19,8 @@ pub(in crate::archive) use rewrite::{
     ExistingTarget, FileReview, ReviewBinding, StagingZip, carry_file_metadata, review_id,
     verify_reviewed_stage,
 };
+#[cfg(test)]
+pub(in crate::archive) use rewrite::{Placement, test_file_system};
 mod stream;
 
 #[cfg(test)]

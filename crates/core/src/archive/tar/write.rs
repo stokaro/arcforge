@@ -646,7 +646,7 @@ pub fn create_tar(
     let folders = planned.len() - files;
     let bytes_total = inputs.preview().summary().bytes;
     let staging = StagingZip::new(&target)?;
-    let (file, written_identity) = staging.create_file()?;
+    let file = staging.create_file()?;
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -715,6 +715,8 @@ pub fn create_tar(
         .finish()?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let written_identity = Handle::from_file(file.try_clone()?)?;
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {
         return Err(ArchiveError::DestinationChanged);

@@ -57,7 +57,7 @@ pub(in crate::archive) fn create_zip_at(
     let id = snapshot_id()?;
     let descriptor = ZipProvider.descriptor();
     let staging = StagingZip::new(target)?;
-    let (file, written_identity) = staging.create_file()?;
+    let file = staging.create_file()?;
     let mut progress_sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -150,6 +150,8 @@ pub(in crate::archive) fn create_zip_at(
         written_len
     };
     crate::durable::sync_all(&file)?;
+    // Taken after writing, through the handle written: see create_file.
+    let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {
         return Err(ArchiveError::DestinationChanged);
@@ -227,8 +229,9 @@ pub(in crate::archive) fn create_zip_at(
     staging.verify_file(&identity, &opened.source.stamp)?;
     cancel.check()?;
     remaining_time(started, limits)?;
-    staging.publish(&identity)?;
-    let post_commit_warnings = staging.finish_publication(&mut opened.source, &identity);
+    let published = staging.publish(&identity)?;
+    let post_commit_warnings =
+        staging.finish_publication(&mut opened.source, &identity, Some(&published));
     let folders = entries.iter().filter(|(_, entry)| entry.directory).count();
     let report = CreateReport {
         destination: target.path.to_string_lossy().into_owned(),
@@ -237,7 +240,7 @@ pub(in crate::archive) fn create_zip_at(
         folders,
         skipped: inputs.preview().summary().skipped,
         bytes_written,
-        post_commit_warnings: post_commit_warnings.into_iter().collect(),
+        post_commit_warnings,
         volumes: Vec::new(),
     };
     let metadata_reads = limits.max_read_bytes - verifier_limits.max_read_bytes;

@@ -52,6 +52,11 @@ pub const REPLACEMENT_ACCESS: u32 = FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | 
 /// Keep other handles from writing or renaming the file during verification.
 pub const REPLACEMENT_SHARING: u32 = FILE_SHARE_READ;
 
+/// Access to give a finished file its name with [`publish_open_file`]
+/// without writing to it: `DELETE` authorizes the rename, and reading its
+/// attributes gives its identity afterwards.
+pub const PUBLICATION_ACCESS: u32 = FILE_READ_ATTRIBUTES | DELETE | SYNCHRONIZE;
+
 /// Exclude concurrent writes while allowing readers and rename.
 pub const READ_WITHOUT_WRITE_SHARING: u32 = FILE_SHARE_READ | FILE_SHARE_DELETE;
 

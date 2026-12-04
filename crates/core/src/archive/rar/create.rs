@@ -624,7 +624,7 @@ pub fn create_rar(
     let builder = builder(&planned, options, encryption, &shared)?;
     let bytes_total = inputs.preview().summary().bytes;
     let staging = StagingZip::new(&target)?;
-    let (file, written_identity) = staging.create_file()?;
+    let file = staging.create_file()?;
     let mut file = file.into_std();
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
@@ -681,6 +681,8 @@ pub fn create_rar(
     progress(sample);
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let written_identity = Handle::from_file(file.try_clone()?)?;
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {
         return Err(ArchiveError::DestinationChanged);
@@ -721,7 +723,14 @@ pub fn create_rar(
     sample.entries_done = planned.len() as u64;
     progress(sample);
     cancel.check()?;
-    staging.publish(&identity)?;
+    let published = staging.publish(&identity)?;
+    let snapshot = staging.reopen_copy(&published, snapshot, |file| {
+        open_created(
+            ProviderSource::new(target.path.clone(), file),
+            password,
+            &CancellationToken::new(),
+        )
+    })?;
     let warning = target.sync_parent().err().map(|error| {
         format!("the new archive is published, but flushing its folder entry failed: {error}")
     });
@@ -747,10 +756,14 @@ pub fn create_rar(
 }
 
 /// A volume of a new set in the stage: its provisional name there, the
-/// file's identity and the bytes the writer reported.
+/// file's identity and the bytes the writer reported once it finished the
+/// volume. The identity is taken then, through a second handle that is
+/// kept only while the volume is written: FAT on macOS numbers an empty
+/// file provisionally, and a large set must not hold a handle per volume.
 struct StagedVolume {
     name: PathBuf,
-    identity: Handle,
+    writing: Option<File>,
+    key: Option<FileKey>,
     length: Option<u64>,
 }
 
@@ -775,13 +788,15 @@ impl StageSink<'_, '_> {
             ));
         }
         let name = provisional_name(index);
-        let (file, identity) = self
-            .staging
-            .create_named(&name)
-            .map_err(|error| rars::Error::from(self.shared.fail(error)))?;
+        let fail = |error: ArchiveError| rars::Error::from(self.shared.fail(error));
+        let file = self.staging.create_named(&name).map_err(fail)?;
+        let writing = file
+            .try_clone()
+            .map_err(|error| fail(ArchiveError::from(error)))?;
         self.volumes.push(StagedVolume {
             name,
-            identity,
+            writing: Some(writing),
+            key: None,
             length: None,
         });
         Ok(GuardedVolume {
@@ -812,6 +827,11 @@ impl VolumeSink for StageSink<'_, '_> {
                 "the RAR writer finished a volume it did not start",
             ))?;
         volume.length = Some(len);
+        if let Some(file) = volume.writing.take() {
+            volume.key = Some(
+                FileKey::of(&file).map_err(|error| rars::Error::from(self.shared.fail(error)))?,
+            );
+        }
         Ok(())
     }
 }
@@ -947,7 +967,7 @@ fn create_volumes(
         )),
         other => other,
     })?;
-    let staged = sink.volumes;
+    let mut staged = sink.volumes;
     let expected = expected_files(&planned, &shared, cancel)?;
     sample.bytes_done = bytes_total;
     sample.entries_done = planned.len() as u64;
@@ -964,18 +984,26 @@ fn create_volumes(
         )));
     }
     let mut bytes_written = 0_u64;
-    for (volume, name) in staged.iter().zip(&names) {
+    for (volume, name) in staged.iter_mut().zip(&names) {
         cancel.check()?;
         let file = staging.open_named(&volume.name)?;
-        if Handle::from_file(file.try_clone()?)? != volume.identity
-            || Some(file.metadata()?.len()) != volume.length
+        let length = file.metadata()?.len();
+        if volume.key.is_none()
+            || Some(FileKey::of(&file)?) != volume.key
+            || Some(length) != volume.length
         {
             return Err(ArchiveError::DestinationChanged);
         }
         crate::durable::sync_all(&file)?;
-        bytes_written = bytes_written.saturating_add(file.metadata()?.len());
+        bytes_written = bytes_written.saturating_add(length);
         drop(file);
         staging.rename_named(&volume.name, name)?;
+        // Windows gives a renamed FAT file a new file ID.
+        let renamed = staging.open_named(name)?;
+        if renamed.metadata()?.len() != length {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        volume.key = Some(FileKey::of(&renamed)?);
     }
 
     sample.phase = CreatePhase::Verifying;
@@ -983,7 +1011,7 @@ fn create_volumes(
     sample.bytes_done = 0;
     progress(sample);
     let first = staging.open_named(&names[0])?;
-    if Handle::from_file(first.try_clone()?)? != staged[0].identity {
+    if Some(FileKey::of(&first)?) != staged[0].key {
         return Err(ArchiveError::DestinationChanged);
     }
     verify_set(
@@ -1004,12 +1032,12 @@ fn create_volumes(
     sample.entries_done = planned.len() as u64;
     progress(sample);
     cancel.check()?;
-    let linked: Vec<(PathBuf, Handle)> = staged
+    let linked: Vec<(PathBuf, FileKey)> = staged
         .into_iter()
         .zip(&names)
-        .map(|(volume, name)| (name.clone(), volume.identity))
+        .filter_map(|(volume, name)| Some((name.clone(), volume.key?)))
         .collect();
-    staging.publish_all(&linked)?;
+    let published = staging.publish_all(&linked)?;
     #[cfg(test)]
     if CANCEL_AFTER_PUBLICATION.with(std::cell::Cell::take) {
         cancel.cancel();
@@ -1017,7 +1045,7 @@ fn create_volumes(
     // The set is published, so Cancel can no longer undo anything: the
     // reopening below runs to its end rather than report a published set
     // as a failure.
-    let published = CancellationToken::new();
+    let uncancelled = CancellationToken::new();
     let mut warnings: Vec<String> = target
         .sync_parent()
         .err()
@@ -1026,15 +1054,28 @@ fn create_volumes(
         })
         .into_iter()
         .collect();
-    // The stage's links go first: a published volume is then the only name
-    // of its file, as a set from elsewhere is.
-    drop(staging);
     let paths: Vec<PathBuf> = names
         .iter()
         .map(|name| target.parent_path.join(name))
         .collect();
-    let snapshot = open_published(&paths[0], &linked[0].1, password, &published).map_err(
-        |error| {
+    // Opened while the publication still holds the first volume, so the
+    // name cannot give another file that took its freed identity.
+    let first = File::open(&paths[0])
+        .map_err(ArchiveError::from)
+        .and_then(|file| {
+            if FileKey::of(&file)? == published[0].key {
+                Ok(file)
+            } else {
+                Err(ArchiveError::DestinationChanged)
+            }
+        });
+    // The stage's links go first: a published volume is then the only name
+    // of its file, as a set from elsewhere is.
+    drop(published);
+    drop(staging);
+    let snapshot = first
+        .and_then(|file| open_published(&paths[0], file, password, &uncancelled))
+        .map_err(|error| {
             ArchiveError::Io(format!(
                 "the volume set was published as “{}” and the {} volumes after it, but opening it again failed: {error}",
                 paths[0].display(),
@@ -1239,19 +1280,15 @@ fn written_set_access(
     })
 }
 
-/// Open the published set from its first volume, which must still be the
-/// file ArcForge staged, as the document the caller shows. Returns the
-/// snapshot and any warning.
+/// Open the published set from its first volume, `file`, which the caller
+/// checked is the file ArcForge staged, as the document the caller shows.
+/// Returns the snapshot and any warning.
 fn open_published(
     first: &Path,
-    identity: &Handle,
+    file: File,
     password: Option<&ArchivePassword>,
     cancel: &CancellationToken,
 ) -> Result<(ArchiveSnapshot, Option<String>), ArchiveError> {
-    let file = File::open(first)?;
-    if Handle::from_file(file.try_clone()?)? != *identity {
-        return Err(ArchiveError::DestinationChanged);
-    }
     let access = written_set_access(first, &file, cancel)?;
     let snapshot = open_snapshot(
         ProviderSource::new(first.to_owned(), file),

@@ -462,6 +462,22 @@ pub(super) fn copy_download_mark(
     }
 }
 
+/// Give a published copy of a staged file the staged file's extended
+/// attributes, such as its download mark, which a hard link or a rename
+/// keeps with the file. The same file system already stored them for the
+/// staged file, so nothing it cannot store is reported again.
+pub(super) fn carry_to_copy(staged: &File, copy: &File) -> io::Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        copy_extended_attributes(staged, copy, None).map(|_| ())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (staged, copy);
+        Ok(())
+    }
+}
+
 /// True when the error says the file system cannot store extended
 /// attributes at all, rather than that this write failed.
 #[cfg(target_os = "macos")]

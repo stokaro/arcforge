@@ -618,7 +618,7 @@ pub fn create_stream(
     let input = single_input(inputs, options, skip_problems, cancel)?;
     let target = new_stream_destination(destination)?;
     let staging = StagingZip::new(&target)?;
-    let (file, written_identity) = staging.create_file()?;
+    let file = staging.create_file()?;
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -637,6 +637,8 @@ pub fn create_stream(
         .map_err(|error| ArchiveError::from(error.into_error()))?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {
         return Err(ArchiveError::DestinationChanged);
@@ -696,7 +698,13 @@ pub fn create_stream(
     sample.entries_done = 1;
     progress(sample);
     cancel.check()?;
-    staging.publish(&identity)?;
+    let published = staging.publish(&identity)?;
+    let snapshot = staging.reopen_copy(&published, snapshot, |file| {
+        open_created(
+            ProviderSource::new(target.path.clone(), file),
+            &CancellationToken::new(),
+        )
+    })?;
     let warning = target.sync_parent().err().map(|error| {
         format!("the new stream is published, but flushing its folder entry failed: {error}")
     });

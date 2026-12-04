@@ -4,9 +4,10 @@
 //! Both write into a private stage beside the output, hash every byte as
 //! it is read, and read the stage back to check each length and the
 //! SHA-256 of the whole before any output file appears. Parts are then
-//! linked to their names in order with exclusive hard links; a failed link
-//! removes the parts already linked, and an existing file is never
-//! replaced. Neither operation has a size or time limit: both report
+//! given their names in order, never replacing a file: with exclusive hard
+//! links, or where the file system has none, as on FAT and exFAT, with an
+//! exclusive rename or a verified copy. A failure removes the parts
+//! already published. Neither operation has a size or time limit: both report
 //! progress, stop when cancelled, and stop while the destination volume
 //! still has its free-space reserve. Joining checks only the lengths a
 //! split must have; it never "repairs" a damaged split or a native
@@ -24,7 +25,7 @@ use super::destination::DestinationParent;
 use super::free_space::{self, CHECK_INTERVAL};
 use super::provider::StagingZip;
 use super::source::split::{SplitName, open_split};
-use super::source::{ReadSource, SidecarPolicy, TraversalBudget, TraversalLimits};
+use super::source::{FileKey, ReadSource, SidecarPolicy, TraversalBudget, TraversalLimits};
 use super::{ArchiveError, CancellationToken};
 
 /// The most parts a split has: four-digit part numbers.
@@ -99,14 +100,14 @@ impl Guarded {
 fn read_back(
     staging: &StagingZip<'_>,
     name: &Path,
-    identity: &Handle,
+    key: FileKey,
     length: u64,
     hasher: &mut Sha256,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64),
 ) -> Result<(), ArchiveError> {
     let mut file = staging.open_named(name)?;
-    if Handle::from_file(file.try_clone()?)? != *identity {
+    if FileKey::of(&file)? != key {
         return Err(ArchiveError::DestinationChanged);
     }
     let mut buffer = vec![0_u8; CHUNK];
@@ -183,8 +184,7 @@ pub fn split_file(
     let mut done = 0_u64;
     for leaf in &leaves {
         let length = part_size.min(total - done);
-        let (file, identity) = staging.create_named(leaf)?;
-        let mut output = Guarded::new(file);
+        let mut output = Guarded::new(staging.create_named(leaf)?);
         let mut left = length;
         while left > 0 {
             cancel.check()?;
@@ -203,8 +203,12 @@ pub fn split_file(
                 total,
             });
         }
-        output.finish()?;
-        staged.push((leaf.clone(), identity, length));
+        // The identity is taken once the part is written, from the handle
+        // written through, and the handle closed: FAT on macOS numbers an
+        // empty file provisionally, and a split of many parts must not
+        // hold a handle for each.
+        let key = FileKey::of(&output.finish()?)?;
+        staged.push((leaf.clone(), key, length));
     }
     // The input must have been one unchanged file throughout.
     if source.read(&mut buffer[..1])? != 0
@@ -216,11 +220,11 @@ pub fn split_file(
     let digest = hasher.finalize();
     let mut check = Sha256::new();
     let mut verified = 0_u64;
-    for (leaf, identity, length) in &staged {
+    for (leaf, key, length) in &staged {
         read_back(
             &staging,
             leaf,
-            identity,
+            *key,
             *length,
             &mut check,
             cancel,
@@ -240,9 +244,9 @@ pub fn split_file(
         ));
     }
     cancel.check()?;
-    let files: Vec<(PathBuf, Handle)> = staged
+    let files: Vec<(PathBuf, FileKey)> = staged
         .into_iter()
-        .map(|(leaf, identity, _)| (leaf, identity))
+        .map(|(leaf, key, _)| (leaf, key))
         .collect();
     staging.publish_all(&files)?;
     let _ = target.sync_parent();
@@ -291,8 +295,7 @@ pub fn join_parts(
     free_space::check_needed(free_space::volume_space(&target.parent), total)?;
     let leaf = PathBuf::from(target.leaf.clone());
     let staging = StagingZip::new(&target)?;
-    let (file, identity) = staging.create_named(&leaf)?;
-    let mut output = Guarded::new(file);
+    let mut output = Guarded::new(staging.create_named(&leaf)?);
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; CHUNK];
     let mut done = 0_u64;
@@ -314,7 +317,8 @@ pub fn join_parts(
             total,
         });
     }
-    output.finish()?;
+    // Taken once written, through the handle written: see split_file.
+    let key = FileKey::of(&output.finish()?)?;
     joined.check_unchanged()?;
     let digest = hasher.finalize();
     let mut check = Sha256::new();
@@ -322,7 +326,7 @@ pub fn join_parts(
     read_back(
         &staging,
         &leaf,
-        &identity,
+        key,
         total,
         &mut check,
         cancel,
@@ -341,7 +345,7 @@ pub fn join_parts(
         ));
     }
     cancel.check()?;
-    staging.publish_all(&[(leaf, identity)])?;
+    staging.publish_all(&[(leaf, key)])?;
     let _ = target.sync_parent();
     Ok(SplitReport {
         written: vec![target.path.to_string_lossy().into_owned()],

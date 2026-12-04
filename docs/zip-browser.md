@@ -691,9 +691,10 @@ that was checked.
 `name.part01.rar` on, RAR 4 `name.rar`, `name.r00` on. Every volume is
 written into a private stage beside the destination, the set is opened from
 its first volume with the checks above and every file decoded and compared
-with what was read from disk, and only then is each volume linked to its
-name. A file that is already there is never replaced; if one link fails, the
-volumes already linked are removed again, and cancelling leaves no volume.
+with what was read from disk, and only then is each volume given its name,
+as a new ZIP is (see below). A file that is already there is never
+replaced; if one volume cannot be published, the volumes already published
+are removed again, and cancelling leaves no volume.
 RAR 4 sets are not written encrypted.
 
 A numbered byte split (`name.zip.001`, `name.7z.001`, `name.001`), as file
@@ -1254,7 +1255,7 @@ ZIP64 extensible data sectors, unfamiliar retained fields, ambiguous record exte
 
 Every save writes and flushes a private staging archive in the target's directory, reopens it, and verifies the length and CRC of every retained payload. It then rechecks the source identity, observed length/mtime and central-directory fingerprint.
 
-- A new file is published with an atomic exclusive hard link, so the filesystem must support hard links.
+- A new file is published with an atomic exclusive hard link. FAT and exFAT have no hard links: there Linux and Windows rename the staged file to its name without replacing a file, which is as atomic, and macOS, which has no such rename on them, copies it into a file created exclusively under its name, reads the copy back and compares it with the stage before it counts, and removes a copy that fails. The copy needs the file's size free a second time, and a file of a set is removed from the stage as soon as its copy is confirmed.
 - A replacement is published with one atomic rename over the target. The target is never deleted first. Before the commit ArcForge refuses a target that is not a regular file, a symbolic link, a file with more than one hard link, a read-only file or a file owned by another user, and a target whose identity, length or modification time changed after planning. The ownership check runs on Linux and macOS. The replacement keeps the target's permission bits and group, and its extended attributes on Linux and macOS (including POSIX ACLs on Linux and the resource fork and Finder information on macOS). Attributes the system manages (`security.*` and `trusted.*` on Linux, `com.apple.provenance` on macOS) are left to the system. On Windows only the Mark of the Web (`Zone.Identifier` stream) is copied. Attributes or a group that cannot be kept are listed in the warnings. The creation date and macOS ACLs are not copied.
 - Every save keeps the "downloaded from the internet" mark (the macOS quarantine attribute or the Windows `Zone.Identifier` stream), so Gatekeeper and SmartScreen still check files extracted later. Save in place keeps the opened file's mark. Save As to a new name, or over another file, carries the source's mark; over another file without a source mark, that file's own mark stays. A save that fails to write the mark is refused before the commit. The exception is a destination file system that cannot store it at all (FAT or exFAT on Windows, a share without extended attributes on macOS): as Explorer does, the archive is saved without the mark and the warnings say so.
 - Save on a document opened through a symbolic link replaces the file the link names and keeps the link. The saved document then shows the file's own path.

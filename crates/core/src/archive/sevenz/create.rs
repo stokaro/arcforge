@@ -183,7 +183,7 @@ pub(in crate::archive) fn create_archive(
     control()?;
     let target = new_destination(destination)?;
     let stage = StagingZip::new(&target)?;
-    let (file, identity) = stage.create_file()?;
+    let file = stage.create_file()?;
     // With no limit set nothing else bounds the write: the stage keeps the
     // free-space reserve of its volume, as extraction does.
     let mut writer =
@@ -258,6 +258,8 @@ pub(in crate::archive) fn create_archive(
     let file = writer.finish()?.finish()?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let identity = Handle::from_file(file.try_clone()?)?;
     drop(file);
     #[cfg(windows)]
     let identity = stage.seal_for_review(identity)?;
@@ -338,7 +340,19 @@ pub(in crate::archive) fn create_archive(
     }
     drop(staged_file);
     control()?;
-    stage.publish(&identity)?;
+    let published = stage.publish(&identity)?;
+    // Without hard links or an exclusive rename the file is published as
+    // a verified copy, which is another file: the document reads the copy.
+    let copy = stage.reopen_copy(&published, None, |file| {
+        Ok(Some((
+            super::SourceStamp::read(&file)?,
+            Handle::from_file(file)?,
+        )))
+    })?;
+    if let Some((stamp, copy)) = copy {
+        session.stamp = stamp;
+        session.identity = copy;
+    }
     #[cfg(windows)]
     if let Some(published) = stage.published_identity(&identity) {
         session.identity = published;

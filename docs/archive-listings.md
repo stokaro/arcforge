@@ -155,8 +155,10 @@ The writer creates a uniquely named staging directory under the chosen parent
 Unix; inherited platform permissions elsewhere) with a bounded buffer, flushes it,
 checks source and directory/file identities, then publishes through an exclusive
 hard link. The publication is atomic and refuses an existing file, symlink or
-hardlink. A filesystem without the required hard-link operation reports failure;
-there is no unsafe overwrite fallback. Failure/cancellation before publication
+hardlink. On a file system without hard links, such as FAT and exFAT, it is an
+exclusive rename where the system has one (Linux and Windows), and otherwise
+(macOS) a copy into an exclusively created file that is read back and compared
+before it counts; there is no overwrite fallback. Failure/cancellation before publication
 cleans owned staging work and leaves the requested destination absent. A competing
 writer's destination is preserved. The source archive is never modified.
 

@@ -527,7 +527,7 @@ pub(super) fn save(
     } = plan;
 
     let mut staging = StagingZip::new(&target)?;
-    let (file, written_identity) = staging.create_file()?;
+    let file = staging.create_file()?;
     if let Some(existing) = &existing {
         existing.check_owner(&file.try_clone()?.into_std().metadata()?, &target)?;
     }
@@ -555,6 +555,8 @@ pub(super) fn save(
     )?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
     let reviewed_stage = reviewed
         .as_ref()
         .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))

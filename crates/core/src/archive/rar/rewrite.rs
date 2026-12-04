@@ -851,7 +851,7 @@ pub(super) fn save(
     let copy_check = check_copies(session, &expected, cancel, progress)?;
 
     let mut staging = StagingZip::new(&target)?;
-    let (file, written_identity) = staging.create_file()?;
+    let file = staging.create_file()?;
     if let Some(existing) = &existing {
         existing.check_owner(&file.try_clone()?.into_std().metadata()?, &target)?;
     }
@@ -895,6 +895,8 @@ pub(super) fn save(
     }
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
     // Bind approval to the stage that is verified, including metadata
     // changes that do not advance its modification time.
     let reviewed_stage = reviewed
@@ -945,21 +947,24 @@ pub(super) fn save(
     staged.rewind()?;
     // The archive starts where it was written and verified, after the
     // program of a self-extracting archive.
-    let opened = RarProvider
-        .open_at(
-            ProviderSource::new(target.path.clone(), staged),
-            &new_policy,
-            // A RAR edit has no limits, and reading its listing back is
-            // part of it.
-            &ArchiveLimits::user_started(),
-            cancel,
-            Some(session.start),
-            None,
-        )
-        .map_err(|error| match error {
-            ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
-            error => error,
-        })?;
+    let open_written = |file: File, cancel: &CancellationToken| {
+        RarProvider
+            .open_at(
+                ProviderSource::new(target.path.clone(), file),
+                &new_policy,
+                // A RAR edit has no limits, and reading its listing back
+                // is part of it.
+                &ArchiveLimits::user_started(),
+                cancel,
+                Some(session.start),
+                None,
+            )
+            .map_err(|error| match error {
+                ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
+                error => error,
+            })
+    };
+    let opened = open_written(staged, cancel)?;
     if opened.contents.entries.len() != expected.len() {
         return Err(ArchiveError::DestinationChanged);
     }
@@ -1002,11 +1007,15 @@ pub(super) fn save(
         existing.verify_unchanged(&target)?;
     }
     cancel.check()?;
-    if existing.is_some() {
+    let opened = if existing.is_some() {
         staging.replace(&identity)?;
+        opened
     } else {
-        staging.publish(&identity)?;
-    }
+        let published = staging.publish(&identity)?;
+        staging.reopen_copy(&published, opened, |file| {
+            open_written(file, &CancellationToken::new())
+        })?
+    };
     warnings.extend(target.sync_parent().err().map(|error| {
         format!("the new archive is published, but flushing its folder entry failed: {error}")
     }));
