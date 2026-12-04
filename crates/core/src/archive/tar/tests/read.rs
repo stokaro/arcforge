@@ -576,3 +576,133 @@ fn undeclared_names_are_utf8_or_need_an_encoding() {
         "{result:?}"
     );
 }
+
+/// `bytes` in Unix compress (LZW, block mode) as `compress(1)` reads it:
+/// literal 9-bit codes only, with a clear code before the code width would
+/// grow. After a clear the reader skips to the end of the current group of
+/// eight codes, so the writer pads to that boundary too.
+fn unix_compress(bytes: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x1f, 0x9d, 0x90];
+    let mut bits = 0_u64;
+    let mut held = 0_u32;
+    let mut codes = 0_u64;
+    let mut put = |code: u64, out: &mut Vec<u8>, bits: &mut u64, held: &mut u32| {
+        *bits |= code << *held;
+        *held += 9;
+        while *held >= 8 {
+            out.push(*bits as u8);
+            *bits >>= 8;
+            *held -= 8;
+        }
+    };
+    let mut since_clear = 0;
+    for &byte in bytes {
+        if since_clear == 255 {
+            put(256, &mut out, &mut bits, &mut held);
+            codes += 1;
+            while codes % 8 != 0 {
+                put(0, &mut out, &mut bits, &mut held);
+                codes += 1;
+            }
+            since_clear = 0;
+        }
+        put(u64::from(byte), &mut out, &mut bits, &mut held);
+        codes += 1;
+        since_clear += 1;
+    }
+    if held > 0 {
+        out.push(bits as u8);
+    }
+    out
+}
+
+#[test]
+fn every_compressed_tar_suffix_opens_in_one_step() {
+    use super::super::super::stream::{CompressWriter, StreamFormat, StreamWriteOptions};
+
+    let tar = sample();
+    let write = |format: StreamFormat| {
+        let mut writer = CompressWriter::new(
+            &StreamWriteOptions {
+                format,
+                level: format.default_level().unwrap(),
+            },
+            Vec::new(),
+            None,
+        )
+        .unwrap();
+        writer.write_all(&tar).unwrap();
+        writer.finish().unwrap()
+    };
+    let lzma = {
+        let mut bytes = Vec::new();
+        let mut writer = lzma_rust2::LzmaWriter::new(
+            &mut bytes,
+            &lzma_rust2::LzmaOptions::with_preset(6),
+            true,
+            false,
+            Some(tar.len() as u64),
+        )
+        .unwrap();
+        writer.write_all(&tar).unwrap();
+        writer.finish().unwrap();
+        bytes
+    };
+    let compress = unix_compress(&tar);
+    let folder = Folder::new();
+    for (name, bytes, compression) in [
+        ("a.tar.gz", write(StreamFormat::Gzip), "gzip stream"),
+        ("a.tgz", write(StreamFormat::Gzip), "gzip stream"),
+        ("a.tar.bz2", write(StreamFormat::Bzip2), "bzip2 stream"),
+        ("a.tbz2", write(StreamFormat::Bzip2), "bzip2 stream"),
+        ("a.tar.xz", write(StreamFormat::Xz), "XZ stream"),
+        ("a.txz", write(StreamFormat::Xz), "XZ stream"),
+        ("a.tar.zst", write(StreamFormat::Zstd), "Zstandard stream"),
+        ("a.tzst", write(StreamFormat::Zstd), "Zstandard stream"),
+        ("a.tar.lz", write(StreamFormat::Lzip), "LZIP stream"),
+        ("a.tar.Z", compress.clone(), "Unix compress (.Z) stream"),
+        ("a.tar.lzma", lzma.clone(), "LZMA (.lzma) stream"),
+        ("a.tar.br", write(StreamFormat::Brotli), "Brotli stream"),
+        ("a.tar.zz", write(StreamFormat::Zlib), "zlib stream"),
+    ] {
+        let path = folder.write(name, &bytes);
+        let snapshot = open(&path).unwrap();
+        assert_eq!(
+            snapshot.capabilities().provider,
+            super::super::TAR_PROVIDER,
+            "{name}"
+        );
+        assert_eq!(snapshot.capabilities().format.id, "tar-ustar", "{name}");
+        assert_eq!(
+            names(&snapshot),
+            ["docs/", "docs/readme.txt", "docs/latest", "docs/again.txt", "big.bin"],
+            "{name}"
+        );
+        let details = super::super::super::archive_properties(
+            &snapshot,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+        .format_details;
+        assert!(
+            details
+                .iter()
+                .any(|detail| detail.label == "Compression" && detail.value == compression),
+            "{name}: {details:?}"
+        );
+        assert_eq!(
+            preview_entry(&snapshot, 1, &ArchiveLimits::default(), &CancellationToken::new())
+                .unwrap()
+                .bytes,
+            b"hello tar\n",
+            "{name}"
+        );
+        let outcome = test(&snapshot).outcome;
+        assert!(
+            matches!(outcome, TestOutcome::Verified | TestOutcome::Unverified),
+            "{name}: {outcome:?}"
+        );
+    }
+}
