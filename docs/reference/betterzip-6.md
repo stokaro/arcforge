@@ -204,7 +204,8 @@ it and removes the folder when the preview finishes. Content with an
 encrypted entry or header and archives opened from the temporary recovery
 root stay in ArcForge's preview. A native presentation or encoding failure
 falls back to the detached Preview. Windows and Linux use their existing
-detached windows. See [Apple's Quick Look UI documentation](https://developer.apple.com/documentation/quicklookui/qlpreviewpanel).
+detached windows. The [macOS Quick Look replay](../../screenshots/macos-archive-quick-look/README.md)
+records the real panel and its keyboard dismissal. See [Apple's Quick Look UI documentation](https://developer.apple.com/documentation/quicklookui/qlpreviewpanel).
 
 [Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane
