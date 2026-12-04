@@ -2982,10 +2982,11 @@ impl ArchiveOptions {
     }
 
     /// The limits of a save of `snapshot`: the ones the command set. Every
-    /// format honors the --max-* options, but a ZIP write profile is for a
-    /// ZIP only, so another format refuses it rather than take its limits.
+    /// format honors the --max-* options, but a ZIP write profile is for the
+    /// ZIP provider's saves only, ZIP and ZIP64, so another format refuses
+    /// it rather than take its limits.
     fn save_limits(&self, snapshot: &ArchiveSnapshot) -> Result<&StreamLimits, ArchiveError> {
-        if self.zip_profile.is_some() && snapshot.capabilities().provider != "zip" {
+        if self.zip_profile.is_some() && snapshot.capabilities().provider != "zip-rs" {
             return Err(ArchiveError::Unsupported(format!(
                 "{ZIP_WRITE_LIMITS} applies to a ZIP save, and this archive is not a ZIP; a --max-* option sets a limit on any save"
             )));

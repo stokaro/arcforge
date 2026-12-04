@@ -207,4 +207,26 @@ fn rar_and_tar_edits_honor_the_limits_a_script_sets() {
         fs::remove_file(&output).unwrap();
         assert_eq!(fs::read(&source).unwrap(), original, "{format}");
     }
+
+    // A ZIP save still takes the profile.
+    let source = fixture.0.join("source.zip");
+    success(create(
+        &[&folder],
+        &["--json", "--output", source.to_str().unwrap()],
+    ));
+    let output = fixture.0.join("saved.zip");
+    let saved = success(cli(
+        "delete",
+        &source,
+        &[
+            "--json",
+            "--entry",
+            "1",
+            "--zip-write-limits",
+            "standard",
+            "--output",
+            output.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(saved["data"]["entries_removed"], 1, "{saved}");
 }
