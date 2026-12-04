@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE: 47a631b2a6fea0be10b9dce63508c20e647da293
+  SOURCE: b3cf2941814d14bc781e601d3140da2badc8ac8c
   FIXTURE_SHA256: eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e
 
 jobs:
