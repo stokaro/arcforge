@@ -1,0 +1,71 @@
+name: Verify the Windows workspace contrast theme
+
+on:
+  push:
+    branches: [probe/windows-contrast-candidate]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: ${{ github.sha }}
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 28
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build the exact candidate
+        run: |
+          rustup target add $env:TARGET
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install the requested Rust target.' }
+          cargo build --locked -p arcforge --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { throw 'The Windows candidate did not build.' }
+          "ARCFORGE_CONTRAST_APP=$(Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET/debug/arcforge.exe")" >> $env:GITHUB_ENV
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Observe the workspace before and after a contrast theme change
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'contrast-workspace'
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_contrast_desktop.ps1 `
+            -Application $env:ARCFORGE_CONTRAST_APP -Output $output
+          $result = $LASTEXITCODE
+          $desktopLog = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
+          if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
+            Write-Output $desktopLog
+            Get-Content -LiteralPath (Join-Path $output 'isolated-capture-command.log') -ErrorAction SilentlyContinue
+            throw 'The Windows workspace contrast probe failed.'
+          }
+          $report = Get-Content -LiteralPath (Join-Path $output 'capture/replay.json') -Raw | ConvertFrom-Json
+          if ($report.status -ne 'passed' -or $report.stages.Count -ne 3 -or $report.source -ne $env:SOURCE) {
+            throw 'The contrast replay did not reach its three observed stages.'
+          }
+      - name: Upload the original native frames and observation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-contrast-workspace-${{ matrix.target }}
+          path: ${{ runner.temp }}/contrast-workspace/
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
