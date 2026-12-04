@@ -8,9 +8,10 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{
     FileIdentity, INPUT_METADATA_ACCESS, READ_WITHOUT_WRITE_SHARING, REPLACEMENT_ACCESS,
-    REPLACEMENT_SHARING, VolumeSpace, create_metadata_directory, discard_open_file,
-    file_change_time, input_file_identity, open_input_metadata, publish_open_file, remote_volume,
-    replace_open_file, volume_space,
+    REPLACEMENT_SHARING, VolumeSpace, create_metadata_directory, current_user_sid,
+    discard_open_file, file_change_time, input_file_identity, make_private_directory,
+    open_directory_security, open_input_metadata, owned_by_current_user, publish_open_file,
+    remote_volume, replace_open_file, volume_space,
 };
 
 #[cfg(windows)]

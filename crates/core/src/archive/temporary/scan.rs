@@ -1,0 +1,670 @@
+//! The startup scan for sessions of this user that ended without cleaning
+//! up, and what to do with the work they left.
+
+use std::io::{self, Read as _};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
+use cap_std::fs::{Dir, OpenOptions};
+
+use super::copy::{CopyRecord, CopyState, PAYLOAD_DIR, RECORD_FILE, compare};
+use super::session::{
+    APPLICATION, COPY_PREFIX, LOCK_FILE, MARKER_FILE, Marker, SESSION_PREFIX, Session,
+};
+use super::{RECORD_FORMAT, private};
+use crate::archive::{CancellationToken, EntryId};
+
+/// Bounds of one scan. A session the scan cannot examine completely within
+/// them is left untouched and offered again next time.
+#[derive(Clone, Debug)]
+pub struct ScanLimits {
+    /// Abandoned sessions examined.
+    pub sessions: usize,
+    /// Entries read from one folder.
+    pub entries: usize,
+    /// Copies examined in one session.
+    pub copies: usize,
+    /// Folder levels searched below a copy's payload folder.
+    pub depth: usize,
+    /// The size of a marker or a record.
+    pub record_bytes: u64,
+    /// Bytes read to compare copies with their recorded SHA-256.
+    pub hash_bytes: u64,
+    pub time: Duration,
+}
+
+impl Default for ScanLimits {
+    fn default() -> Self {
+        Self {
+            sessions: 64,
+            entries: 4096,
+            copies: 256,
+            depth: 72,
+            record_bytes: 64 * 1024,
+            hash_bytes: 1024 * 1024 * 1024,
+            time: Duration::from_secs(10),
+        }
+    }
+}
+
+/// What the scan found in the recovery root.
+#[derive(Debug, Default)]
+pub struct RecoveryScan {
+    /// Abandoned sessions with work to recover or discard. This process
+    /// holds their locks until each is recovered, discarded or dropped.
+    pub sessions: Vec<AbandonedSession>,
+    /// Abandoned sessions that held nothing to keep, and were removed.
+    pub cleared: usize,
+    /// Sessions of running processes, left alone.
+    pub active: usize,
+    /// Folders of another user, or whose marker names another user.
+    pub foreign: usize,
+    /// Entries that are not session folders of this application.
+    pub unrelated: usize,
+    /// Links, never followed.
+    pub links: usize,
+    /// A limit stopped the scan; what it did not examine is untouched.
+    pub incomplete: bool,
+    /// Failures to remove what was not needed. They name no file of an
+    /// encrypted archive.
+    pub problems: Vec<String>,
+}
+
+/// How a found copy compares with what its session wrote.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FoundState {
+    /// Changed after it was written: work that exists nowhere else.
+    Changed,
+    /// It could not be compared completely, so it may have changed.
+    Unverified,
+    /// As written, but its archive is gone, so it is the only copy left.
+    Unchanged,
+}
+
+/// A copy an abandoned session left that is worth keeping.
+#[derive(Clone)]
+pub struct FoundCopy {
+    /// From an encrypted archive; its name is never shown.
+    pub sensitive: bool,
+    /// The archive it was read from, when the record names one.
+    pub source: Option<PathBuf>,
+    pub source_missing: bool,
+    /// The entry's name, for an ordinary copy only.
+    pub name: Option<String>,
+    pub entry: Option<EntryId>,
+    pub generation: Option<u64>,
+    pub state: FoundState,
+    pub size: u64,
+    directory: String,
+    /// The payload's path in the copy folder.
+    payload: PathBuf,
+}
+
+/// A session whose process has ended, locked by this process while the
+/// user decides. Dropping it unlocks it and changes nothing.
+#[derive(Debug)]
+pub struct AbandonedSession {
+    root: Dir,
+    root_path: PathBuf,
+    name: String,
+    dir: Option<Dir>,
+    lock: Option<std::fs::File>,
+    pub pid: u32,
+    /// When it started, in milliseconds since the Unix epoch.
+    pub started: u64,
+    pub copies: Vec<FoundCopy>,
+}
+
+/// The outcome of [`AbandonedSession::recover_into`].
+#[derive(Debug, Default)]
+pub struct Recovered {
+    /// Where each recovered file now is.
+    pub moved: Vec<PathBuf>,
+    /// What could not be moved, naming no file of an encrypted archive.
+    pub failed: Vec<String>,
+    /// The session folder was removed: everything in it was recovered.
+    pub removed: bool,
+}
+
+enum Examined {
+    Abandoned(AbandonedSession),
+    Active,
+    Foreign,
+    Unrelated,
+    /// More than the limits allow: left untouched.
+    Unexamined,
+}
+
+impl Session {
+    /// Look for sessions of this user that ended without cleaning up.
+    /// Running sessions, other users' folders, entries that are not
+    /// ArcForge session folders and links are never touched. An abandoned
+    /// session that holds nothing to keep (copies that are unchanged and
+    /// whose archives still exist) is removed; the others are returned
+    /// locked for the user to decide. Blocking.
+    pub fn scan(&self, limits: &ScanLimits, cancel: &CancellationToken) -> RecoveryScan {
+        let mut scan = RecoveryScan::default();
+        let deadline = Instant::now().checked_add(limits.time);
+        let expired = || cancel.is_cancelled() || deadline.is_some_and(|end| Instant::now() >= end);
+        let user = match private::current_user() {
+            Ok(user) => user,
+            Err(error) => {
+                scan.problems
+                    .push(format!("the current user is unknown: {error}"));
+                scan.incomplete = true;
+                return scan;
+            }
+        };
+        let entries = match self.root_dir().entries() {
+            Ok(entries) => entries,
+            Err(error) => {
+                scan.problems
+                    .push(format!("the temporary folder could not be read: {error}"));
+                scan.incomplete = true;
+                return scan;
+            }
+        };
+        let mut hash_budget = limits.hash_bytes;
+        for (index, entry) in entries.enumerate() {
+            if index >= limits.entries || expired() {
+                scan.incomplete = true;
+                break;
+            }
+            let Ok(entry) = entry else {
+                scan.incomplete = true;
+                continue;
+            };
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                scan.unrelated += 1;
+                continue;
+            };
+            if name == self.name() {
+                continue;
+            }
+            let Some(id) = session_id(name) else {
+                scan.unrelated += 1;
+                continue;
+            };
+            match self.root_dir().symlink_metadata(name) {
+                Ok(metadata) if private::is_link(&metadata) => {
+                    scan.links += 1;
+                    continue;
+                }
+                Ok(metadata) if !metadata.is_dir() => {
+                    scan.unrelated += 1;
+                    continue;
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    scan.incomplete = true;
+                    continue;
+                }
+            }
+            if scan.sessions.len() >= limits.sessions {
+                scan.incomplete = true;
+                break;
+            }
+            match examine(self, name, id, &user, limits, &mut hash_budget, &expired) {
+                Examined::Abandoned(session) if session.copies.is_empty() => {
+                    match session.discard() {
+                        Ok(()) => scan.cleared += 1,
+                        Err(problem) => scan.problems.push(problem),
+                    }
+                }
+                Examined::Abandoned(session) => scan.sessions.push(session),
+                Examined::Active => scan.active += 1,
+                Examined::Foreign => scan.foreign += 1,
+                Examined::Unrelated => scan.unrelated += 1,
+                Examined::Unexamined => scan.incomplete = true,
+            }
+        }
+        scan
+    }
+}
+
+/// The ID in a session folder's name: 32 lowercase hexadecimal digits.
+fn session_id(name: &str) -> Option<&str> {
+    let id = name.strip_prefix(SESSION_PREFIX)?;
+    (id.len() == 32
+        && id
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+    .then_some(id)
+}
+
+/// Read a small file of `dir` through a handle that does not follow a link.
+fn read_bounded(dir: &Dir, name: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let file = dir.open_with(
+        name,
+        OpenOptions::new().read(true).follow(FollowSymlinks::No),
+    )?;
+    let mut bytes = Vec::new();
+    file.into_std()
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the record is too large",
+        ));
+    }
+    Ok(bytes)
+}
+
+fn examine(
+    session: &Session,
+    name: &str,
+    id: &str,
+    user: &str,
+    limits: &ScanLimits,
+    hash_budget: &mut u64,
+    expired: &dyn Fn() -> bool,
+) -> Examined {
+    let root = session.root_dir();
+    let Ok(dir) = root.open_dir_nofollow(name) else {
+        return Examined::Unrelated;
+    };
+    match private::owned(&dir) {
+        Ok(true) => {}
+        Ok(false) => return Examined::Foreign,
+        Err(_) => return Examined::Unrelated,
+    }
+    let Ok(bytes) = read_bounded(&dir, Path::new(MARKER_FILE), limits.record_bytes) else {
+        return Examined::Unrelated;
+    };
+    let Ok(marker) = serde_json::from_slice::<Marker>(&bytes) else {
+        return Examined::Unrelated;
+    };
+    if marker.format != RECORD_FORMAT || marker.application != APPLICATION || marker.session != id {
+        return Examined::Unrelated;
+    }
+    if marker.user != user {
+        return Examined::Foreign;
+    }
+    // A session locks its file before it writes the marker and keeps it
+    // locked until its process ends, so a lock this scan can take belongs
+    // to a session whose process is gone, whatever its process ID now
+    // names.
+    let Ok(lock) = dir
+        .open_with(
+            LOCK_FILE,
+            OpenOptions::new().read(true).follow(FollowSymlinks::No),
+        )
+        .map(cap_std::fs::File::into_std)
+    else {
+        return Examined::Unrelated;
+    };
+    if lock.try_lock().is_err() {
+        // Locked by its running process, or a file system without locks,
+        // where a running session cannot be told apart.
+        return Examined::Active;
+    }
+    let Ok(entries) = dir.entries() else {
+        return Examined::Unexamined;
+    };
+    let mut copies = Vec::new();
+    for (index, entry) in entries.enumerate() {
+        if index >= limits.entries || copies.len() >= limits.copies || expired() {
+            return Examined::Unexamined;
+        }
+        let Ok(entry) = entry else {
+            return Examined::Unexamined;
+        };
+        let file_name = entry.file_name();
+        let Some(directory) = file_name
+            .to_str()
+            .filter(|name| name.starts_with(COPY_PREFIX))
+        else {
+            continue;
+        };
+        match dir.symlink_metadata(directory) {
+            Ok(metadata) if metadata.is_dir() && !private::is_link(&metadata) => {}
+            // A link or a stray file is removed with the session.
+            Ok(_) => continue,
+            Err(_) => return Examined::Unexamined,
+        }
+        match found_copy(&dir, directory, limits, hash_budget) {
+            Ok(Some(found)) => copies.push(found),
+            Ok(None) => {}
+            Err(()) => return Examined::Unexamined,
+        }
+    }
+    let Ok(root) = root.try_clone() else {
+        return Examined::Unexamined;
+    };
+    Examined::Abandoned(AbandonedSession {
+        root,
+        root_path: session.root().to_path_buf(),
+        name: name.to_owned(),
+        dir: Some(dir),
+        lock: Some(lock),
+        pid: marker.pid,
+        started: marker.started,
+        copies,
+    })
+}
+
+/// The copy in `directory` of a session folder, if it is worth keeping.
+/// `Err` when it could not be examined.
+fn found_copy(
+    dir: &Dir,
+    directory: &str,
+    limits: &ScanLimits,
+    hash_budget: &mut u64,
+) -> Result<Option<FoundCopy>, ()> {
+    let folder = dir.open_dir_nofollow(directory).map_err(|_| ())?;
+    let Some(payload) = find_payload(&folder, limits)? else {
+        // Nothing was written, or the other application removed it.
+        return Ok(None);
+    };
+    let record = match read_bounded(&folder, Path::new(RECORD_FILE), limits.record_bytes) {
+        // A copy gets its record before it is handed to any application,
+        // so a copy without one was never opened: it is partial output.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => None,
+        Ok(bytes) => serde_json::from_slice::<CopyRecord>(&bytes)
+            .ok()
+            .filter(|record| record.format == RECORD_FORMAT),
+    };
+    let Some(record) = record else {
+        // A record of another format, or one that cannot be read: its file
+        // may be work, and is treated as private.
+        let size = folder
+            .symlink_metadata(&payload)
+            .map_or(0, |metadata| metadata.len());
+        return Ok(Some(FoundCopy {
+            sensitive: true,
+            source: None,
+            source_missing: false,
+            name: None,
+            entry: None,
+            generation: None,
+            state: FoundState::Unverified,
+            size,
+            directory: directory.to_owned(),
+            payload,
+        }));
+    };
+    let written = &record.written;
+    let hash = written.sha256.is_some() && written.size <= *hash_budget;
+    if hash {
+        *hash_budget -= written.size;
+    }
+    let source = crate::settings::decode_native_path(&record.source);
+    let source_missing = source.as_ref().is_some_and(|source| {
+        matches!(std::fs::symlink_metadata(source), Err(error) if error.kind() == io::ErrorKind::NotFound)
+    });
+    let state = match compare(&folder, &payload, written, hash) {
+        Ok(CopyState::Missing) => return Ok(None),
+        Ok(CopyState::Modified) => FoundState::Changed,
+        Ok(CopyState::Unmodified) if written.sha256.is_some() && !hash => FoundState::Unverified,
+        Ok(CopyState::Unmodified) if source_missing || source.is_none() => FoundState::Unchanged,
+        // The archive still has it.
+        Ok(CopyState::Unmodified) => return Ok(None),
+        Err(_) => FoundState::Unverified,
+    };
+    let size = folder
+        .symlink_metadata(&payload)
+        .map_or(written.size, |metadata| metadata.len());
+    Ok(Some(FoundCopy {
+        sensitive: record.sensitive,
+        source,
+        source_missing,
+        name: if record.sensitive { None } else { record.name },
+        entry: Some(record.entry),
+        generation: Some(record.generation),
+        state,
+        size,
+        directory: directory.to_owned(),
+        payload,
+    }))
+}
+
+/// The first regular file below the copy's payload folder, never following
+/// a link. `Err` when the folder is larger than the limits.
+fn find_payload(folder: &Dir, limits: &ScanLimits) -> Result<Option<PathBuf>, ()> {
+    let Ok(start) = folder.open_dir_nofollow(PAYLOAD_DIR) else {
+        return Ok(None);
+    };
+    let mut stack = vec![(start, PathBuf::from(PAYLOAD_DIR), 0_usize)];
+    let mut read = 0_usize;
+    while let Some((dir, path, depth)) = stack.pop() {
+        for entry in dir.entries().map_err(|_| ())? {
+            read += 1;
+            if read > limits.entries {
+                return Err(());
+            }
+            let entry = entry.map_err(|_| ())?;
+            let name = entry.file_name();
+            let metadata = dir.symlink_metadata(&name).map_err(|_| ())?;
+            if private::is_link(&metadata) {
+                continue;
+            }
+            if metadata.is_file() {
+                return Ok(Some(path.join(&name)));
+            }
+            if metadata.is_dir() {
+                if depth >= limits.depth {
+                    return Err(());
+                }
+                let child = dir.open_dir_nofollow(&name).map_err(|_| ())?;
+                stack.push((child, path.join(&name), depth + 1));
+            }
+        }
+    }
+    Ok(None)
+}
+
+impl std::fmt::Debug for FoundCopy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut debug = f.debug_struct("FoundCopy");
+        debug
+            .field("sensitive", &self.sensitive)
+            .field("source", &self.source)
+            .field("source_missing", &self.source_missing)
+            .field("name", &self.name)
+            .field("entry", &self.entry)
+            .field("generation", &self.generation)
+            .field("state", &self.state)
+            .field("size", &self.size)
+            .field("directory", &self.directory);
+        // The payload's path holds the entry's name.
+        if !self.sensitive {
+            debug.field("payload", &self.payload);
+        }
+        debug.finish()
+    }
+}
+
+impl FoundCopy {
+    /// How a recovery prompt refers to this copy: its name for an ordinary
+    /// copy, never for one from an encrypted archive.
+    pub fn file_name(&self) -> Option<&std::ffi::OsStr> {
+        if self.sensitive {
+            None
+        } else {
+            self.payload.file_name()
+        }
+    }
+
+    fn describe(&self) -> String {
+        let archive = self
+            .source
+            .as_deref()
+            .and_then(Path::file_name)
+            .map_or_else(
+                || "an unknown archive".to_owned(),
+                |name| format!("“{}”", name.to_string_lossy()),
+            );
+        match (&self.name, self.sensitive) {
+            (Some(name), false) => format!("“{name}” from {archive}"),
+            _ => format!("a decrypted file from {archive}"),
+        }
+    }
+}
+
+impl AbandonedSession {
+    /// The session folder's name, which holds no file name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Delete everything the session left. The recursive removal works
+    /// through handles opened inside the recovery root and never follows a
+    /// link, so it cannot reach anything outside the session's folder. The
+    /// marker goes last, so a failed removal is found again next time.
+    pub fn discard(mut self) -> Result<(), String> {
+        let Some(dir) = self.dir.take() else {
+            return Ok(());
+        };
+        let mut failed = 0_usize;
+        let mut reason = None;
+        if let Ok(entries) = dir.entries() {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name == LOCK_FILE || name == MARKER_FILE {
+                    continue;
+                }
+                let result = match dir.symlink_metadata(&name) {
+                    Ok(metadata) if metadata.is_dir() && !private::is_link(&metadata) => {
+                        dir.remove_dir_all(&name)
+                    }
+                    Ok(_) => dir.remove_file_or_symlink(&name),
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = result {
+                    failed += 1;
+                    reason.get_or_insert_with(|| {
+                        if private::locked(&error) {
+                            "another app has a file open".to_owned()
+                        } else {
+                            error.to_string()
+                        }
+                    });
+                }
+            }
+        }
+        if failed > 0 {
+            return Err(format!(
+                "{failed} item(s) of an abandoned session could not be removed: {}",
+                reason.unwrap_or_default()
+            ));
+        }
+        let _ = dir.remove_file(MARKER_FILE);
+        drop(dir);
+        drop(self.lock.take());
+        self.root
+            .remove_dir_all(&self.name)
+            .map_err(|error| format!("an abandoned session folder could not be removed: {error}"))
+    }
+
+    /// Move every copy worth keeping into `folder`, under its own name, or
+    /// with " (recovered)" added where that name is taken; nothing in
+    /// `folder` is replaced. When everything was moved, the session's
+    /// folder is removed.
+    pub fn recover_into(mut self, folder: &Path) -> Recovered {
+        let mut recovered = Recovered::default();
+        let Some(dir) = self.dir.as_ref() else {
+            return recovered;
+        };
+        let session_path = self.root_path.join(&self.name);
+        for copy in &self.copies {
+            match recover_one(dir, &session_path, copy, folder) {
+                Ok(path) => recovered.moved.push(path),
+                Err(error) => recovered
+                    .failed
+                    .push(format!("{} could not be moved: {error}", copy.describe())),
+            }
+        }
+        if recovered.failed.is_empty() {
+            self.copies.clear();
+            match self.discard() {
+                Ok(()) => recovered.removed = true,
+                Err(problem) => recovered.failed.push(problem),
+            }
+        }
+        recovered
+    }
+}
+
+fn recover_one(
+    dir: &Dir,
+    session_path: &Path,
+    copy: &FoundCopy,
+    folder: &Path,
+) -> io::Result<PathBuf> {
+    let copy_folder = dir.open_dir_nofollow(&copy.directory)?;
+    let metadata = copy_folder.symlink_metadata(&copy.payload)?;
+    if private::is_link(&metadata) || !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "it is no longer a regular file",
+        ));
+    }
+    let source = session_path.join(&copy.directory).join(&copy.payload);
+    let name = copy
+        .payload
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "it has no name"))?;
+    for attempt in 0..100 {
+        let target = folder.join(recovered_name(name, attempt));
+        // A hard link never replaces a file; across volumes the bytes are
+        // copied into a file created only if the name is free.
+        let placed = match std::fs::hard_link(&source, &target) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => copy_exclusive(&copy_folder, &copy.payload, &target),
+            Ok(()) => Ok(()),
+        };
+        match placed {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+            Ok(()) => {
+                copy_folder.remove_file(&copy.payload)?;
+                return Ok(target);
+            }
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "every recovered name is taken",
+    ))
+}
+
+fn copy_exclusive(folder: &Dir, payload: &Path, target: &Path) -> io::Result<()> {
+    let mut input = folder
+        .open_with(
+            payload,
+            OpenOptions::new().read(true).follow(FollowSymlinks::No),
+        )?
+        .into_std();
+    let mut output = std::fs::File::create_new(target)?;
+    let copied = io::copy(&mut input, &mut output).and_then(|_| crate::durable::sync_all(&output));
+    if let Err(error) = copied {
+        drop(output);
+        let _ = std::fs::remove_file(target);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// `notes.txt`, then `notes (recovered).txt`, `notes (recovered 2).txt`.
+fn recovered_name(name: &std::ffi::OsStr, attempt: usize) -> std::ffi::OsString {
+    if attempt == 0 {
+        return name.to_owned();
+    }
+    let path = Path::new(name);
+    let stem = path.file_stem().unwrap_or(name);
+    let mut renamed = stem.to_owned();
+    renamed.push(if attempt == 1 {
+        " (recovered)".to_owned()
+    } else {
+        format!(" (recovered {attempt})")
+    });
+    if let Some(extension) = path.extension() {
+        renamed.push(".");
+        renamed.push(extension);
+    }
+    renamed
+}

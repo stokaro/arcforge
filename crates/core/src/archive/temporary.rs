@@ -1,0 +1,74 @@
+//! Temporary work that a running desktop session owns, and its recovery
+//! after a crash (#39).
+//!
+//! Every file ArcForge hands to another application lives under one private
+//! recovery root in the system's temporary folder, `arcforge-<uid>` on macOS
+//! and Linux and `arcforge-sessions` on Windows. The root and everything in
+//! it are accessible only to the current user: mode 0700 on macOS and
+//! Linux, with inherited ACL entries cleared on macOS, and on Windows a
+//! protected access list that grants only the current user, inherited by
+//! what is created inside.
+//!
+//! ```text
+//! <recovery root>/
+//!   session-<32 hex digits>/   one per running process
+//!     session.lock             locked for the life of the process
+//!     session.json             ownership marker, written after the lock
+//!     copy-<n>/                one per temporary copy
+//!       copy.json              recovery record, written after the payload
+//!       entry/<archive path>   the file the other application opens
+//! ```
+//!
+//! A session is active while its lock is held. The system releases the lock
+//! when the process ends, however it ends, so a later session can tell an
+//! abandoned session from a running one without trusting a process ID that
+//! may have been reused. The marker records the process ID, when the
+//! session started, the user and a random session ID; a startup scan never
+//! touches a session whose marker names another user or another session,
+//! whose lock is held, or whose path is a link.
+//!
+//! A copy of an entry of an encrypted archive, or of any entry of an archive
+//! whose names are encrypted, is sensitive. Its record holds the archive's
+//! path, the entry's ID and the document generation, never the password
+//! and never the entry's name. The payload itself keeps the entry's name,
+//! so the other application can recognize its type; it is inside the
+//! private root and is never listed by name in a recovery prompt.
+
+mod copy;
+mod private;
+mod scan;
+mod session;
+#[cfg(test)]
+mod tests;
+
+pub use copy::{
+    CopyOrigin, CopyState, Released, RemoveFailure, Sensitivity, TemporaryCopy, Unkept, Unremoved,
+};
+pub use scan::{AbandonedSession, FoundCopy, FoundState, Recovered, RecoveryScan, ScanLimits};
+pub use session::{Session, SessionError, recovery_root};
+
+/// The format of `session.json` and `copy.json`. A record of another format
+/// is never taken as one of this version's.
+const RECORD_FORMAT: u32 = 1;
+
+/// The largest copy whose SHA-256 is recorded when it is written and checked
+/// before it is removed. A larger copy is compared by size, modification
+/// time and file identity.
+const HASH_LIMIT: u64 = 512 * 1024 * 1024;
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
+}
+
+/// Milliseconds since the Unix epoch, for records.
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
+}

@@ -1,0 +1,939 @@
+//! Private session folders, temporary copies and the recovery scan (#39).
+
+use std::fs;
+use std::io::{BufRead as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use cap_std::ambient_authority;
+use cap_std::fs::Dir;
+
+use super::copy::{CopyRecord, PAYLOAD_DIR, RECORD_FILE, observe};
+use super::session::{LOCK_FILE, MARKER_FILE, Marker};
+use super::*;
+use crate::archive::{
+    ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken,
+    DownloadMarkOutcome, FilenamePolicy, open_archive, open_archive_with_password,
+};
+
+/// The password of the encrypted archives here, and a name inside them.
+/// Neither may appear in a record, a marker or a debug string.
+const SENTINEL: &str = "sentinel-39c1-Пароль";
+const SECRET_NAME: &str = "plaintext-secret-Ωmega.txt";
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+/// A folder of its own for one test, removed afterwards.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        let path = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!(
+                "arcforge-temporary-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn root(&self) -> PathBuf {
+        self.0.join("root")
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn zip_with(path: &Path, files: &[(&str, &[u8])]) {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, data) in files {
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(data).unwrap();
+    }
+    fs::write(path, writer.finish().unwrap().into_inner()).unwrap();
+}
+
+fn open(path: &Path) -> ArchiveSnapshot {
+    open_archive(
+        path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+}
+
+/// A RAR 5 archive with the sentinel password; `headers` also encrypts
+/// the names. The first file is encrypted, the second is not.
+fn encrypted_rar(path: &Path, headers: bool) -> ArchiveSnapshot {
+    let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar50)
+        .password(Some(SENTINEL.as_bytes().to_vec()))
+        .header_encryption(headers)
+        .store(true);
+    builder
+        .add_bytes(
+            SECRET_NAME.as_bytes().to_vec(),
+            b"decrypted payload".to_vec(),
+            None,
+            Some(0o644),
+        )
+        .unwrap();
+    fs::write(path, builder.to_bytes().unwrap()).unwrap();
+    open_archive_with_password(
+        path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+        Some(&ArchivePassword::new(SENTINEL.into()).unwrap()),
+    )
+    .unwrap()
+}
+
+fn copy_of(session: &Arc<Session>, snapshot: &ArchiveSnapshot, entry: u64) -> TemporaryCopy {
+    let (copy, mark) = session
+        .copy_entry(
+            snapshot,
+            entry,
+            CopyOrigin {
+                document: 7,
+                generation: 3,
+            },
+            &CancellationToken::new(),
+            |_| Ok(()),
+        )
+        .unwrap();
+    assert_ne!(mark, DownloadMarkOutcome::NotStored);
+    copy
+}
+
+/// Every byte under `folder` except the payload folders: the markers and
+/// records a crash leaves behind.
+fn metadata_bytes(folder: &Path) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut stack = vec![folder.to_path_buf()];
+    while let Some(path) = stack.pop() {
+        for entry in fs::read_dir(&path).unwrap() {
+            let entry = entry.unwrap();
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() && entry.file_name() != PAYLOAD_DIR {
+                stack.push(entry.path());
+            } else if kind.is_file() {
+                bytes.extend(fs::read(entry.path()).unwrap());
+            }
+        }
+    }
+    bytes
+}
+
+fn contains(haystack: &[u8], needle: &str) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle.as_bytes())
+}
+
+fn copy_folders(session: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(session)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("copy-"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Write a session folder by hand, as a process that crashed would have
+/// left it. With `locked`, the lock is held as by a running process.
+fn fake_session(root: &Path, id: &str, user: &str, locked: bool) -> (PathBuf, Option<fs::File>) {
+    let path = root.join(format!("session-{id}"));
+    fs::create_dir(&path).unwrap();
+    let lock = fs::File::create(path.join(LOCK_FILE)).unwrap();
+    let lock = locked.then(|| {
+        lock.try_lock().unwrap();
+        lock
+    });
+    let marker = Marker {
+        format: 1,
+        application: "ArcForge".into(),
+        session: id.into(),
+        // A process ID that may now name any process, or none.
+        pid: 4_000_000,
+        started: 1_700_000_000_000,
+        user: user.into(),
+    };
+    fs::write(path.join(MARKER_FILE), serde_json::to_vec(&marker).unwrap()).unwrap();
+    (path, lock)
+}
+
+/// Add a copy of `bytes` from `source` to a fake session; `edit` changes
+/// it after its record is written.
+fn fake_copy(session: &Path, number: u32, source: &Path, bytes: &[u8], edit: Option<&[u8]>) {
+    let folder = session.join(format!("copy-{number}"));
+    fs::create_dir_all(folder.join(PAYLOAD_DIR).join("docs")).unwrap();
+    let relative = Path::new(PAYLOAD_DIR).join("docs/notes.txt");
+    fs::write(folder.join(&relative), bytes).unwrap();
+    let dir = Dir::open_ambient_dir(&folder, ambient_authority()).unwrap();
+    let record = CopyRecord {
+        format: 1,
+        sensitive: false,
+        source: crate::settings::encode_native_path(source),
+        revision: "0".repeat(64),
+        entry: 0,
+        name: Some("docs/notes.txt".into()),
+        document: 1,
+        generation: 1,
+        created: 1_700_000_000_000,
+        written: observe(&dir, &relative, true).unwrap(),
+        retained: false,
+    };
+    fs::write(
+        folder.join(RECORD_FILE),
+        serde_json::to_vec(&record).unwrap(),
+    )
+    .unwrap();
+    if let Some(edit) = edit {
+        fs::write(folder.join(&relative), edit).unwrap();
+    }
+}
+
+fn user() -> String {
+    super::private::current_user().unwrap()
+}
+
+#[cfg(unix)]
+fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+#[test]
+fn a_session_owns_a_private_folder_with_a_locked_marker() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    assert!(session.path().starts_with(scratch.root()));
+    let marker: Marker =
+        serde_json::from_slice(&fs::read(session.path().join(MARKER_FILE)).unwrap()).unwrap();
+    assert_eq!(marker.pid, std::process::id());
+    assert_eq!(marker.user, user());
+    assert_eq!(marker.application, "ArcForge");
+    assert_eq!(
+        session.path().file_name().unwrap().to_str().unwrap(),
+        format!("session-{}", marker.session)
+    );
+    assert_eq!(marker.session.len(), 32);
+    // The lock is held: another handle cannot take it.
+    let lock = fs::File::open(session.path().join(LOCK_FILE)).unwrap();
+    assert!(lock.try_lock().is_err());
+    #[cfg(unix)]
+    {
+        assert_eq!(mode(&scratch.root()), 0o700);
+        assert_eq!(mode(session.path()), 0o700);
+    }
+    let path = session.path().to_path_buf();
+    drop(session);
+    assert!(!path.exists(), "an empty session removes its folder");
+    assert!(scratch.root().is_dir(), "the shared root stays");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_foreign_or_open_root_is_refused_or_made_private() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let scratch = Scratch::new();
+    let elsewhere = scratch.0.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, scratch.root()).unwrap();
+    assert!(matches!(
+        Session::start(&scratch.root()),
+        Err(SessionError::NotPrivate { .. })
+    ));
+    assert_eq!(
+        fs::read_dir(&elsewhere).unwrap().count(),
+        0,
+        "nothing written through the link"
+    );
+    fs::remove_file(scratch.root()).unwrap();
+
+    fs::write(scratch.root(), b"a file").unwrap();
+    assert!(matches!(
+        Session::start(&scratch.root()),
+        Err(SessionError::NotPrivate { .. })
+    ));
+    fs::remove_file(scratch.root()).unwrap();
+
+    // An own root that others can enter is made private again.
+    fs::create_dir(scratch.root()).unwrap();
+    fs::set_permissions(scratch.root(), fs::Permissions::from_mode(0o777)).unwrap();
+    let session = Session::start(&scratch.root()).unwrap();
+    assert_eq!(mode(&scratch.root()), 0o700);
+    drop(session);
+
+    // A root another account owns is never used. Only a superuser can
+    // give it away, so this part runs where the tests run as root.
+    if rustix::process::geteuid().is_root() {
+        let foreign = scratch.0.join("foreign");
+        fs::create_dir(&foreign).unwrap();
+        rustix::fs::chown(&foreign, Some(rustix::process::Uid::from_raw(65534)), None).unwrap();
+        assert!(matches!(
+            Session::start(&foreign),
+            Err(SessionError::NotPrivate { .. })
+        ));
+    }
+}
+
+#[test]
+fn a_copy_is_private_and_its_record_names_the_archive_entry_and_generation() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("docs/notes.txt", b"ordinary text")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    assert_eq!(copy.sensitivity(), Sensitivity::Ordinary);
+    assert!(copy.path().ends_with("docs/notes.txt"));
+    assert!(copy.path().starts_with(session.path()));
+    assert_eq!(fs::read(copy.path()).unwrap(), b"ordinary text");
+    assert_eq!(
+        copy.origin(),
+        CopyOrigin {
+            document: 7,
+            generation: 3
+        }
+    );
+    assert_eq!(session.held_bytes(), 13);
+    let folder = session.path().join(&copy_folders(session.path())[0]);
+    let record: CopyRecord =
+        serde_json::from_slice(&fs::read(folder.join(RECORD_FILE)).unwrap()).unwrap();
+    assert_eq!(
+        crate::settings::decode_native_path(&record.source).as_deref(),
+        Some(archive.as_path())
+    );
+    assert_eq!(record.entry, 0);
+    assert_eq!(record.generation, 3);
+    assert_eq!(record.revision, snapshot.metadata_revision);
+    assert_eq!(record.name.as_deref(), Some("docs/notes.txt"));
+    assert_eq!(record.written.size, 13);
+    assert!(record.written.sha256.is_some());
+    #[cfg(unix)]
+    {
+        assert_eq!(mode(&folder), 0o700);
+        assert_eq!(
+            mode(copy.path()) & 0o077,
+            0,
+            "only the owner reads the copy"
+        );
+    }
+    copy.remove().unwrap();
+    assert!(!folder.exists());
+    assert_eq!(session.held_bytes(), 0);
+}
+
+#[test]
+fn copies_from_encrypted_archives_are_sensitive_and_no_record_holds_a_secret() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    for headers in [false, true] {
+        let archive = scratch.0.join(format!("locked-{headers}.rar"));
+        let snapshot = encrypted_rar(&archive, headers);
+        assert!(snapshot.entries[0].encrypted);
+        let copy = copy_of(&session, &snapshot, 0);
+        assert_eq!(
+            copy.sensitivity(),
+            Sensitivity::Sensitive,
+            "headers {headers}"
+        );
+        assert_eq!(fs::read(copy.path()).unwrap(), b"decrypted payload");
+        // Changed in another app, so it is worth recovering.
+        fs::write(copy.path(), b"decrypted and edited").unwrap();
+        let debug = format!("{copy:?} {session:?}");
+        assert!(
+            !debug.contains(SECRET_NAME) && !debug.contains(SENTINEL),
+            "{debug}"
+        );
+        // The copy's own name stays, so the other app can recognize it;
+        // nothing else ArcForge wrote holds the name or the password.
+        let written = metadata_bytes(&scratch.root());
+        assert!(!contains(&written, SENTINEL));
+        assert!(!contains(&written, SECRET_NAME));
+        assert!(!contains(&written, "plaintext-secret"));
+        copy.retain().unwrap();
+    }
+    // The records left for recovery say only what the scan needs.
+    let path = session.path().to_path_buf();
+    drop(session);
+    let later = Session::start(&scratch.root()).unwrap();
+    let scan = later.scan(&ScanLimits::default(), &CancellationToken::new());
+    let [found] = scan.sessions.as_slice() else {
+        panic!("{scan:?}");
+    };
+    assert_eq!(found.copies.len(), 2);
+    for copy in &found.copies {
+        assert!(copy.sensitive);
+        assert!(copy.name.is_none());
+        assert!(copy.file_name().is_none());
+        assert_eq!(copy.entry, Some(0));
+    }
+    let debug = format!("{scan:?}");
+    assert!(
+        !debug.contains(SECRET_NAME) && !debug.contains(SENTINEL),
+        "{debug}"
+    );
+    let written = metadata_bytes(&scratch.root());
+    assert!(!contains(&written, SENTINEL) && !contains(&written, SECRET_NAME));
+    drop(scan);
+    assert!(path.exists());
+}
+
+#[test]
+fn release_removes_an_unmodified_copy_and_hands_back_a_changed_one() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("notes.txt", b"0123456789")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+
+    // Unmodified: removed.
+    let copy = copy_of(&session, &snapshot, 0);
+    assert_eq!(copy.state().unwrap(), CopyState::Unmodified);
+    assert!(matches!(copy.release(), Released::Removed));
+    assert!(copy_folders(session.path()).is_empty());
+
+    // Longer: changed.
+    let copy = copy_of(&session, &snapshot, 0);
+    fs::OpenOptions::new()
+        .append(true)
+        .open(copy.path())
+        .unwrap()
+        .write_all(b" more")
+        .unwrap();
+    let Released::Changed(copy) = copy.release() else {
+        panic!("a longer file changed");
+    };
+    copy.remove().unwrap();
+
+    // Same size and modification time, other bytes: the hash tells.
+    let copy = copy_of(&session, &snapshot, 0);
+    let modified = fs::metadata(copy.path()).unwrap().modified().unwrap();
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(copy.path())
+        .unwrap();
+    (&file).write_all(b"ABCDEFGHIJ").unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    assert_eq!(copy.state().unwrap(), CopyState::Modified);
+    copy.remove().unwrap();
+
+    // Saved by replacing the file with the same bytes and time: another
+    // file identity.
+    let copy = copy_of(&session, &snapshot, 0);
+    let modified = fs::metadata(copy.path()).unwrap().modified().unwrap();
+    let replacement = copy.path().with_file_name("saved.tmp");
+    fs::write(&replacement, b"0123456789").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&replacement)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    fs::rename(&replacement, copy.path()).unwrap();
+    assert_eq!(copy.state().unwrap(), CopyState::Modified);
+    copy.remove().unwrap();
+
+    // Deleted by the other app: nothing to keep.
+    let copy = copy_of(&session, &snapshot, 0);
+    fs::remove_file(copy.path()).unwrap();
+    assert_eq!(copy.state().unwrap(), CopyState::Missing);
+    assert!(matches!(copy.release(), Released::Removed));
+
+    // Unmodified, but the archive is gone: the only copy left.
+    let copy = copy_of(&session, &snapshot, 0);
+    fs::remove_file(&archive).unwrap();
+    let Released::SourceMissing(copy) = copy.release() else {
+        panic!("the only copy is not deleted silently");
+    };
+    copy.remove().unwrap();
+    assert!(copy_folders(session.path()).is_empty());
+    assert_eq!(session.held_bytes(), 0);
+}
+
+#[test]
+fn keep_moves_a_changed_copy_where_the_user_chose() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("notes.txt", b"draft")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    fs::write(copy.path(), b"edited in another app").unwrap();
+    let destination = scratch.0.join("kept.txt");
+    // The save panel already asked whether to replace this file.
+    fs::write(&destination, b"older").unwrap();
+    assert_eq!(copy.keep_at(&destination).unwrap(), destination);
+    assert_eq!(fs::read(&destination).unwrap(), b"edited in another app");
+    assert!(copy_folders(session.path()).is_empty());
+}
+
+#[test]
+fn a_copy_dropped_without_a_decision_is_removed_only_when_unmodified() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("a.txt", b"first"), ("b.txt", b"second")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let unmodified = copy_of(&session, &snapshot, 0);
+    let changed = copy_of(&session, &snapshot, 1);
+    fs::write(changed.path(), b"changed").unwrap();
+    // Normal exit: the unmodified copy is removed as before.
+    let unmodified_path = unmodified.path().to_path_buf();
+    drop(unmodified);
+    assert!(!unmodified_path.exists());
+    drop(changed);
+    let [folder] = copy_folders(session.path()).try_into().unwrap();
+    let record: CopyRecord =
+        serde_json::from_slice(&fs::read(session.path().join(&folder).join(RECORD_FILE)).unwrap())
+            .unwrap();
+    assert!(record.retained);
+    let path = session.path().to_path_buf();
+    drop(session);
+    assert!(path.join(MARKER_FILE).exists(), "kept for the next session");
+
+    let later = Session::start(&scratch.root()).unwrap();
+    let mut scan = later.scan(&ScanLimits::default(), &CancellationToken::new());
+    let session = scan.sessions.pop().unwrap();
+    let [found] = session.copies.as_slice() else {
+        panic!("one copy to recover");
+    };
+    assert_eq!(found.state, FoundState::Changed);
+    assert_eq!(found.name.as_deref(), Some("b.txt"));
+    assert_eq!(found.file_name(), Some(std::ffi::OsStr::new("b.txt")));
+    let recovered_into = scratch.0.join("recovered");
+    fs::create_dir(&recovered_into).unwrap();
+    fs::write(recovered_into.join("b.txt"), b"a file of the user").unwrap();
+    let recovered = session.recover_into(&recovered_into);
+    assert!(recovered.failed.is_empty(), "{recovered:?}");
+    assert!(recovered.removed);
+    assert_eq!(recovered.moved, [recovered_into.join("b (recovered).txt")]);
+    assert_eq!(
+        fs::read(recovered_into.join("b.txt")).unwrap(),
+        b"a file of the user"
+    );
+    assert_eq!(fs::read(&recovered.moved[0]).unwrap(), b"changed");
+    assert!(!path.exists());
+}
+
+/// Run in a child process by `a_killed_process_leaves_work_the_next_session_recovers`:
+/// start a session, open a copy, change it and wait to be killed.
+#[test]
+fn helper_session_process() {
+    let (Some(root), Some(archive)) = (
+        std::env::var_os("ARCFORGE_TEMPORARY_HELPER_ROOT"),
+        std::env::var_os("ARCFORGE_TEMPORARY_HELPER_ARCHIVE"),
+    ) else {
+        return;
+    };
+    let session = Session::start(Path::new(&root)).unwrap();
+    let snapshot = open(Path::new(&archive));
+    let copy = copy_of(&session, &snapshot, 0);
+    fs::write(copy.path(), b"unsaved work").unwrap();
+    println!("READY {}", session.path().display());
+    std::io::stdout().flush().unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(120));
+    drop(copy);
+}
+
+#[test]
+fn a_killed_process_leaves_work_the_next_session_recovers() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("notes.txt", b"saved work")]);
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "archive::temporary::tests::helper_session_process",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("ARCFORGE_TEMPORARY_HELPER_ROOT", scratch.root())
+        .env("ARCFORGE_TEMPORARY_HELPER_ARCHIVE", &archive)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    let session_path = loop {
+        let line = lines.next().expect("the helper said it was ready").unwrap();
+        // The test harness prints its own text before the line.
+        if let Some((_, path)) = line.split_once("READY ") {
+            break PathBuf::from(path);
+        }
+    };
+    // While the helper runs, its session is active and untouched.
+    let observer = Session::start(&scratch.root()).unwrap();
+    let scan = observer.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert!(scan.sessions.is_empty());
+    assert_eq!(scan.active, 1);
+    drop(scan);
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let mut scan = observer.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert_eq!(scan.active, 0, "{scan:?}");
+    let abandoned = scan
+        .sessions
+        .pop()
+        .expect("the killed session is abandoned");
+    assert_eq!(abandoned.name(), session_path.file_name().unwrap());
+    let [found] = abandoned.copies.as_slice() else {
+        panic!("its changed copy is found");
+    };
+    assert_eq!(found.state, FoundState::Changed);
+    assert_eq!(found.source.as_deref(), Some(archive.as_path()));
+    // A second scanner meanwhile sees it locked, as if it were active.
+    let other = Session::start(&scratch.root()).unwrap();
+    let second = other.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert!(second.sessions.is_empty());
+    assert!(second.active >= 1);
+    drop(second);
+    abandoned.discard().unwrap();
+    assert!(!session_path.exists());
+}
+
+#[test]
+fn fake_ownership_records_decide_what_a_scan_may_touch() {
+    let scratch = Scratch::new();
+    let root = scratch.root();
+    let session = Session::start(&root).unwrap();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("docs/notes.txt", b"saved")]);
+    let me = user();
+
+    // Abandoned, with a changed copy: offered.
+    let (abandoned, _) = fake_session(&root, &"a".repeat(32), &me, false);
+    fake_copy(&abandoned, 1, &archive, b"saved", Some(b"changed"));
+    fake_copy(&abandoned, 2, &archive, b"saved", None);
+    // Abandoned, with only an unchanged copy of an existing archive: cleared.
+    let (cleared, _) = fake_session(&root, &"b".repeat(32), &me, false);
+    fake_copy(&cleared, 1, &archive, b"saved", None);
+    // Running: its lock is held.
+    let (active, _held) = fake_session(&root, &"c".repeat(32), &me, true);
+    fake_copy(&active, 1, &archive, b"saved", Some(b"changed"));
+    // Another user's marker.
+    let (foreign, _) = fake_session(&root, &"d".repeat(32), "another-user", false);
+    fake_copy(&foreign, 1, &archive, b"saved", Some(b"changed"));
+    // A marker for another folder.
+    let (mismatched, _) = fake_session(&root, &"e".repeat(32), &me, false);
+    fs::rename(
+        &mismatched,
+        root.join(format!("session-{}", "f".repeat(32))),
+    )
+    .unwrap();
+    // No marker, an unrelated prefix, a bad ID and a file.
+    fs::create_dir(root.join(format!("session-{}", "0".repeat(32)))).unwrap();
+    fs::create_dir(root.join("other-app-cache")).unwrap();
+    fs::create_dir(root.join("session-NOTHEX")).unwrap();
+    fs::write(root.join(format!("session-{}", "1".repeat(32))), b"a file").unwrap();
+    // Just outside the root, a save stage of the archive must never be
+    // touched by a sweep.
+    let stage = scratch.0.join(".arcforge-save-0123");
+    fs::create_dir(&stage).unwrap();
+    fs::write(stage.join("report.zip"), b"verified, unpublished").unwrap();
+
+    let mut scan = session.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert_eq!(scan.cleared, 1, "{scan:?}");
+    assert_eq!(scan.active, 1);
+    assert_eq!(scan.foreign, 1);
+    assert!(scan.unrelated >= 5, "{scan:?}");
+    assert!(!scan.incomplete);
+    assert!(!cleared.exists());
+    let found = scan.sessions.pop().unwrap();
+    assert!(scan.sessions.is_empty());
+    let [copy] = found.copies.as_slice() else {
+        panic!("only the changed copy is worth keeping: {found:?}");
+    };
+    assert_eq!(copy.state, FoundState::Changed);
+    found.discard().unwrap();
+    assert!(!abandoned.exists());
+    for kept in [&active, &foreign] {
+        assert!(
+            kept.join("copy-1/entry/docs/notes.txt").exists(),
+            "{kept:?}"
+        );
+    }
+    assert!(
+        root.join(format!("session-{}", "f".repeat(32)))
+            .join(MARKER_FILE)
+            .exists()
+    );
+    assert!(root.join("other-app-cache").is_dir());
+    assert!(root.join("session-NOTHEX").is_dir());
+    assert_eq!(
+        fs::read(stage.join("report.zip")).unwrap(),
+        b"verified, unpublished"
+    );
+    assert!(
+        session.path().join(MARKER_FILE).exists(),
+        "the scanner's own session"
+    );
+}
+
+#[test]
+fn an_unchanged_copy_of_a_missing_archive_is_offered_not_cleared() {
+    let scratch = Scratch::new();
+    let root = scratch.root();
+    let session = Session::start(&root).unwrap();
+    let gone = scratch.0.join("gone.zip");
+    let (abandoned, _) = fake_session(&root, &"a".repeat(32), &user(), false);
+    fake_copy(&abandoned, 1, &gone, b"the only copy", None);
+    let scan = session.scan(&ScanLimits::default(), &CancellationToken::new());
+    let [found] = scan.sessions.as_slice() else {
+        panic!("{scan:?}");
+    };
+    let [copy] = found.copies.as_slice() else {
+        panic!("{found:?}");
+    };
+    assert_eq!(copy.state, FoundState::Unchanged);
+    assert!(copy.source_missing);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_never_followed_when_scanning_or_discarding() {
+    use std::os::unix::fs::symlink;
+
+    let scratch = Scratch::new();
+    let root = scratch.root();
+    let session = Session::start(&root).unwrap();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("docs/notes.txt", b"saved")]);
+    let me = user();
+
+    // A session folder swapped for a link to a folder that looks abandoned.
+    let outside = scratch.0.join("outside");
+    fs::create_dir(&outside).unwrap();
+    let (decoy, _) = fake_session(&outside, &"a".repeat(32), &me, false);
+    fake_copy(&decoy, 1, &archive, b"saved", Some(b"changed"));
+    symlink(&decoy, root.join(format!("session-{}", "a".repeat(32)))).unwrap();
+
+    // Inside an abandoned session: a payload swapped for a link to an
+    // outside file, and a payload folder swapped for a link to a folder.
+    let precious = scratch.0.join("precious.txt");
+    fs::write(&precious, b"user data").unwrap();
+    let (swapped, _) = fake_session(&root, &"b".repeat(32), &me, false);
+    fake_copy(&swapped, 1, &archive, b"saved", Some(b"changed"));
+    let payload = swapped.join("copy-1/entry/docs/notes.txt");
+    fs::remove_file(&payload).unwrap();
+    symlink(&precious, &payload).unwrap();
+    fake_copy(&swapped, 2, &archive, b"saved", Some(b"changed"));
+    fs::remove_dir_all(swapped.join("copy-2/entry")).unwrap();
+    symlink(&outside, swapped.join("copy-2/entry")).unwrap();
+    // A copy folder that is itself a link.
+    symlink(&outside, swapped.join("copy-3")).unwrap();
+
+    let scan = session.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert_eq!(scan.links, 1, "{scan:?}");
+    assert_eq!(scan.cleared, 1, "the swapped session held nothing to keep");
+    assert!(scan.sessions.is_empty());
+    assert!(!swapped.exists());
+    assert_eq!(fs::read(&precious).unwrap(), b"user data");
+    assert!(decoy.join("copy-1/entry/docs/notes.txt").exists());
+    assert!(decoy.join(MARKER_FILE).exists());
+    assert!(
+        root.join(format!("session-{}", "a".repeat(32)))
+            .is_symlink()
+    );
+}
+
+#[test]
+fn parallel_sessions_never_touch_each_other() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("notes.txt", b"shared")]);
+    let root = scratch.root();
+    let barrier = Arc::new(std::sync::Barrier::new(6));
+    let workers: Vec<_> = (0..6)
+        .map(|_| {
+            let (root, archive, barrier) = (root.clone(), archive.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                let session = Session::start(&root).unwrap();
+                let copy = copy_of(&session, &open(&archive), 0);
+                fs::write(copy.path(), b"changed in this session").unwrap();
+                barrier.wait();
+                let scan = session.scan(&ScanLimits::default(), &CancellationToken::new());
+                barrier.wait();
+                assert!(scan.sessions.is_empty(), "{scan:?}");
+                assert_eq!(scan.active, 5);
+                assert_eq!(fs::read(copy.path()).unwrap(), b"changed in this session");
+                copy.remove().unwrap();
+                session.path().to_path_buf()
+            })
+        })
+        .collect();
+    let paths: Vec<PathBuf> = workers
+        .into_iter()
+        .map(|worker| worker.join().unwrap())
+        .collect();
+    let mut unique = paths.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 6);
+    assert!(paths.iter().all(|path| !path.exists()));
+}
+
+#[test]
+fn a_full_temporary_volume_refuses_the_copy_and_keeps_nothing() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("notes.txt", b"payload")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let full = crate::archive::free_space::test_space::set(0);
+    let error = session
+        .copy_entry(
+            &snapshot,
+            0,
+            CopyOrigin::default(),
+            &CancellationToken::new(),
+            |_| Ok(()),
+        )
+        .unwrap_err();
+    drop(full);
+    assert!(
+        matches!(error, ArchiveError::InsufficientSpace { .. }),
+        "{error:?}"
+    );
+    assert!(copy_folders(session.path()).is_empty());
+    assert_eq!(session.held_bytes(), 0);
+}
+
+#[test]
+fn a_refused_or_canceled_copy_writes_nothing() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(
+        &archive,
+        &[("run.sh", b"#!/bin/sh"), ("notes.txt", b"text")],
+    );
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let refused = session.copy_entry(
+        &snapshot,
+        0,
+        CopyOrigin::default(),
+        &CancellationToken::new(),
+        |path| {
+            Err(ArchiveError::Unsupported(format!(
+                "{} runs",
+                path.display()
+            )))
+        },
+    );
+    assert!(matches!(refused, Err(ArchiveError::Unsupported(_))));
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let canceled = session.copy_entry(&snapshot, 1, CopyOrigin::default(), &cancel, |_| Ok(()));
+    assert!(
+        matches!(canceled, Err(ArchiveError::Cancelled)),
+        "{canceled:?}"
+    );
+    assert!(copy_folders(session.path()).is_empty());
+}
+
+#[test]
+fn a_scan_stops_at_its_limits_and_leaves_the_rest_untouched() {
+    let scratch = Scratch::new();
+    let root = scratch.root();
+    let session = Session::start(&root).unwrap();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("docs/notes.txt", b"saved")]);
+    let (abandoned, _) = fake_session(&root, &"a".repeat(32), &user(), false);
+    for number in 1..=3 {
+        fake_copy(&abandoned, number, &archive, b"saved", Some(b"changed"));
+    }
+    let limits = ScanLimits {
+        copies: 2,
+        ..ScanLimits::default()
+    };
+    let scan = session.scan(&limits, &CancellationToken::new());
+    assert!(scan.incomplete);
+    assert!(scan.sessions.is_empty());
+    assert_eq!(copy_folders(&abandoned).len(), 3);
+    // A copy larger than what is left to hash is not called unchanged.
+    let limits = ScanLimits {
+        hash_bytes: 0,
+        ..ScanLimits::default()
+    };
+    let (unhashed, _) = fake_session(&root, &"b".repeat(32), &user(), false);
+    fake_copy(&unhashed, 1, &archive, b"saved", None);
+    let scan = session.scan(&limits, &CancellationToken::new());
+    let states: Vec<FoundState> = scan
+        .sessions
+        .iter()
+        .flat_map(|session| session.copies.iter().map(|copy| copy.state))
+        .collect();
+    assert!(states.contains(&FoundState::Unverified), "{states:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_copy_another_app_holds_open_is_reported_and_removed_later() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("notes.txt", b"held")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    // FILE_SHARE_READ only, as an editor that keeps its file open does.
+    let held = fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(copy.path())
+        .unwrap();
+    let Err(unremoved) = copy.remove() else {
+        panic!("Windows refuses to delete a file another handle holds");
+    };
+    assert_eq!(unremoved.reason, RemoveFailure::Locked);
+    let Err(unkept) = unremoved.copy.keep_at(&scratch.0.join("kept.txt")) else {
+        panic!("nor to move it");
+    };
+    assert_eq!(unkept.reason, RemoveFailure::Locked);
+    drop(held);
+    unkept.copy.remove().unwrap();
+    assert!(copy_folders(session.path()).is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn reparse_points_in_the_root_are_never_followed() {
+    let scratch = Scratch::new();
+    let root = scratch.root();
+    let session = Session::start(&root).unwrap();
+    let outside = scratch.0.join("outside");
+    fs::create_dir(&outside).unwrap();
+    let (decoy, _) = fake_session(&outside, &"a".repeat(32), &user(), false);
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("docs/notes.txt", b"saved")]);
+    fake_copy(&decoy, 1, &archive, b"saved", Some(b"changed"));
+    // Creating a directory symbolic link needs Developer Mode or an
+    // elevated runner; without it there is nothing to test here.
+    if std::os::windows::fs::symlink_dir(&decoy, root.join(format!("session-{}", "a".repeat(32))))
+        .is_err()
+    {
+        return;
+    }
+    let scan = session.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert_eq!(scan.links, 1, "{scan:?}");
+    assert!(scan.sessions.is_empty());
+    assert!(decoy.join("copy-1/entry/docs/notes.txt").exists());
+}

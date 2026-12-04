@@ -32,6 +32,7 @@ mod relocation;
 mod rewrite_metadata;
 pub mod stream;
 pub mod support;
+pub mod temporary;
 mod utf8;
 mod zip_metadata;
 
