@@ -222,7 +222,10 @@ impl MemberIndex {
         let mut bytes = Vec::new();
         for (index, &start) in spill.starts.iter().enumerate() {
             let end = spill.starts.get(index + 1).copied().unwrap_or(spill.length);
-            bytes.resize(usize::try_from(end - start).map_err(|_| index_damaged())?, 0);
+            bytes.resize(
+                usize::try_from(end - start).map_err(|_| index_damaged())?,
+                0,
+            );
             reader.read_exact(&mut bytes)?;
             let member: Member = serde_json::from_slice(&bytes).map_err(|_| index_damaged())?;
             visit(index, &member)?;

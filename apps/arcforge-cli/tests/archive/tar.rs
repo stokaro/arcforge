@@ -141,11 +141,17 @@ fn a_new_tar_gz_lists_tests_extracts_and_saves_edits() {
     let review = cli(
         "rename",
         &deleted,
-        &args(&["--dry-run"]).iter().map(String::as_str).collect::<Vec<_>>(),
+        &args(&["--dry-run"])
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
     );
     assert!(review.status.success());
     let review = String::from_utf8(review.stdout).unwrap();
-    assert!(review.starts_with("TAR (GNU) metadata review\n"), "{review}");
+    assert!(
+        review.starts_with("TAR (GNU) metadata review\n"),
+        "{review}"
+    );
     let review = success(cli(
         "rename",
         &deleted,
@@ -191,11 +197,20 @@ fn tar_create_options_are_checked_before_writing() {
     let source = sample(&fixture);
     let archive = fixture.0.join("bad.tar");
     for (args, message) in [
-        (vec!["--format", "tar", "--level", "3"], "--level needs a compressed TAR"),
-        (vec!["--format", "zip", "--tar-format", "gnu"], "--tar-format applies"),
+        (
+            vec!["--format", "tar", "--level", "3"],
+            "--level needs a compressed TAR",
+        ),
+        (
+            vec!["--format", "zip", "--tar-format", "gnu"],
+            "--tar-format applies",
+        ),
         (vec!["--format", "tar.Z"], "does not write them"),
         (vec!["--format", "tar.gz", "--level", "12"], "from 1 to 9"),
-        (vec!["--format", "tar", "--tar-format", "v7"], "ustar, pax or gnu"),
+        (
+            vec!["--format", "tar", "--tar-format", "v7"],
+            "ustar, pax or gnu",
+        ),
     ] {
         let mut all = args.clone();
         all.extend(["--output", archive.to_str().unwrap()]);

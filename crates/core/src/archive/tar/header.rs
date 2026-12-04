@@ -72,7 +72,10 @@ pub(super) fn bytes(block: &Block, (start, length): (usize, usize)) -> &[u8] {
 /// A text field up to its first NUL.
 pub(super) fn text(block: &Block, range: (usize, usize)) -> &[u8] {
     let field = bytes(block, range);
-    let end = field.iter().position(|&byte| byte == 0).unwrap_or(field.len());
+    let end = field
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(field.len());
     &field[..end]
 }
 
@@ -268,9 +271,15 @@ pub(super) fn looks_like_header(prefix: &[u8]) -> bool {
         HeaderFormat::V7 => {
             !text(block, field::NAME).is_empty()
                 && matches!(block[field::TYPEFLAG], 0 | b'0'..=b'7')
-                && [field::MODE, field::UID, field::GID, field::SIZE, field::MTIME]
-                    .iter()
-                    .all(|&range| unsigned(bytes(block, range)).is_ok())
+                && [
+                    field::MODE,
+                    field::UID,
+                    field::GID,
+                    field::SIZE,
+                    field::MTIME,
+                ]
+                .iter()
+                .all(|&range| unsigned(bytes(block, range)).is_ok())
         }
     }
 }
@@ -292,7 +301,8 @@ pub(super) fn first_variant(prefix: &[u8]) -> Option<super::TarVariant> {
 
 /// Round up to whole blocks, or `None` on overflow.
 pub(super) fn padded(size: u64) -> Option<u64> {
-    size.checked_add(BLOCK - 1).map(|value| value / BLOCK * BLOCK)
+    size.checked_add(BLOCK - 1)
+        .map(|value| value / BLOCK * BLOCK)
 }
 
 #[cfg(test)]

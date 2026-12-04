@@ -123,7 +123,11 @@ impl Timestamp {
         {
             return None;
         }
-        let whole: i64 = if whole.is_empty() { 0 } else { whole.parse().ok()? };
+        let whole: i64 = if whole.is_empty() {
+            0
+        } else {
+            whole.parse().ok()?
+        };
         let mut nanos = 0_u32;
         for (index, digit) in fraction.bytes().take(9).enumerate() {
             nanos += u32::from(digit - b'0') * 10_u32.pow(8 - index as u32);

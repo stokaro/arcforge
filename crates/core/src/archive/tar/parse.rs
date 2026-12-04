@@ -344,7 +344,10 @@ impl Walker {
 
     /// Read the next member, leaving `input` at its content. `None` at the
     /// end of the archive, with [`Self::end`] set.
-    pub(super) fn next(&mut self, input: &mut dyn TarInput) -> Result<Option<Member>, ArchiveError> {
+    pub(super) fn next(
+        &mut self,
+        input: &mut dyn TarInput,
+    ) -> Result<Option<Member>, ArchiveError> {
         if self.end.is_some() {
             return Ok(None);
         }
@@ -403,18 +406,30 @@ impl Walker {
                         // keeps in place.
                         self.take_member()?;
                         let end = input.position();
-                        return Ok(Some(self.global(start, end, crc.finalize(), &block, records)));
+                        return Ok(Some(self.global(
+                            start,
+                            end,
+                            crc.finalize(),
+                            &block,
+                            records,
+                        )));
                     }
                 }
                 b'L' => {
                     let mut data = self.extension(input, &mut crc, size, start)?;
-                    let end = data.iter().position(|&byte| byte == 0).unwrap_or(data.len());
+                    let end = data
+                        .iter()
+                        .position(|&byte| byte == 0)
+                        .unwrap_or(data.len());
                     data.truncate(end);
                     long_name = Some(data);
                 }
                 b'K' => {
                     let mut data = self.extension(input, &mut crc, size, start)?;
-                    let end = data.iter().position(|&byte| byte == 0).unwrap_or(data.len());
+                    let end = data
+                        .iter()
+                        .position(|&byte| byte == 0)
+                        .unwrap_or(data.len());
                     data.truncate(end);
                     long_link = Some(data);
                 }
@@ -455,9 +470,10 @@ impl Walker {
     }
 
     fn take_member(&mut self) -> Result<(), ArchiveError> {
-        self.members_left = self.members_left.checked_sub(1).ok_or_else(|| {
-            ArchiveError::LimitExceeded("TAR member count".into())
-        })?;
+        self.members_left = self
+            .members_left
+            .checked_sub(1)
+            .ok_or_else(|| ArchiveError::LimitExceeded("TAR member count".into()))?;
         Ok(())
     }
 
@@ -887,8 +903,7 @@ impl Walker {
                 name_declared_utf8 = !binary;
             }
             if let Some(sparse) = &sparse {
-                check_map(sparse, size, stored_size)
-                    .map_err(|message| invalid(offset, message))?;
+                check_map(sparse, size, stored_size).map_err(|message| invalid(offset, message))?;
             }
 
             Ok(Member {
@@ -975,9 +990,8 @@ impl Walker {
                     match wanted {
                         None => {
                             check_map_count(value)?;
-                            let cost = value
-                                .checked_mul(SEGMENT_COST)
-                                .ok_or_else(metadata_limit)?;
+                            let cost =
+                                value.checked_mul(SEGMENT_COST).ok_or_else(metadata_limit)?;
                             self.charge(cost)?;
                             wanted = Some(value.checked_mul(2).ok_or_else(metadata_limit)?);
                         }
@@ -1099,7 +1113,7 @@ pub(super) fn copy_content(
     };
     let zeros = vec![0_u8; 64 * 1024];
     let hole = |length: u64,
-                    sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>|
+                sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>|
      -> Result<(), ArchiveError> {
         let mut left = length;
         while left > 0 {

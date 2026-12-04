@@ -7,14 +7,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::super::super::free_space::{FREE_SPACE_RESERVE, test_space};
-use super::super::super::{
-    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot,
-    CancellationToken, CreateFormat, CreateOptions, ExtractionLimits, ExtractionSelection,
-    ExtractionStatus, InputLimits, NO_STAGED_FILES, NewArchiveInputs, Renames, SaveTarget,
-    SavedArchive, StreamLimits, Utf8Conversions, check_creation_options, create_archive,
-    entry_properties, extract_archive, plan_new_archive_inputs, save_archive,
-};
 use super::super::super::stream::{StreamFormat, StreamWriteOptions};
+use super::super::super::{
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken,
+    CreateFormat, CreateOptions, ExtractionLimits, ExtractionSelection, ExtractionStatus,
+    InputLimits, NO_STAGED_FILES, NewArchiveInputs, Renames, SaveTarget, SavedArchive,
+    StreamLimits, Utf8Conversions, check_creation_options, create_archive, entry_properties,
+    extract_archive, plan_new_archive_inputs, save_archive,
+};
 use super::super::pax::PaxRecord;
 use super::super::{TarVariant, TarWriteOptions, rewrite};
 use super::fixtures::{Folder, Header, Magic, Raw, open, tree};
@@ -122,7 +122,10 @@ fn new_archives_in_every_variant_and_compression_read_back() {
         (TarVariant::Gnu, None, &long, "gnu.tar"),
         (TarVariant::Pax, None, &long, "pax.tar"),
     ];
-    for format in StreamFormat::ALL.into_iter().filter(|format| format.writes()) {
+    for format in StreamFormat::ALL
+        .into_iter()
+        .filter(|format| format.writes())
+    {
         cases.push((TarVariant::Pax, Some(format), &long, ""));
     }
     for (variant, compression, source, name) in cases {
@@ -140,22 +143,22 @@ fn new_archives_in_every_variant_and_compression_read_back() {
         // Brotli records no check of its data, so a save could not tell a
         // damaged source; editing is off for it.
         assert_eq!(
-            snapshot.capabilities().supports(ArchiveCapability::SaveCopy),
+            snapshot
+                .capabilities()
+                .supports(ArchiveCapability::SaveCopy),
             compression != Some(StreamFormat::Brotli),
             "{name}"
         );
         let output = folder.path(&format!("{name}-out"));
         extract_all(&snapshot, &output);
-        assert_eq!(
-            tree(&output.join("Field Notes")),
-            tree(source),
-            "{name}"
-        );
+        assert_eq!(tree(&output.join("Field Notes")), tree(source), "{name}");
         // The exact time is shown when it has a fraction of a second.
         let exact = detail(&snapshot, "Field Notes/readings.csv", "Modified (exact)");
         if variant == TarVariant::Pax {
             assert!(
-                exact.as_deref().is_some_and(|time| time.contains(".123456789")),
+                exact
+                    .as_deref()
+                    .is_some_and(|time| time.contains(".123456789")),
                 "{name}: {exact:?}"
             );
         } else {
@@ -179,8 +182,13 @@ fn ustar_refuses_what_it_cannot_hold_before_choosing_a_file() {
         matches!(&error, ArchiveError::Unsupported(message) if message.contains("choose PAX or GNU")),
         "{error:?}"
     );
-    let error = create(&folder, &source, "long.tar", &tar_options(TarVariant::Ustar, None))
-        .unwrap_err();
+    let error = create(
+        &folder,
+        &source,
+        "long.tar",
+        &tar_options(TarVariant::Ustar, None),
+    )
+    .unwrap_err();
     assert!(matches!(error, ArchiveError::Unsupported(_)), "{error:?}");
     assert!(!folder.path("long.tar").exists());
 }
@@ -211,7 +219,10 @@ fn creation_canceled_or_out_of_space_leaves_no_file() {
         &tar_options(TarVariant::Pax, Some(StreamFormat::Gzip)),
     )
     .unwrap_err();
-    assert!(matches!(error, ArchiveError::InsufficientSpace { .. }), "{error:?}");
+    assert!(
+        matches!(error, ArchiveError::InsufficientSpace { .. }),
+        "{error:?}"
+    );
     assert!(!folder.path("full.tar.gz").exists());
     let names: Vec<_> = fs::read_dir(folder.path("."))
         .unwrap()
@@ -318,8 +329,12 @@ fn a_save_keeps_every_member_byte_for_byte_and_renames_only_names() {
             Arc::<str>::from("docs/final report.txt"),
         )]);
         let output = folder.path(&format!("saved-{name}"));
-        let saved = save(&source, edits(&removed, &renamed), SaveTarget::NewFile(&output))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let saved = save(
+            &source,
+            edits(&removed, &renamed),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
         assert_eq!(saved.report.entries_removed, 1);
         assert_eq!(saved.report.entries_renamed, 1);
         let reopened = open(&output).unwrap();
@@ -367,7 +382,9 @@ fn a_save_keeps_every_member_byte_for_byte_and_renames_only_names() {
             let written = fs::read(&output).unwrap();
             let long_member = &raw[1536 + 2048..1536 + 2048 + 2048];
             assert!(
-                written.windows(long_member.len()).any(|window| window == long_member),
+                written
+                    .windows(long_member.len())
+                    .any(|window| window == long_member),
                 "the long-name member is copied as it is"
             );
         } else {
@@ -550,7 +567,10 @@ fn a_full_disk_while_saving_leaves_the_source() {
             SaveTarget::ReplaceSource,
         )
         .unwrap_err();
-        assert!(matches!(error, ArchiveError::InsufficientSpace { .. }), "{error:?}");
+        assert!(
+            matches!(error, ArchiveError::InsufficientSpace { .. }),
+            "{error:?}"
+        );
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 }

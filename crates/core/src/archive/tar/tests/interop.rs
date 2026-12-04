@@ -165,11 +165,27 @@ fn archives_arcforge_writes_and_saves_extract_with_the_system_tar() {
         }
         let output = folder.path(&format!("{name}-out"));
         fs::create_dir(&output).unwrap();
-        let listed = Command::new(&tar).arg("-tvf").arg(&archive).output().unwrap();
-        assert!(listed.status.success(), "{name}: {}", String::from_utf8_lossy(&listed.stderr));
-        assert!(listed.stderr.is_empty(), "{name}: {}", String::from_utf8_lossy(&listed.stderr));
+        let listed = Command::new(&tar)
+            .arg("-tvf")
+            .arg(&archive)
+            .output()
+            .unwrap();
         assert!(
-            run(Command::new(&tar).arg("-xf").arg(&archive).arg("-C").arg(&output)),
+            listed.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&listed.stderr)
+        );
+        assert!(
+            listed.stderr.is_empty(),
+            "{name}: {}",
+            String::from_utf8_lossy(&listed.stderr)
+        );
+        assert!(
+            run(Command::new(&tar)
+                .arg("-xf")
+                .arg(&archive)
+                .arg("-C")
+                .arg(&output)),
             "{name}"
         );
         assert_eq!(tree(&output.join("Field Notes")), tree(source), "{name}");
@@ -184,7 +200,10 @@ fn archives_arcforge_writes_and_saves_extract_with_the_system_tar() {
     } else {
         command.arg("--format=pax");
     }
-    command.arg("-C").arg(long.parent().unwrap()).arg("Field Notes");
+    command
+        .arg("-C")
+        .arg(long.parent().unwrap())
+        .arg("Field Notes");
     assert!(run(&mut command));
     let source = open(&written).unwrap();
     let find = |name: &str| {
@@ -228,13 +247,18 @@ fn archives_arcforge_writes_and_saves_extract_with_the_system_tar() {
         assert!(
             details
                 .iter()
-                .any(|detail| detail.label == "Other PAX records" && detail.value.contains("ARCFORGE.note")),
+                .any(|detail| detail.label == "Other PAX records"
+                    && detail.value.contains("ARCFORGE.note")),
             "{details:?}"
         );
     }
     let output = folder.path("saved-out");
     fs::create_dir(&output).unwrap();
-    assert!(run(Command::new(&tar).arg("-xzf").arg(&saved_path).arg("-C").arg(&output)));
+    assert!(run(Command::new(&tar)
+        .arg("-xzf")
+        .arg(&saved_path)
+        .arg("-C")
+        .arg(&output)));
     let mut expected = tree(&long);
     expected.retain(|(name, _)| name != "days/noise.bin");
     for item in &mut expected {

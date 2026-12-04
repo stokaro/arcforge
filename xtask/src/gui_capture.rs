@@ -3338,7 +3338,10 @@ fn tar_fixture() -> Result<Vec<u8>> {
     };
     let mut builder = tar::Builder::new(Vec::new());
     for folder in ["Field Notes/", "Field Notes/Data/"] {
-        builder.append(&header(folder, tar::EntryType::Directory, 0o755, 0)?, std::io::empty())?;
+        builder.append(
+            &header(folder, tar::EntryType::Directory, 0o755, 0)?,
+            std::io::empty(),
+        )?;
     }
     let time = format!("{TAR_MTIME}.25");
     for (path, bytes) in TAR_FILES {
@@ -6598,13 +6601,19 @@ mod tests {
             let scene = value["scene"].as_str().unwrap().to_owned();
             assert!(!alert_scene(&scene));
             assert_eq!(expected_theme(&scene), "light");
-            assert!(validate_scene(&value, &scene, None, [1280, 800]).is_ok(), "{scene}");
+            assert!(
+                validate_scene(&value, &scene, None, [1280, 800]).is_ok(),
+                "{scene}"
+            );
             let other = if entry {
                 "88-compressed-tar-info"
             } else {
                 "87-compressed-tar-entry"
             };
-            assert!(validate_scene(&value, other, None, [1280, 800]).is_err(), "{scene}");
+            assert!(
+                validate_scene(&value, other, None, [1280, 800]).is_err(),
+                "{scene}"
+            );
             for (key, wrong) in [
                 ("archive_name", json!(RAR_FIXTURE)),
                 ("snapshot_id", json!("")),
@@ -6633,7 +6642,11 @@ mod tests {
     #[test]
     fn the_tar_fixture_is_a_pax_tar_in_gzip_that_another_writer_made() {
         let bytes = tar_fixture().unwrap();
-        assert_eq!(bytes, tar_fixture().unwrap(), "the fixture is the same every run");
+        assert_eq!(
+            bytes,
+            tar_fixture().unwrap(),
+            "the fixture is the same every run"
+        );
         assert_eq!(&bytes[..2], b"\x1f\x8b");
         let mut decoded = Vec::new();
         flate2::read::GzDecoder::new(bytes.as_slice())
@@ -6657,7 +6670,12 @@ mod tests {
         }
         assert_eq!(
             names,
-            ["Field Notes/", "Field Notes/Data/", TAR_FILES[0].0, TAR_ENTRY]
+            [
+                "Field Notes/",
+                "Field Notes/Data/",
+                TAR_FILES[0].0,
+                TAR_ENTRY
+            ]
         );
     }
 

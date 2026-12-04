@@ -34,18 +34,18 @@ use super::{
 
 mod entries;
 mod header;
+mod index;
 mod input;
 mod parse;
 mod pax;
-mod index;
 mod rewrite;
 mod session;
 #[cfg(test)]
 mod tests;
 mod write;
 
-pub use write::{TAR_CREATE_POLICY, TarWriteOptions, check_tar_creation, create_tar};
 pub(super) use write::new_tar_destination;
+pub use write::{TAR_CREATE_POLICY, TarWriteOptions, check_tar_creation, create_tar};
 
 use input::{FileInput, PipeInput, ReadBudget};
 use parse::{End, Listing, WalkBudget};
@@ -123,7 +123,10 @@ pub fn split_name(name: &str) -> (&str, &str) {
 /// streams this build writes.
 pub(super) fn write_codecs() -> Vec<String> {
     let mut codecs = vec!["stored".to_owned()];
-    for format in StreamFormat::ALL.into_iter().filter(|format| format.writes()) {
+    for format in StreamFormat::ALL
+        .into_iter()
+        .filter(|format| format.writes())
+    {
         let codec = format.codec().to_owned();
         if !codecs.contains(&codec) {
             codecs.push(codec);
@@ -447,9 +450,9 @@ fn finish_open(
             "The archive ends with one zero block instead of two. Every member before it was read."
                 .into(),
         ),
-        End::Missing => warnings.push(
-            "The archive has no end marker. Every complete member was read.".into(),
-        ),
+        End::Missing => {
+            warnings.push("The archive has no end marker. Every complete member was read.".into())
+        }
     }
     if listing.trailing_data {
         warnings.push("Data that is not part of the archive follows its end marker.".into());

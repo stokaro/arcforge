@@ -50,8 +50,8 @@ impl Drop for PinnableDirectory {
 fn write_tar_fixture(path: &Path) {
     use arcforge_core::archive::tar::TarWriteOptions;
     use arcforge_core::archive::{
-        CancellationToken, CreateFormat, CreateOptions, InputLimits, StreamLimits,
-        create_archive, plan_new_archive_inputs,
+        CancellationToken, CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive,
+        plan_new_archive_inputs,
     };
     let source = tempfile::tempdir().unwrap();
     let root = source.path().join("Field Notes");
@@ -682,7 +682,10 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     // A TAR records no checksum of the file.
     assert_eq!(tar_entry.entry_crc32, None);
     assert_eq!(tar_entry.preview_bytes, Some(31));
-    assert_eq!((tar_entry.inspector_tab, tar_entry.inspector_visible), (0, true));
+    assert_eq!(
+        (tar_entry.inspector_tab, tar_entry.inspector_visible),
+        (0, true)
+    );
     assert_eq!(tar_entry.entry_codec.as_deref(), Some("deflate"));
     // The file's TAR rows; its exact time is the file's own.
     assert_eq!(
@@ -707,7 +710,10 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(tar_info.selected_entry, None);
     assert_eq!(tar_info.selection_count, 0);
     assert!(tar_info.entry_details.is_empty());
-    assert_eq!((tar_info.inspector_tab, tar_info.inspector_visible), (1, true));
+    assert_eq!(
+        (tar_info.inspector_tab, tar_info.inspector_visible),
+        (1, true)
+    );
     assert_eq!(
         tar_info.format_details,
         [

@@ -2161,7 +2161,10 @@ impl ArchiveWorkspace {
                         (stem.to_owned(), suffix.to_owned())
                     } else {
                         let stem = path.file_stem().unwrap_or(OsStr::new("Archive"));
-                        (stem.to_string_lossy().into_owned(), format.extension.clone())
+                        (
+                            stem.to_string_lossy().into_owned(),
+                            format.extension.clone(),
+                        )
                     };
                     let filtered = suffix.rsplit('.').next().unwrap_or_default().to_owned();
                     filter = Some((format!("{} archive", format.label), filtered));

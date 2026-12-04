@@ -239,7 +239,10 @@ pub(super) fn pax_header(out: &mut Vec<u8>, member_name: &[u8], mtime: i64, reco
     let mut block = base_block(TarVariant::Pax, b'x', 0o644);
     block[..name.len()].copy_from_slice(&name);
     put_octal(&mut block[124..136], data.len() as u64);
-    put_octal(&mut block[136..148], mtime.clamp(0, octal_max(12) as i64) as u64);
+    put_octal(
+        &mut block[136..148],
+        mtime.clamp(0, octal_max(12) as i64) as u64,
+    );
     finish_block(&mut block);
     out.extend_from_slice(&block);
     padded_data(out, &data);
@@ -269,7 +272,10 @@ fn number(block: &mut Block, range: (usize, usize), value: i64, gnu: bool) -> bo
 
 /// Every header record of a member in `variant`, or why the variant cannot
 /// hold it.
-pub(super) fn member_headers(variant: TarVariant, spec: &MemberSpec<'_>) -> Result<Vec<u8>, String> {
+pub(super) fn member_headers(
+    variant: TarVariant,
+    spec: &MemberSpec<'_>,
+) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let flag = match spec.kind {
         SpecKind::File => b'0',
@@ -620,7 +626,10 @@ pub fn create_tar(
 ) -> Result<CreatedArchive, ArchiveError> {
     let planned = planned(inputs, options, skip_problems, cancel)?;
     let target = new_tar_destination(destination)?;
-    let files = planned.iter().filter(|entry| !entry.input.directory).count();
+    let files = planned
+        .iter()
+        .filter(|entry| !entry.input.directory)
+        .count();
     let folders = planned.len() - files;
     let bytes_total = inputs.preview().summary().bytes;
     let staging = StagingZip::new(&target)?;
@@ -674,9 +683,7 @@ pub fn create_tar(
                         .into(),
                 });
             }
-            output
-                .writer()
-                .write_all(&vec![0; data_padding(copied)])?;
+            output.writer().write_all(&vec![0; data_padding(copied)])?;
             expected.push(Expected {
                 name: entry.name.as_bytes().to_vec(),
                 kind: MemberKind::File,

@@ -151,20 +151,15 @@ impl Raw {
     }
 
     pub(super) fn link(&mut self, typeflag: u8, name: &str, target: &str) -> &mut Self {
-        let header = Header::new(Magic::Ustar, name.as_bytes(), typeflag, 0)
-            .set(157, target.as_bytes());
+        let header =
+            Header::new(Magic::Ustar, name.as_bytes(), typeflag, 0).set(157, target.as_bytes());
         self.header(&header)
     }
 
     /// A PAX extended header with `records`, for the member after it.
     pub(super) fn pax(&mut self, typeflag: u8, records: &[PaxRecord]) -> &mut Self {
         let data = super::super::pax::encode(records);
-        let header = Header::new(
-            Magic::Ustar,
-            b"./PaxHeaders/x",
-            typeflag,
-            data.len() as u64,
-        );
+        let header = Header::new(Magic::Ustar, b"./PaxHeaders/x", typeflag, data.len() as u64);
         self.header(&header).data(&data)
     }
 
@@ -211,7 +206,10 @@ pub(super) fn tree(root: &Path) -> Vec<(String, Vec<u8>)> {
             let name = path.to_string_lossy().into_owned();
             if kind.is_symlink() {
                 let target = fs::read_link(root.join(&path)).unwrap();
-                found.push((format!("{name} ->"), target.as_os_str().as_encoded_bytes().to_vec()));
+                found.push((
+                    format!("{name} ->"),
+                    target.as_os_str().as_encoded_bytes().to_vec(),
+                ));
             } else if kind.is_dir() {
                 found.push((format!("{name}/"), Vec::new()));
                 stack.push(path);

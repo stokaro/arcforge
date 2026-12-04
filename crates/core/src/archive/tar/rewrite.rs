@@ -283,7 +283,10 @@ impl Plan {
             new_folders,
             files,
         } = edits;
-        if !utf8.is_empty() || archive_comment.is_some() || !new_folders.is_empty() || !files.is_empty()
+        if !utf8.is_empty()
+            || archive_comment.is_some()
+            || !new_folders.is_empty()
+            || !files.is_empty()
         {
             return Err(ArchiveError::Unsupported(
                 "ArcForge can delete and rename TAR entries; other edits are not available for TAR yet".into(),
@@ -503,7 +506,13 @@ pub(super) fn save(
         existing.check_owner(&file.try_clone()?.into_std().metadata()?, &target)?;
     }
     let staged_path = staging.path();
-    let expected = write(session, &removed, &changes, file.try_clone()?.into_std(), cancel)?;
+    let expected = write(
+        session,
+        &removed,
+        &changes,
+        file.try_clone()?.into_std(),
+        cancel,
+    )?;
     let mut warnings = carry_file_metadata(
         &file,
         &staged_path,
@@ -539,7 +548,10 @@ pub(super) fn save(
     // the retained entries, so each keeps its name choice.
     let mut new_policy = policy.clone();
     new_policy.entries.clear();
-    let retained: Vec<&Expected> = expected.iter().filter(|item| item.entry.is_some()).collect();
+    let retained: Vec<&Expected> = expected
+        .iter()
+        .filter(|item| item.entry.is_some())
+        .collect();
     for (id, item) in retained.iter().enumerate() {
         if item.renamed {
             if policy.archive.recovery {
@@ -689,7 +701,9 @@ fn gzip_header(session: &TarSession) -> Option<GzipHeader> {
         return None;
     }
     let latin1 = |text: &String| -> Option<Vec<u8>> {
-        text.chars().map(|char| u8::try_from(u32::from(char)).ok()).collect()
+        text.chars()
+            .map(|char| u8::try_from(u32::from(char)).ok())
+            .collect()
     };
     Some(GzipHeader {
         name: outer.facts.stored_name.as_ref().and_then(latin1),
@@ -877,7 +891,9 @@ fn renamed_group(
             .ok_or_else(damaged)?;
         let size = usize::try_from(size).map_err(|_| damaged())?;
         let end = at + BLOCK_BYTES + size.div_ceil(BLOCK_BYTES) * BLOCK_BYTES;
-        let data = raw.get(at + BLOCK_BYTES..at + BLOCK_BYTES + size).ok_or_else(damaged)?;
+        let data = raw
+            .get(at + BLOCK_BYTES..at + BLOCK_BYTES + size)
+            .ok_or_else(damaged)?;
         extensions.push(match typeflag {
             b'x' | b'X' => Extension::Pax(pax::parse(data).map_err(|error| error.to_string())?),
             b'L' => Extension::LongName,

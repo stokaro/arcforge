@@ -61,7 +61,10 @@ fn a_user_started_open_has_no_entry_limit_and_a_script_can_set_one() {
             &CancellationToken::new(),
         )
     };
-    assert_eq!(open(&ArchiveLimits::user_started()).unwrap().entries.len(), 41);
+    assert_eq!(
+        open(&ArchiveLimits::user_started()).unwrap().entries.len(),
+        41
+    );
     // A stricter limit, as a script asks for, still applies.
     let strict = ArchiveLimits {
         max_entries: 10,
@@ -198,7 +201,11 @@ fn opening_reports_progress_and_stops_when_canceled() {
     assert_eq!(last.total_bytes, Some(bytes.len() as u64));
     assert_eq!(last.bytes, bytes.len() as u64);
     assert_eq!(last.entries, 3001);
-    assert!(reading.windows(2).all(|pair| pair[0].bytes <= pair[1].bytes));
+    assert!(
+        reading
+            .windows(2)
+            .all(|pair| pair[0].bytes <= pair[1].bytes)
+    );
     assert_eq!(
         samples.last().copied(),
         Some(OpenProgress::entries(OpenPhase::Listing, 3001, Some(3001)))

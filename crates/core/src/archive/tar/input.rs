@@ -64,7 +64,10 @@ pub(super) struct ReadBudget {
 impl ReadBudget {
     fn check(&self) -> Result<(), ArchiveError> {
         self.cancel.check()?;
-        if self.deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        if self
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
             return Err(ArchiveError::LimitExceeded(self.time_limit.clone()));
         }
         Ok(())
@@ -82,7 +85,11 @@ pub(super) struct FileInput {
 }
 
 impl FileInput {
-    pub(super) fn new(mut file: File, length: u64, budget: ReadBudget) -> Result<Self, ArchiveError> {
+    pub(super) fn new(
+        mut file: File,
+        length: u64,
+        budget: ReadBudget,
+    ) -> Result<Self, ArchiveError> {
         file.seek(SeekFrom::Start(0))?;
         Ok(Self {
             file,
@@ -104,7 +111,11 @@ impl FileInput {
     }
 
     /// Read `buffer.len()` bytes at `offset`, under the budget.
-    pub(super) fn read_exact_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), ArchiveError> {
+    pub(super) fn read_exact_at(
+        &mut self,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<(), ArchiveError> {
         self.seek_to(offset)?;
         if self.read_full(buffer)? != buffer.len() {
             return Err(ArchiveError::SourceChanged);

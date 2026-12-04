@@ -153,10 +153,7 @@ impl TarSession {
             None => push("Compression", "None".into()),
             Some(outer) => {
                 push("Compression", outer.format.label().to_owned());
-                push(
-                    "Check",
-                    outer.facts.check.unwrap_or("None").to_owned(),
-                );
+                push("Check", outer.facts.check.unwrap_or("None").to_owned());
                 if let Some(name) = &outer.facts.stored_name {
                     push("Stored name", name.clone());
                 }
@@ -370,7 +367,9 @@ impl ArchiveSession for TarSession {
     ) -> Result<Vec<u8>, ArchiveError> {
         let member = self.data_member(entry)?;
         if !matches!(member.kind, MemberKind::File | MemberKind::HardLink) {
-            return Err(ArchiveError::Unsupported("only files have a preview".into()));
+            return Err(ArchiveError::Unsupported(
+                "only files have a preview".into(),
+            ));
         }
         if member.size > limits.max_preview_bytes {
             return Err(ArchiveError::LimitExceeded(format!(
@@ -553,8 +552,12 @@ impl TarEntries<'_> {
             Err(error) => {
                 // Damaged compressed data fails the members from there on;
                 // the members before it can still be read.
-                if let (Reader::Pipe { pipe: Some(pipe), .. }, ArchiveError::InvalidArchive(_)) =
-                    (&self.reader, &error)
+                if let (
+                    Reader::Pipe {
+                        pipe: Some(pipe), ..
+                    },
+                    ArchiveError::InvalidArchive(_),
+                ) = (&self.reader, &error)
                 {
                     self.damage = Some((pipe.position(), error.clone()));
                     self.entry_error = true;

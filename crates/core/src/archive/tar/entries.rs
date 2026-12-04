@@ -161,7 +161,9 @@ pub(super) fn resolve(raw: &[u8], declared_utf8: bool, choice: FilenameChoice) -
             Some(FilenameEncoding::Cp437),
             NameProvenance::ProvisionalCp437,
             NameState::Provisional,
-            vec!["The name is not UTF-8 and the archive does not say which encoding it uses.".into()],
+            vec![
+                "The name is not UTF-8 and the archive does not say which encoding it uses.".into(),
+            ],
         ),
         None => escaped(raw, None),
     }
@@ -358,7 +360,11 @@ pub(super) fn build(
         members.push(index);
         Ok(())
     })?;
-    progress.finish(OpenProgress::entries(OpenPhase::Listing, total, Some(total)));
+    progress.finish(OpenProgress::entries(
+        OpenPhase::Listing,
+        total,
+        Some(total),
+    ));
     Ok(Built {
         entries,
         members,
@@ -380,7 +386,9 @@ pub(super) fn member_details(member: &Member) -> Vec<FormatDetail> {
         MemberKind::CharDevice => "Character device (not created)".to_owned(),
         MemberKind::BlockDevice => "Block device (not created)".to_owned(),
         MemberKind::Fifo => "FIFO (not created)".to_owned(),
-        MemberKind::Other(flag) => format!("Type '{}' (not read)", char::from(flag).escape_default()),
+        MemberKind::Other(flag) => {
+            format!("Type '{}' (not read)", char::from(flag).escape_default())
+        }
     };
     push("Member type", kind);
     push(

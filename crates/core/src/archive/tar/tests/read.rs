@@ -87,7 +87,13 @@ fn a_ustar_archive_lists_files_folders_and_links() {
     // `./` is the archive's own folder and names no entry.
     assert_eq!(
         names(&snapshot),
-        ["docs/", "docs/readme.txt", "docs/latest", "docs/again.txt", "big.bin"]
+        [
+            "docs/",
+            "docs/readme.txt",
+            "docs/latest",
+            "docs/again.txt",
+            "big.bin"
+        ]
     );
     let entries = &snapshot.entries;
     assert_eq!(entries[0].kind, EntryKind::Directory);
@@ -120,9 +126,18 @@ fn a_ustar_archive_lists_files_folders_and_links() {
     let output = folder.path("out");
     let report = extract_all(&snapshot, &output).unwrap();
     assert_eq!(report.status, ExtractionStatus::Completed);
-    assert_eq!(fs::read(output.join("docs/readme.txt")).unwrap(), b"hello tar\n");
-    assert_eq!(fs::read(output.join("docs/again.txt")).unwrap(), b"hello tar\n");
-    assert_eq!(fs::read(output.join("big.bin")).unwrap(), vec![7_u8; 70_000]);
+    assert_eq!(
+        fs::read(output.join("docs/readme.txt")).unwrap(),
+        b"hello tar\n"
+    );
+    assert_eq!(
+        fs::read(output.join("docs/again.txt")).unwrap(),
+        b"hello tar\n"
+    );
+    assert_eq!(
+        fs::read(output.join("big.bin")).unwrap(),
+        vec![7_u8; 70_000]
+    );
     #[cfg(unix)]
     assert_eq!(
         fs::read_link(output.join("docs/latest")).unwrap(),
@@ -138,23 +153,20 @@ fn a_ustar_archive_lists_files_folders_and_links() {
 fn pax_records_give_long_names_exact_times_and_owners() {
     let long = format!("{}/{}", "d".repeat(120), "файл.txt");
     let mut raw = Raw::default();
-    raw.pax(
-        b'g',
-        &[PaxRecord::new("comment", "made for a test")],
-    )
-    .pax(
-        b'x',
-        &[
-            PaxRecord::new("path", long.as_bytes()),
-            PaxRecord::new("mtime", "1700000000.25"),
-            PaxRecord::new("uid", "4294967296"),
-            PaxRecord::new("uname", "someone"),
-            PaxRecord::new("SCHILY.xattr.user.tag", "blue"),
-            PaxRecord::new("SCHILY.acl.access", "user::rw-"),
-            PaxRecord::new("VENDOR.unknown", "kept"),
-        ],
-    )
-    .file(Magic::Ustar, "short", b"pax data");
+    raw.pax(b'g', &[PaxRecord::new("comment", "made for a test")])
+        .pax(
+            b'x',
+            &[
+                PaxRecord::new("path", long.as_bytes()),
+                PaxRecord::new("mtime", "1700000000.25"),
+                PaxRecord::new("uid", "4294967296"),
+                PaxRecord::new("uname", "someone"),
+                PaxRecord::new("SCHILY.xattr.user.tag", "blue"),
+                PaxRecord::new("SCHILY.acl.access", "user::rw-"),
+                PaxRecord::new("VENDOR.unknown", "kept"),
+            ],
+        )
+        .file(Magic::Ustar, "short", b"pax data");
     let folder = Folder::new();
     let snapshot = open(&folder.write("pax.tar", &raw.end())).unwrap();
     assert_eq!(snapshot.capabilities().format.id, "tar-pax");
@@ -170,7 +182,10 @@ fn pax_records_give_long_names_exact_times_and_owners() {
             .map(|detail| detail.value.clone())
     };
     assert_eq!(detail("Owner").as_deref(), Some("someone (4294967296)"));
-    assert_eq!(detail("Extended attributes").as_deref(), Some("user.tag (4 bytes)"));
+    assert_eq!(
+        detail("Extended attributes").as_deref(),
+        Some("user.tag (4 bytes)")
+    );
     assert_eq!(detail("ACLs").as_deref(), Some("SCHILY.acl.access"));
     assert_eq!(
         detail("Other PAX records").as_deref(),
@@ -190,7 +205,10 @@ fn gnu_long_names_and_base256_sizes_read() {
     // A base-256 size, as GNU tar writes past 8 GiB.
     let mut header = Header::new(Magic::Gnu, b"b256", b'0', 0);
     header.block[124..136].fill(0);
-    assert!(super::super::header::put_base256(&mut header.block[124..136], 3));
+    assert!(super::super::header::put_base256(
+        &mut header.block[124..136],
+        3
+    ));
     let header = header.set(0, b"b256");
     raw.header(&header).data(b"abc");
     let folder = Folder::new();
@@ -235,7 +253,10 @@ fn sparse_files_expand_their_holes() {
     assert_eq!(snapshot.entries[0].size, 8192, "the logical size");
     let output = folder.path("old");
     extract_all(&snapshot, &output).unwrap();
-    assert_eq!(fs::read(output.join("sparse.bin")).unwrap(), expected_sparse());
+    assert_eq!(
+        fs::read(output.join("sparse.bin")).unwrap(),
+        expected_sparse()
+    );
 
     // PAX 1.0: the map is text at the start of the data.
     let map = b"2\n1024\n512\n4096\n512\n";
@@ -274,21 +295,28 @@ fn sparse_files_expand_their_holes() {
             PaxRecord::new("GNU.sparse.name", "pax01.bin"),
         ],
     )
-    .file(Magic::Ustar, "GNUSparseFile.1/x", &[vec![b'a'; 512], vec![b'b'; 512]].concat());
+    .file(
+        Magic::Ustar,
+        "GNUSparseFile.1/x",
+        &[vec![b'a'; 512], vec![b'b'; 512]].concat(),
+    );
     let snapshot = open(&folder.write("pax01.tar", &raw.end())).unwrap();
     let output = folder.path("pax01");
     extract_all(&snapshot, &output).unwrap();
-    assert_eq!(fs::read(output.join("pax01.bin")).unwrap(), expected_sparse());
+    assert_eq!(
+        fs::read(output.join("pax01.bin")).unwrap(),
+        expected_sparse()
+    );
 }
 
 #[test]
 fn sparse_maps_that_do_not_fit_their_data_are_refused() {
     let folder = Folder::new();
     for (index, map) in [
-        "4096,512,1024,512",   // out of order
-        "1024,4000,4096,512",  // overlapping
-        "1024,512,8000,512",   // past the size
-        "1024,512",            // shorter than the data
+        "4096,512,1024,512",  // out of order
+        "1024,4000,4096,512", // overlapping
+        "1024,512,8000,512",  // past the size
+        "1024,512",           // shorter than the data
     ]
     .into_iter()
     .enumerate()
@@ -323,7 +351,10 @@ fn sparse_maps_that_do_not_fit_their_data_are_refused() {
     let output = folder.path("huge");
     let result = extract_all(&snapshot, &output);
     assert!(
-        matches!(result, Err(ArchiveError::LimitExceeded(_) | ArchiveError::InsufficientSpace { .. })),
+        matches!(
+            result,
+            Err(ArchiveError::LimitExceeded(_) | ArchiveError::InsufficientSpace { .. })
+        ),
         "{result:?}"
     );
     assert!(!output.join("huge").exists());
@@ -336,11 +367,21 @@ fn a_compressed_tar_opens_in_one_step_and_a_plain_stream_stays_a_stream() {
     for (name, bytes) in [("sample.tar.gz", gzip(&tar)), ("sample.tbz2", bzip2(&tar))] {
         let path = folder.write(name, &bytes);
         let snapshot = open(&path).unwrap();
-        assert_eq!(snapshot.capabilities().provider, super::super::TAR_PROVIDER, "{name}");
+        assert_eq!(
+            snapshot.capabilities().provider,
+            super::super::TAR_PROVIDER,
+            "{name}"
+        );
         assert_eq!(snapshot.capabilities().format.id, "tar-ustar");
         assert_eq!(
             names(&snapshot),
-            ["docs/", "docs/readme.txt", "docs/latest", "docs/again.txt", "big.bin"]
+            [
+                "docs/",
+                "docs/readme.txt",
+                "docs/latest",
+                "docs/again.txt",
+                "big.bin"
+            ]
         );
         let details = super::super::super::archive_properties(
             &snapshot,
@@ -350,12 +391,20 @@ fn a_compressed_tar_opens_in_one_step_and_a_plain_stream_stays_a_stream() {
         )
         .unwrap()
         .format_details;
-        assert!(details.iter().any(|detail| detail.label == "Compression"
-            && detail.value != "None"));
+        assert!(
+            details
+                .iter()
+                .any(|detail| detail.label == "Compression" && detail.value != "None")
+        );
         assert_eq!(
-            preview_entry(&snapshot, 1, &ArchiveLimits::default(), &CancellationToken::new())
-                .unwrap()
-                .bytes,
+            preview_entry(
+                &snapshot,
+                1,
+                &ArchiveLimits::default(),
+                &CancellationToken::new()
+            )
+            .unwrap()
+            .bytes,
             b"hello tar\n"
         );
         let output = folder.path(&format!("{name}-out"));
@@ -368,7 +417,10 @@ fn a_compressed_tar_opens_in_one_step_and_a_plain_stream_stays_a_stream() {
             &mut |_| {},
         )
         .unwrap();
-        assert_eq!(fs::read(output.join("docs/readme.txt")).unwrap(), b"hello tar\n");
+        assert_eq!(
+            fs::read(output.join("docs/readme.txt")).unwrap(),
+            b"hello tar\n"
+        );
         assert!(!output.join("big.bin").exists(), "only the selected member");
         // gzip and bzip2 check every byte.
         assert_eq!(test(&snapshot).outcome, TestOutcome::Verified, "{name}");
@@ -394,21 +446,36 @@ fn damage_in_a_compressed_tar_is_found_by_the_test_and_the_listing() {
     // A truncated stream.
     let bytes = gzip(&sample());
     let result = open(&folder.write("short.tar.gz", &bytes[..bytes.len() / 2]));
-    assert!(matches!(result, Err(ArchiveError::InvalidArchive(_))), "{result:?}");
+    assert!(
+        matches!(result, Err(ArchiveError::InvalidArchive(_))),
+        "{result:?}"
+    );
 }
 
 #[test]
 fn devices_and_fifos_are_listed_and_never_created() {
     let mut raw = Raw::default();
     raw.file(Magic::Ustar, "a.txt", b"a")
-        .header(&Header::new(Magic::Ustar, b"null", b'3', 0).octal(329, 8, 1).octal(337, 8, 3))
+        .header(
+            &Header::new(Magic::Ustar, b"null", b'3', 0)
+                .octal(329, 8, 1)
+                .octal(337, 8, 3),
+        )
         .header(&Header::new(Magic::Ustar, b"disk", b'4', 0))
         .header(&Header::new(Magic::Ustar, b"pipe", b'6', 0));
     let folder = Folder::new();
     let snapshot = open(&folder.write("special.tar", &raw.end())).unwrap();
-    assert!(snapshot.entries[1..].iter().all(|entry| entry.kind == EntryKind::Special));
+    assert!(
+        snapshot.entries[1..]
+            .iter()
+            .all(|entry| entry.kind == EntryKind::Special)
+    );
     let details = entry_details(&snapshot, 1);
-    assert!(details.iter().any(|detail| detail.label == "Device" && detail.value == "1, 3"));
+    assert!(
+        details
+            .iter()
+            .any(|detail| detail.label == "Device" && detail.value == "1, 3")
+    );
     let output = folder.path("out");
     let report = extract_all(&snapshot, &output).unwrap();
     assert_eq!(fs::read(output.join("a.txt")).unwrap(), b"a");
@@ -443,7 +510,10 @@ fn unsafe_paths_and_links_never_touch_outside_files() {
         let snapshot = open(&folder.write(&format!("bad{index}.tar"), &raw.end())).unwrap();
         let output = folder.path(&format!("out{index}"));
         let result = extract_all(&snapshot, &output);
-        assert!(matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })), "{name}: {result:?}");
+        assert!(
+            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
+            "{name}: {result:?}"
+        );
     }
     assert_eq!(fs::read(&outside).unwrap(), b"keep");
     // A link that leads out is not created, and a file through it is not
@@ -454,10 +524,13 @@ fn unsafe_paths_and_links_never_touch_outside_files() {
     let snapshot = open(&folder.write("links.tar", &raw.end())).unwrap();
     let output = folder.path("links");
     let report = extract_all(&snapshot, &output).unwrap();
-    assert!(report
-        .skipped
-        .iter()
-        .any(|skipped| skipped.path == "escape" && skipped.reason == SkipReason::LinkTargetOutside));
+    assert!(
+        report
+            .skipped
+            .iter()
+            .any(|skipped| skipped.path == "escape"
+                && skipped.reason == SkipReason::LinkTargetOutside)
+    );
     assert_eq!(fs::read(output.join("safe.txt")).unwrap(), b"ok");
     // Case and normalization collisions are warned at open and refused by
     // the shared planner.
@@ -467,7 +540,10 @@ fn unsafe_paths_and_links_never_touch_outside_files() {
     let snapshot = open(&folder.write("case.tar", &raw.end())).unwrap();
     assert!(!snapshot.entries[1].warnings.is_empty());
     let result = extract_all(&snapshot, &folder.path("case"));
-    assert!(matches!(result, Err(ArchiveError::PathCollision { .. })), "{result:?}");
+    assert!(
+        matches!(result, Err(ArchiveError::PathCollision { .. })),
+        "{result:?}"
+    );
 }
 
 #[test]
@@ -501,7 +577,10 @@ fn damaged_and_oversized_headers_are_refused() {
         &limits,
         &CancellationToken::new(),
     );
-    assert!(matches!(result, Err(ArchiveError::LimitExceeded(_))), "{result:?}");
+    assert!(
+        matches!(result, Err(ArchiveError::LimitExceeded(_))),
+        "{result:?}"
+    );
     // More members than allowed.
     let limits = ArchiveLimits {
         max_entries: 3,
@@ -513,7 +592,10 @@ fn damaged_and_oversized_headers_are_refused() {
         &limits,
         &CancellationToken::new(),
     );
-    assert!(matches!(result, Err(ArchiveError::LimitExceeded(_))), "{result:?}");
+    assert!(
+        matches!(result, Err(ArchiveError::LimitExceeded(_))),
+        "{result:?}"
+    );
     // One zero block, or none, ends the archive with a warning.
     let short = &good[..good.len() - 512];
     let snapshot = open(&folder.write("one-zero.tar", short)).unwrap();
@@ -532,7 +614,10 @@ fn a_replaced_source_fails_reads_without_writing() {
     fs::write(&path, &other).unwrap();
     let output = folder.path("out");
     let result = extract_all(&snapshot, &output);
-    assert!(matches!(result, Err(ArchiveError::SourceChanged)), "{result:?}");
+    assert!(
+        matches!(result, Err(ArchiveError::SourceChanged)),
+        "{result:?}"
+    );
     assert!(!output.join("big.bin").exists());
 }
 
@@ -565,7 +650,10 @@ fn undeclared_names_are_utf8_or_need_an_encoding() {
     let folder = Folder::new();
     let snapshot = open(&folder.write("names.tar", &raw.end())).unwrap();
     assert_eq!(snapshot.entries[0].name.display, "naïve.txt");
-    assert_eq!(snapshot.entries[0].name.provenance, NameProvenance::UndeclaredUtf8);
+    assert_eq!(
+        snapshot.entries[0].name.provenance,
+        NameProvenance::UndeclaredUtf8
+    );
     assert_eq!(
         snapshot.entries[1].name.provenance,
         NameProvenance::ProvisionalCp437
@@ -586,7 +674,7 @@ fn unix_compress(bytes: &[u8]) -> Vec<u8> {
     let mut bits = 0_u64;
     let mut held = 0_u32;
     let mut codes = 0_u64;
-    let mut put = |code: u64, out: &mut Vec<u8>, bits: &mut u64, held: &mut u32| {
+    let put = |code: u64, out: &mut Vec<u8>, bits: &mut u64, held: &mut u32| {
         *bits |= code << *held;
         *held += 9;
         while *held >= 8 {
@@ -600,7 +688,7 @@ fn unix_compress(bytes: &[u8]) -> Vec<u8> {
         if since_clear == 255 {
             put(256, &mut out, &mut bits, &mut held);
             codes += 1;
-            while codes % 8 != 0 {
+            while !codes.is_multiple_of(8) {
                 put(0, &mut out, &mut bits, &mut held);
                 codes += 1;
             }
@@ -675,7 +763,13 @@ fn every_compressed_tar_suffix_opens_in_one_step() {
         assert_eq!(snapshot.capabilities().format.id, "tar-ustar", "{name}");
         assert_eq!(
             names(&snapshot),
-            ["docs/", "docs/readme.txt", "docs/latest", "docs/again.txt", "big.bin"],
+            [
+                "docs/",
+                "docs/readme.txt",
+                "docs/latest",
+                "docs/again.txt",
+                "big.bin"
+            ],
             "{name}"
         );
         let details = super::super::super::archive_properties(
@@ -693,9 +787,14 @@ fn every_compressed_tar_suffix_opens_in_one_step() {
             "{name}: {details:?}"
         );
         assert_eq!(
-            preview_entry(&snapshot, 1, &ArchiveLimits::default(), &CancellationToken::new())
-                .unwrap()
-                .bytes,
+            preview_entry(
+                &snapshot,
+                1,
+                &ArchiveLimits::default(),
+                &CancellationToken::new()
+            )
+            .unwrap()
+            .bytes,
             b"hello tar\n",
             "{name}"
         );
