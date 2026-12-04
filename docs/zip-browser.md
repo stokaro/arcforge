@@ -680,8 +680,11 @@ names a first volume may have, the one that is the first volume of the same
 kind of set is taken, so an unrelated `name.rar` beside `name.exe` and
 `name.r00` is passed over. Every volume is checked before any file is decoded: its recorded
 number must follow the one before, it must belong to the same kind of set,
-a file it continues must be the one the volume before ended with, and it
-must not be cut short. The volume that fails is named. Files split across
+a file it continues must be the one the volume before ended with (the same
+name, encryption, method, size, time and attributes; a size written before
+it was known, as RAR writes a file read from standard input, is left out,
+whether RAR 5 flags it or RAR 4 writes all ones), and it must not be cut
+short. The volume that fails is named. Files split across
 volumes, encrypted and solid sets preview, test and extract. Info lists the
 volumes with their sizes, the size of all of them and the volume that was
 opened; a file's Info says which volume or volumes hold it. A set inside

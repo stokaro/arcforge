@@ -305,9 +305,11 @@ fn selected_place(archive: &Archive, path: &Path) -> Result<usize, ArchiveError>
     }
 }
 
-/// The whole member's size as one part's file header records it. A RAR 5
-/// part written before the size was known marks it unknown; only the last
-/// part's header then has it.
+/// The whole member's size as one part's file header records it. A part
+/// written before the size was known, as from standard input, marks it
+/// unknown; only the last part's header then has it. RAR 5 has a flag for
+/// that. RAR 4 writes all ones, as 32 bits or, with its high size field,
+/// as 64, and UnRAR reads either as unknown.
 fn recorded_size(archive: &Archive, member: &ArchiveMember, last: bool) -> Option<u64> {
     match archive {
         Archive::Rar50Plus(inner) => {
@@ -325,7 +327,8 @@ fn recorded_size(archive: &Archive, member: &ArchiveMember, last: bool) -> Optio
             }
             header.known_unpacked_size()
         }
-        _ => Some(member.meta.unpacked_size),
+        _ => Some(member.meta.unpacked_size)
+            .filter(|size| *size != u64::from(u32::MAX) && *size != u64::MAX),
     }
 }
 

@@ -1628,3 +1628,53 @@ fn volume_sizes_are_named_in_the_unit_that_divides_them() {
     assert_eq!(label(3 << 30), "3 GiB");
     assert_eq!(label(1_500), "1500 bytes");
 }
+
+/// RAR 6.24 wrote `tests/fixtures/rar4-stdin-volumes.hex` from standard
+/// input, `rar a -ma4 -m0 -sistdin.bin -v2k set.rar`, so it did not know
+/// the size of `stdin.bin` until the end: every volume but the last
+/// records it as unknown, all ones (see THIRD_PARTY_NOTICES.md).
+fn rar4_stdin_set(scratch: &Scratch) -> Vec<PathBuf> {
+    let text = include_str!("../../../../../tests/fixtures/rar4-stdin-volumes.hex");
+    let mut volumes: Vec<(PathBuf, String)> = Vec::new();
+    for line in text.lines() {
+        if line.ends_with(".rar") {
+            volumes.push((scratch.0.join(line), String::new()));
+        } else if let Some((_, hex)) = volumes.last_mut() {
+            hex.push_str(line.trim());
+        }
+    }
+    volumes
+        .into_iter()
+        .map(|(path, hex)| {
+            let bytes: Vec<u8> = (0..hex.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+                .collect();
+            fs::write(&path, bytes).unwrap();
+            path
+        })
+        .collect()
+}
+
+/// A RAR 4 member written from standard input records its size as unknown,
+/// all ones, in every volume but the last, as UnRAR reads it. The set opens
+/// from any volume and the member extracts whole (#84).
+#[test]
+fn a_rar4_set_written_from_standard_input_opens_and_extracts() {
+    let scratch = Scratch::new();
+    let volumes = rar4_stdin_set(&scratch);
+    assert_eq!(volumes.len(), 3);
+    for volume in &volumes {
+        let snapshot = open(volume).unwrap_or_else(|error| panic!("{}: {error}", name(volume)));
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(snapshot.entries[0].size, 5_000);
+        assert_eq!(
+            extracted(&snapshot),
+            [(
+                "stdin.bin".to_owned(),
+                "e9ce086ae75dc73c943de4be920d9387659c3db17d8350210e07d0ec9b66449b".to_owned()
+            )]
+        );
+        assert!(passed(&test_all(&snapshot)));
+    }
+}
