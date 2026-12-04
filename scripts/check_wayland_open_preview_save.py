@@ -79,7 +79,7 @@ def run(application, output, source):
             initial = wait("focus in the empty ArcForge workspace", lambda: state("ArcForge"))
             screen = Observation(process, output, report)
             keys("alt+f")
-            menu = screen.wait("01-file-menu", ("open archive", "open recent"), capture=True)
+            menu = screen.wait("01-file-menu", ("open archive", "open by path"), capture=True)
             try:
                 point = screen.label("open archive...", menu, (170, 105, 480, 243))
             except AssertionError:
