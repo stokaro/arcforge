@@ -1,0 +1,76 @@
+{
+  "archive_unchanged" : true,
+  "backing_scale" : 1,
+  "capture" : "Composed display region (screencapture -x -R)",
+  "cases" : {
+    "dark-900-archive" : {
+      "error" : "Visible workspace did not settle. Read: [\"• ••\", \"workspace-demo…..\", \"...••***\", \"Search\", \"........i\", \"-... ~..#.\", \"...\", \"UILC\", \"Compressed\", \"Modified\", \"Attributes\", \"Ratio\", \"1.5 KiB (1,564 bytes)\", \"2026-01-15 10:30:00\", \"- rW-r--r--\", \"20%\", \"Q Search Files\", \"• Filename and archive metadata\", \"workspace->\", \"Photos ›\", \"Color-study.png\"]",
+      "status" : "failed"
+    },
+    "dark-900-empty" : {
+      "points" : [
+        900,
+        660
+      ],
+      "status" : "passed"
+    },
+    "dark-1280-archive" : {
+      "initial_columns" : [
+        "modified",
+        "size",
+        "kind",
+        "ratio"
+      ],
+      "metadata_disclosure_visible" : true,
+      "points" : [
+        1280,
+        780
+      ],
+      "status" : "passed"
+    },
+    "dark-1280-empty" : {
+      "points" : [
+        1280,
+        780
+      ],
+      "status" : "passed"
+    },
+    "light-900-archive" : {
+      "error" : "Visible workspace did not settle. Read: [\"C\", \"workspace-demo..\", \"Q\", \"Search\", \"........#\", \"Q Search Files\", \", workspace ›\", \"Photos › | Color-study.png\"]",
+      "status" : "failed"
+    },
+    "light-900-empty" : {
+      "points" : [
+        900,
+        660
+      ],
+      "status" : "passed"
+    },
+    "light-1280-archive" : {
+      "initial_columns" : [
+        "modified",
+        "size",
+        "kind",
+        "ratio"
+      ],
+      "metadata_disclosure_visible" : true,
+      "points" : [
+        1280,
+        780
+      ],
+      "status" : "passed"
+    },
+    "light-1280-empty" : {
+      "points" : [
+        1280,
+        780
+      ],
+      "status" : "passed"
+    }
+  },
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "platform" : "Version 26.7.2 (Build 25G332)"
+}

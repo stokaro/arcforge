@@ -1,0 +1,269 @@
+{
+  "archive": "arcforge-0.1.0-dev-aarch64-pc-windows-msvc.zip",
+  "archive_sha256": "a4e662e5bba206f4711f9d36678c1d526a3ef8c1de5cb27a1419f5b1f9044462",
+  "build": {
+    "schema_version": 1,
+    "source_commit": "2f263f889376bf879ce88ad8469ac9d92a25f218",
+    "source_dirty": false,
+    "target": "aarch64-pc-windows-msvc",
+    "target_manifest_sha256": "17d10fee0b0049249b82b0a8d26e3705c55b4b42adbf31fc507591585c8fac5e",
+    "version": "0.1.0-dev"
+  },
+  "checks": [
+    {
+      "arguments": [
+        "--version"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "3c4ff6718507a660ce640eeff708a46464531a69e7f510c96af0a58fdbf3dfe6"
+    },
+    {
+      "arguments": [
+        "commands",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "a6f4058ba3146c72a121f57234a139748a4593e541063a9fb751e2b6b75f0f92"
+    },
+    {
+      "arguments": [
+        "doctor",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "377c3967172046b3c359dad0a894b602a89df7adbaa15457c861ee28ebd99f35"
+    },
+    {
+      "arguments": [
+        "--version"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge.exe",
+      "stdout_sha256": "3c4ff6718507a660ce640eeff708a46464531a69e7f510c96af0a58fdbf3dfe6"
+    },
+    {
+      "arguments": [
+        "list",
+        "arcforge-smoke.zip",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "decd773737155550f3defb752fae76c55c25951de97c320475e7ada3e6f89a90"
+    },
+    {
+      "arguments": [
+        "preview",
+        "arcforge-smoke.zip",
+        "--entry",
+        "1",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "b2ab0ed253d94e398c697edc31a587c3eb40bd6f487ebb991e572a0826b1bb84"
+    },
+    {
+      "arguments": [
+        "extract",
+        "arcforge-smoke.zip",
+        "--output",
+        "arcforge-smoke-output",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "3ad9b303795f5191ed2af90c9654ca698b51322222c7de32476e3ac39f0aad0a"
+    },
+    {
+      "arguments": [
+        "delete",
+        "arcforge-smoke.zip",
+        "--entry",
+        "0",
+        "--output",
+        "arcforge-smoke-edited.zip",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "2a95cb874fd32703e890ddee54da66efce73d597ac8cfe7e5ec1baa6fadc23aa"
+    },
+    {
+      "arguments": [
+        "preview",
+        "arcforge-smoke-edited.zip",
+        "--entry",
+        "0",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "f7ab61b85749dd40b3fef8af7c9c4391c2c3b59569da122c4e9d1cde26af99a6"
+    },
+    {
+      "arguments": [
+        "rename",
+        "arcforge-smoke.zip",
+        "--entry",
+        "1",
+        "--name",
+        "renamed.txt",
+        "--output",
+        "arcforge-smoke-renamed.zip",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "8d7a5a17ee169565ee05aceb97ff8a87faa6d9ac35bc012e9662a1734d975c9a"
+    },
+    {
+      "arguments": [
+        "list",
+        "arcforge-smoke-renamed.zip",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "c271966a597259a411e1cc1a9900352619423ba0a207ccc1dfaf3c209cc53b65"
+    },
+    {
+      "arguments": [
+        "preview",
+        "arcforge-smoke-renamed.zip",
+        "--entry",
+        "1",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "e8c3c92e544d5b434d555dbdce6231ad9279de292d18e69378a279d8700087f3"
+    },
+    {
+      "arguments": [
+        "test",
+        "arcforge-smoke.zip",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "bb5a6c6a939aa03d6588ab870574b359f186cfd285bcb7062dca56e4b7eea45f"
+    },
+    {
+      "arguments": [
+        "hash",
+        "arcforge-smoke.zip",
+        "--entry",
+        "0",
+        "--expect",
+        "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "d2bdf0d1b8d1e9b1041d0e6d8dc67a8d8fc0cec88237f340596a2d4a1c909740"
+    },
+    {
+      "arguments": [
+        "list",
+        "arcforge-smoke.zip",
+        "--csv"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "8bab8c376661440f6bc9ea2ca9460657230e2a1e83f72f710b13ed2bc025bc7f"
+    },
+    {
+      "arguments": [
+        "create",
+        "--compression",
+        "stored",
+        "--output",
+        "arcforge-smoke-created.zip",
+        "--json",
+        "--",
+        "arcforge-smoke-create.txt"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "42af03c80e776f5d2933300ade9a507b5895f4a27a21ffcee23a2ca2aedff1cb"
+    },
+    {
+      "arguments": [
+        "preview",
+        "arcforge-smoke-created.zip",
+        "--entry",
+        "0",
+        "--json"
+      ],
+      "empty_path": false,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "aef0d42eca252aa5b51f35d87653f6f4767296a0a3229acad635f7ce62a290aa"
+    },
+    {
+      "arguments": [
+        "create",
+        "--format",
+        "7z",
+        "--level",
+        "5",
+        "--output",
+        "arcforge-smoke-created.7z",
+        "--json",
+        "--",
+        "ArcForge Привет.txt"
+      ],
+      "empty_path": true,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "1d61b526dd7cfab93856250a4e5fac9f310453549d9f82fb0edd36cbbf29f64c"
+    },
+    {
+      "arguments": [
+        "test",
+        "arcforge-smoke-created.7z",
+        "--json"
+      ],
+      "empty_path": true,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "2c985110aa563beb5045d3eba501b348463ee914eb632c25464c14a841544388"
+    },
+    {
+      "arguments": [
+        "extract",
+        "arcforge-smoke-created.7z",
+        "--output",
+        "arcforge-smoke-7z-output",
+        "--json"
+      ],
+      "empty_path": true,
+      "exit_code": 0,
+      "program": "arcforge-cli.exe",
+      "stdout_sha256": "f2b6deeba427875ac2ff8a337654e2ae5f54cd5e98c64cf9eddc395614d35d3a"
+    }
+  ],
+  "evidence_class": "native-command-smoke",
+  "host_target": "aarch64-pc-windows-msvc",
+  "schema_version": 1
+}

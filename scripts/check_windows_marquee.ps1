@@ -312,9 +312,16 @@ public sealed class ArcForgeMarquee
             throw new InvalidOperationException("The mouse is already pressed or does not hit ArcForge.");
 
         Outline first, outsideState, beforeRelease;
+        var ownerThread = GetWindowThreadProcessId(window, out _);
+        if (ownerThread == 0) throw new InvalidOperationException("Could not resolve ArcForge's UI thread.");
         Button(LeftDown);
         try
         {
+            // SendInput queues the press. Wait until winit has processed it at
+            // the start position before queuing the first held movement.
+            Until(() => ThreadInfo(ownerThread).Capture == window ? "captured" : null,
+                "ArcForge to take mouse capture at the press point");
+            VerifyPointer(start);
             Move(inside, true);
             first = WaitFor(s => s.Selected >= 3 && s.Selected < visible, "the first rows to be selected");
             Capture(name + "-01-in-list");

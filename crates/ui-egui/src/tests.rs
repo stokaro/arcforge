@@ -7211,6 +7211,58 @@ fn narrow_inspector_shows_metadata_disclosure_and_scrolls_expanded_details() {
 }
 
 #[test]
+fn empty_inspector_keeps_words_readable_in_a_narrow_pane() {
+    for (width, expected) in [
+        (75.0, "No archive"),
+        (240.0, "Previews and file details appear here."),
+    ] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 160.0),
+                )),
+                ..Default::default()
+            },
+            ArchiveWorkspace::empty_inspector,
+        );
+        output.textures_delta.clear();
+        let (text, clip) = painted_text_rect(&output, expected).unwrap_or_else(|| {
+            panic!("the empty inspector should display {expected:?} at {width} points")
+        });
+        assert!(
+            clip.contains_rect(text),
+            "the empty hint should fit: {text:?}, {clip:?}"
+        );
+        let rows = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == expected => {
+                    Some(&text.galley.rows)
+                }
+                _ => None,
+            })
+            .expect("the empty hint text rows");
+        let painted_words = rows
+            .iter()
+            .flat_map(|row| {
+                row.text()
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            painted_words,
+            expected.split_whitespace().collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
 fn empty_populated_and_error_workspaces_render_without_a_native_window() {
     let mut workspace = ArchiveWorkspace::default();
     let empty = frame(&mut workspace);
