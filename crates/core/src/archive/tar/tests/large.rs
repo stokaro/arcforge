@@ -242,7 +242,7 @@ fn a_spilled_index_lives_in_a_session_folder_and_goes_with_the_document() {
         assert!(record.contains("tar-index"), "{name}: {record}");
         // Unix keeps the file only through its open handle; Windows deletes
         // it when the handle closes.
-        assert_eq!(spill.join("index").exists(), cfg!(windows), "{name}");
+        assert_eq!(spill.join("data").exists(), cfg!(windows), "{name}");
         drop(snapshot);
         assert!(!spill.exists(), "{name}: the folder outlived the document");
         let opened = spill;

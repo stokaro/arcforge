@@ -27,7 +27,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::{self, BufWriter, Seek};
+use std::io::{self, BufWriter, Read, Seek, Write};
 use std::path::Path;
 use std::sync::PoisonError;
 
@@ -45,17 +45,21 @@ use super::super::provider::{
 };
 use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
 use super::super::stream::{GzipHeader, StreamFormat, StreamWriteOptions};
+use super::super::temporary::PrivateFolder;
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
     EntryId, FilenameChoice, FilenamePolicy, Publication, ReviewRewrite, RewriteMetadataPreview,
 };
 use super::entries::trim_current;
 use super::header::{self, BLOCK_BYTES, Block, HeaderFormat};
+use super::index::spill_file;
 use super::input::{FileInput, PipeInput, ReadBudget, TarInput};
-use super::parse::{self, Member, MemberKind, NameSource, WalkBudget, Walker};
-use super::pax::{self, PaxRecord};
+use super::parse::{self, Member, MemberKind, NameSource, Role, WalkBudget, Walker};
+use super::pax::{PaxRecord, RecordReader, RecordSink};
 use super::session::TarSession;
-use super::write::{Output, SpaceChecked, gnu_long, pax_header, truncated, ustar_split};
+use super::write::{
+    Output, SpaceChecked, gnu_long, pax_block, pax_header, split_at_folder, truncated,
+};
 use super::{TarProvider, TarVariant};
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -102,6 +106,12 @@ pub(super) const TAR_REWRITE_POLICY: MetadataPolicy = MetadataPolicy::new(
 
 /// Why a save cannot keep everything this archive holds, or `None`.
 pub(super) fn editing_blocker(session: &TarSession) -> Option<String> {
+    if let Some(damage) = &session.listing.damage {
+        return Some(format!(
+            "it is damaged at byte {} ({}), and a save would lose what follows",
+            damage.offset, damage.reason
+        ));
+    }
     if let Some(outer) = &session.outer {
         if !outer.format.writes() {
             return Some(format!(
@@ -138,7 +148,8 @@ enum Style {
     Pax,
     /// GNU long-name records: any name.
     Gnu,
-    /// USTAR prefix and name fields: 255 bytes split at a folder.
+    /// USTAR prefix and name fields: 255 bytes split at a folder, or 231
+    /// in star's shorter prefix.
     Ustar,
     /// One 100-byte field.
     Short,
@@ -149,7 +160,7 @@ fn style(variant: TarVariant, member: &Member) -> Style {
         Style::Pax
     } else if member.gnu || member.format == HeaderFormat::Gnu || variant == TarVariant::Gnu {
         Style::Gnu
-    } else if member.format == HeaderFormat::Ustar {
+    } else if prefix_field(member.format).is_some() {
         Style::Ustar
     } else {
         Style::Short
@@ -205,13 +216,16 @@ fn check_fits(
     let fits = match style {
         Style::Pax | Style::Gnu => true,
         _ if sparse_name => true,
-        Style::Ustar if !link => ustar_split(bytes).is_some(),
+        Style::Ustar if !link => prefix_field(member.format)
+            .is_some_and(|(_, prefix)| split_at_folder(bytes, prefix).is_some()),
         Style::Ustar | Style::Short => bytes.len() <= 100,
     };
     if fits {
         Ok(())
     } else if link {
         Err("the link target is longer than this archive's headers hold (100 bytes)".into())
+    } else if style == Style::Ustar && member.format == HeaderFormat::Star {
+        Err("the name is longer than this star header holds (100 bytes, or 231 split at a folder); save the files to a new PAX archive for longer names".into())
     } else if style == Style::Ustar {
         Err("the name is longer than USTAR holds (100 bytes, or 255 split at a folder); save the files to a new PAX archive for longer names".into())
     } else {
@@ -232,8 +246,9 @@ pub(super) fn check_rename(
 /// What a retained member must read back as.
 #[derive(Debug)]
 struct Expected {
-    /// The listing index in the source.
-    source: usize,
+    /// The listing index in the source; `None` for a global header kept
+    /// from a deleted member's records.
+    source: Option<usize>,
     /// Its entry ID in the source, for an entry.
     entry: Option<EntryId>,
     /// The header CRC when the headers are copied as they are.
@@ -761,36 +776,40 @@ fn write(
                 input.position()
             )));
         }
-        let length = usize::try_from(member.data_offset - member.header_offset)
-            .map_err(|_| ArchiveError::LimitExceeded("TAR header records".into()))?;
-        let mut group = vec![0_u8; length];
-        if input.read_full(&mut group)? != length {
-            return Err(ArchiveError::SourceChanged);
-        }
-        if crc32(&group) != member.header_crc {
-            return Err(ArchiveError::SourceChanged);
+        let removed = removed.contains(&index);
+        let change = changes.get(&index).filter(|_| !removed);
+        let rename = change
+            .map(|change| Rename::new(member, session.variant, change))
+            .transpose()
+            .map_err(ArchiveError::Unsupported)?;
+        let writer = output.writer();
+        let kept = copy_group(
+            input,
+            member,
+            (removed, rename.as_ref()),
+            writer,
+            &mut buffer,
+            cancel,
+        )?;
+        // A deleted member's global headers stay, as members of their own.
+        for header_crc in kept {
+            expected.push(Expected {
+                source: None,
+                entry: None,
+                header_crc: Some(header_crc),
+                name: Vec::new(),
+                link: Vec::new(),
+                renamed: false,
+                content_crc: crc32(&[]),
+            });
         }
         let data = member.end_offset() - member.data_offset;
-        if removed.contains(&index) {
+        if removed {
             if input.skip(data)? != data {
                 return Err(ArchiveError::SourceChanged);
             }
             return Ok(());
         }
-        let change = changes.get(&index);
-        let headers = match change {
-            None => group,
-            Some(change) => renamed_group(
-                &group,
-                member,
-                session.variant,
-                change.name.as_deref(),
-                change.link.as_deref(),
-            )
-            .map_err(ArchiveError::Unsupported)?,
-        };
-        let writer = output.writer();
-        writer.write_all(&headers)?;
         // The content is the data after a PAX 1.0 sparse map, without the
         // padding.
         let content = member.content_offset()..member.data_offset + member.stored_size;
@@ -813,7 +832,7 @@ fn write(
             at += read as u64;
         }
         expected.push(Expected {
-            source: index,
+            source: Some(index),
             entry: entry_ids.get(&index).copied(),
             header_crc: change.is_none().then_some(member.header_crc),
             name: change
@@ -854,189 +873,467 @@ fn crc32(bytes: &[u8]) -> u32 {
     hasher.finalize()
 }
 
-/// One header record before a member's header.
-enum Extension {
-    Pax(Vec<PaxRecord>),
-    LongName,
-    LongLink,
-    /// Copied as it is: a global header inside the group.
-    Raw(Vec<u8>),
+/// Move `length` bytes on from `input`, copying them to `out` when there is
+/// one and adding them to each hasher.
+fn pass(
+    input: &mut dyn TarInput,
+    length: u64,
+    mut out: Option<&mut dyn Write>,
+    hashers: &mut [&mut Hasher],
+    buffer: &mut [u8],
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    let mut left = length;
+    while left > 0 {
+        cancel.check()?;
+        let step = left.min(buffer.len() as u64) as usize;
+        if input.read_full(&mut buffer[..step])? != step {
+            return Err(ArchiveError::SourceChanged);
+        }
+        for hasher in hashers.iter_mut() {
+            hasher.update(&buffer[..step]);
+        }
+        if let Some(out) = out.as_deref_mut() {
+            out.write_all(&buffer[..step])?;
+        }
+        left -= step as u64;
+    }
+    Ok(())
 }
 
-/// A member's header records with new name records: the same records in
-/// the same order, each name written where the member stored it.
-fn renamed_group(
-    raw: &[u8],
+/// The prefix field of a header layout: USTAR's 155 bytes, star's 131.
+fn prefix_field(format: HeaderFormat) -> Option<(usize, usize)> {
+    match format {
+        HeaderFormat::Ustar => Some((345, 155)),
+        HeaderFormat::Star => Some((345, 131)),
+        HeaderFormat::Gnu | HeaderFormat::V7 => None,
+    }
+}
+
+/// How a renamed member's header records change.
+#[derive(Debug)]
+struct Rename {
+    /// PAX records dropped from every extended header.
+    drop: Vec<&'static str>,
+    /// PAX records added to the last extended header, or to a new one.
+    add: Vec<PaxRecord>,
+    /// The GNU long-name record in place of the old one: `Some(None)`
+    /// drops it.
+    long_name: Option<Option<Vec<u8>>>,
+    long_link: Option<Option<Vec<u8>>>,
+    /// New prefix and name fields of the header block.
+    name_fields: Option<(Vec<u8>, Vec<u8>)>,
+    prefix: Option<(usize, usize)>,
+    link_field: Option<Vec<u8>>,
+    /// Name and time of a new extended header.
+    shown: Vec<u8>,
+    mtime: i64,
+}
+
+impl Rename {
+    fn new(member: &Member, variant: TarVariant, change: &Change) -> Result<Self, String> {
+        let style = style(variant, member);
+        let prefix = prefix_field(member.format);
+        let mut rename = Self {
+            drop: Vec::new(),
+            add: Vec::new(),
+            long_name: None,
+            long_link: None,
+            name_fields: None,
+            prefix,
+            link_field: None,
+            shown: Vec::new(),
+            mtime: member.mtime.map_or(0, |time| time.seconds),
+        };
+        if let Some(name) = change.name.as_deref() {
+            if member.name_source == NameSource::SparseName {
+                rename.drop.push("GNU.sparse.name");
+                rename.add.push(PaxRecord::new("GNU.sparse.name", name));
+            } else {
+                let split = prefix.and_then(|(_, length)| split_at_folder(name, length));
+                let short = || (Vec::new(), name.to_vec());
+                if style == Style::Pax {
+                    // The name moves to the header or a `path` record; a GNU
+                    // long-name record would still name the old one.
+                    rename.long_name = Some(None);
+                }
+                rename.name_fields = Some(match (style, split) {
+                    (Style::Pax, Some((head, tail))) if name.is_ascii() => {
+                        rename.drop.push("path");
+                        (head.to_vec(), tail.to_vec())
+                    }
+                    (Style::Pax, _) if name.len() <= 100 && name.is_ascii() => {
+                        rename.drop.push("path");
+                        short()
+                    }
+                    (Style::Pax, _) => {
+                        rename.drop.push("path");
+                        rename.add.push(PaxRecord::new("path", name));
+                        (Vec::new(), truncated(name, 100).to_vec())
+                    }
+                    (Style::Gnu, _) if name.len() <= 100 => {
+                        rename.long_name = Some(None);
+                        short()
+                    }
+                    (Style::Gnu, _) => {
+                        rename.long_name = Some(Some(name.to_vec()));
+                        (Vec::new(), name[..100].to_vec())
+                    }
+                    (Style::Ustar, Some((head, tail))) => (head.to_vec(), tail.to_vec()),
+                    (_, _) if name.len() <= 100 => short(),
+                    _ => return Err("the new name does not fit the member's header".into()),
+                });
+            }
+        }
+        if let Some(link) = change.link.as_deref() {
+            if style == Style::Pax {
+                rename.long_link = Some(None);
+            }
+            rename.link_field = Some(match style {
+                Style::Pax if link.len() <= 100 && link.is_ascii() => {
+                    rename.drop.push("linkpath");
+                    link.to_vec()
+                }
+                Style::Pax => {
+                    rename.drop.push("linkpath");
+                    rename.add.push(PaxRecord::new("linkpath", link));
+                    truncated(link, 100).to_vec()
+                }
+                Style::Gnu if link.len() > 100 => {
+                    rename.long_link = Some(Some(link.to_vec()));
+                    link[..100].to_vec()
+                }
+                _ if link.len() <= 100 => {
+                    rename.long_link = Some(None);
+                    link.to_vec()
+                }
+                _ => return Err("the new link target does not fit the member's header".into()),
+            });
+        }
+        rename.shown = match &rename.long_name {
+            Some(Some(name)) => name.clone(),
+            _ => change.name.clone().unwrap_or_else(|| member.name.clone()),
+        };
+        Ok(rename)
+    }
+
+    /// The member's header block with its new name and link fields.
+    fn header(&self, header: &Block) -> Block {
+        let mut block = *header;
+        if let Some((head, tail)) = &self.name_fields {
+            block[..100].fill(0);
+            block[..tail.len()].copy_from_slice(tail);
+            if let Some((at, length)) = self.prefix {
+                block[at..at + length].fill(0);
+                block[at..at + head.len()].copy_from_slice(head);
+            }
+        }
+        if let Some(link) = &self.link_field {
+            block[157..257].fill(0);
+            block[157..157 + link.len()].copy_from_slice(link);
+        }
+        block[148..156].fill(b' ');
+        header::seal(&mut block);
+        block
+    }
+
+    /// Copy one extended header without the records the rename replaces,
+    /// adding the new ones to the `last`.
+    #[allow(clippy::too_many_arguments)]
+    fn pax(
+        &self,
+        input: &mut dyn TarInput,
+        size: u64,
+        last: bool,
+        out: &mut dyn Write,
+        crc: &mut Hasher,
+        buffer: &mut [u8],
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        let mut records = Records::new()?;
+        let mut sink = Filter {
+            drop: &self.drop,
+            out: &mut records,
+            keep: false,
+        };
+        let mut reader = RecordReader::new(size);
+        let mut left = size;
+        while left > 0 {
+            cancel.check()?;
+            let step = left.min(buffer.len() as u64) as usize;
+            if input.read_full(&mut buffer[..step])? != step {
+                return Err(ArchiveError::SourceChanged);
+            }
+            crc.update(&buffer[..step]);
+            reader
+                .feed(&buffer[..step], &mut sink)
+                .map_err(|_| ArchiveError::SourceChanged)?;
+            left -= step as u64;
+        }
+        reader.finish().map_err(|_| ArchiveError::SourceChanged)?;
+        let pad = header::padded(size).ok_or(ArchiveError::SourceChanged)? - size;
+        pass(input, pad, None, &mut [crc], buffer, cancel)?;
+        if last {
+            for record in &self.add {
+                records.write_all(&record.encode())?;
+            }
+        }
+        if records.len() == 0 {
+            // Nothing is left of it.
+            return Ok(());
+        }
+        out.write_all(&pax_block(&self.shown, self.mtime, records.len()))?;
+        records.copy_to(out, buffer, cancel)
+    }
+}
+
+/// The records of one rewritten extended header: in memory while they are
+/// small, and past [`parse::MAX_EXTENSION_BYTES`] in a file in a private
+/// folder of the session, so a header of any size is rewritten.
+enum Records {
+    Memory(Vec<u8>),
+    File {
+        file: BufWriter<File>,
+        length: u64,
+        _folder: PrivateFolder,
+    },
+}
+
+impl Records {
+    fn new() -> Result<Self, ArchiveError> {
+        Ok(Self::Memory(Vec::new()))
+    }
+
+    fn len(&self) -> u64 {
+        match self {
+            Self::Memory(bytes) => bytes.len() as u64,
+            Self::File { length, .. } => *length,
+        }
+    }
+
+    /// Write the records and the padding after them.
+    fn copy_to(
+        self,
+        out: &mut dyn Write,
+        buffer: &mut [u8],
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        let length = self.len();
+        match self {
+            Self::Memory(bytes) => out.write_all(&bytes)?,
+            Self::File { file, .. } => {
+                let mut file = file
+                    .into_inner()
+                    .map_err(|error| ArchiveError::from(error.into_error()))?;
+                file.rewind()?;
+                loop {
+                    cancel.check()?;
+                    let read = file.read(buffer)?;
+                    if read == 0 {
+                        break;
+                    }
+                    out.write_all(&buffer[..read])?;
+                }
+            }
+        }
+        let pad = header::padded(length).ok_or(ArchiveError::SourceChanged)? - length;
+        out.write_all(&vec![0; pad as usize])?;
+        Ok(())
+    }
+}
+
+impl Write for Records {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if let Self::Memory(kept) = self
+            && kept.len() as u64 + bytes.len() as u64 > parse::MAX_EXTENSION_BYTES
+        {
+            let (folder, file) = spill_file("tar-rename").map_err(io::Error::other)?;
+            let mut file = BufWriter::with_capacity(256 * 1024, file);
+            file.write_all(kept)?;
+            let length = kept.len() as u64;
+            *self = Self::File {
+                file,
+                length,
+                _folder: folder,
+            };
+        }
+        match self {
+            Self::Memory(kept) => kept.extend_from_slice(bytes),
+            Self::File { file, length, .. } => {
+                file.write_all(bytes)?;
+                *length += bytes.len() as u64;
+            }
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Copies the records of an extended header, without those in `drop`.
+struct Filter<'a> {
+    drop: &'a [&'static str],
+    out: &'a mut Records,
+    keep: bool,
+}
+
+impl RecordSink for Filter<'_> {
+    fn key(&mut self, digits: &[u8], key: &str, _value_len: u64) -> Result<(), ArchiveError> {
+        self.keep = !self.drop.contains(&key);
+        if self.keep {
+            // The length as the archive spelled it: the record is the same.
+            self.out.write_all(digits)?;
+            self.out.write_all(b" ")?;
+            self.out.write_all(key.as_bytes())?;
+            self.out.write_all(b"=")?;
+        }
+        Ok(())
+    }
+
+    fn value(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+        if self.keep {
+            self.out.write_all(bytes)?;
+        }
+        Ok(())
+    }
+
+    fn end(&mut self) -> Result<(), ArchiveError> {
+        if self.keep {
+            self.out.write_all(b"\n")?;
+        }
+        Ok(())
+    }
+}
+
+/// Copy a member's header records from `input`, which is at the first of
+/// them, to `out`, checked against the CRC-32 the listing recorded. A
+/// deleted member writes only its global headers, which the members after
+/// it still need; a renamed member gets new name records. Returns the
+/// CRC-32 of each global header a deleted member kept, in order.
+fn copy_group(
+    input: &mut dyn TarInput,
     member: &Member,
-    variant: TarVariant,
-    name: Option<&[u8]>,
-    link: Option<&[u8]>,
-) -> Result<Vec<u8>, String> {
-    let damaged = || "the member's header records changed".to_owned();
-    let mut extensions = Vec::new();
-    let mut at = 0;
+    (removed, rename): (bool, Option<&Rename>),
+    out: &mut dyn Write,
+    buffer: &mut [u8],
+    cancel: &CancellationToken,
+) -> Result<Vec<u32>, ArchiveError> {
+    let mut crc = Hasher::new();
+    if member.role == Role::Global {
+        // A global header on its own, which no edit changes.
+        let length = member.data_offset - member.header_offset;
+        pass(input, length, Some(out), &mut [&mut crc], buffer, cancel)?;
+        return if crc.finalize() == member.header_crc {
+            Ok(Vec::new())
+        } else {
+            Err(ArchiveError::SourceChanged)
+        };
+    }
+    let mut kept = Vec::new();
+    let mut pax_seen = 0_u32;
+    let mut name_written = false;
+    let mut link_written = false;
     let header: Block = loop {
-        let block: Block = raw
-            .get(at..at + BLOCK_BYTES)
-            .and_then(|block| block.try_into().ok())
-            .ok_or_else(damaged)?;
+        let mut block = [0_u8; BLOCK_BYTES];
+        if input.read_full(&mut block)? != BLOCK_BYTES {
+            return Err(ArchiveError::SourceChanged);
+        }
+        crc.update(&block);
         let typeflag = block[156];
         if !matches!(typeflag, b'x' | b'X' | b'g' | b'L' | b'K') {
-            at += BLOCK_BYTES;
             break block;
         }
         let size = header::unsigned(&block[124..136])
             .ok()
             .flatten()
-            .ok_or_else(damaged)?;
-        let size = usize::try_from(size).map_err(|_| damaged())?;
-        let end = at + BLOCK_BYTES + size.div_ceil(BLOCK_BYTES) * BLOCK_BYTES;
-        let data = raw
-            .get(at + BLOCK_BYTES..at + BLOCK_BYTES + size)
-            .ok_or_else(damaged)?;
-        extensions.push(match typeflag {
-            b'x' | b'X' => Extension::Pax(pax::parse(data).map_err(|error| error.to_string())?),
-            b'L' => Extension::LongName,
-            b'K' => Extension::LongLink,
-            _ => Extension::Raw(raw[at..end].to_vec()),
-        });
-        at = end;
+            .ok_or(ArchiveError::SourceChanged)?;
+        let padded = header::padded(size).ok_or(ArchiveError::SourceChanged)?;
+        match (typeflag, rename) {
+            (b'g', _) => {
+                let mut own = Hasher::new();
+                own.update(&block);
+                out.write_all(&block)?;
+                pass(
+                    input,
+                    padded,
+                    Some(out),
+                    &mut [&mut crc, &mut own],
+                    buffer,
+                    cancel,
+                )?;
+                if removed {
+                    kept.push(own.finalize());
+                }
+            }
+            _ if removed => pass(input, padded, None, &mut [&mut crc], buffer, cancel)?,
+            (b'x' | b'X', Some(rename)) => {
+                pax_seen += 1;
+                let last = pax_seen == member.pax_headers;
+                rename.pax(input, size, last, out, &mut crc, buffer, cancel)?;
+            }
+            (
+                b'L',
+                Some(Rename {
+                    long_name: Some(value),
+                    ..
+                }),
+            )
+            | (
+                b'K',
+                Some(Rename {
+                    long_link: Some(value),
+                    ..
+                }),
+            ) => {
+                pass(input, padded, None, &mut [&mut crc], buffer, cancel)?;
+                if let Some(value) = value {
+                    let mut record = Vec::new();
+                    gnu_long(&mut record, typeflag, value);
+                    out.write_all(&record)?;
+                }
+                if typeflag == b'L' {
+                    name_written = true;
+                } else {
+                    link_written = true;
+                }
+            }
+            _ => {
+                out.write_all(&block)?;
+                pass(input, padded, Some(out), &mut [&mut crc], buffer, cancel)?;
+            }
+        }
     };
-    let after = &raw[at..];
-    let style = style(variant, member);
-    let mut records: Vec<PaxRecord> = extensions
-        .iter()
-        .filter_map(|extension| match extension {
-            Extension::Pax(records) => Some(records.clone()),
-            _ => None,
-        })
-        .flatten()
-        .collect();
-    let mut block = header;
-    let mut long_name = extensions
-        .iter()
-        .any(|extension| matches!(extension, Extension::LongName))
-        .then(|| member.name.clone());
-    let mut long_link = extensions
-        .iter()
-        .any(|extension| matches!(extension, Extension::LongLink))
-        .then(|| member.link.clone());
-    let prefix = member.format == HeaderFormat::Ustar;
-    if let Some(name) = name {
-        if member.name_source == NameSource::SparseName {
-            let record = records
-                .iter_mut()
-                .rfind(|record| record.key == "GNU.sparse.name")
-                .ok_or_else(damaged)?;
-            record.value = name.to_vec();
-        } else {
-            block[0..100].fill(0);
-            if prefix {
-                block[345..500].fill(0);
+    // Old GNU sparse extension blocks follow the header.
+    let after = member.data_offset - input.position();
+    if removed {
+        pass(input, after, None, &mut [&mut crc], buffer, cancel)?;
+    } else {
+        let block = match rename {
+            Some(rename) => {
+                let mut records = Vec::new();
+                if !link_written && let Some(Some(value)) = &rename.long_link {
+                    gnu_long(&mut records, b'K', value);
+                }
+                if !name_written && let Some(Some(value)) = &rename.long_name {
+                    gnu_long(&mut records, b'L', value);
+                }
+                if member.pax_headers == 0 && !rename.add.is_empty() {
+                    pax_header(&mut records, &rename.shown, rename.mtime, &rename.add);
+                }
+                out.write_all(&records)?;
+                rename.header(&header)
             }
-            let split = prefix.then(|| ustar_split(name)).flatten();
-            match (style, split) {
-                (Style::Pax, Some((head, tail))) if name.is_ascii() => {
-                    records.retain(|record| record.key != "path");
-                    block[..tail.len()].copy_from_slice(tail);
-                    block[345..345 + head.len()].copy_from_slice(head);
-                }
-                (Style::Pax, _) if name.len() <= 100 && name.is_ascii() => {
-                    records.retain(|record| record.key != "path");
-                    block[..name.len()].copy_from_slice(name);
-                }
-                (Style::Pax, _) => {
-                    records.retain(|record| record.key != "path");
-                    records.push(PaxRecord::new("path", name));
-                    let short = truncated(name, 100);
-                    block[..short.len()].copy_from_slice(short);
-                }
-                (Style::Gnu, _) if name.len() <= 100 => {
-                    long_name = None;
-                    block[..name.len()].copy_from_slice(name);
-                }
-                (Style::Gnu, _) => {
-                    long_name = Some(name.to_vec());
-                    block[..100].copy_from_slice(&name[..100]);
-                }
-                (Style::Ustar, Some((head, tail))) => {
-                    block[..tail.len()].copy_from_slice(tail);
-                    block[345..345 + head.len()].copy_from_slice(head);
-                }
-                (_, _) if name.len() <= 100 => block[..name.len()].copy_from_slice(name),
-                _ => return Err("the new name does not fit the member's header".into()),
-            }
-        }
+            None => header,
+        };
+        out.write_all(&block)?;
+        pass(input, after, Some(out), &mut [&mut crc], buffer, cancel)?;
     }
-    if let Some(link) = link {
-        block[157..257].fill(0);
-        match style {
-            Style::Pax if link.len() <= 100 && link.is_ascii() => {
-                records.retain(|record| record.key != "linkpath");
-                block[157..157 + link.len()].copy_from_slice(link);
-            }
-            Style::Pax => {
-                records.retain(|record| record.key != "linkpath");
-                records.push(PaxRecord::new("linkpath", link));
-                let short = truncated(link, 100);
-                block[157..157 + short.len()].copy_from_slice(short);
-            }
-            Style::Gnu if link.len() > 100 => {
-                long_link = Some(link.to_vec());
-                block[157..257].copy_from_slice(&link[..100]);
-            }
-            _ if link.len() <= 100 => {
-                long_link = None;
-                block[157..157 + link.len()].copy_from_slice(link);
-            }
-            _ => return Err("the new link target does not fit the member's header".into()),
-        }
+    if crc.finalize() != member.header_crc {
+        return Err(ArchiveError::SourceChanged);
     }
-    block[148..156].fill(b' ');
-    header::seal(&mut block);
-
-    let mtime = member.mtime.map_or(0, |time| time.seconds);
-    let shown = long_name.as_deref().or(name).unwrap_or(&member.name);
-    let mut out = Vec::with_capacity(raw.len() + 2 * BLOCK_BYTES);
-    let mut pax_written = false;
-    let mut name_written = false;
-    let mut link_written = false;
-    for extension in &extensions {
-        match extension {
-            Extension::Pax(_) if !pax_written => {
-                pax_written = true;
-                if !records.is_empty() {
-                    pax_header(&mut out, shown, mtime, &records);
-                }
-            }
-            Extension::Pax(_) => {}
-            Extension::LongName => {
-                name_written = true;
-                if let Some(value) = &long_name {
-                    gnu_long(&mut out, b'L', value);
-                }
-            }
-            Extension::LongLink => {
-                link_written = true;
-                if let Some(value) = &long_link {
-                    gnu_long(&mut out, b'K', value);
-                }
-            }
-            Extension::Raw(bytes) => out.extend_from_slice(bytes),
-        }
-    }
-    if !link_written && let Some(value) = &long_link {
-        gnu_long(&mut out, b'K', value);
-    }
-    if !name_written && let Some(value) = &long_name {
-        gnu_long(&mut out, b'L', value);
-    }
-    if !pax_written && !records.is_empty() {
-        pax_header(&mut out, shown, mtime, &records);
-    }
-    out.extend_from_slice(&block);
-    out.extend_from_slice(after);
-    Ok(out)
+    Ok(kept)
 }
 
 /// Read the stage back and compare it with what was written: every member
@@ -1073,9 +1370,18 @@ fn verify(
         let written = walker
             .next(stage.input())?
             .ok_or_else(|| mismatch("ends early".into()))?;
+        let Some(source) = want.source else {
+            // A global header kept from a deleted member's records.
+            if written.role != Role::Global || Some(written.header_crc) != want.header_crc {
+                return Err(mismatch(
+                    "does not keep a deleted member's global records".into(),
+                ));
+            }
+            continue;
+        };
         // The source member as the listing read it, with the same global
         // records applied.
-        let listed = session.listing.members.get(want.source)?;
+        let listed = session.listing.members.get(source)?;
         let label = String::from_utf8_lossy(trim_current(&want.name)).into_owned();
         match want.header_crc {
             Some(crc) if written.header_crc != crc || listed.header_crc != crc => {
@@ -1086,10 +1392,12 @@ fn verify(
                 if written.name != want.name || written.link != want.link {
                     return Err(mismatch(format!("does not give {label} its new name")));
                 }
-                if !same_fields(&written, &listed) {
-                    return Err(mismatch(format!("does not keep the fields of {label}")));
-                }
             }
+        }
+        // What applies to the member, global records included, is the same
+        // whether its headers were copied or renamed.
+        if !same_fields(&written, &listed) {
+            return Err(mismatch(format!("does not keep the fields of {label}")));
         }
         if written.stored_size != listed.stored_size || written.role != listed.role {
             return Err(mismatch(format!("changes the data of {label}")));
@@ -1138,10 +1446,16 @@ fn same_fields(written: &Member, listed: &Member) -> bool {
         && written.atime == listed.atime
         && written.ctime == listed.ctime
         && written.device == listed.device
-        && written.sparse == listed.sparse
+        && match (&written.sparse, &listed.sparse) {
+            (Some(written), Some(listed)) => written.same(listed),
+            (None, None) => true,
+            _ => false,
+        }
         && written.xattrs == listed.xattrs
         && written.acls == listed.acls
         && written.other_keys == listed.other_keys
+        && written.records_crc == listed.records_crc
+        && written.globals_crc == listed.globals_crc
 }
 
 /// The CRC-32 of a member's stored content, read from where the walker

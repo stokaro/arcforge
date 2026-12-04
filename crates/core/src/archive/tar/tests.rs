@@ -3,7 +3,9 @@
 //! writer, and archives from the system's `tar` where one is installed.
 
 mod fixtures;
+mod headers;
 mod interop;
 mod large;
 mod read;
+mod rewrite;
 mod write;

@@ -83,6 +83,8 @@ pub(super) struct TarSession {
     /// Some name is neither UTF-8 nor declared UTF-8, so the archive's
     /// names are in a legacy encoding.
     pub legacy_names: bool,
+    /// The uninterpreted keys of the PAX global headers.
+    pub global_keys: parse::Shown<String>,
 }
 
 impl TarSession {
@@ -166,14 +168,25 @@ impl TarSession {
         if globals > 0 {
             push("PAX global headers", globals.to_string());
         }
+        if !self.global_keys.is_empty() {
+            push(
+                "PAX global records",
+                super::entries::shown(
+                    self.global_keys.items.iter().cloned(),
+                    self.global_keys.more,
+                ),
+            );
+        }
         push(
             "End of archive",
-            match self.listing.end {
-                End::Marker => "Two zero blocks",
-                End::SingleBlock => "One zero block",
-                End::Missing => "Missing",
-            }
-            .into(),
+            match (&self.listing.damage, self.listing.end) {
+                (Some(damage), _) => {
+                    format!("Damaged at byte {}: {}", damage.offset, damage.reason)
+                }
+                (None, End::Marker) => "Two zero blocks".into(),
+                (None, End::SingleBlock) => "One zero block".into(),
+                (None, End::Missing) => "Missing".into(),
+            },
         );
         if self.listing.trailing_data {
             push("Trailing data", "Yes".into());
@@ -277,6 +290,15 @@ impl ArchiveSession for TarSession {
 
     fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {
         super::rewrite::check_rename(self, entry, name)
+    }
+
+    fn damage(&self) -> Option<String> {
+        self.listing.damage.as_ref().map(|damage| {
+            format!(
+                "the archive is damaged at byte {}: {}",
+                damage.offset, damage.reason
+            )
+        })
     }
 
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
@@ -388,7 +410,7 @@ impl ArchiveSession for TarSession {
         })?;
         let input = reader.seek_member(self, &member)?;
         let mut bytes = Vec::with_capacity(member.size as usize);
-        parse::copy_content(input, &member, &mut |chunk| {
+        parse::copy_content(input, &member, &self.listing.maps, &mut |chunk| {
             bytes.extend_from_slice(chunk);
             Ok(())
         })?;
@@ -530,7 +552,7 @@ impl TarEntries<'_> {
             if !content {
                 return Ok(0);
             }
-            parse::copy_content(input, &member, &mut |chunk| {
+            parse::copy_content(input, &member, &session.listing.maps, &mut |chunk| {
                 counting.write(chunk)?;
                 progress(StreamProgress {
                     entry_id: entry,
@@ -692,9 +714,12 @@ impl EntryStream for TarEntries<'_> {
             // A claim needs the stream's check, at its end. A pass that read
             // every member is checked too, as that costs only the rest of
             // the stream after the last member.
-            let at_end = pipe
-                .as_ref()
-                .is_some_and(|pipe| pipe.position() >= self.session.listing.end_offset);
+            // The damage of a damaged stream is known and reported; the
+            // members before it read as they are.
+            let at_end = self.session.listing.damage.is_none()
+                && pipe
+                    .as_ref()
+                    .is_some_and(|pipe| pipe.position() >= self.session.listing.end_offset);
             if self.claimed || at_end {
                 if pipe.is_none() {
                     let mut next = budget.clone();

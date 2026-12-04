@@ -187,11 +187,31 @@ fn pax_records_give_long_names_exact_times_and_owners() {
         Some("user.tag (4 bytes)")
     );
     assert_eq!(detail("ACLs").as_deref(), Some("SCHILY.acl.access"));
+    // Global records are kept once, for the archive, not copied into each
+    // member.
     assert_eq!(
         detail("Other PAX records").as_deref(),
-        Some("VENDOR.unknown, comment")
+        Some("VENDOR.unknown")
+    );
+    assert_eq!(
+        detail("PAX global records").as_deref(),
+        Some("From the global header at byte 0")
     );
     assert!(detail("Modified (exact)").unwrap().ends_with(".25 UTC"));
+    let archive = super::super::super::archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+    .format_details;
+    assert!(
+        archive
+            .iter()
+            .any(|detail| detail.label == "PAX global records" && detail.value == "comment"),
+        "{archive:?}"
+    );
 }
 
 #[test]
@@ -431,25 +451,85 @@ fn a_compressed_tar_opens_in_one_step_and_a_plain_stream_stays_a_stream() {
     assert_eq!(snapshot.capabilities().format.id, "gzip");
 }
 
+/// Bytes that do not compress.
+fn noise(length: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed | 1;
+    (0..length)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state as u8
+        })
+        .collect()
+}
+
+/// Three members, the last two of 64 KiB that do not compress.
+fn three_members() -> Vec<u8> {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "a.txt", b"first\n")
+        .file(Magic::Ustar, "b.bin", &noise(64 * 1024, 1))
+        .file(Magic::Ustar, "c.bin", &noise(64 * 1024, 2));
+    raw.end()
+}
+
+/// What a damaged TAR must still do: list the members before the damage,
+/// say it is damaged, turn editing off, fail its test, and extract.
+fn check_damaged(snapshot: &super::super::super::ArchiveSnapshot, names_before: &[&str]) {
+    assert_eq!(names(snapshot), names_before);
+    assert!(
+        snapshot
+            .warnings
+            .iter()
+            .any(|warning| warning.starts_with("The archive is damaged")),
+        "{:?}",
+        snapshot.warnings
+    );
+    assert!(
+        !snapshot
+            .capabilities()
+            .format
+            .supports(super::super::super::ArchiveCapability::SaveCopy)
+    );
+    let report = test(snapshot);
+    assert_eq!(report.outcome, TestOutcome::Damaged);
+    assert!(report.archive_damage.is_some());
+    assert_eq!(report.damaged, 0, "the listed members read");
+    let folder = Folder::new();
+    let output = folder.path("out");
+    extract_all(snapshot, &output).unwrap();
+    assert_eq!(fs::read(output.join("a.txt")).unwrap(), b"first\n");
+}
+
 #[test]
 fn damage_in_a_compressed_tar_is_found_by_the_test_and_the_listing() {
     let folder = Folder::new();
     let mut bytes = gzip(&sample());
-    // The CRC-32 in the gzip trailer.
+    // The CRC-32 in the gzip trailer: every member is listed, and the
+    // archive is damaged.
     let at = bytes.len() - 8;
     bytes[at] ^= 0xff;
-    let result = open(&folder.write("crc.tar.gz", &bytes));
-    assert!(
-        matches!(result, Err(ArchiveError::InvalidArchive(_))),
-        "{result:?}"
-    );
-    // A truncated stream.
-    let bytes = gzip(&sample());
-    let result = open(&folder.write("short.tar.gz", &bytes[..bytes.len() / 2]));
-    assert!(
-        matches!(result, Err(ArchiveError::InvalidArchive(_))),
-        "{result:?}"
-    );
+    let snapshot = open(&folder.write("crc.tar.gz", &bytes)).unwrap();
+    assert_eq!(snapshot.entries.len(), 5);
+    let report = test(&snapshot);
+    assert_eq!(report.outcome, TestOutcome::Damaged);
+    assert!(report.archive_damage.unwrap().contains("CRC-32"));
+    // A stream cut at 60%, as GNU tar and bsdtar read it: the members
+    // before the cut are listed and extract.
+    let bytes = gzip(&three_members());
+    let cut = &bytes[..bytes.len() * 6 / 10];
+    let snapshot = open(&folder.write("short.tar.gz", cut)).unwrap();
+    check_damaged(&snapshot, &["a.txt", "b.bin"]);
+    // The same for a raw TAR cut inside the last member's data.
+    let bytes = three_members();
+    let snapshot = open(&folder.write("short.tar", &bytes[..bytes.len() - 40_000])).unwrap();
+    check_damaged(&snapshot, &["a.txt", "b.bin"]);
+    // Damage before the first member: nothing says the file holds a TAR,
+    // so the stream opens as one compressed file.
+    let mut bytes = gzip(&three_members());
+    bytes.truncate(40);
+    let snapshot = open(&folder.write("head.tar.gz", &bytes)).unwrap();
+    assert_eq!(snapshot.capabilities().format.id, "gzip");
 }
 
 #[test]
@@ -550,19 +630,29 @@ fn unsafe_paths_and_links_never_touch_outside_files() {
 fn damaged_and_oversized_headers_are_refused() {
     let folder = Folder::new();
     let good = sample();
-    // A changed byte breaks the header checksum.
+    // A changed byte breaks the header checksum: in the first header
+    // nothing says the file is a TAR.
     let mut bad = good.clone();
-    bad[512 + 10] ^= 1;
-    assert!(matches!(
-        open(&folder.write("checksum.tar", &bad)),
-        Err(ArchiveError::InvalidArchive(_))
-    ));
-    // Truncated inside a member's data.
+    bad[10] ^= 1;
+    let result = open(&folder.write("checksum.tar", &bad));
+    assert!(result.is_err(), "{result:?}");
+    // Later, the members before it are listed and the archive is damaged.
+    let mut bad = good.clone();
+    bad[1024 + 10] ^= 1;
+    let snapshot = open(&folder.write("checksum-later.tar", &bad)).unwrap();
+    assert_eq!(names(&snapshot), ["docs/"]);
+    assert!(
+        snapshot.warnings[0].contains("checksum"),
+        "{:?}",
+        snapshot.warnings
+    );
+    // Truncated inside a member's data: the complete members are listed.
     let cut = &good[..good.len() - 1024 - 30_000];
-    assert!(matches!(
-        open(&folder.write("cut.tar", cut)),
-        Err(ArchiveError::InvalidArchive(_))
-    ));
+    let snapshot = open(&folder.write("cut.tar", cut)).unwrap();
+    assert_eq!(
+        names(&snapshot),
+        ["docs/", "docs/readme.txt", "docs/latest", "docs/again.txt"]
+    );
     // A PAX header beyond the metadata budget.
     let mut raw = Raw::default();
     raw.pax(b'x', &[PaxRecord::new("comment", vec![b'c'; 64 * 1024])])

@@ -275,13 +275,29 @@ fn archives_arcforge_writes_and_saves_extract_with_the_system_tar() {
             .iter()
             .find(|entry| entry.name.display == "Field Notes/renamed readings.csv")
             .unwrap();
+        // GNU tar writes the option as a global record: the save keeps
+        // the global header, which still applies to the member.
         let details = super::super::super::entry_properties(&saved.snapshot, entry).format_details;
         assert!(
             details
                 .iter()
-                .any(|detail| detail.label == "Other PAX records"
-                    && detail.value.contains("ARCFORGE.note")),
+                .any(|detail| detail.label == "PAX global records"),
             "{details:?}"
+        );
+        let archive = super::super::super::archive_properties(
+            &saved.snapshot,
+            &std::collections::BTreeSet::new(),
+            &std::collections::BTreeSet::new(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+        .format_details;
+        assert!(
+            archive
+                .iter()
+                .any(|detail| detail.label == "PAX global records"
+                    && detail.value.contains("ARCFORGE.note")),
+            "{archive:?}"
         );
     }
     let output = folder.path("saved-out");

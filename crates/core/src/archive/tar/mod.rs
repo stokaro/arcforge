@@ -40,6 +40,7 @@ mod parse;
 mod pax;
 mod rewrite;
 mod session;
+mod sparse;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -48,7 +49,7 @@ pub(super) use write::new_tar_destination;
 pub use write::{TAR_CREATE_POLICY, TarWriteOptions, check_tar_creation, create_tar};
 
 use input::{FileInput, PipeInput, ReadBudget};
-use parse::{End, Listing, WalkBudget};
+use parse::{Damage, End, Listing, WalkBudget};
 use session::{Outer, Stamp, TarSession};
 
 /// The provider ID in descriptors and support records.
@@ -345,7 +346,7 @@ pub(super) fn open(
             // KiB. Anything else is reported, never read as members.
             let after = input.position_in_file();
             let rest = stamp.length.saturating_sub(after);
-            if rest > 0 {
+            if rest > 0 && listing.damage.is_none() {
                 if rest > TRAILING_SCAN {
                     listing.trailing_data = true;
                 } else {
@@ -383,11 +384,27 @@ pub(super) fn open(
                     cancel: cancel.clone(),
                 },
             )?;
-            let listing = parse::list(&mut input, walk, true, &mut report)?;
+            let mut listing = parse::list(&mut input, walk, true, &mut report)?;
             let result = input.finish()?;
             let (decoded, trailing) = match result {
                 Ok(decoded) => (Some(decoded), None),
                 Err(StreamFailure::TrailingData { offset }) => (None, Some(offset)),
+                // The members read before damage in the stream are listed,
+                // as tar lists them; nothing before the first one says the
+                // file holds a TAR.
+                Err(
+                    failure @ (StreamFailure::Truncated
+                    | StreamFailure::CheckMismatch { .. }
+                    | StreamFailure::Damaged { .. }),
+                ) if !listing.members.is_empty() => {
+                    if listing.damage.is_none() {
+                        listing.damage = Some(Damage {
+                            offset: listing.end_offset,
+                            reason: failure.to_string(),
+                        });
+                    }
+                    (None, None)
+                }
                 Err(failure) => return Err(failure.into()),
             };
             let read = input.bytes_read();
@@ -444,13 +461,19 @@ fn finish_open(
     )?;
     let mut warnings = built.warnings;
     let legacy_names = built.legacy_names;
-    match listing.end {
-        End::Marker => {}
-        End::SingleBlock => warnings.push(
+    match (&listing.damage, listing.end) {
+        (Some(damage), _) => warnings.push(format!(
+            "The archive is damaged: {}. The {} members before byte {} were read.",
+            damage.reason,
+            listing.members.len(),
+            damage.offset
+        )),
+        (None, End::Marker) => {}
+        (None, End::SingleBlock) => warnings.push(
             "The archive ends with one zero block instead of two. Every member before it was read."
                 .into(),
         ),
-        End::Missing => {
+        (None, End::Missing) => {
             warnings.push("The archive has no end marker. Every complete member was read.".into())
         }
     }
@@ -478,12 +501,20 @@ fn finish_open(
         revision.update(modified.as_nanos().to_le_bytes());
     }
     revision.update(&head);
+    // The keys of the global headers, shown once for the archive.
+    let mut global_keys = parse::Shown::<String>::default();
     listing.members.for_each(|index, member| {
         if index % 4096 == 0 {
             cancel.check()?;
         }
         revision.update(member.header_offset.to_le_bytes());
         revision.update(member.header_crc.to_le_bytes());
+        if member.role == parse::Role::Global {
+            for key in &member.other_keys.items {
+                global_keys.add(key);
+            }
+            global_keys.more += member.other_keys.more;
+        }
         Ok(())
     })?;
     let uncompressed_size = built
@@ -505,6 +536,7 @@ fn finish_open(
         revision: revision.clone(),
         edit_blocker: None,
         legacy_names,
+        global_keys,
     };
     session.edit_blocker = rewrite::editing_blocker(&session);
     let mut disabled = Vec::new();

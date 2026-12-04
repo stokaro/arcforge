@@ -47,48 +47,202 @@ fn invalid(message: &str) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("a PAX extended header is damaged: {message}"))
 }
 
-/// Parse the data of an extended header. Trailing NUL padding after the
-/// last record is accepted, as some writers leave it.
+/// Parse the data of an extended header held in memory, as the tests do;
+/// the walker feeds a [`RecordReader`] as it reads. Trailing NUL padding
+/// after the last record is accepted, as some writers leave it.
+#[cfg(test)]
 pub(super) fn parse(data: &[u8]) -> Result<Vec<PaxRecord>, ArchiveError> {
-    let mut records = Vec::new();
-    let mut rest = data;
-    while !rest.is_empty() {
-        if rest.iter().all(|&byte| byte == 0) {
-            break;
+    struct Collect(Vec<PaxRecord>);
+    impl RecordSink for Collect {
+        fn key(&mut self, _: &[u8], key: &str, _: u64) -> Result<(), ArchiveError> {
+            self.0.push(PaxRecord::new(key, Vec::new()));
+            Ok(())
         }
-        let space = rest
-            .iter()
-            .take(20)
-            .position(|&byte| byte == b' ')
-            .ok_or_else(|| invalid("a record has no length"))?;
-        let length: usize = std::str::from_utf8(&rest[..space])
-            .ok()
-            .filter(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
-            .and_then(|digits| digits.parse().ok())
-            .ok_or_else(|| invalid("a record length is not a number"))?;
-        if length <= space + 1 || length > rest.len() {
-            return Err(invalid("a record length leaves the header"));
+        fn value(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+            if let Some(record) = self.0.last_mut() {
+                record.value.extend_from_slice(bytes);
+            }
+            Ok(())
         }
-        let record = &rest[space + 1..length];
-        let Some((&b'\n', body)) = record.split_last() else {
-            return Err(invalid("a record does not end with a newline"));
-        };
-        let equals = body
-            .iter()
-            .position(|&byte| byte == b'=')
-            .ok_or_else(|| invalid("a record has no '='"))?;
-        let key = std::str::from_utf8(&body[..equals])
-            .map_err(|_| invalid("a record key is not UTF-8"))?;
-        if key.is_empty() {
-            return Err(invalid("a record has an empty key"));
+        fn end(&mut self) -> Result<(), ArchiveError> {
+            Ok(())
         }
-        records.push(PaxRecord {
-            key: key.to_owned(),
-            value: body[equals + 1..].to_vec(),
-        });
-        rest = &rest[length..];
     }
-    Ok(records)
+    let mut collect = Collect(Vec::new());
+    let mut reader = RecordReader::new(data.len() as u64);
+    reader.feed(data, &mut collect)?;
+    reader.finish()?;
+    Ok(collect.0)
+}
+
+/// What a [`RecordReader`] hands each record to.
+pub(super) trait RecordSink {
+    /// A record starts. `digits` is its length as the archive spells it,
+    /// and `value_len` the bytes of its value, which follow in calls to
+    /// [`Self::value`].
+    fn key(&mut self, digits: &[u8], key: &str, value_len: u64) -> Result<(), ArchiveError>;
+    fn value(&mut self, bytes: &[u8]) -> Result<(), ArchiveError>;
+    /// The record ended with its newline.
+    fn end(&mut self) -> Result<(), ArchiveError>;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum State {
+    Length,
+    Key,
+    Value,
+    Newline,
+    /// NUL padding after the last record.
+    Padding,
+}
+
+/// The longest key kept while it is read.
+const MAX_KEY: usize = 64 * 1024;
+
+/// Reads the records of an extended header as its bytes arrive, so a header
+/// of any size is read without holding it: only the key of the current
+/// record is kept, and its value goes to the sink in pieces.
+pub(super) struct RecordReader {
+    /// Header bytes not fed yet.
+    left: u64,
+    state: State,
+    digits: Vec<u8>,
+    key: Vec<u8>,
+    /// Bytes of the current record after what was read of it.
+    record_left: u64,
+    value_left: u64,
+}
+
+impl RecordReader {
+    pub(super) fn new(size: u64) -> Self {
+        Self {
+            left: size,
+            state: State::Length,
+            digits: Vec::new(),
+            key: Vec::new(),
+            record_left: 0,
+            value_left: 0,
+        }
+    }
+
+    /// Feed the next bytes of the header.
+    pub(super) fn feed(
+        &mut self,
+        mut bytes: &[u8],
+        sink: &mut dyn RecordSink,
+    ) -> Result<(), ArchiveError> {
+        while !bytes.is_empty() {
+            let used = match self.state {
+                State::Length => {
+                    let byte = bytes[0];
+                    if self.digits.is_empty() && byte == 0 {
+                        self.state = State::Padding;
+                        continue;
+                    }
+                    if byte == b' ' {
+                        let length: u64 = std::str::from_utf8(&self.digits)
+                            .ok()
+                            .filter(|digits| {
+                                !digits.is_empty()
+                                    && digits.bytes().all(|byte| byte.is_ascii_digit())
+                            })
+                            .and_then(|digits| digits.parse().ok())
+                            .ok_or_else(|| invalid("a record length is not a number"))?;
+                        let head = self.digits.len() as u64 + 1;
+                        // The rest of the record must be in the header.
+                        if length <= head || length - head > self.left - 1 {
+                            return Err(invalid("a record length leaves the header"));
+                        }
+                        self.record_left = length - head;
+                        self.state = State::Key;
+                    } else if self.digits.len() >= 20 {
+                        return Err(invalid("a record has no length"));
+                    } else {
+                        self.digits.push(byte);
+                    }
+                    1
+                }
+                State::Key => {
+                    let limit = bytes
+                        .len()
+                        .min(usize::try_from(self.record_left).unwrap_or(usize::MAX));
+                    match bytes[..limit].iter().position(|&byte| byte == b'=') {
+                        Some(at) => {
+                            self.key.extend_from_slice(&bytes[..at]);
+                            self.record_left -= at as u64 + 1;
+                            if self.record_left == 0 {
+                                return Err(invalid("a record does not end with a newline"));
+                            }
+                            let key = std::str::from_utf8(&self.key)
+                                .map_err(|_| invalid("a record key is not UTF-8"))?;
+                            if key.is_empty() {
+                                return Err(invalid("a record has an empty key"));
+                            }
+                            self.value_left = self.record_left - 1;
+                            sink.key(&self.digits, key, self.value_left)?;
+                            self.state = State::Value;
+                            at + 1
+                        }
+                        None if limit as u64 == self.record_left => {
+                            return Err(invalid("a record has no '='"));
+                        }
+                        None => {
+                            if self.key.len() + limit > MAX_KEY {
+                                return Err(invalid("a record key is longer than 64 KiB"));
+                            }
+                            self.key.extend_from_slice(&bytes[..limit]);
+                            self.record_left -= limit as u64;
+                            limit
+                        }
+                    }
+                }
+                State::Value => {
+                    let step = bytes
+                        .len()
+                        .min(usize::try_from(self.value_left).unwrap_or(usize::MAX));
+                    if step > 0 {
+                        sink.value(&bytes[..step])?;
+                        self.value_left -= step as u64;
+                    }
+                    if self.value_left == 0 {
+                        self.state = State::Newline;
+                    }
+                    step
+                }
+                State::Newline => {
+                    if bytes[0] != b'\n' {
+                        return Err(invalid("a record does not end with a newline"));
+                    }
+                    sink.end()?;
+                    self.digits.clear();
+                    self.key.clear();
+                    self.state = State::Length;
+                    1
+                }
+                State::Padding => {
+                    if bytes.iter().any(|&byte| byte != 0) {
+                        return Err(invalid("a record has no length"));
+                    }
+                    bytes.len()
+                }
+            };
+            bytes = &bytes[used..];
+            self.left -= used as u64;
+        }
+        Ok(())
+    }
+
+    /// Every byte of the header was fed: the last record must be complete.
+    pub(super) fn finish(&self) -> Result<(), ArchiveError> {
+        match self.state {
+            State::Padding => Ok(()),
+            State::Length if self.digits.is_empty() => Ok(()),
+            State::Value if self.value_left == 0 => {
+                Err(invalid("a record does not end with a newline"))
+            }
+            _ => Err(invalid("a record length leaves the header")),
+        }
+    }
 }
 
 /// The bytes of a set of records, as one extended header's data.
@@ -208,6 +362,41 @@ mod tests {
             assert!(parse(data).is_err(), "{data:?}");
         }
         assert_eq!(parse(b"9 path=a\n\0\0\0").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn records_read_the_same_fed_one_byte_at_a_time() {
+        let data = encode(&[
+            PaxRecord::new("path", "a/b"),
+            PaxRecord::new("comment", ""),
+            PaxRecord::new("SCHILY.xattr.user.k", vec![0, 1, 2]),
+        ]);
+        let mut padded = data.clone();
+        padded.extend_from_slice(&[0; 7]);
+        struct Collect(Vec<PaxRecord>);
+        impl RecordSink for Collect {
+            fn key(&mut self, _: &[u8], key: &str, _: u64) -> Result<(), ArchiveError> {
+                self.0.push(PaxRecord::new(key, Vec::new()));
+                Ok(())
+            }
+            fn value(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+                self.0.last_mut().unwrap().value.extend_from_slice(bytes);
+                Ok(())
+            }
+            fn end(&mut self) -> Result<(), ArchiveError> {
+                Ok(())
+            }
+        }
+        let mut collect = Collect(Vec::new());
+        let mut reader = RecordReader::new(padded.len() as u64);
+        for byte in &padded {
+            reader
+                .feed(std::slice::from_ref(byte), &mut collect)
+                .unwrap();
+        }
+        reader.finish().unwrap();
+        assert_eq!(collect.0, parse(&data).unwrap());
+        assert_eq!(collect.0.len(), 3);
     }
 
     #[test]

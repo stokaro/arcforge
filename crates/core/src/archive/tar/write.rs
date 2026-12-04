@@ -170,13 +170,19 @@ const fn octal_max(length: usize) -> u64 {
 /// Split a name into a USTAR prefix and name, or `None` when it does not
 /// fit 155 and 100 bytes.
 pub(super) fn ustar_split(name: &[u8]) -> Option<(&[u8], &[u8])> {
+    split_at_folder(name, 155)
+}
+
+/// `name` split at a `/` into a prefix of at most `prefix` bytes and a
+/// name of at most 100: USTAR's 155-byte prefix, or star's 131.
+pub(super) fn split_at_folder(name: &[u8], prefix: usize) -> Option<(&[u8], &[u8])> {
     if name.len() <= 100 {
         return Some((&[], name));
     }
     // The leftmost `/` whose rest fits the name field keeps the most in it.
     name.iter()
         .enumerate()
-        .filter(|&(at, &byte)| byte == b'/' && at <= 155 && name.len() - at - 1 <= 100)
+        .filter(|&(at, &byte)| byte == b'/' && at <= prefix && name.len() - at - 1 <= 100)
         .map(|(at, _)| (&name[..at], &name[at + 1..]))
         .find(|(_, rest)| !rest.is_empty())
 }
@@ -230,6 +236,13 @@ fn padded_data(out: &mut Vec<u8>, data: &[u8]) {
 /// A PAX extended header (`x`) with `records`, named after the member.
 pub(super) fn pax_header(out: &mut Vec<u8>, member_name: &[u8], mtime: i64, records: &[PaxRecord]) {
     let data = pax::encode(records);
+    out.extend_from_slice(&pax_block(member_name, mtime, data.len() as u64));
+    padded_data(out, &data);
+}
+
+/// The header block of a PAX extended header of `size` bytes for the member
+/// named `member_name`.
+pub(super) fn pax_block(member_name: &[u8], mtime: i64, size: u64) -> Block {
     let base = member_name
         .split(|&byte| byte == b'/')
         .rfind(|part| !part.is_empty())
@@ -238,14 +251,15 @@ pub(super) fn pax_header(out: &mut Vec<u8>, member_name: &[u8], mtime: i64, reco
     name.extend_from_slice(truncated(base, 100 - name.len()));
     let mut block = base_block(TarVariant::Pax, b'x', 0o644);
     block[..name.len()].copy_from_slice(&name);
-    put_octal(&mut block[124..136], data.len() as u64);
+    if !put_octal(&mut block[124..136], size) {
+        put_base256(&mut block[124..136], size as i64);
+    }
     put_octal(
         &mut block[136..148],
         mtime.clamp(0, octal_max(12) as i64) as u64,
     );
     finish_block(&mut block);
-    out.extend_from_slice(&block);
-    padded_data(out, &data);
+    block
 }
 
 /// A GNU long-name (`L`) or long-link (`K`) record.
@@ -821,7 +835,7 @@ pub(super) fn verify_stage(
             )));
         }
         let mut crc = Hasher::new();
-        parse::copy_content(input, &member, &mut |chunk| {
+        parse::copy_content(input, &member, &walker.maps, &mut |chunk| {
             crc.update(chunk);
             bytes += chunk.len() as u64;
             Ok(())

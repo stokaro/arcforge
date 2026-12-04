@@ -180,6 +180,7 @@ pub(in crate::archive) fn open_host(
 }
 
 /// The parent side of a nested open.
+#[derive(Clone)]
 pub(in crate::archive) struct Parent<'a> {
     snapshot: &'a ArchiveSnapshot,
     entry: LayerEntry,
@@ -196,9 +197,49 @@ pub(in crate::archive) fn open_detected(
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     let detection = detect(registry, &source, name, request.budget, request.limits)?;
     let chosen = choose(&detection, request.open_as)?.clone();
-    open_interpretation(
-        registry, &source, name, selected, &detection, &chosen, parent, request,
-    )
+    // What a compressed stream holds opens by default. When its start
+    // looked like another format that then cannot be read, such as a TAR
+    // damaged before its first member, the file opens as the stream it is.
+    let stream = (request.open_as.is_none() && chosen.confidence == Confidence::Payload)
+        .then(|| {
+            detection
+                .interpretations
+                .iter()
+                .find(|item| matches!(item.confidence, Confidence::Signature | Confidence::Name))
+                .cloned()
+        })
+        .flatten();
+    let opened = open_interpretation(
+        registry,
+        &source,
+        name,
+        selected,
+        &detection,
+        &chosen,
+        parent.clone(),
+        request,
+        None,
+    );
+    match (opened, stream) {
+        (Err(ArchiveError::InvalidArchive(reason)), Some(stream)) => {
+            let warning = format!(
+                "The stream holds data that starts like a {} archive but cannot be read as one ({reason}); it opens as one compressed file.",
+                chosen.label
+            );
+            open_interpretation(
+                registry,
+                &source,
+                name,
+                selected,
+                &detection,
+                &stream,
+                parent,
+                request,
+                Some(warning),
+            )
+        }
+        (opened, _) => opened,
+    }
 }
 
 fn choose<'a>(
@@ -228,6 +269,7 @@ fn open_interpretation(
     chosen: &Interpretation,
     parent: Option<Parent<'_>>,
     request: &OpenRequest<'_>,
+    warning: Option<String>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     let budget = request.budget;
     let provider = registry.provider(&chosen.provider).ok_or_else(|| {
@@ -389,6 +431,8 @@ fn open_interpretation(
         alternatives: detection.alternatives(chosen),
     });
     let location = SourceLocation { file, layers };
+    let mut opened = opened;
+    opened.contents.warnings.extend(warning);
     let snapshot = ArchiveSnapshot::from_parts(
         snapshot_id()?,
         path,

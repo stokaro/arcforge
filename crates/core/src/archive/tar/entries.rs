@@ -235,7 +235,7 @@ pub(super) fn build(
                 ));
                 return Ok(());
             }
-            Role::Global(_) | Role::Root => return Ok(()),
+            Role::Global | Role::Root => return Ok(()),
         }
         let id = entries.len() as EntryId;
         legacy_names |= !member.name_declared_utf8 && std::str::from_utf8(&member.name).is_err();
@@ -253,7 +253,7 @@ pub(super) fn build(
             MemberKind::File => (EntryKind::File, None),
             MemberKind::Directory => (EntryKind::Directory, None),
             MemberKind::Symlink => {
-                let target = resolve(&member.link, member.link_source == NameSource::Pax, choice);
+                let target = resolve(&member.link, member.link_declared_utf8, choice);
                 (
                     EntryKind::Symlink,
                     Some(EntryLink::Symbolic {
@@ -374,6 +374,19 @@ pub(super) fn build(
     })
 }
 
+/// The items Info shows, and how many records came after them.
+pub(super) fn shown(items: impl Iterator<Item = String>, more: u64) -> String {
+    let mut text = items.collect::<Vec<_>>().join(", ");
+    if more > 0 {
+        let _ = write!(
+            text,
+            ", and {more} more {}",
+            if more == 1 { "record" } else { "records" }
+        );
+    }
+    text
+}
+
 /// What Info shows for one member.
 pub(super) fn member_details(member: &Member) -> Vec<FormatDetail> {
     let mut details = Vec::new();
@@ -443,33 +456,47 @@ pub(super) fn member_details(member: &Member) -> Vec<FormatDetail> {
         push("Device", format!("{major}, {minor}"));
     }
     if let Some(sparse) = &member.sparse {
-        let stored: u64 = sparse.map.iter().map(|&(_, length)| length).sum();
+        let stored = member.stored_size - sparse.map_bytes;
         push(
             "Sparse",
             format!(
                 "{} segments, {stored} of {} bytes stored ({})",
-                sparse.map.len(),
+                sparse.segments,
                 member.size,
                 sparse.format.label()
             ),
         );
     }
     if !member.xattrs.is_empty() {
-        push(
-            "Extended attributes",
-            member
-                .xattrs
-                .iter()
-                .map(|(name, length)| format!("{name} ({length} bytes)"))
-                .collect::<Vec<_>>()
-                .join(", "),
-        );
+        let names = member
+            .xattrs
+            .items
+            .iter()
+            .map(|(name, length)| format!("{name} ({length} bytes)"));
+        push("Extended attributes", shown(names, member.xattrs.more));
     }
     if !member.acls.is_empty() {
-        push("ACLs", member.acls.join(", "));
+        push(
+            "ACLs",
+            shown(member.acls.items.iter().cloned(), member.acls.more),
+        );
     }
     if !member.other_keys.is_empty() {
-        push("Other PAX records", member.other_keys.join(", "));
+        push(
+            "Other PAX records",
+            shown(
+                member.other_keys.items.iter().cloned(),
+                member.other_keys.more,
+            ),
+        );
+    }
+    if let Some(at) = member.global_at
+        && member.role != Role::Global
+    {
+        push(
+            "PAX global records",
+            format!("From the global header at byte {at}"),
+        );
     }
     push("Header offset", member.header_offset.to_string());
     details

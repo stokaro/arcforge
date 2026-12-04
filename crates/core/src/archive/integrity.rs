@@ -116,6 +116,11 @@ pub struct TestReport {
     pub bytes_read: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
+    /// Damage after the last entry the archive lists, such as a truncated
+    /// TAR: the entries before it can be read, the archive is damaged.
+    /// Reported for a test of the whole archive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_damage: Option<String>,
     pub entries: Vec<TestedEntry>,
 }
 
@@ -281,7 +286,8 @@ pub fn test_archive(
     let not_tested = count(|verdict| *verdict == EntryVerdict::NotTested);
     let unverified = entries.len() - verified - damaged - not_tested;
     let recovered = snapshot.capabilities().format.id == super::recovery::RECOVERED_FORMAT;
-    let outcome = if damaged > 0 {
+    let archive_damage = whole_archive.then(|| snapshot.session.damage()).flatten();
+    let outcome = if damaged > 0 || archive_damage.is_some() {
         TestOutcome::Damaged
     } else if stopped.is_some() {
         TestOutcome::Incomplete
@@ -303,6 +309,7 @@ pub fn test_archive(
         bytes_verified,
         bytes_read,
         stopped,
+        archive_damage,
         entries,
     })
 }

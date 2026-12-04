@@ -94,6 +94,15 @@ pub(super) fn status_line(report: &TestReport, name: &str) -> String {
             "Tested “{name}”: all {} intact · The archive is still damaged: its directory is missing",
             count(total, "recovered entry is", "recovered entries are")
         ),
+        TestOutcome::Damaged if report.damaged == 0 && report.archive_damage.is_some() => {
+            let mut line = format!(
+                "Tested “{name}”: the archive is damaged after its last complete entry · {intact} intact"
+            );
+            if unchecked + report.not_tested > 0 {
+                let _ = write!(line, " · {} not checked", unchecked + report.not_tested);
+            }
+            line
+        }
         TestOutcome::Damaged => {
             let mut line = format!(
                 "Tested “{name}”: {} · {intact} intact",

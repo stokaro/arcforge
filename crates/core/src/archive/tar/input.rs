@@ -36,6 +36,9 @@ pub(super) trait TarInput {
     /// bytes of a compressed TAR.
     fn source_position(&self) -> u64;
 
+    /// Fail when the work was canceled, for loops over bytes already read.
+    fn check(&self) -> Result<(), ArchiveError>;
+
     /// Fill `buffer`, or return how many bytes there were before the end.
     fn read_full(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
         let mut filled = 0;
@@ -179,6 +182,10 @@ impl TarInput for FileInput {
     fn source_position(&self) -> u64 {
         self.position
     }
+
+    fn check(&self) -> Result<(), ArchiveError> {
+        self.budget.check()
+    }
 }
 
 /// Decoded bytes per message from the decoder thread.
@@ -251,6 +258,7 @@ pub(super) struct PipeInput {
     /// The decode's result, once the last decoded byte was read.
     ended: Option<Result<Decoded, StreamFailure>>,
     read: Arc<AtomicU64>,
+    cancel: CancellationToken,
 }
 
 impl PipeInput {
@@ -314,6 +322,7 @@ impl PipeInput {
             position: 0,
             ended: None,
             read,
+            cancel: budget.cancel.clone(),
         })
     }
 
@@ -422,6 +431,10 @@ impl TarInput for PipeInput {
 
     fn source_position(&self) -> u64 {
         self.bytes_read()
+    }
+
+    fn check(&self) -> Result<(), ArchiveError> {
+        self.cancel.check()
     }
 }
 

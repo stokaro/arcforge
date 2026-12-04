@@ -394,6 +394,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::EditComment))
     }
 
+    /// Damage after the last entry the listing holds, which a test of the
+    /// whole archive reports: the entries before it were read.
+    fn damage(&self) -> Option<String> {
+        None
+    }
+
     /// Why this archive turned off `capability`, which its format declares,
     /// when the provider can say more than the support records.
     fn disabled_reason(&self, _capability: ArchiveCapability) -> Option<String> {

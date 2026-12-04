@@ -25,7 +25,7 @@ use super::parse::{Member, Role};
 const SPILL_AT: u64 = 64 * 1024 * 1024;
 
 /// Written bytes between two checks of the volume's free space.
-const SPACE_CHECK: u64 = 32 * 1024 * 1024;
+pub(super) const SPACE_CHECK: u64 = 32 * 1024 * 1024;
 
 #[cfg(test)]
 thread_local! {
@@ -65,30 +65,23 @@ fn spill_at() -> u64 {
 fn cost(member: &Member) -> u64 {
     let strings: usize = member
         .xattrs
+        .items
         .iter()
         .map(|(name, _)| name.len() + 32)
-        .chain(member.acls.iter().map(String::len))
-        .chain(member.other_keys.iter().map(String::len))
+        .chain(member.acls.items.iter().map(String::len))
+        .chain(member.other_keys.items.iter().map(String::len))
         .chain(member.warnings.iter().map(String::len))
         .sum();
-    let globals: usize = match &member.role {
-        Role::Global(records) => records
-            .iter()
-            .map(|record| record.key.len() + record.value.len() + 48)
-            .sum(),
-        _ => 0,
-    };
     let map = member
         .sparse
         .as_ref()
-        .map_or(0, |sparse| sparse.map.len() * 16);
+        .map_or(0, |sparse| sparse.map.inline_len() * 16);
     (size_of::<Member>()
         + member.name.len()
         + member.link.len()
         + member.uname.len()
         + member.gname.len()
         + strings
-        + globals
         + map) as u64
 }
 
@@ -149,9 +142,9 @@ impl MemberIndex {
 
     pub(super) fn push(&mut self, member: Member) -> Result<(), ArchiveError> {
         self.any_gnu |= member.gnu;
-        self.any_pax |= member.pax || matches!(member.role, Role::Global(_));
+        self.any_pax |= member.pax || member.role == Role::Global;
         self.all_v7 &= member.format == HeaderFormat::V7;
-        self.globals += u64::from(matches!(member.role, Role::Global(_)));
+        self.globals += u64::from(member.role == Role::Global);
         if let Some(spill) = &mut self.spill {
             return spill.write(&member);
         }
@@ -238,19 +231,26 @@ fn index_damaged() -> ArchiveError {
     ArchiveError::Io("the temporary TAR index could not be read back".into())
 }
 
+/// A new private folder of the process's session for `purpose`, with one
+/// file in it, checked against the volume's free-space reserve. A TAR has
+/// no encryption, so the folder holds nothing decrypted.
+pub(super) fn spill_file(purpose: &str) -> Result<(PrivateFolder, File), ArchiveError> {
+    let session = process_session().map_err(|error| {
+        ArchiveError::Io(format!(
+            "could not start the private temporary folder for the TAR {purpose}: {error}"
+        ))
+    })?;
+    let folder = session.private_folder(purpose, Sensitivity::Ordinary)?;
+    let file = private_file(&folder)?;
+    check_needed(volume_space(&file), SPACE_CHECK)?;
+    Ok((folder, file))
+}
+
 impl Spill {
     fn new() -> Result<Self, ArchiveError> {
-        let session = process_session().map_err(|error| {
-            ArchiveError::Io(format!(
-                "could not start the private temporary folder for the TAR index: {error}"
-            ))
-        })?;
-        // A TAR has no encryption: the index holds nothing decrypted.
-        let folder = session.private_folder("tar-index", Sensitivity::Ordinary)?;
+        let (folder, file) = spill_file("tar-index")?;
         #[cfg(test)]
         LAST_SPILL_FOLDER.with(|cell| *cell.borrow_mut() = Some(folder.path().to_path_buf()));
-        let file = private_file(&folder)?;
-        check_needed(volume_space(&file), SPACE_CHECK)?;
         Ok(Self {
             writer: Some(BufWriter::with_capacity(256 * 1024, file.try_clone()?)),
             file: Mutex::new(file),
@@ -280,11 +280,11 @@ impl Spill {
     }
 }
 
-/// The index file in `folder`, which only this user can reach. It is
+/// The file in `folder`, which only this user can reach. It is
 /// unlinked at once on Unix, so only the open handle keeps it, and opened
 /// for deletion on close and without sharing on Windows.
 fn private_file(folder: &PrivateFolder) -> Result<File, ArchiveError> {
-    let path = folder.path().join("index");
+    let path = folder.path().join("data");
     let mut options = OpenOptions::new();
     options.read(true).write(true).create_new(true);
     #[cfg(unix)]

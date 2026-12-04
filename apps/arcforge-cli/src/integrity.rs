@@ -93,6 +93,9 @@ fn label(verdict: &EntryVerdict) -> &'static str {
 /// One line per entry that did not pass.
 fn problem_lines(report: &TestReport) -> String {
     let mut text = String::new();
+    if let Some(damage) = &report.archive_damage {
+        let _ = writeln!(text, "damaged\tarchive\t{}", escape_display(damage));
+    }
     for entry in report.problems() {
         let reason = entry.verdict.reason().unwrap_or_default();
         let _ = writeln!(
@@ -124,6 +127,12 @@ pub(crate) fn summary(report: &TestReport) -> String {
             "All {total} recovered entries match their headers ({} bytes). The archive is \
              not verified: its directory is missing.",
             report.bytes_verified
+        ),
+        TestOutcome::Damaged if report.damaged == 0 && report.archive_damage.is_some() => format!(
+            "Damaged: {}. The {total} entries before the damage: {} verified, {} not checked.",
+            report.archive_damage.as_deref().unwrap_or_default(),
+            report.verified,
+            report.unverified + report.not_tested
         ),
         TestOutcome::Damaged => format!(
             "Damaged: {} of {total} entries failed; {} verified, {} not checked.",
