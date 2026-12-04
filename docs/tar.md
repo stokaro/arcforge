@@ -230,8 +230,8 @@ name), the zlib and bzip2 level, the XZ check type, and the LZMA2 or lzip
 dictionary up to 8 MiB, the largest the writer uses. Every other recorded
 property the save changes is listed in the review before the save, in the
 desktop's save alert and in the CLI's `--dry-run` (text and JSON
-`stream.changes`), and the desktop asks before saving: a gzip header CRC-16
-or a header text over 1024 bytes, several gzip members, bzip2 or XZ streams
+`stream.changes`), and the desktop asks before saving: a gzip text flag
+(FTEXT), a gzip header CRC-16 or a header text over 1024 bytes, several gzip members, bzip2 or XZ streams
 or Zstandard frames written as one, XZ blocks written as one, Zstandard
 skippable frames, XZ filters other than LZMA2, a larger dictionary, a zlib window under 32 KiB, a
 Zstandard content size, and a Zstandard window other than the writer's

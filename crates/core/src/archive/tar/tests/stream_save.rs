@@ -150,6 +150,7 @@ fn gzip_header() -> GzipFields {
         extra: Some(b"AF\x04\x00kept".to_vec()),
         os: 3,
         xfl: 2,
+        text: false,
         header_crc: false,
         complete: true,
     }
@@ -253,8 +254,10 @@ fn a_gzip_save_keeps_the_whole_header_and_asks_nothing() {
 
 /// A gzip member with a header CRC-16 (FLG.FHCRC), which flate2 does not
 /// write.
+/// A gzip member whose header has the FTEXT flag and a CRC-16, neither of
+/// which flate2 writes.
 fn gzip_with_header_crc(data: &[u8]) -> Vec<u8> {
-    let mut header = vec![0x1f, 0x8b, 8, 0x02, 0, 0, 0, 0, 0, 3];
+    let mut header = vec![0x1f, 0x8b, 8, 0x03, 0, 0, 0, 0, 0, 3];
     let crc = crc32fast::hash(&header);
     header.extend_from_slice(&(crc as u16).to_le_bytes());
     let mut body = flate2::write::DeflateEncoder::new(header, flate2::Compression::default());
@@ -273,9 +276,12 @@ fn what_a_gzip_save_cannot_keep_is_reviewed_first() {
     source.extend_from_slice(&compress(StreamFormat::Gzip, 6, None, second));
 
     let (review, saved) = review_and_save("crc.tar.gz", &source);
-    assert_eq!(changes(&review), ["gzip_header_crc", "members"]);
+    assert_eq!(
+        changes(&review),
+        ["gzip_text_flag", "gzip_header_crc", "members"]
+    );
     assert!(review.needs_confirmation());
-    let detail = &review.stream.as_ref().unwrap().changes[1].detail;
+    let detail = &review.stream.as_ref().unwrap().changes[2].detail;
     assert!(detail.contains("The 2 gzip members become one"), "{detail}");
     assert_eq!(members(StreamFormat::Gzip, &saved), 1);
     assert!(

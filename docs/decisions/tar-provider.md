@@ -81,17 +81,18 @@ old sparse maps, V7, damaged headers), and both GNU tar and bsdtar write
 archives that ArcForge must list and extract to the same tree.
 
 Three independent readers check what ArcForge writes: GNU tar, bsdtar and
-Python's `tarfile`. Every writer path is covered, as a new archive and as
-a rename saved into a copy: a USTAR name split into the prefix field, a GNU
-long-name record, a PAX path record, raw, and gzip, XZ, bzip2 and
-Zstandard written again. Both tars list and extract each file to the same
+Python's `tarfile`. These writer paths are covered, as a new archive and
+as a rename saved into a copy: a USTAR name split into the prefix field, a
+GNU long-name record, a PAX path record, raw, and gzip, XZ, bzip2 and
+Zstandard written again. A TAR inside zlib, lzip or Brotli is read back by
+ArcForge only, since neither tar reads those streams. Both tars list and extract each file to the same
 tree, with modes and times, and Python reads every file's data. A save of
 an archive with every promised record (a global header and a private
 record nobody interprets, owner names and IDs, `SCHILY.xattr.*`,
 `SCHILY.acl.*`, access and change times, PAX 0.1, PAX 1.0 and old GNU
 sparse maps) is read back by Python, record for record, and extracted by
-both tars with `--xattrs --acls`; on Linux the extracted file must carry
-the extended attribute and the ACL entry. Archives that GNU tar and bsdtar
+both tars; on Linux they run with `--xattrs --acls`, and the extracted
+file must carry the extended attribute and the ACL entry. Archives that GNU tar and bsdtar
 wrote, one with a private global record, keep it through a rename and a
 deletion. A test whose reader is missing skips with a message on a
 developer machine and fails in CI, where the native job installs the

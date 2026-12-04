@@ -115,6 +115,8 @@ pub(in crate::archive) struct GzipFields {
     pub os: u8,
     /// The extra flags byte: 2 for the best compression, 4 for the fastest.
     pub xfl: u8,
+    /// The FTEXT flag: the compressor guessed the data is text.
+    pub text: bool,
     /// The header carries a CRC-16 of itself.
     pub header_crc: bool,
     /// The name and the comment were read whole: neither is longer than
@@ -530,6 +532,7 @@ fn gzip_header(input: &mut Input<'_>) -> Result<GzipFields, StreamFailure> {
         extra,
         os: fixed[9],
         xfl: fixed[8],
+        text: flags & 0x01 != 0,
         header_crc: flags & 0x02 != 0,
         complete,
     })

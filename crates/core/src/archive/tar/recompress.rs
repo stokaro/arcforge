@@ -6,7 +6,8 @@
 //! level its extra flags name), the zlib and bzip2 levels, the XZ check
 //! type, and the LZMA2 or lzip dictionary up to the writer's largest. Every
 //! other recorded property the save changes is listed in the review, which
-//! then asks before the save: a gzip header CRC, a header text cut short,
+//! then asks before the save: a gzip text flag or header CRC, a header text
+//! cut short,
 //! several members, streams or frames written as one, Zstandard skippable
 //! frames, XZ blocks written as one, XZ filters, a larger dictionary, a
 //! zlib window, and a Zstandard window or content size.
@@ -171,6 +172,8 @@ pub(super) fn written_header(format: StreamFormat, level: u32, kept: &KeptHeader
                         0 | 1 => 4,
                         _ => 0,
                     },
+                    // flate2 writes no FTEXT flag.
+                    text: false,
                     header_crc: false,
                     complete: true,
                 }),
@@ -286,6 +289,12 @@ fn compare(
                     "The gzip extra flags byte changes from {} to {}.",
                     source.xfl, written.xfl
                 ),
+            );
+        }
+        if source.text {
+            review.change(
+                "gzip_text_flag",
+                "The gzip header's text flag (FTEXT) is not written again.".into(),
             );
         }
         if source.header_crc {
