@@ -4,6 +4,27 @@
 
 use super::*;
 
+/// The paths a report lists, from their native bytes; each display path
+/// names the same file as text.
+fn native_paths(records: &Value) -> Vec<PathBuf> {
+    records
+        .as_array()
+        .unwrap_or_else(|| panic!("a list of paths: {records}"))
+        .iter()
+        .map(|record| {
+            let path = PathBuf::from(super::decode_inventory_path(&record["native_path"]));
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(
+                record["display_path"]
+                    .as_str()
+                    .is_some_and(|display| display.ends_with(&name)),
+                "{record}"
+            );
+            path
+        })
+        .collect()
+}
+
 /// Copy the fixture volumes `names` (under `tests/fixtures/rars`) into
 /// the test's folder and return the copies in order.
 fn volumes(fixture: &Fixture, names: &[&str]) -> Vec<PathBuf> {
@@ -208,12 +229,7 @@ fn create_writes_a_volume_set_with_volume_size() {
         &fixture,
         &["--format", "rar", "--volume-size", "8KiB", "--json"],
     ));
-    let volumes: Vec<PathBuf> = created["data"]["report"]["volumes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|path| PathBuf::from(path.as_str().unwrap()))
-        .collect();
+    let volumes = native_paths(&created["data"]["report"]["volumes"]);
     assert_eq!(volumes.len(), 4, "{created}");
     for (index, volume) in volumes.iter().enumerate() {
         assert_eq!(
@@ -313,12 +329,7 @@ fn split_and_join_check_their_hashes_and_a_split_opens_from_any_part() {
         "4000".as_ref(),
         "--json".as_ref(),
     ]));
-    let parts: Vec<PathBuf> = split["data"]["report"]["written"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|path| PathBuf::from(path.as_str().unwrap()))
-        .collect();
+    let parts = native_paths(&split["data"]["report"]["written"]);
     assert_eq!(parts.len(), 3);
     assert!(parts[2].ends_with("Notes.rar.003"));
     let original = success(cli("list", &input, &["--json"]));
@@ -385,7 +396,7 @@ fn a_file_named_like_a_part_keeps_its_errors_and_open_as_chooses() {
         "4000".as_ref(),
         "--json".as_ref(),
     ]));
-    let first = PathBuf::from(split["data"]["report"]["written"][0].as_str().unwrap());
+    let first = native_paths(&split["data"]["report"]["written"]).remove(0);
     let joined = success(cli("list", &first, &["--open-as", "split", "--json"]));
     let original = success(cli("list", &input, &["--json"]));
     assert_eq!(joined["data"]["entries"], original["data"]["entries"]);

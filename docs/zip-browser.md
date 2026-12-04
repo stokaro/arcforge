@@ -740,7 +740,11 @@ saves only as a new file: Save As writes the whole archive, and Save, which
 would write one file over the first part, is turned off with that reason. `arcforge-cli split FILE
 --part-size SIZE` and `arcforge-cli join PART --output FILE` write parts
 (`.001` on, with no limit on their count) or a joined file through a stage, checking every length and the SHA-256 before
-any output appears. Joining is not repair. A split ZIP (`name.z01` …
+any output appears. With `--json` the report lists the files `written` and
+`read`, and `create --volume-size --json` the set's `volumes`, each as
+`display_path` and `native_path` (`encoding` and `hex`), as the inventory's
+`source` is, so a script can pass back a name that is not UTF-8.
+Joining is not repair. A split ZIP (`name.z01` …
 `name.zip`) stays unavailable, and ZIP64 or concatenated archives are never
 taken for one.
 

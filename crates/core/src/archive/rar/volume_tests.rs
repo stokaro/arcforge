@@ -1082,6 +1082,107 @@ fn rar4_sets_name_a_missing_volume_and_open_with_the_chosen_file() {
     );
 }
 
+/// Volumes whose names are not UTF-8, as Linux allows: a set rars wrote
+/// opens from a later volume, a missing volume is named as the file system
+/// has it and a file chosen for that name is used, in both namings; a set
+/// ArcForge writes reports each volume's native name (#84).
+#[cfg(target_os = "linux")]
+#[test]
+fn volumes_whose_names_are_not_utf8_open_and_are_named_natively() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let members = set_members();
+    for (version, base, second) in [
+        (
+            ArchiveVersion::Rar50,
+            &b"set-\xff.rar"[..],
+            &b"set-\xff.part02.rar"[..],
+        ),
+        (
+            ArchiveVersion::Rar29,
+            &b"old-\xfe.rar"[..],
+            &b"old-\xfe.r00"[..],
+        ),
+    ] {
+        let scratch = Scratch::new();
+        let volumes = write_set(
+            &scratch.0.join(OsStr::from_bytes(base)),
+            version,
+            16 * 1024,
+            &members,
+            |builder| builder,
+        );
+        assert_eq!(volumes[1].file_name().unwrap().as_bytes(), second);
+        let case = format!("{version:?}");
+        let snapshot = open(volumes.last().unwrap()).unwrap_or_else(|e| panic!("{case}: {e}"));
+        assert_eq!(extracted(&snapshot), expected(&members), "{case}");
+        drop(snapshot);
+
+        let moved = scratch.0.join("moved.bin");
+        fs::rename(&volumes[1], &moved).unwrap();
+        let error = open(&volumes[0]).unwrap_err();
+        let ArchiveError::MissingSidecar {
+            kind,
+            reference,
+            native,
+            ..
+        } = &error
+        else {
+            panic!("{case}: {error:?}");
+        };
+        assert_eq!(kind, "volume 2", "{case}");
+        assert_eq!(native.as_bytes(), second, "{case}");
+        assert_eq!(
+            reference,
+            &OsStr::from_bytes(second).to_string_lossy(),
+            "{case}"
+        );
+        let OpenFailure::MissingSidecar {
+            native: diagnosed, ..
+        } = diagnose_open(&volumes[0], &error).failure
+        else {
+            panic!("{case}: {error:?}");
+        };
+        assert_eq!(&diagnosed, &**native, "{case}");
+
+        let mut policy = SidecarPolicy::siblings_of(&volumes[0]);
+        policy.approve(&SidecarReference::Derived(diagnosed), moved);
+        let limits = ArchiveLimits::default();
+        let cancel = CancellationToken::new();
+        let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+        let filenames = FilenamePolicy::default();
+        let mut request = OpenRequest::new(&filenames, &limits, &budget);
+        request.sidecars = Some(&policy);
+        let snapshot = builtin_registry()
+            .open_request(&volumes[0], &request)
+            .unwrap_or_else(|e| panic!("{case} chosen: {e}"));
+        assert_eq!(extracted(&snapshot), expected(&members), "{case}");
+    }
+
+    let scratch = Scratch::new();
+    let (created, files) = create_set(
+        &scratch.0.join(OsStr::from_bytes(b"Backup-\xfd.rar")),
+        super::RarVersion::Rar5,
+        4 * 1024,
+        None,
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    let created = created.expect("create the set");
+    assert!(created.report.volumes.len() >= 3);
+    for (index, volume) in created.report.volumes.iter().enumerate() {
+        let mut name = b"Backup-\xfd.part".to_vec();
+        name.extend_from_slice(format!("{:02}.rar", index + 1).as_bytes());
+        assert_eq!(volume, &scratch.0.join(OsStr::from_bytes(&name)));
+        assert!(volume.is_file(), "{}", volume.display());
+    }
+    let last = open(created.report.volumes.last().unwrap()).unwrap();
+    let mut files = expected(&files);
+    files.sort();
+    assert_eq!(extracted(&last), files);
+}
+
 type Created = Result<super::super::CreatedArchive, ArchiveError>;
 
 /// Write the sample folder as a volume set of `volume` bytes per volume.
@@ -1189,7 +1290,7 @@ fn a_new_rar5_volume_set_is_verified_published_whole_and_opens_from_any_volume()
         created.report.volumes,
         expected
             .iter()
-            .map(|name| scratch.0.join(name).to_string_lossy().into_owned())
+            .map(|name| scratch.0.join(name))
             .collect::<Vec<_>>()
     );
     assert_eq!(created.report.destination, created.report.volumes[0]);

@@ -116,15 +116,46 @@ fn a_missing_part_whose_name_is_not_utf8_can_be_chosen() {
 
     let scratch = Scratch::new();
     let base = OsStr::from_bytes(b"Notes-\xff.rar");
-    three_parts(&scratch, base);
-    // The report names the parts for people; the files have the bytes.
-    let parts: Vec<PathBuf> = (1..=3)
-        .map(|index| {
-            let mut name = base.to_owned();
-            name.push(format!(".{index:03}"));
-            scratch.0.join(name)
-        })
+    // The report has the parts' native names, and its JSON their bytes.
+    let parts = three_parts(&scratch, base);
+    for (index, part) in parts.iter().enumerate() {
+        let mut name = base.to_owned();
+        name.push(format!(".{:03}", index + 1));
+        assert_eq!(part, &scratch.0.join(name));
+        assert!(part.is_file());
+    }
+    let input = scratch.0.join("again.rar");
+    fs::copy(fixture(SOURCE), &input).unwrap();
+    let report = split_file(
+        &input,
+        &scratch.0.join(OsStr::from_bytes(b"again-\xfe.rar")),
+        1 << 20,
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let json = serde_json::to_value(&report).unwrap();
+    let written = &json["written"][0];
+    assert_eq!(written["native_path"]["encoding"], "unix-bytes");
+    let hex: String = report.written[0]
+        .as_os_str()
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
         .collect();
+    assert!(hex.contains("616761696e2dfe2e7261722e303031"), "{hex}");
+    assert_eq!(written["native_path"]["hex"], hex);
+    assert!(
+        written["display_path"]
+            .as_str()
+            .unwrap()
+            .ends_with("again-\u{fffd}.rar.001"),
+        "{json}"
+    );
+    assert_eq!(
+        json["read"][0]["display_path"],
+        input.to_string_lossy().as_ref()
+    );
     let moved = scratch.0.join("moved.bin");
     fs::rename(&parts[1], &moved).unwrap();
     let error = open(&parts[0]).unwrap_err();

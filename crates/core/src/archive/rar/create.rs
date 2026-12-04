@@ -1173,10 +1173,7 @@ fn create_volumes(
             skipped: inputs.preview().summary().skipped,
             bytes_written,
             post_commit_warnings: warnings,
-            volumes: paths
-                .iter()
-                .map(|path| path.to_string_lossy().into_owned())
-                .collect(),
+            volumes: paths,
         },
         metadata_policy: RAR_CREATE_POLICY,
         snapshot: snapshot.0,

@@ -40,10 +40,13 @@ pub struct SplitProgress {
 /// What a split or a join wrote.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct SplitReport {
-    /// Display paths of the files written, in order.
-    pub written: Vec<String>,
-    /// Display paths of the files read, in order.
-    pub read: Vec<String>,
+    /// The files written, in order. JSON gives each as a display path and
+    /// its native bytes, as the inventory's `source` does.
+    #[serde(serialize_with = "super::inventory::native_paths")]
+    pub written: Vec<PathBuf>,
+    /// The files read, in order, written to JSON as `written` is.
+    #[serde(serialize_with = "super::inventory::native_paths")]
+    pub read: Vec<PathBuf>,
     pub bytes: u64,
     /// The SHA-256 of the whole file, in lowercase hex.
     pub sha256: String,
@@ -255,9 +258,8 @@ pub fn split_file(
                     .parent_path
                     .join(name.file_name().unwrap_or_default())
             })
-            .map(|path| path.to_string_lossy().into_owned())
             .collect(),
-        read: vec![input.to_string_lossy().into_owned()],
+        read: vec![input.to_path_buf()],
         bytes: total,
         sha256: hex(&digest),
     })
@@ -345,12 +347,12 @@ pub fn join_parts(
     staging.publish_all(&[(leaf, key)])?;
     let _ = target.sync_parent();
     Ok(SplitReport {
-        written: vec![target.path.to_string_lossy().into_owned()],
+        written: vec![target.path.clone()],
         read: joined
             .parts()
             .files()
             .iter()
-            .map(|file| file.path().to_string_lossy().into_owned())
+            .map(|file| file.path().to_path_buf())
             .collect(),
         bytes: total,
         sha256: hex(&digest),

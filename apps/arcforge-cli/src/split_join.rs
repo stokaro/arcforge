@@ -114,13 +114,13 @@ fn text(command: &str, report: &SplitReport) -> Output {
         format!(
             "Joined {} parts into {} ({} bytes).\n",
             report.read.len(),
-            escape_display(&report.written[0]),
+            escape_display(&report.written[0].to_string_lossy()),
             report.bytes
         )
     };
     if command == "split" {
         for part in &report.written {
-            let _ = writeln!(text, "  {}", escape_display(part));
+            let _ = writeln!(text, "  {}", escape_display(&part.to_string_lossy()));
         }
     }
     let _ = writeln!(text, "SHA-256 {}, checked after writing.", report.sha256);

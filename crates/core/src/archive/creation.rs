@@ -141,10 +141,14 @@ pub struct CreateReport {
     pub skipped: usize,
     pub bytes_written: u64,
     pub post_commit_warnings: Vec<String>,
-    /// Display paths of every volume of a new volume set, the first one the
-    /// destination; empty for one file.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub volumes: Vec<String>,
+    /// Every volume of a new volume set, the first one the destination;
+    /// empty for one file. JSON gives each as a display path and its native
+    /// bytes, as the inventory's `source` does.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "super::inventory::native_paths"
+    )]
+    pub volumes: Vec<std::path::PathBuf>,
 }
 
 #[derive(Debug)]

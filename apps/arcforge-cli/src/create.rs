@@ -256,7 +256,7 @@ fn combined(request: &Request, output: &Path) -> Output {
             if report.volumes.len() > 1 {
                 let _ = writeln!(text, "Volumes:");
                 for volume in &report.volumes {
-                    let _ = writeln!(text, "  {}", escape_display(volume));
+                    let _ = writeln!(text, "  {}", escape_display(&volume.to_string_lossy()));
                 }
             }
             if let Some(encryption) = request.encryption_text() {
