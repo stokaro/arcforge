@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-    $env:GITHUB_REF_NAME -ne 'probe/workspace-acceptance-475-desktop') {
+    $env:GITHUB_REF_NAME -ne 'probe/windows-workspace-125') {
     throw 'The display change is restricted to this isolated capture job.'
 }
 

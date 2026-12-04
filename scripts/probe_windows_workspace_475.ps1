@@ -191,6 +191,9 @@ function Start-WorkspaceScene([string]$Appearance, [int]$Width, [int]$Height,
         Start-Sleep -Milliseconds 500
         $frame = [WorkspaceReplay]::Frame($window)
         $Case.dpi = [WorkspaceReplay]::GetDpiForWindow($window)
+        if ($Case.dpi -ne [int]$env:ARCFORGE_PROBE_DPI) {
+            throw "ArcForge reported $($Case.dpi) DPI rather than the requested $env:ARCFORGE_PROBE_DPI."
+        }
         $Case.pixel_dimensions = @($frame.Width, $frame.Height)
         if ($Scene -eq 'empty') {
             $null = Wait-For 'Open archive and New Archive controls' {
@@ -264,8 +267,8 @@ $report = [ordered]@{
 }
 $failed = $false
 foreach ($appearance in @('light', 'dark')) {
-    foreach ($width in @(1280, 900)) {
-        $height = if ($width -eq 1280) { 780 } else { 660 }
+    foreach ($width in @([int]$env:ARCFORGE_PROBE_WIDE_WIDTH, 900)) {
+        $height = if ($width -eq 900) { 660 } else { 780 }
         foreach ($scene in @('empty', 'archive')) {
             $case = [ordered]@{ status = 'failed' }
             $report.cases["$appearance-$width-$scene"] = $case
