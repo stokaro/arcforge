@@ -1,0 +1,87 @@
+{
+  "native_probe_source": "a11ec6a71b53a3981aa862999d5885762715d0fa",
+  "arcforge_probe_source": "3755612b30d0b80a38c3a911b79a90500c824ace",
+  "arcforge_label_layout_width_px": 75.4296875,
+  "comparison": [
+    {
+      "smoothing": "cleartype",
+      "appearance": "light",
+      "dpi": 120,
+      "layout_width_px": 75,
+      "luma_ink_width_px": 72,
+      "maximum_rgb_channel_spread": 182,
+      "font": {
+        "name": "Segoe UI",
+        "points": 9.0,
+        "source": "SystemFonts.MessageBoxFont"
+      },
+      "label_rect": [
+        4,
+        0,
+        336,
+        24
+      ],
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area"
+    },
+    {
+      "smoothing": "cleartype",
+      "appearance": "dark",
+      "dpi": 120,
+      "layout_width_px": 75,
+      "luma_ink_width_px": 73,
+      "maximum_rgb_channel_spread": 161,
+      "font": {
+        "name": "Segoe UI",
+        "points": 9.0,
+        "source": "SystemFonts.MessageBoxFont"
+      },
+      "label_rect": [
+        4,
+        0,
+        336,
+        24
+      ],
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area"
+    },
+    {
+      "smoothing": "grayscale",
+      "appearance": "light",
+      "dpi": 120,
+      "layout_width_px": 75,
+      "luma_ink_width_px": 73,
+      "maximum_rgb_channel_spread": 0,
+      "font": {
+        "name": "Segoe UI",
+        "points": 9.0,
+        "source": "SystemFonts.MessageBoxFont"
+      },
+      "label_rect": [
+        4,
+        0,
+        336,
+        24
+      ],
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area"
+    },
+    {
+      "smoothing": "grayscale",
+      "appearance": "dark",
+      "dpi": 120,
+      "layout_width_px": 75,
+      "luma_ink_width_px": 74,
+      "maximum_rgb_channel_spread": 0,
+      "font": {
+        "name": "Segoe UI",
+        "points": 9.0,
+        "source": "SystemFonts.MessageBoxFont"
+      },
+      "label_rect": [
+        4,
+        0,
+        336,
+        24
+      ],
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area"
+    }
+  ]
+}
