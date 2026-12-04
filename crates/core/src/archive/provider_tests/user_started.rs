@@ -441,6 +441,13 @@ fn a_large_directory_is_copied_to_a_private_file_gone_after_the_open() {
             // The copy reports the bytes it has copied.
             if sample.phase == OpenPhase::Reading && sample.total_entries.is_none() {
                 seen.lock().unwrap().push(spill_folders());
+                // A ZIP inside an encrypted archive is read from a
+                // decrypted copy, so the folder is marked sensitive (#458).
+                for path in spill_folder_paths() {
+                    let record: serde_json::Value =
+                        serde_json::from_slice(&fs::read(path.join("work.json")).unwrap()).unwrap();
+                    assert_eq!(record["sensitive"], true, "{record}");
+                }
             }
         })
     };

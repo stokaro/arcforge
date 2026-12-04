@@ -180,6 +180,11 @@ fn a_spilled_index_is_removed_with_the_private_copies() {
     let path = folder.write("many.tar", &many_files(200));
     let snapshot = open(&path).unwrap();
     let spill = last_spill_folder_for_tests().expect("the index moved to a file");
+    // A TAR inside an encrypted archive is read from a decrypted copy, so
+    // its index folder is always marked sensitive (#458).
+    let record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(spill.join("work.json")).unwrap()).unwrap();
+    assert_eq!(record["sensitive"], true, "{record}");
     assert!(
         super::super::super::source::remove_listed_at(&spill),
         "the index folder was not listed"

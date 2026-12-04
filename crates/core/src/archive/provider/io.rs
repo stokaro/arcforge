@@ -264,7 +264,9 @@ impl BudgetReader {
     }
 
     /// Copy the window from `start` to the end of the file to a private
-    /// temporary file, keeping the volume's free-space reserve.
+    /// temporary file, keeping the volume's free-space reserve. A ZIP inside
+    /// an encrypted archive is read from a decrypted copy, so the folder is
+    /// always marked sensitive.
     fn spill(
         &mut self,
         start: u64,
@@ -272,7 +274,7 @@ impl BudgetReader {
     ) -> Result<FrozenBytes, ArchiveError> {
         let size = self.len - start;
         let (folder, mut file) =
-            ListedFolder::create("zip-directory", Sensitivity::Ordinary, spill_file)?;
+            ListedFolder::create("zip-directory", Sensitivity::Sensitive, spill_file)?;
         check_needed(volume_space(&file), size)?;
         self.seek(SeekFrom::Start(start))?;
         let mut piece = vec![0; FREEZE_PIECE];
