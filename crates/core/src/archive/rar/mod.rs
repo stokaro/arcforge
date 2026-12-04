@@ -31,6 +31,8 @@ mod rewrite_tests;
 mod sfx_tests;
 mod stream;
 #[cfg(test)]
+pub(in crate::archive) use stream::test_hooks as stream_test_hooks;
+#[cfg(test)]
 mod tests;
 
 pub(in crate::archive) use create::new_rar_destination;

@@ -267,6 +267,10 @@ pub(in crate::archive) struct RarEntries<'a> {
     /// Bytes decoded only to reach wanted entries, by every producer of
     /// this stream.
     discarded: Arc<AtomicU64>,
+    /// The `discarded` count this stream last reported. It is kept across
+    /// entries, so the first report happens even when the producer counted
+    /// the members before an entry before `pump` began to wait for it.
+    reported_discarded: u64,
 }
 
 impl<'a> RarEntries<'a> {
@@ -287,6 +291,7 @@ impl<'a> RarEntries<'a> {
             resumable: false,
             read_before: session.read.load(Ordering::Relaxed),
             discarded: Arc::new(AtomicU64::new(0)),
+            reported_discarded: 0,
         }
     }
 
@@ -397,6 +402,8 @@ impl<'a> RarEntries<'a> {
         // A hard link or copy reads the file it names.
         let index = self.session.data_index(entry)?;
         self.ensure_producer(index)?;
+        #[cfg(test)]
+        test_hooks::let_the_producer_count_ahead(&self.discarded);
         let mut producer = self.producer.take().expect("a producer was just set");
         let pumped = pump(
             &mut producer,
@@ -411,6 +418,7 @@ impl<'a> RarEntries<'a> {
                 discarded: Arc::clone(&self.discarded),
             },
             &self.cancel,
+            &mut self.reported_discarded,
             sink,
             progress,
         );
@@ -465,11 +473,13 @@ struct Pumped {
     verdict: Verdict,
 }
 
-/// Copy the wanted entry's bytes from the producer into `sink`.
+/// Copy the wanted entry's bytes from the producer into `sink`. `reported`
+/// is the `discarded` count the stream last reported.
 fn pump(
     producer: &mut Producer,
     wanted: Wanted,
     cancel: &CancellationToken,
+    reported: &mut u64,
     sink: &mut dyn Write,
     progress: &mut dyn FnMut(StreamProgress),
 ) -> Pumped {
@@ -498,23 +508,30 @@ fn pump(
         }
         Ok(())
     };
-    let mut reported = discarded.load(Ordering::Relaxed);
+    let report = |discarded: u64, written: u64, progress: &mut dyn FnMut(StreamProgress)| {
+        progress(StreamProgress {
+            entry_id: entry,
+            bytes_discarded: discarded,
+            entry_bytes_written: written,
+            total_bytes_written: before.saturating_add(written),
+            entry_size: size,
+        });
+    };
+    // Report the members decoded to reach the entry when their count grew
+    // since the stream last reported it.
+    let catch_up = |written: u64, reported: &mut u64, progress: &mut dyn FnMut(StreamProgress)| {
+        let now = discarded.load(Ordering::Relaxed);
+        if now != *reported {
+            *reported = now;
+            report(now, written, progress);
+        }
+    };
     loop {
         // While rars decodes the members before the entry, the wait checks
         // cancellation and reports how far it got; there is no cap on it.
         let mut waiting = || -> Result<(), ArchiveError> {
             cancel.check()?;
-            let now = discarded.load(Ordering::Relaxed);
-            if now != reported {
-                reported = now;
-                progress(StreamProgress {
-                    entry_id: entry,
-                    bytes_discarded: now,
-                    entry_bytes_written: written,
-                    total_bytes_written: before.saturating_add(written),
-                    entry_size: size,
-                });
-            }
+            catch_up(written, reported, progress);
             Ok(())
         };
         let message = match producer.receive(&mut waiting) {
@@ -527,6 +544,9 @@ fn pump(
             }
             Err(error) => return fatal(written, error),
         };
+        // A message that was already waiting skips the wait, so the members
+        // decoded before it are reported here, before its own bytes.
+        catch_up(written, reported, progress);
         match message {
             Message::Data(at, chunk) if at == index => {
                 if let Err(error) = limits() {
@@ -544,13 +564,8 @@ fn pump(
                     return fatal(written, error.into());
                 }
                 written += chunk.len() as u64;
-                progress(StreamProgress {
-                    entry_id: entry,
-                    bytes_discarded: discarded.load(Ordering::Relaxed),
-                    entry_bytes_written: written,
-                    total_bytes_written: before.saturating_add(written),
-                    entry_size: size,
-                });
+                *reported = discarded.load(Ordering::Relaxed);
+                report(*reported, written, progress);
             }
             Message::Done(at) if at == index => {
                 producer.position = Some(at);
@@ -704,5 +719,47 @@ impl EntryStream for RarEntries<'_> {
         self.session.check_unchanged()?;
         self.session.reopen()?;
         Ok(self.totals())
+    }
+}
+
+/// A test sets this on its thread to start waiting for an entry only once
+/// the producer has counted the members before it, as happens on a loaded
+/// machine when the decoder runs ahead of the caller.
+#[cfg(test)]
+pub(in crate::archive) mod test_hooks {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+
+    thread_local! {
+        static AHEAD: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// While it is held, `read` on this thread waits for the producer.
+    pub(in crate::archive) struct ProducerAhead(());
+
+    pub(in crate::archive) fn producer_ahead() -> ProducerAhead {
+        AHEAD.set(true);
+        ProducerAhead(())
+    }
+
+    impl Drop for ProducerAhead {
+        fn drop(&mut self) {
+            AHEAD.set(false);
+        }
+    }
+
+    pub(super) fn let_the_producer_count_ahead(discarded: &AtomicU64) {
+        if !AHEAD.get() {
+            return;
+        }
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while discarded.load(Ordering::Relaxed) == 0 {
+            assert!(
+                Instant::now() < deadline,
+                "the producer counted nothing before the entry"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }

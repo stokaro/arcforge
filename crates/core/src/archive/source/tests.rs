@@ -2114,23 +2114,36 @@ fn decoding_the_members_before_an_entry_reports_progress_and_can_be_canceled() {
         .id;
 
     // Before any byte of b.zip arrives, the stream reports the members it
-    // decodes to reach it, and a cancellation then stops it.
-    let mut stream = begin_stream(&parent, &StreamLimits::user_started(), &cancel).unwrap();
-    let mut seen = 0;
-    let mut sink = Vec::new();
-    let started = Instant::now();
-    let result = stream.copy_entry(wanted, &mut sink, &mut |progress| {
-        if progress.bytes_discarded > 0 && progress.entry_bytes_written == 0 {
-            seen = progress.bytes_discarded;
-            cancel.cancel();
-        }
-    });
-    assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
-    assert_eq!(seen, SOLID_PREFIX as u64);
-    assert!(sink.is_empty());
-    assert_eq!(stream.totals().bytes_discarded, SOLID_PREFIX as u64);
-    drop(stream);
-    eprintln!("solid prefix canceled after {:?}", started.elapsed());
+    // decodes to reach it, and a cancellation then stops it. The second
+    // round starts waiting for b.zip only once the producer has counted
+    // those members, as on a loaded machine, where the report was once
+    // never made.
+    for ahead in [false, true] {
+        let _ahead = ahead.then(crate::archive::rar::stream_test_hooks::producer_ahead);
+        let cancel = CancellationToken::new();
+        let mut stream = begin_stream(&parent, &StreamLimits::user_started(), &cancel).unwrap();
+        let mut seen = 0;
+        let mut sink = Vec::new();
+        let started = Instant::now();
+        let result = stream.copy_entry(wanted, &mut sink, &mut |progress| {
+            if progress.bytes_discarded > 0 && progress.entry_bytes_written == 0 {
+                seen = progress.bytes_discarded;
+                cancel.cancel();
+            }
+        });
+        assert!(
+            matches!(result, Err(ArchiveError::Cancelled)),
+            "ahead {ahead}: {result:?}"
+        );
+        assert_eq!(seen, SOLID_PREFIX as u64, "ahead {ahead}");
+        assert!(sink.is_empty(), "ahead {ahead}");
+        assert_eq!(stream.totals().bytes_discarded, SOLID_PREFIX as u64);
+        drop(stream);
+        eprintln!(
+            "solid prefix canceled after {:?} (ahead {ahead})",
+            started.elapsed()
+        );
+    }
 
     // Without a cancellation the entry opens, and the members decoded to
     // reach it count as decoded bytes of the traversal.
