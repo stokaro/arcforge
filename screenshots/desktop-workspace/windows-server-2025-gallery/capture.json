@@ -1,0 +1,40 @@
+{
+  "source_commit": "6a12c1fe46e1a7b812900741d19dfcafc123a925",
+  "source_dirty": false,
+  "target": "x86_64-pc-windows-msvc",
+  "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+  "renderer": "production Glow backend; no offscreen or alternate renderer",
+  "macro_scene": "01-text-preview",
+  "appearance": "light",
+  "selected_entry": "Documents/Guide.txt",
+  "preview_crc32_verified": true,
+  "original_display_pixels": [
+    1024,
+    768
+  ],
+  "capture_display_pixels": [
+    1600,
+    1200
+  ],
+  "client_pixels": [
+    1280,
+    820
+  ],
+  "scale": 1.0,
+  "window_pixels": [
+    1282,
+    821
+  ],
+  "dpi": 96,
+  "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+  "native_caption_hit_tests": [
+    8,
+    9,
+    20
+  ],
+  "native_caption_contrast": [
+    1,
+    1,
+    1
+  ]
+}

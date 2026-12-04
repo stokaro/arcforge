@@ -1,0 +1,23 @@
+{
+  "source_commit": "4e741c1c0429634a755a881cd5395de50ae24dce",
+  "architecture": "aarch64",
+  "desktop": "KDE Plasma Wayland",
+  "appearance": "Light",
+  "capture": "Composed desktop pixels including the native Breeze window decoration",
+  "archive": "workspace-demo.zip",
+  "entry": "Documents/Guide.txt",
+  "frames": [
+    "01-text-preview.png"
+  ],
+  "status": "verified",
+  "frame_mode": "server_side",
+  "window_pixels": [
+    1282,
+    808
+  ],
+  "client_pixels": [
+    1280,
+    780
+  ],
+  "output_scale": 1
+}

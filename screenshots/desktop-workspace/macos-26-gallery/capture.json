@@ -1,0 +1,21 @@
+{
+  "appearance": "Light",
+  "archive": "workspace-demo.zip",
+  "backdrop": "Neutral AppKit window below ArcForge",
+  "backing_scale": 1,
+  "capture": "Composed display region, screencapture -x -R",
+  "entry": "Documents/Guide.txt",
+  "platform": "Version 26.7.2 (Build 25G332)",
+  "reduce_transparency": false,
+  "window_points": [
+    1280,
+    800
+  ],
+  "source_commit": "4e741c1c0429634a755a881cd5395de50ae24dce",
+  "source_dirty": false,
+  "target": "aarch64-apple-darwin",
+  "display_pixels": [
+    1600,
+    1200
+  ]
+}
