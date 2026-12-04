@@ -730,8 +730,12 @@ long as the first. A split of more than one part is copied into a private
 temporary file before its archive is opened, since the providers read whole
 files. The copy is work the user started: it shows its progress as Copying,
 stops when cancelled, at an explicit `--max-spool-bytes` or while the
-temporary folder's volume keeps its free-space reserve, and the open's read
-and time budget does not pay for it. An archive joined from several parts
+temporary folder's volume keeps its free-space reserve, and an open's
+default read and time limits do not hold it. Limits a script sets with
+`--max-read-bytes` or `--time-limit-seconds` do, since the command's one
+budget covers everything it reads. Either way what the open read counts the
+copy, so the operation after it gets what is left. The copy is listed with
+the private copies, so an interrupted CLI removes it. An archive joined from several parts
 saves only as a new file: Save As writes the whole archive, and Save, which
 would write one file over the first part, is turned off with that reason. `arcforge-cli split FILE
 --part-size SIZE` and `arcforge-cli join PART --output FILE` write parts

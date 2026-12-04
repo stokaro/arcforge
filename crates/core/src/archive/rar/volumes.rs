@@ -532,7 +532,11 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
         cancel,
         read,
     } = request;
-    let parts = Parts::new(Arc::clone(&access.resolver), Arc::clone(read));
+    let parts = Parts::new(
+        Arc::clone(&access.resolver),
+        Arc::clone(read),
+        &access.budget,
+    );
     let selected_file = parts.push_selected(path, file)?;
     let selected_name = path.file_name().map(display_name).unwrap_or_default();
     let selected_archive = parse_volume(&selected_file, start, options)

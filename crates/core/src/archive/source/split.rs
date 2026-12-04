@@ -130,8 +130,14 @@ pub(in crate::archive) fn open_split(
     let parts = Parts::new(
         Arc::new(SidecarResolver::new(policy)),
         Arc::new(AtomicU64::new(0)),
+        budget,
     );
-    let file = std::fs::File::open(selected)?;
+    let file = super::open_for_reading(selected, true)?;
+    if !file.metadata()?.is_file() {
+        return Err(ArchiveError::Unsupported(
+            "source is not a regular file".into(),
+        ));
+    }
     let key = FileKey::of(&file)?;
     let mut chain = vec![key];
     let resolve = |name: &SplitName, index: u64, chain: &[FileKey]| {

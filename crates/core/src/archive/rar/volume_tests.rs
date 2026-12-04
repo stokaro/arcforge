@@ -393,6 +393,41 @@ fn a_missing_volume_is_named_and_can_be_chosen() {
     assert_eq!(extracted(&snapshot), expected(&members));
 }
 
+/// A volume opened again for a read after the open takes a place in the
+/// open's count of handles, so the bound on files held open holds for the
+/// document's whole life, not only while it opens.
+#[test]
+fn volumes_opened_again_count_among_the_open_s_handles() {
+    let scratch = Scratch::new();
+    let members = set_members();
+    let volumes = write_set(
+        &scratch.0.join("set.rar"),
+        ArchiveVersion::Rar50,
+        16 * 1024,
+        &members,
+        |builder| builder,
+    );
+    let mut policy = SidecarPolicy::siblings_of(&volumes[0]);
+    policy.max_open_handles = 2;
+    let limits = ArchiveLimits::default();
+    let cancel = CancellationToken::new();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    let filenames = FilenamePolicy::default();
+    let mut request = OpenRequest::new(&filenames, &limits, &budget);
+    request.sidecars = Some(&policy);
+    let snapshot = builtin_registry()
+        .open_request(&volumes[0], &request)
+        .unwrap();
+    assert!(budget.open_file_handles() <= 2);
+    // Reading every volume closes the ones used longest ago and opens them
+    // again, each under the open's bound.
+    assert_eq!(extracted(&snapshot), expected(&members));
+    let held = budget.open_file_handles();
+    assert!((1..=2).contains(&held), "{held} handles counted");
+    drop(snapshot);
+    assert_eq!(budget.open_file_handles(), 0);
+}
+
 #[test]
 fn a_missing_first_volume_is_asked_for_by_its_name() {
     let scratch = Scratch::new();

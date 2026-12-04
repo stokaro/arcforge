@@ -55,6 +55,11 @@ pub struct OpenRequest<'a> {
     /// file's folder, and the files the user chose for a name (#84). The
     /// selected file's folder alone when `None`.
     pub sidecars: Option<&'a SidecarPolicy>,
+    /// Whether the budget's limits are an open's defaults rather than ones
+    /// the caller set, as a script does. Work the user started by opening
+    /// a file, such as joining a split's parts, is held to limits the
+    /// caller set, and not to defaults.
+    pub(in crate::archive) default_limits: bool,
 }
 
 impl<'a> OpenRequest<'a> {
@@ -72,6 +77,7 @@ impl<'a> OpenRequest<'a> {
             spool_limit: None,
             progress: OpenProgressSink::default(),
             sidecars: None,
+            default_limits: false,
         }
     }
 
@@ -177,12 +183,17 @@ pub(in crate::archive) fn open_host(
             "source is not a regular file".into(),
         ));
     }
+    // The snapshot counts everything the open read: detection, each
+    // attempt, a private copy and, for a split, the readings tried.
+    let before = request.budget.usage().read_bytes;
     // A file named as a numbered part of a byte split may be one, or a
     // file of its own that happens to have such a name.
-    if let Some(split) = super::SplitName::parse(path) {
-        return open_named_part(registry, path, &split, request);
-    }
-    open_file(registry, path, request)
+    let snapshot = match super::SplitName::parse(path) {
+        Some(split) => open_named_part(registry, path, &split, request)?,
+        None => open_file(registry, path, request)?,
+    };
+    let read = request.budget.usage().read_bytes.saturating_sub(before);
+    Ok(snapshot.with_opened_read(read))
 }
 
 /// Open the selected file itself, through detection.
@@ -195,10 +206,7 @@ fn open_file(
     let path = host.path().to_owned();
     let name = file_name(&path);
     let source: Arc<dyn ReadSource> = Arc::new(host);
-    let before = request.budget.usage().read_bytes;
-    let snapshot = open_detected(registry, source, &name, &path, None, request)?;
-    let read = request.budget.usage().read_bytes.saturating_sub(before);
-    Ok(snapshot.with_opened_read(read))
+    open_detected(registry, source, &name, &path, None, request)
 }
 
 /// The Open As choice that reads a split's parts joined (#84). The
@@ -497,6 +505,8 @@ fn open_interpretation(
     let mut saveable = whole && chosen.confidence != Confidence::Structure;
     // What the snapshot reads, when it is not the selected file itself.
     let mut origin: Option<Arc<dyn ReadSource>> = None;
+    // What a copy read without being charged to the budget.
+    let mut uncharged = 0;
     // The count of the handle a provider keeps open, when it is one.
     let mut held = None;
     let opened = match chosen.route {
@@ -562,13 +572,16 @@ fn open_interpretation(
                 _ => {
                     // The provider reads only whole files: copy the bytes
                     // it needs into a private file first.
-                    let spool = if joined > 1 {
+                    // The copy of a split's parts takes their latest time,
+                    // so its archive keeps its revision while they stay.
+                    let spool = if joined > 1 && request.default_limits {
                         // Joining a split is work the user started by
-                        // opening it. Like extraction, the copy has no size
-                        // or time limit and charges nothing to the open's
-                        // budget: it shows its progress, stops when
-                        // cancelled, at an explicit spool limit, or while
-                        // its volume keeps its free-space reserve.
+                        // opening it. Like extraction, the copy is not held
+                        // to an open's default size or time limit: it shows
+                        // its progress, stops when cancelled, at an explicit
+                        // spool limit, or while its volume keeps its
+                        // free-space reserve. What it read still counts in
+                        // what the open read.
                         let copying = TraversalBudget::new(
                             TraversalLimits {
                                 time_limit: Duration::MAX,
@@ -576,14 +589,26 @@ fn open_interpretation(
                             },
                             budget.cancellation(),
                         );
-                        // The copy takes the parts' latest time, so its
-                        // archive keeps its revision while they stay.
-                        spool_window(
+                        let spool = spool_window(
                             source,
                             chosen,
                             name,
                             &copying,
                             request.spool_limit.unwrap_or(u64::MAX),
+                            &request.progress,
+                            source.joined_modified(),
+                        )?;
+                        uncharged = copying.usage().read_bytes;
+                        spool
+                    } else if joined > 1 {
+                        // Limits the caller set, as a script does, hold the
+                        // copy too.
+                        spool_window(
+                            source,
+                            chosen,
+                            name,
+                            budget,
+                            request.spool_limit(),
                             &request.progress,
                             source.joined_modified(),
                         )?
@@ -691,12 +716,14 @@ fn open_interpretation(
         capabilities,
         opened.session,
     );
-    Ok(snapshot.with_origin(
-        location,
-        origin.unwrap_or_else(|| Arc::clone(source)),
-        checks_origin,
-        held,
-    ))
+    Ok(snapshot
+        .with_origin(
+            location,
+            origin.unwrap_or_else(|| Arc::clone(source)),
+            checks_origin,
+            held,
+        )
+        .with_uncharged_read(uncharged))
 }
 
 /// The resolver for the files the selected file needs beside it, under

@@ -1481,6 +1481,15 @@ fn a_split_past_the_open_budget_opens_and_saves_only_as_a_new_file() {
     assert_eq!(snapshot.entries.len(), 2);
     // Test and Hash count the joined archive, not the part opened.
     assert_eq!(snapshot.archive_bytes(), bytes.len() as u64);
+    // The copy was not charged to the open's limits, but what the open
+    // read counts it, besides detection and the provider's reads.
+    let uncharged = snapshot.origin.as_ref().unwrap().uncharged_read;
+    assert_eq!(uncharged, bytes.len() as u64);
+    assert!(
+        snapshot.bytes_read_opening().unwrap() > uncharged,
+        "{:?}",
+        snapshot.bytes_read_opening()
+    );
     let copied = seen
         .lock()
         .unwrap()
@@ -1549,6 +1558,61 @@ fn a_split_past_the_open_budget_opens_and_saves_only_as_a_new_file() {
     for (part, bytes) in parts.iter().zip(&original) {
         assert_eq!(&fs::read(part).unwrap(), bytes, "{}", part.display());
     }
+    // The copy is listed with the private copies, so a process ending on
+    // a signal removes it.
+    let copied = snapshot
+        .origin
+        .as_ref()
+        .unwrap()
+        .source
+        .host_window()
+        .unwrap()
+        .unwrap()
+        .path;
+    assert!(super::remove_listed_at(&copied));
+    assert!(!copied.exists());
+}
+
+/// Limits the caller set, as a script's --max-read-bytes does, hold the
+/// copy of a split's parts too, and what the open read is what the budget
+/// was charged.
+#[test]
+fn a_split_copy_is_held_to_the_limits_a_caller_set() {
+    let folder = Folder::new();
+    let bytes = zip(&[("payload.bin", &[7_u8; 60_000]), ("note.txt", b"kept")]);
+    let size = bytes.len().div_ceil(3);
+    let parts: Vec<PathBuf> = bytes
+        .chunks(size)
+        .enumerate()
+        .map(|(index, chunk)| folder.write(&format!("Backup.zip.{:03}", index + 1), chunk))
+        .collect();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let open = |max_read_bytes: u64| {
+        let cancel = CancellationToken::new();
+        let budget = TraversalBudget::new(
+            TraversalLimits {
+                max_read_bytes,
+                ..TraversalLimits::default()
+            },
+            &cancel,
+        );
+        let request = OpenRequest::new(&policy, &limits, &budget);
+        builtin_registry()
+            .open_request(&parts[0], &request)
+            .map(|snapshot| (snapshot, budget.usage()))
+    };
+    let refused = open(bytes.len() as u64 / 2);
+    assert!(
+        matches!(refused, Err(ArchiveError::LimitExceeded(_))),
+        "{refused:?}"
+    );
+    let (snapshot, usage) = open(u64::MAX).unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    // The copy was made under the caller's budget.
+    assert!(usage.peak_temp_bytes >= bytes.len() as u64, "{usage:?}");
+    assert!(usage.read_bytes > bytes.len() as u64, "{usage:?}");
+    assert_eq!(snapshot.bytes_read_opening(), Some(usage.read_bytes));
 }
 
 #[test]

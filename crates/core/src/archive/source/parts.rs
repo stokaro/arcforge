@@ -22,13 +22,12 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
 
+use super::super::ArchiveError;
 use super::super::provider::SourceStamp;
-use super::super::{ArchiveError, CancellationToken};
 use super::{
     FileKey, HostFile, HostWindow, ReadSource, SidecarKind, SidecarReference, SidecarRequest,
-    SidecarResolver, SidecarSeal, SourceIdentity, TraversalBudget, TraversalLimits,
+    SidecarResolver, SidecarSeal, SourceIdentity, TraversalBudget,
 };
 
 /// Part files held open at once across one set. A set is read front to
@@ -77,6 +76,9 @@ enum Origin {
 #[derive(Debug)]
 pub struct Parts {
     resolver: Arc<SidecarResolver>,
+    /// What a part opened again is resolved under: the open's count of
+    /// handles, without its limits or deadline.
+    reopening: TraversalBudget,
     read: Arc<AtomicU64>,
     max_open: usize,
     open: Mutex<VecDeque<Weak<PartFile>>>,
@@ -86,13 +88,19 @@ pub struct Parts {
 
 impl Parts {
     /// An empty set whose parts come from `resolver`; every byte read from
-    /// them is added to `read`.
-    pub fn new(resolver: Arc<SidecarResolver>, read: Arc<AtomicU64>) -> Arc<Self> {
+    /// them is added to `read`. A part opened again later takes a place in
+    /// `budget`'s count of handles, as the open's own did.
+    pub fn new(
+        resolver: Arc<SidecarResolver>,
+        read: Arc<AtomicU64>,
+        budget: &TraversalBudget,
+    ) -> Arc<Self> {
         let max_open = MAX_OPEN_PARTS
             .min(resolver.policy().max_open_handles)
             .max(1);
         Arc::new(Self {
             resolver,
+            reopening: budget.for_reopening(),
             read,
             max_open,
             open: Mutex::new(VecDeque::new()),
@@ -312,14 +320,8 @@ impl PartFile {
             } => {
                 let parts = self.parts.upgrade().ok_or(ArchiveError::SourceChanged)?;
                 // Reading may come long after the open, so the open's
-                // deadline does not apply; the resolver's rules do.
-                let budget = TraversalBudget::new(
-                    TraversalLimits {
-                        time_limit: Duration::MAX,
-                        ..TraversalLimits::default()
-                    },
-                    &CancellationToken::default(),
-                );
+                // deadline does not apply; the resolver's rules and the
+                // chain's count of handles do.
                 let resolved = parts
                     .resolver
                     .resolve(
@@ -329,7 +331,7 @@ impl PartFile {
                             chain: &[],
                             expect: Some(seal.clone()),
                         },
-                        &budget,
+                        &parts.reopening,
                     )
                     .map_err(|error| match error {
                         ArchiveError::MissingSidecar { .. }

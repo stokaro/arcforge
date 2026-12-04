@@ -392,4 +392,9 @@ fn a_file_named_like_a_part_keeps_its_errors_and_open_as_chooses() {
     // The first part alone is a RAR archive cut short.
     let alone = cli("list", &first, &["--open-as", "rar", "--json"]);
     assert!(!alone.status.success());
+    // A script's read limit holds the copy of the parts too.
+    let limited = cli("list", &first, &["--max-read-bytes", "4000", "--json"]);
+    assert_eq!(limited.status.code(), Some(4), "{limited:?}");
+    let ample = cli("list", &first, &["--max-read-bytes", "1000000", "--json"]);
+    assert!(ample.status.success(), "{ample:?}");
 }

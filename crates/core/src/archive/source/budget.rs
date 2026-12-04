@@ -130,6 +130,28 @@ impl TraversalBudget {
         }
     }
 
+    /// A budget for opening a document's files again long after its open,
+    /// as a volume set's reads do: no limit, deadline or cancellation of
+    /// its own, but this traversal's count of the handles held, so a file
+    /// opened again takes a place among the files of the whole chain.
+    pub(in crate::archive) fn for_reopening(&self) -> Self {
+        Self {
+            state: Arc::new(BudgetState {
+                limits: TraversalLimits::default(),
+                deadline: None,
+                cancel: CancellationToken::default(),
+                read: AtomicU64::new(0),
+                decoded: AtomicU64::new(0),
+                metadata: AtomicU64::new(0),
+                memory: AtomicU64::new(0),
+                peak_memory: AtomicU64::new(0),
+                temp: AtomicU64::new(0),
+                peak_temp: AtomicU64::new(0),
+                file_handles: Arc::clone(&self.state.file_handles),
+            }),
+        }
+    }
+
     /// The handles of files beside the archive, such as other volumes,
     /// that every layer of the traversal holds open now, including the
     /// handles providers reopened from them.

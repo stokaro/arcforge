@@ -243,6 +243,10 @@ struct Origin {
     /// Bytes of files the whole open read, with the opens of the archives
     /// this one is inside.
     opened_read: Option<u64>,
+    /// Bytes the open read that no budget was charged for, such as the
+    /// copy of a split's parts under an open's default limits (#84);
+    /// `opened_read` includes them.
+    uncharged_read: u64,
 }
 
 impl ArchiveSnapshot {
@@ -294,14 +298,24 @@ impl ArchiveSnapshot {
             checked,
             _held: held.map(Arc::new),
             opened_read: None,
+            uncharged_read: 0,
         });
         self
     }
 
-    /// Record that the whole open of this snapshot read `bytes`.
+    /// Record that the whole open of this snapshot read `bytes` under its
+    /// budget, besides what it read without being charged.
     fn with_opened_read(mut self, bytes: u64) -> Self {
         if let Some(origin) = &mut self.origin {
-            origin.opened_read = Some(bytes);
+            origin.opened_read = Some(bytes.saturating_add(origin.uncharged_read));
+        }
+        self
+    }
+
+    /// Record that the open read `bytes` no budget was charged for.
+    fn with_uncharged_read(mut self, bytes: u64) -> Self {
+        if let Some(origin) = &mut self.origin {
+            origin.uncharged_read = bytes;
         }
         self
     }

@@ -850,6 +850,7 @@ impl ProviderRegistry {
         let mut request = super::source::OpenRequest::new(policy, limits, &budget);
         request.password = password;
         request.progress = progress.clone();
+        request.default_limits = true;
         super::source::open_host(self, path, &request)
     }
 }
