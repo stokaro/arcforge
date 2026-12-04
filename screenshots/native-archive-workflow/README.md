@@ -32,5 +32,33 @@ compositor and observed focus from Wayland and selection from AT-SPI.
 | Cancel with Escape | [The workspace regains focus](gnome-wayland-arm64/06-save-cancel-preserves-stage.png) with the deletion still pending. The source bytes are unchanged and no destination exists. |
 | Reopen Save As and confirm | [The edited copy](gnome-wayland-arm64/07-saved-copy.png) opens in the same workspace. Python's ZIP reader verifies the single remaining entry, its CRC, and its payload. The original archive is unchanged and no save temporary file remains. |
 
-The full sequence on macOS, Windows, and Plasma Wayland is still tracked
-in #477. Earlier captures cover individual steps on those platforms.
+## KDE Plasma Wayland
+
+Debian 13.8 ARM64 ran Plasma and KWin 6.3.6 at 1× in a disposable session
+with a 1440 × 900 Wayland output hosted in Weston 14.0.2 with Pixman. The
+1040 × 700 light ArcForge client and both Breeze dialogs are visible in
+the original 1600 × 1000 composed desktop captures at 96 DPI.
+
+The [native ARM64 build](https://github.com/stokaro/arcforge/actions/runs/47391478334/artifacts/15871395513)
+compiled the same clean main revision with the GNOME build command above
+and stripped debug information after compilation. The driver used the
+same ZIP fixture and assertions in the [nested Plasma
+session](../linux-file-chooser/README.md#kde-portal-on-debian-13-arm64).
+It detected the KDE portal through AT-SPI and entered the fixture path in
+the chooser's Name field with Alt+N. The original source ZIP matched its
+starting bytes after both Save As branches.
+[Build identity](plasma-wayland-arm64/BUILD-INFO.json) ·
+[Replay result](plasma-wayland-arm64/replay.json) ·
+[Desktop versions](plasma-wayland-arm64/versions.txt)
+
+| Action | Observed result |
+| --- | --- |
+| Activate Open archive | [File menu](plasma-wayland-arm64/01-file-menu.png) opens the [Breeze file chooser](plasma-wayland-arm64/02-system-open.png). |
+| Open the ZIP, select Guide.txt, and press Space | [Detached Preview](plasma-wayland-arm64/03-detached-preview.png) receives focus and Ctrl+A and Ctrl+C copy all 36 expected bytes. |
+| Dismiss Preview by pressing Escape | [Keyboard focus and the selected row](plasma-wayland-arm64/04-workspace-focus.png) return to the same workspace. |
+| Stage the deletion of Notes.txt and invoke Save As | The [Breeze Save As chooser](plasma-wayland-arm64/05-system-save-as.png) opens. |
+| Press Escape | [The workspace retains the staged deletion](plasma-wayland-arm64/06-save-cancel-preserves-stage.png) with no destination file. |
+| Retry Save As and confirm | [The edited copy](plasma-wayland-arm64/07-saved-copy.png) opens. Its only entry is Guide.txt with valid CRC and matching data. No save temporary file remains. |
+
+The full sequence on macOS and Windows is still tracked in #477. Earlier
+captures cover individual steps on those platforms.
