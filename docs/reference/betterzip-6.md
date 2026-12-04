@@ -710,6 +710,16 @@ Command+W action on macOS.
 [GNOME standard keyboard shortcuts](https://developer.gnome.org/hig/reference/keyboard.html) ·
 [Desktop archive shortcut captures](../../screenshots/desktop-menu-shortcuts/README.md)
 
+#### Linux Wayland window captions
+
+Some compositors delegate the title and window controls to the client.
+The Linux desktop enables Winit's Adwaita frame for those sessions.
+KWin still provides its server-side decorations. The frame uses the title
+supplied by the workspace or secondary window and follows the requested
+appearance. Its bundled Cantarell fallback is recorded with the
+[font notices](../../licenses/fonts/README.md).
+[GNOME and Plasma window captures](../../screenshots/wayland-window-captions/README.md)
+
 #### Linux application menu access
 
 The portable Linux window has no native menu bar host. The menu drawn in the

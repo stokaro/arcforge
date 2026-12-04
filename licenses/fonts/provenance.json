@@ -82,6 +82,24 @@
           "emoji"
         ]
       }
+    },
+    "Cantarell-Regular.ttf": {
+      "source_sha256": "d15f25bcdaba2e25f54c32d4e29e68fedeb1b7a1d8fbc83f7c4475916e93b55f",
+      "name_metadata": {
+        "copyright": [
+          "Copyright (c) 2009-2011, Understanding Limited (dave@understandinglimited.com),\nCopyright (c) 2010-2011, Jakub Steiner (jimmac@gmail.com).\n\r\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\r\nThis license is copied below, and is also available with a FAQ at:\r\nhttp://scripts.sil.org/OFL"
+        ],
+        "family": [
+          "Cantarell"
+        ],
+        "license": [
+          "This Font Software is licensed under the SIL Open Font License, Version 1.1.\r\nThis license is copied below, and is also available with a FAQ at:\r\nhttp://scripts.sil.org/OFL"
+        ],
+        "license_url": [
+          "http://scripts.sil.org/OFL"
+        ]
+      },
+      "source_crate": "sctk-adwaita@0.10.1"
     }
   }
 }

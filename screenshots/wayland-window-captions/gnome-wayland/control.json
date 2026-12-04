@@ -1,0 +1,30 @@
+{
+  "source": "58435a5c90d203fab01c7485d9974903fa48c0af",
+  "architecture": "aarch64",
+  "desktop": "GNOME",
+  "wayland_display": "arcforge-gnome-shell",
+  "appearance": "light",
+  "flattened_desktop_pixels": [
+    1600,
+    1000
+  ],
+  "status": "passed",
+  "archive": {
+    "title": "caption-demo.zip \u2014 ArcForge",
+    "surface": "23",
+    "keyboard_focus": true,
+    "decoration_mode": null
+  },
+  "settings": {
+    "title": "ArcForge Settings",
+    "surface": "51",
+    "keyboard_focus": true,
+    "decoration_mode": null
+  },
+  "empty_workspace": {
+    "title": "ArcForge",
+    "surface": "23",
+    "keyboard_focus": true,
+    "decoration_mode": null
+  }
+}

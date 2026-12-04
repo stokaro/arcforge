@@ -187,6 +187,10 @@ def main() -> None:
     if font_package is None:
         raise SystemExit("Review embedded font files for the new epaint_default_fonts version")
     font_root = Path(font_package["manifest_path"]).parent / "fonts"
+    adwaita = packages.get("sctk-adwaita@0.10.1")
+    if adwaita is None:
+        raise SystemExit("Review embedded font files for the new sctk-adwaita version")
+    cantarell = Path(adwaita["manifest_path"]).parent / "src/title/Cantarell-Regular.ttf"
     font_dir = LICENSES / "fonts"
     font_dir.mkdir(exist_ok=True)
     provenance = {"crate": "epaint_default_fonts", "version": "0.37.0", "files": {}}
@@ -198,12 +202,16 @@ def main() -> None:
         provenance["files"][name] = {"source_sha256": hashlib.sha256(raw).hexdigest(), "normalized_crlf": raw != normalized}
     font_docs = ["# Embedded font notices\n\n", "Source: the locked epaint_default_fonts 0.37.0 crate. Full original font licenses are copied beside this file. Copyright and license metadata below are read from each font's original SFNT name table.\n\n", "Hack, Ubuntu Light, and the egui icon subset are unconditional upstream font assets. Noto Emoji and the full emoji-icon font are feature-gated; their notices are included conservatively and do not claim they are active in every binary.\n\n"]
     font_docs.append("ArcForge also embeds the unmodified legacy Open Sans Regular and Semibold Version 1.10 files from Debian fonts-open-sans 1.11-2. Their separate [Apache-2.0 license](OpenSans-Apache-2.0.txt), [original copyright records](OpenSans-NOTICE.txt), and [exact source/hash inventory](../../docs/reference/typography.md) apply to those files. System Apple/Microsoft fonts are read on the user's machine and are not redistributed.\n\n")
-    for name in ["Hack-Regular.ttf", "Ubuntu-Light.ttf", "egui-icons.ttf", "NotoEmoji-Regular.ttf", "emoji-icon-font.ttf"]:
-        values = font_names(font_root / name)
-        provenance["files"][name] = {"source_sha256": digest(font_root / name), "name_metadata": values}
+    font_docs.append("The Linux Wayland client decoration can fall back to the unmodified [Cantarell Regular embedded by sctk-adwaita 0.10.1](https://github.com/PolyMeilex/sctk-adwaita/blob/d5f343c45c04d4a026db57f76760819b7325db00/src/title/Cantarell-Regular.ttf). Its original copyright records appear below and the full [SIL Open Font License 1.1](OFL.txt) applies to that font.\n\n")
+    font_files = [font_root / name for name in ["Hack-Regular.ttf", "Ubuntu-Light.ttf", "egui-icons.ttf", "NotoEmoji-Regular.ttf", "emoji-icon-font.ttf"]]
+    for path in [*font_files, cantarell]:
+        name = path.name
+        values = font_names(path)
+        provenance["files"][name] = {"source_sha256": digest(path), "name_metadata": values}
         font_docs.append(f"## {name}\n\n")
         for key, texts in values.items():
             font_docs.append(f"### {key}\n\n" + "\n".join(fence(text) for text in texts) + "\n")
+    provenance["files"][cantarell.name]["source_crate"] = "sctk-adwaita@0.10.1"
     write(font_dir / "README.md", "".join(font_docs))
     write(font_dir / "provenance.json", json.dumps(provenance, indent=2, ensure_ascii=False) + "\n")
 
