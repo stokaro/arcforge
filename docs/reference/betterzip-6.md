@@ -798,6 +798,7 @@ Linux context menus and command-strip popups fit inside the window at large
 app zoom. A long menu has a scrollbar and accepts wheel input. Arrow keys
 reveal the highlighted command when it moves offscreen. Each submenu opens
 at the top, and returning restores the parent menu's scroll position.
+[Compact View popup replay](../../screenshots/linux-compact-menu/README.md)
 
 #### Linux archive row accessibility
 
