@@ -3131,7 +3131,7 @@ fn inner_failure(
             interpretations,
         ));
     }
-    if let Some(hint) = password_hint(&error) {
+    if let Some(hint) = error_hint(&error) {
         text.push_str(hint);
     }
     Output { code, text }
@@ -3182,7 +3182,7 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     if diagnosis.failure.can_scan() {
         text.push_str("Use --scan-entries to list and extract the entries that are there.\n");
     }
-    if let Some(hint) = password_hint(&error) {
+    if let Some(hint) = error_hint(&error) {
         text.push_str(hint);
     }
     if let ArchiveError::InterpretationRequired {
@@ -3202,12 +3202,18 @@ fn archive_error(error: ArchiveError, json: bool) -> Output {
     archive_error_with_warnings(error, json, &[])
 }
 
-/// How to give a password, for an error that needs one.
-fn password_hint(error: &ArchiveError) -> Option<&'static str> {
+/// What to do next, for an error the user can resolve: how to give a
+/// password, or how to see why items are blocked. A blocked item can have
+/// a reason the error does not name, such as a replacement that cannot be
+/// staged, which the review explains.
+fn error_hint(error: &ArchiveError) -> Option<&'static str> {
     match error {
         ArchiveError::PasswordRequired { .. } => {
             Some("Give the password with --ask-password, or with --password-stdin in a script.\n")
         }
+        ArchiveError::OutputConflicts { .. } => Some(
+            "Run the command with --dry-run to see why each item is blocked, and choose another action with --if-exists, --folders or --choice PATH=ACTION.\n",
+        ),
         _ => None,
     }
 }
@@ -3239,7 +3245,7 @@ fn archive_error_with_warnings(error: ArchiveError, json: bool, warnings: &[Stri
         format!(
             "arcforge-cli: {}\n{}{}",
             escape_display(&error.to_string()),
-            password_hint(&error).unwrap_or_default(),
+            error_hint(&error).unwrap_or_default(),
             warning_lines(warnings)
         )
     };
@@ -3390,6 +3396,18 @@ mod tests {
         assert_eq!(stream_json(&document, &mut written).code, 0);
         let parsed: serde_json::Value = serde_json::from_slice(&written).unwrap();
         assert_eq!(parsed["data"]["entries"], serde_json::json!([3, 4]));
+    }
+
+    #[test]
+    fn a_blocked_extraction_points_to_the_review() {
+        let error = ArchiveError::OutputConflicts {
+            count: 1,
+            paths: vec!["target".into()],
+        };
+        let output = archive_error(error, false);
+        assert_eq!(output.code, 4);
+        assert!(output.text.contains("\"target\""), "{}", output.text);
+        assert!(output.text.contains("--dry-run"), "{}", output.text);
     }
 
     #[test]
