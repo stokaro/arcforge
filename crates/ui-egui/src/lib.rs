@@ -6032,7 +6032,7 @@ impl ArchiveWorkspace {
                                             egui::pos2(status_left, rect.top()),
                                             egui::pos2(row_right, rect.bottom()),
                                         );
-                                        paint_cell(ui, rect, &status, quiet_color(ui), false);
+                                        paint_clipped_cell(ui, rect, &status, quiet_color(ui));
                                         label_right = status_left - 5.0;
                                     }
                                 }
@@ -6095,7 +6095,7 @@ impl ArchiveWorkspace {
                                     .with_clip_rect(text_rect.intersect(ui.clip_rect()))
                                     .galley(position, galley, color);
                             } else {
-                                paint_cell(ui, text_rect, &label, color, false);
+                                paint_clipped_cell(ui, text_rect, &label, color);
                             }
                             response.widget_info(|| {
                                 egui::WidgetInfo::selected(
@@ -9888,6 +9888,8 @@ fn fit_list_path<'a>(ui: &egui::Ui, width: f32, path: &'a str) -> Cow<'a, str> {
 /// Where a list cuts text that does not fit its cell.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Elision {
+    /// Clipped at the cell's edge, with no ellipsis.
+    None,
     Middle,
     End,
 }
@@ -9915,7 +9917,7 @@ fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<
                 .x
         })
     };
-    if measure(text.to_owned()) <= width {
+    if elision == Elision::None || measure(text.to_owned()) <= width {
         return Cow::Borrowed(text);
     }
     let bounds: Vec<usize> = text
@@ -9925,7 +9927,7 @@ fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<
         .collect();
     let characters = bounds.len() - 1;
     let cut = |keep: usize| match elision {
-        Elision::End => format!("{}…", &text[..bounds[keep]]),
+        Elision::None | Elision::End => format!("{}…", &text[..bounds[keep]]),
         Elision::Middle => {
             let tail = keep / 2;
             format!(
@@ -9957,6 +9959,14 @@ fn paint_cell(
     right: bool,
 ) -> egui::Rect {
     paint_elided_cell(ui, rect, text, color, right, Elision::End)
+}
+
+/// A sidebar row's text, clipped at its edge. The sidebar's width moves as
+/// the pane opens and closes; text cut again with an ellipsis on every frame
+/// of that motion would flicker, so the row is clipped, as Explorer's
+/// navigation pane clips it.
+fn paint_clipped_cell(ui: &egui::Ui, rect: egui::Rect, text: &str, color: egui::Color32) {
+    paint_elided_cell(ui, rect, text, color, false, Elision::None);
 }
 
 /// A file name in its cell, cut as the platform's file list cuts it.
