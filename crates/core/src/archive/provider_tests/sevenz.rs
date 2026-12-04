@@ -422,3 +422,45 @@ fn a_7z_opens_inside_a_zip_and_a_zip_inside_a_solid_7z() {
         budget.usage()
     );
 }
+
+/// A failed 7z attempt is charged what it read, not one pass of its file,
+/// so under a script's read limit the rest of the budget is left (#458):
+/// a stored 7z of 2 MiB whose header is damaged reads its start header
+/// and its header at the end, and nothing between them.
+#[test]
+fn a_failed_7z_attempt_is_charged_what_it_read() {
+    let payload: Vec<u8> = (0..2_u32 << 20)
+        .map(|index| (index.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    writer.set_content_methods(vec![sevenz_rust2::EncoderConfiguration::new(
+        sevenz_rust2::EncoderMethod::COPY,
+    )]);
+    writer
+        .push_archive_entry(
+            sevenz_rust2::ArchiveEntry::new_file("payload.bin"),
+            Some(payload.as_slice()),
+        )
+        .unwrap();
+    let mut bytes = writer.finish().unwrap().into_inner();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    let file = TempArchive::new(&bytes);
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_read_bytes: 10_000_000,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let request = OpenRequest::new(&policy, &limits, &budget);
+    assert!(
+        builtin_registry()
+            .open_request(&file.path, &request)
+            .is_err()
+    );
+    let read = budget.usage().read_bytes;
+    assert!(read < 256 * 1024, "{read}");
+}

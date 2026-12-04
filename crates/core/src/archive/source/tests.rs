@@ -442,7 +442,7 @@ fn a_choice_names_a_format_family_when_nothing_else_matches() {
 }
 
 /// A provider that recognizes `fixture:` and counts its calls; it fails to
-/// open after reading what it was allowed.
+/// open and does not meter what it read.
 struct Counting {
     id: &'static str,
     calls: Arc<AtomicUsize>,
@@ -537,9 +537,11 @@ fn a_provider_retry_cannot_reset_the_traversal_budget() {
             calls: Arc::clone(&calls),
         })
         .unwrap();
+    // Detection reads the 12-byte file once; each attempt of a provider
+    // that does not meter its reads is charged one pass of it.
     let budget = TraversalBudget::new(
         TraversalLimits {
-            max_read_bytes: 4096,
+            max_read_bytes: 12 + 12 + 12 + 6,
             ..TraversalLimits::default()
         },
         &CancellationToken::new(),
@@ -547,23 +549,114 @@ fn a_provider_retry_cannot_reset_the_traversal_budget() {
     let policy = FilenamePolicy::default();
     let limits = ArchiveLimits::default();
     let request = OpenRequest::new(&policy, &limits, &budget);
-    // The provider cannot say what it read, so it is charged everything it
-    // was allowed: the traversal is spent.
     let first = registry.open_request(&path, &request).unwrap_err();
     assert!(
         matches!(first, ArchiveError::InvalidArchive(_)),
         "{first:?}"
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert_eq!(budget.remaining_read(), 0);
+    let left = budget.remaining_read();
+    assert!(left < 12 + 12 + 6, "{left}");
     // A retry, a clone of the budget and a fresh request all draw on what
-    // is left, so none reaches the provider again.
-    for attempt in [budget.clone(), budget.clone()] {
+    // is left, until none is left and none reaches the provider again.
+    let mut reached = 1;
+    for _ in 0..4 {
+        let attempt = budget.clone();
         let request = OpenRequest::new(&policy, &limits, &attempt);
-        let error = registry.open_request(&path, &request).unwrap_err();
-        assert!(matches!(error, ArchiveError::LimitExceeded(_)), "{error:?}");
+        match registry.open_request(&path, &request).unwrap_err() {
+            ArchiveError::InvalidArchive(_) => reached += 1,
+            ArchiveError::LimitExceeded(_) => {}
+            other => panic!("{other:?}"),
+        }
     }
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(budget.remaining_read(), 0);
+    assert_eq!(calls.load(Ordering::SeqCst), reached);
+    assert!(reached < 5, "{reached}");
+}
+
+/// A failed attempt of a provider that meters its reads is charged what it
+/// read, not what it was allowed, so a fallback still has the traversal
+/// (#458): a gzip of a truncated TAR fails as a TAR and opens as a stream
+/// under a script's read limit.
+#[test]
+fn a_failed_tar_attempt_leaves_the_rest_of_the_read_limit_to_the_stream() {
+    let folder = Folder::new();
+    let mut tar = vec![0_u8; 1024];
+    tar[..7].copy_from_slice(b"big.bin");
+    // A ustar header for a 100,000-byte member, cut after its header.
+    tar[100..108].copy_from_slice(b"0000644\0");
+    tar[124..136].copy_from_slice(b"00000303240\0");
+    tar[156] = b'0';
+    tar[257..263].copy_from_slice(b"ustar\0");
+    tar[263..265].copy_from_slice(b"00");
+    tar[148..156].copy_from_slice(b"        ");
+    let sum: u32 = tar[..512].iter().map(|&byte| u32::from(byte)).sum();
+    tar[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&tar).unwrap();
+    let path = folder.write("cut.tar.gz", &encoder.finish().unwrap());
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_read_bytes: 10_000_000,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let snapshot = open(&path, &budget, None).unwrap();
+    assert_eq!(
+        snapshot.capabilities().provider,
+        crate::archive::stream::STREAM_PROVIDER
+    );
+    let read = budget.usage().read_bytes;
+    assert!(read < 64 * 1024, "{read}");
+
+    // The same inside a ZIP, as `--inner` opens it.
+    let gz = fs::read(&path).unwrap();
+    let outer = folder.write("outer.zip", &zip(&[("cut.tar.gz", &gz)]));
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_read_bytes: 10_000_000,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let parent = open(&outer, &budget, None).unwrap();
+    let child = nested(&parent, entry(&parent, "cut.tar.gz"), &budget, None).unwrap();
+    assert_eq!(
+        child.capabilities().provider,
+        crate::archive::stream::STREAM_PROVIDER
+    );
+    let read = budget.usage().read_bytes;
+    assert!(read < 64 * 1024, "{read}");
+}
+
+/// A header-encrypted RAR asks for its password; the attempt without it is
+/// charged its header reads, so the retry with the password opens under a
+/// script's read limit (#458).
+#[test]
+fn a_password_retry_has_the_read_limit_the_first_attempt_left() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/rars/rar50/header_encrypted.rar");
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_read_bytes: 100_000_000,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    assert_eq!(
+        open(&path, &budget, None).unwrap_err(),
+        ArchiveError::PasswordRequired { entry_id: None }
+    );
+    let length = fs::metadata(&path).unwrap().len();
+    assert!(budget.usage().read_bytes <= 2 * length);
+    let password = ArchivePassword::new("password".into()).unwrap();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.password = Some(&password);
+    let snapshot = builtin_registry().open_request(&path, &request).unwrap();
+    assert!(!snapshot.entries.is_empty());
 }
 
 #[test]

@@ -615,10 +615,7 @@ pub fn create_rar(
     // ZIP writer does, so nothing after publication can fail or be cancelled.
     staged.rewind()?;
     let snapshot = open_created(
-        ProviderSource {
-            path: target.path.clone(),
-            file: staged,
-        },
+        ProviderSource::new(target.path.clone(), staged),
         password,
         cancel,
     )?;

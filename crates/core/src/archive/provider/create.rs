@@ -260,10 +260,7 @@ fn read_staged_zip(
     cancel: &CancellationToken,
 ) -> Result<OpenedZip, ArchiveError> {
     read_zip(
-        super::ProviderSource {
-            path: staging.path(),
-            file: staging.open_file()?,
-        },
+        super::ProviderSource::new(staging.path(), staging.open_file()?),
         policy,
         // Only the creation's own limits bound reading its listing back.
         &ArchiveLimits {

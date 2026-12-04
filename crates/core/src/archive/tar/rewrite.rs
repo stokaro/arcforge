@@ -606,10 +606,7 @@ pub(super) fn save(
     staged.rewind()?;
     let opened = TarProvider
         .open(
-            ProviderSource {
-                path: target.path.clone(),
-                file: staged,
-            },
+            ProviderSource::new(target.path.clone(), staged),
             &new_policy,
             &ArchiveLimits::user_started(),
             cancel,

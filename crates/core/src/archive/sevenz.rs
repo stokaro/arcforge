@@ -103,6 +103,10 @@ impl ArchiveProvider for SevenZipProvider {
         prefix.starts_with(b"7z\xbc\xaf\x27\x1c")
     }
 
+    fn meters_reads(&self) -> bool {
+        true
+    }
+
     fn open(
         &self,
         source: ProviderSource,
@@ -172,13 +176,15 @@ fn open_source(
     cancel: &CancellationToken,
     progress: &OpenProgressSink,
 ) -> Result<(ArchiveContents, Session, u64), ArchiveError> {
-    let ProviderSource { path, file } = source;
+    let ProviderSource { path, file, meter } = source;
     let stamp = SourceStamp::read(&file)?;
     let identity = Handle::from_file(file.try_clone()?)?;
+    // Every header read is added to the source's meter as it is made, so
+    // a failed attempt is charged what it read.
     let mut reader = BudgetReader::windowed(
         file,
         SourceWindow::new(0, stamp.size)?,
-        None,
+        Some(meter),
         limits,
         cancel,
     );

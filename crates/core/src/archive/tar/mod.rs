@@ -23,6 +23,7 @@ use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::registry::{ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource};
+use super::source::ReadMeter;
 use super::stream::{DecodeBudget, StreamFailure, StreamFormat, read_facts};
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED};
 use super::{
@@ -252,6 +253,10 @@ impl ArchiveProvider for TarProvider {
         header::looks_like_header(decoded)
     }
 
+    fn meters_reads(&self) -> bool {
+        true
+    }
+
     /// The variant the first header shows, for detection reports. The
     /// open decides from every member: one GNU or PAX member later on
     /// makes the archive GNU or PAX.
@@ -298,11 +303,16 @@ pub(super) fn open(
     cancel: &CancellationToken,
     progress: &OpenProgressSink,
 ) -> Result<OpenedArchive, ArchiveError> {
-    let ProviderSource { path, mut file } = source;
+    let ProviderSource {
+        path,
+        mut file,
+        meter,
+    } = source;
     let identity = Handle::from_file(file.try_clone()?)?;
     let stamp = Stamp::of(&file)?;
     let mut head = Vec::new();
     (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
+    meter.add(head.len() as u64);
     file.rewind()?;
     let outer_format = if header::looks_like_header(&head) {
         None
@@ -345,7 +355,8 @@ pub(super) fn open(
                     time_limit: "TAR listing time".into(),
                     cancel: cancel.clone(),
                 },
-            )?;
+            )?
+            .metered(&meter);
             let mut listing = parse::list(&mut input, walk, false, &mut report)?;
             // Record padding after the end marker is zeros, at most a few
             // KiB. Anything else is reported, never read as members.
@@ -366,6 +377,7 @@ pub(super) fn open(
             let mut counted = Counted {
                 file: &mut file,
                 count: 0,
+                meter: &meter,
             };
             let facts = read_facts(
                 format,
@@ -383,7 +395,7 @@ pub(super) fn open(
             let facts_read = counted.count;
             file.rewind()?;
             // Listing a compressed TAR decodes all of it.
-            let mut input = PipeInput::spawn(
+            let mut input = PipeInput::spawn_metered(
                 file.try_clone()?,
                 format,
                 &ReadBudget {
@@ -393,6 +405,7 @@ pub(super) fn open(
                     time_limit: "TAR listing time".into(),
                     cancel: cancel.clone(),
                 },
+                Some(&meter),
             )?;
             let mut listing = parse::list(&mut input, walk, true, &mut report)?;
             let result = input.finish()?;
@@ -450,12 +463,14 @@ pub(super) fn open(
 struct Counted<'a> {
     file: &'a mut File,
     count: u64,
+    meter: &'a ReadMeter,
 }
 
 impl Read for Counted<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let count = self.file.read(buffer)?;
         self.count += count as u64;
+        self.meter.add(count as u64);
         Ok(count)
     }
 }

@@ -863,10 +863,11 @@ impl Seek for SourceCursor {
     }
 }
 
-/// Counts the bytes a provider reads while it opens a window of a file,
-/// so the traversal can charge them. A provider that opens whole files is
-/// charged what its session reports reading, or everything it was allowed
-/// when it does not say.
+/// Counts the bytes a provider reads from its file while it opens, as it
+/// reads them, so the traversal can charge an attempt that fails as well
+/// as one that opens. A provider that does not meter its reads (see
+/// [`ArchiveProvider::meters_reads`](super::registry::ArchiveProvider::meters_reads))
+/// is charged what its session reports, or one pass of its file.
 #[derive(Clone, Debug, Default)]
 pub struct ReadMeter(Arc<AtomicU64>);
 
@@ -877,6 +878,11 @@ impl ReadMeter {
 
     pub fn total(&self) -> u64 {
         self.0.load(Ordering::Relaxed)
+    }
+
+    /// The counter itself, for a reader that adds to a shared atomic.
+    pub(crate) fn counter(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.0)
     }
 }
 

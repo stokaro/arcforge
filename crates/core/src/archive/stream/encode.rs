@@ -690,13 +690,7 @@ pub fn create_stream(
     // Open the verified stage under its new name before publishing, as the
     // ZIP writer does, so nothing after publication can fail or be cancelled.
     staged.rewind()?;
-    let snapshot = open_created(
-        ProviderSource {
-            path: target.path.clone(),
-            file: staged,
-        },
-        cancel,
-    )?;
+    let snapshot = open_created(ProviderSource::new(target.path.clone(), staged), cancel)?;
 
     sample.phase = CreatePhase::Publishing;
     sample.entries_done = 1;

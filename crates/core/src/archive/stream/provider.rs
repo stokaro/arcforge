@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use super::super::registry::{
     ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProviderSource,
 };
+use super::super::source::ReadMeter;
 use super::super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
     DownloadMark, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryStream,
@@ -86,6 +87,10 @@ impl ArchiveProvider for StreamProvider {
     /// Decode the start of the stream, so detection can offer a TAR inside
     /// it as a TAR. A start that does not decode leaves the file a stream,
     /// whose own open and reads report the damage.
+    fn meters_reads(&self) -> bool {
+        true
+    }
+
     fn decoded_prefix(
         &self,
         name: &str,
@@ -136,14 +141,20 @@ impl ArchiveProvider for StreamProvider {
         // Single-file streams are never encrypted.
         _password: Option<&super::super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
-        let ProviderSource { path, mut file } = source;
+        let ProviderSource {
+            path,
+            mut file,
+            meter,
+        } = source;
         let stamp = Stamp::of(&file)?;
         let mut head = Vec::new();
         (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
+        meter.add(head.len() as u64);
         file.rewind()?;
         let mut counted = Counted {
             inner: &mut file,
             count: head.len() as u64,
+            meter: &meter,
         };
         let name = path
             .file_name()
@@ -296,12 +307,15 @@ impl Stamp {
 struct Counted<'a> {
     inner: &'a mut File,
     count: u64,
+    /// The source's meter, which gets each read as it is made.
+    meter: &'a ReadMeter,
 }
 
 impl Read for Counted<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let count = self.inner.read(buffer)?;
         self.count += count as u64;
+        self.meter.add(count as u64);
         Ok(count)
     }
 }
@@ -354,9 +368,11 @@ impl StreamSession {
         {
             return (Err(error), 0);
         }
+        let meter = ReadMeter::default();
         let mut counted = Counted {
             inner: &mut file,
             count: 0,
+            meter: &meter,
         };
         let result = decode(self.facts.format, &mut counted, sink, budget, progress);
         let read = counted.count;

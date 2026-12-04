@@ -264,10 +264,7 @@ pub(in crate::archive) fn create_archive(
         ..ArchiveLimits::user_started()
     };
     let (contents, mut session, metadata_reads) = open_source(
-        ProviderSource {
-            path: stage.path(),
-            file: stage.open_file()?,
-        },
+        ProviderSource::new(stage.path(), stage.open_file()?),
         Some(&stage),
         &archive_limits,
         cancel,

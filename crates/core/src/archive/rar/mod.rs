@@ -166,6 +166,10 @@ impl ArchiveProvider for RarProvider {
         super::diagnosis::program_kind(prefix).is_some()
     }
 
+    fn meters_reads(&self) -> bool {
+        true
+    }
+
     fn open(
         &self,
         source: ProviderSource,
@@ -322,7 +326,7 @@ fn locate(
         // As before #423: after a RAR 1.3 signature at the start, rars still
         // looks for a later RAR 1.5 or RAR 5 one, which takes precedence.
         let archive = parse_at(file, 0, read, options, progress)
-            .map_err(|error| header_password_error(file, 0, &error))?;
+            .map_err(|error| header_password_error(file, 0, &error, read))?;
         return Ok(Some((archive, 0)));
     }
     after_program(file, read, options, (limits, cancel), progress)
@@ -400,7 +404,7 @@ fn after_program(
                         ErrorKind::Cancelled | ErrorKind::ResourceLimit
                     ) =>
             {
-                return Err(header_password_error(file, start as u64, &error));
+                return Err(header_password_error(file, start as u64, &error, read));
             }
             Err(_) => {}
         }
@@ -449,7 +453,7 @@ impl RarProvider {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        let ProviderSource { path, file } = source;
+        let ProviderSource { path, file, meter } = source;
         let stamp = Stamp::of(&file)?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let mut options = ArchiveReadOptions::new()
@@ -458,11 +462,12 @@ impl RarProvider {
             .with_max_header_bytes(limits.max_metadata_bytes);
         options.password = password.map(ArchivePassword::expose);
         let identity = Handle::from_file(file.try_clone()?)?;
-        let read = Arc::new(AtomicU64::new(0));
+        // Every header read adds to the source's meter as it is made.
+        let read = meter.counter();
         let (archive, start) = match start {
             Some(start) => {
                 let archive = parse_at(&file, start, &read, options, progress)
-                    .map_err(|error| header_password_error(&file, start, &error))?;
+                    .map_err(|error| header_password_error(&file, start, &error, &read))?;
                 if start != 0 && archive.sfx_offset() != 0 {
                     return Err(ArchiveError::InvalidArchive(
                         "the RAR archive does not start where it was written".into(),
@@ -725,7 +730,7 @@ fn cipher_name(member: &ArchiveMember) -> &'static str {
 /// carries a password check value. RAR 5.21 and later write one; without it
 /// a wrong password shows only as a header checksum failure. `None` when
 /// the bytes there are not a RAR 5 archive encryption header.
-fn rar5_header_check_value(file: &File, start: u64) -> Option<bool> {
+fn rar5_header_check_value(file: &File, start: u64, read: &AtomicU64) -> Option<bool> {
     fn vint(bytes: &[u8], at: &mut usize) -> Option<u64> {
         let mut value = 0u64;
         for shift in (0..64).step_by(7) {
@@ -742,6 +747,7 @@ fn rar5_header_check_value(file: &File, start: u64) -> Option<bool> {
     let mut reader = file.try_clone().ok()?;
     reader.seek(SeekFrom::Start(start)).ok()?;
     let count = reader.read(&mut head).ok()?;
+    read.fetch_add(count as u64, Ordering::Relaxed);
     let head = &head[..count];
     if !head.starts_with(SIGNATURE_RAR5) {
         return None;
@@ -767,11 +773,18 @@ fn rar5_header_check_value(file: &File, start: u64) -> Option<bool> {
 /// The ArcForge error for a failure to read the headers at `start`: a
 /// wrong password says whether RAR 5's check value refused it, or only the
 /// decrypted headers' checksum did, which damage would also cause.
-fn header_password_error(file: &File, start: u64, error: &rars::Error) -> ArchiveError {
+/// The error for headers that did not decode; reading the check value adds
+/// to `read`.
+fn header_password_error(
+    file: &File,
+    start: u64,
+    error: &rars::Error,
+    read: &AtomicU64,
+) -> ArchiveError {
     match map_error(error, None) {
         ArchiveError::WrongPassword { entry_id, .. } => ArchiveError::WrongPassword {
             entry_id,
-            evidence: if rar5_header_check_value(file, start) == Some(true) {
+            evidence: if rar5_header_check_value(file, start, read) == Some(true) {
                 PasswordEvidence::CheckValue
             } else {
                 PasswordEvidence::Checksum
@@ -1990,7 +2003,7 @@ impl ArchiveSession for RarSession {
             options,
             &OpenProgressSink::default(),
         )
-        .map_err(|error| header_password_error(&file, self.start, &error))?;
+        .map_err(|error| header_password_error(&file, self.start, &error, &AtomicU64::new(0)))?;
         let members: Vec<ArchiveMember> = archive.members().collect();
         if members != self.members {
             return Err(ArchiveError::SourceChanged);

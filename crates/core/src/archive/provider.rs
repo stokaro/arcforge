@@ -162,6 +162,10 @@ impl super::ArchiveProvider for ZipProvider {
         true
     }
 
+    fn meters_reads(&self) -> bool {
+        true
+    }
+
     fn open_window(
         &self,
         source: ProviderSource,
@@ -490,7 +494,8 @@ fn read_zip(
 }
 
 /// Read the ZIP in a window of the source file, counting reads into the
-/// window's meter, or in all of the file when `window` is `None`.
+/// window's meter, or in all of the file, counting them into the source's
+/// meter, when `window` is `None`.
 fn read_zip_window(
     source: ProviderSource,
     window: Option<(super::source::SourceWindow, super::source::ReadMeter)>,
@@ -503,7 +508,12 @@ fn read_zip_window(
     cancel.check()?;
     validate_policy(policy, None)?;
     let (window, meter) = window.unzip();
-    let ProviderSource { path, file } = source;
+    let ProviderSource {
+        path,
+        file,
+        meter: source_meter,
+    } = source;
+    let meter = Some(meter.unwrap_or(source_meter));
     let stamp = SourceStamp::of(&file)?;
     let window = window.unwrap_or(super::source::SourceWindow::whole(stamp.len));
     if window.end() > stamp.len {

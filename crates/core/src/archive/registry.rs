@@ -25,6 +25,9 @@ static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 pub struct ProviderSource {
     pub path: PathBuf,
     pub file: File,
+    /// Where a provider that meters its reads adds every byte it reads from
+    /// `file` while it opens, as it reads it.
+    pub meter: super::source::ReadMeter,
 }
 
 impl ProviderSource {
@@ -53,7 +56,16 @@ impl ProviderSource {
         require_file(fs::metadata(&path)?)?;
         let file = File::open(&path)?;
         require_file(file.metadata()?)?;
-        Ok(Self { path, file })
+        Ok(Self::new(path, file))
+    }
+
+    /// `file` at `path`, with a meter of its own.
+    pub fn new(path: PathBuf, file: File) -> Self {
+        Self {
+            path,
+            file,
+            meter: super::source::ReadMeter::default(),
+        }
     }
 }
 
@@ -135,6 +147,15 @@ pub trait ArchiveProvider: Send + Sync {
     /// window only to a provider that reads them, and copies the window
     /// into a private file for the others.
     fn reads_windows(&self) -> bool {
+        false
+    }
+
+    /// Whether every open adds each byte it reads from
+    /// [`ProviderSource::file`] to [`ProviderSource::meter`] as it reads it,
+    /// whether the open succeeds or fails. A traversal charges such an
+    /// attempt what it read; another one is charged what its session
+    /// reports, or, when it fails, one pass of its file.
+    fn meters_reads(&self) -> bool {
         false
     }
 

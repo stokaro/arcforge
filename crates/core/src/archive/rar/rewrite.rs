@@ -947,10 +947,7 @@ pub(super) fn save(
     // program of a self-extracting archive.
     let opened = RarProvider
         .open_at(
-            ProviderSource {
-                path: target.path.clone(),
-                file: staged,
-            },
+            ProviderSource::new(target.path.clone(), staged),
             &new_policy,
             // A RAR edit has no limits, and reading its listing back is
             // part of it.

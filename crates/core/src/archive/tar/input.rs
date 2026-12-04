@@ -17,6 +17,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
+use super::super::source::ReadMeter;
 use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode};
 use super::super::{ArchiveError, CancellationToken};
 
@@ -85,6 +86,9 @@ pub(super) struct FileInput {
     position: u64,
     read: u64,
     budget: ReadBudget,
+    /// Where an open adds each read as it is made, so a failed open is
+    /// charged what it read.
+    meter: Option<ReadMeter>,
 }
 
 impl FileInput {
@@ -100,7 +104,14 @@ impl FileInput {
             position: 0,
             read: 0,
             budget,
+            meter: None,
         })
+    }
+
+    /// Add each read to `meter` as well.
+    pub(super) fn metered(mut self, meter: &ReadMeter) -> Self {
+        self.meter = Some(meter.clone());
+        self
     }
 
     /// Bytes read from the file so far.
@@ -163,6 +174,9 @@ impl TarInput for FileInput {
         }
         self.position += count as u64;
         self.read += count as u64;
+        if let Some(meter) = &self.meter {
+            meter.add(count as u64);
+        }
         Ok(count)
     }
 
@@ -238,12 +252,16 @@ impl Write for PipeWriter {
 struct Counted {
     file: File,
     read: Arc<AtomicU64>,
+    meter: Option<ReadMeter>,
 }
 
 impl Read for Counted {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let count = self.file.read(buffer)?;
         self.read.fetch_add(count as u64, Ordering::Relaxed);
+        if let Some(meter) = &self.meter {
+            meter.add(count as u64);
+        }
         Ok(count)
     }
 }
@@ -264,10 +282,21 @@ pub(super) struct PipeInput {
 impl PipeInput {
     /// Start decoding an open file from its start.
     pub(super) fn spawn(
-        mut file: File,
+        file: File,
         format: StreamFormat,
         budget: &ReadBudget,
     ) -> Result<Self, ArchiveError> {
+        Self::spawn_metered(file, format, budget, None)
+    }
+
+    /// As [`Self::spawn`], adding each compressed read to `meter` as well.
+    pub(super) fn spawn_metered(
+        mut file: File,
+        format: StreamFormat,
+        budget: &ReadBudget,
+        meter: Option<&ReadMeter>,
+    ) -> Result<Self, ArchiveError> {
+        let meter = meter.cloned();
         file.seek(SeekFrom::Start(0))?;
         let (sender, receiver) = mpsc::sync_channel(PIPE_DEPTH);
         let read = Arc::new(AtomicU64::new(0));
@@ -289,6 +318,7 @@ impl PipeInput {
                 let mut input = Counted {
                     file,
                     read: counter,
+                    meter,
                 };
                 let result = decode(
                     format,

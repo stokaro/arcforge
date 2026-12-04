@@ -289,11 +289,10 @@ fn open_interpretation(
             let host = source.host_window().ok_or_else(unrecognized)??;
             held = host.slot;
             let granted = budget.provider_limits(request.limits)?;
+            let source_file = ProviderSource::new(host.path, host.file);
+            let meter = source_file.meter.clone();
             let attempt = provider.adapter.open_after_program_with_progress(
-                ProviderSource {
-                    path: host.path,
-                    file: host.file,
-                },
+                source_file,
                 request.policy,
                 &granted,
                 budget.cancellation(),
@@ -304,7 +303,7 @@ fn open_interpretation(
                 budget,
                 &granted,
                 source.len(),
-                None,
+                provider.adapter.meters_reads().then_some(&meter),
                 attempt.as_ref().ok().and_then(Option::as_ref),
             )?;
             saveable = true;
@@ -328,41 +327,16 @@ fn open_interpretation(
                 {
                     let whole_length = host.window.len();
                     held = host.slot;
-                    let granted = budget.provider_limits(request.limits)?;
-                    let attempt = provider.adapter.open_with_progress(
-                        ProviderSource {
-                            path: host.path,
-                            file: host.file,
-                        },
-                        request.policy,
-                        &granted,
-                        budget.cancellation(),
-                        request.password,
-                        &request.progress,
-                    );
-                    charge_attempt(budget, &granted, whole_length, None, attempt.as_ref().ok())?;
-                    attempt?
+                    open_whole(provider, host.path, host.file, whole_length, request)?
                 }
                 _ => {
                     // The provider reads only whole files: copy the bytes
                     // it needs into a private file first.
                     let spool = spool_window(source, chosen, name, request)?;
                     let host = spool.host_window().ok_or_else(unrecognized)??;
-                    let granted = budget.provider_limits(request.limits)?;
-                    let attempt = provider.adapter.open_with_progress(
-                        ProviderSource {
-                            path: host.path,
-                            file: host.file,
-                        },
-                        request.policy,
-                        &granted,
-                        budget.cancellation(),
-                        request.password,
-                        &request.progress,
-                    );
-                    charge_attempt(budget, &granted, spool.len(), None, attempt.as_ref().ok())?;
+                    let opened = open_whole(provider, host.path, host.file, spool.len(), request)?;
                     origin = Some(spool);
-                    attempt?
+                    opened
                 }
             }
         }
@@ -463,7 +437,7 @@ fn open_window(
     let granted = budget.provider_limits(request.limits)?;
     let meter = ReadMeter::default();
     let attempt = provider.adapter.open_window(
-        ProviderSource { path, file },
+        ProviderSource::new(path, file),
         window,
         &meter,
         request.policy,
@@ -482,13 +456,43 @@ fn open_window(
     attempt
 }
 
-/// Charge what one provider attempt read: what it metered, or what its
-/// session reports. A provider that cannot say is charged the length of
-/// the file it opened, or, when it failed, everything it was allowed, so a
-/// failed attempt cannot hide what it read from the next one. A traversal
-/// without a read limit has nothing to hide it from: there a failed attempt
-/// counts one pass of its file, so a retry, such as one with the password
-/// the first attempt asked for, still has the traversal.
+/// Open all of a file of `length` bytes with a provider, charging what the
+/// attempt read whether it opens or fails.
+fn open_whole(
+    provider: &RegisteredProvider,
+    path: std::path::PathBuf,
+    file: File,
+    length: u64,
+    request: &OpenRequest<'_>,
+) -> Result<OpenedArchive, ArchiveError> {
+    let budget = request.budget;
+    let granted = budget.provider_limits(request.limits)?;
+    let source = ProviderSource::new(path, file);
+    let meter = source.meter.clone();
+    let attempt = provider.adapter.open_with_progress(
+        source,
+        request.policy,
+        &granted,
+        budget.cancellation(),
+        request.password,
+        &request.progress,
+    );
+    charge_attempt(
+        budget,
+        &granted,
+        length,
+        provider.adapter.meters_reads().then_some(&meter),
+        attempt.as_ref().ok(),
+    )?;
+    attempt
+}
+
+/// Charge what one provider attempt read, whether it opened or failed:
+/// what it metered as it read. A provider that does not meter its reads is
+/// charged what its session reports, or one pass of its file within what
+/// it was allowed. A failed attempt is charged what it read and no more,
+/// so a fallback to another provider, or a retry with the password the
+/// first attempt asked for, still has the rest of the traversal.
 fn charge_attempt(
     budget: &TraversalBudget,
     granted: &ArchiveLimits,
@@ -496,14 +500,11 @@ fn charge_attempt(
     meter: Option<&ReadMeter>,
     opened: Option<&OpenedArchive>,
 ) -> Result<(), ArchiveError> {
+    let one_pass = length.min(granted.max_read_bytes);
     let read = match (meter, opened) {
         (Some(meter), _) => meter.total(),
-        (None, Some(opened)) => opened
-            .session
-            .bytes_read_opening()
-            .unwrap_or(length.min(granted.max_read_bytes)),
-        (None, None) if budget.limits().max_read_bytes == u64::MAX => length,
-        (None, None) => granted.max_read_bytes,
+        (None, Some(opened)) => opened.session.bytes_read_opening().unwrap_or(one_pass),
+        (None, None) => one_pass,
     };
     budget.charge_read(read)
 }

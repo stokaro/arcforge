@@ -133,7 +133,7 @@ pub fn scan_entries_with_progress(
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     cancel.check()?;
     policy.validate().map_err(ArchiveError::Unsupported)?;
-    let ProviderSource { path, mut file } = ProviderSource::open(path)?;
+    let ProviderSource { path, mut file, .. } = ProviderSource::open(path)?;
     let stamp = Stamp::of(&file)?;
     let scan = scan(&mut file, stamp.length, limits, cancel, progress)?;
     if scan.records.is_empty() {
