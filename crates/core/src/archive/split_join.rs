@@ -57,7 +57,8 @@ fn hex(digest: &[u8]) -> String {
 }
 
 /// Write `bytes` to a staged file, checking the destination volume's free
-/// space every [`CHECK_INTERVAL`] bytes.
+/// space every [`CHECK_INTERVAL`] bytes. The caller flushes the file to
+/// stable storage before it is published.
 struct Guarded {
     file: File,
     unchecked: u64,
@@ -89,9 +90,8 @@ impl Guarded {
         Ok(())
     }
 
-    fn finish(self) -> Result<File, ArchiveError> {
-        crate::durable::sync_all(&self.file)?;
-        Ok(self.file)
+    fn finish(self) -> File {
+        self.file
     }
 }
 
@@ -206,7 +206,7 @@ pub fn split_file(
         // written through, and the handle closed: FAT on macOS numbers an
         // empty file provisionally, and a split of many parts must not
         // hold a handle for each.
-        let key = FileKey::of(&output.finish()?)?;
+        let key = FileKey::of(&output.finish())?;
         staged.push((leaf.clone(), key, length));
     }
     // The input must have been one unchanged file throughout.
@@ -216,6 +216,17 @@ pub fn split_file(
         || FileKey::of(&File::open(input)?)? != input_key
     {
         return Err(ArchiveError::SourceChanged);
+    }
+    // Every part reaches stable storage before any is published, flushed
+    // once all are written rather than each as it is written: a full flush
+    // per part costs a drive cache flush per part.
+    for (index, (leaf, key, _)) in staged.iter().enumerate() {
+        cancel.check()?;
+        let file = staging.open_named_to_sync(leaf)?;
+        if FileKey::of(&file)? != *key {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        crate::durable::sync_in_turn(&file, index + 1 == staged.len())?;
     }
     let digest = hasher.finalize();
     let mut check = Sha256::new();
@@ -317,7 +328,10 @@ pub fn join_parts(
         });
     }
     // Taken once written, through the handle written: see split_file.
-    let key = FileKey::of(&output.finish()?)?;
+    let file = output.finish();
+    crate::durable::sync_all(&file)?;
+    let key = FileKey::of(&file)?;
+    drop(file);
     joined.check_unchanged()?;
     let digest = hasher.finalize();
     let mut check = Sha256::new();

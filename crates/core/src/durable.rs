@@ -53,9 +53,31 @@ fn plain_sync<F>(_file: F, other: impl FnOnce() -> io::Result<()>) -> io::Result
 /// Flush `file` to stable storage, as `File::sync_all` does, and with a
 /// plain `fsync` where the file system refuses the full flush.
 pub(crate) fn sync_all(file: &impl SyncFile) -> io::Result<()> {
+    #[cfg(test)]
+    FULL_SYNCS.with(|count| count.set(count.get() + 1));
     match file.full_sync() {
         Err(error) if full_sync_refused(&error) => file.plain_sync(),
         result => result,
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The full flushes this thread asked for, for tests that count them.
+    pub(crate) static FULL_SYNCS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Flush one of several files written in turn, before any of them is
+/// relied on: its data with a plain `fsync`, and for the `last` file the
+/// full flush, which on macOS also empties the drive's cache and so covers
+/// the files flushed before it. A full flush of each file costs a drive
+/// cache flush per file, seconds for a split into a thousand small parts.
+/// Elsewhere both are the same flush.
+pub(crate) fn sync_in_turn(file: &impl SyncFile, last: bool) -> io::Result<()> {
+    if last {
+        sync_all(file)
+    } else {
+        file.plain_sync()
     }
 }
 

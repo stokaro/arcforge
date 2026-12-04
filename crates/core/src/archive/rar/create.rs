@@ -1060,9 +1060,10 @@ fn create_volumes(
         )));
     }
     let mut bytes_written = 0_u64;
-    for (volume, name) in staged.iter_mut().zip(&names) {
+    let count = staged.len();
+    for (index, (volume, name)) in staged.iter_mut().zip(&names).enumerate() {
         cancel.check()?;
-        let file = staging.open_named(&volume.name)?;
+        let file = staging.open_named_to_sync(&volume.name)?;
         let length = file.metadata()?.len();
         if volume.key.is_none()
             || Some(FileKey::of(&file)?) != volume.key
@@ -1070,7 +1071,7 @@ fn create_volumes(
         {
             return Err(ArchiveError::DestinationChanged);
         }
-        crate::durable::sync_all(&file)?;
+        crate::durable::sync_in_turn(&file, index + 1 == count)?;
         bytes_written = bytes_written.saturating_add(length);
         drop(file);
         staging.rename_named(&volume.name, name)?;

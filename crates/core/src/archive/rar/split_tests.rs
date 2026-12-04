@@ -226,6 +226,38 @@ fn several_missing_parts_in_a_row_are_a_gap() {
     }
 }
 
+/// A split flushes every part before publishing any, with one full flush
+/// for the whole split rather than one per part, which on macOS costs a
+/// drive cache flush each: a thousand 4 KiB parts took 6 to 10 seconds
+/// that way and 1.3 seconds this way (#84).
+#[test]
+fn a_split_of_many_parts_asks_for_one_full_flush() {
+    let scratch = Scratch::new();
+    let input = scratch.0.join("input.bin");
+    let bytes: Vec<u8> = (0..64 * 1024_u32)
+        .map(|index| (index.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    fs::write(&input, &bytes).unwrap();
+    let before = crate::durable::FULL_SYNCS.with(std::cell::Cell::get);
+    let report = split_file(
+        &input,
+        &scratch.0.join("parts.bin"),
+        512,
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let after = crate::durable::FULL_SYNCS.with(std::cell::Cell::get);
+    assert_eq!(report.written.len(), 128);
+    // The parts, and the folder once they are published.
+    assert_eq!(after - before, 2);
+    let mut joined = Vec::new();
+    for part in &report.written {
+        joined.extend(fs::read(part).unwrap());
+    }
+    assert_eq!(joined, bytes);
+}
+
 /// Past part 999 the numbers widen, as 7-Zip writes them: `.999`, then
 /// `.1000`. Such a split is written, opened from any part and joined, and
 /// a split numbered from `.0001` opens too (#84).

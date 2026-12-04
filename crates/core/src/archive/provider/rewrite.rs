@@ -2078,6 +2078,21 @@ impl<'a> StagingZip<'a> {
         Ok(open_regular_nofollow(&self.directory, name)?)
     }
 
+    /// Open a staged file to flush it: Windows flushes a file only through
+    /// a handle that can write to it.
+    pub(in crate::archive) fn open_named_to_sync(
+        &self,
+        name: &Path,
+    ) -> Result<std::fs::File, ArchiveError> {
+        plain_staged_name(name)?;
+        self.verify()?;
+        Ok(open_regular_nofollow_with_write(
+            &self.directory,
+            name,
+            cfg!(windows),
+        )?)
+    }
+
     /// Rename a file [`Self::create_named`] made, inside the stage.
     pub(in crate::archive) fn rename_named(
         &self,
