@@ -83,6 +83,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Open an archive inside another file](open-as/README.md) | The native question for an image with a ZIP inside, naming the ZIP at byte 1,024 and offering Open as ZIP first: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux |
 | [Temporary copies changed in another app](temporary-copies/README.md) | The question on quitting with a changed copy and the startup offer of copies a crashed session left, with Keep… and Recover… as the default, on macOS 26, Windows and Linux |
 | [RAR volume sets](volume-sets/README.md) | Info for a six-volume RAR set opened from its last volume, and the missing-volume alert with Choose File…, on macOS 26, Windows and Linux x64 and ARM64 |
+| [Compressed TAR archives](compressed-tar/README.md) | A `.tar.gz` opened as TAR in one step: a member's USTAR and PAX rows and the archive Info, on macOS 26, Windows and Linux |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Add or update a scene

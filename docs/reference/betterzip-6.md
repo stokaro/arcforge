@@ -597,7 +597,7 @@ rows shrink from 36 points to a compact height before the preview gets less
 than half. The preview never gets less than its summary line, four text lines
 and a scroll bar; below that the tab scrolls, and the closed header follows
 the rows out of view. A TAR member's sixteen rows reach that point in the
-960 × 640 Windows window. The compact row is 28 points on
+960 × 640 Windows window ([compressed TAR captures](../../screenshots/compressed-tar/README.md)). The compact row is 28 points on
 macOS and Linux and 22 px on Windows, where property lists are denser: the
 Details tab of a file's Properties dialog is a report-mode list view with one
 line of Segoe UI per row. In the 960 × 671 Windows window the 28 px rows left
