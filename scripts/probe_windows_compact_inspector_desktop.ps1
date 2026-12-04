@@ -195,7 +195,7 @@ if ($ChildDesktop) {
         [ArcForgeCaptureDesktop]::Verify($ChildDesktop)
         Add-Content -LiteralPath $diagnostic -Value "Capture process is on the active test desktop $ChildDesktop."
         & (Join-Path $PSScriptRoot 'probe_windows_compact_empty_inspector.ps1') -Application $Application -Output (Join-Path $Output 'capture') *> (Join-Path $Output 'isolated-capture-command.log')
-        exit 0
+        exit $LASTEXITCODE
     } catch {
         Add-Content -LiteralPath $diagnostic -Value $_.Exception.Message
         exit 1

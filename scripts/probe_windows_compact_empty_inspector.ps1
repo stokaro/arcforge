@@ -54,6 +54,33 @@ public static class WorkspaceReplay
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowProc callback, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
+
+    public static IntPtr ArchiveWindow(int processId)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, _) => {
+            if (GetWindowThreadProcessId(window, out uint owner) != 0 &&
+                owner == (uint)processId && IsWindowVisible(window) &&
+                DwmGetWindowAttribute(window, 9, out NativeRect bounds, Marshal.SizeOf<NativeRect>()) == 0 &&
+                bounds.Right - bounds.Left >= 560 && bounds.Bottom - bounds.Top >= 400) {
+                found = window;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static void Restore(IntPtr window)
+    {
+        ShowWindowAsync(window, 9);
+    }
+
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -231,8 +258,11 @@ foreach ($appearance in @('light', 'dark')) {
         $window = Wait-For 'ArcForge to create its main window' {
             $process.Refresh()
             if ($process.HasExited) { throw "ArcForge exited with code $($process.ExitCode). $($stderr.Result)" }
-            if ($process.MainWindowHandle -ne [IntPtr]::Zero) { $process.MainWindowHandle }
+            $visibleWindow = [WorkspaceReplay]::ArchiveWindow($process.Id)
+            if ($visibleWindow -ne [IntPtr]::Zero) { $visibleWindow }
         }
+        [WorkspaceReplay]::Restore($window)
+        [WorkspaceReplay]::Resize($window, 900, 660)
         if ([WorkspaceReplay]::GetForegroundWindow() -ne $window) {
             $null = [WorkspaceReplay]::SetForegroundWindow($window)
             Start-Sleep -Milliseconds 250
@@ -243,7 +273,6 @@ foreach ($appearance in @('light', 'dark')) {
         $null = Wait-For 'keyboard focus in the ArcForge window' {
             [WorkspaceReplay]::GetForegroundWindow() -eq $window
         }
-        [WorkspaceReplay]::Resize($window, 900, 660)
         [WorkspaceReplay]::Move(2, 2)
         $frame = [WorkspaceReplay]::Frame($window)
         $case.dpi = [WorkspaceReplay]::GetDpiForWindow($window)
@@ -284,3 +313,4 @@ foreach ($appearance in @('light', 'dark')) {
 }
 $report | ConvertTo-Json -Depth 9 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
 if ($report.cases.Values | Where-Object status -ne 'passed') { exit 1 }
+exit 0
