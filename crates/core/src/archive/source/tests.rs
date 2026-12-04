@@ -762,6 +762,96 @@ fn a_same_size_rewrite_with_the_old_modification_time_is_a_change() {
 
 // Spools.
 
+/// A failure while finishing a copy removes it, and a process that exits on
+/// a signal can remove every copy it still holds.
+#[test]
+fn a_private_copy_never_outlives_a_failure_or_a_signal() {
+    let budget = budget();
+    let mut writer = SpoolWriter::create(&budget, "partial", None, 1 << 20).unwrap();
+    writer.write_all(b"abcd").unwrap();
+    let path = writer.path().to_owned();
+    assert!(path.exists() && live::holds(&path));
+    // Something else lengthens the file before the copy is finished.
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(b"e")
+        .unwrap();
+    let error = writer
+        .finish(SourceIdentity { layers: Vec::new() }, None)
+        .unwrap_err();
+    assert_eq!(error, ArchiveError::SourceChanged);
+    assert!(!path.exists());
+    assert!(!path.parent().unwrap().exists());
+    assert!(!live::holds(&path));
+
+    let mut writer = SpoolWriter::create(&budget, "decrypted", None, 1 << 20).unwrap();
+    writer.write_all(b"secret").unwrap();
+    let path = writer.path().to_owned();
+    // What remove_private_copies does, limited to this test's copy so the
+    // copies of tests running beside it stay.
+    remove_listed(live::take(|copy| copy == path));
+    assert!(!path.exists() && !path.parent().unwrap().exists());
+    assert!(!live::holds(&path));
+    drop(writer);
+}
+
+/// A copy has no size limit; like extraction, it stops while its volume
+/// keeps the free-space reserve, and says which folder and reserve.
+#[test]
+fn a_private_copy_keeps_the_free_space_reserve_of_its_volume() {
+    use crate::archive::FREE_SPACE_RESERVE;
+    use crate::archive::free_space::test_space;
+    let budget = budget();
+    let _space = test_space::set(FREE_SPACE_RESERVE + 10);
+    let refused = SpoolWriter::create(&budget, "big", Some(11), u64::MAX).unwrap_err();
+    let ArchiveError::SpoolSpace {
+        folder,
+        needed: Some(11),
+        reserve,
+        ..
+    } = &refused
+    else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(*reserve, FREE_SPACE_RESERVE);
+    assert!(refused.to_string().contains("256 MiB"), "{refused}");
+    assert!(refused.to_string().contains(folder.as_str()), "{refused}");
+    // The system temporary folder that holds the recovery root.
+    let root = crate::archive::temporary::recovery_root().unwrap();
+    assert_eq!(Path::new(folder), root.parent().unwrap());
+    let mut fits = SpoolWriter::create(&budget, "fits", Some(10), u64::MAX).unwrap();
+    test_space::replace(FREE_SPACE_RESERVE - 1);
+    let error = fits.write_all(b"0123456789").unwrap_err();
+    assert!(
+        error.to_string().contains("not enough free space"),
+        "{error}"
+    );
+}
+
+/// An entry holding the archive it is inside is refused, so no chain of
+/// nested opens can go round forever.
+#[test]
+fn a_copy_that_repeats_an_enclosing_one_is_a_cycle() {
+    let chain = SourceIdentity {
+        layers: vec![
+            SourceLayer::File {
+                path: "outer.zip".into(),
+                length: 100,
+                native: "outer.zip".into(),
+            },
+            SourceLayer::Spool {
+                length: 40,
+                crc32: 0xdead_beef,
+            },
+        ],
+    };
+    assert!(chain.repeats_copy(40, 0xdead_beef));
+    assert!(!chain.repeats_copy(40, 0xdead_bee0));
+    assert!(!chain.repeats_copy(41, 0xdead_beef));
+}
+
 #[test]
 fn a_spool_is_private_bounded_and_removed() {
     let budget = TraversalBudget::new(
@@ -784,9 +874,23 @@ fn a_spool_is_private_bounded_and_removed() {
 
     // Writing past the spool limit fails and leaves nothing behind.
     let mut writer = SpoolWriter::create(&budget, "../../escape", None, 16).unwrap();
-    let directory = writer.directory.clone();
+    let directory = writer.folder().path().to_owned();
     assert!(writer.path.starts_with(&directory));
     assert_eq!(writer.path.file_name().unwrap(), "escape");
+    // A private folder of the process session, recorded as one that may
+    // hold decrypted data, so a recovery scan never lists its file.
+    let session = crate::archive::temporary::process_session().unwrap();
+    assert!(Arc::ptr_eq(writer.folder().session(), &session));
+    assert_eq!(directory.parent(), Some(session.path()));
+    assert_eq!(
+        writer.folder().sensitivity(),
+        crate::archive::temporary::Sensitivity::Sensitive
+    );
+    let record = fs::read_to_string(directory.join("work.json")).unwrap();
+    assert!(record.contains("\"purpose\": \"spool\""), "{record}");
+    assert!(record.contains("\"sensitive\": true"), "{record}");
+    assert!(!record.contains("escape"), "{record}");
+    drop(session);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -941,6 +1045,32 @@ fn duplicate_display_paths_keep_distinct_ids_and_provenance() {
     assert_eq!(from(&children[0]).name, from(&children[1]).name);
     assert_ne!(children[0].metadata_revision, children[1].metadata_revision);
     assert_ne!(children[0].id, children[1].id);
+}
+
+/// A failed attempt in a traversal without a read limit, here one that
+/// needs the password, leaves the traversal for the retry with it.
+#[test]
+fn a_failed_attempt_leaves_an_unlimited_traversal_for_the_retry() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/rars/rar50/header_encrypted.rar");
+    let budget = budget();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let request = OpenRequest::new(&policy, &limits, &budget);
+    let error = builtin_registry()
+        .open_request(&path, &request)
+        .unwrap_err();
+    assert!(
+        matches!(error, ArchiveError::PasswordRequired { .. }),
+        "{error:?}"
+    );
+    let password = ArchivePassword::new("password".into()).unwrap();
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.password = Some(&password);
+    let snapshot = builtin_registry().open_request(&path, &request).unwrap();
+    assert!(!snapshot.entries.is_empty());
+    // The failed attempt counted one pass of the file.
+    assert!(budget.remaining_read() > u64::MAX / 2);
 }
 
 #[test]

@@ -16,7 +16,7 @@ pub const FREE_SPACE_RESERVE: u64 = 256 * 1024 * 1024;
 
 /// Bytes written between two free-space queries. A write can go this far
 /// below the reserve before the next query stops it.
-const CHECK_INTERVAL: u64 = 32 * 1024 * 1024;
+pub(crate) const CHECK_INTERVAL: u64 = 32 * 1024 * 1024;
 
 /// Free space on one volume, and what extraction leaves free there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

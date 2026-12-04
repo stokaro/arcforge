@@ -441,7 +441,10 @@ fn open_window(
 /// Charge what one provider attempt read: what it metered, or what its
 /// session reports. A provider that cannot say is charged the length of
 /// the file it opened, or, when it failed, everything it was allowed, so a
-/// failed attempt cannot hide what it read from the next one.
+/// failed attempt cannot hide what it read from the next one. A traversal
+/// without a read limit has nothing to hide it from: there a failed attempt
+/// counts one pass of its file, so a retry, such as one with the password
+/// the first attempt asked for, still has the traversal.
 fn charge_attempt(
     budget: &TraversalBudget,
     granted: &ArchiveLimits,
@@ -455,6 +458,7 @@ fn charge_attempt(
             .session
             .bytes_read_opening()
             .unwrap_or(length.min(granted.max_read_bytes)),
+        (None, None) if budget.limits().max_read_bytes == u64::MAX => length,
         (None, None) => granted.max_read_bytes,
     };
     budget.charge_read(read)
@@ -558,7 +562,15 @@ pub fn open_nested(
         provider: parent.capabilities().provider.clone(),
         format: parent.capabilities().format.id.clone(),
     });
-    let spool: Arc<dyn ReadSource> = Arc::new(writer.finish(identity, Some(backing))?);
+    let spool = writer.finish(identity, Some(backing))?;
+    // Cycle protection: an entry whose bytes are an archive it is inside
+    // would open inside itself forever.
+    if base.repeats_copy(spool.len(), spool.crc32()) {
+        return Err(ArchiveError::InvalidArchive(format!(
+            "“{name}” holds the same bytes as an archive it is inside, so opening it would repeat that archive without end"
+        )));
+    }
+    let spool: Arc<dyn ReadSource> = Arc::new(spool);
     let layer = LayerEntry {
         entry_id: entry,
         name: name.clone(),

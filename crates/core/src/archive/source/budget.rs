@@ -39,16 +39,21 @@ pub struct TraversalLimits {
     pub time_limit: Duration,
 }
 
+/// The limits of work the user started, sees progress for and can cancel,
+/// such as opening an archive inside another: none, except the buffers held
+/// in memory at once. A private copy stops only while its volume keeps its
+/// free-space reserve, as extraction does. Scripts can set explicit limits,
+/// which nothing in the traversal can reset.
 impl Default for TraversalLimits {
     fn default() -> Self {
         Self {
-            max_depth: 8,
-            max_read_bytes: 16 << 30,
-            max_decoded_bytes: 4 << 30,
-            max_metadata_bytes: 128 << 20,
+            max_depth: u32::MAX,
+            max_read_bytes: u64::MAX,
+            max_decoded_bytes: u64::MAX,
+            max_metadata_bytes: u64::MAX,
             max_memory_bytes: 64 << 20,
-            max_temp_bytes: 4 << 30,
-            time_limit: Duration::from_secs(300),
+            max_temp_bytes: u64::MAX,
+            time_limit: Duration::MAX,
         }
     }
 }

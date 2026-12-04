@@ -176,6 +176,120 @@ fn the_spool_limit_and_usage_errors_are_reported_before_reading() {
     }
 }
 
+/// A read limit a script sets bounds the whole chain: the outer open, the
+/// copy of the entry and the inner open together, not each on its own.
+#[test]
+fn a_script_s_read_limit_bounds_every_layer_together() {
+    let fixture = Fixture::new();
+    let payload: Vec<u8> = (0..400_000_u32).map(|value| (value % 251) as u8).collect();
+    let inner = create_zip(&fixture.0, "inner.zip", &[("payload.bin", &payload)]);
+    let inner = fs::read(inner).unwrap();
+    let outer = create_zip(&fixture.0, "outer.zip", &[("inner.zip", &inner)]);
+    let listing = success(cli("list", &outer, &["--json"]));
+    let id = entry_id(&listing, "inner.zip").to_string();
+    // Each step reads less than this, at most the inner archive's length
+    // and its own records; together they read more.
+    let limit = (inner.len() + 60_000).to_string();
+    let alone = success(cli("list", &outer, &["--json", "--max-read-bytes", &limit]));
+    assert_eq!(entry_id(&alone, "inner.zip").to_string(), id);
+    let output = cli(
+        "list",
+        &outer,
+        &["--json", "--inner", &id, "--max-read-bytes", &limit],
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(4),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(value["data"]["error"]["kind"], "limit_exceeded");
+    // Without a limit the same chain opens.
+    let nested = success(cli("list", &outer, &["--json", "--inner", &id]));
+    entry_id(&nested, "payload.bin");
+}
+
+/// What the chain of opens read is gone for the operation that follows:
+/// with the smallest read limit that opens an `--inner` archive, nothing is
+/// left to extract from it, and with more the extraction gets the rest.
+#[test]
+fn the_operation_after_an_inner_open_gets_what_the_chain_left() {
+    let fixture = Fixture::new();
+    // Bytes that do not compress, so extracting reads about as much again.
+    let mut state = 0x2545_f491_u32;
+    let payload: Vec<u8> = (0..300_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state.to_le_bytes()[0]
+        })
+        .collect();
+    let inner = create_zip(&fixture.0, "inner.zip", &[("payload.bin", &payload)]);
+    let inner = fs::read(inner).unwrap();
+    let outer = create_zip(&fixture.0, "outer.zip", &[("inner.zip", &inner)]);
+    let id = entry_id(&success(cli("list", &outer, &["--json"])), "inner.zip").to_string();
+    let listing = success(cli("list", &outer, &["--json", "--inner", &id]));
+    let payload_id = entry_id(&listing, "payload.bin").to_string();
+    let opens = |bytes: u64| {
+        cli(
+            "list",
+            &outer,
+            &["--inner", &id, "--max-read-bytes", &bytes.to_string()],
+        )
+        .status
+        .success()
+    };
+    let (mut low, mut high) = (1_u64, 64 << 20);
+    assert!(opens(high));
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if opens(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    let chain = low;
+    // The copy of the inner archive is charged with both opens.
+    assert!(chain > inner.len() as u64, "{chain}");
+
+    let limited = extract(
+        &outer,
+        &fixture.0.join("limited"),
+        &[
+            "--inner",
+            &id,
+            "--entry",
+            &payload_id,
+            "--max-read-bytes",
+            &chain.to_string(),
+        ],
+    );
+    let error = archive_failure(limited);
+    assert_eq!(error["data"]["error"]["kind"], "limit_exceeded");
+    let destination = fixture.0.join("extracted");
+    let extracted = extract(
+        &outer,
+        &destination,
+        &[
+            "--inner",
+            &id,
+            "--entry",
+            &payload_id,
+            "--max-read-bytes",
+            &(chain + 2 * payload.len() as u64).to_string(),
+        ],
+    );
+    assert!(
+        extracted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&extracted.stderr)
+    );
+    assert_eq!(fs::read(destination.join("payload.bin")).unwrap(), payload);
+}
+
 #[test]
 fn a_program_with_a_zip_opens_read_only_and_other_content_needs_open_as() {
     let fixture = Fixture::new();

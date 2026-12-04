@@ -10,7 +10,9 @@
 //!   archive after a program. A read never leaves the window.
 //! - [`Spool`]: a private temporary copy of bytes that cannot be read in
 //!   place, such as a compressed entry, held under the traversal's
-//!   temporary-disk budget and removed when the last user drops it.
+//!   temporary-disk budget and removed when the last user drops it. It
+//!   lives in a private folder of the process session (#39), so a copy a
+//!   crash leaves behind is found by the startup scan.
 //!
 //! Each source checks the whole chain it depends on in
 //! [`ReadSource::check_unchanged`], so a change to the selected file
@@ -48,6 +50,7 @@ use same_file::Handle;
 use serde::Serialize;
 
 use super::provider::SourceStamp;
+use super::temporary::{PrivateFolder, Sensitivity};
 use super::{ArchiveError, EntryId};
 
 /// The bytes a source reads at most at a time, between budget and
@@ -194,8 +197,9 @@ pub enum SourceLayer {
         provider: String,
         format: String,
     },
-    /// A private copy of the layer before.
-    Spool { length: u64 },
+    /// A private copy of the layer before, with the CRC-32 of its bytes,
+    /// which tells a copy that repeats an enclosing one.
+    Spool { length: u64, crc32: u32 },
 }
 
 impl SourceIdentity {
@@ -207,6 +211,15 @@ impl SourceIdentity {
                 native: path.to_owned(),
             }],
         }
+    }
+
+    /// Whether a private copy of `length` bytes with this CRC-32 repeats
+    /// one of the copies in this chain: an entry that holds the archive it
+    /// is inside, which could be opened inside itself without end.
+    pub fn repeats_copy(&self, length: u64, crc32: u32) -> bool {
+        self.layers.iter().any(|layer| {
+            matches!(layer, SourceLayer::Spool { length: copy, crc32: sum } if *copy == length && *sum == crc32)
+        })
     }
 
     /// This identity with `layer` after it.
@@ -416,19 +429,23 @@ impl ReadSource for SourceSlice {
     }
 }
 
-/// A private copy of bytes that cannot be read in place, in a folder only
-/// this user can open. It holds its size of the traversal's temporary-disk
-/// budget and is removed when dropped.
+/// A private copy of bytes that cannot be read in place, in a private
+/// folder of the process session that only this user can open. It holds
+/// its size of the traversal's temporary-disk budget and is removed, with
+/// its folder, when dropped.
 pub struct Spool {
-    directory: PathBuf,
     path: PathBuf,
     file: File,
     handle: Handle,
     stamp: SourceStamp,
     length: u64,
+    crc32: u32,
     identity: SourceIdentity,
     backing: Option<Arc<dyn ReadSource>>,
     _held: Reservation,
+    /// Last, so the file's handles are closed before the folder is
+    /// removed: Windows refuses to remove an open file.
+    _folder: PrivateFolder,
 }
 
 impl fmt::Debug for Spool {
@@ -446,13 +463,18 @@ impl fmt::Debug for Spool {
 /// deadline or a cancellation.
 pub struct SpoolWriter {
     budget: TraversalBudget,
-    directory: PathBuf,
     path: PathBuf,
     file: Option<File>,
     written: u64,
     expected: Option<u64>,
     limit: u64,
     held: Reservation,
+    crc: crc32fast::Hasher,
+    /// Bytes written since the free space of the spool's volume was last
+    /// asked.
+    unchecked: u64,
+    /// `None` once the spool took it over; after `file`, see [`Spool`].
+    folder: Option<PrivateFolder>,
 }
 
 impl fmt::Debug for SpoolWriter {
@@ -483,29 +505,74 @@ impl SpoolWriter {
             )));
         }
         let held = budget.reserve_temp(expected.unwrap_or(0))?;
-        let directory = private_directory()?;
-        let path = directory.join(spool_name(name));
-        let file = match create_private_file(&path) {
-            Ok(file) => file,
-            Err(error) => {
-                let _ = std::fs::remove_dir(&directory);
-                return Err(error.into());
-            }
-        };
-        Ok(Self {
+        let (folder, path, file) = live::create(|| {
+            let folder = private_folder()?;
+            let path = folder.path().join(spool_name(name));
+            // Dropping the folder on a failure removes it.
+            let file = create_private_file(&path)?;
+            Ok((folder, path, file))
+        })?;
+        let writer = Self {
             budget: budget.clone(),
-            directory,
             path,
             file: Some(file),
             written: 0,
             expected,
             limit,
             held,
-        })
+            crc: crc32fast::Hasher::new(),
+            unchecked: 0,
+            folder: Some(folder),
+        };
+        // A copy the recorded size already shows would not fit is refused
+        // before anything is written; dropping the writer removes it.
+        if let Some(expected) = expected {
+            writer.check_space(Some(expected))?;
+        }
+        Ok(writer)
+    }
+
+    /// Refuse when the spool's volume would keep less than its reserve
+    /// free, as extraction does: 256 MiB, or a twentieth of a volume under
+    /// 5 GiB. `needed` is what is still to be written, when known.
+    fn check_space(&self, needed: Option<u64>) -> Result<(), ArchiveError> {
+        let Some(file) = self.file.as_ref() else {
+            return Ok(());
+        };
+        let Some(space) = super::free_space::volume_space(file) else {
+            return Ok(());
+        };
+        let short = match needed {
+            Some(needed) => needed.saturating_add(space.reserve) > space.available,
+            None => space.available < space.reserve,
+        };
+        if short {
+            // The system temporary folder that holds the recovery root:
+            // the folder the user can free space in.
+            let root = self.folder.as_ref().map(|folder| folder.session().root());
+            let folder = root.and_then(Path::parent).or(root).unwrap_or(&self.path);
+            return Err(ArchiveError::SpoolSpace {
+                folder: folder.to_string_lossy().into_owned(),
+                available: space.available,
+                needed,
+                reserve: space.reserve,
+            });
+        }
+        Ok(())
     }
 
     pub fn written(&self) -> u64 {
         self.written
+    }
+
+    #[cfg(test)]
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    #[cfg(test)]
+    pub(super) fn folder(&self) -> &PrivateFolder {
+        self.folder.as_ref().expect("the writer holds its folder")
     }
 
     /// Give the private copy `mark`, the enclosing file's "downloaded from
@@ -525,11 +592,17 @@ impl SpoolWriter {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        Ok(mark.set_on_file(&file, &self.directory, &name)?)
+        let folder = self
+            .path
+            .parent()
+            .ok_or_else(|| ArchiveError::Io("the spool has no folder".into()))?;
+        Ok(mark.set_on_file(&file, folder, &name)?)
     }
 
     /// The finished spool. `backing` is checked whenever the spool is,
-    /// so a change to the source it was copied from invalidates it.
+    /// so a change to the source it was copied from invalidates it. Until
+    /// it succeeds the writer still owns the file, so any failure here
+    /// removes it.
     pub fn finish(
         mut self,
         identity: SourceIdentity,
@@ -544,29 +617,36 @@ impl SpoolWriter {
                 self.written
             )));
         }
-        let mut file = self.file.take().expect("an unfinished spool has its file");
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| ArchiveError::Io("the spool is finished".into()))?;
         file.flush()?;
-        let metadata = file.metadata()?;
-        if metadata.len() != self.written {
+        if file.metadata()?.len() != self.written {
             return Err(ArchiveError::SourceChanged);
         }
-        let stamp = SourceStamp::of(&file)?;
+        let stamp = SourceStamp::of(file)?;
         let handle = Handle::from_file(file.try_clone()?)?;
         let held = std::mem::replace(&mut self.held, self.budget.reserve_temp(0)?);
-        let directory = std::mem::take(&mut self.directory);
+        let crc32 = std::mem::take(&mut self.crc).finalize();
+        // Nothing fails after this: the spool takes over the file.
+        let file = self.file.take().expect("checked above");
+        let folder = self.folder.take().expect("the writer holds its folder");
         let path = std::mem::take(&mut self.path);
         Ok(Spool {
             identity: identity.with(SourceLayer::Spool {
                 length: self.written,
+                crc32,
             }),
-            directory,
             path,
             file,
             handle,
             stamp,
             length: self.written,
+            crc32,
             backing,
             _held: held,
+            _folder: folder,
         })
     }
 }
@@ -594,12 +674,18 @@ impl Write for SpoolWriter {
         if let Some(more) = total.checked_sub(self.held.bytes()) {
             self.held.grow(more).map_err(fail)?;
         }
+        if self.unchecked >= super::free_space::CHECK_INTERVAL || self.written == 0 {
+            self.unchecked = 0;
+            self.check_space(None).map_err(fail)?;
+        }
         self.budget.charge_decoded(count).map_err(fail)?;
         self.file
             .as_mut()
             .ok_or_else(|| io::Error::other("the spool is finished"))?
             .write_all(buffer)?;
+        self.crc.update(buffer);
         self.written = total;
+        self.unchecked = self.unchecked.saturating_add(count);
         Ok(buffer.len())
     }
 
@@ -613,8 +699,9 @@ impl Write for SpoolWriter {
 
 impl Drop for SpoolWriter {
     fn drop(&mut self) {
+        // The folder, dropped after this, removes the copy with itself.
         if self.file.take().is_some() {
-            remove_private(&self.path, &self.directory);
+            live::forget(&self.path);
         }
     }
 }
@@ -623,6 +710,11 @@ impl Spool {
     /// The private file's native path; it exists while the spool does.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The CRC-32 of the copy's bytes.
+    pub fn crc32(&self) -> u32 {
+        self.crc32
     }
 }
 
@@ -672,7 +764,8 @@ impl ReadSource for Spool {
 
 impl Drop for Spool {
     fn drop(&mut self) {
-        remove_private(&self.path, &self.directory);
+        // The folder, dropped last, removes the copy with itself.
+        live::forget(&self.path);
     }
 }
 
@@ -796,35 +889,14 @@ fn absolute(path: &Path) -> Result<PathBuf, ArchiveError> {
     }
 }
 
-/// A new folder under the system temporary folder that only this user can
-/// open, with a random name.
-fn private_directory() -> Result<PathBuf, ArchiveError> {
-    let base = std::env::temp_dir();
-    for _ in 0..8 {
-        let mut random = [0u8; 12];
-        getrandom::fill(&mut random)
-            .map_err(|error| ArchiveError::Io(format!("random spool name: {error}")))?;
-        let directory = base.join(format!("arcforge-spool-{}", hex(&random)));
-        #[cfg(unix)]
-        let builder = {
-            use std::os::unix::fs::DirBuilderExt;
-            let mut builder = std::fs::DirBuilder::new();
-            builder.mode(0o700);
-            builder
-        };
-        // The per-user temporary folder, whose permissions new folders
-        // inherit.
-        #[cfg(not(unix))]
-        let builder = std::fs::DirBuilder::new();
-        match builder.create(&directory) {
-            Ok(()) => return Ok(directory),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Err(ArchiveError::Io(
-        "could not create a private spool folder".into(),
-    ))
+/// A new private folder of the process session for one copy. Its file
+/// name comes from an entry's name, which an archive may encrypt, and its
+/// bytes may be decrypted, so the folder is recorded as sensitive: a
+/// recovery scan counts it and never shows what it holds.
+fn private_folder() -> Result<PrivateFolder, ArchiveError> {
+    let session = super::temporary::process_session()
+        .map_err(|error| ArchiveError::Io(format!("no private spool folder: {error}")))?;
+    Ok(session.private_folder("spool", Sensitivity::Sensitive)?)
 }
 
 fn create_private_file(path: &Path) -> io::Result<File> {
@@ -838,12 +910,79 @@ fn create_private_file(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
-fn remove_private(path: &Path, directory: &Path) {
-    if !path.as_os_str().is_empty() {
-        let _ = std::fs::remove_file(path);
+/// Remove every private copy this process still holds, with its folder,
+/// for a process that is about to exit on a signal, such as Ctrl-C in the
+/// CLI, so a partial or decrypted copy does not outlive it; the copies'
+/// owners are not told. While the returned guard is held no new copy can
+/// be made, so a process that exits holding it leaves none behind. The
+/// session's own folder stays; the next startup scan removes an abandoned
+/// session that holds nothing.
+pub fn remove_private_copies() -> PrivateCopiesRemoved {
+    let mut copies = live::lock();
+    remove_listed(std::mem::take(&mut *copies));
+    PrivateCopiesRemoved { _copies: copies }
+}
+
+/// Holds back new private copies; see [`remove_private_copies`].
+#[must_use = "new copies can be made again once this is dropped"]
+pub struct PrivateCopiesRemoved {
+    _copies: std::sync::MutexGuard<'static, Vec<(PathBuf, PathBuf)>>,
+}
+
+fn remove_listed(copies: Vec<(PathBuf, PathBuf)>) {
+    for (path, folder) in copies {
+        let _ = std::fs::remove_file(&path);
+        // The folder also holds its record; it is a private folder of this
+        // process's session, and removing it does not follow links.
+        let _ = std::fs::remove_dir_all(&folder);
     }
-    if !directory.as_os_str().is_empty() {
-        let _ = std::fs::remove_dir(directory);
+}
+
+/// The private copies this process holds, by path and folder. A copy is
+/// created and listed under the same lock, so whoever removes the listed
+/// copies while holding it misses none.
+mod live {
+    use std::fs::File;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    use super::super::ArchiveError;
+    use super::super::temporary::PrivateFolder;
+
+    static COPIES: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+
+    pub(super) fn lock() -> MutexGuard<'static, Vec<(PathBuf, PathBuf)>> {
+        COPIES.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Create a copy's folder and file with `make` and list them.
+    pub(super) fn create(
+        make: impl FnOnce() -> Result<(PrivateFolder, PathBuf, File), ArchiveError>,
+    ) -> Result<(PrivateFolder, PathBuf, File), ArchiveError> {
+        let mut copies = lock();
+        let (folder, path, file) = make()?;
+        copies.push((path.clone(), folder.path().to_owned()));
+        Ok((folder, path, file))
+    }
+
+    pub(super) fn forget(path: &Path) {
+        lock().retain(|(copy, _)| copy != path);
+    }
+
+    /// Forget and return the copies `select` picks.
+    #[cfg(test)]
+    pub(super) fn take(select: impl Fn(&Path) -> bool) -> Vec<(PathBuf, PathBuf)> {
+        let mut copies = lock();
+        let (taken, kept) = std::mem::take(&mut *copies)
+            .into_iter()
+            .partition(|(path, _)| select(path));
+        *copies = kept;
+        taken
+    }
+
+    #[cfg(test)]
+    pub(super) fn holds(path: &Path) -> bool {
+        lock().iter().any(|(copy, _)| copy == path)
     }
 }
 

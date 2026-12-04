@@ -24,10 +24,10 @@ use arcforge_core::archive::{
     PasswordStatus, Placement, PlanSummary, Publication, RenameTarget, RewriteMetadataPreview,
     SaveTarget, StagedFiles, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode,
     archive_properties, builtin_registry, container_listing, diagnose_open, entry_properties,
-    escape_display, export_entry, export_listing, extract_archive_with, open_archive_with_progress,
-    parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
-    preview_archive_rewrite, preview_entry, preview_extraction, scan_entries_with_progress,
-    supports_zip_removal, write_archive_inventory,
+    escape_display, export_entry, export_listing, extract_archive_with, parse_checksum_list,
+    plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite,
+    preview_entry, preview_extraction, scan_entries_with_progress, supports_zip_removal,
+    write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -126,8 +126,9 @@ Options:
                              not apply to it. Opening an archive has no entry, size,
                              read or time limit unless one of these sets it; every
                              command that opens an archive accepts --max-entries,
-                             --max-read-bytes and --time-limit-seconds, and the open
-                             and the work after it share one read and time budget
+                             --max-read-bytes and --time-limit-seconds, and the open,
+                             with every --inner layer, and the work after it share
+                             one read and time budget
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment); a RAR 1.5
                              to 4 comment takes ASCII only
@@ -440,8 +441,29 @@ impl Remaining {
 }
 
 impl ScriptBudget {
-    /// What is left after an open of `snapshot`. A provider that does not
-    /// count what its open read is taken to have read the whole file once.
+    /// The traversal budget of everything the command opens: the selected
+    /// file, each detection, and the copy and open of each --inner entry,
+    /// password retries included. It has what is left of the script's read
+    /// and time limits, and none of either when the script set none.
+    fn traversal(&self, limits: &ArchiveLimits, cancel: &CancellationToken) -> TraversalBudget {
+        let unlimited = TraversalLimits::default();
+        TraversalBudget::new(
+            TraversalLimits {
+                max_read_bytes: self.read_bytes.unwrap_or(unlimited.max_read_bytes),
+                max_metadata_bytes: limits.max_metadata_bytes,
+                time_limit: self.time.map_or(unlimited.time_limit, |time| {
+                    time.saturating_sub(self.started.elapsed())
+                }),
+                ..unlimited
+            },
+            cancel,
+        )
+    }
+
+    /// What is left after an open of `snapshot`: the snapshot counts what
+    /// its whole open read, with every archive it is inside. A provider
+    /// that does not count what its open read is taken to have read the
+    /// whole file once.
     fn after_open(&self, snapshot: &ArchiveSnapshot) -> Remaining {
         Remaining {
             time: self
@@ -2904,26 +2926,16 @@ fn open_with_password(
     let mut attempts = 0;
     // One budget for everything this invocation opens: the selected file,
     // each detection and each --inner layer. A retry draws on what is left.
-    let budget = TraversalBudget::new(TraversalLimits::default(), cancel);
-    let layered = options.open_as.is_some() || !options.inner.is_empty();
+    // It has no limit unless a script sets --max-read-bytes or
+    // --time-limit-seconds; the operation then gets what the chain left.
+    let budget = options.budget.traversal(&options.limits, cancel);
     let snapshot = loop {
         let progress = open_progress::TerminalProgress::new();
-        let opened = if layered {
-            let mut request = OpenRequest::new(policy, &options.limits, &budget);
-            request.open_as = options.open_as.as_deref();
-            request.password = given.as_ref();
-            request.progress = progress.sink().clone();
-            builtin_registry().open_request(&options.path, &request)
-        } else {
-            open_archive_with_progress(
-                &options.path,
-                policy,
-                &options.limits,
-                cancel,
-                given.as_ref(),
-                progress.sink(),
-            )
-        };
+        let mut request = OpenRequest::new(policy, &options.limits, &budget);
+        request.open_as = options.open_as.as_deref();
+        request.password = given.as_ref();
+        request.progress = progress.sink().clone();
+        let opened = builtin_registry().open_request(&options.path, &request);
         progress.clear();
         match opened {
             Ok(snapshot) => break snapshot,

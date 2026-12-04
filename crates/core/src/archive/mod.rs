@@ -709,6 +709,16 @@ pub enum ArchiveError {
         needed: Option<u64>,
         reserve: u64,
     },
+    /// The volume of the temporary folder is low on free space for a
+    /// private copy, such as the entry a nested open decodes. Like
+    /// extraction, the copy has no size limit and stops while `reserve`
+    /// bytes are still free in `folder`'s volume.
+    SpoolSpace {
+        folder: String,
+        available: u64,
+        needed: Option<u64>,
+        reserve: u64,
+    },
     /// A fully verified output could not be published. The destination and
     /// source were not replaced; the verified archive remains at `recovery_path`.
     SaveNotPublished {
@@ -883,6 +893,26 @@ impl fmt::Display for ArchiveError {
                 free_space::size_label(*available),
                 free_space::size_label(*reserve),
             ),
+            Self::SpoolSpace {
+                folder,
+                available,
+                needed,
+                reserve,
+            } => {
+                write!(
+                    f,
+                    "not enough free space in “{folder}” for a private copy: {} free",
+                    free_space::size_label(*available)
+                )?;
+                if let Some(needed) = needed {
+                    write!(f, ", the copy needs {}", free_space::size_label(*needed))?;
+                }
+                write!(
+                    f,
+                    ", and ArcForge keeps {} free on that volume so the disk does not fill",
+                    free_space::size_label(*reserve)
+                )
+            }
             Self::InputUnavailable { path, reason } => {
                 write!(f, "{path:?} {reason}; nothing was saved")
             }
