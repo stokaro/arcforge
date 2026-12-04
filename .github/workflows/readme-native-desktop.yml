@@ -2,6 +2,9 @@ name: Composed desktop captures for README
 on:
   push:
     branches: [probe/readme-native-desktop]
+concurrency:
+  group: readme-native-desktop
+  cancel-in-progress: true
 permissions:
   actions: read
   contents: read
@@ -19,8 +22,8 @@ jobs:
     timeout-minutes: 18
     env:
       TARGET: ${{ matrix.target }}
-      PACKAGE_RUN: '47234806028'
-      SOURCE_COMMIT: 780897f0983221a8b4c305a5dd4f5677e25998b5
+      PACKAGE_RUN: '47233128158'
+      SOURCE_COMMIT: 030f83e11cfab87b1ceb020a1af3aeec93102861
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
