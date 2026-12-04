@@ -8152,9 +8152,18 @@ impl ArchiveWorkspace {
         let exceeds_limit = self.uses_inspector_tabs() && entry.is_some_and(preview_exceeds_limit);
         let menu_open = self.drawn_menu_open() || self.context_menu.is_some();
         let controls = |ui: &mut egui::Ui| {
+            let disclosure = egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
+                paint_disclosure(
+                    ui.painter(),
+                    atom.rect,
+                    true,
+                    atom.fallback_text_color,
+                    None,
+                );
+            });
             let button = ui.add_enabled(
                 entry.is_some(),
-                egui::Button::new(algorithm.label()).right_text("▾"),
+                egui::Button::new(algorithm.label()).right_text(disclosure),
             );
             remember_checksum_focus(&button);
             if button.clicked() && !menu_open {
