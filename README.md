@@ -111,7 +111,7 @@ Follow the engine-first approach demonstrated by [ArtCraft / PhotoCraft](https:/
 
 The workspace reuses PhotoCraft's Cargo-environment helper and adapts its dependency-layer checker under the MIT option of its dual license. Workspace organization, shared commands, and packaging conventions also draw on the ArtCraft ecosystem. [The reuse inventory](docs/artcraft-reuse.md) records exact upstream commits, files, modifications, and license notices. ArtCraft branding and application assets are not used.
 
-egui/eframe is the initial GUI toolkit. Native integration, broader format support, and reference fidelity still require the capability checks in the epic. Headless rendering tests do not establish native menus, accessibility, file associations, or complete drag-and-drop behavior. RAR reading, creation and editing go through the rars Rust crate, kept in `vendor/rars` with ArcForge's fixes; repair through the same crate is planned, and official `rar` stays an optional, versioned fallback. See the [RAR provider decision](docs/decisions/rar-provider.md).
+egui/eframe is the initial GUI toolkit. Native integration, broader format support, and reference fidelity still require the capability checks in the epic. Headless rendering tests do not establish native menus, accessibility, file associations, or complete drag-and-drop behavior. RAR reading, creation and editing go through the rars Rust crate, built from the `arcforge` branch of ArcForge's fork, stokaro/rars, with ArcForge's fixes; repair through the same crate is planned, and official `rar` stays an optional, versioned fallback. See the [RAR provider decision](docs/decisions/rar-provider.md).
 
 ## License
 

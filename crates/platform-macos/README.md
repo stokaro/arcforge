@@ -52,6 +52,29 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   window's sheets before calling `endSheet:returnCode:` with Cancel. The
   completion handler invalidates the timer even if the user answers first.
   [AppKit sheet dismissal](https://developer.apple.com/documentation/appkit/nswindow/endsheet(_:returncode:))
+- A review sheet whose first button is Cancel gives that button Return as its
+  key equivalent, so it is the default button (#434). Because a button has one
+  key equivalent, a local key-down monitor answers Escape and Command-period
+  in that sheet: the handler holds the sheet and button weakly, acts only on
+  events whose window is that sheet, sends `performClick:` with a nil sender
+  to the enabled button, and returns null for the consumed event or the live
+  event otherwise. The sheet's completion handler removes the monitor once.
+  [Local event monitors](https://developer.apple.com/documentation/appkit/nsevent/addlocalmonitorforevents(matching:handler:))
+- Capture-only Escape builds one key-down event for the verified attached
+  alert sheet's window number and passes it to `NSApplication`'s
+  `sendEvent:`, the path a real key press takes; it posts nothing to the
+  window server or other applications.
+- The archive password sheet (#49) is an `NSAlert` on the document window with
+  one `NSSecureTextField`, or two when a new password is typed twice, in a
+  280 pt accessory view. The only unsafe calls are the accessibility label
+  setter, the unretained key-view loop between the two fields (both retained by
+  the accessory view and the completion block) and the close-request timer
+  shared with the Save confirmation. The completion handler reads each field
+  once, after the sheet has ended, into an owned `String`, aborts any edit and
+  empties the field before the alert is released. Cancel and a close request
+  answer `Cancel`, and the typed text is never logged; `PasswordReply`'s
+  `Debug` output redacts it. The caller moves the text into a zeroized buffer.
+  [NSSecureTextField](https://developer.apple.com/documentation/appkit/nssecuretextfield)
 - Capture-only sheet cancellation checks that the attached window is an
   `NSOpenPanel`, that its sheet parent is this exact retained NSWindow, and that
   the requested window number still matches. It sends the documented `cancel:`

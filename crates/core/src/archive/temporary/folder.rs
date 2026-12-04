@@ -1,0 +1,144 @@
+//! Private folders other core components keep in the session, such as the
+//! spool copies of archives opened inside other archives.
+
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use cap_std::fs::Dir;
+use serde::{Deserialize, Serialize};
+
+use super::copy::Sensitivity;
+use super::session::{Session, SessionError, write_atomic};
+use super::{RECORD_FORMAT, now_ms, private};
+
+pub(super) const FOLDER_PREFIX: &str = "work-";
+pub(super) const FOLDER_RECORD: &str = "work.json";
+
+/// `work.json`: what a private folder is for. It never names a file.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct FolderRecord {
+    pub format: u32,
+    /// A short ASCII word, such as `spool`.
+    pub purpose: String,
+    pub sensitive: bool,
+    /// Milliseconds since the Unix epoch.
+    pub created: u64,
+}
+
+static PROCESS: Mutex<Weak<Session>> = Mutex::new(Weak::new());
+
+/// The session of this process in the user's recovery root, started on
+/// first use and shared by every component that needs a private folder:
+/// the desktop's copies for other apps and core's spool copies alike. It
+/// ends, and its folder is removed, when the last holder drops it.
+pub fn process_session() -> Result<Arc<Session>, SessionError> {
+    let mut slot = PROCESS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(session) = slot.upgrade() {
+        return Ok(session);
+    }
+    let session = Session::start_default()?;
+    *slot = Arc::downgrade(&session);
+    Ok(session)
+}
+
+/// A private folder of a session, removed with everything in it when the
+/// value drops. Nothing in it is the user's work: after a crash the startup
+/// scan offers to delete it, and never to recover it.
+pub struct PrivateFolder {
+    session: Arc<Session>,
+    name: String,
+    path: PathBuf,
+    dir: Option<Dir>,
+    sensitivity: Sensitivity,
+}
+
+impl fmt::Debug for PrivateFolder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PrivateFolder")
+            .field("path", &self.path)
+            .field("sensitivity", &self.sensitivity)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Session {
+    /// Create a private folder in this session for `purpose`, a short
+    /// lowercase ASCII word such as `spool`. `sensitivity` says whether it
+    /// may hold decrypted data; a scan never shows a sensitive folder's
+    /// file names. Create files in it through [`PrivateFolder::dir`], or by
+    /// path under [`PrivateFolder::path`].
+    pub fn private_folder(
+        self: &Arc<Self>,
+        purpose: &str,
+        sensitivity: Sensitivity,
+    ) -> io::Result<PrivateFolder> {
+        if purpose.is_empty()
+            || purpose.len() > 32
+            || !purpose
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a private folder's purpose is a short lowercase word",
+            ));
+        }
+        let name = format!("{FOLDER_PREFIX}{}", self.next_number());
+        let dir = private::create_private(self.dir(), self.path(), &name)?;
+        let record = FolderRecord {
+            format: RECORD_FORMAT,
+            purpose: purpose.to_owned(),
+            sensitive: sensitivity == Sensitivity::Sensitive,
+            created: now_ms(),
+        };
+        let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
+        if let Err(error) = write_atomic(&dir, FOLDER_RECORD, &bytes) {
+            drop(dir);
+            if self.dir().remove_dir_all(&name).is_err() {
+                self.leave(name);
+            }
+            return Err(error);
+        }
+        Ok(PrivateFolder {
+            path: self.path().join(&name),
+            session: Arc::clone(self),
+            name,
+            dir: Some(dir),
+            sensitivity,
+        })
+    }
+}
+
+impl PrivateFolder {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The open folder, for creating files relative to it.
+    pub fn dir(&self) -> &Dir {
+        self.dir
+            .as_ref()
+            .expect("the folder is open until it drops")
+    }
+
+    pub fn sensitivity(&self) -> Sensitivity {
+        self.sensitivity
+    }
+
+    /// The session the folder belongs to.
+    pub fn session(&self) -> &Arc<Session> {
+        &self.session
+    }
+}
+
+impl Drop for PrivateFolder {
+    fn drop(&mut self) {
+        // Windows refuses to remove a folder while a handle to it is open.
+        drop(self.dir.take());
+        if self.session.dir().remove_dir_all(&self.name).is_err() {
+            self.session.leave(self.name.clone());
+        }
+    }
+}

@@ -28,6 +28,7 @@ mod new_folder;
 mod open_failure;
 mod open_file;
 mod open_with;
+mod password_prompt;
 mod portable_cleanup;
 mod preferences;
 mod preview_image;
@@ -38,6 +39,7 @@ mod rename;
 mod row_menu;
 mod save_review;
 mod side_pane;
+mod temporary_copies;
 mod testing;
 pub mod typography;
 pub mod zenity;
@@ -61,7 +63,10 @@ pub use row_menu::{ContextMenu, FilesAction, MenuCommand, MenuEntry};
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
     NativeAlertFuture, NativeAlertPresenter, answer_from_callback, answer_on_thread,
+    password_from_callback, password_on_thread,
 };
+pub use password_prompt::{PasswordAnswer, PasswordFuture, PasswordPresenter, PasswordRequest};
+pub use zeroize::Zeroizing;
 
 #[cfg(feature = "native-capture")]
 pub mod native_capture;
@@ -498,6 +503,9 @@ pub struct ArchiveWorkspace {
     capture_filename_control: Option<(egui::Rect, egui::Rect)>,
     #[cfg(feature = "native-capture")]
     capture_filename_disclosure: Option<(egui::Rect, egui::Rect)>,
+    /// The File tab's preview, property rows and metadata header this frame.
+    #[cfg(feature = "native-capture")]
+    capture_file_tab: Option<native_capture::InspectorLayout>,
     #[cfg(feature = "native-capture")]
     capture_filename_workflow: native_capture::WorkflowState,
     #[cfg(feature = "native-capture")]
@@ -591,6 +599,14 @@ pub struct ArchiveWorkspace {
     native_input_review: Option<lifecycle::NativeAlertPresenter>,
     /// The alert about a file that did not open (#150).
     open_failure: Option<open_failure::Pending>,
+    /// The platform's password prompt, installed by the desktop shell.
+    native_passwords: Option<password_prompt::PasswordPresenter>,
+    password_prompt: Option<password_prompt::Pending>,
+    /// The unlock the worker is running.
+    unlocking: Option<password_prompt::Unlocking>,
+    /// The action to repeat on the next frame, now that the session has
+    /// the password, with the document it is for.
+    resume_after_unlock: Option<(Arc<PreparedDocument>, password_prompt::Resume)>,
     /// File > Test Archive: the running test and the last result.
     testing: testing::TestState,
     /// Scene 45 has opened its cut-off fixture.
@@ -605,9 +621,22 @@ pub struct ArchiveWorkspace {
     /// Scene 70 has opened the RAR fixture.
     #[cfg(feature = "native-capture")]
     capture_rar_open_requested: bool,
-    /// Scene 74 has opened the RAR whose headers are encrypted.
+    /// Scene 74 or 81 has opened the RAR whose headers are encrypted, and
+    /// the password prompt it presented. The next scene starts once the
+    /// prompt is canceled.
     #[cfg(feature = "native-capture")]
-    capture_encrypted_open_requested: bool,
+    capture_password_scene: Option<native_capture::Scene>,
+    #[cfg(feature = "native-capture")]
+    capture_password_request: Option<password_prompt::PasswordRequest>,
+    /// Scene 83 or 84 has asked its alert about temporary copies; the next
+    /// scene starts once it is canceled and the capture has undone scene
+    /// 83's edit or deleted scene 84's ended session.
+    #[cfg(feature = "native-capture")]
+    capture_temporary_scene: Option<native_capture::Scene>,
+    #[cfg(feature = "native-capture")]
+    capture_copy_edit: Option<native_capture::CopyEdit>,
+    #[cfg(feature = "native-capture")]
+    capture_crashed_session: Option<String>,
     /// Scene 75 has opened the RAR it edits.
     #[cfg(feature = "native-capture")]
     capture_rar_edit_open_requested: bool,
@@ -659,7 +688,11 @@ pub struct ArchiveWorkspace {
     /// file manager.
     show_hidden_files: bool,
     opening_file: Option<bool>,
-    opened_files: Vec<open_file::OpenCopy>,
+    /// Copies handed to other apps, in this window's private session folder.
+    temporary: temporary_copies::TemporaryWork,
+    /// Changes when another document opens or the document closes, so a
+    /// decrypted copy is released with the document it came from.
+    document_token: u64,
     /// The platform's applications for Open With, when the shell supplies
     /// them.
     open_with: Option<open_with::OpenWith>,
@@ -782,6 +815,8 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_filename_disclosure: None,
             #[cfg(feature = "native-capture")]
+            capture_file_tab: None,
+            #[cfg(feature = "native-capture")]
             capture_filename_workflow: native_capture::WorkflowState::default(),
             #[cfg(feature = "native-capture")]
             capture_pane_fractions: None,
@@ -865,6 +900,10 @@ impl ArchiveWorkspace {
             new_archive: None,
             native_input_review: None,
             open_failure: None,
+            native_passwords: None,
+            password_prompt: None,
+            unlocking: None,
+            resume_after_unlock: None,
             testing: testing::TestState::default(),
             #[cfg(feature = "native-capture")]
             capture_open_failure_requested: false,
@@ -875,7 +914,15 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_rar_open_requested: false,
             #[cfg(feature = "native-capture")]
-            capture_encrypted_open_requested: false,
+            capture_password_scene: None,
+            #[cfg(feature = "native-capture")]
+            capture_password_request: None,
+            #[cfg(feature = "native-capture")]
+            capture_temporary_scene: None,
+            #[cfg(feature = "native-capture")]
+            capture_copy_edit: None,
+            #[cfg(feature = "native-capture")]
+            capture_crashed_session: None,
             #[cfg(feature = "native-capture")]
             capture_rar_edit_open_requested: false,
             #[cfg(feature = "native-capture")]
@@ -914,7 +961,8 @@ impl ArchiveWorkspace {
             settings_saver: None,
             show_hidden_files: false,
             opening_file: None,
-            opened_files: Vec::new(),
+            temporary: temporary_copies::TemporaryWork::default(),
+            document_token: 0,
             open_with: None,
             open_with_chooser: None,
             open_with_context: None,
@@ -1352,6 +1400,13 @@ impl ArchiveWorkspace {
     /// Windows task dialog, instead of rfd's.
     pub fn set_native_alerts(&mut self, presenter: lifecycle::NativeAlertPresenter) {
         self.native_alerts = Some(presenter);
+    }
+
+    /// Install the platform's password prompt (#49). Without one, an
+    /// encrypted archive's window says it needs a password the desktop
+    /// cannot ask for.
+    pub fn set_native_password_prompt(&mut self, presenter: password_prompt::PasswordPresenter) {
+        self.native_passwords = Some(presenter);
     }
 
     /// Resolve file artwork from a suffix, or folder artwork for `None`.
@@ -1873,6 +1928,7 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
+        self.service_password_prompt(parent, context);
         self.service_test_alert(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
@@ -1880,6 +1936,7 @@ impl ArchiveWorkspace {
         self.service_write_limits(parent, context);
         self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
+        self.service_temporary_work(parent, context);
         self.present_native_picker(parent, context);
         self.service_open_with_chooser(AlertParent::of(parent), context);
         if self.trash_request.is_some() {
@@ -2779,7 +2836,14 @@ impl ArchiveWorkspace {
             self.cancel_extraction_review();
             return;
         }
-        match reply.result {
+        let mut result = Some(reply.result);
+        if self.apply_password_reply(reply.ticket, &mut result) {
+            return;
+        }
+        let Some(result) = result else {
+            return;
+        };
+        match result {
             Ok(Completed::CreationPlanned(inputs, summary)) => {
                 self.creation_plan_ready(inputs, summary)
             }
@@ -2834,6 +2898,8 @@ impl ArchiveWorkspace {
                 }
             },
             Ok(Completed::OpenFailed(failed)) => self.report_open_failure(*failed),
+            // An unlock replaced by a later request: its answer is not used.
+            Ok(Completed::Unlocked) => {}
             Ok(Completed::Edited {
                 document,
                 rows,
@@ -2924,7 +2990,7 @@ impl ArchiveWorkspace {
                 }
             }
             Ok(Completed::OpenedFile(copy, application)) => {
-                let label = archive_label(&copy.path);
+                let label = archive_label(copy.path());
                 self.error = None;
                 self.status = match application {
                     open_file::OpenedIn::Named(name) => {
@@ -2941,7 +3007,7 @@ impl ArchiveWorkspace {
                         format!("Could not confirm opening {label} · Temporary copy kept")
                     }
                 };
-                self.opened_files.push(copy);
+                self.temporary.adopt(copy);
             }
             Ok(Completed::Extraction(report)) => {
                 if matches!(report.error, Some(ArchiveError::SourceChanged)) {
@@ -3117,9 +3183,13 @@ impl ArchiveWorkspace {
         self.selected_staged.clear();
         self.selected_folder = None;
         let path = document.snapshot.path().to_path_buf();
-        self.recent_archives.retain(|recent| recent != &path);
-        self.recent_archives.insert(0, path);
-        self.recent_archives.truncate(12);
+        // An archive opened from a temporary copy is not a place to return
+        // to, and its name may come from an encrypted archive.
+        if !arcforge_core::archive::temporary::in_recovery_root(&path) {
+            self.recent_archives.retain(|recent| recent != &path);
+            self.recent_archives.insert(0, path);
+            self.recent_archives.truncate(12);
+        }
         self.status = view_status(
             rows.len(),
             document.totals.entries as usize,
@@ -3241,10 +3311,23 @@ impl ArchiveWorkspace {
     }
 
     fn open_document(&mut self, path: PathBuf, context: &egui::Context) {
+        self.open_document_with(path, None, context);
+    }
+
+    /// Open `path`, with the password for a file whose list of entries is
+    /// encrypted when one was asked for.
+    fn open_document_with(
+        &mut self,
+        path: PathBuf,
+        password: Option<arcforge_core::archive::ArchivePassword>,
+        context: &egui::Context,
+    ) {
         if !self.next_generation() {
             return;
         }
+        self.end_document();
         self.forget_open_failure();
+        self.forget_password_prompt();
         self.native_picker_request = None;
         self.document = None;
         self.rows.clear();
@@ -3257,6 +3340,7 @@ impl ArchiveWorkspace {
                 preferences: self.filename_preferences_path.clone(),
                 how: jobs::OpenAs::Document,
                 mode: self.view_mode,
+                password,
             },
             true,
             "Reading archive metadata…",
@@ -3329,7 +3413,9 @@ impl ArchiveWorkspace {
         if !self.next_generation() {
             return;
         }
+        self.end_document();
         self.native_picker_request = None;
+        self.forget_password_prompt();
         self.document = None;
         self.rows.clear();
         self.selected = None;
@@ -3360,6 +3446,14 @@ impl ArchiveWorkspace {
         self.status = "Archive closed.".into();
     }
 
+    /// The current document is going away: a new number for the next one,
+    /// and its decrypted copies are released.
+    fn end_document(&mut self) {
+        let closed = self.document_token;
+        self.document_token = closed.wrapping_add(1);
+        self.release_sensitive_copies(closed, temporary_copies::Why::Closed);
+    }
+
     fn cancel_worker(&mut self) {
         if self.file_job_active() {
             self.cancel();
@@ -3376,6 +3470,7 @@ impl ArchiveWorkspace {
             }
         }
         self.current = None;
+        self.unlock_canceled();
         self.edit_pending = false;
         // A cancelled rename stages nothing, so nothing waits for it.
         self.rename_in_flight = None;
@@ -3621,6 +3716,8 @@ impl ArchiveWorkspace {
         if document
             .entry(entry)
             .is_none_or(|entry| !load.permits(entry))
+            // An encrypted entry waits for Enter Password in the preview.
+            || password_prompt::needed_for(&document, entry)
             || ((self.uses_inspector_tabs() || matches!(load, jobs::PreviewLoad::OnDemand))
                 && document
                     .snapshot
@@ -3745,7 +3842,7 @@ impl ArchiveWorkspace {
                     .snapshot
                     .check_entry(EntryAccess::Preview, entry_id)
                 {
-                    ui.weak(native_path::archive_error(&error));
+                    self.preview_unavailable(ui, &error, entry_id);
                 } else if self
                     .preview
                     .as_ref()
@@ -3981,11 +4078,41 @@ impl ArchiveWorkspace {
         status: &str,
         context: &egui::Context,
     ) {
+        if password_prompt::needed_for(&document, entry) {
+            self.ask_password(
+                password_prompt::Purpose::Unlock {
+                    document,
+                    entry: Some(entry),
+                    resume: password_prompt::Resume::OpenFile {
+                        entry,
+                        handoff,
+                        status: status.to_owned(),
+                    },
+                },
+                None,
+            );
+            return;
+        }
+        let session = match self.temporary.session() {
+            Ok(session) => session,
+            Err(error) => {
+                self.error = Some(escape_display(&format!(
+                    "Could not open the file in another app. {error}"
+                )));
+                return;
+            }
+        };
+        let origin = arcforge_core::archive::temporary::CopyOrigin {
+            document: self.document_token,
+            generation: self.generation,
+        };
         self.submit(
             Task::OpenFile {
                 document,
                 entry,
                 handoff,
+                session,
+                origin,
             },
             true,
             status,
@@ -4022,7 +4149,10 @@ impl ArchiveWorkspace {
 
     /// Some compositors still route input to the workspace behind a native alert.
     fn modal_archive_alert_pending(&self) -> bool {
-        self.alert_pending() || self.open_failure_on_screen() || self.test_alert_on_screen()
+        self.alert_pending()
+            || self.open_failure_on_screen()
+            || self.test_alert_on_screen()
+            || self.temporary.on_screen()
     }
 
     fn workspace_idle(&self) -> bool {
@@ -4270,6 +4400,34 @@ impl ArchiveWorkspace {
                 return;
             }
         };
+        // A selected folder holds entries the selection does not list, so
+        // any encrypted entry then asks, as extracting everything does.
+        let encrypted = match &selection {
+            ExtractionSelection::Entries(ids)
+                if self.selected_folders.is_empty()
+                    && ids
+                        .iter()
+                        .all(|id| document.entry(*id).is_some_and(|entry| !entry.is_directory)) =>
+            {
+                password_prompt::needed(&document, ids.iter().filter_map(|id| document.entry(*id)))
+            }
+            _ => password_prompt::needed(&document, document.snapshot.entries.iter()),
+        };
+        if encrypted {
+            let entry = match &selection {
+                ExtractionSelection::Entries(ids) => ids.first().copied(),
+                _ => None,
+            };
+            self.ask_password(
+                password_prompt::Purpose::Unlock {
+                    document,
+                    entry,
+                    resume: password_prompt::Resume::Extract,
+                },
+                None,
+            );
+            return;
+        }
         self.error = None;
         let options = self.extraction_defaults.options(self.extraction.placement);
         let policy = options.metadata_policy(&document.snapshot);
@@ -7129,6 +7287,7 @@ impl ArchiveWorkspace {
         {
             self.capture_filename_control = None;
             self.capture_filename_disclosure = None;
+            self.capture_file_tab = None;
         }
         let document = self.document.clone();
         let (width, visibility) = side_pane::SidePane::Inspector.show(
@@ -7356,13 +7515,29 @@ impl ArchiveWorkspace {
                                 ]);
                             // Facts only this format has, such as a gzip
                             // header's stored name or an XZ stream's check.
-                            rows.extend(
-                                document
-                                    .properties
-                                    .format_details
-                                    .iter()
-                                    .map(|detail| (detail.label, bounded_display(&detail.value))),
-                            );
+                            // A format's own line replaces the general one
+                            // of the same name, and the password line says
+                            // what the session knows now, after an unlock.
+                            let details = &document.properties.format_details;
+                            rows.retain(|(label, _)| {
+                                details.iter().all(|detail| detail.label != *label)
+                            });
+                            let headers_encrypted =
+                                document.properties.header_encrypted == Some(true);
+                            rows.extend(details.iter().map(|detail| {
+                                let value = match detail.label {
+                                    "Password" => document
+                                        .snapshot
+                                        .password_status()
+                                        .summary(headers_encrypted)
+                                        .map_or_else(
+                                            || bounded_display(&detail.value),
+                                            str::to_owned,
+                                        ),
+                                    _ => bounded_display(&detail.value),
+                                };
+                                (detail.label, value)
+                            }));
                             macos_inspector_card(ui, &rows);
                             ui.add_space(12.0);
                             if self.selected_preview_entry(document).is_some() {
@@ -7451,7 +7626,7 @@ impl ArchiveWorkspace {
             .snapshot
             .check_entry(EntryAccess::Preview, entry.id)
         {
-            ui.weak(native_path::archive_error(&error));
+            self.preview_unavailable(ui, &error, entry.id);
         } else if preview_exceeds_limit(entry) {
             self.large_preview_controls(ui, entry);
         } else if ui
@@ -7607,6 +7782,10 @@ impl ArchiveWorkspace {
             }
             let tabbed_overview = self.uses_inspector_tabs();
             let mut property_height = MACOS_PROPERTY_ROW_HEIGHT;
+            // The space, preview height and floor of a prepared File tab
+            // preview.
+            #[cfg(feature = "native-capture")]
+            let mut capture_file_tab = None;
             if tabbed_overview && self.selected_preview_entry(document).is_some() {
                 ui.add_space(12.0);
                 let prepared = self
@@ -7617,17 +7796,27 @@ impl ArchiveWorkspace {
                     self.inspector_file_preview(ui, document, PreviewDisplay::ImageOrText);
                 };
                 if prepared {
-                    let available = ui.available_height();
                     // Leave room for the card, its margins and the closed
                     // metadata header. Expanded details can extend the scroll area.
-                    let gaps = 22.0 + 10.0 + 3.0 * ui.spacing().item_spacing.y;
-                    let card_budget = (available - gaps - ui.spacing().interact_size.y).max(0.0);
-                    let half = available * 0.5;
-                    property_height = ((card_budget - half) / rows.len() as f32)
-                        .clamp(MACOS_COMPACT_PROPERTY_ROW_HEIGHT, MACOS_PROPERTY_ROW_HEIGHT);
-                    let height = half
-                        .min(card_budget - property_height * rows.len() as f32)
-                        .max(88.0);
+                    let reserve = 22.0
+                        + 10.0
+                        + 3.0 * ui.spacing().item_spacing.y
+                        + ui.spacing().interact_size.y;
+                    let floor = file_preview_floor(ui);
+                    let available = ui.available_height();
+                    let split = split_file_tab(
+                        available,
+                        reserve,
+                        rows.len(),
+                        COMPACT_PROPERTY_ROW_HEIGHT,
+                        floor,
+                    );
+                    property_height = split.row;
+                    let height = split.preview;
+                    #[cfg(feature = "native-capture")]
+                    {
+                        capture_file_tab = Some((available, height, floor));
+                    }
                     ui.allocate_ui_with_layout(
                         egui::vec2(ui.available_width(), height),
                         egui::Layout::top_down(egui::Align::Min),
@@ -7719,6 +7908,18 @@ impl ArchiveWorkspace {
             {
                 self.capture_filename_disclosure =
                     Some((_metadata.header_response.rect, ui.clip_rect()));
+            }
+            #[cfg(feature = "native-capture")]
+            if let Some((available, preview, floor)) = capture_file_tab {
+                self.capture_file_tab = Some(native_capture::InspectorLayout::new(
+                    available,
+                    preview,
+                    floor,
+                    property_height,
+                    rows.len(),
+                    _metadata.header_response.rect,
+                    ui.clip_rect(),
+                ));
             }
         } else if let Some((path, copy)) = self.selected_staged_item(document) {
             centered_heading(ui, &display_basename(copy));
@@ -7960,6 +8161,40 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Why an entry has no preview. An encrypted entry offers Enter
+    /// Password, which asks with the platform's prompt and then loads the
+    /// preview with the password the session keeps.
+    fn preview_unavailable(&mut self, ui: &mut egui::Ui, error: &ArchiveError, entry: EntryId) {
+        // Without a native prompt there is nothing to offer here.
+        if !matches!(error, ArchiveError::PasswordRequired { entry_id: Some(_) })
+            || self.native_passwords.is_none()
+        {
+            ui.weak(native_path::archive_error(error));
+            return;
+        }
+        ui.label("This file is encrypted.");
+        ui.weak("Enter the archive's password to preview, open, or extract it.");
+        let label = if cfg!(target_os = "windows") {
+            "Enter password…"
+        } else {
+            "Enter Password…"
+        };
+        if ui
+            .add_enabled(!self.password_pending(), egui::Button::new(label))
+            .clicked()
+            && let Some(document) = self.document.clone()
+        {
+            self.ask_password(
+                password_prompt::Purpose::Unlock {
+                    document,
+                    entry: Some(entry),
+                    resume: password_prompt::Resume::Preview(entry),
+                },
+                None,
+            );
+        }
+    }
+
     fn large_preview_controls(&mut self, ui: &mut egui::Ui, entry: &ArchiveEntry) {
         if self.preview_is_loading(entry.id) {
             ui.horizontal(|ui| {
@@ -7974,7 +8209,7 @@ impl ArchiveWorkspace {
                 .check_entry(EntryAccess::Preview, entry.id)
                 .err()
         }) {
-            ui.weak(native_path::archive_error(&error));
+            self.preview_unavailable(ui, &error, entry.id);
             return;
         }
         let can_load = jobs::PreviewLoad::OnDemand.permits(entry);
@@ -10160,6 +10395,59 @@ fn centered_heading(ui: &mut egui::Ui, text: &str) {
 
 const MACOS_PROPERTY_ROW_HEIGHT: f32 = 36.0;
 const MACOS_COMPACT_PROPERTY_ROW_HEIGHT: f32 = 28.0;
+/// The shortest property row of the File tab, where the rows give up
+/// height so the preview keeps some. Windows lists properties more densely
+/// than macOS and GNOME: the Details tab of a file's Properties dialog is a
+/// report-mode list view whose rows are one line of 9 pt Segoe UI with
+/// little padding. 22 px keeps a 12 px label and value clear of the
+/// dividers and leaves the 960 × 671 window room for a preview of several
+/// lines.
+const COMPACT_PROPERTY_ROW_HEIGHT: f32 = if cfg!(windows) {
+    22.0
+} else {
+    MACOS_COMPACT_PROPERTY_ROW_HEIGHT
+};
+/// The text lines the File tab preview keeps before the metadata header
+/// scrolls out of view instead.
+const FILE_PREVIEW_FLOOR_LINES: f32 = 4.0;
+
+/// How the File tab divides its height between the preview and the
+/// property card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FileTabSplit {
+    preview: f32,
+    row: f32,
+}
+
+/// Split `available` points between the preview and `rows` property rows,
+/// keeping `reserve` for the gaps and the closed metadata header. The
+/// preview takes up to half. The rows shrink from the regular height to
+/// `compact` before the preview gets less than half, and the preview never
+/// gets less than `floor`; below that the tab scrolls.
+fn split_file_tab(
+    available: f32,
+    reserve: f32,
+    rows: usize,
+    compact: f32,
+    floor: f32,
+) -> FileTabSplit {
+    let count = rows.max(1) as f32;
+    let card_budget = (available - reserve).max(0.0);
+    let half = available * 0.5;
+    let row = ((card_budget - half) / count).clamp(compact, MACOS_PROPERTY_ROW_HEIGHT);
+    let preview = half.min(card_budget - row * count).max(floor);
+    FileTabSplit { preview, row }
+}
+
+/// The least height of the File tab preview: its summary line, four text
+/// lines and a horizontal scroll bar.
+fn file_preview_floor(ui: &egui::Ui) -> f32 {
+    let spacing = ui.spacing().item_spacing.y;
+    let summary = ui.text_style_height(&egui::TextStyle::Small) + spacing;
+    let line = ui.text_style_height(&egui::TextStyle::Monospace) + spacing;
+    let bar = egui::style::ScrollStyle::solid().allocated_width();
+    (summary + FILE_PREVIEW_FLOOR_LINES * line + bar).max(88.0)
+}
 
 fn macos_inspector_card<S: AsRef<str>>(ui: &mut egui::Ui, rows: &[(S, String)]) {
     macos_inspector_card_with_height(ui, rows, MACOS_PROPERTY_ROW_HEIGHT);

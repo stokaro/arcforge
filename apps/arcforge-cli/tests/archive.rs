@@ -2120,6 +2120,9 @@ mod streams;
 #[path = "archive/rar.rs"]
 mod rar;
 
+#[path = "archive/passwords.rs"]
+mod passwords;
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "archive/midnight_commander.rs"]
 mod midnight_commander;

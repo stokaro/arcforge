@@ -15,12 +15,19 @@
 //! version without one of the options used here would turn a refused
 //! request into the second action, Don't Save. kdialog is therefore used
 //! only after its `--help` lists every option ArcForge passes.
+//!
+//! The archive password prompt (#49) uses `--password`, KPasswordDialog,
+//! and `--newpassword` for a new password, KNewPasswordDialog, which
+//! compares the two fields itself. kdialog prints the text and a line break
+//! to standard output, a pipe read into a zeroing buffer.
 
 use std::borrow::Cow;
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
+use super::alert_process::{self, SecretOutput, Withdraw};
 use super::lifecycle::{AlertKind, Dismiss, NativeAlert, NativeAlertAnswer};
+use super::password_prompt::{PasswordAnswer, PasswordRequest};
 
 /// The options ArcForge passes; kdialog must list each of them.
 const OPTIONS: [&str; 8] = [
@@ -33,6 +40,9 @@ const OPTIONS: [&str; 8] = [
     "--no-label",
     "--cancel-label",
 ];
+
+/// The options a password prompt passes.
+const PASSWORD_OPTIONS: [&str; 4] = ["--title", "--attach", "--password", "--newpassword"];
 
 /// Whether `desktops`, the value of `XDG_CURRENT_DESKTOP`, names Plasma.
 fn is_plasma(desktops: &str) -> bool {
@@ -73,6 +83,13 @@ struct Support {
     wayland: bool,
 }
 
+/// Where kdialog can ask an alert and where it can ask for a password.
+#[derive(Clone, Copy, Default)]
+struct Supports {
+    alert: Support,
+    password: Support,
+}
+
 fn inspect(option: &str) -> Option<String> {
     let output = Command::new("kdialog")
         .arg(option)
@@ -102,17 +119,28 @@ fn accepts_foreign_parent(version: &str) -> bool {
 }
 
 /// Check the exact options once, off the UI thread.
-fn support() -> Support {
-    static SUPPORT: OnceLock<Support> = OnceLock::new();
+fn support() -> Supports {
+    static SUPPORT: OnceLock<Supports> = OnceLock::new();
     *SUPPORT.get_or_init(|| {
         let Some(help) = inspect("--help") else {
-            return Support::default();
+            return Supports::default();
         };
-        let x11 = lists_options(&help, &OPTIONS);
-        let wayland = x11
-            && lists_options(&help, &["--print-winid"])
+        let alert = lists_options(&help, &OPTIONS);
+        let password = lists_options(&help, &PASSWORD_OPTIONS);
+        let foreign_parent = (alert || password)
             && inspect("--version").is_some_and(|version| accepts_foreign_parent(&version));
-        Support { x11, wayland }
+        Supports {
+            alert: Support {
+                x11: alert,
+                wayland: alert && foreign_parent && lists_options(&help, &["--print-winid"]),
+            },
+            // A password box that loses its compositor answers as Cancel
+            // would, so no window ID is needed to tell the two apart.
+            password: Support {
+                x11: password,
+                wayland: password && foreign_parent,
+            },
+        }
     })
 }
 
@@ -137,20 +165,20 @@ fn with_mnemonic(label: &str, key: char) -> String {
 
 /// Text for Qt's rich-text label: the question, then the consequence.
 fn text(alert: &NativeAlert) -> String {
+    rich_text(&alert.question, &alert.detail)
+}
+
+fn rich_text(question: &str, detail: &str) -> String {
     let escape = |text: &str| {
         text.replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;")
             .replace('\n', "<br>")
     };
-    if alert.detail.is_empty() {
-        format!("<qt>{}</qt>", escape(&alert.question))
+    if detail.is_empty() {
+        format!("<qt>{}</qt>", escape(question))
     } else {
-        format!(
-            "<qt>{}<br><br>{}</qt>",
-            escape(&alert.question),
-            escape(&alert.detail)
-        )
+        format!("<qt>{}<br><br>{}</qt>", escape(question), escape(detail))
     }
 }
 
@@ -300,19 +328,27 @@ pub(crate) fn ask(
     if !on_plasma() {
         return None;
     }
-    let (platform, parent) = target(parent?, support())?;
+    let (platform, parent) = target(parent?, support().alert)?;
     let mut invocation = invocation(alert, &parent)?;
     let wayland = platform == "wayland";
     if wayland {
         invocation.arguments.push("--print-winid".to_owned());
     }
     let mut command = Command::new("kdialog");
-    // Match the parent, including an XWayland window in a Plasma session.
-    command
-        .args(&invocation.arguments)
-        .env("QT_QPA_PLATFORM", platform)
-        .stdin(Stdio::null());
-    if wayland {
+    command.args(&invocation.arguments).stdin(Stdio::null());
+    platform_environment(&mut command, platform);
+    Some(
+        command
+            .output()
+            .map_err(|error| format!("could not run kdialog: {error}"))
+            .and_then(|output| answer(&output, &invocation.answers, wayland)),
+    )
+}
+
+/// Match the parent, including an XWayland window in a Plasma session.
+fn platform_environment(command: &mut Command, platform: &str) {
+    command.env("QT_QPA_PLATFORM", platform);
+    if platform == "wayland" {
         // Qt 6.5 can report compositor loss with the same exit code as No.
         // Later Qt versions can do so when reconnect is enabled.
         command
@@ -321,11 +357,74 @@ pub(crate) fn ask(
             .env("QT_MESSAGE_PATTERN", "%{message}")
             .env("QT_FORCE_STDERR_LOGGING", "1");
     }
+}
+
+/// kdialog's arguments for a password prompt attached to `parent`.
+fn password_arguments(request: &PasswordRequest, parent: &str) -> Vec<String> {
+    let mode = if request.confirm.is_some() {
+        "--newpassword"
+    } else {
+        "--password"
+    };
+    vec![
+        "--title".to_owned(),
+        "ArcForge".to_owned(),
+        "--attach".to_owned(),
+        parent.to_owned(),
+        mode.to_owned(),
+        rich_text(&request.heading, &request.detail),
+    ]
+}
+
+/// kdialog exits 0 after OK and 1 after Cancel, Escape or a failure that
+/// Qt reports on standard error. After `--newpassword` the confirmation is
+/// the password itself: the dialog accepts only matching fields.
+fn password_answer(output: &SecretOutput, confirm: bool) -> Result<PasswordAnswer, String> {
+    let stderr = output.stderr.trim();
+    match output.status.code() {
+        Some(0) => {
+            let password =
+                alert_process::secret_text(alert_process::without_line_break(&output.stdout))
+                    .ok_or("kdialog printed a password that is not UTF-8")?;
+            let confirmation = confirm.then(|| password.clone());
+            Ok(PasswordAnswer::Typed {
+                password,
+                confirmation,
+            })
+        }
+        Some(1) if FAILURES.iter().any(|failure| stderr.contains(failure)) => {
+            Err(format!("kdialog failed: {stderr}"))
+        }
+        Some(1) => Ok(PasswordAnswer::Cancel),
+        code => Err(format!("kdialog exited with {code:?}: {stderr}")),
+    }
+}
+
+/// Ask for a password with kdialog when the session is Plasma and kdialog
+/// can attach to the parent. None means it was not asked; an error means
+/// kdialog did not answer. Blocking; call it off the event loop.
+pub(crate) fn password(
+    request: &PasswordRequest,
+    parent: Option<&str>,
+) -> Option<Result<PasswordAnswer, String>> {
+    if !on_plasma() {
+        return None;
+    }
+    let (platform, parent) = target(parent?, support().password)?;
+    let mut command = Command::new("kdialog");
+    command.args(password_arguments(request, &parent));
+    platform_environment(&mut command, platform);
     Some(
-        command
-            .output()
-            .map_err(|error| format!("could not run kdialog: {error}"))
-            .and_then(|output| answer(&output, &invocation.answers, wayland)),
+        alert_process::secret_output(
+            &mut command,
+            request.close_requested.as_deref(),
+            Withdraw::Kill,
+        )
+        .map_err(|error| format!("could not run kdialog: {error}"))
+        .and_then(|output| match output {
+            Some(output) => password_answer(&output, request.confirm.is_some()),
+            None => Ok(PasswordAnswer::Cancel),
+        }),
     )
 }
 
@@ -596,5 +695,94 @@ mod tests {
     fn mnemonics_keep_a_literal_ampersand() {
         assert_eq!(with_mnemonic("Save & Quit", 'Q'), "Save && &Quit");
         assert_eq!(with_mnemonic("Save", 'x'), "Save");
+    }
+
+    fn password_request(confirm: bool) -> PasswordRequest {
+        PasswordRequest {
+            heading: "Enter the password for “a<b>&c.rar”.".into(),
+            detail: "The password is not correct.\nTry again.".into(),
+            retry: true,
+            field: "Password",
+            confirm: confirm.then_some("Confirm Password"),
+            accept: "Unlock",
+            cancel: "Cancel",
+            appearance: Appearance::System,
+            close_requested: None,
+        }
+    }
+
+    fn secret(code: i32, stdout: &[u8], stderr: &str) -> SecretOutput {
+        SecretOutput {
+            status: output(code).status,
+            stdout: zeroize::Zeroizing::new(stdout.to_vec()),
+            stderr: stderr.to_owned(),
+        }
+    }
+
+    fn typed(answer: &PasswordAnswer) -> Option<(&str, Option<&str>)> {
+        match answer {
+            PasswordAnswer::Typed {
+                password,
+                confirmation,
+            } => Some((
+                password.as_str(),
+                confirmation.as_deref().map(String::as_str),
+            )),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_password_box_names_the_archive_and_attaches_to_the_window() {
+        assert_eq!(
+            password_arguments(&password_request(false), "44"),
+            [
+                "--title",
+                "ArcForge",
+                "--attach",
+                "44",
+                "--password",
+                "<qt>Enter the password for “a&lt;b&gt;&amp;c.rar”.<br><br>\
+                 The password is not correct.<br>Try again.</qt>",
+            ]
+        );
+        assert_eq!(
+            password_arguments(&password_request(true), "44")[4],
+            "--newpassword"
+        );
+        let help = "  --title <text>\n  --attach <winid>\n  --password <text>\n";
+        assert!(!lists_options(help, &PASSWORD_OPTIONS));
+        assert!(lists_options(
+            &format!("{help}  --newpassword <text>\n"),
+            &PASSWORD_OPTIONS
+        ));
+    }
+
+    #[test]
+    fn the_typed_password_keeps_everything_but_the_final_line_break() {
+        let answer = password_answer(&secret(0, b" pass\nword \n", ""), false).unwrap();
+        assert_eq!(typed(&answer), Some((" pass\nword ", None)));
+        // KNewPasswordDialog compared the fields itself.
+        let answer = password_answer(&secret(0, b"new\n", ""), true).unwrap();
+        assert_eq!(typed(&answer), Some(("new", Some("new"))));
+        assert!(matches!(
+            password_answer(&secret(1, b"\n", "QStandardPaths: note"), false),
+            Ok(PasswordAnswer::Cancel)
+        ));
+    }
+
+    #[test]
+    fn a_password_box_that_failed_is_asked_another_way_without_quoting_it() {
+        let printed = b"sentinel-pw-7f3a\n";
+        for (code, stderr) in [
+            (1, "qt.qpa.xcb: could not connect to display :0"),
+            (1, "The Wayland connection experienced a fatal error"),
+            (2, ""),
+            (255, ""),
+        ] {
+            let reason = password_answer(&secret(code, printed, stderr), false).unwrap_err();
+            assert!(!reason.contains("sentinel"), "{reason}");
+        }
+        assert!(password_answer(&secret(0, b"\xff\n", ""), false).is_err());
     }
 }

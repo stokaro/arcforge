@@ -20,6 +20,5 @@ integrations/midnight-commander/host/extfs-4.8.33.patch -whitespace
 *.zip binary
 *.gz binary
 
-# Keep the vendored rars crate byte-identical to its published archive,
-# including CRLF fixture files that its tests read.
-vendor/rars/** -text
+# Keep the rars fixtures byte-identical to the copies in rars.
+tests/fixtures/rars/** -text

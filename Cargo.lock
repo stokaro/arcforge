@@ -301,6 +301,7 @@ dependencies = [
  "sha2 0.10.9",
  "signal-hook",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]
@@ -328,6 +329,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "unicode-normalization",
+ "zeroize",
  "zip",
 ]
 
@@ -389,6 +391,7 @@ dependencies = [
  "tempfile",
  "two-face",
  "unicode-segmentation",
+ "zeroize",
 ]
 
 [[package]]
@@ -3801,6 +3804,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 [[package]]
 name = "rars"
 version = "0.13.2+arcforge"
+source = "git+https://github.com/stokaro/rars?rev=e220217e74c090dc3d7973187d58cd38fffe6b21#e220217e74c090dc3d7973187d58cd38fffe6b21"
 dependencies = [
  "aes",
  "aho-corasick",

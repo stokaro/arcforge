@@ -77,6 +77,55 @@ jobs:
           key: ${{ matrix.target }}
       - name: Format, layers, Clippy, tests and build
         run: cargo xtask check --target "$TARGET"
+      # Official UnRAR 7.23, downloaded from RARLAB at run time and checked
+      # against its SHA-256, tests every archive ArcForge's RAR tests save.
+      # It is never committed; docs/development.md records the source and
+      # the license. RARLAB publishes no Linux ARM64 build, so that leg runs
+      # the RAR tests without it; Windows ARM64 runs the x64 build.
+      - name: Install official UnRAR for the RAR tests
+        if: matrix.target != 'aarch64-unknown-linux-gnu'
+        run: |
+          case "$TARGET" in
+            x86_64-unknown-linux-gnu)
+              file=rarlinux-x64-723.tar.gz
+              sha=759b4b6aa0d9f77131882162951193f3a0e54bf60e1d8dc4255aa308accab588 ;;
+            x86_64-apple-darwin)
+              file=rarmacos-x64-723.tar.gz
+              sha=da1fb3c3d7748136c9b369b683d574b372cb1ed049a634a81f85d93918346d8f ;;
+            aarch64-apple-darwin)
+              file=rarmacos-arm-723.tar.gz
+              sha=68b393c000758d477fde43c955ff7542f12f76f3f5e87cdda923152fc791bd4d ;;
+            *-pc-windows-msvc)
+              file=winrar-x64-723.exe
+              sha=8ff0daf3ed564cc743c0e23ff2e253997ffc74460f9673f0b6dd037b2db4ce7b ;;
+            *)
+              echo "::error::no UnRAR build is recorded for $TARGET"
+              exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/unrar"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/$file" "https://www.rarlab.com/rar/$file"
+          if command -v sha256sum >/dev/null; then
+            echo "$sha  $dir/$file" | sha256sum -c -
+          else
+            echo "$sha  $dir/$file" | shasum -a 256 -c -
+          fi
+          case "$file" in
+            *.tar.gz)
+              tar -xzf "$dir/$file" -C "$dir" rar/unrar
+              unrar="$dir/rar/unrar" ;;
+            *.exe)
+              # The WinRAR installer is a self-extracting archive; only its
+              # UnRAR.exe is taken, without installing anything.
+              sevenzip="$(command -v 7z || echo "/c/Program Files/7-Zip/7z.exe")"
+              "$sevenzip" x -y -o"$dir" "$dir/$file" UnRAR.exe >/dev/null
+              unrar="$dir/UnRAR.exe" ;;
+          esac
+          "$unrar" | head -n 3 || true
+          echo "ARCFORGE_UNRAR=$unrar" >> "$GITHUB_ENV"
+      - name: RAR tests against official UnRAR
+        if: matrix.target != 'aarch64-unknown-linux-gnu'
+        run: cargo test --locked --target "$TARGET" -p arcforge-core --lib archive::rar
       - name: Test Linux native alert ownership checks
         if: runner.os == 'Linux'
         # -B keeps the worktree clean: bundles and captures refuse a dirty source.

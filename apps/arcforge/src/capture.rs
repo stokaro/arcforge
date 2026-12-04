@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use arcforge_ui_egui::native_capture::{FilenameInteraction, ReadyScene, Scene};
+use arcforge_ui_egui::native_capture::{FilenameInteraction, InspectorLayout, ReadyScene, Scene};
 use eframe::egui;
 use image::ImageEncoder;
 use serde_json::{Value, json};
@@ -186,11 +186,33 @@ struct Shot {
     metadata: Value,
 }
 
+/// How the capture answers an AppKit alert sheet after its scene.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AlertAnswer {
+    /// End the sheet as if its button at this index, 0 for the first, was
+    /// clicked.
+    Button(isize),
+    /// Press Escape in the sheet, which has to choose Cancel.
+    Escape,
+}
+
+impl std::fmt::Display for AlertAnswer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Button(index) => write!(formatter, "button {index}"),
+            Self::Escape => formatter.write_str("escape"),
+        }
+    }
+}
+
 enum Phase {
     Preparing,
     AwaitingPaint(ReadyScene),
     Painted(ReadyScene),
     Saving,
+    /// Every scene is saved; the last scene's alert closes and the
+    /// workspace undoes what the capture did for it before the run ends.
+    Closing,
     Finished,
 }
 
@@ -209,9 +231,9 @@ pub(crate) struct Session {
     panel_to_cancel: Option<u32>,
     alert_window_id: Option<u32>,
     alert_to_cancel: Option<u32>,
-    /// The button that closes the captured alert sheet: Cancel is the
-    /// second on macOS (Save, Cancel, Don't Save); a report's OK the first.
-    alert_close_button: isize,
+    /// How the captured alert sheet is answered: by default its second
+    /// button, Cancel on macOS (Save, Cancel, Don't Save).
+    alert_answer: AlertAnswer,
     #[cfg(target_os = "macos")]
     save_review_focus_requested: bool,
     saved_copy: PathBuf,
@@ -289,7 +311,7 @@ impl Session {
             panel_to_cancel: None,
             alert_window_id: None,
             alert_to_cancel: None,
-            alert_close_button: 1,
+            alert_answer: AlertAnswer::Button(1),
             #[cfg(target_os = "macos")]
             save_review_focus_requested: false,
             saved_copy,
@@ -464,6 +486,26 @@ impl Session {
             }
             return;
         }
+        if matches!(self.phase, Phase::Closing) {
+            if let Some((scope, limit)) =
+                capture_timeout(self.started.elapsed(), self.scene_started.elapsed())
+            {
+                self.finish(
+                    Err(format!(
+                        "native capture exceeded the {scope} limit of {} seconds while the last scene's alert closed",
+                        limit.as_secs()
+                    )),
+                    context,
+                );
+                return;
+            }
+            match workspace.finish_native_capture() {
+                Ok(true) => self.finish(Ok(()), context),
+                Ok(false) => context.request_repaint_after(Duration::from_millis(25)),
+                Err(error) => self.finish(Err(error), context),
+            }
+            return;
+        }
         if let Some((scope, limit)) =
             capture_timeout(self.started.elapsed(), self.scene_started.elapsed())
         {
@@ -545,7 +587,13 @@ impl Session {
                     self.scene_started = Instant::now();
                     self.current_scene.set(self.scene_index);
                     if self.scene_index == Scene::ALL.len() {
-                        self.finish(Ok(()), context);
+                        // The last scene's panel or alert is answered as
+                        // usual; the run ends once the workspace has
+                        // handled the answer.
+                        self.phase = Phase::Closing;
+                        self.panel_to_cancel = self.panel_window_id.take();
+                        self.alert_to_cancel = self.alert_window_id.take();
+                        context.request_repaint();
                         return;
                     }
                     self.phase = Phase::Preparing;
@@ -818,16 +866,7 @@ impl Session {
                     );
                     return;
                 }
-                metadata["capture_api"] =
-                    json!("AppKit sheet observation; external native window capture required");
-                metadata["native_alert"] = json!({
-                    "window_id": alert.window_id,
-                    "parent_window_id": alert.parent_window_id,
-                });
-                if scene != Scene::SaveReview {
-                    self.alert_window_id = Some(alert.window_id);
-                }
-                self.alert_close_button = match scene {
+                self.alert_answer = match scene {
                     // AppKit inserts Cancel after the first action: index 2
                     // is the second action (Compression Options…, Store,
                     // XZ, Solid), index 0 the first (Level 0, Choose
@@ -835,26 +874,51 @@ impl Session {
                     Scene::NewArchiveReview
                     | Scene::NewArchiveCompression
                     | Scene::NewStreamFormat
-                    | Scene::NewRarSolid => 2,
+                    | Scene::NewRarSolid => AlertAnswer::Button(2),
                     Scene::NewArchiveCompatibility
                     | Scene::NewArchiveDestination
                     | Scene::NewArchiveError
                     | Scene::NewStreamLevel
                     | Scene::NewStreamReview
-                    | Scene::TestFailure => 0,
+                    | Scene::TestFailure => AlertAnswer::Button(0),
                     // A save review that replaces a file makes Cancel the
-                    // default and first button; index 1 is Replace File.
-                    Scene::RarSaveReview => 0,
-                    _ => 1,
+                    // default button, and Escape still has to choose it.
+                    Scene::RarSaveReview => AlertAnswer::Escape,
+                    // The password sheet has OK then Cancel.
+                    Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {
+                        AlertAnswer::Button(1)
+                    }
+                    // Keep…, Cancel, Delete and Recover…, Cancel, Discard:
+                    // Cancel keeps the copies.
+                    Scene::ChangedCopyQuestion | Scene::RecoveryAlert => AlertAnswer::Button(1),
+                    _ => AlertAnswer::Button(1),
                 };
+                metadata["capture_api"] =
+                    json!("AppKit sheet observation; external native window capture required");
+                metadata["native_alert"] = json!({
+                    "window_id": alert.window_id,
+                    "parent_window_id": alert.parent_window_id,
+                    "default_button": alert.default_button,
+                    // Scene 50 waits for the review to expire instead.
+                    "answer": if scene == Scene::SaveReview {
+                        "expiry".to_owned()
+                    } else {
+                        self.alert_answer.to_string()
+                    },
+                });
+                if scene != Scene::SaveReview {
+                    self.alert_window_id = Some(alert.window_id);
+                }
             } else {
                 metadata["capture_api"] = json!(
                     "native alert request; external OS ownership and pixel observation required"
                 );
                 // Windows captions the task dialog "ArcForge", and so does
                 // the GTK alert helper; zenity 4, its fallback, uses the
-                // question as heading and window title.
+                // question as heading and window title. Every password
+                // prompt, zenity's form included, is captioned "ArcForge".
                 let expected_title = if cfg!(windows)
+                    || scene.asks_password()
                     || arcforge_ui_egui::gtk_alert::helper().is_some()
                 {
                     "ArcForge".to_owned()
@@ -1039,11 +1103,11 @@ impl Session {
         self.panel_to_cancel.take()
     }
 
-    /// The alert sheet and its completion button after capture.
-    pub(crate) fn take_alert_to_cancel(&mut self) -> Option<(u32, isize)> {
+    /// The alert sheet and how to answer it after capture.
+    pub(crate) fn take_alert_to_cancel(&mut self) -> Option<(u32, AlertAnswer)> {
         self.alert_to_cancel
             .take()
-            .map(|alert| (alert, self.alert_close_button))
+            .map(|alert| (alert, self.alert_answer))
     }
 
     /// The shell could not answer the captured alert; stop now instead of
@@ -1387,6 +1451,7 @@ fn scene_metadata(
                     "question": alert.question,
                     "detail": alert.detail,
                     "actions": alert.actions,
+                    "default_button": alert.default_button,
                 });
             }
         }
@@ -1397,6 +1462,7 @@ fn scene_metadata(
                 "detail": alert.detail,
                 "details": alert.details,
                 "actions": alert.actions,
+                "default_button": alert.default_button,
             });
         }
         ReadyScene::AddPicker(add) => {
@@ -1431,6 +1497,7 @@ fn scene_metadata(
                     "detail": alert.detail,
                     "details": alert.details,
                     "actions": alert.actions,
+                    "default_button": alert.default_button,
                     "kind": alert.kind,
                 });
             }
@@ -1451,6 +1518,7 @@ fn scene_metadata(
             value["selection_count"] = json!(rar.selection_count);
             value["inspector_tab"] = json!(rar.inspector_tab);
             value["inspector_visible"] = json!(rar.inspector_visible);
+            value["inspector_layout"] = inspector_layout(rar.inspector_layout);
             value["entry_format_details"] = json!(rar.entry_details);
             value["format_details"] = json!(rar.format_details);
             value["implementation"] = json!(rar.implementation);
@@ -1476,6 +1544,7 @@ fn scene_metadata(
             value["preview_crc32_verified"] = json!(edit.preview_bytes.is_some());
             value["inspector_tab"] = json!(edit.inspector_tab);
             value["inspector_visible"] = json!(edit.inspector_visible);
+            value["inspector_layout"] = inspector_layout(edit.inspector_layout);
             value["archive_comment"] = json!(edit.comment);
             value["saved_status"] = json!(edit.saved_status);
             value["document_dirty"] = json!(edit.dirty);
@@ -1488,6 +1557,7 @@ fn scene_metadata(
                     "detail": alert.detail,
                     "details": alert.details,
                     "actions": alert.actions,
+                    "default_button": alert.default_button,
                     "kind": alert.kind,
                 });
             }
@@ -1526,6 +1596,7 @@ fn scene_metadata(
                     "detail": alert.detail,
                     "details": alert.details,
                     "actions": alert.actions,
+                    "default_button": alert.default_button,
                 });
             }
         }
@@ -1570,6 +1641,41 @@ fn scene_metadata(
             });
             value["workspace_status"] = json!(failure.status);
             value["workspace_error"] = json!(failure.error);
+        }
+        ReadyScene::TemporaryAlert(alert) => {
+            value["archive_open"] = json!(true);
+            value["native_picker_pending"] = json!(false);
+            value["archive_name"] = json!(alert.archive_name);
+            value["temporary_alert"] = json!({
+                "file_name": alert.file_name,
+                "question": alert.question,
+                "detail": alert.detail,
+                "actions": alert.actions,
+                "kind": alert.kind,
+                "destructive": alert.destructive,
+                "copies": alert.copies,
+                "quitting": alert.quitting,
+                "held_copies": alert.held_copies,
+                "unchanged_copy_removed": alert.unchanged_copy_removed,
+                "abandoned_session": alert.abandoned_session,
+            });
+            value["workspace_status"] = json!(alert.status);
+            value["workspace_error"] = json!(alert.error);
+        }
+        ReadyScene::Password(prompt) => {
+            value["archive_open"] = json!(false);
+            value["native_picker_pending"] = json!(false);
+            value["archive_name"] = json!(prompt.file_name);
+            value["password_prompt"] = json!({
+                "heading": prompt.heading,
+                "detail": prompt.detail,
+                "retry": prompt.retry,
+                "field": prompt.field,
+                "confirm": prompt.confirm,
+                "buttons": prompt.buttons,
+            });
+            value["workspace_status"] = json!(prompt.status);
+            value["workspace_error"] = json!(prompt.error);
         }
         ReadyScene::Rename(rename) => {
             value["archive_open"] = json!(true);
@@ -1652,6 +1758,20 @@ fn scene_metadata(
         }
     }
     value
+}
+
+/// The File tab's layout, or null where the inspector has no tabs.
+fn inspector_layout(layout: Option<InspectorLayout>) -> Value {
+    layout.map_or(Value::Null, |layout| {
+        json!({
+            "available_height": layout.available_height,
+            "preview_height": layout.preview_height,
+            "preview_floor": layout.preview_floor,
+            "property_row_height": layout.property_row_height,
+            "property_rows": layout.property_rows,
+            "disclosure_in_view": layout.disclosure_in_view,
+        })
+    })
 }
 
 fn save_shot(directory: &Path, mut shot: Shot) -> Result<(), String> {
@@ -1813,6 +1933,48 @@ mod tests {
                 ));
             }
         }
+    }
+
+    /// On Windows and Linux the last scene is an alert that the observer
+    /// closes from outside. The run must not end before the workspace has
+    /// handled that answer and undone what the capture did for the scene.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_run_ends_only_after_the_workspace_has_handled_the_last_alert() {
+        let directory = std::env::temp_dir().join(format!(
+            "arcforge-capture-closing-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(directory.join("client")).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(None);
+        let outcome = Outcome::default();
+        let mut session = Session::new(
+            directory.join("client"),
+            context.clone(),
+            outcome.clone(),
+            std::rc::Rc::default(),
+        )
+        .unwrap();
+        session.scene_index = Scene::ALL.len() - 1;
+        session.phase = Phase::Saving;
+        session.alert_window_id = Some(7);
+        session.event_sender.send(Event::Saved).unwrap();
+        let shell = NativeShell::default();
+        session.after_frame(&mut workspace, &context, &shell);
+        assert!(matches!(session.phase, Phase::Closing));
+        assert!(outcome.lock().unwrap().is_none());
+        assert_eq!(session.take_alert_to_cancel().map(|(id, _)| id), Some(7));
+        // Nothing is left to undo, so the next frame ends the run.
+        session.after_frame(&mut workspace, &context, &shell);
+        assert!(session.finished());
+        assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+        drop(session);
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[cfg(not(target_os = "macos"))]
