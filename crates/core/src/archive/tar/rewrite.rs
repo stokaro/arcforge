@@ -400,7 +400,7 @@ impl Plan {
             session.check_unchanged(&file)?;
             Handle::from_file(file.try_clone()?)?
         };
-        let source_stamp = SourceStamp::from_metadata(source.as_file().metadata()?)?;
+        let source_stamp = SourceStamp::of(source.as_file())?;
         let existing = if publication == Publication::NewFile {
             match target.parent.symlink_metadata(&target.leaf) {
                 Ok(_) => return Err(target.exists_error()),
