@@ -179,10 +179,16 @@ function Read-VisibleControls([IntPtr]$Window) {
 function Test-CompactCommands([IntPtr]$Window, [int]$ProcessId, [string]$Scene, [string]$Folder, $Case) {
     $keys = @('files', 'open', 'addfiles', 'extract', 'savechanges', 'deleteselected', 'view', 'searcharchive', 'inspector')
     $toolbar = @(Wait-For 'all nine default command-strip controls' {
-        $found = @(Read-VisibleControls $Window | Where-Object {
+        $candidates = @(Read-VisibleControls $Window | Where-Object {
             $_.key -in $keys -and $_.y -lt 0.18 -and $_.role -in @('ControlType.Button', 'ControlType.CheckBox')
         })
-        if (@($found | ForEach-Object key | Sort-Object -Unique).Count -eq $keys.Count) { $found }
+        $files = $candidates | Where-Object key -eq 'files' | Select-Object -First 1
+        if ($null -ne $files) {
+            # The separate menu bar exposes another View button above this row.
+            $found = @($candidates | Where-Object { [Math]::Abs($_.y - $files.y) -lt 0.015 })
+            if (($found.Count -eq $keys.Count) -and
+                (@($found | ForEach-Object key | Sort-Object -Unique).Count -eq $keys.Count)) { $found }
+        }
     })
     $Case.toolbar = @($toolbar | Select-Object name, enabled, role, x, y)
     foreach ($control in $toolbar) {
