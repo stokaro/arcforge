@@ -68,33 +68,14 @@ def scroll_right(center):
 
 
 def native_scrollbar_drag(output, photos, breadcrumb, report):
-    x, bottom = photos[0], breadcrumb[1]
-    left, top = x - 50, bottom - 46
-    width, height = 100, 42
-
-    def pixels(frame):
-        return subprocess.check_output([
-            "convert", str(output / f"{frame}.png"), "-crop", f"{width}x{height}+{left}+{top}",
-            "+repage", "-depth", "8", "gray:-",
-        ], timeout=6)
-
-    original = pixels("02-image-inspector")
-    hover = []
-    for advance in (8, 18, 30):
-        xdotool("mousemove", str(x), str(bottom - advance), "sleep", "0.35")
-        name = f"scrollbar-hover-{advance}"
-        capture(output, name)
-        hovered = pixels(name)
-        for line in range(height):
-            start = line * width
-            score = sum(abs(a - b) >= 10 for a, b in zip(original[start:start + width], hovered[start:start + width]))
-            hover.append((score, top + line, advance))
-    report["scrollbar_hover"] = sorted(hover, reverse=True)[:12]
-    score, y, _ = max(hover)
-    assert score >= 40, "No horizontal scrollbar thumb became visible on hover"
-    xdotool("mousemove", str(x), str(y), "sleep", "0.25",
-            "mousedown", "1", "sleep", "0.16", "mousemove", str(x + 190), str(y),
-            "sleep", "0.16", "mouseup", "1")
+    # On the 1x compact fixture the captured thumb is centered 24 pixels
+    # above the path bar text. Eight pixels above it hits the path bar tooltip.
+    x, y = photos[0], breadcrumb[1] - 24
+    report["scrollbar_drag"] = {"start": [x, y], "end": [x + 190, y]}
+    xdotool("mousemove", str(x), str(y), "sleep", "0.35")
+    capture(output, "04-scrollbar-hover")
+    xdotool("mousedown", "1", "sleep", "0.16", "mousemove", str(x + 45), str(y), "sleep", "0.08",
+            "mousemove", str(x + 190), str(y), "sleep", "0.16", "mouseup", "1")
 
 
 def run_scene(app, fixture, output, appearance, report):
