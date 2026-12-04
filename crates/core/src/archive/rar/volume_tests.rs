@@ -663,6 +663,43 @@ fn rar4_sets_fail_on_a_swapped_duplicated_or_cut_volume() {
     }
 }
 
+/// Old-style names (`.rar`, `.r00`, `.r01`...) are found the same way: a
+/// missing middle or first volume is named, and the chosen file opens.
+#[test]
+fn rar4_sets_name_a_missing_volume_and_open_with_the_chosen_file() {
+    let scratch = Scratch::new();
+    let members = set_members();
+    let volumes = write_set(
+        &scratch.0.join("old.rar"),
+        ArchiveVersion::Rar29,
+        16 * 1024,
+        &members,
+        |builder| builder,
+    );
+    assert_eq!(name(&volumes[1]), "old.r00");
+    let elsewhere = scratch.0.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let moved = elsewhere.join("second.bin");
+    fs::rename(&volumes[1], &moved).unwrap();
+    let error = open(&volumes[2]).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::MissingSidecar { kind, reference, .. }
+            if kind == "volume 2" && *reference == "old.r00"),
+        "{error:?}"
+    );
+    let snapshot = open_choosing(&volumes[2], &[("old.r00", &moved)]).unwrap();
+    assert_eq!(extracted(&snapshot), expected(&members));
+
+    fs::rename(&moved, &volumes[1]).unwrap();
+    fs::rename(&volumes[0], elsewhere.join("first.bin")).unwrap();
+    let error = open(&volumes[1]).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::MissingSidecar { kind, reference, .. }
+            if kind == "volume 1" && *reference == "old.rar"),
+        "{error:?}"
+    );
+}
+
 type Created = Result<super::super::CreatedArchive, ArchiveError>;
 
 /// Write the sample folder as a volume set of `volume` bytes per volume.
