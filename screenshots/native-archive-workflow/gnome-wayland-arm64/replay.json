@@ -1,0 +1,32 @@
+{
+  "source_commit": "42f96c50aa36a2798607625b08d8dc274684c001",
+  "desktop": "GNOME",
+  "platform": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39",
+  "status": "passed",
+  "steps": {
+    "file_menu": {
+      "command": "Open archive",
+      "input": "Alt+F and XTEST click"
+    },
+    "open_picker": {
+      "provider": "org.stokaro.arcforge",
+      "caption": "Open archive",
+      "role": "dialog"
+    },
+    "preview_clipboard_bytes": 36,
+    "preview_focus_and_selection_restored": true,
+    "save_picker": {
+      "provider": "org.stokaro.arcforge",
+      "caption": "Save ZIP As",
+      "role": "dialog"
+    },
+    "cancel_preserved_edit_and_source": true,
+    "saved_verified_entry_bytes": 36,
+    "source_unchanged": true
+  },
+  "frames": [
+    "01-file-menu"
+  ],
+  "last_stage": "01-file-menu",
+  "last_text": "dec4 17:33 os \u00b0 arcforge - a x file edit view go help new archive... ctrl+n d fil 1 extract ih) it} bb view~ q gb inspector open archive... ctrl+o en recent > open by path... \u00bbse archive eve saved rena archive a e archive 7 save save a: a ac archive e 00 a g add fol add file: pr d file here. drop an \u2018ck he pen odate fi di det open archive. ale cleanup. new archive. filenai e encoding. onvert filenai e: zip write limit settin; ctrl+c mma ance! >perati qn wu open ile into the w 0."
+}
