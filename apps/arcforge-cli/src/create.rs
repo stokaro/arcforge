@@ -13,10 +13,10 @@ use arcforge_core::archive::sevenz::{
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
-    CreateCompression, CreateFormat, CreateOptions, InputLimits, NewArchiveEncryption,
-    StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation,
-    create_archive_batch, create_archive_encrypted, escape_display, plan_create_batch,
-    plan_new_archive_inputs,
+    CreateCompression, CreateFormat, CreateOptions, CreatePhase, CreateProgress, InputLimits,
+    NewArchiveEncryption, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
+    ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation, create_archive_batch,
+    create_archive_encrypted, escape_display, plan_create_batch, plan_new_archive_inputs,
 };
 
 use super::password::{self, PasswordSource};
@@ -95,6 +95,22 @@ pub(super) fn run(args: &[OsString]) -> Output {
         Destination::Combined(path) => combined(&request, path),
         Destination::Separate(directory) => separate(&request, directory),
     }
+}
+
+/// A new archive or volume set shows its progress as a save does: the
+/// entries written with their bytes, then those read back and checked.
+fn report_creation(sink: &WorkProgressSink, sample: CreateProgress) {
+    let phase = match sample.phase {
+        CreatePhase::Writing => WorkPhase::Writing,
+        CreatePhase::Verifying => WorkPhase::CheckingWritten,
+        CreatePhase::Publishing => return,
+    };
+    sink.report(WorkProgress::step(
+        phase,
+        sample.entries_done,
+        sample.entries_total,
+        sample.bytes_done,
+    ));
 }
 
 fn combined(request: &Request, output: &Path) -> Output {
@@ -190,15 +206,26 @@ fn combined(request: &Request, output: &Path) -> Output {
         Ok(encryption) => encryption,
         Err(output) => return output,
     };
-    match create_archive_encrypted(
+    let volumes = matches!(
+        &request.options.format,
+        CreateFormat::Rar(rar) if rar.volume_size.is_some()
+    );
+    let progress = super::work_progress::WorkLine::new(if volumes {
+        "Creating the volume set"
+    } else {
+        "Creating the archive"
+    });
+    let created = create_archive_encrypted(
         &sources,
         output,
         &request.options,
         encryption.as_ref(),
         &request.limits,
         &cancel,
-        &mut |_| {},
-    ) {
+        &mut |sample| report_creation(progress.sink(), sample),
+    );
+    drop(progress);
+    match created {
         Ok(created) if request.json => json_output(&serde_json::json!({
             "kind": "create",
             "data": {

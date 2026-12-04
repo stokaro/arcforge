@@ -746,7 +746,10 @@ would write one file over the first part, is turned off with that reason. `arcfo
 (`.001` on, with no limit on their count) or a joined file through a stage, checking every length and the SHA-256 before
 any output appears. Every part is flushed to stable storage before any is
 published, once all are written, with one full flush (on macOS the drive's
-cache too) for the whole split rather than one per part. With `--json` the report lists the files `written` and
+cache too) for the whole split rather than one per part. Like a save, both
+show on a terminal the parts written with their bytes and then those read
+back, as `create` does for a new archive or volume set, and Ctrl+C stops
+them at the next check, removes the stage and publishes nothing. With `--json` the report lists the files `written` and
 `read`, and `create --volume-size --json` the set's `volumes`, each as
 `display_path` and `native_path` (`encoding` and `hex`), as the inventory's
 `source` is, so a script can pass back a name that is not UTF-8.

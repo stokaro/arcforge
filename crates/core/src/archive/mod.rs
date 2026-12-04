@@ -99,7 +99,7 @@ pub use source::{
     Detection, Interpretation, OpenRequest, SidecarPolicy, SidecarReference, SourceLocation,
     TraversalBudget, TraversalLimits,
 };
-pub use split_join::{SplitProgress, SplitReport, join_parts, split_file};
+pub use split_join::{SplitReport, join_parts, split_file};
 pub use utf8::*;
 pub use work_progress::{WorkPhase, WorkProgress, WorkProgressSink};
 pub use zip_metadata::{

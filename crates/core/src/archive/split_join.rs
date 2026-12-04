@@ -26,17 +26,9 @@ use super::free_space::{self, CHECK_INTERVAL};
 use super::provider::{SourceStamp, StagingZip};
 use super::source::split::{SplitName, open_split};
 use super::source::{FileKey, ReadSource, SidecarPolicy, TraversalBudget, TraversalLimits};
-use super::{ArchiveError, CancellationToken};
+use super::{ArchiveError, CancellationToken, WorkPhase, WorkProgressSink};
 
 const CHUNK: usize = 1 << 20;
-
-/// Bytes done of bytes to do, in the phase reported.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub struct SplitProgress {
-    pub verifying: bool,
-    pub done: u64,
-    pub total: u64,
-}
 
 /// What a split or a join wrote.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -98,6 +90,7 @@ impl Guarded {
 
 /// Read a staged file back: its length and SHA-256 must be what was
 /// written, and `hasher` takes its bytes for a check across files.
+/// `progress` is told the bytes read so far.
 fn read_back(
     staging: &StagingZip<'_>,
     name: &Path,
@@ -121,7 +114,7 @@ fn read_back(
         }
         hasher.update(&buffer[..count]);
         read += count as u64;
-        progress(count as u64);
+        progress(read);
     }
     if read != length {
         return Err(ArchiveError::InvalidArchive(format!(
@@ -134,13 +127,15 @@ fn read_back(
 
 /// Split `input` into parts of `part_size` bytes named `base.001`,
 /// `base.002` and on, beside `base`. As 7-Zip names them, `base.1000`
-/// follows `base.999`; the part count has no limit.
+/// follows `base.999`; the part count has no limit. `progress` counts the
+/// parts as a save counts entries: written, with the bytes written, and
+/// then read back and checked, with the bytes read.
 pub fn split_file(
     input: &Path,
     base: &Path,
     part_size: u64,
     cancel: &CancellationToken,
-    progress: &mut dyn FnMut(SplitProgress),
+    progress: &WorkProgressSink,
 ) -> Result<SplitReport, ArchiveError> {
     if part_size == 0 {
         return Err(ArchiveError::Unsupported(
@@ -182,7 +177,7 @@ pub fn split_file(
     let mut buffer = vec![0_u8; CHUNK];
     let mut staged = Vec::with_capacity(leaves.len());
     let mut done = 0_u64;
-    for leaf in &leaves {
+    for (index, leaf) in leaves.iter().enumerate() {
         let length = part_size.min(total - done);
         let mut output = Guarded::new(staging.create_named(leaf)?);
         let mut left = length;
@@ -197,11 +192,7 @@ pub fn split_file(
             output.write_all(&buffer[..count])?;
             left -= count as u64;
             done += count as u64;
-            progress(SplitProgress {
-                verifying: false,
-                done,
-                total,
-            });
+            progress.step(WorkPhase::Writing, index as u64, count_parts(&leaves), done);
         }
         // The identity is taken once the part is written, from the handle
         // written through, and the handle closed: FAT on macOS numbers an
@@ -229,10 +220,16 @@ pub fn split_file(
         }
         crate::durable::sync_in_turn(&file, index + 1 == staged.len())?;
     }
+    progress.step(
+        WorkPhase::Writing,
+        count_parts(&leaves),
+        count_parts(&leaves),
+        done,
+    );
     let digest = hasher.finalize();
     let mut check = Sha256::new();
     let mut verified = 0_u64;
-    for (leaf, key, length) in &staged {
+    for (index, (leaf, key, length)) in staged.iter().enumerate() {
         read_back(
             &staging,
             leaf,
@@ -240,16 +237,23 @@ pub fn split_file(
             *length,
             &mut check,
             cancel,
-            &mut |count| {
-                verified += count;
-                progress(SplitProgress {
-                    verifying: true,
-                    done: verified,
-                    total,
-                });
+            &mut |read| {
+                progress.step(
+                    WorkPhase::CheckingWritten,
+                    index as u64,
+                    count_parts(&leaves),
+                    verified + read,
+                );
             },
         )?;
+        verified += length;
     }
+    progress.step(
+        WorkPhase::CheckingWritten,
+        count_parts(&leaves),
+        count_parts(&leaves),
+        verified,
+    );
     if check.finalize() != digest {
         return Err(ArchiveError::InvalidArchive(
             "the parts read back do not hash to the file that was split".into(),
@@ -277,14 +281,20 @@ pub fn split_file(
     })
 }
 
+fn count_parts<T>(parts: &[T]) -> u64 {
+    parts.len() as u64
+}
+
 /// Join the numbered parts that `part` belongs to into `destination`, a
 /// new file. The parts are found beside `part`, or as `sidecars` allows.
+/// `progress` counts the parts read into the file with the bytes written,
+/// and then the one file read back and checked with the bytes read.
 pub fn join_parts(
     part: &Path,
     destination: &Path,
     sidecars: Option<&SidecarPolicy>,
     cancel: &CancellationToken,
-    progress: &mut dyn FnMut(SplitProgress),
+    progress: &WorkProgressSink,
 ) -> Result<SplitReport, ArchiveError> {
     let name = SplitName::parse(part).ok_or_else(|| {
         ArchiveError::Unsupported(format!(
@@ -301,6 +311,17 @@ pub fn join_parts(
     );
     let joined = open_split(part, &name, sidecars, &budget)?;
     let total = joined.len();
+    // Where each part ends in the joined bytes, to count the parts read.
+    let ends: Vec<u64> = joined
+        .parts()
+        .files()
+        .iter()
+        .scan(0_u64, |end, file| {
+            *end += file.len();
+            Some(*end)
+        })
+        .collect();
+    let parts_read = |done: u64| ends.iter().take_while(|end| **end <= done).count() as u64;
     let target =
         DestinationParent::open_file(destination, "choose a new file for the joined parts")?;
     free_space::check_needed(free_space::volume_space(&target.parent), total)?;
@@ -322,11 +343,12 @@ pub fn join_parts(
         hasher.update(&buffer[..count]);
         output.write_all(&buffer[..count])?;
         done += count as u64;
-        progress(SplitProgress {
-            verifying: false,
+        progress.step(
+            WorkPhase::Writing,
+            parts_read(done),
+            count_parts(&ends),
             done,
-            total,
-        });
+        );
     }
     // Taken once written, through the handle written: see split_file.
     let file = output.finish();
@@ -336,7 +358,6 @@ pub fn join_parts(
     joined.check_unchanged()?;
     let digest = hasher.finalize();
     let mut check = Sha256::new();
-    let mut verified = 0_u64;
     read_back(
         &staging,
         &leaf,
@@ -344,15 +365,9 @@ pub fn join_parts(
         total,
         &mut check,
         cancel,
-        &mut |count| {
-            verified += count;
-            progress(SplitProgress {
-                verifying: true,
-                done: verified,
-                total,
-            });
-        },
+        &mut |read| progress.step(WorkPhase::CheckingWritten, 0, 1, read),
     )?;
+    progress.step(WorkPhase::CheckingWritten, 1, 1, total);
     if check.finalize() != digest {
         return Err(ArchiveError::InvalidArchive(
             "the joined file read back does not hash to its parts".into(),

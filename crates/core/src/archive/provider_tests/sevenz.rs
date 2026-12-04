@@ -481,7 +481,7 @@ fn a_7z_split_into_numbered_parts_opens_from_any_part() {
         &folder.join("Notes.7z"),
         (bytes.len() as u64).div_ceil(3),
         &cancel,
-        &mut |_| {},
+        &crate::archive::WorkProgressSink::default(),
     )
     .unwrap();
     let parts: Vec<std::path::PathBuf> = report.written.iter().map(Into::into).collect();

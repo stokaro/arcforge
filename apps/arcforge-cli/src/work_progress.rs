@@ -1,6 +1,7 @@
 //! Progress of user-started work over an opened archive (a filename
 //! review, a UTF-8 conversion check, a listing export, a cleanup review or
-//! a save), on stderr when it is a terminal.
+//! a save), and of a new archive, a split or a join, on stderr when it is
+//! a terminal.
 
 use std::io::{self, IsTerminal, Write};
 use std::sync::Arc;
@@ -26,6 +27,11 @@ pub(crate) struct WorkLine {
 impl WorkLine {
     /// A line for the work `action` names, as in "Exporting the listing".
     pub(crate) fn new(action: &'static str) -> Self {
+        Self::counting(action, "entries")
+    }
+
+    /// A line for work that counts `unit`, as a split counts "parts".
+    pub(crate) fn counting(action: &'static str, unit: &'static str) -> Self {
         let shown = Arc::new(AtomicUsize::new(0));
         if !io::stderr().is_terminal() {
             return Self {
@@ -40,8 +46,10 @@ impl WorkLine {
                 if started.elapsed() < QUIET_START {
                     return;
                 }
-                let (line, width) =
-                    rewrite(shown.load(Ordering::Relaxed), &status(action, &sample));
+                let (line, width) = rewrite(
+                    shown.load(Ordering::Relaxed),
+                    &status(action, unit, &sample),
+                );
                 let mut stderr = io::stderr().lock();
                 let _ = stderr.write_all(line.as_bytes());
                 let _ = stderr.flush();
@@ -72,22 +80,22 @@ impl Drop for WorkLine {
     }
 }
 
-fn status(action: &str, sample: &WorkProgress) -> String {
+fn status(action: &str, unit: &str, sample: &WorkProgress) -> String {
     let (done, total) = (sample.done, sample.total);
     match sample.phase {
         WorkPhase::Verifying => format!("{action}… verifying entry headers"),
-        WorkPhase::Entries => format!("{action}… {done} of {total} entries"),
-        WorkPhase::Checking => format!("{action}… checking {done} of {total} entries"),
+        WorkPhase::Entries => format!("{action}… {done} of {total} {unit}"),
+        WorkPhase::Checking => format!("{action}… checking {done} of {total} {unit}"),
         // A writer that reports its bytes only at the end shows none.
         WorkPhase::Writing if sample.bytes == 0 => {
-            format!("{action}… writing {done} of {total} entries")
+            format!("{action}… writing {done} of {total} {unit}")
         }
         WorkPhase::Writing => format!(
-            "{action}… writing {done} of {total} entries, {:.1} MiB",
+            "{action}… writing {done} of {total} {unit}, {:.1} MiB",
             sample.bytes as f64 / (1024.0 * 1024.0)
         ),
         WorkPhase::CheckingWritten => {
-            format!("{action}… verifying {done} of {total} written entries")
+            format!("{action}… verifying {done} of {total} written {unit}")
         }
     }
 }
@@ -99,16 +107,21 @@ mod tests {
     #[test]
     fn status_names_the_work_and_how_far_it_is() {
         assert_eq!(
-            status("Exporting the listing", &WorkProgress::entries(5, 10)),
+            status(
+                "Exporting the listing",
+                "entries",
+                &WorkProgress::entries(5, 10)
+            ),
             "Exporting the listing… 5 of 10 entries"
         );
         assert_eq!(
-            status("Checking filenames", &WorkProgress::verifying()),
+            status("Checking filenames", "entries", &WorkProgress::verifying()),
             "Checking filenames… verifying entry headers"
         );
         assert_eq!(
             status(
                 "Saving the archive",
+                "entries",
                 &WorkProgress::step(WorkPhase::Writing, 3, 10, 5 * 1024 * 1024 / 2)
             ),
             "Saving the archive… writing 3 of 10 entries, 2.5 MiB"
@@ -116,6 +129,7 @@ mod tests {
         assert_eq!(
             status(
                 "Saving the archive",
+                "entries",
                 &WorkProgress::step(WorkPhase::Writing, 3, 10, 0)
             ),
             "Saving the archive… writing 3 of 10 entries"
@@ -123,9 +137,19 @@ mod tests {
         assert_eq!(
             status(
                 "Saving the archive",
+                "entries",
                 &WorkProgress::step(WorkPhase::CheckingWritten, 9, 10, 0)
             ),
             "Saving the archive… verifying 9 of 10 written entries"
+        );
+        // A split counts its parts.
+        assert_eq!(
+            status(
+                "Splitting the file",
+                "parts",
+                &WorkProgress::step(WorkPhase::Writing, 2, 7, 3 * 1024 * 1024)
+            ),
+            "Splitting the file… writing 2 of 7 parts, 3.0 MiB"
         );
     }
 }

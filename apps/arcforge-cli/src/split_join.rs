@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use arcforge_core::archive::{
-    CancellationToken, SidecarPolicy, SidecarReference, SplitReport, join_parts, split_file,
+    SidecarPolicy, SidecarReference, SplitReport, join_parts, split_file,
 };
 
 use super::{Output, archive_error, escape_display, json_output, usage_error};
@@ -73,13 +73,16 @@ pub(super) fn run(command: &str, args: &[OsString]) -> Output {
     let Some(input) = input else {
         return usage_error(&format!("{command} needs an input file"));
     };
-    let cancel = CancellationToken::new();
+    // Ctrl+C stops the work at its next check, which removes the stage
+    // and publishes no part.
+    let cancel = super::interrupt::cancellation();
     let result = if command == "split" {
         let Some(part_size) = part_size else {
             return usage_error("split needs --part-size SIZE");
         };
         let base = output.unwrap_or_else(|| input.clone());
-        split_file(&input, &base, part_size, &cancel, &mut |_| {})
+        let progress = super::work_progress::WorkLine::counting("Splitting the file", "parts");
+        split_file(&input, &base, part_size, &cancel, progress.sink())
     } else {
         let Some(output) = output else {
             return usage_error("join needs --output FILE, a new file");
@@ -91,7 +94,8 @@ pub(super) fn run(command: &str, args: &[OsString]) -> Output {
             }
             policy
         });
-        join_parts(&input, &output, policy.as_ref(), &cancel, &mut |_| {})
+        let progress = super::work_progress::WorkLine::counting("Joining the parts", "parts");
+        join_parts(&input, &output, policy.as_ref(), &cancel, progress.sink())
     };
     match result {
         Ok(report) if json => json_output(&serde_json::json!({

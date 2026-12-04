@@ -159,7 +159,7 @@ fn every_publication(folder: &Path, case: &str) {
         &parts,
         30_000,
         &CancellationToken::new(),
-        &mut |_| {},
+        &WorkProgressSink::default(),
     )
     .unwrap_or_else(|e| panic!("{case} split: {e}"));
     assert_eq!(split.written.len(), 3, "{case}");
@@ -169,7 +169,7 @@ fn every_publication(folder: &Path, case: &str) {
         &joined,
         None,
         &CancellationToken::new(),
-        &mut |_| {},
+        &WorkProgressSink::default(),
     )
     .unwrap_or_else(|e| panic!("{case} join: {e}"));
     assert_eq!(

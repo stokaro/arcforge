@@ -7,7 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::super::{
-    ArchiveError, CancellationToken, SplitProgress, join_parts, preview_entry, split_file,
+    ArchiveError, CancellationToken, WorkPhase, WorkProgressSink, join_parts, preview_entry,
+    split_file,
 };
 use super::tests::{Scratch, fixture, names, open, sha256};
 
@@ -24,7 +25,7 @@ fn three_parts(scratch: &Scratch, base: impl AsRef<Path>) -> Vec<PathBuf> {
         &scratch.0.join(base),
         size.div_ceil(3),
         &CancellationToken::new(),
-        &mut |_| {},
+        &WorkProgressSink::default(),
     )
     .expect("split the fixture");
     fs::remove_file(&input).unwrap();
@@ -131,7 +132,7 @@ fn a_missing_part_whose_name_is_not_utf8_can_be_chosen() {
         &scratch.0.join(OsStr::from_bytes(b"again-\xfe.rar")),
         1 << 20,
         &CancellationToken::new(),
-        &mut |_| {},
+        &WorkProgressSink::default(),
     )
     .unwrap();
     let json = serde_json::to_value(&report).unwrap();
@@ -198,7 +199,7 @@ fn parts_of(scratch: &Scratch, size: u64) -> Vec<PathBuf> {
         &scratch.0.join("Notes.rar"),
         size,
         &CancellationToken::new(),
-        &mut |_| {},
+        &WorkProgressSink::default(),
     )
     .expect("split the fixture");
     fs::remove_file(&input).unwrap();
@@ -244,7 +245,7 @@ fn a_split_of_many_parts_asks_for_one_full_flush() {
         &scratch.0.join("parts.bin"),
         512,
         &CancellationToken::new(),
-        &mut |_| {},
+        &WorkProgressSink::default(),
     )
     .unwrap();
     let after = crate::durable::FULL_SYNCS.with(std::cell::Cell::get);
@@ -287,7 +288,7 @@ fn part_numbers_past_999_widen_as_7_zip_writes_them() {
         &joined,
         None,
         &CancellationToken::new(),
-        &mut |_| {},
+        &WorkProgressSink::default(),
     )
     .unwrap();
     assert_eq!(
@@ -462,33 +463,60 @@ fn joining_checks_every_length_and_hash_and_never_replaces_a_file() {
     let scratch = Scratch::new();
     let parts = three_parts(&scratch, "Notes.rar");
     let joined = scratch.0.join("Joined.rar");
-    let mut phases = Vec::new();
-    let report = join_parts(
-        &parts[1],
-        &joined,
-        None,
-        &CancellationToken::new(),
-        &mut |progress: SplitProgress| phases.push(progress.verifying),
-    )
-    .unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = {
+        let seen = std::sync::Arc::clone(&seen);
+        WorkProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+    };
+    let report = join_parts(&parts[1], &joined, None, &CancellationToken::new(), &sink).unwrap();
     assert_eq!(
         fs::read(&joined).unwrap(),
         fs::read(fixture(SOURCE)).unwrap()
     );
     assert_eq!(report.read.len(), 3);
-    assert!(phases.contains(&false) && phases.contains(&true));
+    // The three parts are read into the file, which is then read back;
+    // the sink passes a phase's first report at once.
+    let seen = seen.lock().unwrap();
+    let phases: Vec<_> = seen.iter().map(|sample| sample.phase).collect();
+    let checking = phases
+        .iter()
+        .position(|phase| *phase == WorkPhase::CheckingWritten)
+        .unwrap();
+    assert!(checking > 0, "{phases:?}");
+    assert!(
+        phases[..checking]
+            .iter()
+            .all(|phase| *phase == WorkPhase::Writing)
+    );
+    assert!(
+        seen[..checking]
+            .iter()
+            .all(|sample| sample.total == 3 && sample.done <= 3 && sample.bytes <= report.bytes)
+    );
+    assert!(
+        seen[checking..]
+            .iter()
+            .all(|sample| sample.phase == WorkPhase::CheckingWritten
+                && sample.total == 1
+                && sample.bytes <= report.bytes)
+    );
+    drop(seen);
     let again = join_parts(
         &parts[0],
         &joined,
         None,
         &CancellationToken::new(),
-        &mut |_| {},
+        &WorkProgressSink::default(),
     );
     assert!(matches!(again, Err(ArchiveError::DestinationExists(_))));
     // Cancelling leaves no output and no stage.
     let cancel = CancellationToken::new();
     let other = scratch.0.join("Other.rar");
-    let canceled = join_parts(&parts[0], &other, None, &cancel, &mut |_| cancel.cancel());
+    let canceling = {
+        let cancel = cancel.clone();
+        WorkProgressSink::new(move |_| cancel.cancel())
+    };
+    let canceled = join_parts(&parts[0], &other, None, &cancel, &canceling);
     assert_eq!(canceled.unwrap_err(), ArchiveError::Cancelled);
     let mut left: Vec<_> = fs::read_dir(&scratch.0)
         .unwrap()
@@ -517,17 +545,27 @@ fn splitting_refuses_an_existing_part_and_leaves_nothing_on_cancel() {
         &input,
         4_000,
         &CancellationToken::new(),
-        &mut |_| {},
+        &WorkProgressSink::default(),
     );
     assert!(matches!(split, Err(ArchiveError::DestinationExists(_))));
     assert_eq!(fs::read(scratch.0.join("input.rar.002")).unwrap(), b"kept");
     fs::remove_file(scratch.0.join("input.rar.002")).unwrap();
     let cancel = CancellationToken::new();
-    let split = split_file(&input, &input, 4_000, &cancel, &mut |_| cancel.cancel());
+    let canceling = {
+        let cancel = cancel.clone();
+        WorkProgressSink::new(move |_| cancel.cancel())
+    };
+    let split = split_file(&input, &input, 4_000, &cancel, &canceling);
     assert_eq!(split.unwrap_err(), ArchiveError::Cancelled);
     assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
     assert!(matches!(
-        split_file(&input, &input, 0, &CancellationToken::new(), &mut |_| {}),
+        split_file(
+            &input,
+            &input,
+            0,
+            &CancellationToken::new(),
+            &WorkProgressSink::default()
+        ),
         Err(ArchiveError::Unsupported(_))
     ));
 }
@@ -542,15 +580,11 @@ fn an_input_rewritten_in_place_while_it_is_split_writes_no_part() {
     let input = scratch.0.join("input.rar");
     fs::copy(fixture(SOURCE), &input).unwrap();
     let length = fs::metadata(&input).unwrap().len();
-    let mut rewritten = false;
-    let split = split_file(
-        &input,
-        &input,
-        length.div_ceil(3),
-        &CancellationToken::new(),
-        &mut |_| {
-            if !rewritten {
-                rewritten = true;
+    let rewritten = std::sync::atomic::AtomicBool::new(false);
+    let rewrite = {
+        let input = input.clone();
+        WorkProgressSink::new(move |_| {
+            if !rewritten.swap(true, std::sync::atomic::Ordering::Relaxed) {
                 // Same length, same file, other bytes where the first part
                 // was already read from: the parts would no longer make it.
                 let mut file = fs::OpenOptions::new().write(true).open(&input).unwrap();
@@ -558,7 +592,14 @@ fn an_input_rewritten_in_place_while_it_is_split_writes_no_part() {
                 file.write_all(&[0x5a; 16]).unwrap();
                 file.sync_all().unwrap();
             }
-        },
+        })
+    };
+    let split = split_file(
+        &input,
+        &input,
+        length.div_ceil(3),
+        &CancellationToken::new(),
+        &rewrite,
     );
     assert_eq!(split.unwrap_err(), ArchiveError::SourceChanged);
     assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);

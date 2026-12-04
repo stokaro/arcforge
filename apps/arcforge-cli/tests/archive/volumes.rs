@@ -409,3 +409,61 @@ fn a_file_named_like_a_part_keeps_its_errors_and_open_as_chooses() {
     let ample = cli("list", &first, &["--max-read-bytes", "1000000", "--json"]);
     assert!(ample.status.success(), "{ample:?}");
 }
+
+/// Ctrl+C during `split` stops it at its next check: the stage beside the
+/// parts is removed, no part is published, and the command ends by the
+/// signal, which a shell reports as exit status 130 (#84).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn an_interrupted_split_leaves_no_stage_and_no_part() {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new();
+    let folder = fixture.0.join("split");
+    fs::create_dir(&folder).unwrap();
+    let input = folder.join("large.bin");
+    // Sparse: the split reads and writes it all, a part at a time.
+    fs::File::create(&input)
+        .unwrap()
+        .set_len(768 << 20)
+        .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["split".as_ref(), input.as_os_str()])
+        .args(["--part-size", "1MiB"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let writing = || {
+        fs::read_dir(&folder).unwrap().flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".arcforge-save-")
+                && fs::read_dir(entry.path()).is_ok_and(|mut parts| parts.next().is_some())
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while !writing() {
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut stderr = String::new();
+            std::io::Read::read_to_string(child.stderr.as_mut().unwrap(), &mut stderr).unwrap();
+            panic!("the split ended before it wrote a part: {status} {stderr}");
+        }
+        assert!(Instant::now() < deadline, "no stage appeared");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    rustix::process::kill_process(
+        rustix::process::Pid::from_child(&child),
+        rustix::process::Signal::INT,
+    )
+    .unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.signal(), Some(2), "{status}");
+    let left: Vec<_> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["large.bin"], "a stage or a part was left behind");
+}

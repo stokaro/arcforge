@@ -1,6 +1,6 @@
 //! How far work the user started over an opened archive has come: a
 //! filename review, a UTF-8 conversion check, a listing export, a cleanup
-//! review or a save. The user waits for it and can cancel it, so it has no
+//! review or a save, and a split or a join of numbered parts. The user waits for it and can cancel it, so it has no
 //! entry or time limit of its own and reports its progress instead.
 
 use std::fmt;
@@ -24,9 +24,10 @@ pub enum WorkPhase {
     /// A save checking the entries it keeps before it writes anything.
     Checking,
     /// A save writing its entries to a private stage beside the
-    /// destination.
+    /// destination, or a split or a join writing its parts or file there.
     Writing,
-    /// A save reading the stage it wrote back and checking each entry.
+    /// A save reading the stage it wrote back and checking each entry, or
+    /// a split or a join reading back what it wrote.
     CheckingWritten,
 }
 
@@ -34,7 +35,7 @@ pub enum WorkPhase {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct WorkProgress {
     pub phase: WorkPhase,
-    /// Entries done in this phase.
+    /// Entries done in this phase; parts for a split or a join.
     pub done: u64,
     /// The entries this phase goes through; zero while verifying.
     pub total: u64,
