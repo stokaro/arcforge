@@ -136,15 +136,17 @@ Options:
   --max-read-bytes N         Maximum physical archive read bytes of the whole command
   --time-limit-seconds N     Cooperative deadline of the whole command
                              Without these options a command has no entry, size, read
-                             or time limit, a ZIP create and a ZIP save included; test
-                             and hash read at most four times the archive plus 8 GiB.
-                             Ctrl+C stops a command. A RAR or TAR edit has no limit,
-                             and the five options do not apply to it. Every command
-                             that opens an archive accepts --max-entries,
+                             or time limit, every create and save included; test and
+                             hash read at most four times the archive plus 8 GiB.
+                             Ctrl+C stops a command. A ZIP, RAR, TAR or 7z create or
+                             save honors the options given; a RAR, TAR or 7z write
+                             counts the archive bytes it reads from its source and
+                             from the archive it writes, read back to check it. Every
+                             command that opens an archive accepts --max-entries,
                              --max-read-bytes and --time-limit-seconds; a read or time
                              limit is one budget for the open, with every --inner
                              layer, and the work after it
-  --zip-write-limits NAME    Limits of a ZIP create or save (create, edit commands,
+  --zip-write-limits NAME    Limits of a ZIP create or save only (create, edit commands,
                              portable-cleanup): no-limits (default), standard (100,000
                              entries, 1 GiB per entry, 4 GiB in total, 8 GiB of reads,
                              five minutes) or large-archives (any number of entries,
@@ -591,6 +593,9 @@ struct ArchiveOptions {
     expected_rewrite: Option<String>,
     limits: ArchiveLimits,
     stream_limits: StreamLimits,
+    /// The ZIP write profile `--zip-write-limits` chose, the base of
+    /// `stream_limits`; it applies to a ZIP save only.
+    zip_profile: Option<ZipWriteProfile>,
     /// The read and time limits a script set for the whole command.
     budget: ScriptBudget,
     /// What is left of `budget` once the archive is open.
@@ -1422,6 +1427,7 @@ fn archive_options(
         expected_rewrite,
         limits,
         stream_limits,
+        zip_profile,
         budget,
         remaining: Remaining::default(),
         format,
@@ -2954,7 +2960,7 @@ impl ArchiveOptions {
             snapshot,
             edits,
             self.save_target(),
-            &self.stream_limits,
+            self.save_limits(snapshot)?,
             cancel,
         )
     }
@@ -2969,10 +2975,22 @@ impl ArchiveOptions {
             snapshot,
             edits,
             self.save_target(),
-            &self.stream_limits,
+            self.save_limits(snapshot)?,
             cancel,
             self.expected_rewrite.as_deref(),
         )
+    }
+
+    /// The limits of a save of `snapshot`: the ones the command set. Every
+    /// format honors the --max-* options, but a ZIP write profile is for a
+    /// ZIP only, so another format refuses it rather than take its limits.
+    fn save_limits(&self, snapshot: &ArchiveSnapshot) -> Result<&StreamLimits, ArchiveError> {
+        if self.zip_profile.is_some() && snapshot.capabilities().provider != "zip" {
+            return Err(ArchiveError::Unsupported(format!(
+                "{ZIP_WRITE_LIMITS} applies to a ZIP save, and this archive is not a ZIP; a --max-* option sets a limit on any save"
+            )));
+        }
+        Ok(&self.stream_limits)
     }
 
     /// The validated destination of delete, rename and convert-filenames.

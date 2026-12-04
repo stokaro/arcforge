@@ -194,7 +194,8 @@ change is staged in a protected folder on the same mount, or blocked with
 New Archive and `create --format tar|tar.gz|tar.xz|...` write files and
 folders in PAX (the default), GNU or USTAR, raw or in gzip, zlib, bzip2, XZ,
 Zstandard, Brotli or lzip at the stream's levels. A new TAR has no write
-limits: it shows progress and Stop cancels it. The writer reads each file
+limits unless the CLI's `--max-*` or `--time-limit-seconds` options set some:
+it shows progress and Stop cancels it. The writer reads each file
 again against the plan, stops before it would use the destination's
 free-space reserve, and reads the stage back before publishing it: names, kinds, sizes
 and the CRC-32 of each file's data, the end marker, no trailing data and the
@@ -254,7 +255,10 @@ back, with the TAR bytes before compression, in the desktop status line and
 the CLI progress line ("Saving the archive… writing 1200 of 5000 entries,
 12.3 MiB"). The source is checked as it is copied, so a TAR save has no
 separate check step. Cancellation, a full disk or a source replaced before
-publication leave the source unchanged and no stage behind.
+publication leave the source unchanged and no stage behind. A save has no
+limits unless the CLI's `--max-*` or `--time-limit-seconds` options set
+some; the bytes read from the source and from the stage read back count as
+archive reads, compressed bytes for a compressed TAR.
 
 ## Desktop and CLI
 

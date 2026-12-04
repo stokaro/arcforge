@@ -356,7 +356,8 @@ impl ArchiveSession for TarSession {
         .map(|reason| format!("this TAR archive cannot be edited: {reason}"))
     }
 
-    fn save_limits(&self, _requested: &StreamLimits) -> StreamLimits {
+    /// The ZIP write profile does not cover this save.
+    fn save_limits(&self, _profile: &StreamLimits) -> StreamLimits {
         StreamLimits::user_started()
     }
 
@@ -378,7 +379,7 @@ impl ArchiveSession for TarSession {
         edits: ArchiveEdits<'_>,
         destination: &Path,
         publication: Publication,
-        _limits: &StreamLimits,
+        limits: &StreamLimits,
         cancel: &CancellationToken,
         review: Option<&ReviewRewrite<'_>>,
         progress: &WorkProgressSink,
@@ -389,6 +390,7 @@ impl ArchiveSession for TarSession {
             edits,
             destination,
             publication,
+            limits,
             cancel,
             review,
             progress,

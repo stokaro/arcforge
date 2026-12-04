@@ -2128,6 +2128,9 @@ mod rar;
 #[path = "archive/tar.rs"]
 mod tar;
 
+#[path = "archive/write_limits.rs"]
+mod write_limits;
+
 #[path = "archive/volumes.rs"]
 mod volumes;
 

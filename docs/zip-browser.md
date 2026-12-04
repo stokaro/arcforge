@@ -661,8 +661,11 @@ nothing, before it would use it. rars writes the archive itself, so it is
 asked to stop through the same poll as Cancel, within 10 ms of the volume
 reaching its reserve, which covers what rars spools beside the archive too;
 each volume of a set is also checked as a ZIP stage is, every 32 MiB. New Archive plans the inputs again when RAR or a stream is
-chosen after a plan made for a ZIP, or the other way round. In the CLI,
-`--max-entries` and the other limit options still apply when given.
+chosen after a plan made for a ZIP, or the other way round. In the CLI the
+`--max-*` and `--time-limit-seconds` options apply when given, as they do to
+a ZIP: the entries are checked as the inputs are planned, and the time and
+the archive bytes read back to check the stage while the work runs, and once
+more just before it publishes.
 
 Each entry keeps its modification time and Unix permission bits, and the
 archive records Unix as the system that made it. RAR 5 keeps the time to the
@@ -1237,7 +1240,11 @@ waits for an answer without a deadline. The stage keeps the free-space
 reserve of its volume as a new RAR archive does, the files rars decodes
 into the private save folder included, and a save that would use it is
 refused, leaves no stage and keeps the source. The CLI's `--max-*` and
-`--time-limit-seconds` options do not apply to a RAR edit. Creation times,
+`--time-limit-seconds` options apply when given: the count and sizes of the
+entries the save keeps are checked before it writes, and the time and the
+archive bytes it reads, from the source and from the stage it reads back,
+while it runs and once more just before it publishes. `--zip-write-limits`
+chooses ZIP limits, so a RAR edit refuses it. Creation times,
 access times, sub-second modification times and file comments are kept by the
 writer but not compared in the read-back. A file comment larger than 1 MiB, or
 a RAR 1.5 to 4 link whose target is larger than 64 KiB, turns editing off,
@@ -1321,7 +1328,7 @@ The CLI never replaces a file unless asked. `--output NEW.zip` requires a new na
 
 The writer accepts single-disk ZIP and ZIP64 with contiguous local records. It preserves existing local ZIP64 sizes and descriptors, and recomputes the central ZIP64 extra fields, offsets, and end records from the written layout. A copy can become ZIP64 as entries are added or return to classic ZIP once it fits. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit; a staged archive comment replaces only the end record's comment and its length. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
 
-ZIP64 extensible data sectors, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The CLI edit commands, like the desktop, save with No Limits unless `--zip-write-limits standard` (100,000 entries, 1 GiB per output entry, 4 GiB total uncompressed data, 8 GiB of physical archive reads across the source and validation copy, and a five-minute cooperative deadline) or `--zip-write-limits large-archives` chooses another profile. Edit commands accept `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes`, and `--time-limit-seconds`; each changes one value of the profile. Disk-input scans independently count each visited input against the entry limit. The desktop starts with No Limits and offers Standard and Large Archives as described above.
+ZIP64 extensible data sectors, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The CLI edit commands, like the desktop, save with No Limits unless `--zip-write-limits standard` (100,000 entries, 1 GiB per output entry, 4 GiB total uncompressed data, 8 GiB of physical archive reads across the source and validation copy, and a five-minute cooperative deadline) or `--zip-write-limits large-archives` chooses another profile. Edit commands accept `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes`, and `--time-limit-seconds`; each changes one value of the profile. A RAR or TAR edit honors the same options, with no profile under them, and refuses `--zip-write-limits`; the desktop's ZIP Write Limits do not cover it either. Disk-input scans independently count each visited input against the entry limit. The desktop starts with No Limits and offers Standard and Large Archives as described above.
 
 Every save writes and flushes a private staging archive in the target's directory, reopens it, and verifies the length and CRC of every retained payload. It then rechecks the source identity, observed length/mtime and central-directory fingerprint.
 

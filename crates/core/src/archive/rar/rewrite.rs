@@ -66,10 +66,12 @@ use super::super::provider::{
     carry_file_metadata, review_id, verify_reviewed_stage,
 };
 use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
+use super::super::source::ReadMeter;
+use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
     EntryId, FilenameChoice, FilenamePolicy, MAX_ARCHIVE_COMMENT_BYTES, Publication, ReviewRewrite,
-    RewriteCommentChange, RewriteMetadataPreview, WorkPhase, WorkProgressSink,
+    RewriteCommentChange, RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
 };
 use super::{
     ArchiveFacts, COMMENT_DICTIONARY_LIMIT, COMMENT_LIMIT, CommentRead, DICTIONARY_LIMIT,
@@ -834,6 +836,9 @@ pub(super) fn preview(
     Ok(review.report)
 }
 
+/// Save the edited archive. It has no limit unless `limits` sets one: then
+/// the retained entries, the time and the archive bytes read, the source
+/// and the stage read back, are held to it.
 #[allow(clippy::too_many_arguments)] // The session's save call, plus the session.
 pub(super) fn save(
     session: &RarSession,
@@ -841,11 +846,49 @@ pub(super) fn save(
     edits: ArchiveEdits<'_>,
     destination: &Path,
     publication: Publication,
+    limits: &StreamLimits,
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
     progress: &WorkProgressSink,
 ) -> Result<WrittenArchive, ArchiveError> {
-    let plan = Plan::new(session, edits, destination, publication, cancel)?;
+    // rars counts what it reads of the source in the session's counter.
+    let budget = WriteBudget::new("RAR save", limits).counting(&session.read);
+    budget.run(cancel, |cancel| {
+        let plan = Plan::new(session, edits, destination, publication, cancel)?;
+        check_entries(
+            limits,
+            "RAR save",
+            plan.expected.iter().map(|retained| retained.size),
+        )?;
+        save_planned(
+            session,
+            plan,
+            policy,
+            edits,
+            publication,
+            &budget,
+            cancel,
+            review,
+            progress,
+        )
+    })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the session's save call with its plan and budget in place of the destination and limits"
+)]
+fn save_planned(
+    session: &RarSession,
+    plan: Plan,
+    policy: &FilenamePolicy,
+    edits: ArchiveEdits<'_>,
+    publication: Publication,
+    budget: &WriteBudget,
+    cancel: &CancellationToken,
+    review: Option<&ReviewRewrite<'_>>,
+    progress: &WorkProgressSink,
+) -> Result<WrittenArchive, ArchiveError> {
     let mut reviewed = review
         .map(|_| plan.review(session, policy, edits, publication, cancel))
         .transpose()?;
@@ -883,7 +926,15 @@ pub(super) fn save(
         Watch::new(cancel, progress, expected.len())
             .keeping_reserve(SpaceWatch::new(&target.parent)?),
     );
-    write(session, &mut writer, &payloads, &file, &directory, &watch)?;
+    write(
+        session,
+        &mut writer,
+        &payloads,
+        &file,
+        &directory,
+        &watch,
+        budget.meter(),
+    )?;
     drop(writer);
     progress.step(
         WorkPhase::Writing,
@@ -944,6 +995,7 @@ pub(super) fn save(
         comment.as_deref(),
         session,
         copy_check,
+        budget.meter(),
         cancel,
         progress,
     )?;
@@ -971,10 +1023,13 @@ pub(super) fn save(
     let open_written = |file: File, cancel: &CancellationToken| {
         RarProvider
             .open_at(
-                ProviderSource::new(target.path.clone(), file),
+                ProviderSource {
+                    meter: budget.meter().clone(),
+                    ..ProviderSource::new(target.path.clone(), file)
+                },
                 &new_policy,
-                // A RAR edit has no limits, and reading its listing back
-                // is part of it.
+                // Reading the listing back is part of the save, which keeps
+                // its own limits.
                 &ArchiveLimits::user_started(),
                 cancel,
                 Some(session.start),
@@ -1017,6 +1072,7 @@ pub(super) fn save(
     }
     session.check_unchanged()?;
     staging.verify_file(&identity, &stamp)?;
+    budget.check()?;
     if let Some(reviewed) = &reviewed {
         reviewed.file.verify(
             (source.as_file(), &session.path),
@@ -1222,6 +1278,7 @@ fn same_bytes(
     (source, from): (&mut File, u64),
     (stage, to): (&mut File, u64),
     length: u64,
+    meter: &ReadMeter,
     cancel: &CancellationToken,
 ) -> Result<bool, ArchiveError> {
     const CHUNK: usize = 64 << 10;
@@ -1236,6 +1293,7 @@ fn same_bytes(
         if stage.read_exact(&mut found[..count]).is_err() || expected[..count] != found[..count] {
             return Ok(false);
         }
+        meter.add(2 * count as u64);
         remaining -= count as u64;
     }
     Ok(true)
@@ -1247,6 +1305,7 @@ fn same_bytes(
 fn copy_program(
     session: &RarSession,
     output: &mut dyn Write,
+    meter: &ReadMeter,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     if session.start == 0 {
@@ -1257,6 +1316,7 @@ fn copy_program(
     if io::copy(&mut program, output)? != session.start {
         return Err(ArchiveError::SourceChanged);
     }
+    meter.add(session.start);
     cancel.check()
 }
 
@@ -1264,6 +1324,7 @@ fn copy_program(
 fn verify_program(
     session: &RarSession,
     staged: &File,
+    meter: &ReadMeter,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     const CHUNK: usize = 64 << 10;
@@ -1287,6 +1348,7 @@ fn verify_program(
         if expected[..count] != found[..count] {
             return Err(changed());
         }
+        meter.add(2 * count as u64);
         remaining -= count as u64;
     }
     Ok(())
@@ -1302,10 +1364,11 @@ fn write(
     file: &cap_std::fs::File,
     directory: &Path,
     watch: &Arc<Watch>,
+    meter: &ReadMeter,
 ) -> Result<(), ArchiveError> {
     let cancel = &watch.cancel;
     let mut output = file.try_clone()?.into_std();
-    copy_program(session, &mut SpaceChecked::new(&mut output), cancel)?;
+    copy_program(session, &mut SpaceChecked::new(&mut output), meter, cancel)?;
     let staging = RewriteStaging {
         directory: PathBuf::from(directory),
         max_staged_bytes: rars::rewrite_payload_bytes(payloads)
@@ -1382,13 +1445,19 @@ impl Write for DecodedWriter {
 /// decoding. A copied file is not decoded again: its header must say what
 /// the source's said, its coding must be the source's and its packed bytes
 /// must equal the source's, byte for byte; it counts as checked by its
-/// CRC32 when `copy_check` decoded it from the source.
+/// CRC32 when `copy_check` decoded it from the source. The bytes it reads
+/// of the stage and the source go to `meter`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the plan, the source and the save's meter, cancel and progress"
+)]
 fn verify(
     staged: &File,
     expected: &[Expected],
     comment: Option<&[u8]>,
     session: &RarSession,
     copy_check: CopyCheck,
+    meter: &ReadMeter,
     cancel: &CancellationToken,
     progress: &WorkProgressSink,
 ) -> Result<bool, ArchiveError> {
@@ -1397,13 +1466,13 @@ fn verify(
     let source = &session.facts;
     let mismatch =
         |what: String| ArchiveError::InvalidArchive(format!("the written RAR archive {what}"));
-    verify_program(session, staged, cancel)?;
+    verify_program(session, staged, meter, cancel)?;
     let token = ReadCancellation::from_flag(cancel.shared_flag());
     // The archive must start right after the program, if there is one.
     let archive = parse_at(
         staged,
         session.start,
-        &Arc::default(),
+        &meter.counter(),
         ArchiveReadOptions::new().with_cancellation(&token),
         &crate::archive::OpenProgressSink::default(),
     )
@@ -1580,6 +1649,7 @@ fn verify(
                 (&mut source_file, at(from.start)?),
                 (&mut stage_file, at(to.start)?),
                 length,
+                meter,
                 cancel,
             )?
         {

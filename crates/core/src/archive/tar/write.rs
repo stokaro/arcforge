@@ -30,13 +30,15 @@ use super::super::metadata_policy::{
 };
 use super::super::provider::{StagingZip, check_zip_destination, copy_verified, verify_directory};
 use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
+use super::super::source::ReadMeter;
 use super::super::stream::{
     CompressWriter, KeptHeader, StreamFormat, StreamWriteOptions, check_write_options,
 };
+use super::super::write_budget::WriteBudget;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
     CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy, InputAction,
-    NewArchiveInputs, StagedInput,
+    NewArchiveInputs, StagedInput, StreamLimits,
 };
 use super::header::{BLOCK_BYTES, Block, put_base256, put_octal, seal};
 use super::input::{FileInput, PipeInput, ReadBudget, TarInput};
@@ -627,13 +629,39 @@ pub(super) struct Expected {
 
 /// Write the planned inputs as a new TAR at an unused `destination`, verify
 /// the stage by reading it back, then publish it with an exclusive link.
-/// There is no time limit: progress reports each phase, and cancellation
-/// stops the work and removes the stage.
+/// There is no time limit unless `limits` sets one: progress reports each
+/// phase, and cancellation stops the work and removes the stage. The time
+/// and the archive bytes read back are held to `limits`; the caller checks
+/// the entries.
 pub fn create_tar(
     inputs: &NewArchiveInputs,
     destination: &Path,
     options: &TarWriteOptions,
     skip_problems: bool,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
+    let budget = WriteBudget::new("TAR creation", limits);
+    budget.run(cancel, |cancel| {
+        write_tar(
+            inputs,
+            destination,
+            options,
+            skip_problems,
+            &budget,
+            cancel,
+            progress,
+        )
+    })
+}
+
+fn write_tar(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &TarWriteOptions,
+    skip_problems: bool,
+    budget: &WriteBudget,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
@@ -739,6 +767,7 @@ pub fn create_tar(
         bytes_written,
         options.compression.map(|options| options.format),
         &expected,
+        budget.meter(),
         cancel,
         &mut |done, bytes| {
             sample.entries_done = done;
@@ -749,12 +778,19 @@ pub fn create_tar(
     // Open the verified stage under its new name before publishing, so
     // nothing after publication can fail or be cancelled.
     staged.rewind()?;
-    let snapshot = open_created(ProviderSource::new(target.path.clone(), staged), cancel)?;
+    let snapshot = open_created(
+        ProviderSource {
+            meter: budget.meter().clone(),
+            ..ProviderSource::new(target.path.clone(), staged)
+        },
+        cancel,
+    )?;
 
     sample.phase = CreatePhase::Publishing;
     sample.entries_done = planned.len() as u64;
     progress(sample);
     cancel.check()?;
+    budget.check()?;
     staging.publish(&identity)?;
     let warning = target.sync_parent().err().map(|error| {
         format!("the new archive is published, but flushing its folder entry failed: {error}")
@@ -813,6 +849,7 @@ pub(super) fn verify_stage(
     bytes_written: u64,
     compression: Option<StreamFormat>,
     expected: &[Expected],
+    meter: &ReadMeter,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), ArchiveError> {
@@ -824,9 +861,17 @@ pub(super) fn verify_stage(
         time_limit: "TAR verification time".into(),
         cancel: cancel.clone(),
     };
+    // Each read also counts against the write's own read limit, if any.
     let mut source = match compression {
-        None => Source::Raw(FileInput::new(staged.try_clone()?, bytes_written, budget)?),
-        Some(format) => Source::Pipe(PipeInput::spawn(staged.try_clone()?, format, &budget)?),
+        None => {
+            Source::Raw(FileInput::new(staged.try_clone()?, bytes_written, budget)?.metered(meter))
+        }
+        Some(format) => Source::Pipe(PipeInput::spawn_metered(
+            staged.try_clone()?,
+            format,
+            &budget,
+            Some(meter),
+        )?),
     };
     let input: &mut dyn TarInput = match &mut source {
         Source::Raw(raw) => raw,

@@ -176,16 +176,27 @@ pub fn check_creation_options(
         CreateFormat::Stream(stream) => {
             super::stream::check_stream_creation(inputs, stream, options.skip_problems, cancel)
         }
-        // Nor to a RAR archive: it has no time or size limit, reports
-        // progress and stops when cancelled.
+        // Nor to a RAR archive or a TAR: each has no limit unless the caller
+        // sets one, reports progress and stops when canceled.
         CreateFormat::Rar(rar) => {
-            super::rar::check_rar_creation(inputs, rar, encrypted, options.skip_problems, cancel)
+            super::rar::check_rar_creation(inputs, rar, encrypted, options.skip_problems, cancel)?;
+            check_created_entries(inputs, limits, "RAR creation")
         }
-        // Nor to a TAR, for the same reasons.
         CreateFormat::Tar(tar) => {
-            super::tar::check_tar_creation(inputs, tar, options.skip_problems, cancel)
+            super::tar::check_tar_creation(inputs, tar, options.skip_problems, cancel)?;
+            check_created_entries(inputs, limits, "TAR creation")
         }
     }
+}
+
+/// Check the entries a RAR or TAR create adds against the limits the
+/// caller set, if any.
+fn check_created_entries(
+    inputs: &NewArchiveInputs,
+    limits: &StreamLimits,
+    what: &str,
+) -> Result<(), ArchiveError> {
+    super::write_budget::check_entries(limits, what, inputs.staged().map(|(_, input)| input.size))
 }
 
 /// Check the plan, options, budgets, and the currently selected filename.
@@ -263,22 +274,30 @@ pub fn create_archive_encrypted(
             cancel,
             progress,
         ),
-        CreateFormat::Rar(rar) => super::rar::create_rar(
-            inputs,
-            destination,
-            rar,
-            encryption,
-            options.skip_problems,
-            cancel,
-            progress,
-        ),
-        CreateFormat::Tar(tar) => super::tar::create_tar(
-            inputs,
-            destination,
-            tar,
-            options.skip_problems,
-            cancel,
-            progress,
-        ),
+        CreateFormat::Rar(rar) => {
+            check_created_entries(inputs, limits, "RAR creation")?;
+            super::rar::create_rar(
+                inputs,
+                destination,
+                rar,
+                encryption,
+                options.skip_problems,
+                limits,
+                cancel,
+                progress,
+            )
+        }
+        CreateFormat::Tar(tar) => {
+            check_created_entries(inputs, limits, "TAR creation")?;
+            super::tar::create_tar(
+                inputs,
+                destination,
+                tar,
+                options.skip_problems,
+                limits,
+                cancel,
+                progress,
+            )
+        }
     }
 }

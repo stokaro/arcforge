@@ -48,11 +48,12 @@ use super::super::provider::{
     carry_file_metadata, review_id, verify_reviewed_stage,
 };
 use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
-use super::super::source::ListedFolder;
+use super::super::source::{ListedFolder, ReadMeter};
+use super::super::write_budget::{WriteBudget, bounds_entries, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
     EntryId, FilenameChoice, FilenamePolicy, Publication, ReviewRewrite, RewriteMetadataPreview,
-    WorkPhase, WorkProgressSink,
+    StreamLimits, WorkPhase, WorkProgressSink,
 };
 use super::entries::trim_current;
 use super::header::{self, BLOCK_BYTES, Block, HeaderFormat};
@@ -503,6 +504,9 @@ pub(super) fn before_next_publish(hook: impl FnOnce() + 'static) {
     BEFORE_PUBLISH.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
+/// Save the edited archive. It has no limit unless `limits` sets one: then
+/// the retained entries, the time and the archive bytes read, the source
+/// and the stage read back, are held to it.
 #[allow(clippy::too_many_arguments)] // The session's save call, plus the session.
 pub(super) fn save(
     session: &TarSession,
@@ -510,11 +514,55 @@ pub(super) fn save(
     edits: ArchiveEdits<'_>,
     destination: &Path,
     publication: Publication,
+    limits: &StreamLimits,
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
     progress: &WorkProgressSink,
 ) -> Result<WrittenArchive, ArchiveError> {
-    let plan = Plan::new(session, edits, destination, publication, cancel)?;
+    let budget = WriteBudget::new("TAR save", limits);
+    budget.run(cancel, |cancel| {
+        let plan = Plan::new(session, edits, destination, publication, cancel)?;
+        if bounds_entries(limits) {
+            let mut sizes = Vec::with_capacity(session.members.len());
+            for &index in session
+                .members
+                .iter()
+                .filter(|index| !plan.removed.contains(index))
+            {
+                cancel.check()?;
+                sizes.push(session.listing.members.get(index)?.size);
+            }
+            check_entries(limits, "TAR save", sizes)?;
+        }
+        save_planned(
+            session,
+            plan,
+            policy,
+            edits,
+            publication,
+            &budget,
+            cancel,
+            review,
+            progress,
+        )
+    })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the session's save call with its plan and budget in place of the destination and limits"
+)]
+fn save_planned(
+    session: &TarSession,
+    plan: Plan,
+    policy: &FilenamePolicy,
+    edits: ArchiveEdits<'_>,
+    publication: Publication,
+    budget: &WriteBudget,
+    cancel: &CancellationToken,
+    review: Option<&ReviewRewrite<'_>>,
+    progress: &WorkProgressSink,
+) -> Result<WrittenArchive, ArchiveError> {
     let mut reviewed = review
         .map(|_| plan.review(session, policy, edits, publication, cancel))
         .transpose()?;
@@ -546,6 +594,7 @@ pub(super) fn save(
         &removed,
         &changes,
         file.try_clone()?.into_std(),
+        budget.meter(),
         cancel,
         &retained,
     )?;
@@ -585,6 +634,7 @@ pub(super) fn save(
         &staged,
         bytes_written,
         &expected,
+        budget.meter(),
         cancel,
         &retained,
     )?;
@@ -614,7 +664,10 @@ pub(super) fn save(
     staged.rewind()?;
     let opened = TarProvider
         .open(
-            ProviderSource::new(target.path.clone(), staged),
+            ProviderSource {
+                meter: budget.meter().clone(),
+                ..ProviderSource::new(target.path.clone(), staged)
+            },
             &new_policy,
             &ArchiveLimits::user_started(),
             cancel,
@@ -669,6 +722,7 @@ pub(super) fn save(
         existing.verify_unchanged(&target)?;
     }
     cancel.check()?;
+    budget.check()?;
     if existing.is_some() {
         staging.replace(&identity)?;
     } else {
@@ -757,21 +811,26 @@ fn write(
     removed: &BTreeSet<usize>,
     changes: &BTreeMap<usize, Change>,
     file: File,
+    meter: &ReadMeter,
     cancel: &CancellationToken,
     retained: &Count<'_>,
 ) -> Result<Vec<Expected>, ArchiveError> {
     retained.report(WorkPhase::Writing, 0, 0);
     let source_file = session.reopen()?;
     let mut source = match &session.outer {
-        None => Source::Raw(FileInput::new(
-            source_file,
-            session.stamp.length,
-            budget("TAR source bytes", cancel),
-        )?),
-        Some(outer) => Source::Pipe(PipeInput::spawn(
+        None => Source::Raw(
+            FileInput::new(
+                source_file,
+                session.stamp.length,
+                budget("TAR source bytes", cancel),
+            )?
+            .metered(meter),
+        ),
+        Some(outer) => Source::Pipe(PipeInput::spawn_metered(
             source_file,
             outer.format,
             &budget("compressed TAR source bytes", cancel),
+            Some(meter),
         )?),
     };
     let stream = session.outer.as_ref().map(StreamPlan::new);
@@ -1371,6 +1430,7 @@ fn verify(
     staged: &File,
     bytes_written: u64,
     expected: &[Expected],
+    meter: &ReadMeter,
     cancel: &CancellationToken,
     retained: &Count<'_>,
 ) -> Result<(), ArchiveError> {
@@ -1379,15 +1439,19 @@ fn verify(
     let mismatch =
         |what: String| ArchiveError::InvalidArchive(format!("the written TAR archive {what}"));
     let mut stage = match &session.outer {
-        None => Source::Raw(FileInput::new(
-            staged.try_clone()?,
-            bytes_written,
-            budget("TAR verification input bytes", cancel),
-        )?),
-        Some(outer) => Source::Pipe(PipeInput::spawn(
+        None => Source::Raw(
+            FileInput::new(
+                staged.try_clone()?,
+                bytes_written,
+                budget("TAR verification input bytes", cancel),
+            )?
+            .metered(meter),
+        ),
+        Some(outer) => Source::Pipe(PipeInput::spawn_metered(
             staged.try_clone()?,
             outer.format,
             &budget("TAR verification input bytes", cancel),
+            Some(meter),
         )?),
     };
     let unlimited = WalkBudget {

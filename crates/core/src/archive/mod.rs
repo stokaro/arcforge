@@ -40,6 +40,7 @@ pub mod tar;
 pub mod temporary;
 mod utf8;
 mod work_progress;
+mod write_budget;
 mod zip_metadata;
 
 #[cfg(test)]
@@ -640,7 +641,12 @@ pub struct StreamTotals {
 
 /// Cooperative cancellation, checked between bounded reads and metadata records.
 #[derive(Clone, Debug, Default)]
-pub struct CancellationToken(Arc<AtomicBool>);
+pub struct CancellationToken {
+    flag: Arc<AtomicBool>,
+    /// The token this one was made from with [`CancellationToken::child`]:
+    /// canceling it cancels this one too.
+    parent: Option<Arc<CancellationToken>>,
+}
 
 impl CancellationToken {
     pub fn new() -> Self {
@@ -650,20 +656,35 @@ impl CancellationToken {
     /// Share a monotonic cancellation flag with the process integration.
     /// All owners may set it to true, and no owner should reset it.
     pub fn from_shared_flag(flag: Arc<AtomicBool>) -> Self {
-        Self(flag)
+        Self { flag, parent: None }
+    }
+
+    /// A token that is canceled when this one is, and can also be
+    /// canceled alone. Its [`shared_flag`](Self::shared_flag) is its own,
+    /// so whoever made it sets that flag when this token is canceled, for
+    /// a reader library that sees only the flag.
+    pub(crate) fn child(&self) -> Self {
+        Self {
+            flag: Arc::default(),
+            parent: Some(Arc::new(self.clone())),
+        }
     }
 
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
+        self.flag.store(true, Ordering::Release);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.flag.load(Ordering::Acquire)
+            || self
+                .parent
+                .as_ref()
+                .is_some_and(|parent| parent.is_cancelled())
     }
 
     /// The flag itself, for a reader library that observes its own token.
     pub(crate) fn shared_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.0)
+        Arc::clone(&self.flag)
     }
 
     pub(crate) fn check(&self) -> Result<(), ArchiveError> {

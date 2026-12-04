@@ -1625,9 +1625,11 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             options,
             encrypted,
         } => {
+            // The ZIP write profile covers a ZIP only: another format has no
+            // limits here.
             let creation_limits = match options.format {
-                CreateFormat::SevenZip(_) => &StreamLimits::user_started(),
-                _ => &write_limits,
+                CreateFormat::Zip => &write_limits,
+                _ => &StreamLimits::user_started(),
             };
             match inputs {
                 CreationPlan::Combined(inputs) => check_creation_options(
@@ -1664,9 +1666,11 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                     .map(Completed::CreatedBatch);
                 }
             };
+            // The ZIP write profile covers a ZIP only: another format has no
+            // limits here.
             let creation_limits = match options.format {
-                CreateFormat::SevenZip(_) => &StreamLimits::user_started(),
-                _ => &write_limits,
+                CreateFormat::Zip => &write_limits,
+                _ => &StreamLimits::user_started(),
             };
             let created = arcforge_core::archive::create_archive_encrypted(
                 inputs,

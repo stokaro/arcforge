@@ -57,10 +57,12 @@ use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
 use super::super::source::{
     FileKey, SidecarAccess, SidecarPolicy, SidecarResolver, TraversalBudget, TraversalLimits,
 };
+use super::super::write_budget::WriteBudget;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     CancellationToken, CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy,
     InputAction, NewArchiveEncryption, NewArchiveInputs, OpenProgressSink, StagedInput,
+    StreamLimits,
 };
 use super::{DICTIONARY_LIMIT, RarProvider, map_error};
 
@@ -663,29 +665,61 @@ fn builder(
 
 /// Write the planned inputs as a new RAR archive at an unused `destination`,
 /// verify the stage by decoding it, then publish it with an exclusive link.
-/// There is no time limit: progress reports each phase, and cancellation
-/// stops the work and removes the stage.
+/// There is no time limit unless `limits` sets one: progress reports each
+/// phase, and cancellation stops the work and removes the stage. The time
+/// and the archive bytes read back are held to `limits`; the caller checks
+/// the entries.
+#[allow(clippy::too_many_arguments)]
 pub fn create_rar(
     inputs: &NewArchiveInputs,
     destination: &Path,
     options: &RarWriteOptions,
     encryption: Option<&NewArchiveEncryption>,
     skip_problems: bool,
+    limits: &StreamLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
-    if let Some(volume_size) = options.volume_size {
-        return create_volumes(
+    let budget = WriteBudget::new("RAR creation", limits);
+    budget.run(cancel, |cancel| {
+        let request = Request {
             inputs,
             destination,
             options,
-            volume_size,
             encryption,
             skip_problems,
-            cancel,
-            progress,
-        );
-    }
+            budget: &budget,
+        };
+        match options.volume_size {
+            Some(volume_size) => create_volumes(&request, volume_size, cancel, progress),
+            None => create_single(&request, cancel, progress),
+        }
+    })
+}
+
+/// What a RAR create writes, where, and the budget it keeps.
+struct Request<'a> {
+    inputs: &'a NewArchiveInputs,
+    destination: &'a Path,
+    options: &'a RarWriteOptions,
+    encryption: Option<&'a NewArchiveEncryption>,
+    skip_problems: bool,
+    budget: &'a WriteBudget,
+}
+
+fn create_single(
+    request: &Request<'_>,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
+    let &Request {
+        inputs,
+        destination,
+        options,
+        encryption,
+        skip_problems,
+        budget,
+    } = request;
     let password = encryption.map(|encryption| &encryption.password);
     let planned = planned(inputs, options, encryption.is_some(), skip_problems, cancel)?;
     let target = new_rar_destination(destination, options)?;
@@ -793,6 +827,7 @@ pub fn create_rar(
         &planned,
         &expected,
         password,
+        budget,
         cancel,
         &mut |done, bytes| {
             sample.entries_done = done;
@@ -804,7 +839,10 @@ pub fn create_rar(
     // ZIP writer does, so nothing after publication can fail or be cancelled.
     staged.rewind()?;
     let snapshot = open_created(
-        ProviderSource::new(target.path.clone(), staged),
+        ProviderSource {
+            meter: budget.meter().clone(),
+            ..ProviderSource::new(target.path.clone(), staged)
+        },
         password,
         cancel,
     )?;
@@ -813,6 +851,7 @@ pub fn create_rar(
     sample.entries_done = planned.len() as u64;
     progress(sample);
     cancel.check()?;
+    budget.check()?;
     staging.publish(&identity)?;
     let warning = target.sync_parent().err().map(|error| {
         format!("the new archive is published, but flushing its folder entry failed: {error}")
@@ -960,20 +999,20 @@ impl Seek for GuardedVolume {
 /// verify the whole set in the stage, then link its volumes in order. On
 /// any failure or cancellation before the links, nothing is published; a
 /// failed link removes the volumes already linked.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the same inputs as create_rar, plus the volume size"
-)]
 fn create_volumes(
-    inputs: &NewArchiveInputs,
-    destination: &Path,
-    options: &RarWriteOptions,
+    request: &Request<'_>,
     volume_size: u64,
-    encryption: Option<&NewArchiveEncryption>,
-    skip_problems: bool,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
+    let &Request {
+        inputs,
+        destination,
+        options,
+        encryption,
+        skip_problems,
+        budget,
+    } = request;
     let password = encryption.map(|encryption| &encryption.password);
     let planned = planned(inputs, options, encryption.is_some(), skip_problems, cancel)?;
     let target = new_rar_destination(destination, options)?;
@@ -1111,6 +1150,7 @@ fn create_volumes(
         &planned,
         &expected,
         password,
+        budget,
         cancel,
         &mut |done, bytes| {
             sample.entries_done = done;
@@ -1123,6 +1163,7 @@ fn create_volumes(
     sample.entries_done = planned.len() as u64;
     progress(sample);
     cancel.check()?;
+    budget.check()?;
     let linked: Vec<(PathBuf, FileKey)> = staged
         .into_iter()
         .zip(&names)
@@ -1234,12 +1275,17 @@ fn volume_names(
 /// Open the set ArcForge wrote, from its first volume in the stage, with
 /// the checks any set gets; then decode every member and compare the set
 /// with the plan, as [`verify`] does for one file.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the set, the plan and the creation's budget, cancel and progress"
+)]
 fn verify_set(
     path: &Path,
     file: File,
     planned: &[Planned<'_>],
     expected: &[Option<u32>],
     password: Option<&ArchivePassword>,
+    budget: &WriteBudget,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), ArchiveError> {
@@ -1249,7 +1295,7 @@ fn verify_set(
     let mut read = ArchiveReadOptions::new().with_cancellation(&token);
     read.password = password.map(ArchivePassword::expose);
     let access = written_set_access(path, &file, cancel)?;
-    let counted = Arc::new(AtomicU64::new(0));
+    let counted = budget.meter().counter();
     let set = super::volumes::open_set(super::volumes::SetRequest {
         path,
         file,
@@ -1463,6 +1509,7 @@ fn verify(
     planned: &[Planned<'_>],
     expected: &[Option<u32>],
     password: Option<&ArchivePassword>,
+    budget: &WriteBudget,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), ArchiveError> {
@@ -1471,7 +1518,15 @@ fn verify(
     let token = ReadCancellation::from_flag(cancel.shared_flag());
     let mut read = ArchiveReadOptions::new().with_cancellation(&token);
     read.password = password.map(ArchivePassword::expose);
-    let archive = ArchiveReader::read_reader_with_options(staged.try_clone()?, read)
+    // Reading the stage back counts against the creation's read limit.
+    let counted = super::Counted {
+        file: staged.try_clone()?,
+        read: budget.meter().counter(),
+        start: 0,
+        position: None,
+        progress: super::HeaderProgress::default(),
+    };
+    let archive = ArchiveReader::read_reader_with_options(counted, read)
         .map_err(|error| map_error(&error, None))?;
     if let Some(member) = archive
         .members()

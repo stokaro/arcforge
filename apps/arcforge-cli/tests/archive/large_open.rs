@@ -112,7 +112,7 @@ fn every_command_that_opens_an_archive_accepts_the_open_limits() {
 
 /// The fewest bytes an open of `path` alone needs: `list` does nothing
 /// after it.
-fn fewest_bytes_to_open(path: &Path) -> u64 {
+pub(super) fn fewest_bytes_to_open(path: &Path) -> u64 {
     let opens = |bytes: u64| {
         cli("list", path, &["--max-read-bytes", &bytes.to_string()])
             .status

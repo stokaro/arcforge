@@ -475,12 +475,14 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
-    /// The limits a save of this archive honors when the caller asks for
-    /// `requested`. A provider whose save has no limits returns
-    /// [`StreamLimits::user_started`], so a caller does not stop the save, or
-    /// its review, at a deadline the provider never applied.
-    fn save_limits(&self, requested: &StreamLimits) -> StreamLimits {
-        requested.clone()
+    /// The limits a save of this archive takes from the ZIP write profile
+    /// `profile`: the profile itself for a ZIP. A provider whose saves the
+    /// profile does not cover returns [`StreamLimits::user_started`], so its
+    /// save, and the review of it, has no limit. Such a save still honors
+    /// the limits a caller passes it directly, as the CLI passes the ones a
+    /// script sets.
+    fn save_limits(&self, profile: &StreamLimits) -> StreamLimits {
+        profile.clone()
     }
 
     /// Check that a copy of `entry` named `name` can be saved: its data can be
@@ -1430,10 +1432,10 @@ impl ArchiveSnapshot {
             .or_else(|| self.session.bytes_read_opening())
     }
 
-    /// The limits a save of this archive honors when the caller asks for
-    /// `requested`: the requested ones for ZIP, none for RAR, whose save is
-    /// user-started work without a size or time limit.
-    pub fn save_limits(&self, requested: &StreamLimits) -> StreamLimits {
-        self.session.save_limits(requested)
+    /// The limits a save of this archive takes from the ZIP write profile
+    /// `profile`: the profile for a ZIP, none for a RAR or TAR, which the
+    /// profile does not cover.
+    pub fn save_limits(&self, profile: &StreamLimits) -> StreamLimits {
+        self.session.save_limits(profile)
     }
 }
