@@ -788,6 +788,9 @@ impl ArchiveWorkspace {
                     }
                     prompt.decide_native(&answer)
                 })
+            } else if cfg!(test) {
+                // Never a real alert from a test; see `present_alert`.
+                Box::pin(std::future::pending())
             } else {
                 let text = prompt.text(&name);
                 let dialog = rfd::AsyncMessageDialog::new()
@@ -906,6 +909,13 @@ pub(super) fn present_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
 ) -> Option<NativeAlertFuture> {
     if let Some(present) = presenter {
         return Some(present(alert, AlertParent::of(parent)));
+    }
+    // A test that installs no presenter must never put a real alert on the
+    // screen of the machine running it. Without a parent window, AppKit's
+    // fallback is a system notification alert that outlives the process.
+    // The test gets an alert that nobody answers instead.
+    if cfg!(test) {
+        return Some(Box::pin(std::future::pending()));
     }
     let buttons = rfd_buttons(&alert)?;
     // AppKit shows the title in bold and the description below; its alert
