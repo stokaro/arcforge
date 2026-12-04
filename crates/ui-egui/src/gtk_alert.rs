@@ -22,16 +22,18 @@
 //! The archive password prompt (#49) goes the same way; see [`password`].
 
 use std::any::Any;
+use std::ffi::{OsStr, OsString};
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use arcforge_core::settings::Appearance;
 
 use super::lifecycle::{
-    AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertPresenter,
-    answer_on_thread,
+    AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
+    NativeAlertPresenter, answer_on_dialog_thread, answer_on_thread,
 };
-use super::{kdialog, zenity};
+use super::{OpenPathAnswer, OpenPathRequest, OpenPathResult, kdialog, zenity};
 
 mod password;
 
@@ -47,6 +49,7 @@ pub const HELPER_VARIABLE: &str = "ARCFORGE_ALERT_GTK";
 /// The helper's exit code when it could not show the dialog at all.
 const UNAVAILABLE: i32 = 3;
 const DISMISS: &str = "dismiss";
+const MAX_PATH_BYTES: usize = 65_536;
 
 /// The ArcForge window, as the helper names it.
 pub struct Parent {
@@ -178,6 +181,12 @@ enum Toolkit {
     Kde,
 }
 
+#[derive(Clone, Copy)]
+enum Dialog {
+    Alert,
+    OpenPath,
+}
+
 /// The Qt platform plugin that can attach the KDE helper to `parent`.
 fn kde_platform(parent: Option<&str>) -> Result<&'static str, String> {
     match backend(parent) {
@@ -192,9 +201,13 @@ fn command(
     alert: &NativeAlert,
     parent: Option<&str>,
     toolkit: Toolkit,
+    dialog: Dialog,
 ) -> Result<(Command, Invocation), String> {
     let invocation = invocation(alert, parent);
     let mut command = Command::new(helper);
+    if matches!(dialog, Dialog::OpenPath) {
+        command.arg("--open-path");
+    }
     command.args(&invocation.arguments).stdin(Stdio::null());
     match toolkit {
         Toolkit::Gtk => {
@@ -231,7 +244,7 @@ fn ask(
     parent: Option<&str>,
     toolkit: Toolkit,
 ) -> Result<NativeAlertAnswer, String> {
-    let (mut command, invocation) = command(helper, alert, parent, toolkit)?;
+    let (mut command, invocation) = command(helper, alert, parent, toolkit, Dialog::Alert)?;
     let output = match alert.close_requested.as_deref() {
         Some(close_requested) => super::alert_process::output(&mut command, close_requested),
         None => command.output().map(Some),
@@ -298,10 +311,96 @@ pub fn presenter(parent: impl Fn(AlertParent) -> Option<Parent> + 'static) -> Na
     })
 }
 
+/// Keep the exported parent alive while its native editor is on screen.
+pub fn ask_open_path(
+    request: OpenPathRequest,
+    parent: Parent,
+) -> impl Future<Output = OpenPathResult> + Send {
+    answer_on_dialog_thread(move || show_open_path(request, parent), Err)
+}
+
+fn show_open_path(request: OpenPathRequest, parent: Parent) -> OpenPathResult {
+    let display = request.draft.to_string_lossy();
+    if display.len() > MAX_PATH_BYTES || display.as_bytes().contains(&0) {
+        return Ok(None);
+    }
+    let mut input = display.as_bytes().to_vec();
+    input.push(0);
+
+    let alert = NativeAlert {
+        question: "Open Archive by Path".into(),
+        detail: String::new(),
+        details: None,
+        actions: vec![AlertAction {
+            label: "Open",
+            access_key: 'O',
+        }],
+        loses_data: false,
+        destructive: None,
+        kind: AlertKind::Question,
+        dismiss: Dismiss::Cancel,
+        appearance: request.appearance,
+        close_requested: Some(request.close_requested.clone()),
+    };
+    let kde = kdialog::on_plasma()
+        .then(|| kde_helpers().map(|path| (path, Toolkit::Kde)))
+        .into_iter()
+        .flatten();
+    let gtk = helper().map(|path| (path, Toolkit::Gtk));
+    for (helper, toolkit) in kde.chain(gtk) {
+        let (mut command, _) = command(
+            &helper,
+            &alert,
+            Some(&parent.identifier),
+            toolkit,
+            Dialog::OpenPath,
+        )?;
+        let output =
+            super::alert_process::output_with_input(&mut command, &request.close_requested, &input);
+        match output {
+            Ok(Some(output)) => {
+                if let Some(answer) = open_path_answer(&output, &request.draft)? {
+                    return Ok(Some(answer));
+                }
+            }
+            Ok(None) => return Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("could not run the path dialog helper: {error}")),
+        }
+    }
+    Ok(None)
+}
+
+fn open_path_answer(output: &Output, original: &OsStr) -> OpenPathResult {
+    match output.status.code() {
+        Some(0) => {}
+        // Older helpers reject the unrecognized mode with 2. Current
+        // helpers report an invalid request or unavailable owner before show.
+        Some(2) | Some(UNAVAILABLE) => return Ok(None),
+        code => return Err(format!("the path dialog helper exited with {code:?}")),
+    }
+    let malformed = || "the path dialog helper returned an invalid answer".to_owned();
+    let printed = std::str::from_utf8(&output.stdout).map_err(|_| malformed())?;
+    let (action, edited) = printed.split_once('\n').ok_or_else(malformed)?;
+    let (accepted, draft) = match action {
+        "open" | "cancel" if edited.is_empty() => (action == "open", original.to_os_string()),
+        "open-edited" | "cancel-edited"
+            if edited.len() <= MAX_PATH_BYTES && !edited.as_bytes().contains(&0) =>
+        {
+            (action == "open-edited", OsString::from(edited))
+        }
+        _ => return Err(malformed()),
+    };
+    if accepted && draft.is_empty() {
+        return Err(malformed());
+    }
+    Ok(Some(OpenPathAnswer { draft, accepted }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lifecycle::{AlertAction, Prompt};
+    use crate::lifecycle::Prompt;
 
     fn output(code: i32, stdout: &str, stderr: &str) -> Output {
         #[cfg(unix)]
@@ -312,6 +411,44 @@ mod tests {
             status,
             stdout: stdout.as_bytes().to_vec(),
             stderr: stderr.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn path_reply_keeps_unicode_whitespace_and_line_breaks() {
+        let draft = " /tmp/Nový\nfile.7z ";
+        let reply = output(0, &format!("open-edited\n{draft}"), "");
+        let answer = open_path_answer(&reply, OsStr::new("previous.zip"))
+            .unwrap()
+            .unwrap();
+        assert!(answer.accepted);
+        assert_eq!(answer.draft, OsStr::new(draft));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unchanged_path_reply_preserves_non_utf8_draft_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let original = OsStr::from_bytes(b"file-\xff.zip");
+        let answer = open_path_answer(&output(0, "cancel\n", ""), original)
+            .unwrap()
+            .unwrap();
+        assert!(!answer.accepted);
+        assert_eq!(answer.draft, original);
+    }
+
+    #[test]
+    fn only_a_pre_presentation_failure_allows_a_second_path_dialog() {
+        for code in [2, UNAVAILABLE] {
+            assert!(
+                open_path_answer(&output(code, "", ""), OsStr::new(""))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        for (code, response) in [(0, "open"), (0, "open\n"), (0, "cancel\nextra"), (1, "")] {
+            assert!(open_path_answer(&output(code, response, ""), OsStr::new("")).is_err());
         }
     }
 
@@ -413,9 +550,10 @@ mod tests {
         .native_alert("report.zip");
         alert.close_requested = Some(std::sync::Arc::default());
         let helper = Path::new(KDE_HELPER);
-        assert!(command(helper, &alert, None, Toolkit::Kde).is_err());
+        assert!(command(helper, &alert, None, Toolkit::Kde, Dialog::Alert).is_err());
         for (parent, platform) in [("x11:1a00007", "xcb"), ("wayland:9f2c", "wayland")] {
-            let (command, _) = command(helper, &alert, Some(parent), Toolkit::Kde).unwrap();
+            let (command, _) =
+                command(helper, &alert, Some(parent), Toolkit::Kde, Dialog::Alert).unwrap();
             let args = command.get_args().collect::<Vec<_>>();
             assert!(args.contains(&std::ffi::OsStr::new("--default=dismiss")));
             assert!(args.contains(&std::ffi::OsStr::new("--close=dismiss")));

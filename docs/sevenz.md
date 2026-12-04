@@ -1,14 +1,20 @@
 # 7z archives
 
-The desktop and CLI use the same Rust reader for standalone `.7z` archives. The decoder ships inside ArcForge. The Files sidebar lists `.7z` files and the Open command detects the archive by its signature.
+The desktop and CLI use the same Rust reader for standalone `.7z` archives. The reader and writer ship inside ArcForge. The Files sidebar lists `.7z` files and the Open command detects the archive by its signature.
 
-ArcForge lists files and folders, previews entries with a recorded checksum, extracts selected entries or the full archive, and tests member CRCs and the end of each decoded block. The test checks decoded content and block framing. Packed-stream CRC records are outside this subset. Stored, LZMA and LZMA2 work in single-coder solid and non-solid blocks. A solid selection may require decoding earlier members. ArcForge discards that output, keeps the current decoder between successive members, and writes selected files using shared extraction placement. The packed size of a solid block is shared, so the listing omits a packed size for individual members in that block.
+ArcForge lists files and folders, previews entries with a recorded checksum, extracts selected entries or the full archive, and tests member CRCs and the end of each decoded block. The test checks decoded content and block framing. Packed-stream CRC records are outside this subset. Stored, LZMA and LZMA2 work in solid and non-solid blocks with one packed stream. The reader also supports one length-preserving BCJ x86, BCJ ARM64, or Delta filter after the compression coder. BCJ uses the default starting offset. Delta supports distances 1 through 256. A solid selection may require decoding earlier members. ArcForge discards that output, keeps both the decoder and filter state between successive members, and writes selected files using shared extraction placement. The packed size of a solid block is shared, so the listing omits a packed size for individual members in that block.
 
-The reader checks the signature and next-header ranges and caps header-buffer and payload dictionary allocations separately. The header allowance is at most 2 MiB and the payload dictionary allowance is 128 MiB. Preview bounds compressed input and decoded output, including any earlier solid members. Extract and Test honor cancellation. Extract uses the shared destination free-space reserve. Default extraction uses destination settings. The explicit metadata option restores recorded UTC modification times on verified outputs.
+The reader checks the signature and next-header ranges and caps header-buffer and payload dictionary allocations separately. The header allowance is at most 2 MiB and the payload dictionary allowance is 128 MiB. A single LZMA coder with the bundled writer's descriptor can use its preset's 8 MiB dictionary while keeping the same header-size allowance. Preview bounds compressed input and decoded output, including earlier solid members and the BCJ filter's lookahead. A limit can therefore prevent a preview whose member size alone would fit. Extract and Test honor cancellation. Extract uses the shared destination free-space reserve. Default extraction uses destination settings. The explicit metadata option restores recorded UTC modification times on verified outputs.
 
-The list can describe entries outside this read subset. Filter chains, encrypted content, encrypted headers, split volumes, links and special records require separate coverage. Creation and rewrite are tracked in [#78](https://github.com/stokaro/arcforge/issues/78).
+The list can describe entries outside this read subset. BCJ2, other filters and filter chains, encrypted content, encrypted headers, split volumes, links and special records require separate coverage. Filtered writing, solid creation, encryption and rewrite are tracked in [#78](https://github.com/stokaro/arcforge/issues/78).
 
-`sevenz-rust2` 0.27.0 parses metadata. Its upstream dependency enables `optimization` in the already pinned `lzma-rust2` 0.26.0. ArcForge's own source keeps the workspace's unsafe-code prohibition. The installed binaries link the decoder and do not call the 7-Zip command line tool.
+[`sevenz-rust2` 0.27.0](../THIRD_PARTY_NOTICES.md#7z-parser-source) parses metadata and writes new archives. ArcForge uses a single additional accessor to check that each coder in the supported chain declares one input stream. The upstream parser already requires one output per coder. The upstream dependency enables `optimization` in the pinned `lzma-rust2` 0.26.0, which also supplies the streaming filters. ArcForge's own source keeps the workspace's unsafe-code prohibition. The installed binaries link the codecs and filters in process.
+
+## Create a standalone 7z archive
+
+Use File > New Archive and choose 7z Archive. Choose LZMA2 or Store and review the inputs before selecting the destination. The CLI accepts `arcforge-cli create --format 7z --output Example.7z -- InputFolder`. Level 0 stores files. Levels 1 through 9 compress each nonempty file independently with LZMA2. The default is level 5.
+
+The writer preserves names, empty files, directories and representable modification times. It drops POSIX permissions and other filesystem-specific metadata. Links and special files are ineligible under the shared input plan. Creation checks the inputs while reading, reopens and verifies the staged archive, then publishes exclusively at the chosen path. A failure before publication leaves the destination and inputs intact.
 
 ## Reference fixtures
 
@@ -21,5 +27,21 @@ The list can describe entries outside this read subset. Filter chains, encrypted
 ```
 
 The links fixture uses `7zz a -mtm=off -mtc=off -mta=off -m0=Copy -snl links.7z alias.txt regular.txt`, where `alias.txt` is a relative symlink to `regular.txt`.
+
+The solid filter fixtures each hold `01.dat` and `02.dat`. Repeat the
+pattern for the format and truncate it independently to 4,093 and 5,009
+bytes. The BCJ2 refusal fixture uses the x86 pattern and lengths 37 and 51.
+Use these methods with the same 7-Zip writer.
+
+| Fixture suffix | Pattern | Methods |
+| --- | --- | --- |
+| `bcj-x86` | `e8 01 00 00 00 90` | `-m0=BCJ -m1=LZMA2` |
+| `bcj-arm64` | `01 00 00 94` | `-m0=ARM64 -m1=LZMA2` |
+| `delta4` | Bytes 32 through 126, ascending | `-m0=Delta:4 -m1=LZMA` |
+| `bcj2` | `e8 01 00 00 00 90` | `-m0=BCJ2 -m1=LZMA2` |
+
+Pass `-mtm=off -mtc=off -mta=off -mmt=1 -mhc=off -ms=on`, the methods,
+the output filename, and `01.dat 02.dat` to `7zz a`. Inspect the block
+with `7zz l -slt` and check its contents with `7zz t`.
 
 Run `cargo test -p arcforge-cli --test archive sevenz::` to check the archives through the installed command interfaces. These tests read checked-in fixtures and require no reference writer.

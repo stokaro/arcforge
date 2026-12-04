@@ -1,0 +1,41 @@
+{
+  "status": "captured",
+  "reason": null,
+  "source_commit": "e7335175692bd4e9cc4c814e764c5984934af1d5",
+  "binary_sha256": "E109ABE5281B23F6990DCA90A8ADB18984BB97A3C83937733DE160ACEE0659F3",
+  "fixtures_unchanged": true,
+  "architecture": "Arm64",
+  "os_version": "10.0.26200.0",
+  "fixture_sha256": "f6d8e71bb80e1c07737acd799aa394b8f1125268e6fcdbdb9c93cba893c49f21",
+  "fixture_rows": 320,
+  "input": "SetCursorPos and SendInput on the interactive Windows desktop",
+  "observation": "Windows UI Automation names, row bounds, and selection count",
+  "capture": "Composed ArcForge window using Desktop CopyFromScreen",
+  "pixel_dimensions": [
+    902,
+    541
+  ],
+  "dpi": 96,
+  "rows_in_view": 16,
+  "down": null,
+  "up": null,
+  "pane_motion": null,
+  "pane_motion_error": null,
+  "open_by_path_status": "verified",
+  "open_by_path": {
+    "Width": 510,
+    "Height": 175,
+    "Dpi": 96,
+    "FocusedEdit": true,
+    "OwnerBlocked": true,
+    "CancelRestoredOwner": true,
+    "DraftRetained": true,
+    "ConfirmOpenedArchive": true
+  },
+  "open_by_path_error": null,
+  "observations": [
+    "in_list",
+    "outside",
+    "after_release"
+  ]
+}

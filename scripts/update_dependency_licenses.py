@@ -225,6 +225,7 @@ def main() -> None:
     files += list(vendor.glob("*/Cargo.toml"))
     files += [p for p in vendor.rglob("*LICENSE*") if p.is_file()]
     files += [ROOT / "vendor/eframe/Cargo.toml", ROOT / "vendor/eframe/LICENSE-MIT"]
+    files += [ROOT / "vendor/sevenz-rust2/Cargo.toml", ROOT / "vendor/sevenz-rust2/LICENSE"]
     files += [p for p in LICENSES.rglob("*") if p.is_file() and p.name != "dependencies.lock.json"]
     for optional in [ROOT / ".gitattributes", ROOT / "rust-toolchain.toml"]:
         if optional.exists():

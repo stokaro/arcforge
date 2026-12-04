@@ -19,6 +19,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
 | [Detached Preview on Linux Wayland](wayland-detached-preview/README.md) | Native caption and resizing, AT-SPI Text and Hex actions, byte-checked clipboard, and return to the archive on GNOME and Plasma |
 | [Archive Paste and the system clipboard](archive-paste-clipboard/README.md) | Openbox X11 and Plasma Wayland Edit → Paste and Ctrl+V before and after replacing the clipboard |
+| [Open by Path on Linux](linux-open-by-path/README.md) | Owned GTK and Qt/Breeze path prompts on X11, GNOME Shell Wayland, and Plasma Wayland. Cancel and reopen the retained path |
 | [Linux Wayland archive chooser](linux-file-chooser/README.md) | GTK and KDE portal choosers, Zenity fallback, parent stacking, focus, archive selection, and KDE folder and Save flows |
 | [Linux Open With application chooser](linux-open-with/README.md) | Owned application dialogs on GNOME and Plasma Wayland, confirmed handoff, cancellation, and Stop |
 | [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, Linux X11, GNOME Wayland, and Plasma Wayland |
@@ -44,6 +45,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [ZIP filename evidence](zip-name-evidence/README.md) | Verified conflict and explicit local-name selection across seven OS/architecture variants; representative macOS 26 native windows and Windows/Linux client scenes, with artifact/source/fixture provenance and the full verification matrix |
 | [ZIP filename decisions and UTF-8 copies](zip-filename-workflow/README.md) | 30 committed original PNGs from PR #131 covering ten reviewed scenes on macOS 26, Windows and Linux, including actual native Save As panels; all seven native variants have source-bound manifests and scene metadata |
 | [Open by Path on macOS](macos-open-by-path/README.md) | AppKit sheet with a long path, Escape preserving the draft, and Return opening a second archive |
+| [Open by Path on Windows](windows-open-by-path/README.md) | Owned native dialog, Unicode entry, Escape and retained draft, and Return on Windows 11 ARM64 and Server 2025 x64 |
 | [Native filename review on macOS](macos-filename-review/README.md) | AppKit encoding and UTF-8 conversion sheets, a blocked path conflict, and a focused archive outline |
 | [System file icons on macOS](macos-finder-icons/README.md) | System artwork for files and folders, including the folder icon for a directory with subfolders |
 | [ZIP Save in place](zip-save-transaction/README.md) | Save replacing the opened archive and the source-changed conflict with Reopen on macOS 26, Windows and Linux |

@@ -10,15 +10,15 @@ use std::sync::{Arc, Mutex};
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
-    ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateOptions,
-    CreateProgress, CreateReport, CreatedArchiveBatch, EditReport, EntryId, EntryPreviewPayload,
-    ExtractionLimits, ExtractionOptions, ExtractionPhase, ExtractionPreview, ExtractionProgress,
-    ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits, InputPlan, InputRequest,
-    IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime,
-    NameProvenance, NameResolution, NameState, NewFolders, PlanSummary, RenameTarget, SaveTarget,
-    StagedFiles, StreamLimits, archive_properties, check_create_batch_options,
-    check_creation_options, check_staged_files, create_archive_batch, export_listing,
-    extract_archive_with, plan_copy, plan_create_batch, plan_inputs, plan_move,
+    ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
+    CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, EditReport, EntryId,
+    EntryPreviewPayload, ExtractionLimits, ExtractionOptions, ExtractionPhase, ExtractionPreview,
+    ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits,
+    InputPlan, InputRequest, IntegrityMode, ListingFormat, ListingLimits, ListingReport,
+    ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState, NewFolders,
+    PlanSummary, RenameTarget, SaveTarget, StagedFiles, StreamLimits, archive_properties,
+    check_create_batch_options, check_creation_options, check_staged_files, create_archive_batch,
+    export_listing, extract_archive_with, plan_copy, plan_create_batch, plan_inputs, plan_move,
     plan_new_archive_inputs, plan_new_folder, plan_rename_with_edits, preview_entry_payload,
     preview_extraction, project_names, reinterpret, revalidate_archive, save_archive_reviewed,
     test_archive, test_limits, validate_archive_comment,
@@ -1593,9 +1593,13 @@ fn execute(
             Ok(Completed::CreationPlanned(plan, summary))
         }
         Task::CheckCreation { inputs, options } => {
+            let creation_limits = match options.format {
+                CreateFormat::SevenZip(_) => &StreamLimits::user_started(),
+                _ => &write_limits,
+            };
             match inputs {
                 CreationPlan::Combined(inputs) => {
-                    check_creation_options(inputs, options, &write_limits, &request.cancel)
+                    check_creation_options(inputs, options, creation_limits, &request.cancel)
                 }
                 CreationPlan::Separate(batch) => {
                     check_create_batch_options(batch, options, &write_limits, &request.cancel)
@@ -1624,12 +1628,16 @@ fn execute(
                     .map(Completed::CreatedBatch);
                 }
             };
+            let creation_limits = match options.format {
+                CreateFormat::SevenZip(_) => &StreamLimits::user_started(),
+                _ => &write_limits,
+            };
             let created = arcforge_core::archive::create_archive_encrypted(
                 inputs,
                 destination,
                 options,
                 encryption.as_deref(),
-                &write_limits,
+                creation_limits,
                 &request.cancel,
                 &mut |sample| progress(JobProgress::Creation(sample)),
             )?;
