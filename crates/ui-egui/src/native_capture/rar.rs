@@ -1,6 +1,7 @@
 //! Scenes 70, 71 and 80: an archive the official RAR made, its file and
 //! archive facts in the inspector, and the same archive after a program,
-//! as a self-extracting RAR.
+//! as a self-extracting RAR. Scenes 87 and 88 show a gzip-compressed TAR
+//! the same way.
 
 use std::path::Path;
 
@@ -15,6 +16,10 @@ pub(super) const LOCKED_FIXTURE: &str = "locked.rar";
 /// The harness writes it: a synthetic Windows program with the bytes of
 /// `RAR_FIXTURE` after it.
 const SFX_FIXTURE: &str = "Field Notes SFX.exe";
+/// The harness writes it with the `tar` and `flate2` crates: a PAX TAR in
+/// gzip, opened in one step.
+pub(super) const TAR_FIXTURE: &str = "Field Notes.tar.gz";
+const TAR_ENTRY: &str = "Field Notes/Data/readings.csv";
 
 impl ArchiveWorkspace {
     pub(crate) fn prepare_rar_capture(
@@ -30,7 +35,14 @@ impl ArchiveWorkspace {
             return Err(format!("{}: {error}", scene.name()));
         }
         let sfx = scene == Scene::SfxArchiveInfo;
-        let name = if sfx { SFX_FIXTURE } else { RAR_FIXTURE };
+        let tar = matches!(scene, Scene::TarEntry | Scene::TarInfo);
+        let name = match (sfx, tar) {
+            (true, _) => SFX_FIXTURE,
+            (_, true) => TAR_FIXTURE,
+            _ => RAR_FIXTURE,
+        };
+        let entry_name = if tar { TAR_ENTRY } else { RAR_ENTRY };
+        let entry_scene = matches!(scene, Scene::RarEntry | Scene::TarEntry);
         let fixture = saved_copy.with_file_name(name);
         let Some(document) = self
             .document
@@ -39,13 +51,14 @@ impl ArchiveWorkspace {
         else {
             // Scene 70 opens the archive in place of scene 69's clean
             // stream, and scene 71 continues with it. Scene 80 opens the
-            // self-extracting archive in place of scene 79's saved copy.
-            let requested = if sfx {
-                &mut self.capture_sfx_open_requested
-            } else {
-                &mut self.capture_rar_open_requested
+            // self-extracting archive in place of scene 79's saved copy,
+            // and scene 87 the TAR in place of scene 80's archive.
+            let requested = match (sfx, tar) {
+                (true, _) => &mut self.capture_sfx_open_requested,
+                (_, true) => &mut self.capture_tar_open_requested,
+                _ => &mut self.capture_rar_open_requested,
             };
-            let opens = matches!(scene, Scene::RarEntry | Scene::SfxArchiveInfo);
+            let opens = entry_scene || sfx;
             if !opens || *requested {
                 return Err(format!(
                     "{name} is not open: {}",
@@ -62,25 +75,25 @@ impl ArchiveWorkspace {
         if document.edits.is_dirty() {
             return Err(format!("{name} has staged changes"));
         }
-        let entry = if scene == Scene::RarEntry {
+        let entry = if entry_scene {
             if self.view_mode != ViewMode::Outline
                 || !self.query.is_empty()
                 || self.folder.is_some()
             {
-                return Err("the RAR capture requires the unfiltered Outline".into());
+                return Err(format!("{} requires the unfiltered Outline", scene.name()));
             }
             let entry = document
                 .snapshot
                 .entries
                 .iter()
-                .find(|entry| entry.name.display == RAR_ENTRY)
-                .ok_or_else(|| format!("{RAR_FIXTURE} lacks {RAR_ENTRY}"))?;
+                .find(|entry| entry.name.display == entry_name)
+                .ok_or_else(|| format!("{name} lacks {entry_name}"))?;
             let mut expanded = false;
-            for (offset, character) in RAR_ENTRY.char_indices() {
+            for (offset, character) in entry_name.char_indices() {
                 if character == '/' {
                     expanded |= self
                         .expanded_folders
-                        .insert(RAR_ENTRY[..=offset].to_owned());
+                        .insert(entry_name[..=offset].to_owned());
                 }
             }
             if expanded {
@@ -88,8 +101,8 @@ impl ArchiveWorkspace {
                 return Ok(None);
             }
             if self.selected != Some(entry.id) {
-                if !self.capture_select_row_path(RAR_ENTRY) {
-                    return Err(format!("{RAR_ENTRY} is not in the Outline rows"));
+                if !self.capture_select_row_path(entry_name) {
+                    return Err(format!("{entry_name} is not in the Outline rows"));
                 }
                 self.preview_selected(context);
                 return Ok(None);
@@ -106,7 +119,7 @@ impl ArchiveWorkspace {
             self.show_inspector = true;
             return Ok(None);
         }
-        let tab = u8::from(scene != Scene::RarEntry);
+        let tab = u8::from(!entry_scene);
         if self.inspector_tab != tab {
             self.dispatch_command(WorkspaceCommand::SelectInspectorTab(tab), context);
             return Ok(None);
@@ -117,16 +130,18 @@ impl ArchiveWorkspace {
                 self.preview_selected(context);
                 return Ok(None);
             };
+            // A TAR records no checksum of a file's data, so its preview
+            // is not CRC-checked.
             if preview.preview.entry_id != entry.id
-                || !preview.preview.crc32_verified
+                || preview.preview.crc32_verified == tar
                 || preview.text_rows.is_none()
                 || self.preview_hex
             {
                 return Err(format!(
-                    "{RAR_ENTRY} did not produce a CRC-checked text preview"
+                    "{entry_name} did not produce the expected text preview"
                 ));
             }
-            if self.capture_row_center(RAR_ENTRY).is_none()
+            if self.capture_row_center(entry_name).is_none()
                 || (self.uses_inspector_tabs() && self.capture_file_tab.is_none())
             {
                 return Ok(None);
@@ -140,7 +155,7 @@ impl ArchiveWorkspace {
                 .map(|detail| format!("{}: {}", detail.label, detail.value))
                 .collect()
         };
-        Ok(Some(ReadyScene::Rar(ReadyRar {
+        let ready = ReadyRar {
             archive_name: super::super::archive_label(&fixture),
             snapshot_id: document.snapshot.id.clone(),
             metadata_revision: document.snapshot.metadata_revision.clone(),
@@ -169,6 +184,11 @@ impl ArchiveWorkspace {
             dirty: document.edits.is_dirty(),
             status: self.status.clone(),
             error: self.error.clone(),
-        })))
+        };
+        Ok(Some(if tar {
+            ReadyScene::Tar(ready)
+        } else {
+            ReadyScene::Rar(ready)
+        }))
     }
 }

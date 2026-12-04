@@ -1502,7 +1502,7 @@ fn scene_metadata(
                 });
             }
         }
-        ReadyScene::Rar(rar) => {
+        ReadyScene::Rar(rar) | ReadyScene::Tar(rar) => {
             value["archive_open"] = json!(true);
             value["archive_name"] = json!(rar.archive_name);
             value["snapshot_id"] = json!(rar.snapshot_id);
@@ -1935,9 +1935,10 @@ mod tests {
         }
     }
 
-    /// On Windows and Linux the last scene is an alert that the observer
-    /// closes from outside. The run must not end before the workspace has
-    /// handled that answer and undone what the capture did for the scene.
+    /// When the last scene is an alert that the observer closes from
+    /// outside, as scene 84 was on Windows and Linux before the TAR scenes,
+    /// the run must not end before the workspace has handled that answer
+    /// and undone what the capture did for the scene.
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_run_ends_only_after_the_workspace_has_handled_the_last_alert() {

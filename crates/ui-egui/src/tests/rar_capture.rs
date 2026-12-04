@@ -1,5 +1,6 @@
-//! Scenes 70 to 81 reach their ready state with the real RAR fixtures, so a
-//! native capture run only has to add the pixels.
+//! Scenes 70 to 81, 87 and 88 reach their ready state with the real RAR
+//! fixtures and a compressed TAR, so a native capture run only has to add
+//! the pixels.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -42,6 +43,44 @@ impl Drop for PinnableDirectory {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+/// Scene 87's PAX TAR in gzip, made from a folder outside the capture
+/// folder, so Files lists the archive and no extra folder.
+fn write_tar_fixture(path: &Path) {
+    use arcforge_core::archive::tar::TarWriteOptions;
+    use arcforge_core::archive::{
+        CancellationToken, CreateFormat, CreateOptions, InputLimits, StreamLimits,
+        create_archive, plan_new_archive_inputs,
+    };
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path().join("Field Notes");
+    fs::create_dir_all(root.join("Data")).unwrap();
+    fs::write(
+        root.join("Data/readings.csv"),
+        b"time,depth\n09:00,4.2\n09:30,4.6\n",
+    )
+    .unwrap();
+    fs::write(root.join("About.txt"), b"Field notes from the station.\n").unwrap();
+    let inputs = plan_new_archive_inputs(
+        &[root],
+        &InputLimits::from(&StreamLimits::default()),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let options = CreateOptions {
+        format: CreateFormat::Tar(TarWriteOptions::default()),
+        ..CreateOptions::default()
+    };
+    create_archive(
+        &inputs,
+        path,
+        &options,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
 }
 
 /// Files with only the folders the test pins, as the desktop starts it.
@@ -163,6 +202,10 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     let sfx = directory.join("Field Notes SFX.exe");
     let sfx_bytes = [sfx_stub(), field_notes].concat();
     fs::write(&sfx, &sfx_bytes).unwrap();
+    // So is scene 87's TAR, which scene 79 lists.
+    let tar = directory.join("Field Notes.tar.gz");
+    write_tar_fixture(&tar);
+    let tar_bytes = fs::read(&tar).unwrap();
     fs::copy(
         root.join("tests/fixtures/rars/rar50/header_encrypted.rar"),
         directory.join("locked.rar"),
@@ -550,6 +593,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         "Field Notes copy.rar",
         "Field Notes edited.rar",
         "Field Notes.rar",
+        "Field Notes.tar.gz",
         "locked.rar",
         "workspace-demo.zip",
     ];
@@ -557,7 +601,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     // Everything fits below the folder's row in this window.
     assert!(files.place_row_visible);
     assert_eq!(files.visible_rows, listed);
-    assert_eq!(files.archive_count, Some(7));
+    assert_eq!(files.archive_count, Some(8));
     assert!(files.listing_complete);
     assert_eq!(
         files.archive_name.as_deref(),
@@ -618,6 +662,71 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         asked.lock().unwrap().last().map(String::as_str),
         Some("Replace this file?")
     );
+
+    // Scene 87 opens the compressed TAR in one step in place of scene 80's
+    // archive and selects a file.
+    let ReadyScene::Tar(tar_entry) = ready(&mut workspace, Scene::TarEntry) else {
+        panic!("scene 87 must report the TAR record");
+    };
+    assert_eq!(tar_entry.archive_name, "Field Notes.tar.gz");
+    assert_ne!(tar_entry.snapshot_id, sfx_info.snapshot_id);
+    assert_eq!(
+        (tar_entry.provider.as_str(), tar_entry.format.as_str()),
+        ("tar-rs", "tar-pax")
+    );
+    assert_eq!(tar_entry.entries, 4);
+    assert_eq!(
+        tar_entry.selected_entry.as_deref(),
+        Some("Field Notes/Data/readings.csv")
+    );
+    // A TAR records no checksum of the file.
+    assert_eq!(tar_entry.entry_crc32, None);
+    assert_eq!(tar_entry.preview_bytes, Some(31));
+    assert_eq!((tar_entry.inspector_tab, tar_entry.inspector_visible), (0, true));
+    assert_eq!(tar_entry.entry_codec.as_deref(), Some("deflate"));
+    // The file's TAR rows; its exact time is the file's own.
+    assert_eq!(
+        tar_entry.entry_details[..6],
+        [
+            "Member type: File",
+            "Header: USTAR",
+            "Name stored in: Header",
+            "Mode: 0644",
+            "Owner: 0",
+            "Group: 0"
+        ]
+    );
+    assert!(tar_entry.entry_details[6].starts_with("Modified (exact): "));
+    assert_eq!(tar_entry.entry_details[7], "Header offset: 5120");
+    assert!(!tar_entry.dirty && tar_entry.error.is_none());
+
+    let ReadyScene::Tar(tar_info) = ready(&mut workspace, Scene::TarInfo) else {
+        panic!("scene 88 must report the TAR record");
+    };
+    assert_eq!(tar_info.snapshot_id, tar_entry.snapshot_id);
+    assert_eq!(tar_info.selected_entry, None);
+    assert_eq!(tar_info.selection_count, 0);
+    assert!(tar_info.entry_details.is_empty());
+    assert_eq!((tar_info.inspector_tab, tar_info.inspector_visible), (1, true));
+    assert_eq!(
+        tar_info.format_details,
+        [
+            "TAR format: PAX",
+            "Compression: gzip stream",
+            "Check: CRC-32 and size of each member",
+            "Decoded size: 10240",
+            "End of archive: Two zero blocks"
+        ]
+    );
+    assert_eq!(
+        tar_info.implementation.as_deref(),
+        Some("Native Rust, bundled")
+    );
+    // Save edits this archive, so Info lists no operation as unavailable.
+    assert!(tar_info.reasons.is_empty(), "{:?}", tar_info.reasons);
+    assert!(!tar_info.dirty && tar_info.error.is_none());
+    assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
+    assert_eq!(stages(), 0);
 }
 
 /// In a short window the pinned folder's rows do not fit below its own

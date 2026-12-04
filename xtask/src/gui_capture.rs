@@ -113,6 +113,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("80-sfx-archive-info", None),
     ("83-changed-copy-question", None),
     ("84-recovery-alert", None),
+    ("87-compressed-tar-entry", None),
+    ("88-compressed-tar-info", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -275,6 +277,17 @@ const SFX_FIXTURE: &str = "Field Notes SFX.exe";
 const SFX_STUB_BYTES: usize = 4_096;
 /// The Info row for that start, with the digits grouped as Info shows them.
 const SFX_ARCHIVE_START: &str = "Archive starts at: byte 4,096";
+/// Scenes 87 and 88's TAR, which `tar_fixture` writes with the `tar` and
+/// `flate2` crates, not with ArcForge. Files lists it in scene 79 too.
+const TAR_FIXTURE: &str = "Field Notes.tar.gz";
+const TAR_ENTRY: &str = "Field Notes/Data/readings.csv";
+const TAR_FILES: [(&str, &[u8]); 2] = [
+    ("Field Notes/About.txt", b"Field notes from the station.\n"),
+    (TAR_ENTRY, b"time,depth\n09:00,4.2\n09:30,4.6\n"),
+];
+/// 2025-11-30 00:00:00 UTC, the members' time; the PAX record adds a
+/// quarter of a second.
+const TAR_MTIME: u64 = 1_764_460_800;
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
@@ -604,6 +617,15 @@ fn capture(
         "archive": RAR_FIXTURE,
         "archive_sha256": RAR_FIXTURE_SHA256,
         "sha256": sfx_hash,
+    });
+    let tar_fixture_path = directory.join(TAR_FIXTURE);
+    fs::write(&tar_fixture_path, tar_fixture()?)?;
+    let tar_hash = file_sha256(&tar_fixture_path)?;
+    evidence["tar_fixture"] = json!({
+        "file": TAR_FIXTURE,
+        "made_by": "the tar 0.4 crate (USTAR headers, PAX records for each file) and flate2's gzip encoder, in xtask",
+        "members": ["Field Notes/", "Field Notes/Data/", TAR_FILES[0].0, TAR_FILES[1].0],
+        "sha256": tar_hash,
     });
     let locked_fixture = directory.join(LOCKED_FIXTURE);
     fs::copy(root.join(LOCKED_SOURCE), &locked_fixture)?;
@@ -1261,6 +1283,27 @@ fn capture(
                 verify_rar_inputs(directory, &locked_hash, &rar_target_hash, true)?;
                 recorded["rar_source_and_review_target_unchanged"] = json!(true);
             }
+            if matches!(*scene, "87-compressed-tar-entry" | "88-compressed-tar-info") {
+                // Scene 87 opened the TAR in place of scene 80's archive,
+                // and scene 88 keeps it. Reading it changes no file.
+                let (previous, same) = if *scene == "87-compressed-tar-entry" {
+                    ("80-sfx-archive-info", false)
+                } else {
+                    ("87-compressed-tar-entry", true)
+                };
+                let before = read_json(&clients.join(format!("{previous}.json")))?;
+                if (observed["snapshot_id"] == before["snapshot_id"]) != same {
+                    return Err(format!(
+                        "{scene} does not show the document it should after {previous}"
+                    )
+                    .into());
+                }
+                if file_sha256(&directory.join(TAR_FIXTURE))? != tar_hash {
+                    return Err(format!("{scene} changed {TAR_FIXTURE}").into());
+                }
+                reject_save_staging(directory)?;
+                recorded["tar_fixture_unchanged_and_staging_removed"] = json!(true);
+            }
             captured.push(recorded);
             // The application advances only after the exact scene's native
             // window capture attempt has finished and its outcome is recorded.
@@ -1322,6 +1365,10 @@ fn capture(
     evidence["rar_save_review_target"]["unchanged_after_capture"] = json!(true);
     verify_sfx_fixture(directory, &sfx_hash)?;
     evidence["sfx_rar_fixture"]["unchanged_after_capture"] = json!(true);
+    if file_sha256(&directory.join(TAR_FIXTURE))? != tar_hash {
+        return Err(format!("the capture changed {TAR_FIXTURE}").into());
+    }
+    evidence["tar_fixture"]["unchanged_after_capture"] = json!(true);
     verify_filename_conversion(root, directory, evidence)?;
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
@@ -2052,6 +2099,8 @@ fn validate_scene(
         validate_files_sidebar_state(value)?;
     } else if scene == "80-sfx-archive-info" {
         validate_sfx_info_state(value)?;
+    } else if matches!(scene, "87-compressed-tar-entry" | "88-compressed-tar-info") {
+        validate_tar_state(value, scene)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -3205,6 +3254,112 @@ fn validate_sfx_info_state(value: &Value) -> Result<()> {
     }
 }
 
+/// Scenes 87 and 88: the TAR `tar_fixture` wrote, opened in one step
+/// through the gzip around it. Scene 87 selects readings.csv and shows its
+/// TAR rows and the text preview, which no checksum covers; scene 88 clears
+/// the selection and shows the format, the compression and its check.
+fn validate_tar_state(value: &Value, scene: &str) -> Result<()> {
+    let entry = scene == "87-compressed-tar-entry";
+    if entry {
+        validate_inspector_layout(value, scene)?;
+    }
+    let common = value["archive_open"] == true
+        && value["archive_name"] == TAR_FIXTURE
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["provider"] == "tar-rs"
+        && value["format"] == "tar-pax"
+        && value["entry_count"] == 4
+        && value["entry_crc32"].is_null()
+        && value["preview_crc32_verified"] == false
+        && value["inspector_visible"] == true
+        && value["document_dirty"] == false
+        && value["workspace_error"].is_null()
+        && value["format_details"]
+            == json!([
+                "TAR format: PAX",
+                "Compression: gzip stream",
+                "Check: CRC-32 and size of each member",
+                "Stored name: Field Notes.tar",
+                "Decoded size: 6144",
+                "End of archive: Two zero blocks"
+            ])
+        && value["implementation"] == "Native Rust, bundled"
+        && value["unavailable_reasons"] == json!([]);
+    let shown = if entry {
+        value["selected_entry_name"] == TAR_ENTRY
+            && value["selection_count"] == 1
+            && value["entry_codec"] == "deflate"
+            && value["preview_bytes"] == TAR_FILES[1].1.len()
+            && value["inspector_tab"] == 0
+            && value["entry_format_details"]
+                == json!([
+                    "Member type: File",
+                    "Header: USTAR",
+                    "Name stored in: Header",
+                    "Mode: 0644",
+                    "Owner: 0",
+                    "Group: 0",
+                    "Modified (exact): 2025-11-30 00:00:00.25 UTC",
+                    "Extended attributes: user.origin (7 bytes)",
+                    "Header offset: 3072"
+                ])
+    } else {
+        value["selected_entry_name"].is_null()
+            && value["selection_count"] == 0
+            && value["preview_bytes"].is_null()
+            && value["entry_format_details"] == json!([])
+            && value["inspector_tab"] == 1
+    };
+    if common && shown {
+        Ok(())
+    } else {
+        Err(format!("{scene} lacks the compressed TAR's facts in the inspector: {value}").into())
+    }
+}
+
+/// Scenes 87 and 88's PAX TAR in gzip: two folders and two files with
+/// USTAR headers, each file after PAX records for its time to a quarter of
+/// a second and one extended attribute. Owners are 0 and unnamed. The gzip
+/// header names `Field Notes.tar`.
+fn tar_fixture() -> Result<Vec<u8>> {
+    let header = |path: &str, kind: tar::EntryType, mode: u32, size: u64| -> Result<tar::Header> {
+        let mut header = tar::Header::new_ustar();
+        header.set_path(path)?;
+        header.set_entry_type(kind);
+        header.set_mode(mode);
+        header.set_size(size);
+        header.set_mtime(TAR_MTIME);
+        header.set_uid(0);
+        header.set_gid(0);
+        header.set_cksum();
+        Ok(header)
+    };
+    let mut builder = tar::Builder::new(Vec::new());
+    for folder in ["Field Notes/", "Field Notes/Data/"] {
+        builder.append(&header(folder, tar::EntryType::Directory, 0o755, 0)?, std::io::empty())?;
+    }
+    let time = format!("{TAR_MTIME}.25");
+    for (path, bytes) in TAR_FILES {
+        builder.append_pax_extensions([
+            ("mtime", time.as_bytes()),
+            ("SCHILY.xattr.user.origin", b"capture".as_slice()),
+        ])?;
+        builder.append(
+            &header(path, tar::EntryType::Regular, 0o644, bytes.len() as u64)?,
+            bytes,
+        )?;
+    }
+    let archive = builder.into_inner()?;
+    let mut encoder = flate2::GzBuilder::new()
+        .filename("Field Notes.tar")
+        .mtime(TAR_MTIME as u32)
+        .write(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&archive)?;
+    Ok(encoder.finish()?)
+}
+
 fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
     if value["archive_open"] != true
         || value["archive_name"] != "workspace-demo.zip"
@@ -3572,7 +3727,7 @@ fn verify_files_sidebar_rows(directory: &Path, value: &Value) -> Result<()> {
             !rows.contains(&format!("{name}/").as_str())
         } else {
             kind.is_file()
-                && [".zip", ".rar", ".xz"]
+                && [".zip", ".rar", ".xz", ".gz"]
                     .iter()
                     .any(|extension| lower.ends_with(extension))
                 && !rows.contains(&name)
@@ -6377,6 +6532,133 @@ mod tests {
         info["workspace_status"] = json!("Opened Field Notes SFX.exe");
         info["workspace_error"] = json!(null);
         info
+    }
+
+    fn tar_scene(entry: bool) -> Value {
+        let mut value = scene();
+        value["scene"] = json!(if entry {
+            "87-compressed-tar-entry"
+        } else {
+            "88-compressed-tar-info"
+        });
+        value["archive_open"] = json!(true);
+        value["archive_name"] = json!(TAR_FIXTURE);
+        value["snapshot_id"] = json!("tar");
+        value["provider"] = json!("tar-rs");
+        value["format"] = json!("tar-pax");
+        value["entry_count"] = json!(4);
+        value["entry_crc32"] = json!(null);
+        value["preview_crc32_verified"] = json!(false);
+        value["inspector_visible"] = json!(true);
+        value["inspector_layout"] = json!(null);
+        value["document_dirty"] = json!(false);
+        value["workspace_error"] = json!(null);
+        value["format_details"] = json!([
+            "TAR format: PAX",
+            "Compression: gzip stream",
+            "Check: CRC-32 and size of each member",
+            "Stored name: Field Notes.tar",
+            "Decoded size: 6144",
+            "End of archive: Two zero blocks"
+        ]);
+        value["implementation"] = json!("Native Rust, bundled");
+        value["unavailable_reasons"] = json!([]);
+        if entry {
+            value["selected_entry_name"] = json!(TAR_ENTRY);
+            value["selection_count"] = json!(1);
+            value["entry_codec"] = json!("deflate");
+            value["preview_bytes"] = json!(31);
+            value["inspector_tab"] = json!(0);
+            value["entry_format_details"] = json!([
+                "Member type: File",
+                "Header: USTAR",
+                "Name stored in: Header",
+                "Mode: 0644",
+                "Owner: 0",
+                "Group: 0",
+                "Modified (exact): 2025-11-30 00:00:00.25 UTC",
+                "Extended attributes: user.origin (7 bytes)",
+                "Header offset: 3072"
+            ]);
+        } else {
+            value["selected_entry_name"] = json!(null);
+            value["selection_count"] = json!(0);
+            value["entry_codec"] = json!(null);
+            value["preview_bytes"] = json!(null);
+            value["inspector_tab"] = json!(1);
+            value["entry_format_details"] = json!([]);
+        }
+        value
+    }
+
+    #[test]
+    fn tar_scenes_require_the_compressed_tar_rows() {
+        for entry in [true, false] {
+            let value = tar_scene(entry);
+            let scene = value["scene"].as_str().unwrap().to_owned();
+            assert!(!alert_scene(&scene));
+            assert_eq!(expected_theme(&scene), "light");
+            assert!(validate_scene(&value, &scene, None, [1280, 800]).is_ok(), "{scene}");
+            let other = if entry {
+                "88-compressed-tar-info"
+            } else {
+                "87-compressed-tar-entry"
+            };
+            assert!(validate_scene(&value, other, None, [1280, 800]).is_err(), "{scene}");
+            for (key, wrong) in [
+                ("archive_name", json!(RAR_FIXTURE)),
+                ("snapshot_id", json!("")),
+                ("provider", json!("stream-rs")),
+                ("format", json!("gzip")),
+                ("entry_count", json!(3)),
+                ("entry_crc32", json!("00000000")),
+                ("preview_crc32_verified", json!(true)),
+                ("format_details", json!(["TAR format: GNU"])),
+                ("unavailable_reasons", json!(["Save: not offered"])),
+                ("document_dirty", json!(true)),
+                ("workspace_error", json!("failed")),
+                ("selection_count", json!(2)),
+                ("inspector_tab", json!(2)),
+            ] {
+                let mut invalid = value.clone();
+                invalid[key] = wrong;
+                assert!(
+                    validate_scene(&invalid, &scene, None, [1280, 800]).is_err(),
+                    "{scene} accepted a wrong {key}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_tar_fixture_is_a_pax_tar_in_gzip_that_another_writer_made() {
+        let bytes = tar_fixture().unwrap();
+        assert_eq!(bytes, tar_fixture().unwrap(), "the fixture is the same every run");
+        assert_eq!(&bytes[..2], b"\x1f\x8b");
+        let mut decoded = Vec::new();
+        flate2::read::GzDecoder::new(bytes.as_slice())
+            .read_to_end(&mut decoded)
+            .unwrap();
+        // Two folders, two files after their PAX records, and the end.
+        assert_eq!(decoded.len(), 6144);
+        assert_eq!(decoded[1024 + 156], b'x');
+        assert_eq!(&decoded[257..263], b"ustar\0");
+        let mut archive = tar::Archive::new(decoded.as_slice());
+        let mut names = Vec::new();
+        for entry in archive.entries().unwrap() {
+            let mut entry = entry.unwrap();
+            let name = entry.path().unwrap().to_string_lossy().into_owned();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            if let Some((_, bytes)) = TAR_FILES.iter().find(|(path, _)| *path == name) {
+                assert_eq!(data, *bytes, "{name}");
+            }
+            names.push(name);
+        }
+        assert_eq!(
+            names,
+            ["Field Notes/", "Field Notes/Data/", TAR_FILES[0].0, TAR_ENTRY]
+        );
     }
 
     #[test]

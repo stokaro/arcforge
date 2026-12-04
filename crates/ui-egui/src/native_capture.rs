@@ -182,6 +182,12 @@ pub enum Scene {
     /// A session that ended without cleaning up left a changed copy, and
     /// the startup scan offers it; the observer cancels.
     RecoveryAlert,
+    /// A gzip-compressed TAR, opened in one step in place of scene 80's
+    /// archive, with one file selected and its TAR facts in the File tab.
+    TarEntry,
+    /// The same TAR with nothing selected: its format and compression in
+    /// the Info tab.
+    TarInfo,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -278,6 +284,8 @@ impl Scene {
         Self::SfxArchiveInfo,
         Self::ChangedCopyQuestion,
         Self::RecoveryAlert,
+        Self::TarEntry,
+        Self::TarInfo,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -370,6 +378,8 @@ impl Scene {
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
+            Self::TarEntry => "87-compressed-tar-entry",
+            Self::TarInfo => "88-compressed-tar-info",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -494,6 +504,8 @@ pub enum ReadyScene {
     SaveReview(ReadySaveReview),
     NewArchive(ReadyNewArchive),
     Rar(ReadyRar),
+    /// Scenes 87 and 88, with the record of scenes 70 and 71.
+    Tar(ReadyRar),
     RarEdit(ReadyRarEdit),
     FilesSidebar(ReadyFilesSidebar),
     #[cfg(target_os = "macos")]
@@ -626,7 +638,7 @@ impl InspectorLayout {
 }
 
 /// Scenes 70, 71 and 80: a RAR archive in the inspector's File or Info
-/// tab.
+/// tab; scenes 87 and 88: a compressed TAR there.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyRar {
     pub archive_name: String,
@@ -1622,7 +1634,11 @@ impl ArchiveWorkspace {
             | Scene::NewStreamCreated => {
                 return self.prepare_new_stream_capture(scene, context, saved_copy);
             }
-            Scene::RarEntry | Scene::RarInfo | Scene::SfxArchiveInfo => {
+            Scene::RarEntry
+            | Scene::RarInfo
+            | Scene::SfxArchiveInfo
+            | Scene::TarEntry
+            | Scene::TarInfo => {
                 return self.prepare_rar_capture(scene, context, saved_copy);
             }
             Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {

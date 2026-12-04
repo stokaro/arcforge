@@ -683,6 +683,9 @@ pub struct ArchiveWorkspace {
     /// Scene 80 has opened the self-extracting RAR.
     #[cfg(feature = "native-capture")]
     capture_sfx_open_requested: bool,
+    /// Scene 87 has opened the compressed TAR.
+    #[cfg(feature = "native-capture")]
+    capture_tar_open_requested: bool,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
     #[cfg(feature = "native-capture")]
@@ -962,6 +965,8 @@ impl ArchiveWorkspace {
             capture_favorites_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_sfx_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_tar_open_requested: false,
             #[cfg(feature = "native-capture")]
             capture_add_requested: false,
             #[cfg(feature = "native-capture")]
