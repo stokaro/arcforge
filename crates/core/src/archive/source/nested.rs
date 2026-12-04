@@ -213,6 +213,7 @@ fn choose<'a>(
         None if detection.interpretations.is_empty() => Err(unrecognized()),
         None => Err(ArchiveError::InterpretationRequired {
             interpretations: detection.interpretations.clone(),
+            choice: None,
         }),
     }
 }

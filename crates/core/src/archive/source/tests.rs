@@ -339,7 +339,10 @@ fn detection_is_deterministic_and_reports_choices_for_other_content() {
     assert_eq!(first.default, None);
     assert!(first.interpretations[0].evidence.contains("other content"));
     match open(&path, &budget(), None).unwrap_err() {
-        ArchiveError::InterpretationRequired { interpretations } => {
+        ArchiveError::InterpretationRequired {
+            interpretations,
+            choice: None,
+        } => {
             assert_eq!(interpretations, first.interpretations);
         }
         other => panic!("{other:?}"),
@@ -350,8 +353,16 @@ fn detection_is_deterministic_and_reports_choices_for_other_content() {
         assert_eq!(read_entry(&snapshot, 0).unwrap(), b"hidden");
         assert!(!snapshot.capabilities().supports(ArchiveCapability::Delete));
     }
-    let error = open(&path, &budget(), Some("rar")).unwrap_err();
-    assert!(error.to_string().contains("zip@700"), "{error}");
+    match open(&path, &budget(), Some("rar")).unwrap_err() {
+        ArchiveError::InterpretationRequired {
+            interpretations,
+            choice,
+        } => {
+            assert_eq!(interpretations, first.interpretations);
+            assert_eq!(choice.as_deref(), Some("rar"));
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 /// A provider that recognizes `fixture:` and counts its calls; it fails to
@@ -1315,22 +1326,28 @@ fn measure_sequential_nested_open() {
     let usage = budget.usage();
     drop(child);
 
-    // The same open, cancelled after 300 ms.
+    // The same open, cancelled once a quarter of the entry is decoded.
     let cancel = CancellationToken::new();
     let cancelled_budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
     let parent = open(&path, &cancelled_budget, None).unwrap();
     let canceller = {
         let cancel = cancel.clone();
+        let watched = cancelled_budget.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
+            while watched.usage().decoded_bytes < PAYLOAD as u64 / 4 {
+                std::thread::sleep(Duration::from_micros(50));
+            }
             let at = Instant::now();
             cancel.cancel();
             at
         })
     };
-    let error = nested(&parent, 0, &cancelled_budget, None).unwrap_err();
+    let outcome = nested(&parent, 0, &cancelled_budget, None);
     let returned = Instant::now();
     let cancelled_at = canceller.join().unwrap();
+    let Err(error) = outcome else {
+        panic!("the nested open finished before it was cancelled");
+    };
     assert_eq!(error, ArchiveError::Cancelled);
     let latency = returned.duration_since(cancelled_at);
     let cancelled_usage = cancelled_budget.usage();

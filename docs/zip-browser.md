@@ -460,13 +460,39 @@ arcforge-cli list mixed.zip --metadata-revision REVISION --entry-name 3=local-un
 
 `--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. `--entry-name ID=CANDIDATE` selects one validated representation from that entry’s `name.candidates` list, preserving its provenance. All three require `--metadata-revision`. A changed revision fails without success output. A representation choice cannot be combined with an entry encoding/recovery choice for the same ID. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. A syntactically valid but absent/invalid candidate remains unresolved; it never silently falls back. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, move, new-folder, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
 
-When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `damaged`, `broken_archive`, `unreadable`, `provider_unavailable`, `wrong_password`, `password_required` or `other`), the detected `content` or `format` where known, and the `technical` reason. `--scan-entries` makes `list`, `info`, `preview`, `extract`, `test` and `hash` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
+When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `damaged`, `broken_archive`, `unreadable`, `provider_unavailable`, `wrong_password`, `password_required`, `interpretation_required`, `missing_sidecar`, `sidecar_denied` or `other`), the detected `content` or `format` where known, the `interpretations` to choose from, the `sidecar_kind`, `reference`, `searched` folders, `reason` and `selectable` of a missing or refused file, and the `technical` reason. `--scan-entries` makes `list`, `info`, `preview`, `extract`, `test` and `hash` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
 
 ```sh
 arcforge-cli list Download.zip
 # arcforge-cli: “Download.zip” is incomplete.
 # The end of this ZIP archive is missing, ... (exit code 8)
 arcforge-cli extract Download.zip --scan-entries --output recovered
+```
+
+### Archives inside files
+
+A file is read by the signature at its start, and nothing found further in replaces it. A program with exactly one ZIP or RAR archive after it, whose structure checks out, opens that archive (see [interpretations](architecture.md#sources-detection-and-nesting)). A file with an archive inside other content, such as an image with a ZIP appended, or with more than one, does not open by default: the error lists each interpretation with its ID and evidence, and exits with 16.
+
+`--open-as INTERPRETATION` chooses one, by the ID the error or `info` gives (`zip@4096`), or by a format, label or provider that names exactly one. A choice that names none, or more than one, exits with 16 and lists them again.
+
+`--inner ID[=INTERPRETATION]` opens entry `ID` of the archive as an archive and runs the command on it. Repeat it to go one archive deeper each time; each step can choose its own interpretation after `=`. Only that entry is decoded, into a private temporary copy (mode 0600 in a 0700 folder) that is removed when the command ends, so listing an archive inside a large one does not unpack the rest. `--max-spool-bytes N` bounds one copy; all copies of one command share 4 GiB of temporary disk, 4 GiB of decoded bytes, 16 GiB of reads, 128 MiB of retained metadata, 8 levels and 300 seconds, and a retry or a failed attempt draws on what is left. The copy keeps the enclosing file's download mark where the system has one. If the enclosing file changes while the command runs, the command fails with `source_changed`.
+
+An archive after a program, other than a self-extracting RAR, and every `--inner` archive are read-only: an edit command fails with exit code 4 and an `unsupported` error that gives the reason. `info` shows the archives it is inside, how it was opened when that was not by the signature at its start, the evidence and the other interpretations; `info --json` adds `location` (the selected file and one layer per archive, each with its `entry` (`entry_id`, `name`, `parent_snapshot`, `parent_revision`, `parent_provider`), `interpretation`, `format`, `read_only` and `alternatives`), `nesting_path`, and `capabilities.read_only`. Two entries with the same name keep their own IDs in it.
+
+A failure inside an `--inner` archive names the entry and the archives around it, with the exit code of the error; JSON adds `data.inner` with `index`, `entry_id`, `name` and `inside`.
+
+```sh
+arcforge-cli list picture.png
+# arcforge-cli: “picture.png” has an archive inside it.
+# ...
+# Choose one:
+#   --open-as zip@700    ZIP end record at byte ... whose central directory and first local header are where its offsets say, ...
+arcforge-cli list picture.png --open-as zip@700
+arcforge-cli info outer.zip --inner 1
+# Inside: outer.zip › inner.zip
+# ...
+# Read-only: yes: This archive is inside “outer.zip”. ...
+arcforge-cli extract outer.zip --inner 1 --inner 0=zip --output out
 ```
 
 JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|hash_check|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Planned operations also return the error envelope when `--json` occurs before `--`, with exit code 3 and a `not_implemented` error containing the command name and message. The CLI rejects the operation before interpreting any input path. Usage errors are text on stderr. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
@@ -486,8 +512,11 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
 | 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
 | 15 | A password is needed and none was given: the archive's headers are encrypted, or the operation reads an encrypted entry. |
+| 16 | The file can be read in more than one way, or holds an archive that does not start it; choose with `--open-as`, or with `--inner ID=` for an inner archive (`interpretation_required`). |
+| 17 | A file the archive needs beside it, such as its next volume, is missing (`missing_sidecar`). |
+| 18 | A file the archive refers to was refused: a path with a folder or `..`, an absolute, drive or device path, a link or a cycle (`sidecar_denied`). |
 
-Codes 5 to 9 and 13 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Codes 14 and 15 are also given when `preview`, `extract` or `export-entry` stops at an encrypted entry; `test` and `hash` report a wrong password per entry and keep 11. Before these codes, every failure to open gave 4.
+Codes 16 to 18 are given by the open of the selected file and of each `--inner` archive. ArcForge resolves the files beside an archive through one resolver that accepts only plain names in the archive's folder, or a file the user chose; no shipped provider asks it for one yet, so 17 and 18 come with volume sets (#84) and disk images. Codes 5 to 9 and 13 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Codes 14 and 15 are also given when `preview`, `extract` or `export-entry` stops at an encrypted entry; `test` and `hash` report a wrong password per entry and keep 11. Before these codes, every failure to open gave 4.
 
 ### Metadata policy
 

@@ -2128,6 +2128,9 @@ mod rar;
 #[path = "archive/passwords.rs"]
 mod passwords;
 
+#[path = "archive/nested.rs"]
+mod nested;
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "archive/midnight_commander.rs"]
 mod midnight_commander;

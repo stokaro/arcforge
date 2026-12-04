@@ -1,0 +1,244 @@
+//! `--inner` opens an entry as an archive, `--open-as` chooses how a file
+//! is read, and both report where the archive came from (#53).
+
+use super::*;
+
+/// A ZIP of `files`, written by the CLI's own `create` into `name`.
+fn create_zip(folder: &Path, name: &str, files: &[(&str, &[u8])]) -> PathBuf {
+    let inputs = folder.join(format!("{name}.inputs"));
+    fs::create_dir(&inputs).unwrap();
+    let mut paths = Vec::new();
+    for (file, bytes) in files {
+        let path = inputs.join(file);
+        fs::write(&path, bytes).unwrap();
+        paths.push(path);
+    }
+    let output = folder.join(name);
+    let status = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("create")
+        .args(&paths)
+        .arg("--output")
+        .arg(&output)
+        .args(["--compression", "stored"])
+        .output()
+        .unwrap();
+    assert!(
+        status.status.success(),
+        "{}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+    output
+}
+
+/// An outer ZIP holding `notes.txt` and `inner.zip`, which holds
+/// `deep.txt`.
+fn nested_fixture(fixture: &Fixture) -> PathBuf {
+    let inner = create_zip(&fixture.0, "inner.zip", &[("deep.txt", b"deep data\n")]);
+    create_zip(
+        &fixture.0,
+        "outer.zip",
+        &[
+            ("notes.txt", b"notes\n"),
+            ("inner.zip", &fs::read(inner).unwrap()),
+        ],
+    )
+}
+
+fn entry_id(listing: &Value, name: &str) -> u64 {
+    listing["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"]["display"] == name)
+        .unwrap_or_else(|| panic!("no entry {name}: {listing}"))["id"]
+        .as_u64()
+        .unwrap()
+}
+
+#[test]
+fn inner_opens_an_entry_read_only_and_reports_its_nesting_path() {
+    let fixture = Fixture::new();
+    let outer = nested_fixture(&fixture);
+    let original = fs::read(&outer).unwrap();
+    let listing = success(cli("list", &outer, &["--json"]));
+    let inner = entry_id(&listing, "inner.zip").to_string();
+    let notes = entry_id(&listing, "notes.txt").to_string();
+
+    let nested = success(cli("list", &outer, &["--json", "--inner", &inner]));
+    assert_eq!(entry_id(&nested, "deep.txt"), 0);
+
+    let info = success(cli("info", &outer, &["--json", "--inner", &inner]));
+    let location = &info["data"]["location"];
+    assert_eq!(location["layers"].as_array().unwrap().len(), 2);
+    assert_eq!(location["layers"][1]["entry"]["name"], "inner.zip");
+    assert_eq!(
+        location["layers"][1]["entry"]["entry_id"].to_string(),
+        inner
+    );
+    assert_eq!(location["layers"][1]["interpretation"]["id"], "zip@0");
+    assert_eq!(info["data"]["nesting_path"], "outer.zip › inner.zip");
+    assert!(
+        info["data"]["capabilities"]["read_only"]
+            .as_str()
+            .unwrap()
+            .contains("inside")
+    );
+
+    let text = cli("info", &outer, &["--inner", &inner]);
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains("Inside: outer.zip › inner.zip\n"), "{text}");
+    assert!(
+        text.contains("Read-only: yes: This archive is inside “outer.zip”."),
+        "{text}"
+    );
+
+    // Extracting from the inner archive writes its files only.
+    let destination = fixture.0.join("out");
+    let extracted = success(extract(&outer, &destination, &["--inner", &inner]));
+    assert_eq!(extracted["data"]["report"]["files_written"], 1);
+    assert_eq!(
+        fs::read(destination.join("deep.txt")).unwrap(),
+        b"deep data\n"
+    );
+
+    // Saving is turned off at the inner layer, with the reason.
+    let copy = fixture.0.join("copy.zip");
+    let output = cli(
+        "delete",
+        &outer,
+        &[
+            "--json",
+            "--inner",
+            &inner,
+            "--entry",
+            "0",
+            "--output",
+            copy.to_str().unwrap(),
+        ],
+    );
+    let failure = archive_failure(output);
+    assert!(
+        failure["data"]["error"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("inside"),
+        "{failure}"
+    );
+    assert!(!copy.exists());
+
+    // An entry that is not an archive says which one and where.
+    let output = cli("list", &outer, &["--inner", &notes]);
+    assert_eq!(output.status.code(), Some(4));
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        message.contains(&format!(
+            "entry {notes} (“notes.txt”) of “outer.zip” did not open as an archive"
+        )),
+        "{message}"
+    );
+    let output = cli("list", &outer, &["--json", "--inner", "99"]);
+    assert_eq!(output.status.code(), Some(4));
+    let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(value["data"]["error"]["kind"], "entry_not_found");
+    assert_eq!(value["data"]["inner"]["entry_id"], 99);
+    assert_eq!(fs::read(&outer).unwrap(), original);
+}
+
+#[test]
+fn the_spool_limit_and_usage_errors_are_reported_before_reading() {
+    let fixture = Fixture::new();
+    let outer = nested_fixture(&fixture);
+    let listing = success(cli("list", &outer, &["--json"]));
+    let inner = entry_id(&listing, "inner.zip").to_string();
+    let output = cli(
+        "list",
+        &outer,
+        &["--json", "--inner", &inner, "--max-spool-bytes", "10"],
+    );
+    assert_eq!(output.status.code(), Some(4));
+    let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(value["data"]["error"]["kind"], "limit_exceeded");
+
+    for args in [
+        &["--inner", "x"][..],
+        &["--inner", "1="],
+        &["--open-as", ""],
+        &["--max-spool-bytes", "100"],
+        &["--inner", "1", "--max-spool-bytes", "0"],
+        &["--scan-entries", "--inner", "1"],
+        &["--scan-entries", "--open-as", "zip"],
+        &["--open-as", "zip", "--open-as", "zip"],
+    ] {
+        let output = cli("list", &outer, args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn a_program_with_a_zip_opens_read_only_and_other_content_needs_open_as() {
+    let fixture = Fixture::new();
+    let archive = create_zip(&fixture.0, "payload.zip", &[("readme.txt", b"hello\n")]);
+    let zip = fs::read(&archive).unwrap();
+
+    let mut program = b"MZ\x90\0".to_vec();
+    program.resize(4096, 0);
+    program.extend_from_slice(&zip);
+    let setup = fixture.0.join("setup.exe");
+    fs::write(&setup, &program).unwrap();
+    let listing = success(cli("list", &setup, &["--json"]));
+    assert_eq!(entry_id(&listing, "readme.txt"), 0);
+    let text = String::from_utf8(cli("info", &setup, &[]).stdout).unwrap();
+    assert!(
+        text.contains("Opened as: ZIP archive at byte 4,096 (zip@4096)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "Read-only: yes: This ZIP archive is part of a larger file, after a Windows program."
+        ),
+        "{text}"
+    );
+
+    // An image with a ZIP appended is offered, never opened by default.
+    let mut image = b"\x89PNG\r\n\x1a\n".to_vec();
+    image.resize(700, 1);
+    image.extend_from_slice(&zip);
+    let picture = fixture.0.join("picture.png");
+    fs::write(&picture, &image).unwrap();
+    let output = cli("list", &picture, &["--json"]);
+    assert_eq!(output.status.code(), Some(16));
+    let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(value["data"]["exit_code"], 16);
+    assert_eq!(
+        value["data"]["open_failure"]["kind"],
+        "interpretation_required"
+    );
+    assert_eq!(
+        value["data"]["open_failure"]["interpretations"][0]["id"],
+        "zip@700"
+    );
+    let output = cli("list", &picture, &[]);
+    assert_eq!(output.status.code(), Some(16));
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        message.contains("“picture.png” has an archive inside it."),
+        "{message}"
+    );
+    assert!(message.contains("  --open-as zip@700    "), "{message}");
+    for choice in ["zip@700", "zip"] {
+        let listing = success(cli("list", &picture, &["--json", "--open-as", choice]));
+        assert_eq!(entry_id(&listing, "readme.txt"), 0);
+    }
+    // A choice that names none of them lists them again.
+    let output = cli("list", &picture, &["--open-as", "rar@0"]);
+    assert_eq!(output.status.code(), Some(16));
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(message.contains("“rar@0” does not name"), "{message}");
+
+    // A ZIP chosen explicitly at the start of a file is the ordinary one,
+    // and stays writable.
+    let info = success(cli("info", &archive, &["--json", "--open-as", "zip@0"]));
+    assert!(info["data"]["capabilities"]["read_only"].is_null());
+}

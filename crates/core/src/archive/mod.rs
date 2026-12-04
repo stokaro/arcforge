@@ -720,6 +720,9 @@ pub enum ArchiveError {
     /// with an archive inside. Choose one with Open As (#53).
     InterpretationRequired {
         interpretations: Vec<Interpretation>,
+        /// The choice that named none of them, or more than one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        choice: Option<String>,
     },
     /// A file the archive needs beside it is not there, such as the next
     /// volume of a set. `searched` names the folders looked in.
@@ -871,16 +874,22 @@ impl fmt::Display for ArchiveError {
             Self::InputUnavailable { path, reason } => {
                 write!(f, "{path:?} {reason}; nothing was saved")
             }
-            Self::InterpretationRequired { interpretations } => {
+            Self::InterpretationRequired {
+                interpretations,
+                choice,
+            } => {
                 let ids = interpretations
                     .iter()
                     .map(|item| item.id.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                write!(
-                    f,
-                    "the file can be read in more than one way ({ids}); choose one with Open As"
-                )
+                match choice {
+                    Some(choice) => write!(
+                        f,
+                        "“{choice}” does not name exactly one way to read the file; choose one of {ids}"
+                    ),
+                    None => write!(f, "choose how to read the file: {ids}"),
+                }
             }
             Self::MissingSidecar {
                 kind,

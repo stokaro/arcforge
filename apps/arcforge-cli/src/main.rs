@@ -20,13 +20,14 @@ use arcforge_core::archive::{
     FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
     IntegrityMode, InventoryError, ListedChecksum, ListingFormat, ListingLimits, ListingRequest,
     ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy,
-    MetadataScope, NameCandidateId, NameState, NewFolders, OutputAction, PasswordStatus, Placement,
-    PlanSummary, Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, StagedFiles,
-    StreamLimits, UpdateMode, archive_properties, container_listing, diagnose_open,
-    entry_properties, escape_display, export_entry, export_listing, extract_archive_with,
-    open_archive_with_progress, parse_checksum_list, plan_copy, plan_inputs, plan_move,
-    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry, preview_extraction,
-    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction,
+    PasswordStatus, Placement, PlanSummary, Publication, RenameTarget, RewriteMetadataPreview,
+    SaveTarget, StagedFiles, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode,
+    archive_properties, builtin_registry, container_listing, diagnose_open, entry_properties,
+    escape_display, export_entry, export_listing, extract_archive_with, open_archive_with_progress,
+    parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
+    preview_archive_rewrite, preview_entry, preview_extraction, scan_entries_with_progress,
+    supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -168,6 +169,12 @@ Options:
   --password-stdin           Read the password from the first line of standard input,
                              which must be a pipe or a file
   --encrypt-names            create: encrypt the list of entries too (RAR)
+  --open-as INTERPRETATION   Read the file as this interpretation: an ID such as zip@4096
+                             from info or an error, or a format such as zip
+  --inner ID[=INTERPRETATION]  Open entry ID as an archive, read-only, and run the command
+                             on it; repeat to go one archive deeper each time
+  --max-spool-bytes N        The most the private copy of one --inner entry may hold
+                             (default: 4 GiB for all copies together)
   --                         End options; use before an option-like archive path
 
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
@@ -201,6 +208,12 @@ past damaged entries. hash digests uncompressed file contents, not the ZIP file;
 sha256sum on the ZIP itself for that. A digest identifies bytes, not who made them.
 test and hash print their report to stdout whatever the outcome, except that a
 digest that differs from --expect exits 4 with a hash_mismatch error.
+A file is read by the signature at its start. A program with exactly one checked ZIP
+or RAR archive after it opens that archive; another file with an archive inside, or
+one with more than one, needs --open-as. An archive after a program, other than a
+self-extracting RAR, and every --inner archive are read-only. --inner decodes only
+the chosen entry, into a private temporary copy that is removed when the command
+ends; it fails if the enclosing file changes.
 
 Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
 4 archive operation failed or cancelled. A file that does not open exits with
@@ -209,7 +222,10 @@ Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemen
 (provider not available on this computer) is reserved for providers that can
 report it. 14: the password is wrong; in a format without a password check, such as
 RAR 4, the decrypted data failed its checksum, which damage would also cause. 15:
-the archive or an entry needs a password and none was given.
+the archive or an entry needs a password and none was given. 16: the file can be
+read in more than one way; choose one with --open-as, or with --inner ID=. 17: a file
+the archive needs beside it, such as its next volume, is missing. 18: a file the
+archive refers to was refused: outside its folder, a device, a link or a cycle.
 test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
 nothing is damaged but some entries could not be checked (encrypted, unsupported,
 missing from the archive, or a listing from --scan-entries, which no directory
@@ -501,6 +517,20 @@ struct ArchiveOptions {
     scan_entries: bool,
     /// Where the password of an encrypted archive comes from.
     password: PasswordSource,
+    /// How to read the selected file (`--open-as`), when not by default.
+    open_as: Option<String>,
+    /// Entries to open as archives, one inside the other (`--inner`).
+    inner: Vec<InnerLayer>,
+    /// The most one private copy of an `--inner` entry may hold.
+    max_spool_bytes: Option<u64>,
+}
+
+/// One `--inner ID[=INTERPRETATION]`: an entry of the archive before it,
+/// opened as an archive.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct InnerLayer {
+    entry: EntryId,
+    open_as: Option<String>,
 }
 
 fn archive_options(
@@ -557,6 +587,9 @@ fn archive_options(
     let mut skip_problems = false;
     let mut scan_entries = false;
     let mut password = PasswordSource::None;
+    let mut open_as = None;
+    let mut inner = Vec::new();
+    let mut max_spool_bytes = None;
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -576,6 +609,7 @@ fn archive_options(
                     | "--entry"
                     | "--folder"
                     | "--choice"
+                    | "--inner"
             ) && !seen.insert(option)
             {
                 return Err(format!("{option} may be supplied only once"));
@@ -682,6 +716,9 @@ fn archive_options(
                     | "--folders"
                     | "--choice"
                     | "--mode"
+                    | "--open-as"
+                    | "--inner"
+                    | "--max-spool-bytes"
             ) {
                 return Err(format!(
                     "unrecognized argument {option:?}; use -- before an option-like archive path"
@@ -869,6 +906,36 @@ fn archive_options(
                         return Err("preview limit must be between 1 and 1048576 bytes".into());
                     }
                     limits.max_preview_bytes = maximum;
+                }
+                "--open-as" => {
+                    if value.is_empty() {
+                        return Err("--open-as requires an interpretation, such as zip@4096".into());
+                    }
+                    open_as = Some(value.to_owned());
+                }
+                "--inner" => {
+                    let (id, choice) = match value.split_once('=') {
+                        Some((id, choice)) => (id, Some(choice)),
+                        None => (value, None),
+                    };
+                    let entry = id.parse::<EntryId>().map_err(
+                        |_| "--inner takes an entry ID, optionally followed by =INTERPRETATION",
+                    )?;
+                    if choice == Some("") {
+                        return Err("--inner ID= requires an interpretation after =".into());
+                    }
+                    inner.push(InnerLayer {
+                        entry,
+                        open_as: choice.map(str::to_owned),
+                    });
+                }
+                "--max-spool-bytes" => {
+                    let maximum = value
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|maximum| *maximum > 0)
+                        .ok_or("--max-spool-bytes must be a positive integer")?;
+                    max_spool_bytes = Some(maximum);
                 }
                 _ => unreachable!("validated option"),
             }
@@ -1192,6 +1259,15 @@ fn archive_options(
     if scan_entries && password != PasswordSource::None {
         return Err("--scan-entries reads ZIP headers and takes no password".into());
     }
+    if scan_entries && (open_as.is_some() || !inner.is_empty()) {
+        return Err(
+            "--scan-entries reads ZIP headers and cannot be combined with --open-as or --inner"
+                .into(),
+        );
+    }
+    if max_spool_bytes.is_some() && inner.is_empty() {
+        return Err("--max-spool-bytes is an --inner option".into());
+    }
     let checksums = checksum_file
         .map(|file| read_checksum_file(&file))
         .transpose()?;
@@ -1227,6 +1303,9 @@ fn archive_options(
         skip_problems,
         scan_entries,
         password,
+        open_as,
+        inner,
+        max_spool_bytes,
     })
 }
 
@@ -1822,6 +1901,7 @@ fn archive_operation(
                     "provisional_names":provisional,"conflicting_or_invalid_names":unresolved,"encrypted_entries":encrypted,
                     "comment_hex":snapshot.comment_hex,"warnings":snapshot.warnings,"filename_policy":snapshot.policy,"providers":diagnostics().providers,
                     "capabilities":capabilities,
+                    "location":snapshot.location,"nesting_path":snapshot.nesting_path(" › "),
                     "classic_zip_delete_copy":supports_zip_removal(&snapshot),
                     "properties":properties,
                 }) else {
@@ -1842,8 +1922,9 @@ fn archive_operation(
                 Output {
                     code: 0,
                     text: format!(
-                        "Archive: {}\nSnapshot: {}\nMetadata revision: {}\nFormat: {}\nProvider: {}\nOperations: {}\nEntries: {}\nUncompressed bytes: {}\nCompressed entry bytes: {}\nProvisional names: {provisional}\nConflicting or invalid names: {unresolved}\nEncrypted entries: {encrypted}\nSelected records: {}\nSelected original bytes: {}\nVolumes: {}\nHeader encryption: {}\nPayload integrity: not verified\nRead-only: {}\n",
+                        "Archive: {}\n{}Snapshot: {}\nMetadata revision: {}\nFormat: {}\nProvider: {}\nOperations: {}\nEntries: {}\nUncompressed bytes: {}\nCompressed entry bytes: {}\nProvisional names: {provisional}\nConflicting or invalid names: {unresolved}\nEncrypted entries: {encrypted}\nSelected records: {}\nSelected original bytes: {}\nVolumes: {}\nHeader encryption: {}\nPayload integrity: not verified\nRead-only: {}\n",
                         escape_display(&snapshot.source),
+                        location_lines(&snapshot),
                         snapshot.id,
                         snapshot.metadata_revision,
                         format.label,
@@ -1866,7 +1947,11 @@ fn archive_operation(
                         properties
                             .header_encrypted
                             .map_or_else(|| "Unknown".into(), |encrypted| encrypted.to_string()),
-                        if editable { "no" } else { "yes" },
+                        match &capabilities.read_only {
+                            Some(reason) => format!("yes: {}", escape_display(reason)),
+                            None if editable => "no".into(),
+                            None => "yes".into(),
+                        },
                     ) + &properties
                         .format_details
                         .iter()
@@ -2817,16 +2902,28 @@ fn open_with_password(
         _ => None,
     };
     let mut attempts = 0;
+    // One budget for everything this invocation opens: the selected file,
+    // each detection and each --inner layer. A retry draws on what is left.
+    let budget = TraversalBudget::new(TraversalLimits::default(), cancel);
+    let layered = options.open_as.is_some() || !options.inner.is_empty();
     let snapshot = loop {
         let progress = open_progress::TerminalProgress::new();
-        let opened = open_archive_with_progress(
-            &options.path,
-            policy,
-            &options.limits,
-            cancel,
-            given.as_ref(),
-            progress.sink(),
-        );
+        let opened = if layered {
+            let mut request = OpenRequest::new(policy, &options.limits, &budget);
+            request.open_as = options.open_as.as_deref();
+            request.password = given.as_ref();
+            request.progress = progress.sink().clone();
+            builtin_registry().open_request(&options.path, &request)
+        } else {
+            open_archive_with_progress(
+                &options.path,
+                policy,
+                &options.limits,
+                cancel,
+                given.as_ref(),
+                progress.sink(),
+            )
+        };
         progress.clear();
         match opened {
             Ok(snapshot) => break snapshot,
@@ -2855,10 +2952,9 @@ fn open_with_password(
             Err(error) => return Err(open_failure(&options.path, error, options.json)),
         }
     };
-    if terminal
-        && reads_entry_data(operation)
-        && snapshot.password_status() == PasswordStatus::Missing
-    {
+    // Opening an --inner entry reads the entry's data.
+    let reads_data = reads_entry_data(operation) || !options.inner.is_empty();
+    if terminal && reads_data && snapshot.password_status() == PasswordStatus::Missing {
         let mut wrong = None;
         while attempts < password::TERMINAL_ATTEMPTS {
             attempts += 1;
@@ -2867,10 +2963,10 @@ fn open_with_password(
             else {
                 // Cancelled: the operation reports each encrypted entry as
                 // needing the password.
-                return Ok(snapshot);
+                return open_inner(snapshot, options, policy, &budget, given.as_ref());
             };
             match snapshot.unlock(&typed, None, cancel) {
-                Ok(()) => return Ok(snapshot),
+                Ok(()) => return open_inner(snapshot, options, policy, &budget, given.as_ref()),
                 Err(error @ ArchiveError::WrongPassword { .. }) => {
                     let diagnosis = diagnose_open(&options.path, &error);
                     password::say(&diagnosis.failure.summary(&name))
@@ -2884,7 +2980,134 @@ fn open_with_password(
             return Err(archive_error(error, options.json));
         }
     }
+    open_inner(snapshot, options, policy, &budget, given.as_ref())
+}
+
+/// Open each `--inner` entry as an archive, inside the one before it,
+/// under the invocation's budget. The result is read-only.
+fn open_inner(
+    mut snapshot: ArchiveSnapshot,
+    options: &ArchiveOptions,
+    policy: &FilenamePolicy,
+    budget: &TraversalBudget,
+    password: Option<&arcforge_core::archive::ArchivePassword>,
+) -> Result<ArchiveSnapshot, Output> {
+    for (index, layer) in options.inner.iter().enumerate() {
+        let mut request = OpenRequest::new(policy, &options.limits, budget);
+        request.open_as = layer.open_as.as_deref();
+        request.password = password;
+        request.spool_limit = options.max_spool_bytes;
+        snapshot = match builtin_registry().open_nested(&snapshot, layer.entry, &request) {
+            Ok(child) => child,
+            Err(error) => return Err(inner_failure(&snapshot, index, layer, error, options.json)),
+        };
+    }
     Ok(snapshot)
+}
+
+/// Where an archive was read from, for `info`: the archives it is inside,
+/// how it was read when that was not the whole file by its signature, and
+/// the other ways to read it.
+fn location_lines(snapshot: &ArchiveSnapshot) -> String {
+    let Some(location) = &snapshot.location else {
+        return String::new();
+    };
+    let mut text = String::new();
+    if location.is_nested() {
+        text.push_str(&format!(
+            "Inside: {}\n",
+            escape_display(&snapshot.nesting_path(" › "))
+        ));
+    }
+    if let Some(layer) = location.current() {
+        let interpretation = &layer.interpretation;
+        if interpretation.confidence != arcforge_core::archive::source::Confidence::Signature {
+            text.push_str(&format!(
+                "Opened as: {} ({})\nEvidence: {}\n",
+                interpretation.description(),
+                interpretation.id,
+                escape_display(&interpretation.evidence)
+            ));
+        }
+        if !layer.alternatives.is_empty() {
+            text.push_str(&format!(
+                "Can also open as: {}\n",
+                layer
+                    .alternatives
+                    .iter()
+                    .map(|item| format!("{} ({})", item.description(), item.id))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    }
+    text
+}
+
+/// Say which `--inner` entry did not open, inside which archive, and why.
+fn inner_failure(
+    parent: &ArchiveSnapshot,
+    index: usize,
+    layer: &InnerLayer,
+    error: ArchiveError,
+    json: bool,
+) -> Output {
+    let code = operation_exit_code(&error);
+    let inside = parent.nesting_path(" › ");
+    let name = parent
+        .entry(layer.entry)
+        .map(|entry| entry.name.display.clone());
+    if json {
+        return Output {
+            code,
+            text: format!(
+                "{}\n",
+                serde_json::json!({"kind":"error","data":{
+                    "exit_code": code,
+                    "error": error,
+                    "inner": {"index": index, "entry_id": layer.entry, "name": name, "inside": inside},
+                }})
+            ),
+        };
+    }
+    let entry = match &name {
+        Some(name) => format!("entry {} (“{}”)", layer.entry, escape_display(name)),
+        None => format!("entry {}", layer.entry),
+    };
+    let mut text = format!(
+        "arcforge-cli: {entry} of “{}” did not open as an archive: {}\n",
+        escape_display(&inside),
+        escape_display(&error.to_string())
+    );
+    if let ArchiveError::InterpretationRequired {
+        interpretations, ..
+    } = &error
+    {
+        text.push_str(&interpretation_hint(
+            &format!("--inner {}=", layer.entry),
+            interpretations,
+        ));
+    }
+    if let Some(hint) = password_hint(&error) {
+        text.push_str(hint);
+    }
+    Output { code, text }
+}
+
+/// How to choose among `interpretations` with `flag`, one per line.
+fn interpretation_hint(
+    flag: &str,
+    interpretations: &[arcforge_core::archive::Interpretation],
+) -> String {
+    let mut text = String::from("Choose one:\n");
+    for item in interpretations {
+        text.push_str(&format!(
+            "  {flag}{}    {}\n",
+            item.id,
+            escape_display(&item.evidence)
+        ));
+    }
+    text
 }
 
 /// Say why the archive did not open, from its content, with an exit code
@@ -2919,6 +3142,12 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     if let Some(hint) = password_hint(&error) {
         text.push_str(hint);
     }
+    if let ArchiveError::InterpretationRequired {
+        interpretations, ..
+    } = &error
+    {
+        text.push_str(&interpretation_hint("--open-as ", interpretations));
+    }
     text.push_str(&format!(
         "Technical detail: {}\n",
         escape_display(&diagnosis.technical)
@@ -2941,11 +3170,16 @@ fn password_hint(error: &ArchiveError) -> Option<&'static str> {
 }
 
 /// The exit code for a failed archive operation: 14 for a wrong password,
-/// 15 for a password that was needed and not given, else 4.
+/// 15 for a password that was needed and not given, 16 for a file that
+/// needs --open-as or --inner ID=, 17 for a missing file the archive needs
+/// beside it and 18 for one that was refused, else 4.
 fn operation_exit_code(error: &ArchiveError) -> u8 {
     match error {
         ArchiveError::WrongPassword { .. } => 14,
         ArchiveError::PasswordRequired { .. } => 15,
+        ArchiveError::InterpretationRequired { .. } => 16,
+        ArchiveError::MissingSidecar { .. } => 17,
+        ArchiveError::SidecarDenied { .. } => 18,
         _ => 4,
     }
 }

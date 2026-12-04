@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{ArchiveError, PasswordEvidence};
+use super::{ArchiveError, Interpretation, PasswordEvidence};
 
 /// Bytes read from the start of the file to recognize its kind. An ISO 9660
 /// image has its signature at 32 KiB.
@@ -48,6 +48,29 @@ pub enum OpenFailure {
     /// the decrypted headers failed their checksum, which a damaged
     /// archive would also cause.
     WrongPassword { evidence: PasswordEvidence },
+    /// The file can be read in more than one way and none is the default,
+    /// such as an image with a ZIP appended (#53). Open As chooses one.
+    InterpretationRequired {
+        interpretations: Vec<Interpretation>,
+    },
+    /// A file the archive needs beside it, such as its next volume, is
+    /// missing from the folders it may come from.
+    MissingSidecar {
+        #[serde(rename = "sidecar_kind")]
+        kind: String,
+        reference: String,
+        searched: Vec<String>,
+    },
+    /// A file the archive refers to was refused: a path outside its folder,
+    /// a device, a link or a cycle. `selectable` says whether choosing the
+    /// file would do.
+    SidecarDenied {
+        #[serde(rename = "sidecar_kind")]
+        kind: String,
+        reference: String,
+        reason: String,
+        selectable: bool,
+    },
     /// Anything else, such as a limit, with the reason as given.
     Other { reason: String },
 }
@@ -90,6 +113,18 @@ impl OpenFailure {
             Self::WrongPassword {
                 evidence: PasswordEvidence::Checksum,
             } => format!("“{name}” could not be decrypted with this password."),
+            Self::InterpretationRequired { interpretations } if interpretations.len() == 1 => {
+                format!("“{name}” has an archive inside it.")
+            }
+            Self::InterpretationRequired { .. } => {
+                format!("“{name}” can be opened in more than one way.")
+            }
+            Self::MissingSidecar { kind, .. } => {
+                format!("“{name}” needs its {kind}, which is missing.")
+            }
+            Self::SidecarDenied { kind, .. } => {
+                format!("“{name}” refers to a {kind} that ArcForge did not open.")
+            }
             Self::Other { .. } => format!("“{name}” could not be opened."),
         }
     }
@@ -131,6 +166,48 @@ impl OpenFailure {
                 "Its list of entries cannot be used: {problem}. Entries may still be recovered by scanning the file."
             ),
             Self::Unreadable { reason } => format!("{reason}."),
+            Self::InterpretationRequired { interpretations } => format!(
+                "It can be read as {}. ArcForge does not choose, because the file does not start with an archive it would open by default. Open it as the one you expect.",
+                interpretations
+                    .iter()
+                    .map(|item| format!("{} ({})", item.description(), item.id))
+                    .collect::<Vec<_>>()
+                    .join(", or as ")
+            ),
+            Self::MissingSidecar {
+                reference,
+                searched,
+                ..
+            } => {
+                let place = match searched.as_slice() {
+                    [] => "any folder ArcForge may read".to_owned(),
+                    [one] => format!("“{one}”"),
+                    many => many
+                        .iter()
+                        .map(|folder| format!("“{folder}”"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                };
+                format!(
+                    "“{reference}” is not in {place}. Put it beside the archive, or choose it. The archive was not changed."
+                )
+            }
+            Self::SidecarDenied {
+                reference,
+                reason,
+                selectable,
+                ..
+            } => {
+                if *selectable {
+                    format!(
+                        "“{reference}” was not opened: {reason}. Choose the file itself to use it. The archive was not changed."
+                    )
+                } else {
+                    format!(
+                        "“{reference}” was not opened: {reason}. ArcForge opens only files beside the archive, by plain name. The archive was not changed."
+                    )
+                }
+            }
             Self::Other { reason } => format!("{reason}."),
         }
     }
@@ -206,6 +283,9 @@ impl OpenFailure {
             Self::ProviderUnavailable { .. } => 13,
             Self::WrongPassword { .. } => 14,
             Self::PasswordRequired { .. } => 15,
+            Self::InterpretationRequired { .. } => 16,
+            Self::MissingSidecar { .. } => 17,
+            Self::SidecarDenied { .. } => 18,
             Self::Unreadable { .. } | Self::Other { .. } => 4,
         }
     }
@@ -230,6 +310,31 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
         }
         ArchiveError::WrongPassword { evidence, .. } => OpenFailure::WrongPassword {
             evidence: *evidence,
+        },
+        ArchiveError::InterpretationRequired {
+            interpretations, ..
+        } => OpenFailure::InterpretationRequired {
+            interpretations: interpretations.clone(),
+        },
+        ArchiveError::MissingSidecar {
+            kind,
+            reference,
+            searched,
+        } => OpenFailure::MissingSidecar {
+            kind: kind.clone(),
+            reference: reference.clone(),
+            searched: searched.clone(),
+        },
+        ArchiveError::SidecarDenied {
+            kind,
+            reference,
+            reason,
+            selectable,
+        } => OpenFailure::SidecarDenied {
+            kind: kind.clone(),
+            reference: reference.clone(),
+            reason: reason.clone(),
+            selectable: *selectable,
         },
         ArchiveError::PasswordRequired { .. } => OpenFailure::PasswordRequired {
             format: match sniff(path).map(|found| found.content) {
@@ -660,6 +765,79 @@ mod tests {
             assert!(!summary.contains("(null)"));
             assert!(!case.explanation().is_empty());
         }
+    }
+
+    #[test]
+    fn interpretations_and_sidecars_have_their_own_exit_codes_and_words() {
+        let path = Path::new("/nonexistent/set.part1.rar");
+        let missing = diagnose_open(
+            path,
+            &ArchiveError::MissingSidecar {
+                kind: "volume 2".into(),
+                reference: "set.part2.rar".into(),
+                searched: vec!["/downloads".into()],
+            },
+        );
+        assert_eq!(missing.failure.exit_code(), 17);
+        assert_eq!(
+            missing.failure.summary("set.part1.rar"),
+            "“set.part1.rar” needs its volume 2, which is missing."
+        );
+        assert!(
+            missing
+                .failure
+                .explanation()
+                .contains("“set.part2.rar” is not in “/downloads”")
+        );
+        let json = serde_json::to_value(&missing).unwrap();
+        assert_eq!(json["kind"], "missing_sidecar");
+        assert_eq!(json["sidecar_kind"], "volume 2");
+
+        let denied = |selectable| {
+            diagnose_open(
+                path,
+                &ArchiveError::SidecarDenied {
+                    kind: "backing file".into(),
+                    reference: "../base.vhd".into(),
+                    reason: "it leaves the folder with “..”".into(),
+                    selectable,
+                },
+            )
+            .failure
+        };
+        assert_eq!(denied(false).exit_code(), 18);
+        assert!(denied(false).explanation().contains("by plain name"));
+        assert!(
+            denied(true)
+                .explanation()
+                .contains("Choose the file itself")
+        );
+
+        let choices = |count| OpenFailure::InterpretationRequired {
+            interpretations: (0..count)
+                .map(|offset| Interpretation {
+                    id: format!("zip@{offset}"),
+                    format: "zip".into(),
+                    label: "ZIP".into(),
+                    provider: "zip-rs".into(),
+                    offset,
+                    length: 10,
+                    confidence: super::super::source::Confidence::Structure,
+                    evidence: String::new(),
+                    route: Default::default(),
+                })
+                .collect(),
+        };
+        assert_eq!(choices(1).exit_code(), 16);
+        assert_eq!(
+            choices(1).summary("a.png"),
+            "“a.png” has an archive inside it."
+        );
+        assert_eq!(
+            choices(2).summary("a.exe"),
+            "“a.exe” can be opened in more than one way."
+        );
+        assert!(choices(2).explanation().contains("(zip@1)"));
     }
 
     #[test]

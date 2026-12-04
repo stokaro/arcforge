@@ -147,30 +147,18 @@ impl Detection {
             .collect();
         match matching.as_slice() {
             [one] => Ok(one),
-            [] => Err(ArchiveError::Unsupported(
-                if self.interpretations.is_empty() {
-                    format!(
-                        "{choice:?} does not name a way to read this file; ArcForge found no archive in it"
-                    )
-                } else {
-                    format!(
-                        "{choice:?} does not name a way to read this file; it can be read as {}",
-                        self.ids()
-                    )
-                },
-            )),
+            [] if self.interpretations.is_empty() => Err(ArchiveError::Unsupported(format!(
+                "“{choice}” does not name a way to read this file; ArcForge found no archive in it"
+            ))),
+            [] => Err(ArchiveError::InterpretationRequired {
+                interpretations: self.interpretations.clone(),
+                choice: Some(choice.to_owned()),
+            }),
             _ => Err(ArchiveError::InterpretationRequired {
                 interpretations: matching.into_iter().cloned().collect(),
+                choice: Some(choice.to_owned()),
             }),
         }
-    }
-
-    fn ids(&self) -> String {
-        self.interpretations
-            .iter()
-            .map(|item| item.id.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
     }
 
     /// The interpretations other than `chosen`.
