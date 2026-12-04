@@ -564,8 +564,10 @@ The workspace's existing renderer supplies the Settings content because the
 current Windows and Linux shells expose no native preferences page. The OS
 provides the secondary window frame. Mac toolbar customization stays with AppKit.
 The [toolbar settings captures](../../screenshots/toolbar-settings/README.md)
-record the X11 workflow and the Mutter Wayland before-and-after test at the
-default and minimum Settings sizes, including restart and reset.
+record customization, restart, and reset on Windows 11 ARM64, Windows Server
+2025 x64, Openbox X11, Mutter Wayland, and Plasma Wayland. On both Windows
+targets, UI Automation exposes the secondary window without its content
+controls. [Accessibility qualification](https://github.com/stokaro/arcforge/issues/41)
 The [toolbar visibility captures](../../screenshots/toolbar-visibility/README.md)
 record the empty workspace, a restart with the strip hidden, and search before
 and after restoring it. In Plasma Wayland, a toolbar action chosen by mouse

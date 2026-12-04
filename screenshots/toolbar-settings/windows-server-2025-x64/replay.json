@@ -1,0 +1,161 @@
+{
+  "status": "captured",
+  "source": "5a3b6b365af8184ee7182e9a671bf16663bcc7b6",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "stages": [
+    {
+      "name": "01-default-toolbar",
+      "pixels": [
+        922,
+        642
+      ],
+      "dpi": 96
+    },
+    {
+      "name": "02-toolbar-settings",
+      "pixels": [
+        502,
+        532
+      ],
+      "dpi": 96
+    },
+    {
+      "name": "03-customized-settings",
+      "pixels": [
+        502,
+        532
+      ],
+      "dpi": 96
+    },
+    {
+      "name": "04-customized-live",
+      "pixels": [
+        922,
+        642
+      ],
+      "dpi": 96
+    },
+    {
+      "name": "05-persisted-after-restart",
+      "pixels": [
+        922,
+        673
+      ],
+      "dpi": 96
+    },
+    {
+      "name": "06-compact-settings",
+      "pixels": [
+        362,
+        332
+      ],
+      "dpi": 96
+    },
+    {
+      "name": "07-restored-toolbar",
+      "pixels": [
+        922,
+        673
+      ],
+      "dpi": 96
+    }
+  ],
+  "reason": null,
+  "compact_client": [
+    360,
+    300
+  ],
+  "settings_uia": {
+    "root_name": "ArcForge Settings",
+    "names": [],
+    "descendant_count": 0
+  },
+  "custom": {
+    "items": [
+      {
+        "id": "open",
+        "visible": true
+      },
+      {
+        "id": "files",
+        "visible": false
+      },
+      {
+        "id": "add",
+        "visible": true
+      },
+      {
+        "id": "extract",
+        "visible": true
+      },
+      {
+        "id": "save",
+        "visible": true
+      },
+      {
+        "id": "delete",
+        "visible": true
+      },
+      {
+        "id": "view",
+        "visible": true
+      },
+      {
+        "id": "search",
+        "visible": true
+      },
+      {
+        "id": "inspector",
+        "visible": true
+      }
+    ],
+    "labels": "text"
+  },
+  "reset_attempts": 1,
+  "reset": {
+    "items": [
+      {
+        "id": "files",
+        "visible": true
+      },
+      {
+        "id": "open",
+        "visible": true
+      },
+      {
+        "id": "add",
+        "visible": true
+      },
+      {
+        "id": "extract",
+        "visible": true
+      },
+      {
+        "id": "save",
+        "visible": true
+      },
+      {
+        "id": "delete",
+        "visible": true
+      },
+      {
+        "id": "view",
+        "visible": true
+      },
+      {
+        "id": "search",
+        "visible": true
+      },
+      {
+        "id": "inspector",
+        "visible": true
+      },
+      {
+        "id": "future-command",
+        "visible": true
+      }
+    ],
+    "labels": "automatic"
+  }
+}
