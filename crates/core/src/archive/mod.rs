@@ -782,8 +782,14 @@ pub enum ArchiveError {
     /// volume of a set. `searched` names the folders looked in.
     MissingSidecar {
         kind: String,
+        /// The name, for people.
         reference: String,
         searched: Vec<String>,
+        /// The name as the file system has it, which a file chosen for it
+        /// is given under: on Linux it need not be UTF-8. Boxed, so the
+        /// error stays as small as it was.
+        #[serde(skip)]
+        native: Box<std::ffi::OsString>,
     },
     /// A file the archive refers to was refused: a name with a folder or
     /// `..`, an absolute or device path, a link, a cycle, or a kind that
@@ -794,6 +800,9 @@ pub enum ArchiveError {
         reference: String,
         reason: String,
         selectable: bool,
+        /// See [`ArchiveError::MissingSidecar`].
+        #[serde(skip)]
+        native: Box<std::ffi::OsString>,
     },
 }
 
@@ -973,6 +982,7 @@ impl fmt::Display for ArchiveError {
                 kind,
                 reference,
                 searched,
+                ..
             } => {
                 write!(f, "the archive needs its {kind} {reference:?}, which is missing")?;
                 if !searched.is_empty() {

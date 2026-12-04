@@ -1690,9 +1690,11 @@ fn sidecars_resolve_plain_names_beside_the_selected_file_only() {
             kind,
             reference,
             searched,
+            native,
         }) => {
             assert_eq!(kind, "volume 2");
             assert_eq!(reference, "set.part3.rar");
+            assert_eq!(*native, "set.part3.rar");
             assert_eq!(searched, [folder.0.to_string_lossy().into_owned()]);
         }
         other => panic!("{other:?}"),

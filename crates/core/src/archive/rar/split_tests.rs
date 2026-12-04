@@ -15,7 +15,7 @@ const SOURCE: &str = "rar50/m3_default.rar";
 
 /// Split rars's fixture into three parts named `Notes.rar.001` on, and
 /// return them.
-fn three_parts(scratch: &Scratch, base: &str) -> Vec<PathBuf> {
+fn three_parts(scratch: &Scratch, base: impl AsRef<Path>) -> Vec<PathBuf> {
     let input = scratch.0.join("input.rar");
     fs::copy(fixture(SOURCE), &input).unwrap();
     let size = fs::metadata(&input).unwrap().len();
@@ -100,6 +100,61 @@ fn a_missing_part_is_named() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// A part whose name is not UTF-8, as Linux allows, is named in the error
+/// as the file system has it, and a file chosen for that name is used.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_missing_part_whose_name_is_not_utf8_can_be_chosen() {
+    use super::super::source::{
+        OpenRequest, SidecarPolicy, SidecarReference, TraversalBudget, TraversalLimits,
+    };
+    use super::super::{OpenFailure, diagnose_open};
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let scratch = Scratch::new();
+    let base = OsStr::from_bytes(b"Notes-\xff.rar");
+    three_parts(&scratch, base);
+    // The report names the parts for people; the files have the bytes.
+    let parts: Vec<PathBuf> = (1..=3)
+        .map(|index| {
+            let mut name = base.to_owned();
+            name.push(format!(".{index:03}"));
+            scratch.0.join(name)
+        })
+        .collect();
+    let moved = scratch.0.join("moved.bin");
+    fs::rename(&parts[1], &moved).unwrap();
+    let error = open(&parts[0]).unwrap_err();
+    let ArchiveError::MissingSidecar {
+        reference, native, ..
+    } = &error
+    else {
+        panic!("{error:?}");
+    };
+    assert_eq!(native.as_os_str(), parts[1].file_name().unwrap());
+    assert_eq!(reference, "Notes-\u{fffd}.rar.002");
+    let OpenFailure::MissingSidecar {
+        native: diagnosed, ..
+    } = diagnose_open(&parts[0], &error).failure
+    else {
+        panic!("{error:?}");
+    };
+    assert_eq!(&diagnosed, &**native);
+
+    let mut sidecars = SidecarPolicy::siblings_of(&parts[0]);
+    sidecars.approve(&SidecarReference::Derived(diagnosed), moved);
+    let policy = super::super::FilenamePolicy::default();
+    let limits = super::super::ArchiveLimits::default();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.sidecars = Some(&sidecars);
+    let snapshot = super::super::builtin_registry()
+        .open_request(&parts[0], &request)
+        .unwrap();
+    assert_eq!(names(&snapshot), names(&open(&fixture(SOURCE)).unwrap()));
 }
 
 /// Split rars's fixture into parts of `size` bytes named `Notes.rar.001`

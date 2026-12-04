@@ -779,6 +779,8 @@ fn a_missing_volume_is_chosen_in_the_open_panel_and_the_set_opens() {
         choice.panel_title(),
         "Choose “multivol.part2.rar”, volume 2 of “multivol.part1.rar”"
     );
+    // The file is given under the name as the file system has it.
+    assert_eq!(choice.native, "multivol.part2.rar");
     assert_eq!(choice.path.parent(), Some(folder.as_path()));
 
     // Cancelling the panel leaves the window empty.

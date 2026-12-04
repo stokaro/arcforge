@@ -1148,8 +1148,9 @@ pub(super) enum Task {
         /// that can be read in more than one way (#53), by its ID.
         open_as: Option<String>,
         /// Files the user chose in an open panel for names the archive
-        /// needs beside it, such as a volume of a set (#84).
-        sidecars: Vec<(String, PathBuf)>,
+        /// needs beside it, such as a volume of a set (#84), by the name
+        /// as the file system has it.
+        sidecars: Vec<(std::ffi::OsString, PathBuf)>,
     },
     /// Give the document's session a password. Checking it derives a key,
     /// which takes a noticeable moment, so it runs here.
@@ -1765,7 +1766,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                 let mut chosen = arcforge_core::archive::source::SidecarPolicy::siblings_of(path);
                 for (name, file) in sidecars {
                     chosen.approve(
-                        &arcforge_core::archive::source::SidecarReference::Derived(name.into()),
+                        &arcforge_core::archive::source::SidecarReference::Derived(name.clone()),
                         file.clone(),
                     );
                 }

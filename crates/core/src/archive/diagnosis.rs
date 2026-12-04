@@ -64,6 +64,10 @@ pub enum OpenFailure {
         kind: String,
         reference: String,
         searched: Vec<String>,
+        /// The name as the file system has it; see
+        /// [`ArchiveError::MissingSidecar`].
+        #[serde(skip)]
+        native: std::ffi::OsString,
     },
     /// A file the archive refers to was refused: a path outside its folder,
     /// a device, a link or a cycle. `selectable` says whether choosing the
@@ -74,6 +78,8 @@ pub enum OpenFailure {
         reference: String,
         reason: String,
         selectable: bool,
+        #[serde(skip)]
+        native: std::ffi::OsString,
     },
     /// Anything else, such as a limit, with the reason as given.
     Other { reason: String },
@@ -336,21 +342,25 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
             kind,
             reference,
             searched,
+            native,
         } => OpenFailure::MissingSidecar {
             kind: kind.clone(),
             reference: reference.clone(),
             searched: searched.clone(),
+            native: (**native).clone(),
         },
         ArchiveError::SidecarDenied {
             kind,
             reference,
             reason,
             selectable,
+            native,
         } => OpenFailure::SidecarDenied {
             kind: kind.clone(),
             reference: reference.clone(),
             reason: reason.clone(),
             selectable: *selectable,
+            native: (**native).clone(),
         },
         ArchiveError::PasswordRequired { .. } => OpenFailure::PasswordRequired {
             format: match sniff(path).map(|found| found.content) {
@@ -792,6 +802,7 @@ mod tests {
                 kind: "volume 2".into(),
                 reference: "set.part2.rar".into(),
                 searched: vec!["/downloads".into()],
+                native: Box::new("set.part2.rar".into()),
             },
         );
         assert_eq!(missing.failure.exit_code(), 17);
@@ -817,6 +828,7 @@ mod tests {
                     reference: "../base.vhd".into(),
                     reason: "it leaves the folder with “..”".into(),
                     selectable,
+                    native: Box::new("../base.vhd".into()),
                 },
             )
             .failure

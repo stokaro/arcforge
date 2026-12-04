@@ -763,15 +763,14 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
     }
     if members.is_pending() {
         let index = archives.len();
-        let reference = volume_name(&archives[0], &first_name, index)
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let native = volume_name(&archives[0], &first_name, index).unwrap_or_default();
         return Err(ArchiveError::MissingSidecar {
             kind: SidecarKind::Volume {
                 index: index as u64,
             }
             .label(),
-            reference,
+            reference: native.to_string_lossy().into_owned(),
+            native: Box::new(native),
             searched: access
                 .resolver
                 .policy()

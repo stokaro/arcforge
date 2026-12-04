@@ -624,7 +624,8 @@ pub struct ArchiveWorkspace {
     sidecar_choice: Option<open_failure::SidecarChoice>,
     /// The files chosen so far for the parts of the archive at the path,
     /// kept for its next open, such as after a password prompt.
-    sidecar_files: Option<(PathBuf, Vec<(String, PathBuf)>)>,
+    /// Each name is as the file system has it, which need not be UTF-8.
+    sidecar_files: Option<(PathBuf, Vec<(std::ffi::OsString, PathBuf)>)>,
     /// The platform's password prompt, installed by the desktop shell.
     native_passwords: Option<password_prompt::PasswordPresenter>,
     password_prompt: Option<password_prompt::Pending>,

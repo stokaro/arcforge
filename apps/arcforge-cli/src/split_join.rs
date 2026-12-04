@@ -16,7 +16,7 @@ pub(super) fn run(command: &str, args: &[OsString]) -> Output {
     let mut input = None;
     let mut output = None;
     let mut part_size = None;
-    let mut sidecars: Vec<(String, PathBuf)> = Vec::new();
+    let mut sidecars: Vec<(OsString, PathBuf)> = Vec::new();
     let mut json = false;
     let mut args = args.iter();
     while let Some(argument) = args.next() {
@@ -87,7 +87,7 @@ pub(super) fn run(command: &str, args: &[OsString]) -> Output {
         let policy = (!sidecars.is_empty()).then(|| {
             let mut policy = SidecarPolicy::siblings_of(&input);
             for (name, path) in &sidecars {
-                policy.approve(&SidecarReference::Derived(name.into()), path.clone());
+                policy.approve(&SidecarReference::Derived(name.clone()), path.clone());
             }
             policy
         });

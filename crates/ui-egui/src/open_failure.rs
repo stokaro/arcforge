@@ -130,19 +130,24 @@ impl OpenFailed {
         actions
     }
 
-    /// The name of the part a Choose File… button chooses a file for: a
-    /// missing one, or one refused in a way that choosing it answers.
-    fn sidecar(&self) -> Option<(&str, &str)> {
+    /// The part a Choose File… button chooses a file for, a missing one or
+    /// one refused in a way that choosing it answers: what it is, its name
+    /// for people and its name as the file system has it.
+    fn sidecar(&self) -> Option<(&str, &str, &std::ffi::OsStr)> {
         match &self.diagnosis.failure {
             OpenFailure::MissingSidecar {
-                kind, reference, ..
+                kind,
+                reference,
+                native,
+                ..
             }
             | OpenFailure::SidecarDenied {
                 kind,
                 reference,
+                native,
                 selectable: true,
                 ..
-            } if !reference.is_empty() => Some((kind, reference)),
+            } if !native.is_empty() => Some((kind, reference, native)),
             _ => None,
         }
     }
@@ -337,8 +342,11 @@ pub(super) struct SidecarChoice {
     pub path: PathBuf,
     /// What the part is to the archive, such as "volume 2".
     pub kind: String,
-    /// The name the archive needs it under.
+    /// The name the archive needs it under, for people.
     pub reference: String,
+    /// The same name as the file system has it, which the chosen file is
+    /// given under: on Linux it need not be UTF-8.
+    pub native: std::ffi::OsString,
     pub generation: u64,
     pub open_as: Option<String>,
 }
@@ -592,7 +600,7 @@ impl ArchiveWorkspace {
                 });
             }
             Some(FailureAction::ChooseFile) => {
-                let Some((kind, reference)) = failed.sidecar() else {
+                let Some((kind, reference, native)) = failed.sidecar() else {
                     return;
                 };
                 if failed.generation != self.generation || self.document.is_some() {
@@ -608,6 +616,7 @@ impl ArchiveWorkspace {
                     path: failed.path.clone(),
                     kind: kind.to_owned(),
                     reference: reference.to_owned(),
+                    native: native.to_owned(),
                     generation: failed.generation,
                     open_as: failed.open_as.clone(),
                 });
@@ -647,8 +656,8 @@ impl ArchiveWorkspace {
             Some((path, files)) if *path == choice.path => files,
             slot => &mut slot.insert((choice.path.clone(), Vec::new())).1,
         };
-        files.retain(|(reference, _)| *reference != choice.reference);
-        files.push((choice.reference, file));
+        files.retain(|(native, _)| *native != choice.native);
+        files.push((choice.native, file));
         // An archive whose list of entries is encrypted asks for its
         // password again: the failed open's is not kept.
         self.open_document_with(choice.path, None, choice.open_as, context);

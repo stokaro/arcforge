@@ -210,7 +210,8 @@ Options:
                              256 MiB, or 5% of a volume under 5 GiB, free)
   --sidecar NAME=PATH        Use the file at PATH for the file the archive needs under
                              NAME, such as a volume of a set that is in another folder or
-                             has another name; repeat for each
+                             has another name; repeat for each. On Linux NAME may be
+                             any bytes, as a file name there may be
   --                         End options; use before an option-like archive path
 
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
@@ -621,8 +622,9 @@ struct ArchiveOptions {
     /// The most one private copy of an `--inner` entry may hold.
     max_spool_bytes: Option<u64>,
     /// Files chosen for names the archive needs beside it (`--sidecar`),
-    /// such as the volumes of a set.
-    sidecars: Vec<(String, PathBuf)>,
+    /// such as the volumes of a set, by the name as the file system has
+    /// it.
+    sidecars: Vec<(OsString, PathBuf)>,
 }
 
 /// One `--inner ID[=INTERPRETATION]`: an entry of the archive before it,
@@ -688,7 +690,7 @@ fn archive_options(
     let mut open_as = None;
     let mut inner = Vec::new();
     let mut max_spool_bytes = None;
-    let mut sidecars: Vec<(String, PathBuf)> = Vec::new();
+    let mut sidecars: Vec<(OsString, PathBuf)> = Vec::new();
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -1443,16 +1445,17 @@ fn archive_options(
     })
 }
 
-/// Split `--sidecar NAME=PATH` at its first `=`. The name is text, as the
-/// archive names the file; the path is the platform's own.
-fn split_sidecar(value: &OsStr) -> Option<(String, PathBuf)> {
+/// Split `--sidecar NAME=PATH` at its first `=`. Both are the platform's
+/// own: a name the archive needs on Linux need not be UTF-8, and is given
+/// as the bytes it has.
+pub(crate) fn split_sidecar(value: &OsStr) -> Option<(OsString, PathBuf)> {
     #[cfg(unix)]
     let (name, path) = {
         use std::os::unix::ffi::OsStrExt as _;
         let bytes = value.as_bytes();
         let at = bytes.iter().position(|&byte| byte == b'=')?;
         (
-            std::str::from_utf8(&bytes[..at]).ok()?.to_owned(),
+            OsStr::from_bytes(&bytes[..at]).to_owned(),
             PathBuf::from(OsStr::from_bytes(&bytes[at + 1..])),
         )
     };
@@ -1462,7 +1465,7 @@ fn split_sidecar(value: &OsStr) -> Option<(String, PathBuf)> {
         let wide: Vec<u16> = value.encode_wide().collect();
         let at = wide.iter().position(|&unit| unit == u16::from(b'='))?;
         (
-            String::from_utf16(&wide[..at]).ok()?,
+            OsString::from_wide(&wide[..at]),
             PathBuf::from(OsString::from_wide(&wide[at + 1..])),
         )
     };
@@ -3111,7 +3114,7 @@ fn open_with_password(
     // Plain names beside the archive, and the files given for names.
     let mut sidecars = SidecarPolicy::siblings_of(&options.path);
     for (name, path) in &options.sidecars {
-        sidecars.approve(&SidecarReference::Derived(name.into()), path.clone());
+        sidecars.approve(&SidecarReference::Derived(name.clone()), path.clone());
     }
     let snapshot = loop {
         let progress = open_progress::TerminalProgress::new();
@@ -3650,6 +3653,27 @@ mod tests {
     use super::*;
     use arcforge_core::archive::DownloadMarkOutcome;
     use arcforge_core::archive::IncompleteExtractionEntry;
+
+    /// `--sidecar NAME=PATH` keeps both as the platform has them: on Unix a
+    /// name that is not UTF-8 is given as its bytes.
+    #[test]
+    fn a_sidecar_name_is_split_at_its_first_equals_sign_as_given() {
+        assert_eq!(
+            split_sidecar(OsStr::new("set.part2.rar=/tmp/a=b")),
+            Some(("set.part2.rar".into(), PathBuf::from("/tmp/a=b")))
+        );
+        assert_eq!(split_sidecar(OsStr::new("=path")), None);
+        assert_eq!(split_sidecar(OsStr::new("name=")), None);
+        assert_eq!(split_sidecar(OsStr::new("name")), None);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt as _;
+            let (name, path) =
+                split_sidecar(OsStr::from_bytes(b"set-\xff.part2.rar=moved")).unwrap();
+            assert_eq!(name.as_bytes(), b"set-\xff.part2.rar");
+            assert_eq!(path, PathBuf::from("moved"));
+        }
+    }
 
     #[test]
     fn a_streamed_member_replaces_its_field_and_keeps_the_sorted_order() {

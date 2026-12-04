@@ -360,6 +360,7 @@ impl SidecarResolver {
             reference: display.clone(),
             reason,
             selectable,
+            native: Box::new(request.reference.native()),
         };
         let name = request.reference.native();
         if let Some((_, path)) = self
@@ -449,6 +450,7 @@ impl SidecarResolver {
             kind: request.kind.label(),
             reference: display,
             searched,
+            native: Box::new(request.reference.native()),
         })
     }
 
