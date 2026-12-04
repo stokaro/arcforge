@@ -1,7 +1,8 @@
 # AccessKit for secondary windows
 
-ArcForge uses eframe's Glow integration to host its desktop windows. The
-published eframe 0.37.0 crate registers AccessKit for the root window.
+ArcForge uses eframe's Metal integration with the native shell on macOS
+11 and later, and Glow on older macOS, Windows, and Linux. The published
+eframe 0.37.0 crate registers AccessKit for the root window.
 Settings and detached previews run in their own native viewports, so each
 needs an adapter for its own window and event routing.
 
@@ -14,12 +15,19 @@ ArcForge retains the package source, data, manifests, provenance, and full
 [upstream MIT terms](../../vendor/eframe/LICENSE-MIT).
 
 The local changes are in
-[`src/native/glow_integration.rs`](../../vendor/eframe/src/native/glow_integration.rs).
-Glow attaches the child adapter while its native window is hidden and restores
-the requested visibility after creation. Events route by the live native
+[`src/native/glow_integration.rs`](../../vendor/eframe/src/native/glow_integration.rs)
+and [`src/native/wgpu_integration.rs`](../../vendor/eframe/src/native/wgpu_integration.rs).
+Both attach the adapter while the child window is hidden when it can be shown
+without changing the requested focus behavior. Events route by the live native
 window ID. Tracking active adapters keeps egui's shared accessibility switch
-enabled while any window still has an accessibility client. The WGPU and web
-integrations retain the upstream implementation.
+enabled while any window still has an accessibility client.
+
+The macOS build enables egui-wgpu's Metal live-resize support. During
+pane motion, the root surface presents with the AppKit transaction so a
+sidebar's native material and the content in the fixed-size window update
+together. The renderer releases that transaction after the final changed
+frame. Ordinary native window resize events retain eframe's resize lifecycle.
+The web integration retains the upstream implementation.
 
 The [before replay](https://github.com/stokaro/arcforge/actions/runs/47216327448)
 shows the Windows root window exposing controls while the secondary Settings
