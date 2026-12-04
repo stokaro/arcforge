@@ -240,8 +240,10 @@ do {
         !$0.contains { $0.normalized == "movelocationdown" }
     }
     if scenario == "selected-text" {
-        try require(after.filter { $0.box.midX > 0.68 }.contains { $0.normalized.contains("guidetxt") },
-                    "Dismissing Files actions did not retain the Guide.txt inspector")
+        let inspectorHeading = after.filter { $0.box.midX > 0.78 && (0.55...0.74).contains($0.box.midY) }
+            .sorted { $0.box.midY > $1.box.midY }.map(\.normalized).joined()
+        try require(inspectorHeading.contains("guidetxt"),
+                    "Dismissing Files actions did not retain the Guide.txt inspector: \(inspectorHeading)")
     }
     let finalFixture = try Data(contentsOf: fixture)
     try require(finalFixture == reference, "The source fixture changed")
