@@ -72,8 +72,8 @@ func locate(_ label: String, frame: CGRect, region: String, xRange: ClosedRange<
     try capture(image, region: region)
     for observation in try recognized(image) where xRange.contains(observation.boundingBox.midX) {
         guard let text = observation.topCandidates(1).first,
-              let range = text.string.range(of: label, options: .caseInsensitive),
-              let box = try text.boundingBox(for: range)?.boundingBox else { continue }
+              let range = text.string.range(of: label, options: [.caseInsensitive, .anchored]) else { continue }
+        let box = (try? text.boundingBox(for: range)?.boundingBox) ?? observation.boundingBox
         return CGPoint(x: frame.minX + box.midX * frame.width, y: frame.minY + (1 - box.midY) * frame.height)
     }
     return nil
