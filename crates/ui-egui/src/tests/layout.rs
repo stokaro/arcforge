@@ -570,31 +570,48 @@ fn macos_omits_the_idle_status_strip_but_keeps_actionable_state() {
 }
 
 #[test]
-fn a_long_status_message_does_not_run_into_the_version() {
+fn compact_status_stays_visible_beside_the_version_with_a_selection() {
     let context = egui::Context::default();
     let message = "Previewed 7782 bytes · CRC32 verified · A longer status message must fit.";
     let mut workspace = ArchiveWorkspace {
         status: message.into(),
+        selected_folders: BTreeSet::from(["Photos/".into()]),
         ..Default::default()
     };
-    let mut output = context.run_ui(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(375.0, 275.0),
-            )),
-            ..Default::default()
-        },
-        |ui| workspace.status_bar(ui),
-    );
-    output.textures_delta.clear();
-    let (version, _) =
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(375.0, 275.0));
+    let mut render = || {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| workspace.status_bar(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render();
+    let output = render();
+    let (version, version_clip) =
         painted_text_rect(&output, &format!("ArcForge {VERSION}")).expect("version label");
-    let (status, clip) = painted_text_rect(&output, message).expect("status message");
+    let (selection, selection_clip) = painted_text_rect(&output, "1 selected").expect("selection");
+    let (status, status_clip) = painted_text_rect(&output, message).expect("status message");
+    for (rect, clip) in [
+        (version, version_clip),
+        (selection, selection_clip),
+        (status, status_clip),
+    ] {
+        assert!(
+            screen.intersect(clip).contains_rect(rect),
+            "status strip text must be visible: {rect:?} {clip:?}"
+        );
+    }
+    assert!(status.right() < version.left(), "{status:?} {version:?}");
     assert!(
-        status.intersect(clip).right() < version.left(),
-        "{status:?} {clip:?} {version:?}"
+        (status.center().y - version.center().y).abs() <= 2.0,
+        "status and version must share a row: {status:?} {version:?}"
     );
+    assert!(version.bottom() >= screen.bottom() - 15.0, "{version:?}");
 }
 
 #[test]

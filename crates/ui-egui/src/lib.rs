@@ -5715,14 +5715,22 @@ impl ArchiveWorkspace {
                         }
                     });
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Bound the row before placing its vertical separators. A bottom panel
+                // can offer the remaining window height during layout.
+                let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+                let layout = egui::Layout::right_to_left(egui::Align::Center);
+                ui.allocate_ui_with_layout(size, layout, |ui| {
                     // Reserve trailing controls before measuring the status label.
                     let version = format!("ArcForge {VERSION}");
-                    let version_width = ui.painter().layout_no_wrap(
-                        version.clone(),
-                        egui::TextStyle::Small.resolve(ui.style()),
-                        ui.visuals().weak_text_color(),
-                    ).size().x;
+                    let version_width = ui
+                        .painter()
+                        .layout_no_wrap(
+                            version.clone(),
+                            egui::TextStyle::Small.resolve(ui.style()),
+                            ui.visuals().weak_text_color(),
+                        )
+                        .size()
+                        .x;
                     if ui.available_width() >= 2.0 * version_width {
                         ui.label(egui::RichText::new(version).small().weak());
                     }
@@ -5738,92 +5746,116 @@ impl ArchiveWorkspace {
                     }
                     ui.with_layout(
                         egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
-                        |ui| {
-                            if self.current.is_some() {
-                                ui.spinner();
-                                if ui
-                                    .add_enabled(
-                                        self.toolbar_state().can_cancel,
-                                        egui::Button::new("Stop").small(),
-                                    )
-                                    .clicked()
-                                {
-                                    self.cancel();
-                                }
-                            }
-                            let mut toggle_changes = false;
-                            // A separator goes between two items, never after the
-                            // last one: the status may be empty.
-                            let mut items = 0_usize;
-                            let mut separate = |ui: &mut egui::Ui| {
-                                if items > 0 {
-                                    ui.separator();
-                                }
-                                items += 1;
-                            };
-                            if let Some(document) = &self.document {
-                                // Counts of changes that rows show open the list of
-                                // them, as View > Show Staged Changes does.
-                                for (count, singular, plural, rows) in [
-                                    (document.renamed_count, "rename or move", "renames or moves", true),
-                                    (document.edits.removed.len(), "deletion", "deletions", false),
-                                    (
-                                        document.edits.new_folders().len(),
-                                        "new folder",
-                                        "new folders",
-                                        true,
-                                    ),
-                                    (document.edits.files().copied.len(), "copy", "copies", true),
-                                    (
-                                        document.edits.converted_count(),
-                                        "UTF-8 conversion",
-                                        "UTF-8 conversions",
-                                        false,
-                                    ),
-                                ] {
-                                    if count != 0 {
-                                        let text = format!(
-                                            "{count} pending {}",
-                                            if count == 1 { singular } else { plural }
-                                        );
-                                        separate(ui);
-                                        if rows {
-                                            let response = ui
-                                                .add(egui::Label::new(egui::RichText::new(text).small()).sense(egui::Sense::click()))
-                                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                                .on_hover_text(if self.show_changes {
-                                                    "Show all items"
-                                                } else {
-                                                    "Show only the items with staged changes"
-                                                });
-                                            toggle_changes |= response.clicked();
-                                        } else {
-                                            ui.small(text);
-                                        }
-                                    }
-                                }
-                                if document.edits.archive_comment().is_some() {
-                                    separate(ui);
-                                    ui.small("Comment changed");
-                                }
-                            }
-                            if toggle_changes {
-                                self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
-                            }
-                            let selection = self.selection_count();
-                            if selection > 0 {
-                                separate(ui);
-                                ui.small(format!("{selection} selected"));
-                            }
-                            if !self.status.is_empty() {
-                                separate(ui);
-                                ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
-                                    .on_hover_text(&self.status);
-                            }
-                        },
+                        |ui| self.status_message_row(ui),
                     );
                 });
             });
+    }
+
+    fn status_message_row(&mut self, ui: &mut egui::Ui) {
+        if self.current.is_some() {
+            ui.spinner();
+            if ui
+                .add_enabled(
+                    self.toolbar_state().can_cancel,
+                    egui::Button::new("Stop").small(),
+                )
+                .clicked()
+            {
+                self.cancel();
+            }
+        }
+        let mut toggle_changes = false;
+        // A separator goes between two items, never after the
+        // last one: the status may be empty.
+        let mut items = 0_usize;
+        let mut separate = |ui: &mut egui::Ui| {
+            if items > 0 {
+                ui.separator();
+            }
+            items += 1;
+        };
+        if let Some(document) = &self.document {
+            // Counts of changes that rows show open the list of
+            // them, as View > Show Staged Changes does.
+            for (count, singular, plural, rows) in [
+                (
+                    document.renamed_count,
+                    "rename or move",
+                    "renames or moves",
+                    true,
+                ),
+                (document.edits.removed.len(), "deletion", "deletions", false),
+                (
+                    document.edits.new_folders().len(),
+                    "new folder",
+                    "new folders",
+                    true,
+                ),
+                (document.edits.files().copied.len(), "copy", "copies", true),
+                (
+                    document.edits.converted_count(),
+                    "UTF-8 conversion",
+                    "UTF-8 conversions",
+                    false,
+                ),
+            ] {
+                if count != 0 {
+                    let text = format!(
+                        "{count} pending {}",
+                        if count == 1 { singular } else { plural }
+                    );
+                    separate(ui);
+                    if rows {
+                        let response = ui
+                            .add(
+                                egui::Label::new(egui::RichText::new(text).small())
+                                    .sense(egui::Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(if self.show_changes {
+                                "Show all items"
+                            } else {
+                                "Show only the items with staged changes"
+                            });
+                        toggle_changes |= response.clicked();
+                    } else {
+                        ui.small(text);
+                    }
+                }
+            }
+            if document.edits.archive_comment().is_some() {
+                separate(ui);
+                ui.small("Comment changed");
+            }
+        }
+        if toggle_changes {
+            self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
+        }
+        let selection = self.selection_count();
+        if selection > 0 {
+            separate(ui);
+            ui.small(format!("{selection} selected"));
+        }
+        if !self.status.is_empty() {
+            separate(ui);
+            let remaining = ui.available_size_before_wrap().x;
+            let width = if remaining < ui.spacing().interact_size.x {
+                // With a row full of counts, give the message a new line.
+                ui.available_width()
+            } else {
+                remaining
+            };
+            let size = egui::vec2(width, ui.spacing().interact_size.y);
+            ui.allocate_ui_with_layout(
+                size,
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
+                        .on_hover_text(&self.status);
+                },
+            );
+        }
     }
 
     fn status_bar_visible(&self) -> bool {
