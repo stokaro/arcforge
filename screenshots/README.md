@@ -82,6 +82,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Browse, create and edit RAR archives](rar-support/README.md) | RAR entry details and Info, the solid RAR 4 warning and review, the encrypted-archive alert, a staged deletion and rename, the canceled Replace review and the saved copy, on macOS 26, Windows and Linux |
 | [Open an archive inside another file](open-as/README.md) | The native question for an image with a ZIP inside, naming the ZIP at byte 1,024 and offering Open as ZIP first: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux |
 | [Temporary copies changed in another app](temporary-copies/README.md) | The question on quitting with a changed copy and the startup offer of copies a crashed session left, with Keep… and Recover… as the default, on macOS 26, Windows and Linux |
+| [RAR volume sets](volume-sets/README.md) | Info for a six-volume RAR set opened from its last volume, and the missing-volume alert with Choose File…, on macOS 26, Windows and Linux x64 and ARM64 |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Add or update a scene
