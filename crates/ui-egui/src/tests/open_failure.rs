@@ -539,6 +539,7 @@ fn program_with_rar_and_zip(fixture: &Fixture) -> (Vec<u8>, u64) {
                 version: RarVersion::Rar5,
                 level: 1,
                 solid: false,
+                volume_size: None,
             }),
             ..CreateOptions::default()
         },
@@ -731,8 +732,7 @@ fn a_missing_volume_is_chosen_in_the_open_panel_and_the_set_opens() {
     let elsewhere = fixture.directory.join("elsewhere");
     fs::create_dir(&folder).unwrap();
     fs::create_dir(&elsewhere).unwrap();
-    let vendored =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars/rar50");
+    let vendored = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars/rar50");
     for part in [1, 3] {
         let name = format!("multivol.part{part}.rar");
         fs::copy(vendored.join(&name), folder.join(&name)).unwrap();

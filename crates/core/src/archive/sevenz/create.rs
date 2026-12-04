@@ -365,6 +365,7 @@ pub(in crate::archive) fn create_archive(
             folders,
             skipped: summary.skipped,
             bytes_written,
+            volumes: Vec::new(),
             post_commit_warnings: warning.into_iter().collect(),
         },
         metadata_policy: SEVENZ_CREATE_POLICY,

@@ -27,8 +27,8 @@ use arcforge_core::archive::{
     SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits, TraversalBudget,
     TraversalLimits, UpdateMode, archive_properties, builtin_registry, container_listing,
     diagnose_open, entry_properties, escape_display, export_entry, export_listing_with_progress,
-    extract_archive_with, parse_checksum_list, plan_copy, plan_inputs, plan_move,
-    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry, preview_extraction,
+    extract_archive_with, parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder,
+    plan_rename, preview_archive_rewrite, preview_entry, preview_extraction,
     scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
@@ -67,9 +67,11 @@ Usage: arcforge-cli <command> [arguments]
   create [PATH...] --output TAR --format tar|tar.gz|tar.xz|... [--tar-format ustar|pax|gnu]
          [--level N]         Create a TAR (PAX by default), raw or compressed
   create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
-         [--ask-password | --password-stdin] [--encrypt-names]
+         [--volume-size SIZE] [--ask-password | --password-stdin] [--encrypt-names]
                              Create a RAR 5 or RAR 4 archive, encrypted with a password
-                             (AES-256 in RAR 5, AES-128 in RAR 4) when one is given
+                             (AES-256 in RAR 5, AES-128 in RAR 4) when one is given, or
+                             a volume set (RAR 5: NAME.part01.rar on; RAR 4: NAME.rar,
+                             NAME.r00 on)
   portable-cleanup ZIP --dry-run [--output ZIP | --in-place]
   portable-cleanup ZIP (--output ZIP | --in-place) --expect-plan ID
                              Remove only the reviewed portable metadata artifacts
@@ -157,6 +159,8 @@ Options:
                              to 5 (default 3); RAR 5 also smallest, smaller than 5
                              and several times slower
   --solid                    create: compress RAR files as one stream
+  --volume-size SIZE         create: write a RAR volume set whose volumes hold at
+                             most SIZE bytes (k, m, g as rar -v; KiB, MiB, GiB)
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
   --dry-run                  Preview creation, extraction or archive edits without writing
@@ -828,7 +832,7 @@ fn archive_options(
                 continue;
             }
             if option == "--sidecar" {
-                let (name, path) = split_sidecar(&value).ok_or(
+                let (name, path) = split_sidecar(value).ok_or(
                     "--sidecar takes NAME=PATH: the name the archive needs, then the file to use",
                 )?;
                 if sidecars.iter().any(|(given, _)| *given == name) {

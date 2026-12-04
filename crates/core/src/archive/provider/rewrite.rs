@@ -1972,6 +1972,9 @@ pub(in crate::archive) struct StagingZip<'a> {
     identity: Handle,
     // A verified output whose publication failed stays for recovery.
     retained: bool,
+    // The other files staged beside STAGED_FILE, such as the volumes of a
+    // new RAR volume set; dropping the stage removes them.
+    named: std::sync::Mutex<Vec<PathBuf>>,
     // Fields drop in declaration order. Windows denies directory removal
     // until both capability handles to this directory have closed.
     cleanup: StagingLocation<'a>,
@@ -1999,6 +2002,7 @@ impl<'a> StagingZip<'a> {
             directory,
             identity,
             retained: false,
+            named: std::sync::Mutex::default(),
             cleanup: StagingLocation {
                 target,
                 leaf,
@@ -2025,6 +2029,107 @@ impl<'a> StagingZip<'a> {
     pub(in crate::archive) fn open_file(&self) -> Result<std::fs::File, ArchiveError> {
         self.verify()?;
         Ok(open_regular_nofollow(&self.directory, STAGED_FILE)?)
+    }
+
+    /// Create another private file in the stage, for an output of several
+    /// files such as a volume set. `name` is a plain file name.
+    pub(in crate::archive) fn create_named(
+        &self,
+        name: &Path,
+    ) -> Result<(std::fs::File, Handle), ArchiveError> {
+        plain_staged_name(name)?;
+        self.verify()?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = self.directory.open_with(name, &options)?.into_std();
+        self.named_files().push(name.to_owned());
+        let identity = Handle::from_file(file.try_clone()?)?;
+        Ok((file, identity))
+    }
+
+    pub(in crate::archive) fn open_named(
+        &self,
+        name: &Path,
+    ) -> Result<std::fs::File, ArchiveError> {
+        plain_staged_name(name)?;
+        self.verify()?;
+        Ok(open_regular_nofollow(&self.directory, name)?)
+    }
+
+    /// Rename a file [`Self::create_named`] made, inside the stage.
+    pub(in crate::archive) fn rename_named(
+        &self,
+        from: &Path,
+        to: &Path,
+    ) -> Result<(), ArchiveError> {
+        plain_staged_name(to)?;
+        self.verify()?;
+        self.directory.rename(from, &self.directory, to)?;
+        for name in self
+            .named_files()
+            .iter_mut()
+            .filter(|name| name.as_path() == from)
+        {
+            to.clone_into(name);
+        }
+        Ok(())
+    }
+
+    /// The path of a staged file, for opening it with its siblings.
+    pub(in crate::archive) fn named_path(&self, name: &Path) -> PathBuf {
+        self.cleanup
+            .target
+            .parent_path
+            .join(&self.cleanup.leaf)
+            .join(name)
+    }
+
+    /// Link a staged file into the destination's folder as `leaf` with an
+    /// exclusive hard link, which never replaces a file there.
+    pub(in crate::archive) fn publish_named(
+        &self,
+        name: &Path,
+        leaf: &Path,
+        staged: &Handle,
+    ) -> Result<(), ArchiveError> {
+        let target = self.cleanup.target;
+        match self.directory.hard_link(name, &target.parent, leaf) {
+            Ok(()) => Ok(()),
+            // A network filesystem can lose the reply after creating the link.
+            Err(_) if self.published_matches(leaf, staged) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                Err(ArchiveError::DestinationExists(
+                    target.parent_path.join(leaf).to_string_lossy().into_owned(),
+                ))
+            }
+            Err(error) => Err(ArchiveError::Io(format!(
+                "could not publish “{}” using an exclusive hard link: {error}",
+                leaf.display()
+            ))),
+        }
+    }
+
+    /// Remove a file [`Self::publish_named`] linked, while `leaf` still
+    /// names it. Returns whether it was removed.
+    pub(in crate::archive) fn unpublish_named(&self, leaf: &Path, staged: &Handle) -> bool {
+        self.published_matches(leaf, staged) && self.cleanup.target.parent.remove_file(leaf).is_ok()
+    }
+
+    fn published_matches(&self, leaf: &Path, staged: &Handle) -> bool {
+        open_regular_nofollow(&self.cleanup.target.parent, leaf)
+            .and_then(Handle::from_file)
+            .is_ok_and(|published| &published == staged)
+    }
+
+    fn named_files(&self) -> std::sync::MutexGuard<'_, Vec<PathBuf>> {
+        self.named
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     #[cfg(windows)]
@@ -2187,6 +2292,18 @@ impl<'a> StagingZip<'a> {
             reason: format!("replacing the destination failed: {error}"),
             recovery_path: self.path().to_string_lossy().into_owned(),
         }
+    }
+}
+
+/// A staged file's name is one plain component, never the main stage file.
+fn plain_staged_name(name: &Path) -> Result<(), ArchiveError> {
+    let mut components = name.components();
+    match (components.next(), components.next()) {
+        (Some(std::path::Component::Normal(leaf)), None) if leaf != STAGED_FILE => Ok(()),
+        _ => Err(ArchiveError::InvalidDestination(format!(
+            "“{}” is not a plain file name",
+            name.display()
+        ))),
     }
 }
 
@@ -2499,6 +2616,9 @@ impl Drop for StagingZip<'_> {
             return;
         }
         let _ = self.directory.remove_file(STAGED_FILE);
+        for name in self.named_files().drain(..) {
+            let _ = self.directory.remove_file(name);
+        }
         self.cleanup.remove_on_drop = self.verify().is_ok();
     }
 }

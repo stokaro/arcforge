@@ -12,12 +12,23 @@
 //! The ZIP write limits do not apply, as for a stream: the inputs are the
 //! user's own files, the work has no time or size limit, reports progress
 //! and stops when cancelled.
+//!
+//! With a volume size the archive is written as a volume set (#84). Every
+//! volume goes into the same private stage under a provisional name; once
+//! the writer has finished, the volumes take their final names inside the
+//! stage, the set is opened from its first volume with the checks any set
+//! gets, and every member is decoded and compared as above. Only then is
+//! each volume linked to its name with an exclusive hard link, in order. A
+//! set of files cannot appear at once: if one link fails, the volumes
+//! already linked are removed again, and a file that was already there is
+//! never replaced. While the volumes are written, each write stops once the
+//! destination volume has less than its free-space reserve left.
 
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::RangeInclusive;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -25,6 +36,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use crc32fast::Hasher;
+use rars::rar50::{ReadableVolumeOutput, VolumeOutput, VolumeSink};
+use rars::volume_name::{self, VolumeNaming};
 use rars::{
     ArchiveReadOptions, ArchiveReader, ArchiveVersion, Builder, CompressionTuning, EntrySource,
     ExtractionDecision, ExtractionErrorAction, ReadCancellation, Timestamp, WriteProgress,
@@ -40,10 +53,13 @@ use super::super::metadata_policy::{
 };
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
 use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
+use super::super::source::{
+    FileKey, SidecarAccess, SidecarPolicy, SidecarResolver, TraversalBudget, TraversalLimits,
+};
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     CancellationToken, CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy,
-    InputAction, NewArchiveEncryption, NewArchiveInputs, StagedInput,
+    InputAction, NewArchiveEncryption, NewArchiveInputs, OpenProgressSink, StagedInput,
 };
 use super::{DICTIONARY_LIMIT, RarProvider, map_error};
 
@@ -114,7 +130,21 @@ pub struct RarWriteOptions {
     /// Compress the files as one stream, so similar files pack smaller and
     /// extracting one file decodes the files before it.
     pub solid: bool,
+    /// Write a volume set whose volumes hold at most this many bytes each,
+    /// as `rar -v` does, instead of one file.
+    pub volume_size: Option<u64>,
 }
+
+/// The volume sizes the desktop offers, with their labels: removable media
+/// and the largest file FAT32 holds, as RAR's own list offers them.
+pub const RAR_VOLUME_SIZES: [(u64, &str); 6] = [
+    (100 * 1000 * 1000, "100 MB"),
+    (700 * 1000 * 1000, "700 MB (CD)"),
+    (1000 * 1000 * 1000, "1 GB"),
+    (4_095 * 1024 * 1024, "4 GB (FAT32)"),
+    (4_700 * 1000 * 1000, "4.7 GB (DVD)"),
+    (25 * 1000 * 1000 * 1000, "25 GB (Blu-ray)"),
+];
 
 impl Default for RarWriteOptions {
     fn default() -> Self {
@@ -122,6 +152,7 @@ impl Default for RarWriteOptions {
             version: RarVersion::Rar5,
             level: RAR_DEFAULT_LEVEL,
             solid: false,
+            volume_size: None,
         }
     }
 }
@@ -158,14 +189,19 @@ impl RarWriteOptions {
         self.solid && self.level != 0
     }
 
-    /// "RAR 5 · Normal · Solid".
+    /// "RAR 5 · Normal · Solid", and "· Volumes of 1 GB" for a set.
     pub fn summary(&self) -> String {
         let level = Self::level_name(self.level).unwrap_or("Unknown level");
-        if self.solid_stream() {
+        let mut summary = if self.solid_stream() {
             format!("{} · {level} · Solid", self.version.name())
         } else {
             format!("{} · {level}", self.version.name())
+        };
+        if let Some(size) = self.volume_size {
+            summary.push_str(" · Volumes of ");
+            summary.push_str(&volume_size_label(size));
         }
+        summary
     }
 
     /// A warning about who cannot open the result, shown with the choice.
@@ -207,6 +243,18 @@ const CREATE_RULES: &[MetadataRule] = &[
     },
 ];
 
+/// A volume size as the desktop names it: the label of one of
+/// [`RAR_VOLUME_SIZES`], or the byte count.
+pub fn volume_size_label(size: u64) -> String {
+    RAR_VOLUME_SIZES
+        .iter()
+        .find(|(preset, _)| *preset == size)
+        .map_or_else(
+            || super::super::free_space::size_label(size),
+            |(_, label)| (*label).to_owned(),
+        )
+}
+
 pub const RAR_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Create,
     "Each entry keeps its modification time and Unix permissions. Ownership, other times and extended attributes are not stored.",
@@ -223,7 +271,8 @@ pub fn check_rar_creation(
     skip_problems: bool,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
-    planned(inputs, options, skip_problems, cancel).map(|_| ())
+    // Whether the archive is encrypted is known when it is written.
+    planned(inputs, options, false, skip_problems, cancel).map(|_| ())
 }
 
 pub(in crate::archive) fn new_rar_destination(
@@ -246,6 +295,7 @@ struct Planned<'a> {
 fn planned<'a>(
     inputs: &'a NewArchiveInputs,
     options: &RarWriteOptions,
+    encrypted: bool,
     skip_problems: bool,
     cancel: &CancellationToken,
 ) -> Result<Vec<Planned<'a>>, ArchiveError> {
@@ -262,6 +312,19 @@ fn planned<'a>(
                 )
             },
         ));
+    }
+    if let Some(size) = options.volume_size {
+        if size == 0 {
+            return Err(ArchiveError::Unsupported(
+                "a RAR volume must hold at least one byte".into(),
+            ));
+        }
+        if options.version == RarVersion::Rar4 && encrypted {
+            return Err(ArchiveError::Unsupported(
+                "ArcForge writes encrypted volume sets in RAR 5 only; choose RAR 5, or one file"
+                    .into(),
+            ));
+        }
     }
     if !skip_problems
         && let Some(problem) = inputs.preview().problems().next()
@@ -287,6 +350,11 @@ fn planned<'a>(
     if planned.is_empty() && inputs.preview().summary().skipped > 0 {
         return Err(ArchiveError::Unsupported(
             "none of the selected inputs can be added; review the input plan".into(),
+        ));
+    }
+    if planned.is_empty() && options.volume_size.is_some() {
+        return Err(ArchiveError::Unsupported(
+            "a volume set needs at least one entry; add inputs, or write one file".into(),
         ));
     }
     Ok(planned)
@@ -505,8 +573,20 @@ pub fn create_rar(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
+    if let Some(volume_size) = options.volume_size {
+        return create_volumes(
+            inputs,
+            destination,
+            options,
+            volume_size,
+            encryption,
+            skip_problems,
+            cancel,
+            progress,
+        );
+    }
     let password = encryption.map(|encryption| &encryption.password);
-    let planned = planned(inputs, options, skip_problems, cancel)?;
+    let planned = planned(inputs, options, encryption.is_some(), skip_problems, cancel)?;
     let target = new_rar_destination(destination)?;
     for entry in planned.iter().filter(|entry| entry.input.directory) {
         verify_directory(entry.input)?;
@@ -642,10 +722,532 @@ pub fn create_rar(
             skipped: inputs.preview().summary().skipped,
             bytes_written,
             post_commit_warnings: warning.into_iter().collect(),
+            volumes: Vec::new(),
         },
         metadata_policy: RAR_CREATE_POLICY,
         snapshot,
     })
+}
+
+/// A volume of a new set in the stage: its provisional name there, the
+/// file's identity and the bytes the writer reported.
+struct StagedVolume {
+    name: PathBuf,
+    identity: Handle,
+    length: Option<u64>,
+}
+
+/// The provisional name of volume `index` in the stage, before the set's
+/// size, and so its final names, are known.
+fn provisional_name(index: u64) -> PathBuf {
+    PathBuf::from(format!("arcforge-volume-{index:06}.stage"))
+}
+
+/// Receives the volumes rars writes, each into a new file in the stage.
+struct StageSink<'s, 'a> {
+    staging: &'s StagingZip<'a>,
+    shared: &'s Arc<Shared>,
+    volumes: Vec<StagedVolume>,
+}
+
+impl StageSink<'_, '_> {
+    fn open(&mut self, index: u64) -> rars::Result<GuardedVolume> {
+        if index != self.volumes.len() as u64 {
+            return Err(rars::Error::InvalidArgument(
+                "the RAR writer started volumes out of order",
+            ));
+        }
+        let name = provisional_name(index);
+        let (file, identity) = self
+            .staging
+            .create_named(&name)
+            .map_err(|error| rars::Error::from(self.shared.fail(error)))?;
+        self.volumes.push(StagedVolume {
+            name,
+            identity,
+            length: None,
+        });
+        Ok(GuardedVolume {
+            file,
+            unchecked: super::super::free_space::CHECK_INTERVAL,
+            shared: Arc::clone(self.shared),
+        })
+    }
+}
+
+impl VolumeSink for StageSink<'_, '_> {
+    fn start_volume(&mut self, index: u64) -> rars::Result<Box<dyn VolumeOutput>> {
+        Ok(Box::new(self.open(index)?))
+    }
+
+    fn start_readable_volume(
+        &mut self,
+        index: u64,
+    ) -> rars::Result<Option<Box<dyn ReadableVolumeOutput>>> {
+        Ok(Some(Box::new(self.open(index)?)))
+    }
+
+    fn finish_volume(&mut self, index: u64, len: u64) -> rars::Result<()> {
+        let volume = usize::try_from(index)
+            .ok()
+            .and_then(|index| self.volumes.get_mut(index))
+            .ok_or(rars::Error::InvalidArgument(
+                "the RAR writer finished a volume it did not start",
+            ))?;
+        volume.length = Some(len);
+        Ok(())
+    }
+}
+
+/// A staged volume that stops being written once the destination volume
+/// has less than its free-space reserve left, as extraction does.
+struct GuardedVolume {
+    file: File,
+    unchecked: u64,
+    shared: Arc<Shared>,
+}
+
+impl Write for GuardedVolume {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        if self.unchecked >= super::super::free_space::CHECK_INTERVAL {
+            self.unchecked = 0;
+            if let Some(space) = super::super::free_space::volume_space(&self.file)
+                && space.available < space.reserve
+            {
+                return Err(self.shared.fail(ArchiveError::InsufficientSpace {
+                    available: space.available,
+                    needed: None,
+                    reserve: space.reserve,
+                }));
+            }
+        }
+        let written = self.file.write(buffer)?;
+        self.unchecked = self.unchecked.saturating_add(written as u64);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Read for GuardedVolume {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.file.read(buffer)
+    }
+}
+
+impl Seek for GuardedVolume {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.file.seek(to)
+    }
+}
+
+/// Write the planned inputs as a RAR volume set named from `destination`,
+/// verify the whole set in the stage, then link its volumes in order. On
+/// any failure or cancellation before the links, nothing is published; a
+/// failed link removes the volumes already linked.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the same inputs as create_rar, plus the volume size"
+)]
+fn create_volumes(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &RarWriteOptions,
+    volume_size: u64,
+    encryption: Option<&NewArchiveEncryption>,
+    skip_problems: bool,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
+    let password = encryption.map(|encryption| &encryption.password);
+    let planned = planned(inputs, options, encryption.is_some(), skip_problems, cancel)?;
+    let target = new_rar_destination(destination)?;
+    for entry in planned.iter().filter(|entry| entry.input.directory) {
+        verify_directory(entry.input)?;
+    }
+    let files = planned
+        .iter()
+        .filter(|entry| !entry.input.directory)
+        .count();
+    let folders = planned.len() - files;
+    let shared = Arc::new(Shared {
+        cancel: cancel.clone(),
+        failure: Mutex::new(None),
+        read: AtomicU64::new(0),
+        finished: AtomicU64::new(0),
+        crc32: Mutex::new(vec![None; planned.len()]),
+        opened: Mutex::new(vec![None; planned.len()]),
+    });
+    let builder = builder(&planned, options, encryption, &shared)?
+        .volume_size(Some(usize::try_from(volume_size).unwrap_or(usize::MAX)));
+    let bytes_total = inputs.preview().summary().bytes;
+    let staging = StagingZip::new(&target)?;
+    let mut sample = CreateProgress {
+        phase: CreatePhase::Writing,
+        entries_done: 0,
+        entries_total: planned.len() as u64,
+        bytes_done: 0,
+        bytes_total,
+    };
+    progress(sample);
+    let resources = WriterResources::default().with_temp_dir(&target.parent_path);
+    let watch = Watch(cancel.clone());
+    let mut sink = StageSink {
+        staging: &staging,
+        shared: &shared,
+        volumes: Vec::new(),
+    };
+    let written = std::thread::scope(|scope| {
+        let (done, finished) = mpsc::channel::<()>();
+        let sink = &mut sink;
+        let writer = scope.spawn(|| {
+            let result = builder.write_volumes_to(sink, &resources, Some(&watch));
+            // The builder holds rars's copy of the password; drop it now.
+            drop(builder);
+            drop(done);
+            result
+        });
+        while let Err(mpsc::RecvTimeoutError::Timeout) =
+            finished.recv_timeout(Duration::from_millis(100))
+        {
+            sample.bytes_done = shared.read.load(Ordering::Relaxed).min(bytes_total);
+            sample.entries_done = folders as u64 + shared.finished.load(Ordering::Relaxed);
+            progress(sample);
+        }
+        writer
+            .join()
+            .unwrap_or(Err(rars::Error::InvalidArgument("the RAR writer panicked")))
+    });
+    if let Some(error) = shared.take_failure() {
+        return Err(error);
+    }
+    cancel.check()?;
+    written.map_err(|error| match map_error(&error, None) {
+        ArchiveError::InvalidArchive(message) => ArchiveError::Io(format!(
+            "the RAR volume set could not be written: {message}"
+        )),
+        other => other,
+    })?;
+    let staged = sink.volumes;
+    let expected = expected_files(&planned, &shared, cancel)?;
+    sample.bytes_done = bytes_total;
+    sample.entries_done = planned.len() as u64;
+    progress(sample);
+
+    let names = volume_names(&target.path, options.version, staged.len())?;
+    for name in &names {
+        if staged.iter().any(|volume| volume.name == *name) {
+            return Err(ArchiveError::InvalidDestination(format!(
+                "“{}” is the name ArcForge stages a volume under; choose another name",
+                name.display()
+            )));
+        }
+        match target.parent.symlink_metadata(name) {
+            Ok(_) => {
+                return Err(ArchiveError::DestinationExists(
+                    target.parent_path.join(name).to_string_lossy().into_owned(),
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let mut bytes_written = 0_u64;
+    for (volume, name) in staged.iter().zip(&names) {
+        cancel.check()?;
+        let file = staging.open_named(&volume.name)?;
+        if Handle::from_file(file.try_clone()?)? != volume.identity
+            || Some(file.metadata()?.len()) != volume.length
+        {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        crate::durable::sync_all(&file)?;
+        bytes_written = bytes_written.saturating_add(file.metadata()?.len());
+        drop(file);
+        staging.rename_named(&volume.name, name)?;
+    }
+
+    sample.phase = CreatePhase::Verifying;
+    sample.entries_done = 0;
+    sample.bytes_done = 0;
+    progress(sample);
+    let first = staging.open_named(&names[0])?;
+    if Handle::from_file(first.try_clone()?)? != staged[0].identity {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    verify_set(
+        &staging.named_path(&names[0]),
+        first,
+        &planned,
+        &expected,
+        password,
+        cancel,
+        &mut |done, bytes| {
+            sample.entries_done = done;
+            sample.bytes_done = bytes;
+            progress(sample);
+        },
+    )?;
+
+    sample.phase = CreatePhase::Publishing;
+    sample.entries_done = planned.len() as u64;
+    progress(sample);
+    cancel.check()?;
+    let mut published: Vec<(&PathBuf, &Handle)> = Vec::new();
+    for (volume, name) in staged.iter().zip(&names) {
+        if let Err(error) = staging.publish_named(name, name, &volume.identity) {
+            let kept: Vec<String> = published
+                .iter()
+                .filter(|(name, identity)| !staging.unpublish_named(name, identity))
+                .map(|(name, _)| target.parent_path.join(name).to_string_lossy().into_owned())
+                .collect();
+            return Err(if kept.is_empty() {
+                error
+            } else {
+                ArchiveError::Io(format!(
+                    "{error}; the volumes already published could not be removed again: {}",
+                    kept.join(", ")
+                ))
+            });
+        }
+        published.push((name, &volume.identity));
+    }
+    let mut warnings: Vec<String> = target
+        .sync_parent()
+        .err()
+        .map(|error| {
+            format!("the volume set is published, but flushing its folder entries failed: {error}")
+        })
+        .into_iter()
+        .collect();
+    // The stage's links go first: a published volume is then the only name
+    // of its file, as a set from elsewhere is.
+    drop(staging);
+    let paths: Vec<PathBuf> = names
+        .iter()
+        .map(|name| target.parent_path.join(name))
+        .collect();
+    let snapshot = open_published(&paths[0], &staged[0].identity, password, cancel).map_err(
+        |error| {
+            ArchiveError::Io(format!(
+                "the volume set was published as “{}” and the {} volumes after it, but opening it again failed: {error}",
+                paths[0].display(),
+                paths.len() - 1
+            ))
+        },
+    )?;
+    warnings.extend(snapshot.1);
+    Ok(CreatedArchive {
+        report: CreateReport {
+            destination: paths[0].to_string_lossy().into_owned(),
+            format: if options.version == RarVersion::Rar5 {
+                "rar5".into()
+            } else {
+                "rar4".into()
+            },
+            files,
+            folders,
+            skipped: inputs.preview().summary().skipped,
+            bytes_written,
+            post_commit_warnings: warnings,
+            volumes: paths
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+        },
+        metadata_policy: RAR_CREATE_POLICY,
+        snapshot: snapshot.0,
+    })
+}
+
+/// The file names of a `total`-volume set named from `destination`, as rars
+/// names a set it writes: `name.part01.rar` and on for RAR 5, `name.rar`,
+/// `name.r00` and on for RAR 4. Every one is in the destination's folder.
+fn volume_names(
+    destination: &Path,
+    version: RarVersion,
+    total: usize,
+) -> Result<Vec<PathBuf>, ArchiveError> {
+    if total == 0 {
+        return Err(ArchiveError::Io("the RAR writer wrote no volume".into()));
+    }
+    let naming = VolumeNaming::of(version.archive_version());
+    (0..total)
+        .map(|index| {
+            let path = volume_name::for_writing(destination, naming, index, total)
+                .filter(|path| path.parent() == destination.parent())
+                .ok_or_else(|| {
+                    ArchiveError::Unsupported(format!(
+                        "a set of {total} volumes needs more names than RAR 4's old-style names have (name.rar, then name.r00 to name.z99); choose larger volumes or RAR 5"
+                    ))
+                })?;
+            path.file_name()
+                .map(PathBuf::from)
+                .ok_or_else(|| ArchiveError::InvalidDestination("a volume has no file name".into()))
+        })
+        .collect()
+}
+
+/// Open the set ArcForge wrote, from its first volume in the stage, with
+/// the checks any set gets; then decode every member and compare the set
+/// with the plan, as [`verify`] does for one file.
+fn verify_set(
+    path: &Path,
+    file: File,
+    planned: &[Planned<'_>],
+    expected: &[Option<u32>],
+    password: Option<&ArchivePassword>,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), ArchiveError> {
+    let mismatch =
+        |what: String| ArchiveError::InvalidArchive(format!("the written RAR volume set {what}"));
+    let token = ReadCancellation::from_flag(cancel.shared_flag());
+    let mut read = ArchiveReadOptions::new().with_cancellation(&token);
+    read.password = password.map(ArchivePassword::expose);
+    let access = written_set_access(path, &file, cancel)?;
+    let counted = Arc::new(AtomicU64::new(0));
+    let set = super::volumes::open_set(super::volumes::SetRequest {
+        path,
+        file,
+        start: 0,
+        access: &access,
+        options: read,
+        // ArcForge wrote this set itself, so the listing limits for
+        // archives from elsewhere would only refuse a large one after all
+        // the work was done.
+        limits: &ArchiveLimits::user_started(),
+        cancel,
+        read: &counted,
+    })?;
+    let members = set.members()?;
+    if let Some(member) = members
+        .iter()
+        .find(|member| member.meta.is_encrypted != password.is_some() && !member.meta.is_directory)
+    {
+        return Err(mismatch(format!(
+            "does not encrypt {} as planned",
+            String::from_utf8_lossy(&member.meta.name)
+        )));
+    }
+    if members.len() != planned.len() {
+        return Err(mismatch(format!(
+            "has {} entries instead of {}",
+            members.len(),
+            planned.len()
+        )));
+    }
+    for (member, entry) in members.iter().zip(planned) {
+        if member.meta.is_directory != entry.input.directory
+            || member.meta.name != entry.name.as_bytes()
+            || (!entry.input.directory && member.meta.unpacked_size != entry.input.size)
+        {
+            return Err(mismatch(format!("does not list {} as planned", entry.name)));
+        }
+    }
+    let wanted: std::collections::BTreeSet<usize> = (0..members.len())
+        .filter(|&index| !members[index].meta.is_directory)
+        .collect();
+    let decoded: RefCell<Vec<Option<Rc<RefCell<Decoded>>>>> =
+        RefCell::new(vec![None; members.len()]);
+    let mut extract = ArchiveReadOptions::new()
+        .with_cancellation(&token)
+        .with_solid_skip_budget(u64::MAX)
+        .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
+    extract.password = password.map(ArchivePassword::expose);
+    let mut done = 0_u64;
+    let mut bytes = 0_u64;
+    super::volumes::walk_set(
+        &set,
+        &members,
+        &wanted,
+        extract,
+        &mut |index| {
+            let value = Rc::new(RefCell::new(Decoded::default()));
+            if let Some(slot) = decoded.borrow_mut().get_mut(index) {
+                *slot = Some(Rc::clone(&value));
+            }
+            progress(done, bytes);
+            done += 1;
+            bytes += planned.get(index).map_or(0, |entry| entry.input.size);
+            Ok(Box::new(DecodedWriter(value)))
+        },
+        &mut |_, _| {
+            Err(rars::Error::InvalidArgument(
+                "the written set holds a link it was not given",
+            ))
+        },
+    )
+    .map_err(|error| match map_error(&error, None) {
+        ArchiveError::InvalidArchive(message) => mismatch(format!("cannot be read: {message}")),
+        other => other,
+    })?;
+    cancel.check()?;
+    for (index, entry) in planned.iter().enumerate() {
+        if entry.input.directory {
+            continue;
+        }
+        let value = decoded.borrow_mut()[index].take();
+        let Some(value) = value else {
+            return Err(mismatch(format!("does not decode {}", entry.name)));
+        };
+        let value = Rc::try_unwrap(value)
+            .map(RefCell::into_inner)
+            .unwrap_or_else(|shared| std::mem::take(&mut shared.borrow_mut()));
+        if value.size != entry.input.size || Some(value.hasher.finalize()) != expected[index] {
+            return Err(mismatch(format!(
+                "does not decode {} to the selected file",
+                entry.name
+            )));
+        }
+    }
+    progress(planned.len() as u64, bytes);
+    Ok(())
+}
+
+/// How the set ArcForge wrote reaches its other volumes: beside the first,
+/// with no deadline, as the user is waiting for it.
+fn written_set_access(
+    path: &Path,
+    file: &File,
+    cancel: &CancellationToken,
+) -> Result<SidecarAccess, ArchiveError> {
+    Ok(SidecarAccess {
+        resolver: Arc::new(SidecarResolver::new(SidecarPolicy::siblings_of(path))),
+        budget: TraversalBudget::new(
+            TraversalLimits {
+                time_limit: Duration::MAX,
+                ..TraversalLimits::default()
+            },
+            cancel,
+        ),
+        selected: FileKey::of(file)?,
+    })
+}
+
+/// Open the published set from its first volume, which must still be the
+/// file ArcForge staged, as the document the caller shows. Returns the
+/// snapshot and any warning.
+fn open_published(
+    first: &Path,
+    identity: &Handle,
+    password: Option<&ArchivePassword>,
+    cancel: &CancellationToken,
+) -> Result<(ArchiveSnapshot, Option<String>), ArchiveError> {
+    let file = File::open(first)?;
+    if Handle::from_file(file.try_clone()?)? != *identity {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    let access = written_set_access(first, &file, cancel)?;
+    let snapshot = open_snapshot(
+        ProviderSource::new(first.to_owned(), file),
+        Some(&access),
+        password,
+        cancel,
+    )?;
+    Ok((snapshot, None))
 }
 
 /// The size and CRC-32 each planned file must decode to. An empty file
@@ -833,13 +1435,35 @@ fn open_created(
     password: Option<&ArchivePassword>,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
+    open_snapshot(source, None, password, cancel)
+}
+
+/// Open an archive ArcForge wrote, or the first volume of a set it wrote
+/// with `sidecars` to reach the others.
+fn open_snapshot(
+    source: ProviderSource,
+    sidecars: Option<&SidecarAccess>,
+    password: Option<&ArchivePassword>,
+    cancel: &CancellationToken,
+) -> Result<ArchiveSnapshot, ArchiveError> {
     let path = source.path.clone();
     // ArcForge wrote and decoded this archive itself, so the listing limits
     // for archives from elsewhere would only refuse a large one after all
     // the work was done.
     let limits = ArchiveLimits::user_started();
     let policy = FilenamePolicy::default();
-    let opened = RarProvider.open(source, &policy, &limits, cancel, password)?;
+    let opened = RarProvider
+        .open_with_sidecars(
+            source,
+            false,
+            sidecars,
+            &policy,
+            &limits,
+            cancel,
+            password,
+            &OpenProgressSink::default(),
+        )?
+        .ok_or_else(|| ArchiveError::InvalidArchive("the written archive is not a RAR".into()))?;
     let descriptor = RarProvider.descriptor();
     let format = descriptor
         .variants

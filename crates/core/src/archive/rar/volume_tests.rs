@@ -624,9 +624,12 @@ fn first_volume_names_cover_widths_and_self_extracting_volumes() {
     assert_eq!(names("OLD.R04"), ["OLD.RAR", "OLD.EXE", "OLD.SFX"]);
 }
 
+/// A change made to a copied set: its volumes and the scratch folder.
+type Damage = fn(&[PathBuf], &Path);
+
 #[test]
 fn rar4_sets_fail_on_a_swapped_duplicated_or_cut_volume() {
-    let damage: [(&str, fn(&[PathBuf], &Path)); 3] = [
+    let damage: [(&str, Damage); 3] = [
         ("swapped", |volumes, scratch| {
             let swap = scratch.join("swap");
             fs::rename(&volumes[1], &swap).unwrap();
@@ -658,4 +661,281 @@ fn rar4_sets_fail_on_a_swapped_duplicated_or_cut_volume() {
             "{what}: {reason}"
         );
     }
+}
+
+type Created = Result<super::super::CreatedArchive, ArchiveError>;
+
+/// Write the sample folder as a volume set of `volume` bytes per volume.
+fn create_set(
+    destination: &Path,
+    version: super::RarVersion,
+    volume: u64,
+    password: Option<&str>,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(super::super::CreateProgress),
+) -> (Created, Vec<(String, Vec<u8>)>) {
+    use super::super::{CreateFormat, CreateOptions, NewArchiveEncryption};
+    let parent = destination.parent().expect("a folder");
+    let inputs = parent.join("inputs");
+    fs::create_dir_all(&inputs).unwrap();
+    let scratch = Scratch(inputs);
+    let (root, mut files) = super::tests::sample_folder(&scratch, true);
+    // Bytes that do not compress, so the set has several volumes.
+    let spread = noise(20_000, 9);
+    fs::write(root.join("spread.bin"), &spread).unwrap();
+    files.push(("Field Notes/spread.bin".into(), spread));
+    let options = CreateOptions {
+        format: CreateFormat::Rar(super::RarWriteOptions {
+            version,
+            level: 3,
+            solid: false,
+            volume_size: Some(volume),
+        }),
+        ..CreateOptions::default()
+    };
+    let encryption = password.map(|text| NewArchiveEncryption {
+        password: ArchivePassword::new(text.into()).expect("a password"),
+        encrypt_names: true,
+    });
+    let created = super::super::create_archive_encrypted(
+        &super::tests::plan(&[root]),
+        destination,
+        &options,
+        encryption.as_ref(),
+        &StreamLimits::user_started(),
+        cancel,
+        progress,
+    );
+    std::mem::forget(scratch);
+    (created, files)
+}
+
+/// The names in `folder`, sorted, leaving out the inputs folder.
+fn folder_names(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "inputs")
+        .collect();
+    names.sort();
+    names
+}
+
+/// Official UnRAR, when `ARCFORGE_UNRAR` names it, tests the set from its
+/// first volume; `None` without it.
+fn unrar_tests(first: &Path, password: Option<&str>) -> Option<bool> {
+    use std::io::Write as _;
+    let unrar = std::env::var_os("ARCFORGE_UNRAR")?;
+    let mut command = std::process::Command::new(unrar);
+    command.args(["t", "-idq"]);
+    if password.is_some() {
+        command.arg("-p");
+    }
+    let mut child = command
+        .arg(first)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("run UnRAR");
+    let mut stdin = child.stdin.take().unwrap();
+    if let Some(password) = password {
+        stdin.write_all(format!("{password}\n").as_bytes()).unwrap();
+    }
+    drop(stdin);
+    Some(child.wait().unwrap().success())
+}
+
+#[test]
+fn a_new_rar5_volume_set_is_verified_published_whole_and_opens_from_any_volume() {
+    let scratch = Scratch::new();
+    let destination = scratch.0.join("Backup.rar");
+    let mut phases = Vec::new();
+    let (created, files) = create_set(
+        &destination,
+        super::RarVersion::Rar5,
+        4 * 1024,
+        None,
+        &CancellationToken::new(),
+        &mut |progress| phases.push(progress.phase),
+    );
+    let created = created.expect("create the set");
+    let names = folder_names(&scratch.0);
+    assert!(names.len() >= 3, "{names:?}");
+    let expected: Vec<String> = (1..=names.len())
+        .map(|part| format!("Backup.part{part:02}.rar"))
+        .collect();
+    assert_eq!(names, expected, "no stage or other file is left");
+    assert_eq!(
+        created.report.volumes,
+        expected
+            .iter()
+            .map(|name| scratch.0.join(name).to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(created.report.destination, created.report.volumes[0]);
+    let total: u64 = names
+        .iter()
+        .map(|name| fs::metadata(scratch.0.join(name)).unwrap().len())
+        .sum();
+    assert_eq!(created.report.bytes_written, total);
+    for phase in [
+        super::super::CreatePhase::Writing,
+        super::super::CreatePhase::Verifying,
+        super::super::CreatePhase::Publishing,
+    ] {
+        assert!(phases.contains(&phase), "{phase:?} in {phases:?}");
+    }
+    // The new document is the published set, opened from its first volume.
+    let properties = archive_properties(
+        &created.snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        properties.volume_count,
+        Some(u32::try_from(names.len()).unwrap())
+    );
+    let last = scratch.0.join(names.last().unwrap());
+    let reopened = open(&last).unwrap();
+    let mut files_by_name: Vec<(String, String)> = files
+        .iter()
+        .map(|(name, bytes)| (name.clone(), sha256(bytes)))
+        .collect();
+    files_by_name.sort();
+    assert_eq!(extracted(&reopened), files_by_name);
+    assert_ne!(
+        unrar_tests(&scratch.0.join(&names[0]), None),
+        Some(false),
+        "unrar t"
+    );
+}
+
+#[test]
+fn a_new_rar4_volume_set_takes_old_style_names() {
+    let scratch = Scratch::new();
+    let destination = scratch.0.join("Backup.rar");
+    let (created, _) = create_set(
+        &destination,
+        super::RarVersion::Rar4,
+        4 * 1024,
+        None,
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    let created = created.expect("create the set");
+    let names = folder_names(&scratch.0);
+    assert!(names.len() >= 3, "{names:?}");
+    assert_eq!(names[0], "Backup.r00");
+    assert!(names.contains(&"Backup.rar".to_owned()), "{names:?}");
+    assert_eq!(
+        created.report.volumes[0],
+        destination.to_string_lossy().into_owned()
+    );
+    assert_ne!(unrar_tests(&destination, None), Some(false), "unrar t");
+}
+
+#[test]
+fn a_new_encrypted_volume_set_opens_with_its_password() {
+    let scratch = Scratch::new();
+    let destination = scratch.0.join("Secret.rar");
+    let (created, _) = create_set(
+        &destination,
+        super::RarVersion::Rar5,
+        4 * 1024,
+        Some("volume secret"),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    let created = created.expect("create the set");
+    let first = PathBuf::from(&created.report.volumes[0]);
+    assert!(matches!(
+        open(&first),
+        Err(ArchiveError::PasswordRequired { .. })
+    ));
+    let last = PathBuf::from(created.report.volumes.last().unwrap());
+    assert!(passed(&test_all(
+        &open_with(&last, Some("volume secret")).unwrap()
+    )));
+    assert_ne!(
+        unrar_tests(&first, Some("volume secret")),
+        Some(false),
+        "unrar t -p"
+    );
+    // RAR 4 sets are not written encrypted.
+    let (refused, _) = create_set(
+        &scratch.0.join("Old.rar"),
+        super::RarVersion::Rar4,
+        4 * 1024,
+        Some("volume secret"),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(matches!(refused, Err(ArchiveError::Unsupported(_))));
+}
+
+#[test]
+fn an_existing_volume_name_refuses_the_set_and_keeps_that_file() {
+    let scratch = Scratch::new();
+    let destination = scratch.0.join("Backup.rar");
+    let earlier = scratch.0.join("Backup.part02.rar");
+    fs::write(&earlier, b"an earlier volume").unwrap();
+    let (created, _) = create_set(
+        &destination,
+        super::RarVersion::Rar5,
+        4 * 1024,
+        None,
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    let error = created.unwrap_err();
+    assert_eq!(
+        error,
+        ArchiveError::DestinationExists(earlier.to_string_lossy().into_owned())
+    );
+    assert_eq!(fs::read(&earlier).unwrap(), b"an earlier volume");
+    assert_eq!(folder_names(&scratch.0), ["Backup.part02.rar"]);
+}
+
+#[test]
+fn a_canceled_volume_set_leaves_no_volume_and_no_stage() {
+    for phase in [
+        super::super::CreatePhase::Writing,
+        super::super::CreatePhase::Verifying,
+    ] {
+        let scratch = Scratch::new();
+        let destination = scratch.0.join("Backup.rar");
+        let cancel = CancellationToken::new();
+        let (created, _) = create_set(
+            &destination,
+            super::RarVersion::Rar5,
+            4 * 1024,
+            None,
+            &cancel,
+            &mut |progress| {
+                if progress.phase == phase {
+                    cancel.cancel();
+                }
+            },
+        );
+        assert_eq!(created.unwrap_err(), ArchiveError::Cancelled, "{phase:?}");
+        assert_eq!(folder_names(&scratch.0), Vec::<String>::new(), "{phase:?}");
+    }
+}
+
+#[test]
+fn a_volume_size_needs_entries_and_a_byte() {
+    let scratch = Scratch::new();
+    let (created, _) = create_set(
+        &scratch.0.join("Backup.rar"),
+        super::RarVersion::Rar5,
+        0,
+        None,
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(matches!(created, Err(ArchiveError::Unsupported(_))));
+    assert_eq!(folder_names(&scratch.0), Vec::<String>::new());
 }

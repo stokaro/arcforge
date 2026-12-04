@@ -41,7 +41,8 @@ mod volumes;
 pub(in crate::archive) use create::new_rar_destination;
 pub use create::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
-    RarVersion, RarWriteOptions, SOLID_RAR4_WARNING, check_rar_creation, create_rar,
+    RAR_VOLUME_SIZES, RarVersion, RarWriteOptions, SOLID_RAR4_WARNING, check_rar_creation,
+    create_rar, volume_size_label,
 };
 
 use std::fmt::Write as _;

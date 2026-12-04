@@ -355,6 +355,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
             "Choose Destination…",
             "Compression Options…",
             "Password…",
+            "Volumes…",
             "Add More Inputs…"
         ]
     );

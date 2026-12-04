@@ -73,7 +73,10 @@ fn a_volume_set_opens_from_its_last_volume_and_extracts() {
 
     let destination = fixture.0.join("out");
     let extracted = success(extract(&set[2], &destination, &[]));
-    assert_eq!(extracted["data"]["report"]["status"], "completed", "{extracted}");
+    assert_eq!(
+        extracted["data"]["report"]["status"], "completed",
+        "{extracted}"
+    );
     for (path, original) in set.iter().zip(&originals) {
         assert_eq!(&fs::read(path).unwrap(), original, "the set is not written");
     }
@@ -122,7 +125,10 @@ fn a_missing_volume_exits_17_and_can_be_named_with_sidecar() {
     assert!(!listing["data"]["entries"].as_array().unwrap().is_empty());
     let destination = fixture.0.join("out");
     let extracted = success(extract(&set[2], &destination, &["--sidecar", &sidecar]));
-    assert_eq!(extracted["data"]["report"]["status"], "completed", "{extracted}");
+    assert_eq!(
+        extracted["data"]["report"]["status"], "completed",
+        "{extracted}"
+    );
 }
 
 #[cfg(unix)]
@@ -153,4 +159,79 @@ fn sidecar_needs_a_name_and_a_path() {
         &["--sidecar", "a=one", "--sidecar", "a=two"],
     );
     assert_eq!(output.status.code(), Some(2));
+}
+
+/// Bytes that do not compress.
+fn noise(length: usize) -> Vec<u8> {
+    let mut state = 0x9E37_79B9_u32;
+    (0..length)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect()
+}
+
+fn create_set(fixture: &Fixture, args: &[&str]) -> Output {
+    let input = fixture.0.join("payload.bin");
+    if !input.exists() {
+        fs::write(&input, noise(30_000)).unwrap();
+    }
+    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("create")
+        .arg(&input)
+        .arg("--output")
+        .arg(fixture.0.join("Backup.rar"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn create_writes_a_volume_set_with_volume_size() {
+    let fixture = Fixture::new();
+    let created = success(create_set(
+        &fixture,
+        &["--format", "rar", "--volume-size", "8KiB", "--json"],
+    ));
+    let volumes: Vec<PathBuf> = created["data"]["report"]["volumes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|path| PathBuf::from(path.as_str().unwrap()))
+        .collect();
+    assert_eq!(volumes.len(), 4, "{created}");
+    for (index, volume) in volumes.iter().enumerate() {
+        assert_eq!(
+            volume.file_name().unwrap().to_string_lossy(),
+            format!("Backup.part{:02}.rar", index + 1)
+        );
+        assert!(fs::metadata(volume).unwrap().len() <= 8 * 1024);
+    }
+    assert!(!fixture.0.join("Backup.rar").exists());
+    let info = success(cli("info", &volumes[3], &["--json"]));
+    assert_eq!(info["data"]["properties"]["volume_count"], 4);
+    // Text output lists the volumes; a second run refuses the existing set.
+    let again = create_set(&fixture, &["--format", "rar", "--volume-size", "8KiB"]);
+    assert!(!again.status.success());
+    assert!(volumes.iter().all(|volume| volume.exists()));
+}
+
+#[test]
+fn volume_size_is_checked_before_writing() {
+    let fixture = Fixture::new();
+    for args in [
+        &["--format", "rar", "--volume-size", "0"][..],
+        &["--format", "rar", "--volume-size", "5x"],
+        &["--format", "rar", "--volume-size", "-1"],
+        &["--volume-size", "1m"],
+        &["--format", "gzip", "--volume-size", "1m"],
+    ] {
+        let output = create_set(&fixture, args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
+    // The fixture's sample ZIP and the input, and nothing written.
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
 }

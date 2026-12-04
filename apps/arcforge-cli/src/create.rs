@@ -246,6 +246,12 @@ fn combined(request: &Request, output: &Path) -> Output {
                     report.bytes_written
                 ),
             };
+            if report.volumes.len() > 1 {
+                let _ = writeln!(text, "Volumes:");
+                for volume in &report.volumes {
+                    let _ = writeln!(text, "  {}", escape_display(volume));
+                }
+            }
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
             }
@@ -367,6 +373,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut size = false;
     let mut solid = false;
     let mut tar_format = None;
+    let mut volume_size = None;
     let mut json = false;
     let mut dry_run = false;
     let mut password = PasswordSource::None;
@@ -425,6 +432,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     _ => return Err("--tar-format must be ustar, pax or gnu".into()),
                 });
             }
+            "--volume-size" => volume_size = Some(parse_volume_size(value()?.to_str())?),
             "--compression" => {
                 stored = Some(match value()?.to_str() {
                     Some("stored") => true,
@@ -468,6 +476,9 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     }
     if solid && !matches!(format, Some(Requested::Rar(_))) {
         return Err("--solid applies to RAR only".into());
+    }
+    if volume_size.is_some() && !matches!(format, Some(Requested::Rar(_))) {
+        return Err("--volume-size writes RAR volume sets only (--format rar or rar4)".into());
     }
     if smallest && !matches!(format, Some(Requested::Rar(RarVersion::Rar5))) {
         return Err(format!(
@@ -554,6 +565,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 version,
                 level,
                 solid,
+                volume_size,
             });
         }
         Some(Requested::Stream(stream)) => {
@@ -720,6 +732,37 @@ fn create_format(text: Option<&str>) -> Result<Requested, String> {
                 .join(", ")
         )),
     }
+}
+
+/// `--volume-size`: bytes, or a number with k, m or g for 1,000, 1,000,000
+/// or 1,000,000,000 bytes as `rar -v` reads them, or with KiB, MiB or GiB
+/// for powers of 1,024.
+fn parse_volume_size(text: Option<&str>) -> Result<u64, String> {
+    let invalid = || {
+        "--volume-size must be a positive number of bytes, optionally with k, m, g, KiB, MiB or GiB"
+            .to_owned()
+    };
+    let text = text.ok_or_else(invalid)?.trim();
+    let split = text
+        .find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(text.len());
+    let (digits, unit) = text.split_at(split);
+    let unit_size: u64 = match unit.to_ascii_lowercase().as_str() {
+        "" | "b" => 1,
+        "k" | "kb" => 1_000,
+        "m" | "mb" => 1_000_000,
+        "g" | "gb" => 1_000_000_000,
+        "kib" => 1 << 10,
+        "mib" => 1 << 20,
+        "gib" => 1 << 30,
+        _ => return Err(invalid()),
+    };
+    digits
+        .parse::<u64>()
+        .ok()
+        .and_then(|count| count.checked_mul(unit_size))
+        .filter(|&size| size > 0)
+        .ok_or_else(invalid)
 }
 
 #[cfg(test)]

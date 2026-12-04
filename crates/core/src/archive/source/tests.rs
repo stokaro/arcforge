@@ -2081,6 +2081,7 @@ fn solid_rar(folder: &Folder, prefix: usize) -> PathBuf {
                 version: crate::archive::rar::RarVersion::Rar5,
                 level: 1,
                 solid: true,
+                volume_size: None,
             }),
             ..CreateOptions::default()
         },

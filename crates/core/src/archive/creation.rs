@@ -141,6 +141,10 @@ pub struct CreateReport {
     pub skipped: usize,
     pub bytes_written: u64,
     pub post_commit_warnings: Vec<String>,
+    /// Display paths of every volume of a new volume set, the first one the
+    /// destination; empty for one file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub volumes: Vec<String>,
 }
 
 #[derive(Debug)]

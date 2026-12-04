@@ -892,6 +892,7 @@ pub(super) fn rar_options(version: RarVersion, level: u8, solid: bool) -> Create
             version,
             level,
             solid,
+            volume_size: None,
         }),
         ..CreateOptions::default()
     }
@@ -1244,6 +1245,7 @@ fn only_solid_rar4_warns_that_libarchive_cannot_open_it() {
             version,
             level,
             solid,
+            volume_size: None,
         }
         .warning()
     };

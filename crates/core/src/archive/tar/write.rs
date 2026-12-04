@@ -764,6 +764,7 @@ pub fn create_tar(
             folders,
             skipped: inputs.preview().summary().skipped,
             bytes_written,
+            volumes: Vec::new(),
             post_commit_warnings: warning.into_iter().collect(),
         },
         metadata_policy: options.variant.create_policy(),

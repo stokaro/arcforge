@@ -710,6 +710,7 @@ pub fn create_stream(
             skipped: inputs.preview().summary().skipped,
             bytes_written,
             post_commit_warnings: warning.into_iter().collect(),
+            volumes: Vec::new(),
         },
         metadata_policy: STREAM_CREATE_POLICY,
         snapshot,
