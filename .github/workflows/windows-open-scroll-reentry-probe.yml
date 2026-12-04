@@ -1,0 +1,102 @@
+name: Windows native archive picker re-entry probe
+
+on:
+  push:
+    branches: [probe/windows-open-scroll-reentry]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: windows-open-scroll-reentry-probe
+  cancel-in-progress: true
+
+env:
+  REPLAY_SOURCE: 36affc7cb078b0c0bbf37e2cdc17169a99440b6c
+  TARGET: x86_64-pc-windows-msvc
+
+jobs:
+  replay:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and verify the published x64 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags --depth=1 origin $env:REPLAY_SOURCE
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the published source commit.' }
+          git diff --exit-code $env:REPLAY_SOURCE HEAD -- apps crates Cargo.toml Cargo.lock vendor
+          if ($LASTEXITCODE -ne 0) { throw 'The replay changes product source.' }
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download 47309375347 -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the build.' }
+          $zip = Join-Path $dist "$bundle.zip"
+          $evidencePath = Join-Path $dist "$bundle.evidence.json"
+          $evidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
+              $evidence.build.source_commit -ne $env:REPLAY_SOURCE -or $evidence.build.source_dirty -or
+              $evidence.build.target -ne $env:TARGET) {
+            throw 'The downloaded package does not match the clean pinned build.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $package = Join-Path $dist $bundle
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $captureDirectory = Join-Path $target 'debug'
+          Move-Item -LiteralPath $package -Destination $captureDirectory
+          "ARCFORGE_OPEN_PATH_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Compare verified native Cancel with a real pointer click
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'open-scroll-reentry'
+          New-Item -ItemType Directory -Path $output | Out-Null
+          if (Test-Path -LiteralPath 'R:\') { throw 'The disposable fixture drive letter is already in use.' }
+          subst R: $output
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the disposable fixture drive.' }
+          $results = @()
+          try {
+            foreach ($variant in 'command', 'pointer') {
+              $env:ARCFORGE_PROBE_CANCEL = $variant
+              $case = Join-Path 'R:\' $variant
+              & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_open_scroll_desktop.ps1 `
+                -Application $env:ARCFORGE_OPEN_PATH_APP -Output $case
+              $result = $LASTEXITCODE
+              $desktopLog = Get-Content -LiteralPath (Join-Path $case 'desktop-probe.log') -Raw
+              if ($desktopLog -notmatch 'Original desktop restored') { throw 'The original desktop was not restored.' }
+              $reportFile = Join-Path $case 'capture/replay.json'
+              if (Test-Path -LiteralPath $reportFile) {
+                $report = Get-Content -LiteralPath $reportFile -Raw | ConvertFrom-Json
+                $results += [ordered]@{ cancel = $variant; exit_code = $result; observation = $report }
+              } else {
+                $results += [ordered]@{ cancel = $variant; exit_code = $result; observation = $null }
+              }
+            }
+          } finally {
+            subst R: /d
+            if ($LASTEXITCODE -ne 0) { throw 'Could not remove the disposable fixture drive.' }
+          }
+          $results | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $output 'variants.json')
+          if (-not ($results | Where-Object { $_.exit_code -eq 0 -and $_.observation.status -eq 'captured' })) {
+            throw 'Neither variant established the complete archive replacement scenario.'
+          }
+      - name: Upload the original native frames and observation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-open-scroll-reentry-x64
+          path: ${{ runner.temp }}/open-scroll-reentry/
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
