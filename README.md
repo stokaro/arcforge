@@ -8,7 +8,7 @@ ArcForge browses and extracts ZIP/ZIP64 and [7z archives](docs/sevenz.md) and pr
 
 ### macOS
 
-![ArcForge on macOS with the AppKit toolbar, archive outline, and a color study open in the image preview](screenshots/desktop-workspace/macos-26-gallery/01-image-preview.png)
+![ArcForge on macOS with the AppKit toolbar, archive outline, and a color study open in the image preview](screenshots/desktop-workspace/macos-26-layout/light-1280-archive/02-image-inspector.png)
 
 ### Windows
 

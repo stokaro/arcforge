@@ -1,0 +1,27 @@
+{
+  "backing_scale" : 1,
+  "capture" : "Composed desktop region including macOS window chrome",
+  "failures" : [
+
+  ],
+  "light" : {
+    "after" : [
+      "»",
+      "Q Search",
+      "No",
+      "archive"
+    ],
+    "before" : [
+      "»",
+      "Q Search",
+      "=",
+      "Previews and file details appear here."
+    ],
+    "points" : [
+      900,
+      660
+    ]
+  },
+  "platform" : "Version 26.7.2 (Build 25G332)",
+  "product_commit" : "59107c1f85273d9faaf0b676ec3c0c436c576599"
+}

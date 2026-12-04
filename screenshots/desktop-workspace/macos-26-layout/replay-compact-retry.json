@@ -1,0 +1,87 @@
+{
+  "archive_unchanged" : true,
+  "backing_scale" : 1,
+  "capture" : "Composed display region (screencapture -x -R)",
+  "cases" : {
+    "dark-900-archive" : {
+      "initial_columns" : [
+        "name",
+        "modified"
+      ],
+      "metadata_disclosure_visible" : true,
+      "points" : [
+        900,
+        660
+      ],
+      "scrolled_columns" : [
+        "ratio"
+      ],
+      "status" : "passed"
+    },
+    "dark-900-empty" : {
+      "points" : [
+        900,
+        660
+      ],
+      "status" : "passed"
+    },
+    "dark-1280-archive" : {
+      "initial_columns" : [
+        "modified",
+        "size",
+        "kind",
+        "ratio"
+      ],
+      "metadata_disclosure_visible" : true,
+      "points" : [
+        1280,
+        780
+      ],
+      "status" : "passed"
+    },
+    "dark-1280-empty" : {
+      "points" : [
+        1280,
+        780
+      ],
+      "status" : "passed"
+    },
+    "light-900-archive" : {
+      "error" : "Visible workspace did not settle. Read: [\"workspace-demo...\", \"Q\", \"Search\", \"wu.#\", \"Q Search Files\", \"workspace-›\", \"Photos › | Color-study.png\"]",
+      "status" : "failed"
+    },
+    "light-900-empty" : {
+      "points" : [
+        900,
+        660
+      ],
+      "status" : "passed"
+    },
+    "light-1280-archive" : {
+      "initial_columns" : [
+        "modified",
+        "size",
+        "kind",
+        "ratio"
+      ],
+      "metadata_disclosure_visible" : true,
+      "points" : [
+        1280,
+        780
+      ],
+      "status" : "passed"
+    },
+    "light-1280-empty" : {
+      "points" : [
+        1280,
+        780
+      ],
+      "status" : "passed"
+    }
+  },
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "platform" : "Version 26.7.2 (Build 25G332)"
+}

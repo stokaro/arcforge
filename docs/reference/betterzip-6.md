@@ -544,6 +544,9 @@ record the resulting control layout and outstanding native evidence.
 The [Wayland layout replay](../../screenshots/desktop-workspace/wayland-layout.md)
 records empty startup, the image inspector, and the trailing Outline columns
 at normal and compact widths in GNOME Shell and Plasma.
+The empty Inspector uses a shorter hint when space is tight.
+[Native high-zoom captures](../../screenshots/compact-empty-inspector/README.md)
+record the legible words and both appearances.
 The [native rectangle selection captures](../../screenshots/desktop-marquee/README.md)
 record where a drag can start, how autoscroll extends the selection past
 the viewport, and what happens on release outside the window. The same
@@ -922,6 +925,11 @@ This table records intended behavior and the boundaries of the current extractio
 
 Native ArcForge evidence is indexed in [screenshots](../../screenshots/README.md). Build/CLI smoke results cover their stated targets only; they cannot establish native desktop behavior on other operating systems.
 
+The [native archive workflow](../../screenshots/native-archive-workflow/README.md) verifies
+File → Open, keyboard selection, detached Preview and focus restoration,
+and Save As cancellation and completion on macOS, Windows, GNOME, and Plasma Wayland.
+A separate ZIP reader checks the saved payload and CRC.
+
 The [ZIP extraction scenes](../../screenshots/zip-extraction/README.md) record five actual Linux captures: workspace, selected destination, completion, existing-destination rejection, and cancellation with retained output. Native interaction and an independent file-content check accompany the images. They preserve extraction behavior evidence for their recorded source snapshots. Their text toolbar menus, thin typography and narrow inspector are known visual defects identified by the owner; the captures are not a full-parity sign-off or the target appearance for future work.
 
 ## Recording a design decision
@@ -933,6 +941,11 @@ action menu visible. View joins the existing Delete entry in the portable
 menu, which scrolls when the window is short. The search field uses a full-width
 row when the toolbar lacks space. The [workspace gallery](../../screenshots/workspace-refinements/README.md)
 records the native AppKit layout and the Windows and Linux workspace evidence.
+
+**Packaged AppKit toolbar.** The macOS 26 [package captures](../../screenshots/desktop-workspace/macos-26-layout/README.md)
+exercise the release-profile toolbar in light and dark appearances. The SDK
+encoded in the executable determines AppKit's toolbar appearance on macOS 26.
+The package check verifies the SDK independently of the minimum OS version.
 
 **Filesystem path labels (#159).** The owner identified doubled Windows separators in the extraction captures. ArcForge now displays native path separators directly instead of treating an OS path as an archive entry name. The shared formatter keeps controls, bidirectional overrides and invalid native units visible as escapes; Unix literal backslashes still need escaping because they are filename characters. This retains readable Windows paths without weakening archive-name presentation. The change covers existing controls and does not introduce a custom dialog. Native visual evidence follows the source-bound capture workflow; unit and rendered-text checks do not establish appearance on an unrun OS.
 

@@ -88,9 +88,19 @@ jobs:
         run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libglib2.0-bin dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt --target "$TARGET"
+      - name: Select the AppKit toolbar SDK for macOS packages
+        if: runner.os == 'macOS'
+        id: macos-sdk
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          version="$(xcrun --sdk macosx --show-sdk-version)"
+          echo "Building with macOS SDK $version"
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$sdk" >> "$GITHUB_ENV"
+          printf 'cache-suffix=-sdk-%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target }}${{ steps.macos-sdk.outputs.cache-suffix }}
       - name: Format, layers, Clippy, tests and build
         run: cargo xtask check --target "$TARGET"
       # Official UnRAR 7.23, downloaded from RARLAB at run time and checked

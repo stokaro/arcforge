@@ -1,0 +1,27 @@
+{
+  "source": "42d229bdaa3771635ca4ab2ecaa203a6357b0fa0",
+  "appearance": "light",
+  "window": {
+    "surface": "23",
+    "keyboard_focus": true,
+    "decoration_mode": null
+  },
+  "before": {
+    "text": "Previews and file details appear here.",
+    "bounds": [
+      592,
+      364,
+      254,
+      20
+    ]
+  },
+  "after": {
+    "text": "No archive",
+    "bounds": [
+      747,
+      386,
+      117,
+      96
+    ]
+  }
+}

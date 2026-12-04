@@ -1,0 +1,85 @@
+{
+  "source": "42d229bdaa3771635ca4ab2ecaa203a6357b0fa0",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "cases": {
+    "light": {
+      "status": "passed",
+      "dpi": 96,
+      "pixels": [
+        886,
+        653
+      ],
+      "before": {
+        "name": "Previews and file details appear here.",
+        "key": "previewsandfiledetailsappearhere",
+        "x": 0.7951467268623025,
+        "y": 0.5712098009188361,
+        "row": false,
+        "enabled": true,
+        "role": "ControlType.Text",
+        "left": 607.0,
+        "top": 365.0,
+        "right": 802.0,
+        "bottom": 381.0,
+        "width": 195.0,
+        "height": 16.0
+      },
+      "after": {
+        "name": "No archive",
+        "key": "noarchive",
+        "x": 0.8939051918735892,
+        "y": 0.6370597243491577,
+        "row": false,
+        "enabled": true,
+        "role": "ControlType.Text",
+        "left": 724.0,
+        "top": 397.0,
+        "right": 860.0,
+        "bottom": 435.0,
+        "width": 136.0,
+        "height": 38.0
+      },
+      "application_error": ""
+    },
+    "dark": {
+      "status": "passed",
+      "dpi": 96,
+      "pixels": [
+        886,
+        653
+      ],
+      "before": {
+        "name": "Previews and file details appear here.",
+        "key": "previewsandfiledetailsappearhere",
+        "x": 0.7951467268623025,
+        "y": 0.5712098009188361,
+        "row": false,
+        "enabled": true,
+        "role": "ControlType.Text",
+        "left": 607.0,
+        "top": 365.0,
+        "right": 802.0,
+        "bottom": 381.0,
+        "width": 195.0,
+        "height": 16.0
+      },
+      "after": {
+        "name": "No archive",
+        "key": "noarchive",
+        "x": 0.8939051918735892,
+        "y": 0.6370597243491577,
+        "row": false,
+        "enabled": true,
+        "role": "ControlType.Text",
+        "left": 724.0,
+        "top": 397.0,
+        "right": 860.0,
+        "bottom": 435.0,
+        "width": 136.0,
+        "height": 38.0
+      },
+      "application_error": ""
+    }
+  }
+}
