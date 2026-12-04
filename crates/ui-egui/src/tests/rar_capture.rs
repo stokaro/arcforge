@@ -664,13 +664,47 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         Some("Replace this file?")
     );
 
-    // Scene 87 opens the compressed TAR in one step in place of scene 80's
-    // archive and selects a file.
+    // Scene 85: the six volumes RAR 7 wrote, copied as the harness copies
+    // them, open from the last one in place of scene 80's archive (#84).
+    let volumes = directory.join("Volume sets");
+    fs::create_dir(&volumes).unwrap();
+    for part in 1..=6 {
+        fs::copy(
+            root.join(format!(
+                "tests/fixtures/rars/rar50/solid_multivol.part{part:02}.rar"
+            )),
+            volumes.join(format!("Survey.part{part:02}.rar")),
+        )
+        .unwrap();
+    }
+    let ReadyScene::Rar(set_info) = ready(&mut workspace, Scene::VolumeSetInfo) else {
+        panic!("scene 85 must report the RAR record");
+    };
+    assert_eq!(set_info.archive_name, "Survey.part06.rar");
+    assert_ne!(set_info.snapshot_id, sfx_info.snapshot_id);
+    assert_eq!(set_info.entries, 2);
+    assert_eq!(
+        (set_info.inspector_tab, set_info.inspector_visible),
+        (1, true)
+    );
+    assert!(
+        set_info
+            .format_details
+            .iter()
+            .any(|row| row == "Opened from: volume 6 (Survey.part06.rar)"),
+        "{:?}",
+        set_info.format_details
+    );
+    assert!(!set_info.reasons.is_empty());
+    assert!(!set_info.dirty && set_info.error.is_none());
+
+    // Scene 87 opens the compressed TAR in one step in place of scene 85's
+    // set and selects a file.
     let ReadyScene::Tar(tar_entry) = ready(&mut workspace, Scene::TarEntry) else {
         panic!("scene 87 must report the TAR record");
     };
     assert_eq!(tar_entry.archive_name, "Field Notes.tar.gz");
-    assert_ne!(tar_entry.snapshot_id, sfx_info.snapshot_id);
+    assert_ne!(tar_entry.snapshot_id, set_info.snapshot_id);
     assert_eq!(
         (tar_entry.provider.as_str(), tar_entry.format.as_str()),
         ("tar-rs", "tar-pax")
