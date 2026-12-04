@@ -10,6 +10,24 @@ Run `cargo xtask gui-capture --directory target/native-gui/desktop-workspace` in
 
 The fixture SHA-256 is `eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e`. The [PR capture run](https://github.com/stokaro/arcforge/actions/runs/46783133769) checked out `d094ee4e2b2af0753a9674b1594ae254751e738b`. Its tree `f44612198372da71ab46ede837a85d01dcc4f0dc` matches the locally built Windows x64 revision `583ed4a3a95c23e2be2ec517befa12fc98077153`. The debug capture binary uses the shipping Glow renderer and enables the developer-only capture feature.
 
+## Composed windows for the project README
+
+The original frames use the ArcForge packages from [main at `030f83e`](https://github.com/stokaro/arcforge/actions/runs/47233128158).
+Generate `workspace-demo.zip` with `python3 scripts/generate_ui_fixture.py workspace-demo.zip --images`.
+Open the archive in Outline with fresh portable preferences and both side panes visible.
+Expand Documents, select `Guide.txt`, and wait for the text preview and verified CRC32.
+
+| Original frame | Native session and visible state |
+| --- | --- |
+| [macOS](macos-26-composed/01-text-preview.png) | macOS 26.7.2 ARM64, light appearance at 1×. The 1280 × 780 display region shows AppKit chrome and the rendered pane backgrounds. [Capture artifact](https://github.com/stokaro/arcforge/actions/runs/47236592874/artifacts/15788929194) |
+| [Linux](linux-xfce-x64/01-text-preview.png) | Ubuntu 24.04.5 x64 on X11 with XFCE 4.18 and Greybird, light appearance at 96 DPI. The 1290 × 814 frame contains the 1280 × 780 client, native caption, and window buttons. [Capture artifact](https://github.com/stokaro/arcforge/actions/runs/47236592874/artifacts/15789735319) |
+
+The macOS replay captured the scene with `screencapture -x -R`. Its automated
+OCR comparison failed. Inspection of the original PNG and an independent OCR
+pass confirmed the selected row, the guide text, and the composed pane
+backgrounds. The Linux replay captured the framed X11 window with ImageMagick
+and verified the guide text.
+
 ## macOS 26.7.2 ARM64
 
 The hosted AppKit session ran at one pixel per point. Both images include native chrome and measure 1280 × 800 pixels in the light appearance. The capture completed all 60 scenes. Review of the selected images shows the document title, native toolbar and sidebar controls, hairline dividers, and the preview above its properties.

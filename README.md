@@ -8,7 +8,7 @@ ArcForge supports ZIP/ZIP64 browsing, bounded previews and extraction. It opens 
 
 ### macOS
 
-![ArcForge on macOS with its AppKit toolbar, archive outline, and Guide.txt preview](screenshots/desktop-workspace/macos-26-default-columns/01-text-preview.png)
+![ArcForge on macOS with its AppKit toolbar and sidebars, archive outline, and Guide.txt preview](screenshots/desktop-workspace/macos-26-composed/01-text-preview.png)
 
 ### Windows
 
@@ -16,7 +16,7 @@ ArcForge supports ZIP/ZIP64 browsing, bounded previews and extraction. It opens 
 
 ### Linux
 
-![ArcForge on Linux with its application menu, archive outline, and Guide.txt preview](screenshots/desktop-workspace/linux-openbox-arm64/01-text-preview-client.png)
+![ArcForge on Linux with XFCE window controls, archive outline, and Guide.txt preview](screenshots/desktop-workspace/linux-xfce-x64/01-text-preview.png)
 
 [More screenshots and capture details](screenshots/README.md)
 
