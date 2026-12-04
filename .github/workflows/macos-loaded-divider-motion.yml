@@ -38,24 +38,7 @@ jobs:
           "$RUNNER_TEMP/arcforge-window-helper" --hidpi-desktop > "$out/display.json"
           python3 scripts/generate_ui_fixture.py "$out/workspace-demo.zip" --images
           shasum -a 256 "$out/workspace-demo.zip" > "$out/fixture.sha256"
-          python3 - "$out" <<'PY'
-          import json, os, sys
-          from pathlib import Path
-          out = Path(sys.argv[1])
-          places = []
-          for number in range(1, 33):
-              label = f"Saved folder {number:02}"
-              folder = out / "locations" / label
-              folder.mkdir(parents=True)
-              places.append({"label": label, "path": {"encoding": "unix-bytes-hex", "value": os.fsencode(folder).hex()}})
-                    for state in ("layout-1", "before-1", "after-1", "after-2", "before-2", "layout-2"):
-              record = out / state / "settings"
-              record.mkdir(parents=True)
-              (record / "settings.json").write_text(json.dumps({
-                  "appearance": "light", "pane_sizes": {"favorites": 230, "inspector": 360},
-                  "favorite_places": places,
-              }))
-          PY
+          python3 scripts/prepare_macos_divider_probe.py "$out" layout-1 before-1 after-1 after-2 before-2 layout-2
           swiftc -O -parse-as-library scripts/check_macos_loaded_divider_motion.swift -o "$RUNNER_TEMP/arcforge-loaded-divider-probe"
           binary="$GITHUB_WORKSPACE/target/$TARGET/release/arcforge"
           xcrun vtool -show-build "$binary" > "$out/macho-build.txt"
