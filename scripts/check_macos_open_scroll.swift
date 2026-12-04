@@ -161,10 +161,20 @@ do {
     }
     _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not become foreground") { foreground() ? true : nil }
-    var origin = CGPoint(x: 18, y: 38)
-    guard let point = AXValueCreate(.cgPoint, &origin) else { throw Failure("Invalid window position") }
-    try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, point) == .success,
-                "Could not position ArcForge")
+    let display = CGDisplayBounds(CGMainDisplayID())
+    var targetSize = CGSize(width: min(880, display.width - 36), height: min(540, display.height - 70))
+    var origin = CGPoint(x: display.minX + 18, y: display.minY + 38)
+    guard let point = AXValueCreate(.cgPoint, &origin), let size = AXValueCreate(.cgSize, &targetSize) else {
+        throw Failure("Invalid window geometry")
+    }
+    try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, size) == .success &&
+                AXUIElementSetAttributeValue(window, "AXPosition" as CFString, point) == .success,
+                "Could not size and position ArcForge within the active display")
+    let frame = try awaitState("The resized AppKit window did not fit the active display") {
+        bounds(window).flatMap { display.contains($0.integral) ? $0 : nil }
+    }
+    report["display_dimensions"] = [Int(display.width), Int(display.height)]
+    report["window_dimensions"] = [Int(frame.width), Int(frame.height)]
 
     func panel() -> AXUIElement? {
         let sheet = (attribute(window, "AXSheets") as? [AXUIElement])?.first ?? find(window, role: "AXSheet")
