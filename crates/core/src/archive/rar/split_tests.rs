@@ -224,3 +224,35 @@ fn splitting_refuses_an_existing_part_and_leaves_nothing_on_cancel() {
         Err(ArchiveError::Unsupported(_))
     ));
 }
+
+/// A file rewritten in place while it is split keeps its identity and
+/// length; its modification and change times give it away, and no part is
+/// written (#84).
+#[test]
+fn an_input_rewritten_in_place_while_it_is_split_writes_no_part() {
+    use std::io::{Seek, SeekFrom, Write};
+    let scratch = Scratch::new();
+    let input = scratch.0.join("input.rar");
+    fs::copy(fixture(SOURCE), &input).unwrap();
+    let length = fs::metadata(&input).unwrap().len();
+    let mut rewritten = false;
+    let split = split_file(
+        &input,
+        &input,
+        length.div_ceil(3),
+        &CancellationToken::new(),
+        &mut |_| {
+            if !rewritten {
+                rewritten = true;
+                // Same length, same file, other bytes where the first part
+                // was already read from: the parts would no longer make it.
+                let mut file = fs::OpenOptions::new().write(true).open(&input).unwrap();
+                file.seek(SeekFrom::Start(0)).unwrap();
+                file.write_all(&[0x5a; 16]).unwrap();
+                file.sync_all().unwrap();
+            }
+        },
+    );
+    assert_eq!(split.unwrap_err(), ArchiveError::SourceChanged);
+    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
+}

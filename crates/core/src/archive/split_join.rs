@@ -17,13 +17,12 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use same_file::Handle;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::destination::DestinationParent;
 use super::free_space::{self, CHECK_INTERVAL};
-use super::provider::StagingZip;
+use super::provider::{SourceStamp, StagingZip};
 use super::source::split::{SplitName, open_split};
 use super::source::{FileKey, ReadSource, SidecarPolicy, TraversalBudget, TraversalLimits};
 use super::{ArchiveError, CancellationToken};
@@ -150,6 +149,11 @@ pub fn split_file(
     if !metadata.is_file() {
         return Err(ArchiveError::Unsupported("only a file can be split".into()));
     }
+    // The input's identity, length and modification and change times, which
+    // must be the same once every byte is read: a file rewritten in place
+    // keeps its identity and length.
+    let input_key = FileKey::of(&source)?;
+    let input_stamp = SourceStamp::of(&source)?;
     let total = metadata.len();
     let count = total.div_ceil(part_size);
     if count == 0 {
@@ -177,7 +181,6 @@ pub fn split_file(
         .map(|name| PathBuf::from(name.file_name().unwrap_or_default()))
         .collect();
     let staging = StagingZip::new(&target)?;
-    let input_identity = Handle::from_file(File::open(input)?)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; CHUNK];
     let mut staged = Vec::with_capacity(leaves.len());
@@ -212,8 +215,9 @@ pub fn split_file(
     }
     // The input must have been one unchanged file throughout.
     if source.read(&mut buffer[..1])? != 0
-        || File::open(input)?.metadata()?.len() != total
-        || Handle::from_file(File::open(input)?)? != input_identity
+        || SourceStamp::of(&source)? != input_stamp
+        || SourceStamp::of_path(input).ok().as_ref() != Some(&input_stamp)
+        || FileKey::of(&File::open(input)?)? != input_key
     {
         return Err(ArchiveError::SourceChanged);
     }
