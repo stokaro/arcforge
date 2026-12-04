@@ -794,6 +794,11 @@ returns focus to the previous editor, and an inline rename keeps its
 keyboard input. **Shift+F10** remains the archive row menu shortcut.
 [GNOME keyboard guidance](https://developer.gnome.org/hig/guidelines/keyboard.html) · [Openbox, GNOME, and Plasma window captures](../../screenshots/desktop-menu-keyboard/README.md)
 
+Linux context menus and command-strip popups fit inside the window at large
+app zoom. A long menu has a scrollbar and accepts wheel input. Arrow keys
+reveal the highlighted command when it moves offscreen. Each submenu opens
+at the top, and returning restores the parent menu's scroll position.
+
 #### Linux archive row accessibility
 
 Outline exposes a named tree grid and virtual rows with stable identities
