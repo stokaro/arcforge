@@ -1,0 +1,53 @@
+{
+  "source_commit": "0adc1ee12e8ae55ed121ffc1012001b15a324184",
+  "architecture": "aarch64",
+  "desktop": "GNOME",
+  "application_appearance": "light",
+  "requested_client_size": [
+    900,
+    660
+  ],
+  "scenes": {
+    "empty": {
+      "status": "passed",
+      "frames": [],
+      "window": [
+        "ArcForge",
+        {
+          "surface": "23",
+          "keyboard_focus": true,
+          "decoration_mode": null
+        }
+      ],
+      "last_stage": "empty archive workspace",
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "900",
+          "695"
+        ]
+      ]
+    },
+    "archive": {
+      "status": "failed",
+      "frames": [],
+      "window": [
+        "workspace-demo.zip \u2014 ArcForge",
+        {
+          "surface": "23",
+          "keyboard_focus": true,
+          "decoration_mode": null
+        }
+      ],
+      "last_stage": "the selected image after horizontal input",
+      "last_text": "workspace-demo.zip \u2014 arcforge file edit view go help fb o files 3 open th add files ge act \u00a5 it} fr view q a nspector ork: ace-demo.zip nfo hex name modified jome 2026-01-15 za ssktop color-study.png documents 2026-01-15 10:3\u00a2 uments photos 2026-01-15 nloads i) 2026-01-15 2026-01-15 10:3\u00a2 = | \u00a9 ies path kind size compressed modified attributes ratio \u00bb filename and archive metadata norkspace-demo.zip phote color-study.png 1 selected previewed 7782 bytes \u00bb crc32 verified",
+      "selected": "Photos/Color-study.png",
+      "ratio_visible_initially": false
+    }
+  },
+  "status": "failed",
+  "reason": "Timed out waiting for the trailing Ratio column"
+}

@@ -1,0 +1,62 @@
+{
+  "source_commit": "0adc1ee12e8ae55ed121ffc1012001b15a324184",
+  "architecture": "aarch64",
+  "desktop": "GNOME",
+  "application_appearance": "dark",
+  "requested_client_size": [
+    1280,
+    780
+  ],
+  "scenes": {
+    "empty": {
+      "status": "passed",
+      "frames": [],
+      "window": [
+        "ArcForge",
+        {
+          "surface": "23",
+          "keyboard_focus": true,
+          "decoration_mode": null
+        }
+      ],
+      "last_stage": "empty archive workspace",
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1280",
+          "815"
+        ]
+      ]
+    },
+    "archive": {
+      "status": "passed",
+      "frames": [],
+      "window": [
+        "workspace-demo.zip \u2014 ArcForge",
+        {
+          "surface": "23",
+          "keyboard_focus": true,
+          "decoration_mode": null
+        }
+      ],
+      "last_stage": "verified image and Inspector",
+      "selected": "Photos/Color-study.png",
+      "ratio_visible_initially": true,
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1280",
+          "815"
+        ]
+      ]
+    }
+  },
+  "status": "passed",
+  "archive_unchanged": true
+}
