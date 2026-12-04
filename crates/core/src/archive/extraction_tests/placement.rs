@@ -2375,3 +2375,55 @@ fn a_marked_replacement_works_in_a_destination_written_with_forward_slashes() {
     assert_eq!(fs::read(&existing).unwrap(), b"new");
     assert_eq!(marks::get(&existing).as_deref(), Some(marks::VALUE));
 }
+
+/// A later run removes a folder that looks like a stage a crash left, so an
+/// archive must not be able to write one.
+#[test]
+fn an_archive_cannot_write_a_folder_named_like_a_stage() {
+    let random = "0123456789abcdef0123456789abcdef";
+    let stage = format!(".arcforge-extract-{random}");
+    let (folder, lock, payload) = (
+        format!("{stage}/"),
+        format!("{stage}/lock"),
+        format!("{stage}/payload.part"),
+    );
+    let fixture = Fixture::new(&[
+        Entry::directory(&folder),
+        Entry::file(&lock, b"archive content\n"),
+        Entry::file(&payload, b"data the user wanted\n"),
+        Entry::file("target", b"new"),
+    ]);
+    let existing = fixture.existing("target", b"old");
+    let replace = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    let error = fixture.extract_with(&replace).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("staging")),
+        "{error:?}"
+    );
+    assert_eq!(fs::read(&existing).unwrap(), b"old");
+    assert!(!fixture.output().join(&stage).exists());
+
+    for name in [
+        format!(".arcforge-folder-{random}/output/file"),
+        format!("deep/.arcforge-link-{random}"),
+        format!(".arcforge-extract-{random}.part"),
+    ] {
+        let fixture = Fixture::new(&[Entry::file(&name, b"data")]);
+        let result = fixture.extract(ExtractionSelection::All);
+        assert!(
+            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
+            "{name}: {result:?}"
+        );
+        assert!(!fixture.output().exists(), "{name}");
+    }
+    // Names that only resemble a stage's are ordinary.
+    for name in [
+        format!(".arcforge-extract-{}", &random[1..]),
+        format!(".arcforge-extract-{}", random.to_uppercase()),
+        format!(".arcforge-extract-{random}.txt"),
+    ] {
+        let fixture = Fixture::new(&[Entry::file(&name, b"data")]);
+        let report = completed(fixture.extract(ExtractionSelection::All).unwrap());
+        assert_eq!(report.files_written, 1, "{name}");
+    }
+}

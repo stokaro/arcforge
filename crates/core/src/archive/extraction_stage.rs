@@ -47,7 +47,6 @@ const LOCK: &str = "lock";
 /// another run, because its owner may be about to take the lock.
 #[cfg(unix)]
 const LOCK_PENDING: &str = "lock.pending";
-#[cfg(unix)]
 pub(super) const STAGE_PREFIXES: [&str; 3] =
     [".arcforge-extract-", ".arcforge-link-", ".arcforge-folder-"];
 /// The folder in the user's cache that holds stages.
@@ -758,7 +757,8 @@ pub(super) fn sweep(holder: &Dir) -> usize {
         .count()
 }
 
-#[cfg(unix)]
+/// Whether `name` is a stage's: a stage prefix and 32 lowercase
+/// hexadecimal digits.
 pub(super) fn is_stage_name(name: &str) -> bool {
     STAGE_PREFIXES.iter().any(|prefix| {
         name.strip_prefix(prefix).is_some_and(|random| {
@@ -768,6 +768,14 @@ pub(super) fn is_stage_name(name: &str) -> bool {
                     .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         })
     })
+}
+
+/// Whether extraction must not write `name`: a stage's name, or a Windows
+/// replacement's with `.part`. A later run removes a folder with such a name
+/// that looks like a stage a crash left behind, so the name is reserved even
+/// though only an archive made for the purpose would contain it.
+pub(super) fn reserved_name(name: &str) -> bool {
+    is_stage_name(name) || name.strip_suffix(".part").is_some_and(is_stage_name)
 }
 
 #[cfg(unix)]
@@ -875,5 +883,7 @@ mod tests {
         }
         assert!(!is_stage_name(&format!(".arcforge-save-{random}")));
         assert!(!is_stage_name(&format!("arcforge-extract-{random}")));
+        assert!(reserved_name(&format!(".arcforge-extract-{random}.part")));
+        assert!(!reserved_name(&format!(".arcforge-extract-{random}.txt")));
     }
 }

@@ -1043,6 +1043,12 @@ fn validated_path(entry: &ArchiveEntry, limits: &ExtractionLimits) -> Result<Str
         name
     };
     validate_portable_path(entry.id, path, limits)?;
+    if path.split('/').any(stage::reserved_name) {
+        return Err(ArchiveError::UnsafeEntryPath {
+            entry_id: entry.id,
+            reason: "a name reserved for ArcForge's extraction staging".into(),
+        });
+    }
     Ok(path.to_owned())
 }
 
