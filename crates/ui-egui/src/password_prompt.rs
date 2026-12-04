@@ -346,7 +346,8 @@ impl ArchiveWorkspace {
         if let Some((document, resume)) = self.resume_after_unlock.take() {
             self.resume(&document, resume, context);
         }
-        if matches!(self.password_prompt, Some(Pending::Ask { .. }))
+        if !self.show_open_path
+            && matches!(self.password_prompt, Some(Pending::Ask { .. }))
             && let Some(Pending::Ask { purpose, retry }) = self.password_prompt.take()
         {
             let Some(present) = &mut self.native_passwords else {

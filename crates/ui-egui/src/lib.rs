@@ -1650,7 +1650,7 @@ impl ArchiveWorkspace {
                 self.request_transition(Transition::NewArchive, context);
             }
             WorkspaceCommand::OpenArchive => self.request_open_archive(),
-            WorkspaceCommand::OpenByPath if self.toolbar_state().can_open => {
+            WorkspaceCommand::OpenByPath if self.can_open_by_path() => {
                 self.context_menu = None;
                 self.drawn_menu = None;
                 self.open_path_dialog.fallback = false;
@@ -5611,7 +5611,7 @@ impl ArchiveWorkspace {
         }
         ui.menu_button("Advanced", |ui| {
             if ui
-                .add_enabled(idle, egui::Button::new("Open by path…"))
+                .add_enabled(self.can_open_by_path(), egui::Button::new("Open by path…"))
                 .clicked()
             {
                 self.dispatch_command(WorkspaceCommand::OpenByPath, ui.ctx());
@@ -8484,6 +8484,10 @@ impl ArchiveWorkspace {
 
     pub fn set_native_open_path_attached(&mut self, attached: bool) {
         self.native_open_path_attached = attached;
+    }
+
+    fn can_open_by_path(&self) -> bool {
+        self.workspace_idle() && !self.password_pending()
     }
 
     /// The draft offered to the native dialog while input is pending.
