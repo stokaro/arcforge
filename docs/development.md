@@ -54,6 +54,7 @@ cargo xtask check
 cargo xtask layers
 cargo xtask notices
 cargo xtask skills
+cargo xtask rars-pin
 cargo xtask build
 cargo xtask test
 cargo xtask build --release
@@ -66,7 +67,7 @@ cargo xtask type-capture --directory target/native-type/local-review
 
 `xtask` finds the Cargo workspace from the directory where you start it. A binary reused through a shared `CARGO_TARGET_DIR` checks the current checkout, including when you start it from a workspace subdirectory.
 
-`check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, Clippy, tests, and builds. `layers`, `notices`, and `skills` run their respective checks alone. `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `ci-matrix`, `verify-package`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
+`check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, Clippy, tests, and builds. `layers`, `notices`, and `skills` run their respective checks alone. `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `rars-pin` checks the rars commit ArcForge pins: both manifests and lockfiles name the same commit of the `arcforge` branch of stokaro/rars, the commit is on that branch, and the [rars reference](reference/rars.md) names it and its upstream base. It fetches the branches, so it needs Git and network access and `check` does not run it. Run it after changing the pin; see [syncing with upstream](reference/rars.md#syncing-with-upstream). `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `ci-matrix`, `verify-package`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
 
 ```sh
 cargo xtask build --target x86_64-unknown-linux-gnu --release
@@ -129,6 +130,34 @@ After dependencies or features change, follow [license bundle regeneration](../l
 ## Verification
 
 Tests use synthetic archives and isolated temporary directories for archive behavior. Test the same shared operation through core and CLI contracts, and add UI/native integration tests for behavior that the core cannot prove. The committed [classic ZIP fixture](../tests/fixtures/python-zipfile.hex) supplies independent Stored/Deflate input to tests and package smoke verification. The [ZIP64 fixture](../tests/fixtures/python-zip64.hex) exercises read access and transactional editing in the CLI and desktop controller. The optional [Python generator](../scripts/generate_zip_fixture.py) regenerates both. The [stream corpus](../tests/fixtures/stream-corpus.txt) holds gzip, zlib, bzip2, XZ, LZMA, Zstandard, Brotli, lzip and compress files from the reference tools; [docs/streams.md](streams.md#evidence) gives the pinned image that regenerates it. Normal tests, builds and package verification consume the committed bytes. CI's stream interoperability job runs `scripts/verify_stream_interop.py` with the reference tools installed.
+
+### Official UnRAR in CI
+
+The RAR tests in `arcforge-core` check every archive they save with official
+UnRAR when `ARCFORGE_UNRAR` names it; without it they still decode each
+archive with rars. CI's native job downloads UnRAR 7.23 from RARLAB at run
+time, checks its SHA-256, sets `ARCFORGE_UNRAR`, and runs
+`cargo test -p arcforge-core --lib archive::rar` again. Nothing from RARLAB
+is committed or bundled.
+
+| Target | Download | SHA-256 |
+| --- | --- | --- |
+| Linux x86_64 | <https://www.rarlab.com/rar/rarlinux-x64-723.tar.gz>, `rar/unrar` | `759b4b6aa0d9f77131882162951193f3a0e54bf60e1d8dc4255aa308accab588` |
+| macOS x86_64 | <https://www.rarlab.com/rar/rarmacos-x64-723.tar.gz>, `rar/unrar` | `da1fb3c3d7748136c9b369b683d574b372cb1ed049a634a81f85d93918346d8f` |
+| macOS arm64 | <https://www.rarlab.com/rar/rarmacos-arm-723.tar.gz>, `rar/unrar` | `68b393c000758d477fde43c955ff7542f12f76f3f5e87cdda923152fc791bd4d` |
+| Windows x86_64 and arm64 | <https://www.rarlab.com/rar/winrar-x64-723.exe>, `UnRAR.exe` taken out with 7-Zip | `8ff0daf3ed564cc743c0e23ff2e253997ffc74460f9673f0b6dd037b2db4ce7b` |
+
+RARLAB publishes no UnRAR 7.23 for Linux arm64 and no Windows arm64 build of
+it; the arm64 Windows runner runs the x64 `UnRAR.exe` under emulation, and
+the Linux arm64 leg runs the RAR tests without official UnRAR. The license
+in each package (`license.txt`, `License.txt` in WinRAR) lets the UnRAR
+components be used and passed on apart from the package; RAR and WinRAR
+themselves are trial software, and CI runs only UnRAR. The license forbids
+using RAR or UnRAR code to re-create the RAR compression algorithm; the
+tests only run UnRAR on finished archives. To run the same check locally,
+download the package for your system and set `ARCFORGE_UNRAR` to its UnRAR.
+UnRAR 6 cannot decode RAR 7 compression, so the one test that needs it asks
+UnRAR for its version and skips the UnRAR check below 7.
 
 For visual work, record the fixture, window size, scale, theme, OS, and reference version. Compare repeatable states rather than unrelated screenshots. Report the commands and platforms actually verified in the PR, along with any pending checks.
 

@@ -20,19 +20,30 @@ use windows_sys::Wdk::System::SystemServices::{
     FILE_REMOTE_DEVICE_VSMB,
 };
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,
-    INVALID_HANDLE_VALUE, NTSTATUS, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE, RtlNtStatusToDosError,
-    STATUS_REPARSE_POINT_ENCOUNTERED, UNICODE_STRING,
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
+    ERROR_NOT_SUPPORTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree, NTSTATUS, OBJ_CASE_INSENSITIVE,
+    OBJ_DONT_REPARSE, RtlNtStatusToDosError, STATUS_REPARSE_POINT_ENCOUNTERED, UNICODE_STRING,
+};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, GetSecurityInfo, SE_FILE_OBJECT, SetSecurityInfo,
+};
+use windows_sys::Win32::Security::{
+    ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx, CONTAINER_INHERIT_ACE,
+    DACL_SECURITY_INFORMATION, EqualSid, GetLengthSid, GetTokenInformation, InitializeAcl,
+    IsValidSid, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION,
+    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_INFORMATION_CLASS,
+    TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    DELETE, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
+    DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
     FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_GENERIC_WRITE, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
     FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileBasicInfo,
-    FileDispositionInfo, FileIdInfo, GetFileInformationByHandleEx, SYNCHRONIZE,
-    SetFileInformationByHandle,
+    FileDispositionInfo, FileIdInfo, GetFileInformationByHandleEx, READ_CONTROL, SYNCHRONIZE,
+    SetFileInformationByHandle, WRITE_DAC,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 /// Access for an exclusively created replacement. `DELETE` authorizes a
 /// rename or discard through the file handle.
@@ -348,4 +359,254 @@ pub fn discard_open_file(file: &impl AsHandle) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+/// A security identifier copied out of the buffer that returned it, in
+/// storage aligned for its 32-bit subauthorities.
+struct Sid {
+    words: Vec<u32>,
+}
+
+impl Sid {
+    /// Copy the SID at `sid`, which must point into a live buffer that
+    /// Windows filled.
+    fn copy(sid: PSID) -> io::Result<Self> {
+        // SAFETY: The caller passes a pointer into a token buffer that is
+        // still alive; IsValidSid only reads the structure it describes.
+        if sid.is_null() || unsafe { IsValidSid(sid) } == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Windows returned an invalid security identifier",
+            ));
+        }
+        // SAFETY: The SID was validated above.
+        let length = unsafe { GetLengthSid(sid) } as usize;
+        let mut words = vec![0_u32; length.div_ceil(size_of::<u32>())];
+        // SAFETY: The source holds `length` bytes, the destination at least
+        // as many, and the two allocations do not overlap.
+        unsafe {
+            ptr::copy_nonoverlapping(sid.cast::<u8>(), words.as_mut_ptr().cast::<u8>(), length);
+        }
+        Ok(Self { words })
+    }
+
+    /// The SID for a call that only reads it; `self` outlives the call.
+    fn as_psid(&self) -> PSID {
+        self.words.as_ptr().cast_mut().cast()
+    }
+
+    fn length(&self) -> usize {
+        // SAFETY: The words hold a SID that `copy` validated.
+        unsafe { GetLengthSid(self.as_psid()) as usize }
+    }
+}
+
+/// The access token of this process, closed on drop.
+struct Token(HANDLE);
+
+impl Drop for Token {
+    fn drop(&mut self) {
+        // SAFETY: The handle came from OpenProcessToken and is closed once.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+impl Token {
+    fn open() -> io::Result<Self> {
+        let mut handle = ptr::null_mut();
+        // SAFETY: GetCurrentProcess returns a pseudo handle that needs no
+        // closing, and the output slot is writable for the call.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut handle) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(handle))
+    }
+
+    /// One information class of the token, in a pointer-aligned buffer.
+    fn information(&self, class: TOKEN_INFORMATION_CLASS) -> io::Result<Vec<usize>> {
+        let mut needed = 0_u32;
+        // SAFETY: A null buffer of length zero only asks for the size; the
+        // call fails with ERROR_INSUFFICIENT_BUFFER and writes `needed`.
+        unsafe { GetTokenInformation(self.0, class, ptr::null_mut(), 0, &mut needed) };
+        if needed == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut buffer = vec![0_usize; (needed as usize).div_ceil(size_of::<usize>())];
+        let length = u32::try_from(buffer.len() * size_of::<usize>())
+            .map_err(|_| io::Error::other("token information is too large"))?;
+        // SAFETY: The buffer is writable, aligned for the pointers in the
+        // token structures, and at least `needed` bytes long.
+        let ok = unsafe {
+            GetTokenInformation(
+                self.0,
+                class,
+                buffer.as_mut_ptr().cast(),
+                length,
+                &mut needed,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(buffer)
+    }
+
+    /// The user the process runs as.
+    fn user(&self) -> io::Result<Sid> {
+        let buffer = self.information(TokenUser)?;
+        // SAFETY: GetTokenInformation wrote a TOKEN_USER at the start of the
+        // aligned buffer; its SID points into the same live buffer.
+        let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+        Sid::copy(user.User.Sid)
+    }
+
+    /// The owner given to objects this process creates: the user, or the
+    /// Administrators group in an elevated process.
+    fn default_owner(&self) -> io::Result<Sid> {
+        let buffer = self.information(TokenOwner)?;
+        // SAFETY: As in `user`, for a TOKEN_OWNER.
+        let owner = unsafe { &*buffer.as_ptr().cast::<TOKEN_OWNER>() };
+        Sid::copy(owner.Owner)
+    }
+}
+
+/// Memory that a security API allocated with LocalAlloc, freed on drop.
+struct LocalMemory(*mut core::ffi::c_void);
+
+impl Drop for LocalMemory {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: The pointer came from a LocalAlloc in a security API
+            // call and is freed once.
+            unsafe { LocalFree(self.0) };
+        }
+    }
+}
+
+/// The current user's security identifier in its string form, such as
+/// `S-1-5-21-…`, for a record that names who owns a folder.
+pub fn current_user_sid() -> io::Result<String> {
+    let user = Token::open()?.user()?;
+    let mut text = ptr::null_mut();
+    // SAFETY: The SID is valid and outlives the call; the output receives a
+    // LocalAlloc'd, NUL-terminated string that `LocalMemory` frees.
+    if unsafe { ConvertSidToStringSidW(user.as_psid(), &mut text) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let memory = LocalMemory(text.cast());
+    let mut length = 0;
+    // SAFETY: The string is NUL-terminated, so every unit read up to the
+    // terminator lies inside the allocation.
+    while unsafe { *text.add(length) } != 0 {
+        length += 1;
+    }
+    // SAFETY: `length` units before the terminator were just read.
+    let units = unsafe { std::slice::from_raw_parts(text, length) };
+    let sid = String::from_utf16_lossy(units);
+    drop(memory);
+    Ok(sid)
+}
+
+/// Open a directory to read and change its owner and access list, without
+/// following a final reparse point. Anything other than a plain directory
+/// is refused.
+pub fn open_directory_security(path: &Path) -> io::Result<fs::File> {
+    let directory = fs::File::options()
+        .access_mode(READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let metadata = directory.metadata()?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !metadata.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a directory, not a link or another reparse point",
+        ));
+    }
+    Ok(directory)
+}
+
+/// Give the open directory one protected access entry: full control for
+/// the current user, inherited by every file and folder created in it.
+/// Entries the parent would pass on are not inherited. The handle needs
+/// `WRITE_DAC`; see [`open_directory_security`].
+pub fn make_private_directory(directory: &impl AsHandle) -> io::Result<()> {
+    let user = Token::open()?.user()?;
+    let size = (size_of::<ACL>() + size_of::<ACCESS_ALLOWED_ACE>() - size_of::<u32>()
+        + user.length())
+    .next_multiple_of(size_of::<u32>());
+    let length = u32::try_from(size).map_err(|_| io::Error::other("access list is too large"))?;
+    let mut acl = vec![0_u32; size / size_of::<u32>()];
+    // SAFETY: The buffer is DWORD-aligned and `size` bytes long: the ACL
+    // header and one ACCESS_ALLOWED_ACE whose SID replaces `SidStart`.
+    if unsafe { InitializeAcl(acl.as_mut_ptr().cast(), length, ACL_REVISION) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: The ACL was initialized with room for this entry, and the SID
+    // is valid and outlives the call.
+    let added = unsafe {
+        AddAccessAllowedAceEx(
+            acl.as_mut_ptr().cast(),
+            ACL_REVISION,
+            OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE,
+            FILE_ALL_ACCESS,
+            user.as_psid(),
+        )
+    };
+    if added == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: The handle is borrowed for the synchronous call and the ACL
+    // buffer stays live through it. No owner, group or SACL is passed.
+    let status = unsafe {
+        SetSecurityInfo(
+            directory.as_handle().as_raw_handle(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            acl.as_ptr().cast(),
+            ptr::null(),
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::from_raw_os_error(status as i32));
+    }
+    Ok(())
+}
+
+/// Whether the open object's owner is the current user, or the owner this
+/// process gives the objects it creates. The handle needs `READ_CONTROL`,
+/// which a handle opened for reading has.
+pub fn owned_by_current_user(object: &impl AsHandle) -> io::Result<bool> {
+    let token = Token::open()?;
+    let (user, default_owner) = (token.user()?, token.default_owner()?);
+    let mut owner: PSID = ptr::null_mut();
+    let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
+    // SAFETY: The handle is borrowed for the call and the output slots are
+    // writable. The owner pointer points into the descriptor, which
+    // `LocalMemory` frees after the comparison.
+    let status = unsafe {
+        GetSecurityInfo(
+            object.as_handle().as_raw_handle(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::from_raw_os_error(status as i32));
+    }
+    let descriptor = LocalMemory(descriptor);
+    // SAFETY: Both SIDs are valid while their storage, including the live
+    // descriptor, exists.
+    let owned = !owner.is_null()
+        && unsafe {
+            EqualSid(owner, user.as_psid()) != 0 || EqualSid(owner, default_owner.as_psid()) != 0
+        };
+    drop(descriptor);
+    Ok(owned)
 }

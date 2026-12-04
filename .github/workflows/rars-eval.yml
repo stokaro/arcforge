@@ -1,13 +1,10 @@
 name: RAR provider evaluation
 
-# Evidence for #81 and #82: the rars candidate on every release target,
-# against the recorded results in research/rars-eval/results/summary.json.
+# Evidence for #81 and #82: the pinned rars on every release target, against
+# the recorded results in research/rars-eval/results/summary.json. It runs
+# when started by hand. rars's own tests run on every target in the CI of
+# the arcforge branch of stokaro/rars, and ArcForge's RAR tests run in CI.
 on:
-  pull_request:
-    paths:
-      - research/rars-eval/**
-      - vendor/rars/**
-      - .github/workflows/rars-eval.yml
   workflow_dispatch:
     inputs:
       bench:
@@ -19,8 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rars-eval-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: rars-eval-${{ github.run_id }}
 
 jobs:
   matrix:
@@ -45,7 +41,7 @@ jobs:
           matrix="$(cargo xtask ci-matrix)"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   evaluate:
-    name: rars on ${{ matrix.target }}
+    name: RAR provider evaluation on ${{ matrix.target }}
     needs: matrix
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40

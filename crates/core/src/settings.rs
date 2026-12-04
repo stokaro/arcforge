@@ -788,7 +788,7 @@ fn hex_decode(encoded: &str, max_bytes: usize) -> Option<Vec<u8>> {
 }
 
 #[cfg(unix)]
-fn encode_native_path(path: &Path) -> Value {
+pub(crate) fn encode_native_path(path: &Path) -> Value {
     use std::os::unix::ffi::OsStrExt;
 
     let mut value = Map::new();
@@ -801,7 +801,7 @@ fn encode_native_path(path: &Path) -> Value {
 }
 
 #[cfg(unix)]
-fn decode_native_path(value: &Value) -> Option<PathBuf> {
+pub(crate) fn decode_native_path(value: &Value) -> Option<PathBuf> {
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
 
@@ -812,7 +812,7 @@ fn decode_native_path(value: &Value) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
-fn encode_native_path(path: &Path) -> Value {
+pub(crate) fn encode_native_path(path: &Path) -> Value {
     use std::os::windows::ffi::OsStrExt;
 
     let bytes: Vec<u8> = path
@@ -827,7 +827,7 @@ fn encode_native_path(path: &Path) -> Value {
 }
 
 #[cfg(windows)]
-fn decode_native_path(value: &Value) -> Option<PathBuf> {
+pub(crate) fn decode_native_path(value: &Value) -> Option<PathBuf> {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
 
