@@ -2114,6 +2114,8 @@ mod open_failures;
 #[path = "archive/integrity.rs"]
 mod integrity;
 
+#[path = "archive/sevenz.rs"]
+mod sevenz;
 #[path = "archive/streams.rs"]
 mod streams;
 

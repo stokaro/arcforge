@@ -562,8 +562,14 @@ mod tests {
             OpenFailure::NotArchive { content: None }
         );
         assert_eq!(
-            failure(b"7z\xbc\xaf\x27\x1c\0\x04rest", unrecognized()),
-            OpenFailure::UnsupportedFormat { format: "7-Zip" }
+            failure(
+                b"7z\xbc\xaf\x27\x1c\0\x04rest",
+                ArchiveError::InvalidArchive("the start header is cut short".into())
+            ),
+            OpenFailure::BrokenArchive {
+                format: "7-Zip",
+                problem: "the start header is cut short".into()
+            }
         );
         assert_eq!(
             failure(b"MSCF\0\0\0\0rest", unrecognized()),

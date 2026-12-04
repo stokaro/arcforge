@@ -449,6 +449,9 @@ impl ProviderRegistry {
             .register(super::rar::RarProvider)
             .expect("valid built-in RAR descriptor");
         registry
+            .register(super::sevenz::SevenZipProvider)
+            .expect("valid built-in 7z descriptor");
+        registry
     }
 
     pub fn register(

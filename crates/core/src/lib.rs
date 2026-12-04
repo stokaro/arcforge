@@ -439,7 +439,7 @@ pub fn diagnostics() -> DiagnosticReport {
         format_support: format_support_summary(),
         os: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
-        scope: "ZIP creation, listing, metadata, bounded previews and streamed extraction into a new or an existing directory with explicit conflict choices. Delete and rename save a verified ZIP or ZIP64 copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
+        scope: "Compiled archive capabilities, including 7z listing, bounded previews and streamed extraction. See format records for supported codecs, encryption and write operations. Extraction requires resolved safe paths and explicit conflict choices.",
     }
 }
 
@@ -528,7 +528,7 @@ mod tests {
     fn discovery_advertises_extraction_and_creation_without_encryption() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 3);
+        assert_eq!(report.archive_provider_count, 4);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -543,7 +543,8 @@ mod tests {
                 "brotli",
                 "lzip",
                 "compress",
-                "rar"
+                "rar",
+                "7z"
             ]
         );
         assert_eq!(
@@ -596,6 +597,7 @@ mod tests {
                 "zip",
                 "zip64",
                 "zip-recovered",
+                "7z",
                 "gzip",
                 "zlib",
                 "bzip2",

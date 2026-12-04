@@ -17,7 +17,7 @@ struct FrozenMetadata {
 
 /// One operation owns one fresh file cursor. Cloned identity handles never read it.
 #[derive(Debug)]
-pub(super) struct BudgetReader {
+pub(in crate::archive) struct BudgetReader {
     pub file: File,
     len: u64,
     position: u64,

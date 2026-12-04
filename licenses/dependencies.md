@@ -1,6 +1,6 @@
 # Rust dependency licenses
 
-Generated with **cargo-about 0.9.3** for 523 packages in the active
+Generated with **cargo-about 0.9.3** for 524 packages in the active
 locked workspace graph, including all targets, activated workspace features,
 and build/development dependencies. Inactive optional entries that exist only
 in Cargo.lock are not a claim of code included in the binaries.
@@ -665,7 +665,7 @@ Applies to: `moxcms@0.8.1`, `pic-scale@0.7.14`, `pxfm@0.1.30`.
 
 ## 4. Apache License 2.0 (Apache-2.0)
 
-Applies to: `lzma-rust2@0.26.0`.
+Applies to: `lzma-rust2@0.26.0`, `sevenz-rust2@0.27.0`.
 
 ````text
                                  Apache License
