@@ -182,11 +182,28 @@ fn rar_and_tar_edits_honor_the_limits_a_script_sets() {
             limit(run(&["--max-read-bytes", &reads])),
             format!("{name} save archive bytes read")
         );
-        // The ZIP write profile is not this save's.
-        let profile = archive_failure(run(&["--zip-write-limits", "standard"]));
-        assert_eq!(profile["data"]["error"]["kind"], "unsupported", "{profile}");
-        assert!(!output.exists(), "{format}");
+        // A ZIP write profile that sets limits is not this save's, and
+        // this save would not apply them.
+        for profile in ["standard", "large-archives"] {
+            let refused = archive_failure(run(&["--zip-write-limits", profile]));
+            assert_eq!(refused["data"]["error"]["kind"], "unsupported", "{refused}");
+            assert!(!output.exists(), "{format}");
+        }
         assert_eq!(fs::read(&source).unwrap(), original, "{format}");
+        // no-limits, the default, asks for none, so a script that always
+        // passes it can still save; the --max-* options still apply.
+        let none = success(run(&["--zip-write-limits", "no-limits"]));
+        assert_eq!(none["data"]["entries_removed"], 1, "{format}");
+        fs::remove_file(&output).unwrap();
+        assert_eq!(
+            limit(run(&[
+                "--zip-write-limits",
+                "no-limits",
+                "--max-total-bytes",
+                "1000"
+            ])),
+            format!("{name} save total size")
+        );
 
         // Limits the save stays within, and none at all, let it run.
         let generous = success(run(&[

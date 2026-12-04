@@ -22,7 +22,8 @@ use arcforge_core::archive::{
 use super::password::{self, PasswordSource};
 use super::{
     Output, STREAM_LIMIT_OPTIONS, ZIP_WRITE_LIMITS, archive_error, json_output, plan_rows,
-    plan_text, set_stream_limit, usage_error, write_metadata_policy, zip_write_profile,
+    plan_text, set_stream_limit, sets_zip_limits, usage_error, write_metadata_policy,
+    zip_write_profile,
 };
 
 struct Request {
@@ -500,9 +501,9 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         }
     }
 
-    if zip_profile.is_some() && !matches!(format, None | Some(Requested::Zip)) {
+    if sets_zip_limits(zip_profile) && !matches!(format, None | Some(Requested::Zip)) {
         return Err(format!(
-            "{ZIP_WRITE_LIMITS} applies to ZIP only; another format has no write limits unless a --max-* option sets one"
+            "{ZIP_WRITE_LIMITS} standard and large-archives set limits for a ZIP only; another format accepts no-limits and has no write limits unless a --max-* option sets one"
         ));
     }
     if tar_format.is_some() && !matches!(format, Some(Requested::Tar(_))) {
@@ -898,19 +899,45 @@ mod tests {
             ])
             .contains("no-limits, standard or large-archives")
         );
-        assert!(
-            refused(&[
+        // Another format refuses a profile that sets limits, which it would
+        // not apply, and accepts no-limits, the default, which asks for none.
+        for format in ["7z", "rar", "tar"] {
+            for profile in ["standard", "large-archives"] {
+                assert!(
+                    refused(&[
+                        "--zip-write-limits",
+                        profile,
+                        "--format",
+                        format,
+                        "--output",
+                        "a.out",
+                        "--",
+                        "a",
+                    ])
+                    .contains("set limits for a ZIP only"),
+                    "{format} {profile}"
+                );
+            }
+            let none = limits(&[
                 "--zip-write-limits",
-                "standard",
+                "no-limits",
                 "--format",
-                "rar",
+                format,
                 "--output",
-                "a.rar",
+                "a.out",
                 "--",
                 "a",
-            ])
-            .contains("applies to ZIP only")
-        );
+            ]);
+            for value in [
+                none.max_entries,
+                none.max_entry_bytes,
+                none.max_total_bytes,
+                none.max_read_bytes,
+            ] {
+                assert_eq!(value, u64::MAX, "{format}");
+            }
+            assert_eq!(none.operation_timeout, std::time::Duration::MAX);
+        }
         let set = limits(&[
             "--max-entry-bytes",
             "4",

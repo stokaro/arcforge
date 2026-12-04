@@ -151,7 +151,10 @@ Options:
                              entries, 1 GiB per entry, 4 GiB in total, 8 GiB of reads,
                              five minutes) or large-archives (any number of entries,
                              16 GiB per entry, 64 GiB in total, 160 GiB of reads, 30
-                             minutes); a --max-* option changes one of its values
+                             minutes); a --max-* option changes one of its values.
+                             Another format's create or edit accepts no-limits and
+                             refuses standard and large-archives, whose limits it
+                             would not apply
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment); a RAR 1.5
                              to 4 comment takes ASCII only
@@ -555,6 +558,14 @@ pub(crate) fn zip_write_profile(value: &OsStr) -> Result<ZipWriteProfile, String
             "{ZIP_WRITE_LIMITS} must be no-limits, standard or large-archives"
         )),
     }
+}
+
+/// Whether a `--zip-write-limits` profile sets limits. Standard and
+/// large-archives do. No-limits, the default, asks for none, so a write of
+/// another format, which never applies a profile, accepts it and refuses the
+/// other two rather than ignore what they promise.
+pub(crate) fn sets_zip_limits(profile: Option<ZipWriteProfile>) -> bool {
+    profile.is_some_and(|profile| profile != ZipWriteProfile::NoLimits)
 }
 
 fn set_stream_limit(limits: &mut StreamLimits, flag: &str, value: &OsStr) -> Result<(), String> {
@@ -2983,12 +2994,12 @@ impl ArchiveOptions {
 
     /// The limits of a save of `snapshot`: the ones the command set. Every
     /// format honors the --max-* options, but a ZIP write profile is for the
-    /// ZIP provider's saves only, ZIP and ZIP64, so another format refuses
-    /// it rather than take its limits.
+    /// ZIP provider's saves only, ZIP and ZIP64, so another format refuses a
+    /// profile that sets limits rather than ignore them.
     fn save_limits(&self, snapshot: &ArchiveSnapshot) -> Result<&StreamLimits, ArchiveError> {
-        if self.zip_profile.is_some() && snapshot.capabilities().provider != "zip-rs" {
+        if sets_zip_limits(self.zip_profile) && snapshot.capabilities().provider != "zip-rs" {
             return Err(ArchiveError::Unsupported(format!(
-                "{ZIP_WRITE_LIMITS} applies to a ZIP save, and this archive is not a ZIP; a --max-* option sets a limit on any save"
+                "{ZIP_WRITE_LIMITS} standard and large-archives set limits for a ZIP only, and this archive is not a ZIP; no-limits, the default, is accepted, and a --max-* option sets a limit on any save"
             )));
         }
         Ok(&self.stream_limits)
