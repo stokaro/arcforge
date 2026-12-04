@@ -146,11 +146,16 @@ define_class!(
     impl Responder {
         #[unsafe(method(acceptsPreviewPanelControl:))]
         fn accepts(&self, _panel: &NSPanel) -> bool {
-            self.ivars().preview.borrow().is_some()
+            let ready = self.ivars().preview.borrow().is_some();
+            #[cfg(feature = "native-capture")]
+            eprintln!("arcforge quick look: asked to control panel (ready={ready})");
+            ready
         }
 
         #[unsafe(method(beginPreviewPanelControl:))]
         fn begin(&self, panel: &NSPanel) {
+            #[cfg(feature = "native-capture")]
+            eprintln!("arcforge quick look: took panel control");
             // SAFETY: In this callback this responder owns the panel. Quick
             // Look's weak slots are valid for as long as it remains attached.
             unsafe {
@@ -356,20 +361,18 @@ impl QuickLook {
 
         // SAFETY: The responder chain has just changed, which is the
         // documented circumstance for updating the singleton's controller.
+        // On some systems Quick Look claims its controller while ordering
+        // the panel in. Let AppKit complete that step before checking it.
         unsafe {
             let _: () = msg_send![&*quick_look.panel, updateController];
-            if !quick_look.controls_panel() {
-                #[cfg(feature = "native-capture")]
-                eprintln!(
-                    "arcforge quick look: responder was not selected (main={}, key={})",
-                    window.isMainWindow(),
-                    window.isKeyWindow()
-                );
-                return None;
-            }
-            let _: () = msg_send![&*quick_look.panel, reloadData];
         }
         quick_look.panel.makeKeyAndOrderFront(None);
+        if !quick_look.controls_panel() {
+            #[cfg(feature = "native-capture")]
+            eprintln!("arcforge quick look: responder not selected after ordering panel");
+            quick_look.panel.orderOut(None);
+            return None;
+        }
         let visible = quick_look.panel.isVisible();
         #[cfg(feature = "native-capture")]
         if visible {
