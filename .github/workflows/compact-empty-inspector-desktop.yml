@@ -49,14 +49,16 @@ jobs:
       - name: Prepare the pinned software OpenGL driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Capture the visible Windows window at regular and high zoom
-        run: ./scripts/probe_windows_compact_empty_inspector.ps1 -Application $env:WORKSPACE_APP -Output (Join-Path $env:RUNNER_TEMP 'inspector')
+        run: ./scripts/probe_windows_compact_inspector_display.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
           name: windows-compact-empty-inspector
           path: |
-            ${{ runner.temp }}/inspector/*.png
-            ${{ runner.temp }}/inspector/replay.json
+            ${{ runner.temp }}/inspector/**/*.png
+            ${{ runner.temp }}/inspector/**/replay.json
+            ${{ runner.temp }}/inspector/*.log
+            ${{ runner.temp }}/inspector-display.json
             ${{ runner.temp }}/package/*.evidence.json
           retention-days: 7
       - name: Remove the capture driver
