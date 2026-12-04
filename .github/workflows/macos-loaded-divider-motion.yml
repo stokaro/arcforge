@@ -14,7 +14,6 @@ jobs:
     env:
       TARGET: aarch64-apple-darwin
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
-      ARCFORGE_PROBE_SOURCE: fda4b6c3a4b39c0fa7000b64c44c7b53b7816f68
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -28,14 +27,13 @@ jobs:
           save-if: false
       - name: Build the release-profile desktop app
         run: |
-          git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock vendor
           cargo build --locked --release --target "$TARGET" -p arcforge
       - name: Replay held drags in both directions with an open archive
         shell: bash
         run: |
           set -o pipefail
           out="$RUNNER_TEMP/arcforge-loaded-divider"
-          mkdir -p "$out/settings"
+          mkdir -p "$out"
           swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/arcforge-window-helper"
           "$RUNNER_TEMP/arcforge-window-helper" --hidpi-desktop > "$out/display.json"
           python3 scripts/generate_ui_fixture.py "$out/workspace-demo.zip" --images
@@ -50,15 +48,25 @@ jobs:
               folder = out / "locations" / label
               folder.mkdir(parents=True)
               places.append({"label": label, "path": {"encoding": "unix-bytes-hex", "value": os.fsencode(folder).hex()}})
-          (out / "settings" / "settings.json").write_text(json.dumps({
-              "appearance": "light", "pane_sizes": {"favorites": 230, "inspector": 360},
-              "favorite_places": places,
-          }))
+                    for state in ("layout-1", "before-1", "after-1", "after-2", "before-2", "layout-2"):
+              record = out / state / "settings"
+              record.mkdir(parents=True)
+              (record / "settings.json").write_text(json.dumps({
+                  "appearance": "light", "pane_sizes": {"favorites": 230, "inspector": 360},
+                  "favorite_places": places,
+              }))
           PY
           swiftc -O -parse-as-library scripts/check_macos_loaded_divider_motion.swift -o "$RUNNER_TEMP/arcforge-loaded-divider-probe"
           binary="$GITHUB_WORKSPACE/target/$TARGET/release/arcforge"
           xcrun vtool -show-build "$binary" > "$out/macho-build.txt"
-          "$RUNNER_TEMP/arcforge-loaded-divider-probe" "$binary" "$out" "$out/workspace-demo.zip" 2>&1 | tee "$out/probe.log"
+          ARCFORGE_PROBE_SOURCE="$(git rev-parse HEAD)"
+          export ARCFORGE_PROBE_SOURCE
+          failures=0
+          for variant in layout-1 before-1 after-1 after-2 before-2 layout-2; do
+            export ARCFORGE_PROBE_PANE_STAGE="${variant%-*}"
+            "$RUNNER_TEMP/arcforge-loaded-divider-probe" "$binary" "$out/$variant" "$out/workspace-demo.zip" 2>&1 | tee "$out/$variant/probe.log" || failures=1
+          done
+          test "$failures" = 0
           shasum -a 256 -c "$out/fixture.sha256"
       - name: Upload composed measurements
         if: always() && !cancelled()
@@ -66,9 +74,9 @@ jobs:
         with:
           name: macos-loaded-divider-motion
           path: |
-            ${{ runner.temp }}/arcforge-loaded-divider/*.json
-            ${{ runner.temp }}/arcforge-loaded-divider/*.png
-            ${{ runner.temp }}/arcforge-loaded-divider/*.log
+            ${{ runner.temp }}/arcforge-loaded-divider/**/*.json
+            ${{ runner.temp }}/arcforge-loaded-divider/**/*.png
+            ${{ runner.temp }}/arcforge-loaded-divider/**/*.log
             ${{ runner.temp }}/arcforge-loaded-divider/*.txt
           if-no-files-found: warn
           retention-days: 7

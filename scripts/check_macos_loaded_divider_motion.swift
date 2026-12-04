@@ -156,14 +156,17 @@ final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
         // disagreement for visual inspection of both the detector and UI.
         for (pane, delta) in [("files", filesHeader.flatMap { h in filesBody.map { abs($0 - h) } }),
                               ("inspector", tabs.flatMap { t in inspectorBody.map { abs($0 - t) } })] {
-            guard let delta, delta > (worstByPane[pane]?.gap ?? 0) + 2 else { continue }
-            worstByPane[pane] = (delta, buffer)
+            lock.withLock {
+                if let delta, delta > (worstByPane[pane]?.gap ?? 0) + 2 {
+                    worstByPane[pane] = (delta, buffer)
+                }
+            }
         }
     }
 
     func saveObservedExtremes() {
         let context = CIContext()
-        for (pane, result) in worstByPane {
+        for (pane, result) in lock.withLock({ worstByPane }) {
             let source = CIImage(cvPixelBuffer: result.buffer)
             guard let image = context.createCGImage(source, from: source.extent),
                   let destination = CGImageDestinationCreateWithURL(

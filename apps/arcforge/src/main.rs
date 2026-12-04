@@ -220,6 +220,15 @@ impl eframe::App for DesktopApp {
         ArchiveWorkspace::finish_macos_pointer_input(context);
     }
 
+    #[cfg(target_os = "macos")]
+    fn trace_glow_present(&mut self, context: &eframe::egui::Context, before_swap: bool) {
+        let stage = if before_swap { "before" } else { "after" };
+        if std::env::var("ARCFORGE_PROBE_PANE_STAGE").as_deref() == Ok(stage) {
+            self.native_shell
+                .update_probe_pane_geometry(&self.workspace, context);
+        }
+    }
+
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let context = eframe::egui::Context::default();
         // A pane toggled in the last frame has not been saved yet.

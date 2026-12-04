@@ -2777,7 +2777,12 @@ impl NativeShell {
                 constraint.setConstant(width);
             }
         }
-        self.update_side_panes(state, pane_widths);
+        if !matches!(
+            std::env::var("ARCFORGE_PROBE_PANE_STAGE").as_deref(),
+            Ok("before" | "after")
+        ) {
+            self.update_side_panes(state, pane_widths);
+        }
         // Clone retained handles before native calls so an AppKit callback can
         // enqueue commands without a reentrant borrow of the menu collection.
         let items = self.target.ivars().menu_items.borrow().clone();
@@ -2860,7 +2865,7 @@ impl NativeShell {
         }
     }
 
-    fn update_side_panes(&self, state: &State, pane_widths: [f64; 2]) {
+    pub fn update_side_panes(&self, state: &State, pane_widths: [f64; 2]) {
         let bounds = self.render_view.bounds();
         let height = bounds.size.height.max(0.0);
         let [requested_favorites_width, inspector_width] = pane_widths;

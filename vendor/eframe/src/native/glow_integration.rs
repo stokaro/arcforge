@@ -982,8 +982,16 @@ impl GlowWinitRunning<'_> {
                 // compositor sends a frame callback. That is our frame pacing there, since we
                 // swap with interval 0 on Wayland (see `GlutinWindowContext::new`).
                 // egui-wgpu does the same. A no-op on other platforms.
+                #[cfg(target_os = "macos")]
+                if viewport_id == ViewportId::ROOT {
+                    app.trace_glow_present(&integration.egui_ctx, true);
+                }
                 window.pre_present_notify();
                 gl_surface.swap_buffers(context)?;
+                #[cfg(target_os = "macos")]
+                if viewport_id == ViewportId::ROOT {
+                    app.trace_glow_present(&integration.egui_ctx, false);
+                }
                 frame_timer.resume();
             }
 

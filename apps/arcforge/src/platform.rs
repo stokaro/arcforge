@@ -735,6 +735,24 @@ impl NativeShell {
         workspace.set_windows_menu_bar_attached(!self.desktop_menu_entries.is_empty());
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn update_probe_pane_geometry(
+        &self,
+        workspace: &ArchiveWorkspace,
+        context: &eframe::egui::Context,
+    ) {
+        if let Some(shell) = &self.inner {
+            let zoom = context.zoom_factor().max(0.01);
+            let state = native_state(workspace.toolbar_state(), zoom, context.text_edit_focused());
+            shell.update_side_panes(
+                &state,
+                workspace
+                    .native_side_pane_widths()
+                    .map(|width| f64::from(width * zoom)),
+            );
+        }
+    }
+
     /// Jobs and the portable content may have changed capabilities this frame.
     pub(crate) fn after_frame(
         &mut self,

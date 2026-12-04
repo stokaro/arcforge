@@ -184,6 +184,10 @@ pub trait App {
     /// (A "viewport" in egui means an native OS window).
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut Frame);
 
+    /// Diagnostic callback around the root OpenGL swap on macOS.
+    #[cfg(all(feature = "glow", target_os = "macos"))]
+    fn trace_glow_present(&mut self, _ctx: &egui::Context, _before_swap: bool) {}
+
     /// Get a handle to the app.
     ///
     /// Can be used from web to interact or other external context.
