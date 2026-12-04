@@ -150,7 +150,7 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Pro
 | --- | --- | --- | --- |
 | detect | partial |  | Recognizes the signature of a standalone archive. |
 | list | partial |  | Plain and compressed headers with supported, unencrypted header codecs. |
-| metadata | partial |  | Names, types, sizes, modification times, and member CRCs where recorded. Solid blocks share packed bytes. |
+| metadata | partial |  | Names, types, sizes, modification times, member CRCs, and supported filters. Solid blocks share packed bytes. |
 | read_stream | partial |  | Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead. |
 | raw_extract | partial |  | Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. |
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
@@ -170,9 +170,9 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Pro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | partial | #78 | Length-preserving supported filters can follow the codec during decoding. |
-| lzma | partial | planned | #78 | Bounded dictionary and up to one supported filter during decoding. |
-| lzma2 | partial | partial | #78 | Bounded dictionary and up to one supported filter during decoding. |
+| stored | partial | partial | #78 | One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded. |
+| lzma | partial | planned | #78 | One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded. |
+| lzma2 | partial | partial | #78 | One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded. |
 
 ### gzip stream (`gzip`)
 
