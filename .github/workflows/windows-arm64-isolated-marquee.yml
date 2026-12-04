@@ -1,0 +1,85 @@
+name: Windows ARM64 marquee and animation on an isolated desktop
+
+on:
+  push:
+    branches: [probe/windows-arm64-compact-marquee]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: aarch64-pc-windows-msvc
+      TEST_SOURCE: 9bf9153f894aaf076bd348d7e03a79de3e50b123
+      PACKAGE_SOURCE: 23a6289a571a16a0957850cc9c660c50e4fd8999
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and verify the #489 Windows ARM64 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code $env:TEST_SOURCE HEAD -- apps crates vendor xtask Cargo.toml Cargo.lock scripts/check_windows_marquee.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The probe changed product source or the established observer.' }
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download 47381693292 -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Package download failed.' }
+          $zip = Join-Path $dist "$bundle.zip"
+          $evidence = Get-Content -LiteralPath (Join-Path $dist "$bundle.evidence.json") -Raw | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256) {
+            throw 'The Windows package hash does not match the recorded bundle.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $package = Join-Path $dist $bundle
+          $info = Get-Content -LiteralPath (Join-Path $package 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($info.source_commit -ne $env:PACKAGE_SOURCE -or $info.source_dirty -or $info.target -ne $env:TARGET) {
+            throw 'The Windows package does not match the pinned CI merge source.'
+          }
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $captureDirectory = Join-Path $target 'debug'
+          Move-Item -LiteralPath $package -Destination $captureDirectory
+          "ARCFORGE_MARQUEE_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay real marquee drags and both pane toggles
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'arm64-marquee'
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          Copy-Item -LiteralPath (Join-Path (Split-Path $env:ARCFORGE_MARQUEE_APP) 'BUILD-INFO.json') -Destination (Join-Path $output 'application-build-info.json')
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_marquee_desktop.ps1 `
+            -Application $env:ARCFORGE_MARQUEE_APP -Output $output
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log')
+            throw 'The native input probe reported a failure.'
+          }
+          $log = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
+          $report = Get-Content -LiteralPath (Join-Path $output 'capture/marquee.json') -Raw | ConvertFrom-Json
+          if ($log -notmatch 'Capture process is on the active test desktop' -or
+              $log -notmatch 'Original desktop restored' -or
+              $report.status -ne 'captured' -or -not $report.down -or -not $report.up -or
+              $report.pane_motion.Transitions.Count -ne 12 -or
+              $report.pane_motion.OriginalEnabled -ne $report.pane_motion.RestoredEnabled) {
+            throw "Could not verify both drags and the motion settings: $($report.reason) $($report.pane_motion_error)"
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "Windows ARM64 verified two real drag paths and 12 transitions across Files and Inspector, with the original system setting and desktop restored." -Encoding UTF8
+      - name: Upload native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-arm64-marquee-and-pane-motion
+          path: ${{ runner.temp }}/arm64-marquee/
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
