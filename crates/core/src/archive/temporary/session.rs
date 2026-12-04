@@ -107,10 +107,11 @@ pub struct Session {
     root_dir: Dir,
     name: String,
     path: PathBuf,
-    /// Released before the folder is removed: Windows refuses to remove a
-    /// folder while a handle to it is open.
-    dir: Option<Dir>,
-    lock: Option<std::fs::File>,
+    /// `None` once the session has ended. Taken, and closed, before the
+    /// folder is removed: Windows refuses to remove a folder while a handle
+    /// to it is open.
+    dir: Mutex<Option<Arc<Dir>>>,
+    lock: Mutex<Option<std::fs::File>>,
     next_copy: AtomicU64,
     held: AtomicU64,
     /// Copy folders that could not be removed; tried again at the end.
@@ -175,8 +176,8 @@ impl Session {
             root_dir,
             name,
             path,
-            dir: Some(dir),
-            lock: Some(lock),
+            dir: Mutex::new(Some(Arc::new(dir))),
+            lock: Mutex::new(Some(lock)),
             next_copy: AtomicU64::new(1),
             held: AtomicU64::new(0),
             leftovers: Mutex::new(Vec::new()),
@@ -201,10 +202,122 @@ impl Session {
         &self.root_dir
     }
 
-    pub(super) fn dir(&self) -> &Dir {
+    /// The open session folder, until the session ends.
+    pub(super) fn dir(&self) -> io::Result<Arc<Dir>> {
         self.dir
-            .as_ref()
-            .expect("the folder is open until the session ends")
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "the temporary session has ended")
+            })
+    }
+
+    /// Create the private folder `name` in the session folder, and return
+    /// both. The session cannot end meanwhile, so [`Self::end`] either
+    /// sees the new folder and keeps the session, or has ended it and the
+    /// creation fails: no folder is ever left in a session folder whose
+    /// marker is gone, where no later scan would find it.
+    pub(super) fn create_folder(&self, name: &str) -> io::Result<(Arc<Dir>, Dir)> {
+        let slot = self.dir.lock().unwrap_or_else(PoisonError::into_inner);
+        let parent = slot.clone().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "the temporary session has ended")
+        })?;
+        let folder = private::create_private(&parent, self.path(), name)?;
+        Ok((parent, folder))
+    }
+
+    /// Whether [`Self::end`] removed the session's folder.
+    pub fn has_ended(&self) -> bool {
+        self.dir
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_none()
+    }
+
+    /// End the session now, as dropping its last holder does, for a process
+    /// that quits or is about to exit on a signal while other holders may
+    /// remain. The folders that could not be removed earlier are tried
+    /// again; then, when the session holds nothing but its marker and lock,
+    /// the marker, the lock and the session's own folder are removed and
+    /// `true` is returned. A session that still holds a copy or a private
+    /// folder keeps all three, so a later end, the drop of its last holder
+    /// or the next startup scan deals with what it holds. Only this
+    /// session's folder is touched, through the handles it opened, and only
+    /// while the entry of that name in the recovery root is still it.
+    /// Ending an ended session returns `true` and does nothing.
+    pub fn end(&self) -> bool {
+        self.finish(true)
+    }
+
+    fn finish(&self, keep_open: bool) -> bool {
+        let mut slot = self.dir.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(dir) = slot.as_ref().map(Arc::clone) else {
+            return true;
+        };
+        let leftovers = std::mem::take(
+            &mut *self
+                .leftovers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        for name in leftovers {
+            if dir.remove_dir_all(&name).is_err() {
+                self.leave(name);
+            }
+        }
+        // A retained copy keeps the marker and the lock file, so the next
+        // session's scan offers it. The lock itself ends with this handle.
+        let retained = dir.entries().map_or(true, |entries| {
+            entries.flatten().any(|entry| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_none_or(|name| name != LOCK_FILE && name != MARKER_FILE)
+            })
+        });
+        if retained || !self.is_named_entry(&dir) {
+            if !keep_open {
+                *slot = None;
+            }
+            return false;
+        }
+        *slot = None;
+        let _ = dir.remove_file(MARKER_FILE);
+        drop(
+            self.lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take(),
+        );
+        let _ = dir.remove_file(LOCK_FILE);
+        drop(dir);
+        drop(slot);
+        self.root_dir.remove_dir(&self.name).is_ok()
+    }
+
+    /// Whether the entry named after this session in the recovery root is
+    /// still the folder this session opened, and not a link.
+    fn is_named_entry(&self, dir: &Dir) -> bool {
+        let Ok(named) = self.root_dir.symlink_metadata(&self.name) else {
+            return false;
+        };
+        if private::is_link(&named) || !named.is_dir() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use cap_std::fs::MetadataExt as _;
+            dir.dir_metadata()
+                .is_ok_and(|opened| (opened.dev(), opened.ino()) == (named.dev(), named.ino()))
+        }
+        #[cfg(not(unix))]
+        {
+            // Windows keeps a folder with an open handle from being
+            // renamed or replaced: the handle does not share deletion.
+            let _ = dir;
+            true
+        }
     }
 
     /// Whether `path` is inside the recovery root, such as a temporary
@@ -256,35 +369,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let Some(dir) = self.dir.take() else {
-            return;
-        };
-        let leftovers = std::mem::take(
-            self.leftovers
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        for name in leftovers {
-            let _ = dir.remove_dir_all(&name);
-        }
-        // A retained copy keeps the marker and the lock file, so the next
-        // session's scan offers it. The lock itself ends with this handle.
-        let retained = dir.entries().map_or(true, |entries| {
-            entries.flatten().any(|entry| {
-                entry
-                    .file_name()
-                    .to_str()
-                    .is_none_or(|name| name != LOCK_FILE && name != MARKER_FILE)
-            })
-        });
-        if retained {
-            return;
-        }
-        let _ = dir.remove_file(MARKER_FILE);
-        drop(self.lock.take());
-        let _ = dir.remove_file(LOCK_FILE);
-        drop(dir);
-        let _ = self.root_dir.remove_dir(&self.name);
+        self.finish(false);
     }
 }
 

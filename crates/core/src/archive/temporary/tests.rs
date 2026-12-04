@@ -1008,6 +1008,87 @@ fn a_private_folder_of_another_component_is_private_and_removed_with_its_files()
     assert!(!session_path.exists());
 }
 
+/// A process that exits while something still holds its session, such as
+/// the CLI on Ctrl+C, ends the session itself: the marker, the lock and the
+/// folder go, and the holders that remain find it ended.
+#[test]
+fn ending_a_session_removes_its_folder_while_holders_remain() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    let holder = Arc::clone(&session);
+    let path = session.path().to_path_buf();
+    let folder = session
+        .private_folder("spool", Sensitivity::Sensitive)
+        .unwrap();
+    drop(folder);
+    assert!(path.join(MARKER_FILE).exists() && path.join(LOCK_FILE).exists());
+    assert!(session.end());
+    assert!(!path.exists());
+    assert!(holder.has_ended());
+    assert!(
+        holder
+            .private_folder("spool", Sensitivity::Ordinary)
+            .is_err()
+    );
+    // Ending again and dropping the holders change nothing.
+    assert!(holder.end());
+    drop(session);
+    drop(holder);
+    assert_eq!(fs::read_dir(scratch.root()).unwrap().count(), 0);
+}
+
+/// A session that still holds a private folder keeps its marker and lock,
+/// and goes on working, so nothing it holds is left without its marker.
+#[test]
+fn ending_keeps_a_session_that_still_holds_a_folder() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    let path = session.path().to_path_buf();
+    let folder = session
+        .private_folder("spool", Sensitivity::Sensitive)
+        .unwrap();
+    fs::write(folder.path().join(SECRET_NAME), b"decrypted").unwrap();
+    assert!(!session.end());
+    assert!(path.join(MARKER_FILE).exists() && path.join(LOCK_FILE).exists());
+    assert!(!session.has_ended());
+    let another = session
+        .private_folder("spool", Sensitivity::Ordinary)
+        .unwrap();
+    drop(another);
+    drop(folder);
+    assert!(session.end());
+    assert!(!path.exists());
+}
+
+/// Ending removes only the folder the session opened: one put in its place
+/// under the same name is left alone.
+#[cfg(unix)]
+#[test]
+fn ending_never_removes_a_folder_that_replaced_the_session() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    let path = session.path().to_path_buf();
+    let moved = scratch.0.join("moved");
+    fs::rename(&path, &moved).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(!session.end());
+    assert!(path.is_dir(), "the folder in its place was removed");
+    assert!(moved.join(MARKER_FILE).exists());
+    drop(session);
+    assert!(path.is_dir());
+}
+
+/// An ended session refuses new work, so `process_session` starts a new
+/// one rather than handing it out again.
+#[test]
+fn an_ended_session_refuses_new_work() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    assert!(session.end());
+    assert!(session.has_ended());
+    assert!(session.dir().is_err());
+}
+
 #[test]
 fn the_process_session_is_shared_while_it_is_held() {
     let first = process_session().unwrap();

@@ -376,8 +376,8 @@ fn a_zip_open_and_a_scan_say_how_many_bytes_they_read() {
 static SPILLS: Mutex<()> = Mutex::new(());
 
 /// The private folders of the process session that hold a copy of a ZIP
-/// directory, with the names of the files in each besides its record.
-fn spill_folders() -> Vec<Vec<String>> {
+/// directory.
+fn spill_folder_paths() -> Vec<std::path::PathBuf> {
     let session = crate::archive::temporary::process_session().unwrap();
     let mut folders = Vec::new();
     for entry in fs::read_dir(session.path()).unwrap() {
@@ -386,16 +386,27 @@ fn spill_folders() -> Vec<Vec<String>> {
             continue;
         };
         if record.contains("zip-directory") {
-            let mut files: Vec<String> = fs::read_dir(&path)
+            folders.push(path);
+        }
+    }
+    folders
+}
+
+/// The private folders of the process session that hold a copy of a ZIP
+/// directory, with the names of the files in each besides its record.
+fn spill_folders() -> Vec<Vec<String>> {
+    spill_folder_paths()
+        .iter()
+        .map(|path| {
+            let mut files: Vec<String> = fs::read_dir(path)
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
                 .filter(|name| name != "work.json")
                 .collect();
             files.sort();
-            folders.push(files);
-        }
-    }
-    folders
+            files
+        })
+        .collect()
 }
 
 /// Spill directories over `bytes` on this thread until the value drops.
@@ -477,6 +488,52 @@ fn a_directory_copy_keeps_the_free_space_reserve_and_leaves_nothing() {
         "{opened:?}"
     );
     assert!(spill_folders().is_empty());
+}
+
+/// A process ending on a signal removes the private copies it holds, and
+/// with them the folder of a directory copy, so the CLI can then remove its
+/// session folder too.
+#[test]
+fn the_directory_copy_is_removed_with_the_private_copies() {
+    let _serial = SPILLS.lock().unwrap_or_else(|error| error.into_inner());
+    let file = TempArchive::new(b"");
+    write_many_entries(&file.path, 5_000, 0).unwrap();
+    let _spill = SpillAt::set(64 * 1024);
+    let removed = Arc::new(Mutex::new(Vec::new()));
+    let sink = {
+        let removed = Arc::clone(&removed);
+        OpenProgressSink::new(move |sample| {
+            let mut removed = removed.lock().unwrap();
+            if sample.phase == OpenPhase::Reading
+                && sample.total_entries.is_none()
+                && removed.is_empty()
+            {
+                for path in spill_folder_paths() {
+                    let listed = crate::archive::source::remove_listed_at(&path);
+                    removed.push((listed, path.exists()));
+                }
+            }
+        })
+    };
+    let opened = open_archive_with_progress(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    );
+    let removed = removed.lock().unwrap();
+    assert_eq!(removed.len(), 1, "{removed:?}");
+    assert!(removed[0].0, "the directory copy's folder was not listed");
+    // Unix removes the folder at once; the copy has no name there, and
+    // the open goes on with its handle. Windows keeps a folder whose file
+    // is open, and offers it after the process ends.
+    if cfg!(unix) {
+        assert!(!removed[0].1, "the folder was left");
+        opened.unwrap();
+        assert!(spill_folders().is_empty());
+    }
 }
 
 #[test]

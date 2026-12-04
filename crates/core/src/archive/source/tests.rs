@@ -874,16 +874,19 @@ fn a_spool_is_private_bounded_and_removed() {
 
     // Writing past the spool limit fails and leaves nothing behind.
     let mut writer = SpoolWriter::create(&budget, "../../escape", None, 16).unwrap();
-    let directory = writer.folder().path().to_owned();
+    let directory = writer.folder().as_ref().unwrap().path().to_owned();
     assert!(writer.path.starts_with(&directory));
     assert_eq!(writer.path.file_name().unwrap(), "escape");
     // A private folder of the process session, recorded as one that may
     // hold decrypted data, so a recovery scan never lists its file.
     let session = crate::archive::temporary::process_session().unwrap();
-    assert!(Arc::ptr_eq(writer.folder().session(), &session));
+    assert!(Arc::ptr_eq(
+        writer.folder().as_ref().unwrap().session(),
+        &session
+    ));
     assert_eq!(directory.parent(), Some(session.path()));
     assert_eq!(
-        writer.folder().sensitivity(),
+        writer.folder().as_ref().unwrap().sensitivity(),
         crate::archive::temporary::Sensitivity::Sensitive
     );
     let record = fs::read_to_string(directory.join("work.json")).unwrap();

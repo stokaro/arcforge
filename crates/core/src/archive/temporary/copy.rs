@@ -203,7 +203,7 @@ impl Session {
         let name = (!sensitive).then(|| listed.name.display.clone());
 
         let directory = self.next_copy_name();
-        let folder = private::create_private(self.dir(), self.path(), &directory)?;
+        let (parent, folder) = self.create_folder(&directory)?;
         let destination = self.path().join(&directory).join(PAYLOAD_DIR);
         let outcome = extract_archive(
             snapshot,
@@ -253,7 +253,7 @@ impl Session {
         drop(folder);
         let error =
             failure.unwrap_or_else(|| ArchiveError::Io("temporary extraction failed".into()));
-        match self.dir().remove_dir_all(&directory) {
+        match parent.remove_dir_all(&directory) {
             Ok(()) => Err(error),
             Err(cleanup) => {
                 self.leave(directory);
@@ -276,7 +276,7 @@ impl Session {
         name: Option<String>,
         origin: CopyOrigin,
     ) -> io::Result<CopyRecord> {
-        let written = observe(self.dir(), &Path::new(directory).join(relative), true)?;
+        let written = observe(&*self.dir()?, &Path::new(directory).join(relative), true)?;
         let record = CopyRecord {
             format: RECORD_FORMAT,
             sensitive,
@@ -460,7 +460,7 @@ impl TemporaryCopy {
     /// file identity and, for a file up to 512 MiB, its SHA-256. Blocking.
     pub fn state(&self) -> io::Result<CopyState> {
         compare(
-            self.session.dir(),
+            &*self.session.dir()?,
             &self.payload(),
             &self.details.record.written,
             true,
@@ -493,7 +493,10 @@ impl TemporaryCopy {
     }
 
     fn remove_files(&mut self) -> Result<(), RemoveFailure> {
-        let dir = self.session.dir();
+        let dir = self
+            .session
+            .dir()
+            .map_err(|error| RemoveFailure::of(&error))?;
         // The payload goes first: if another application holds it, the
         // record stays and the copy can still be recovered.
         match dir.remove_file_or_symlink(self.payload()) {
@@ -529,9 +532,7 @@ impl TemporaryCopy {
         };
         match moved {
             Ok(()) => {
-                if self.session.dir().remove_dir_all(&self.directory).is_err() {
-                    self.session.leave(self.directory.clone());
-                }
+                self.remove_folder();
                 self.finish();
                 Ok(destination.to_path_buf())
             }
@@ -549,7 +550,7 @@ impl TemporaryCopy {
         let placed = self
             .session
             .dir()
-            .open_dir_nofollow(&self.directory)
+            .and_then(|dir| dir.open_dir_nofollow(&self.directory))
             .and_then(|copy_folder| {
                 let relative = self.details.relative.clone();
                 place_new(
@@ -562,9 +563,7 @@ impl TemporaryCopy {
             });
         match placed {
             Ok(path) => {
-                if self.session.dir().remove_dir_all(&self.directory).is_err() {
-                    self.session.leave(self.directory.clone());
-                }
+                self.remove_folder();
                 self.finish();
                 Ok(path)
             }
@@ -580,10 +579,21 @@ impl TemporaryCopy {
         self.retain_files()
     }
 
+    /// Remove the copy's folder, or leave it for the end of the session.
+    fn remove_folder(&self) {
+        let removed = self
+            .session
+            .dir()
+            .and_then(|dir| dir.remove_dir_all(&self.directory));
+        if removed.is_err() {
+            self.session.leave(self.directory.clone());
+        }
+    }
+
     fn retain_files(&mut self) -> io::Result<()> {
         self.details.record.retained = true;
         self.finish();
-        let folder = self.session.dir().open_dir_nofollow(&self.directory)?;
+        let folder = self.session.dir()?.open_dir_nofollow(&self.directory)?;
         let bytes = serde_json::to_vec_pretty(&self.details.record).map_err(io::Error::other)?;
         write_atomic(&folder, RECORD_FILE, &bytes)
     }
@@ -597,12 +607,11 @@ impl Drop for TemporaryCopy {
         // Without a decision, only what can be read again from the archive
         // is removed. Size, time and identity decide; hashing a large file
         // here could hold up the exit.
-        let removable = match compare(
-            self.session.dir(),
-            &self.payload(),
-            &self.details.record.written,
-            false,
-        ) {
+        let removable = match self
+            .session
+            .dir()
+            .and_then(|dir| compare(&dir, &self.payload(), &self.details.record.written, false))
+        {
             Ok(CopyState::Missing) => true,
             Ok(CopyState::Unmodified) => self.source_present(),
             _ => false,

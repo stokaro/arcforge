@@ -91,6 +91,8 @@ enum Job {
     Scan(Arc<Session>),
     Recover(Recovery, PathBuf),
     Discard(Recovery),
+    /// Quitting released every copy: end the session.
+    End(Arc<Session>),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -122,6 +124,7 @@ enum Reply {
     Discarded {
         failed: Vec<String>,
     },
+    Ended,
 }
 
 fn run(job: Job) -> Reply {
@@ -197,6 +200,10 @@ fn run(job: Job) -> Reply {
             }
             return Reply::Discarded { failed };
         }
+        Job::End(session) => {
+            session.end();
+            return Reply::Ended;
+        }
     };
     Reply::Handled(why, operation, handled)
 }
@@ -230,6 +237,8 @@ enum Exit {
     Requested,
     /// Every copy was released; quitting waits for the answers.
     Releasing,
+    /// The session is ending: its folder, marker and lock go.
+    Ending,
     /// Nothing is left: the window may close.
     Done,
 }
@@ -274,10 +283,36 @@ impl Default for TemporaryWork {
 }
 
 impl TemporaryWork {
+    /// Quitting has released every copy: end this window's session in the
+    /// background, through the same path the CLI uses on Ctrl+C, so its
+    /// folder, marker and lock go now rather than whenever the process
+    /// drops the last holder, which an app that quits may never do. A
+    /// session that still holds a retained copy or a private folder keeps
+    /// them for the next start. True when nothing is left to wait for.
+    fn end_session(&mut self) -> bool {
+        match &self.session {
+            Some(Ok(session)) if !session.has_ended() => {
+                let session = Arc::clone(session);
+                self.exit = Exit::Ending;
+                self.spawn(Job::End(session));
+                false
+            }
+            _ => {
+                self.exit = Exit::Done;
+                true
+            }
+        }
+    }
+
     /// This window's session, started on first use. A session that could
     /// not start is reported each time a copy is asked for, and nothing is
     /// written outside a private folder.
     pub(super) fn session(&mut self) -> Result<Arc<Session>, String> {
+        // A window that goes on after quitting ended its session starts a
+        // new one.
+        if matches!(&self.session, Some(Ok(session)) if session.has_ended()) {
+            self.session = None;
+        }
         let root = &self.root;
         self.session
             .get_or_insert_with(|| {
@@ -693,7 +728,7 @@ impl ArchiveWorkspace {
         match self.temporary.exit {
             Exit::Done => return false,
             Exit::Idle => self.temporary.exit = Exit::Requested,
-            Exit::Requested | Exit::Releasing => {}
+            Exit::Requested | Exit::Releasing | Exit::Ending => {}
         }
         self.poll_temporary_replies();
         self.advance_exit();
@@ -717,8 +752,7 @@ impl ArchiveWorkspace {
                 // Found work stays locked by nobody; the next start offers it.
                 work.recovery = None;
                 if copies.is_empty() {
-                    work.exit = Exit::Done;
-                    return true;
+                    return work.end_session();
                 }
                 work.exit = Exit::Releasing;
                 work.spawn(Job::Release(Why::Exit, copies));
@@ -732,6 +766,17 @@ impl ArchiveWorkspace {
                 {
                     return false;
                 }
+                if !work.copies.is_empty() {
+                    work.exit = Exit::Requested;
+                    return false;
+                }
+                work.end_session()
+            }
+            Exit::Ending => {
+                if work.running > 0 {
+                    return false;
+                }
+                // A copy handed over meanwhile lives in a new session.
                 if !work.copies.is_empty() {
                     work.exit = Exit::Requested;
                     return false;
@@ -812,6 +857,7 @@ impl ArchiveWorkspace {
                     ));
                 }
             }
+            Reply::Ended => {}
             Reply::Discarded { failed } => {
                 if let Some(first) = failed.first() {
                     self.error = Some(format!(

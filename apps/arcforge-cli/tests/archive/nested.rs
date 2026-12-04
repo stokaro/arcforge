@@ -400,51 +400,63 @@ fn sparse_zip(path: &Path, name: &str, length: u32) {
     file.write_all(&end).unwrap();
 }
 
-/// Ctrl+C while an `--inner` entry is being copied removes the private copy
-/// and its folder, and the command still ends by the signal, which a shell
-/// reports as exit status 130.
+/// The folders of the temporary sessions under `temporary`, a `TMPDIR` of
+/// the test's own: `<TMPDIR>/arcforge-<uid>/session-<id>`. Every one there
+/// belongs to the command the test ran.
+fn session_folders(temporary: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for root in fs::read_dir(temporary).unwrap().flatten() {
+        for session in fs::read_dir(root.path()).into_iter().flatten().flatten() {
+            found.push(session.path());
+        }
+    }
+    found
+}
+
+/// The private folders of those sessions, where a copy lives:
+/// `<session>/work-<n>/inner.zip`.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
-fn an_interrupt_removes_the_private_copy_and_ends_by_the_signal() {
-    use std::os::unix::process::ExitStatusExt as _;
+fn work_folders(temporary: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for session in session_folders(temporary) {
+        for folder in fs::read_dir(session).into_iter().flatten().flatten() {
+            if folder.file_name().to_string_lossy().starts_with("work-") {
+                found.push(folder.path());
+            }
+        }
+    }
+    found
+}
+
+/// Start listing `--inner 0` of a 1 GiB sparse entry with `temporary` as
+/// `TMPDIR`, send `signal` once its private copy has started, and return
+/// how the command ended.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn signal_during_copy(
+    fixture: &Fixture,
+    temporary: &Path,
+    signal: rustix::process::Signal,
+) -> std::process::ExitStatus {
     use std::time::{Duration, Instant};
 
-    let fixture = Fixture::new();
-    let temporary = fixture.0.join("tmp");
-    fs::create_dir(&temporary).unwrap();
-    let outer = fixture.0.join("outer.zip");
+    let outer = fixture.0.join("sparse.zip");
     sparse_zip(&outer, "inner.zip", 1 << 30);
     let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
         .arg("list")
         .arg(&outer)
         .args(["--inner", "0", "--json"])
-        .env("TMPDIR", &temporary)
+        .env("TMPDIR", temporary)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    // The copy lives in a private folder of the process session:
-    // <TMPDIR>/arcforge-<uid>/session-<id>/work-<n>/inner.zip.
-    let work_folders = |temporary: &Path| -> Vec<PathBuf> {
-        let mut found = Vec::new();
-        for root in fs::read_dir(temporary).unwrap().flatten() {
-            for session in fs::read_dir(root.path()).into_iter().flatten().flatten() {
-                for folder in fs::read_dir(session.path()).into_iter().flatten().flatten() {
-                    if folder.file_name().to_string_lossy().starts_with("work-") {
-                        found.push(folder.path());
-                    }
-                }
-            }
-        }
-        found
-    };
     let copying = |temporary: &Path| {
         work_folders(temporary)
             .iter()
             .any(|folder| fs::metadata(folder.join("inner.zip")).is_ok_and(|data| data.len() > 0))
     };
     let deadline = Instant::now() + Duration::from_secs(120);
-    while !copying(&temporary) {
+    while !copying(temporary) {
         if let Some(status) = child.try_wait().unwrap() {
             let mut stderr = String::new();
             std::io::Read::read_to_string(child.stderr.as_mut().unwrap(), &mut stderr).unwrap();
@@ -453,16 +465,72 @@ fn an_interrupt_removes_the_private_copy_and_ends_by_the_signal() {
         assert!(Instant::now() < deadline, "no private copy appeared");
         std::thread::sleep(Duration::from_millis(2));
     }
-    rustix::process::kill_process(
-        rustix::process::Pid::from_child(&child),
-        rustix::process::Signal::INT,
-    )
-    .unwrap();
-    let status = child.wait().unwrap();
+    rustix::process::kill_process(rustix::process::Pid::from_child(&child), signal).unwrap();
+    child.wait().unwrap()
+}
+
+/// Ctrl+C while an `--inner` entry is being copied removes the private copy
+/// and its folder, and the command still ends by the signal, which a shell
+/// reports as exit status 130.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn an_interrupt_removes_the_private_copy_and_ends_by_the_signal() {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let fixture = Fixture::new();
+    let temporary = fixture.0.join("tmp");
+    fs::create_dir(&temporary).unwrap();
+    let status = signal_during_copy(&fixture, &temporary, rustix::process::Signal::INT);
     assert_eq!(status.signal(), Some(2), "{status}");
     assert_eq!(
         work_folders(&temporary),
         Vec::<PathBuf>::new(),
         "a private copy was left behind"
     );
+}
+
+/// A command leaves no folder of its own in the recovery root: not when it
+/// ends normally after an `--inner` copy, not on Ctrl+C and not on
+/// SIGTERM. The session's marker, lock and folder go once its copies are
+/// gone, so a user who only runs the CLI collects nothing there.
+#[test]
+fn a_command_leaves_no_session_folder_whether_it_ends_or_is_stopped() {
+    let fixture = Fixture::new();
+    let outer = nested_fixture(&fixture);
+    let temporary = fixture.0.join("tmp-finished");
+    fs::create_dir(&temporary).unwrap();
+    let listing = success(cli("list", &outer, &["--json"]));
+    let inner = entry_id(&listing, "inner.zip").to_string();
+    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("list")
+        .arg(&outer)
+        .args(["--json", "--inner", &inner])
+        .env("TMPDIR", &temporary)
+        .env("TMP", &temporary)
+        .env("TEMP", &temporary)
+        .output()
+        .unwrap();
+    let nested = success(output);
+    entry_id(&nested, "deep.txt");
+    // The copy was made in this recovery root, and nothing of it is left.
+    assert_eq!(fs::read_dir(&temporary).unwrap().count(), 1);
+    assert_eq!(session_folders(&temporary), Vec::<PathBuf>::new());
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    for (signal, number) in [
+        (rustix::process::Signal::INT, 2),
+        (rustix::process::Signal::TERM, 15),
+    ] {
+        use std::os::unix::process::ExitStatusExt as _;
+
+        let temporary = fixture.0.join(format!("tmp-{number}"));
+        fs::create_dir(&temporary).unwrap();
+        let status = signal_during_copy(&fixture, &temporary, signal);
+        assert_eq!(status.signal(), Some(number), "{status}");
+        assert_eq!(
+            session_folders(&temporary),
+            Vec::<PathBuf>::new(),
+            "the session of the stopped command was left behind"
+        );
+    }
 }

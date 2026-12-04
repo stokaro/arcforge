@@ -6,8 +6,9 @@ use std::time::Instant;
 use cap_std::fs::OpenOptions;
 
 use super::super::free_space::{check_needed, volume_space};
+use super::super::source::ListedFolder;
 use super::super::source::{ReadMeter, SourceWindow};
-use super::super::temporary::{PrivateFolder, Sensitivity, process_session};
+use super::super::temporary::{PrivateFolder, Sensitivity};
 use super::super::{ArchiveError, ArchiveLimits, CancellationToken};
 
 const READ_CHUNK: usize = 64 * 1024;
@@ -60,6 +61,8 @@ enum FrozenBytes {
     /// In a private folder of the session, which only this user can open,
     /// and removed with the folder when this drops: when the open has read
     /// the directory, and on every failure. No other handle can open it.
+    /// The folder is listed with the private copies, so a process ending
+    /// on a signal removes it too.
     Spilled {
         // Declared before the folder, so the file closes before the folder
         // is removed: Windows refuses to remove an open file.
@@ -67,7 +70,7 @@ enum FrozenBytes {
         len: u64,
         window_start: u64,
         window: Vec<u8>,
-        _folder: PrivateFolder,
+        _folder: ListedFolder,
     },
 }
 
@@ -268,10 +271,8 @@ impl BudgetReader {
         progress: &dyn Fn(u64, u64),
     ) -> Result<FrozenBytes, ArchiveError> {
         let size = self.len - start;
-        let folder = process_session()
-            .map_err(|error| ArchiveError::Io(error.to_string()))?
-            .private_folder("zip-directory", Sensitivity::Ordinary)?;
-        let mut file = spill_file(&folder)?;
+        let (folder, mut file) =
+            ListedFolder::create("zip-directory", Sensitivity::Ordinary, spill_file)?;
         check_needed(volume_space(&file), size)?;
         self.seek(SeekFrom::Start(start))?;
         let mut piece = vec![0; FREEZE_PIECE];

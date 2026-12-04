@@ -2,13 +2,36 @@
 //! private copy behind (#53).
 //!
 //! An `--inner` entry, or an archive read from a window of a larger file,
-//! is decoded into a private temporary copy that the command removes when
-//! it ends. A signal would end the process before that, so the handler
-//! installed here removes every copy first, holds back new ones, and then
-//! ends the process the way the signal would have: on Unix by the signal
-//! itself, which a shell reports as 130 for Ctrl+C and 143 for SIGTERM, and
-//! on Windows with exit code 130. A copy left by a process killed outright
-//! is removed by the next start, by its `arcforge-spool-` folder prefix.
+//! is decoded into a private temporary copy, in a folder of the process's
+//! temporary session (#39), that the command removes when it ends. A
+//! signal would end the process before that, so the handler installed here
+//! removes every copy first, holds back new ones, removes the session's own
+//! folder, and then ends the process the way the signal would have: on Unix
+//! by the signal itself, which a shell reports as 130 for Ctrl+C and 143
+//! for SIGTERM, and on Windows with exit code 130. [`finish`] does the same
+//! when a command ends normally. What a process killed outright leaves is
+//! offered for deletion by the desktop's next start.
+
+use arcforge_core::archive::source::{PrivateCopiesRemoved, remove_private_copies};
+use arcforge_core::archive::temporary::end_process_session;
+
+/// Remove this process's private copies and then its session folder, its
+/// marker and its lock. The guard holds back new copies while it lives.
+/// Only this process's own session is touched; one that still holds
+/// something keeps its folder for the next startup scan.
+fn remove_session() -> PrivateCopiesRemoved {
+    let held = remove_private_copies();
+    end_process_session();
+    held
+}
+
+/// Leave nothing in the temporary folder when a command ends normally.
+/// Every snapshot is gone by then, so this usually finds nothing to do; it
+/// does not hold back new copies afterwards, so a later signal still ends
+/// the process at once.
+pub fn finish() {
+    drop(remove_session());
+}
 
 /// Install the handler. Without it the process still ends on the signal;
 /// it only cannot remove its copies first.
@@ -36,7 +59,7 @@ pub fn install() {
                 return;
             }
             let signal = i32::try_from(signal.load(Ordering::Acquire)).unwrap_or(SIGTERM);
-            let _held = arcforge_core::archive::source::remove_private_copies();
+            let _held = remove_session();
             let _ = signal_hook::low_level::emulate_default_handler(signal);
             std::process::exit(128 + signal);
         });
@@ -72,7 +95,7 @@ pub fn install() {
 #[cfg(windows)]
 pub fn install() {
     let _ = arcforge_platform_fs::on_console_interrupt(|| {
-        let _held = arcforge_core::archive::source::remove_private_copies();
+        let _held = remove_session();
         std::process::exit(130);
     });
 }

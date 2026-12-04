@@ -43,8 +43,8 @@ use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError};
 
 use same_file::Handle;
 use serde::Serialize;
@@ -445,8 +445,13 @@ pub struct Spool {
     _held: Reservation,
     /// Last, so the file's handles are closed before the folder is
     /// removed: Windows refuses to remove an open file.
-    _folder: PrivateFolder,
+    _folder: SharedFolder,
 }
+
+/// A copy's private folder, shared with the list of live copies so that a
+/// process ending on a signal can remove the folder, and close its handle,
+/// while the copy still exists. Dropping the folder removes it.
+type SharedFolder = Arc<std::sync::Mutex<Option<PrivateFolder>>>;
 
 impl fmt::Debug for Spool {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -474,8 +479,11 @@ pub struct SpoolWriter {
     /// asked.
     unchecked: u64,
     progress: OpenProgressSink,
+    /// The system temporary folder that holds the recovery root: the
+    /// folder the user can free space in.
+    temporary: PathBuf,
     /// `None` once the spool took it over; after `file`, see [`Spool`].
-    folder: Option<PrivateFolder>,
+    folder: Option<SharedFolder>,
 }
 
 impl fmt::Debug for SpoolWriter {
@@ -513,6 +521,14 @@ impl SpoolWriter {
             let file = create_private_file(&path)?;
             Ok((folder, path, file))
         })?;
+        let temporary = {
+            let guard = folder.lock().unwrap_or_else(PoisonError::into_inner);
+            let root = guard.as_ref().map(|folder| folder.session().root());
+            root.and_then(Path::parent)
+                .or(root)
+                .unwrap_or(&path)
+                .to_owned()
+        };
         let writer = Self {
             budget: budget.clone(),
             path,
@@ -524,6 +540,7 @@ impl SpoolWriter {
             crc: crc32fast::Hasher::new(),
             unchecked: 0,
             progress: OpenProgressSink::default(),
+            temporary,
             folder: Some(folder),
         };
         // A copy the recorded size already shows would not fit is refused
@@ -549,12 +566,8 @@ impl SpoolWriter {
             None => space.available < space.reserve,
         };
         if short {
-            // The system temporary folder that holds the recovery root:
-            // the folder the user can free space in.
-            let root = self.folder.as_ref().map(|folder| folder.session().root());
-            let folder = root.and_then(Path::parent).or(root).unwrap_or(&self.path);
             return Err(ArchiveError::SpoolSpace {
-                folder: folder.to_string_lossy().into_owned(),
+                folder: self.temporary.to_string_lossy().into_owned(),
                 available: space.available,
                 needed,
                 reserve: space.reserve,
@@ -580,8 +593,12 @@ impl SpoolWriter {
     }
 
     #[cfg(test)]
-    pub(super) fn folder(&self) -> &PrivateFolder {
-        self.folder.as_ref().expect("the writer holds its folder")
+    pub(super) fn folder(&self) -> std::sync::MutexGuard<'_, Option<PrivateFolder>> {
+        self.folder
+            .as_ref()
+            .expect("the writer holds its folder")
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Give the private copy `mark`, the enclosing file's "downloaded from
@@ -927,10 +944,11 @@ fn create_private_file(path: &Path) -> io::Result<File> {
 /// Remove every private copy this process still holds, with its folder,
 /// for a process that is about to exit on a signal, such as Ctrl-C in the
 /// CLI, so a partial or decrypted copy does not outlive it; the copies'
-/// owners are not told. While the returned guard is held no new copy can
-/// be made, so a process that exits holding it leaves none behind. The
-/// session's own folder stays; the next startup scan removes an abandoned
-/// session that holds nothing.
+/// owners are not told. Each folder is dropped, which closes its handle and
+/// removes it through the session. While the returned guard is held no new
+/// copy can be made, so a process that exits holding it leaves none behind.
+/// End the session afterwards with
+/// [`end_process_session`](super::temporary::end_process_session).
 pub fn remove_private_copies() -> PrivateCopiesRemoved {
     let mut copies = live::lock();
     remove_listed(std::mem::take(&mut *copies));
@@ -940,15 +958,67 @@ pub fn remove_private_copies() -> PrivateCopiesRemoved {
 /// Holds back new private copies; see [`remove_private_copies`].
 #[must_use = "new copies can be made again once this is dropped"]
 pub struct PrivateCopiesRemoved {
-    _copies: std::sync::MutexGuard<'static, Vec<(PathBuf, PathBuf)>>,
+    _copies: std::sync::MutexGuard<'static, Vec<(PathBuf, SharedFolder)>>,
 }
 
-fn remove_listed(copies: Vec<(PathBuf, PathBuf)>) {
-    for (path, folder) in copies {
-        let _ = std::fs::remove_file(&path);
-        // The folder also holds its record; it is a private folder of this
-        // process's session, and removing it does not follow links.
-        let _ = std::fs::remove_dir_all(&folder);
+/// A private folder of the process session for other work that a process
+/// ending on a signal must not leave behind, such as the copy of a large
+/// ZIP directory. It is listed with the private copies, so
+/// [`remove_private_copies`] removes it too, and so the CLI's session folder
+/// can go after an interrupt. Dropping it removes the folder.
+#[derive(Debug)]
+pub(in crate::archive) struct ListedFolder {
+    path: PathBuf,
+    _folder: SharedFolder,
+}
+
+impl ListedFolder {
+    /// Create a folder for `purpose` and, in it, what `make` creates, both
+    /// under the lock of the list.
+    pub(in crate::archive) fn create<T>(
+        purpose: &str,
+        sensitivity: Sensitivity,
+        make: impl FnOnce(&PrivateFolder) -> io::Result<T>,
+    ) -> Result<(Self, T), ArchiveError> {
+        let (folder, path, made) = live::create(|| {
+            let session = super::temporary::process_session()
+                .map_err(|error| ArchiveError::Io(format!("no private folder: {error}")))?;
+            let folder = session.private_folder(purpose, sensitivity)?;
+            // Dropping the folder on a failure removes it.
+            let made = make(&folder)?;
+            let path = folder.path().to_owned();
+            Ok((folder, path, made))
+        })?;
+        Ok((
+            Self {
+                path,
+                _folder: folder,
+            },
+            made,
+        ))
+    }
+}
+
+impl Drop for ListedFolder {
+    fn drop(&mut self) {
+        // The folder, dropped after this, is removed with its last holder.
+        live::forget(&self.path);
+    }
+}
+
+/// Remove the listed copy or folder at `path` as [`remove_private_copies`]
+/// does, without holding back other copies; true when it was listed.
+#[cfg(test)]
+pub(in crate::archive) fn remove_listed_at(path: &Path) -> bool {
+    let taken = live::take(|listed| listed == path);
+    let listed = !taken.is_empty();
+    remove_listed(taken);
+    listed
+}
+
+fn remove_listed(copies: Vec<(PathBuf, SharedFolder)>) {
+    for (_, folder) in copies {
+        drop(folder.lock().unwrap_or_else(PoisonError::into_inner).take());
     }
 }
 
@@ -956,36 +1026,48 @@ fn remove_listed(copies: Vec<(PathBuf, PathBuf)>) {
 /// created and listed under the same lock, so whoever removes the listed
 /// copies while holding it misses none.
 mod live {
-    use std::fs::File;
     use std::path::{Path, PathBuf};
-    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
     use super::super::ArchiveError;
     use super::super::temporary::PrivateFolder;
+    use super::SharedFolder;
 
-    static COPIES: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+    static COPIES: Mutex<Vec<(PathBuf, SharedFolder)>> = Mutex::new(Vec::new());
 
-    pub(super) fn lock() -> MutexGuard<'static, Vec<(PathBuf, PathBuf)>> {
+    pub(super) fn lock() -> MutexGuard<'static, Vec<(PathBuf, SharedFolder)>> {
         COPIES.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Create a copy's folder and file with `make` and list them.
-    pub(super) fn create(
-        make: impl FnOnce() -> Result<(PrivateFolder, PathBuf, File), ArchiveError>,
-    ) -> Result<(PrivateFolder, PathBuf, File), ArchiveError> {
+    /// Create a folder and what is in it with `make` and list the folder
+    /// under `path`.
+    pub(super) fn create<T>(
+        make: impl FnOnce() -> Result<(PrivateFolder, PathBuf, T), ArchiveError>,
+    ) -> Result<(SharedFolder, PathBuf, T), ArchiveError> {
         let mut copies = lock();
-        let (folder, path, file) = make()?;
-        copies.push((path.clone(), folder.path().to_owned()));
-        Ok((folder, path, file))
+        let (folder, path, made) = make()?;
+        let folder = Arc::new(Mutex::new(Some(folder)));
+        copies.push((path.clone(), Arc::clone(&folder)));
+        Ok((folder, path, made))
     }
 
     pub(super) fn forget(path: &Path) {
-        lock().retain(|(copy, _)| copy != path);
+        // Dropped after the lock is released: dropping the last holder of
+        // a folder removes it.
+        let forgotten: Vec<_> = {
+            let mut copies = lock();
+            let (forgotten, kept) = std::mem::take(&mut *copies)
+                .into_iter()
+                .partition(|(copy, _)| copy == path);
+            *copies = kept;
+            forgotten
+        };
+        drop(forgotten);
     }
 
     /// Forget and return the copies `select` picks.
     #[cfg(test)]
-    pub(super) fn take(select: impl Fn(&Path) -> bool) -> Vec<(PathBuf, PathBuf)> {
+    pub(super) fn take(select: impl Fn(&Path) -> bool) -> Vec<(PathBuf, SharedFolder)> {
         let mut copies = lock();
         let (taken, kept) = std::mem::take(&mut *copies)
             .into_iter()

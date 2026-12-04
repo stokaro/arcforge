@@ -296,6 +296,7 @@ fn main() -> ExitCode {
     }
     let mut stdout = io::stdout().lock();
     let output = run(&args, &mut stdout);
+    interrupt::finish();
     let result = if output.code == 0 {
         stdout.write_all(output.text.as_bytes())
     } else {

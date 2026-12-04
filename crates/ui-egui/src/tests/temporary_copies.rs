@@ -323,6 +323,32 @@ fn an_unchanged_copy_is_removed_when_arcforge_quits() {
     assert!(asked.lock().unwrap().is_empty());
 }
 
+/// Quitting ends the session itself once its copies are released, through
+/// the same path the CLI uses on Ctrl+C: the session's folder, marker and
+/// lock are gone while the window still holds the session, so an app that
+/// ends without dropping it leaves nothing behind.
+#[test]
+fn quitting_removes_the_session_folder_while_the_window_still_holds_it() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let sessions = fixture.directory.join("sessions");
+    let session_folder = path
+        .ancestors()
+        .find(|folder| folder.parent() == Some(sessions.as_path()))
+        .unwrap()
+        .to_path_buf();
+    assert!(session_folder.join("session.json").exists());
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    assert!(workspace.temporary.exit_done());
+    assert!(!session_folder.exists(), "the session folder was left");
+    assert_eq!(fs::read_dir(&sessions).unwrap().count(), 0);
+    assert!(asked.lock().unwrap().is_empty());
+}
+
 #[test]
 fn without_copies_the_window_closes_at_once() {
     let mut workspace = ArchiveWorkspace::default();
