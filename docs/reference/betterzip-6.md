@@ -912,6 +912,11 @@ This table records intended behavior and the boundaries of the current extractio
 
 Native ArcForge evidence is indexed in [screenshots](../../screenshots/README.md). Build/CLI smoke results cover their stated targets only; they cannot establish native desktop behavior on other operating systems.
 
+The [native archive workflow](../../screenshots/native-archive-workflow/README.md) verifies
+File → Open, keyboard selection, detached Preview and focus restoration,
+and Save As cancellation and completion on macOS, Windows, GNOME, and Plasma Wayland.
+A separate ZIP reader checks the saved payload and CRC.
+
 The [ZIP extraction scenes](../../screenshots/zip-extraction/README.md) record five actual Linux captures: workspace, selected destination, completion, existing-destination rejection, and cancellation with retained output. Native interaction and an independent file-content check accompany the images. They preserve extraction behavior evidence for their recorded source snapshots. Their text toolbar menus, thin typography and narrow inspector are known visual defects identified by the owner; the captures are not a full-parity sign-off or the target appearance for future work.
 
 ## Recording a design decision

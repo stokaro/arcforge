@@ -1,0 +1,22 @@
+{
+  "architecture": "Arm64",
+  "client": [
+    920,
+    610
+  ],
+  "dpi": 96,
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "reason": null,
+  "source_commit": "a10990ea9b62ae177577384954d663757404aa16",
+  "stage": "complete save as",
+  "status": "passed",
+  "steps": {
+    "cancel_preserved_edit_and_source": true,
+    "file_menu_and_owned_open_panel": true,
+    "preview_clipboard_bytes": 36,
+    "preview_focus_and_selection_restored": true,
+    "saved_verified_entry_bytes": 36,
+    "source_unchanged": true,
+    "successful_save_as": true
+  }
+}
