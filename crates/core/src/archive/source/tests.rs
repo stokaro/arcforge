@@ -1038,6 +1038,35 @@ fn changing_the_enclosing_file_invalidates_nested_snapshots() {
     assert!(grandchild_source.is_some());
 }
 
+/// A parent read straight from its file with no private copy behind it,
+/// such as a listing from Scan for Entries or the copy a save wrote, still
+/// links its children to that file.
+#[test]
+fn a_child_of_a_parent_without_a_recorded_source_still_notices_changes() {
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let path = folder.write("outer.zip", &zip(&[("inner.zip", &inner)]));
+    let parent = crate::archive::scan_entries(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert!(parent.origin.is_none());
+    let child = nested(&parent, 0, &budget(), None).unwrap();
+    child.check_backing().unwrap();
+    replace(
+        &path,
+        &zip(&[("inner.zip", &zip(&[("deep.txt", b"DEEP")]))]),
+    );
+    assert_eq!(child.check_backing(), Err(ArchiveError::SourceChanged));
+    assert_eq!(
+        read_entry(&child, 0).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}
+
 #[test]
 fn a_gzip_of_a_zip_is_decoded_sequentially_into_one_spool() {
     let folder = Folder::new();
@@ -1428,4 +1457,94 @@ fn measure_sequential_nested_open() {
         );
     }
     assert!(latency < Duration::from_secs(1), "{latency:?}");
+}
+
+// A solid RAR whose wanted entry follows a large member (#53, review
+// finding 1).
+
+/// A solid RAR 5 of `a.bin`, `prefix` zero bytes, then `b.zip`, a ZIP of
+/// one file, written by ArcForge's own RAR writer.
+fn solid_rar(folder: &Folder, prefix: usize) -> PathBuf {
+    use crate::archive::{
+        CreateFormat, CreateOptions, InputLimits, create_archive, plan_new_archive_inputs,
+    };
+    let big = folder.write("a.bin", &vec![0; prefix]);
+    let inner = folder.write("b.zip", &zip(&[("deep.txt", b"deep data\n")]));
+    let inputs = plan_new_archive_inputs(
+        &[big, inner],
+        &InputLimits::from(&StreamLimits::default()),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let destination = folder.0.join("solid.rar");
+    create_archive(
+        &inputs,
+        &destination,
+        &CreateOptions {
+            format: CreateFormat::Rar(crate::archive::rar::RarWriteOptions {
+                version: crate::archive::rar::RarVersion::Rar5,
+                level: 1,
+                solid: true,
+            }),
+            ..CreateOptions::default()
+        },
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    destination
+}
+
+const SOLID_PREFIX: usize = 32 << 20;
+
+#[test]
+fn decoding_the_members_before_an_entry_reports_progress_and_can_be_canceled() {
+    let folder = Folder::new();
+    let path = solid_rar(&folder, SOLID_PREFIX);
+    let cancel = CancellationToken::new();
+    let parent = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let wanted = parent
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == "b.zip")
+        .unwrap()
+        .id;
+
+    // Before any byte of b.zip arrives, the stream reports the members it
+    // decodes to reach it, and a cancellation then stops it.
+    let mut stream = begin_stream(&parent, &StreamLimits::user_started(), &cancel).unwrap();
+    let mut seen = 0;
+    let mut sink = Vec::new();
+    let started = Instant::now();
+    let result = stream.copy_entry(wanted, &mut sink, &mut |progress| {
+        if progress.bytes_discarded > 0 && progress.entry_bytes_written == 0 {
+            seen = progress.bytes_discarded;
+            cancel.cancel();
+        }
+    });
+    assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
+    assert_eq!(seen, SOLID_PREFIX as u64);
+    assert!(sink.is_empty());
+    assert_eq!(stream.totals().bytes_discarded, SOLID_PREFIX as u64);
+    drop(stream);
+    eprintln!("solid prefix canceled after {:?}", started.elapsed());
+
+    // Without a cancellation the entry opens, and the members decoded to
+    // reach it count as decoded bytes of the traversal.
+    let cancel = CancellationToken::new();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    let child = nested(&parent, wanted, &budget, None).unwrap();
+    assert_eq!(child.entries.len(), 1);
+    assert!(
+        budget.usage().decoded_bytes >= SOLID_PREFIX as u64,
+        "{:?}",
+        budget.usage()
+    );
 }

@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rars::{ArchiveReadOptions, ExtractionDecision, ExtractionErrorAction, ReadCancellation};
 
@@ -37,6 +37,10 @@ use super::{DICTIONARY_LIMIT, MemberKind, RarSession, has_data, map_error, membe
 const CHUNK_BYTES: usize = 256 * 1024;
 /// Chunks in flight between the decoder and the caller's sink.
 const CHANNEL_CHUNKS: usize = 8;
+/// How often a wait for the producer checks cancellation and reports
+/// progress, so decoding that is discarded, such as the members before an
+/// entry in a solid archive, can be canceled at once.
+const WAIT_SLICE: Duration = Duration::from_millis(20);
 
 enum Message {
     Data(usize, Vec<u8>),
@@ -98,11 +102,15 @@ struct Producer {
 }
 
 impl Producer {
+    /// `discarded` counts, by their recorded size, the members rars decodes
+    /// only for the history of the wanted ones.
     fn spawn(
         session: &RarSession,
         wanted: BTreeSet<usize>,
         cancel: &CancellationToken,
+        discarded: Arc<AtomicU64>,
     ) -> Result<Self, ArchiveError> {
+        let solid = session.facts.solid;
         let archive = session.archive.clone();
         let members = session.members.clone();
         // The thread holds its own handle to the session's password; the
@@ -141,7 +149,7 @@ impl Producer {
                 let mut options = ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     // Skipping a solid member means decoding it; the user
-                    // started this work and can cancel it.
+                    // started this work, sees its progress and can cancel it.
                     .with_solid_skip_budget(u64::MAX)
                     .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT)
                     .with_member_error_handler(&on_error);
@@ -168,6 +176,16 @@ impl Producer {
                             sender: sender.clone(),
                         })))
                     } else {
+                        if solid && has_data(member) {
+                            // rars decodes it for the history of the members
+                            // after it.
+                            let size = member.meta.unpacked_size;
+                            let _ = discarded.try_update(
+                                Ordering::Relaxed,
+                                Ordering::Relaxed,
+                                |total| Some(total.saturating_add(size)),
+                            );
+                        }
                         Ok(ExtractionDecision::Skip)
                     }
                 });
@@ -188,12 +206,27 @@ impl Producer {
         })
     }
 
-    fn receive(&mut self) -> Option<Message> {
-        let message = self.receiver.as_ref()?.recv().ok()?;
+    /// The next message. While the producer works on something else, such
+    /// as decoding the members before the wanted one, `waiting` runs every
+    /// [`WAIT_SLICE`] to check cancellation and report progress.
+    fn receive(
+        &mut self,
+        waiting: &mut dyn FnMut() -> Result<(), ArchiveError>,
+    ) -> Result<Option<Message>, ArchiveError> {
+        let Some(receiver) = self.receiver.as_ref() else {
+            return Ok(None);
+        };
+        let message = loop {
+            match receiver.recv_timeout(WAIT_SLICE) {
+                Ok(message) => break message,
+                Err(mpsc::RecvTimeoutError::Timeout) => waiting()?,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+            }
+        };
         if let Message::End(_) = message {
             self.ended = true;
         }
-        Some(message)
+        Ok(Some(message))
     }
 
     /// Whether this producer can still deliver `index`.
@@ -231,6 +264,9 @@ pub(in crate::archive) struct RarEntries<'a> {
     resumable: bool,
     /// The session's read count when the stream began.
     read_before: u64,
+    /// Bytes decoded only to reach wanted entries, by every producer of
+    /// this stream.
+    discarded: Arc<AtomicU64>,
 }
 
 impl<'a> RarEntries<'a> {
@@ -250,6 +286,7 @@ impl<'a> RarEntries<'a> {
             producer: None,
             resumable: false,
             read_before: session.read.load(Ordering::Relaxed),
+            discarded: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -315,7 +352,12 @@ impl<'a> RarEntries<'a> {
             // The producer reads through the handle the archive was opened
             // with; the path must still name that file.
             self.session.reopen()?;
-            self.producer = Some(Producer::spawn(self.session, wanted, &self.cancel)?);
+            self.producer = Some(Producer::spawn(
+                self.session,
+                wanted,
+                &self.cancel,
+                Arc::clone(&self.discarded),
+            )?);
         }
         Ok(())
     }
@@ -366,6 +408,7 @@ impl<'a> RarEntries<'a> {
                 deadline: self.started.checked_add(self.limits.operation_timeout),
                 read: Arc::clone(&self.session.read),
                 read_limit: self.read_before.saturating_add(self.limits.max_read_bytes),
+                discarded: Arc::clone(&self.discarded),
             },
             &self.cancel,
             sink,
@@ -406,6 +449,8 @@ struct Wanted {
     /// The session's read count, and the count at which reading must stop.
     read: Arc<AtomicU64>,
     read_limit: u64,
+    /// Bytes decoded only to reach wanted entries.
+    discarded: Arc<AtomicU64>,
 }
 
 enum Verdict {
@@ -436,35 +481,56 @@ fn pump(
         deadline,
         read,
         read_limit,
+        discarded,
     } = wanted;
     let mut written = 0u64;
     let fatal = |written, error| Pumped {
         written,
         verdict: Verdict::Fatal(error),
     };
+    let limits = || -> Result<(), ArchiveError> {
+        cancel.check()?;
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Err(ArchiveError::LimitExceeded("extraction time".into()));
+        }
+        if read.load(Ordering::Relaxed) > read_limit {
+            return Err(ArchiveError::LimitExceeded("archive bytes read".into()));
+        }
+        Ok(())
+    };
+    let mut reported = discarded.load(Ordering::Relaxed);
     loop {
-        let Some(message) = producer.receive() else {
-            return fatal(
-                written,
-                ArchiveError::Io("the RAR reader stopped without a result".into()),
-            );
+        // While rars decodes the members before the entry, the wait checks
+        // cancellation and reports how far it got; there is no cap on it.
+        let mut waiting = || -> Result<(), ArchiveError> {
+            cancel.check()?;
+            let now = discarded.load(Ordering::Relaxed);
+            if now != reported {
+                reported = now;
+                progress(StreamProgress {
+                    entry_id: entry,
+                    bytes_discarded: now,
+                    entry_bytes_written: written,
+                    total_bytes_written: before.saturating_add(written),
+                    entry_size: size,
+                });
+            }
+            Ok(())
+        };
+        let message = match producer.receive(&mut waiting) {
+            Ok(Some(message)) => message,
+            Ok(None) => {
+                return fatal(
+                    written,
+                    ArchiveError::Io("the RAR reader stopped without a result".into()),
+                );
+            }
+            Err(error) => return fatal(written, error),
         };
         match message {
             Message::Data(at, chunk) if at == index => {
-                if let Err(error) = cancel.check() {
+                if let Err(error) = limits() {
                     return fatal(written, error);
-                }
-                if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                    return fatal(
-                        written,
-                        ArchiveError::LimitExceeded("extraction time".into()),
-                    );
-                }
-                if read.load(Ordering::Relaxed) > read_limit {
-                    return fatal(
-                        written,
-                        ArchiveError::LimitExceeded("archive bytes read".into()),
-                    );
                 }
                 if written.saturating_add(chunk.len() as u64) > size {
                     return Pumped {
@@ -480,6 +546,7 @@ fn pump(
                 written += chunk.len() as u64;
                 progress(StreamProgress {
                     entry_id: entry,
+                    bytes_discarded: discarded.load(Ordering::Relaxed),
                     entry_bytes_written: written,
                     total_bytes_written: before.saturating_add(written),
                     entry_size: size,
@@ -617,6 +684,7 @@ impl EntryStream for RarEntries<'_> {
     fn totals(&self) -> StreamTotals {
         StreamTotals {
             bytes_read: self.bytes_read(),
+            bytes_discarded: self.discarded.load(Ordering::Relaxed),
             ..self.totals
         }
     }

@@ -558,6 +558,7 @@ impl StreamEntries<'_> {
                 partial = written;
                 progress(StreamProgress {
                     entry_id: entry,
+                    bytes_discarded: 0,
                     entry_bytes_written: written,
                     total_bytes_written: before + written,
                     entry_size,

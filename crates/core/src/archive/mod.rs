@@ -564,6 +564,10 @@ impl Default for StreamLimits {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct StreamProgress {
     pub entry_id: EntryId,
+    /// Bytes decoded and discarded so far to reach the entries, such as the
+    /// members before them in a solid RAR. Reported while the provider
+    /// works on them, before the entry's own bytes arrive.
+    pub bytes_discarded: u64,
     pub entry_bytes_written: u64,
     pub total_bytes_written: u64,
     pub entry_size: u64,
@@ -583,6 +587,9 @@ pub struct StreamTotals {
     /// Bytes actually accepted by sinks, including a partial entry on failure.
     pub bytes_written: u64,
     pub bytes_read: u64,
+    /// Bytes decoded and discarded to reach the wanted entries, such as the
+    /// members before them in a solid RAR.
+    pub bytes_discarded: u64,
 }
 
 /// Cooperative cancellation, checked between bounded reads and metadata records.

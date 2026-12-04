@@ -183,6 +183,7 @@ impl ZipStream<'_> {
             entries: self.entries,
             bytes_written: self.bytes_written,
             bytes_read: self.reader.bytes_read(),
+            bytes_discarded: 0,
         }
     }
 
@@ -244,6 +245,7 @@ impl ZipStream<'_> {
         let mut entry_bytes_written = 0_u64;
         progress(StreamProgress {
             entry_id,
+            bytes_discarded: 0,
             entry_bytes_written,
             total_bytes_written: self.bytes_written,
             entry_size: raw.size,
@@ -336,6 +338,7 @@ impl ZipStream<'_> {
                     pending = &pending[written..];
                     progress(StreamProgress {
                         entry_id,
+                        bytes_discarded: 0,
                         entry_bytes_written,
                         total_bytes_written: self.bytes_written,
                         entry_size: raw.size,

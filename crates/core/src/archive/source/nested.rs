@@ -24,8 +24,8 @@ use super::super::{
 };
 use super::detect::{Confidence, Route};
 use super::{
-    Detection, HostFile, Interpretation, ReadMeter, ReadSource, SourceCursor, SourceIdentity,
-    SourceLayer, SourceSlice, SpoolWriter, TraversalBudget, detect,
+    Detection, HostFile, Interpretation, ReadMeter, ReadSource, SourceCursor, SourceLayer,
+    SourceSlice, SpoolWriter, TraversalBudget, detect,
 };
 
 /// What to open and under which budget.
@@ -510,6 +510,16 @@ pub fn open_nested(
     }
     parent.check_entry(super::super::EntryAccess::Extract, entry)?;
     let name = record.name.display.clone();
+    // The child must notice a change to the file it came from. A parent
+    // opened from a private copy or a window already knows its source; one
+    // opened directly by its provider, or the copy a save wrote, gets the
+    // file opened now, before the provider reads the entry from it. The
+    // provider's own check that its file is unchanged then ties the two
+    // together, and the check after the copy covers the time between.
+    let backing: Arc<dyn ReadSource> = match &parent.origin {
+        Some(origin) => Arc::clone(&origin.source),
+        None => Arc::new(HostFile::open_selected(parent.path())?),
+    };
     let limit = request.spool_limit();
     let expected = record.container.size;
     let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
@@ -519,26 +529,21 @@ pub fn open_nested(
     let copied = stream
         .preflight_entries(&mut std::iter::once(entry))
         .and_then(|()| stream.copy_entry(entry, &mut writer, &mut |_| {}));
-    if let Err(error) = copied {
-        budget.charge_read(stream.totals().bytes_read)?;
-        return Err(error);
-    }
-    let totals = stream.finish()?;
-    budget.charge_read(totals.bytes_read)?;
-    let backing = parent
-        .origin
+    // What the stream read, and decoded only to reach the entry, counts
+    // whether or not the copy and the stream's last check succeed.
+    let used = stream.totals();
+    let finished = match copied {
+        Ok(_) => stream.finish(),
+        Err(error) => Err(error),
+    };
+    let read = finished
         .as_ref()
-        .map(|origin| Arc::clone(&origin.source));
-    let base = backing.as_ref().map_or_else(
-        || SourceIdentity {
-            layers: vec![SourceLayer::File {
-                path: parent.source.clone(),
-                length: 0,
-                native: parent.path().to_owned(),
-            }],
-        },
-        |backing| backing.identity().clone(),
-    );
+        .map_or(used.bytes_read, |totals| totals.bytes_read);
+    budget.charge_read(read)?;
+    budget.charge_decoded(used.bytes_discarded)?;
+    finished?;
+    backing.check_unchanged()?;
+    let base = backing.identity().clone();
     let identity = base.with(SourceLayer::Entry {
         snapshot: parent.id.clone(),
         metadata_revision: parent.metadata_revision.clone(),
@@ -547,7 +552,7 @@ pub fn open_nested(
         provider: parent.capabilities().provider.clone(),
         format: parent.capabilities().format.id.clone(),
     });
-    let spool: Arc<dyn ReadSource> = Arc::new(writer.finish(identity, backing)?);
+    let spool: Arc<dyn ReadSource> = Arc::new(writer.finish(identity, Some(backing))?);
     let layer = LayerEntry {
         entry_id: entry,
         name: name.clone(),

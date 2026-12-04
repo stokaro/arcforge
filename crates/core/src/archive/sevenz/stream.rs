@@ -529,17 +529,32 @@ impl Entries<'_> {
                 Some(cursor) if cursor.block == block && cursor.next_entry <= index => cursor,
                 _ => Cursor::start(block, layout, &self.input, &self.decoded_remaining)?,
             };
-            for previous in cursor.next_entry..index {
-                self.read_member(
-                    &mut cursor,
-                    &self.session.archive.files[previous],
-                    |_, _| Ok(()),
-                )?;
+            // The members before the entry in its solid block are decoded
+            // and discarded. They have no cap beyond the decoded budget, so
+            // report them as they go, and keep the count when a member fails.
+            let session = self.session;
+            for previous in &session.archive.files[cursor.next_entry..index] {
+                let discarded = Cell::new(self.totals.bytes_discarded);
+                let read = self.read_member(&mut cursor, previous, |chunk, _| {
+                    discarded.set(discarded.get().saturating_add(chunk.len() as u64));
+                    progress(StreamProgress {
+                        entry_id: id,
+                        bytes_discarded: discarded.get(),
+                        entry_bytes_written: 0,
+                        total_bytes_written: before,
+                        entry_size: entry.size,
+                    });
+                    Ok(())
+                });
+                self.totals.bytes_discarded = discarded.get();
+                read?;
             }
+            let discarded = self.totals.bytes_discarded;
             self.read_member(&mut cursor, entry, |chunk, total| {
                 write_output(sink, chunk, total, |total| {
                     progress(StreamProgress {
                         entry_id: id,
+                        bytes_discarded: discarded,
                         entry_bytes_written: total - before,
                         total_bytes_written: total,
                         entry_size: entry.size,

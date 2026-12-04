@@ -2518,9 +2518,11 @@ impl EntryStream for FixtureStream {
             entries: 1,
             bytes_written: 4,
             bytes_read: 4,
+            bytes_discarded: 0,
         };
         progress(StreamProgress {
             entry_id: entry,
+            bytes_discarded: 0,
             entry_bytes_written: 4,
             total_bytes_written: 4,
             entry_size: 4,

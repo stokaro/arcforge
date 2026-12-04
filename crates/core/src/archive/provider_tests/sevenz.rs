@@ -292,18 +292,69 @@ fn an_open_says_how_many_bytes_it_read() {
     let source = solid_fixture();
     let snapshot = source.open();
     let opened = snapshot.bytes_read_opening().unwrap();
+    // The open reads the start header and the header after the packed
+    // data, never the packed data itself. An open through detection also
+    // counts what detection read.
     let length = fs::metadata(&source.path).unwrap().len();
-    // The start header, then the header at the end, each once or twice.
-    assert!(opened > 32 && opened < 2 * length, "{opened} of {length}");
+    let headers = length - snapshot.compressed_size;
+    assert!(opened >= headers, "{opened} of {length}");
     let limited = open_with_limits(
         &source.path,
         &ArchiveLimits {
-            max_read_bytes: opened - 1,
+            max_read_bytes: headers - 1,
             ..ArchiveLimits::user_started()
         },
     );
     assert!(
         matches!(limited, Err(ArchiveError::LimitExceeded(_))),
         "{limited:?}"
+    );
+}
+
+/// The members before an entry in its solid block are decoded and thrown
+/// away. A nested open charges them, so the stream reports them as they
+/// go and counts them once for consecutive entries.
+#[test]
+fn the_solid_prefix_is_reported_and_counted_as_discarded() {
+    let source = solid_fixture();
+    let snapshot = source.open();
+    let limits = StreamLimits::user_started();
+    let cancel = CancellationToken::new();
+    let alone = |id| {
+        let mut reports = Vec::new();
+        let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
+        let copied = stream
+            .copy_entry(id, &mut std::io::sink(), &mut |report| reports.push(report))
+            .unwrap();
+        (copied.bytes_written, reports, stream.finish().unwrap())
+    };
+    let (third_size, _, third) = alone(3);
+    let (_, reports, fourth) = alone(4);
+    assert!(fourth.bytes_discarded > 0);
+    assert_eq!(fourth.bytes_discarded, third.bytes_discarded + third_size);
+    let first_written = reports
+        .iter()
+        .position(|report| report.entry_bytes_written > 0)
+        .unwrap();
+    assert!(first_written > 0, "the prefix is reported first");
+    assert!(
+        reports[..first_written]
+            .iter()
+            .all(|report| report.bytes_discarded > 0)
+    );
+    assert_eq!(
+        reports.last().unwrap().bytes_discarded,
+        fourth.bytes_discarded
+    );
+
+    let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
+    for id in [3, 4] {
+        stream
+            .copy_entry(id, &mut std::io::sink(), &mut |_| {})
+            .unwrap();
+    }
+    assert_eq!(
+        stream.finish().unwrap().bytes_discarded,
+        third.bytes_discarded
     );
 }
