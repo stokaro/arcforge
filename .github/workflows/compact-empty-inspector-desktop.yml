@@ -1,8 +1,8 @@
-name: Compact empty inspector on Windows and GNOME
+name: Compact empty inspector on Windows
 
 on:
   push:
-    branches: [probe/compact-empty-inspector-desktop]
+    branches: [probe/compact-empty-inspector-windows]
 
 permissions:
   actions: read
@@ -62,48 +62,3 @@ jobs:
       - name: Remove the capture driver
         if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
-  gnome:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 16
-    env:
-      TARGET: aarch64-unknown-linux-gnu
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Install an isolated GNOME Wayland desktop
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
-            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
-            python3-gi python3-pyatspi at-spi2-core fonts-cantarell libgtk-4-1 libadwaita-1-0
-      - name: Fetch and verify the source-bound package
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          dist="$RUNNER_TEMP/package"
-          bundle="arcforge-0.1.0-dev-$TARGET"
-          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist"
-          evidence="$dist/$bundle.evidence.json"
-          jq -e --arg source "$PRODUCT_SOURCE" --arg target "$TARGET" '
-            .build.source_commit == $source and .build.source_dirty == false and .build.target == $target
-          ' "$evidence"
-          printf '%s  %s\n' "$(jq -r '.archive_sha256' "$evidence")" "$dist/$bundle.tar.gz" | sha256sum -c
-          tar -xzf "$dist/$bundle.tar.gz" -C "$dist"
-          printf 'WORKSPACE_APP=%s\n' "$dist/$bundle/arcforge" >> "$GITHUB_ENV"
-      - name: Capture the composed GNOME Wayland desktop at regular and high zoom
-        run: |
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          bash scripts/probe_gnome_compact_empty_inspector.sh "$WORKSPACE_APP" "$RUNNER_TEMP/inspector" "$PRODUCT_SOURCE"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && !cancelled()
-        with:
-          name: gnome-compact-empty-inspector
-          path: |
-            ${{ runner.temp }}/inspector/**/*.png
-            ${{ runner.temp }}/inspector/**/replay.json
-            ${{ runner.temp }}/inspector/**/*.log
-            ${{ runner.temp }}/inspector/versions.txt
-            ${{ runner.temp }}/package/*.evidence.json
-          retention-days: 7

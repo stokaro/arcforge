@@ -51,6 +51,9 @@ public static class WorkspaceReplay
     struct Input { public uint Type; public InputData Data; }
 
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -125,16 +128,24 @@ public static class WorkspaceReplay
         }
     }
 
-    public static void Click(IntPtr window, int x, int y)
+    public static bool ActivateByCaption(IntPtr window)
     {
-        Move(x, y);
+        var frame = Frame(window);
+        var caption = new Point(frame.Left + frame.Width / 2, frame.Top + 14);
+        if (frame.IsEmpty || GetAncestor(WindowFromPoint(caption), 2) != window)
+            return false;
+        Move(caption.X, caption.Y);
+        if (GetAncestor(WindowFromPoint(caption), 2) != window)
+            return false;
         var input = new Input { Type = 0, Data = new InputData {
             Mouse = new MouseInput { Flags = 2 },
         }};
-        Send(window, input);
-        Thread.Sleep(45);
+        if (SendInput(1, ref input, Marshal.SizeOf<Input>()) != 1)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "The caption click could not be delivered.");
         input.Data.Mouse.Flags = 4;
-        Send(window, input);
+        if (SendInput(1, ref input, Marshal.SizeOf<Input>()) != 1)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "The caption click could not be released.");
+        return true;
     }
 
     public static void Capture(IntPtr window, string output)
@@ -209,18 +220,28 @@ foreach ($appearance in @('light', 'dark')) {
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
+    $start.RedirectStandardError = $true
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portable
     $process = [Diagnostics.Process]::Start($start)
+    $stderr = $process.StandardError.ReadToEndAsync()
     $window = [IntPtr]::Zero
     $case = [ordered]@{ status = 'failed' }
     $report.cases[$appearance] = $case
     try {
-        $window = Wait-For 'the foreground ArcForge window' {
+        $window = Wait-For 'ArcForge to create its main window' {
             $process.Refresh()
-            $handle = $process.MainWindowHandle
-            if ($handle -ne [IntPtr]::Zero -and $handle -eq [WorkspaceReplay]::GetForegroundWindow()) {
-                $handle
-            }
+            if ($process.HasExited) { throw "ArcForge exited with code $($process.ExitCode). $($stderr.Result)" }
+            if ($process.MainWindowHandle -ne [IntPtr]::Zero) { $process.MainWindowHandle }
+        }
+        if ([WorkspaceReplay]::GetForegroundWindow() -ne $window) {
+            $null = [WorkspaceReplay]::SetForegroundWindow($window)
+            Start-Sleep -Milliseconds 250
+        }
+        if ([WorkspaceReplay]::GetForegroundWindow() -ne $window) {
+            $case.caption_click = [WorkspaceReplay]::ActivateByCaption($window)
+        }
+        $null = Wait-For 'keyboard focus in the ArcForge window' {
+            [WorkspaceReplay]::GetForegroundWindow() -eq $window
         }
         [WorkspaceReplay]::Resize($window, 900, 660)
         [WorkspaceReplay]::Move(2, 2)
@@ -257,6 +278,7 @@ foreach ($appearance in @('light', 'dark')) {
             $process.Kill()
             $null = $process.WaitForExit(5000)
         }
+        $case.application_error = $stderr.GetAwaiter().GetResult()
         $process.Dispose()
     }
 }
