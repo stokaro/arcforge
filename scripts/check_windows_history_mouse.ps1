@@ -49,11 +49,21 @@ public static class ArcForgeHistoryMouse
     struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr ExtraInfo; }
     [StructLayout(LayoutKind.Sequential)]
     struct Input { public uint Type; public MouseInput Mouse; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo
+    {
+        public uint Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public NativeRect CaretRect;
+    }
 
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint kind);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -116,6 +126,15 @@ public static class ArcForgeHistoryMouse
     public static bool IsExtraButtonDown(uint button)
     {
         return (GetAsyncKeyState(button == 1 ? 0x05 : 0x06) & 0x8000) != 0;
+    }
+
+    public static bool HasMouseCapture(IntPtr window)
+    {
+        uint thread = GetWindowThreadProcessId(window, out uint process);
+        var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
+        if (thread == 0 || !GetGUIThreadInfo(thread, ref info))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not query the ArcForge UI thread.");
+        return info.Capture == window;
     }
 
     public static void Capture(IntPtr window, string output)
@@ -184,11 +203,14 @@ function Replay-Button([IntPtr]$Window, [uint32]$Button, [string]$Before, [strin
         [int]($row.Top + $row.Height / 2))
     [ArcForgeHistoryMouse]::ExtraButton($Button, $true)
     try {
-        $null = Wait-For "$Label button-down state" { [ArcForgeHistoryMouse]::IsExtraButtonDown($Button) }
+        $null = Wait-For "$Label captured by ArcForge" {
+            [ArcForgeHistoryMouse]::IsExtraButtonDown($Button) -and [ArcForgeHistoryMouse]::HasMouseCapture($Window)
+        }
         $held = [Diagnostics.Stopwatch]::StartNew()
         do {
             if ([ArcForgeHistoryMouse]::GetForegroundWindow() -ne $Window -or
                 -not [ArcForgeHistoryMouse]::IsExtraButtonDown($Button) -or
+                -not [ArcForgeHistoryMouse]::HasMouseCapture($Window) -or
                 -not (Test-VisibleFolder $Window $Before)) {
                 throw "Unexpected folder or focus while holding $Label."
             }
@@ -206,7 +228,8 @@ function Replay-Button([IntPtr]$Window, [uint32]$Button, [string]$Before, [strin
         Start-Sleep -Milliseconds 45
     } while ($settled.ElapsedMilliseconds -lt 350)
     [ArcForgeHistoryMouse]::Capture($Window, (Join-Path $Output "$Label.png"))
-    $report.stages += @{ input = $Label; button = $Button; before = $Before; after = $After; held_ms = $held.ElapsedMilliseconds }
+    $report.stages += @{ input = $Label; button = $Button; before = $Before; after = $After;
+        held_with_window_capture_ms = $held.ElapsedMilliseconds }
     Write-Output "$Label moved $Before to $After."
 }
 
@@ -234,6 +257,7 @@ $report = [ordered]@{
     stages = @(); reason = $null
 }
 $process = $null
+$window = [IntPtr]::Zero
 try {
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
@@ -251,6 +275,8 @@ try {
     [ArcForgeHistoryMouse]::PositionWindow($window)
     $null = Wait-For 'the root archive folder' { Test-VisibleFolder $window $markers[0] }
     Open-Folder $window 'Alpha' $markers[1]
+    # Alpha and Beta can occupy the same first-row coordinates.
+    Start-Sleep -Milliseconds ([ArcForgeHistoryMouse]::GetDoubleClickTime() + 40)
     Open-Folder $window 'Beta' $markers[2]
     $frame = [ArcForgeHistoryMouse]::Frame($window)
     $report.pixel_dimensions = @($frame.Width, $frame.Height)
@@ -265,6 +291,10 @@ try {
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.Message
+    if ($window -ne [IntPtr]::Zero -and [ArcForgeHistoryMouse]::GetForegroundWindow() -eq $window) {
+        try { [ArcForgeHistoryMouse]::Capture($window, (Join-Path $Output 'failure.png')) }
+        catch { $report.capture_error = $_.Exception.Message }
+    }
     throw
 } finally {
     $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')

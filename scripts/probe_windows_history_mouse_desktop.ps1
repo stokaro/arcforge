@@ -163,7 +163,7 @@ public static class ArcForgeCaptureDesktop
             if (!CreateProcess(app, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, false,
                     0, IntPtr.Zero, directory, ref startup, out child))
                 throw Failure("CreateProcess on test desktop");
-            uint result = WaitForSingleObject(child.Process, 720000);
+            uint result = WaitForSingleObject(child.Process, 180000);
             if (result == 258)
             {
                 using (var process = Process.GetProcessById((int)child.ProcessId))
