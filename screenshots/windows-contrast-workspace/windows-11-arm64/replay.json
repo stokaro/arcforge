@@ -1,0 +1,53 @@
+{
+  "status": "passed",
+  "source": "ecb893cf57bcc9e1a4dcd8275dacf493ddbd73df",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "stages": [
+    {
+      "workspace_surface": "#ffffff",
+      "pixels": [
+        922,
+        611
+      ],
+      "system_highlight_text": "#ffffff",
+      "name": "01-standard",
+      "enabled": false,
+      "system_window": "#ffffff",
+      "system_text": "#000000",
+      "system_highlight": "#0078d4",
+      "dpi": 96
+    },
+    {
+      "workspace_surface": "#202020",
+      "pixels": [
+        936,
+        618
+      ],
+      "system_highlight_text": "#263b50",
+      "name": "02-system-contrast",
+      "enabled": true,
+      "system_window": "#202020",
+      "system_text": "#ffffff",
+      "system_highlight": "#8ee3f0",
+      "dpi": 96
+    },
+    {
+      "workspace_surface": "#ffffff",
+      "pixels": [
+        922,
+        611
+      ],
+      "system_highlight_text": "#ffffff",
+      "name": "03-standard-restored",
+      "enabled": false,
+      "system_window": "#ffffff",
+      "system_text": "#000000",
+      "system_highlight": "#0078d4",
+      "dpi": 96
+    }
+  ],
+  "reason": null,
+  "original": false,
+  "restored": true
+}

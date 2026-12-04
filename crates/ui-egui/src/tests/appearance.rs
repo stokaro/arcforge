@@ -186,7 +186,7 @@ fn contrast_theme_recolors_the_workspace_and_restores_the_chosen_appearance() {
     )));
 
     let mut query = String::new();
-    let input_id = egui::Id::new("contrast-test-search");
+    let input_id = egui::Id::unique("contrast-test-search");
     context.memory_mut(|memory| memory.request_focus(input_id));
     let search = context.run_ui(egui::RawInput::default(), |ui| {
         let response = ui.add(
