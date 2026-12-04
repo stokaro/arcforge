@@ -104,3 +104,10 @@ The crate depends on `windows-sys` 0.61 (`Wdk_System_SystemServices`,
 `Win32_System_LibraryLoader`, `Win32_System_SystemInformation`,
 `Win32_UI_Controls`, `Win32_UI_HiDpi`, `Win32_UI_Shell`, `Win32_UI_WindowsAndMessaging`). The desktop
 executable's Common Controls v6 manifest provides `TaskDialogIndirect`.
+
+### Open by Path
+
+The native path dialog uses a DWORD-aligned `DLGTEMPLATE` with a standard
+edit control. A dialog thread runs Win32's modal message loop. The app
+passes the owner HWND and a native draft, and receives the edited text and
+confirmation as owned Rust values. The shared workspace alone opens files.

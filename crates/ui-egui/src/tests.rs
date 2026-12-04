@@ -3492,9 +3492,62 @@ fn open_by_path_does_not_draw_a_second_prompt_in_the_appkit_workspace() {
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_native_toolbar_attached(true);
     workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
-    assert_eq!(workspace.native_open_path_draft(), Some(""));
+    assert_eq!(workspace.native_open_path_draft(), Some(OsStr::new("")));
     assert!(!workspace.toolbar_state().can_open);
     assert!(!frame(&mut workspace).contains("Open by path"));
+}
+
+#[test]
+fn an_attached_native_path_dialog_hides_the_client_window_and_preserves_cancel() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"first.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_open_path_attached(true);
+    workspace.set_native_context_menus(true);
+    workspace.open_context_menu(vec![MenuEntry::Separator], egui::Pos2::ZERO);
+    assert!(workspace.context_menu.is_some());
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert_eq!(
+        workspace.native_open_path_draft(),
+        Some(fixture.path.as_os_str())
+    );
+    assert!(!workspace.toolbar_state().can_open);
+    assert!(workspace.context_menu.is_none());
+    assert!(workspace.hold_window_close());
+    assert!(!frame(&mut workspace).contains("Open by path"));
+
+    workspace.answer_native_open_path("C:\\New Folder\\Next.zip".into(), false, &context);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        fixture.path
+    );
+    assert!(workspace.current.is_none());
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert_eq!(
+        workspace.native_open_path_draft(),
+        Some(OsStr::new("C:\\New Folder\\Next.zip"))
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn native_path_cancel_can_keep_unpaired_windows_code_units() {
+    use std::os::windows::ffi::OsStringExt;
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_open_path_attached(true);
+    let mut draft: Vec<u16> = "C:\\New Folder\\".encode_utf16().collect();
+    draft.push(0xd800);
+    draft.extend(".zip".encode_utf16());
+    let draft = OsString::from_wide(&draft);
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    workspace.answer_native_open_path(draft.clone(), false, &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert_eq!(workspace.native_open_path_draft(), Some(draft.as_os_str()));
+    assert!(workspace.current.is_none());
 }
 
 #[test]
@@ -3508,7 +3561,10 @@ fn native_open_path_keeps_the_draft_on_cancel_and_opens_it_on_accept() {
     workspace.set_native_toolbar_attached(true);
 
     workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
-    assert_eq!(workspace.native_open_path_draft(), first.path.to_str());
+    assert_eq!(
+        workspace.native_open_path_draft(),
+        Some(first.path.as_os_str())
+    );
     workspace.dispatch_command(WorkspaceCommand::OpenArchive, &context);
     assert!(!workspace.native_picker_pending());
     assert!(workspace.native_open_path_draft().is_some());
@@ -3523,7 +3579,7 @@ fn native_open_path_keeps_the_draft_on_cancel_and_opens_it_on_accept() {
     );
 
     workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
-    assert_eq!(workspace.native_open_path_draft(), Some(draft));
+    assert_eq!(workspace.native_open_path_draft(), Some(OsStr::new(draft)));
     workspace.answer_native_open_path(draft.into(), true, &context);
     finish_job(&mut workspace);
     assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), spaced);

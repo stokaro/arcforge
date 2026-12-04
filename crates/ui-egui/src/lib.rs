@@ -73,7 +73,7 @@ pub use file_picker::{FilePickerFuture, FilePickerMode, FilePickerPresenter, Fil
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
@@ -705,8 +705,9 @@ pub struct ArchiveWorkspace {
     folder: Option<String>,
     applied_query: String,
     applied_folder: Option<String>,
-    path_input: String,
+    path_input: OsString,
     show_open_path: bool,
+    native_open_path_attached: bool,
     native_picker_request: Option<NativePickerPurpose>,
     native_picker: Option<PendingNativePicker>,
     native_picker_presenter: Option<FilePickerPresenter>,
@@ -942,8 +943,9 @@ impl ArchiveWorkspace {
             folder: None,
             applied_query: String::new(),
             applied_folder: None,
-            path_input: String::new(),
+            path_input: OsString::new(),
             show_open_path: false,
+            native_open_path_attached: false,
             native_picker_request: None,
             native_picker: None,
             native_picker_presenter: None,
@@ -1585,7 +1587,9 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::OpenArchive => self.request_open_archive(),
             WorkspaceCommand::OpenByPath if self.toolbar_state().can_open => {
-                self.show_open_path = true
+                self.context_menu = None;
+                self.drawn_menu = None;
+                self.show_open_path = true;
             }
             WorkspaceCommand::ShowCommandAvailability => self.show_commands = true,
             WorkspaceCommand::OpenSettings | WorkspaceCommand::OpenToolbarSettings
@@ -3247,7 +3251,7 @@ impl ArchiveWorkspace {
         self.document = None;
         self.rows.clear();
         self.reset_document_view();
-        self.path_input = path.to_str().unwrap_or_default().to_owned();
+        self.path_input = path.as_os_str().to_owned();
         self.submit(
             Task::Open {
                 path,
@@ -8201,14 +8205,19 @@ impl ArchiveWorkspace {
         ui.spacing_mut().scroll = scroll;
     }
 
-    /// The draft offered to the attached AppKit window while input is pending.
-    pub fn native_open_path_draft(&self) -> Option<&str> {
-        (self.native_toolbar_attached && self.show_open_path).then_some(&self.path_input)
+    pub fn set_native_open_path_attached(&mut self, attached: bool) {
+        self.native_open_path_attached = attached;
+    }
+
+    /// The draft offered to the native dialog while input is pending.
+    pub fn native_open_path_draft(&self) -> Option<&OsStr> {
+        (self.show_open_path && (self.native_toolbar_attached || self.native_open_path_attached))
+            .then_some(self.path_input.as_os_str())
     }
 
     pub fn answer_native_open_path(
         &mut self,
-        draft: String,
+        draft: OsString,
         accepted: bool,
         context: &egui::Context,
     ) {
@@ -8216,14 +8225,26 @@ impl ArchiveWorkspace {
             return;
         }
         self.show_open_path = false;
+        let path = (accepted && !draft.is_empty()).then(|| PathBuf::from(&draft));
         self.path_input = draft;
-        if accepted && !self.path_input.is_empty() && self.workspace_idle() {
-            self.open(PathBuf::from(&self.path_input), context);
+        if let Some(path) = path
+            && self.workspace_idle()
+        {
+            self.open(path, context);
+        }
+    }
+
+    pub fn fail_native_open_path(&mut self, reason: &str) {
+        if self.native_open_path_draft().is_some() {
+            self.show_open_path = false;
+            self.error = Some(escape_display(&format!(
+                "Could not open the path dialog: {reason}"
+            )));
         }
     }
 
     fn open_path_window(&mut self, context: &egui::Context) {
-        if !self.show_open_path || self.native_toolbar_attached {
+        if !self.show_open_path || self.native_open_path_draft().is_some() {
             return;
         }
         let mut visible = true;
@@ -8236,9 +8257,13 @@ impl ArchiveWorkspace {
             .show(context, |ui| {
                 ui.set_width(480.0);
                 ui.label("Archive path:");
+                let mut display_path = self.path_input.to_string_lossy().into_owned();
                 let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.path_input).desired_width(f32::INFINITY),
+                    egui::TextEdit::singleline(&mut display_path).desired_width(f32::INFINITY),
                 );
+                if field.changed() {
+                    self.path_input = display_path.into();
+                }
                 open = ui
                     .add_enabled(!self.path_input.is_empty(), egui::Button::new("Open"))
                     .clicked()

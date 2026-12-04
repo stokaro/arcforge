@@ -10,8 +10,15 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{
     DesktopMenuBar, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
-    reduce_motion,
+    open_path, reduce_motion,
 };
+
+/// Text in the path entry when the native dialog closes.
+#[cfg(windows)]
+pub struct OpenPathAnswer {
+    pub draft: std::ffi::OsString,
+    pub accepted: bool,
+}
 
 /// The task dialog's main icon. The Windows guidelines give a question no
 /// icon, a warning the warning icon and an error the error icon.

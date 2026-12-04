@@ -8,8 +8,11 @@
 //! `TaskDialogIndirect` does not retain them after it returns.
 
 mod menu_bar;
+mod open_path;
 mod title_bar;
+
 pub use menu_bar::DesktopMenuBar;
+pub use open_path::open_path;
 pub use title_bar::{TitleBar, TitleBarMetrics};
 
 use windows_sys::Win32::Foundation::HWND;

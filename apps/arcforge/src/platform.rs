@@ -228,6 +228,10 @@ pub(crate) struct NativeShell {
     /// Whether Win32 popup menus were last made dark.
     #[cfg(windows)]
     menus_dark: Option<bool>,
+    #[cfg(windows)]
+    open_path_dialog: Option<
+        std::sync::mpsc::Receiver<Result<arcforge_platform_windows::OpenPathAnswer, String>>,
+    >,
     /// Makes the dismiss check for a native context menu as it opens; the
     /// menu closes as dismissed once that check returns true.
     #[cfg(feature = "native-capture")]
@@ -363,6 +367,8 @@ impl NativeShell {
         #[cfg(windows)]
         {
             self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
+            workspace.set_native_open_path_attached(true);
+            self.finish_windows_open_path(workspace, context);
             self.service_windows_menu(workspace, context, frame);
         }
         #[cfg(target_os = "macos")]
@@ -428,7 +434,7 @@ impl NativeShell {
                             workspace.answer_context_menu(choice, context);
                         }
                         arcforge_platform_macos::Command::OpenPathAnswered { draft, accepted } => {
-                            workspace.answer_native_open_path(draft, accepted, context);
+                            workspace.answer_native_open_path(draft.into(), accepted, context);
                         }
                         arcforge_platform_macos::Command::SettingsCommandAvailability => {
                             shell.show_settings_command_availability(&settings_commands());
@@ -628,7 +634,7 @@ impl NativeShell {
                 );
                 sync_filename_review(shell, workspace);
                 if let Some(draft) = workspace.native_open_path_draft() {
-                    shell.show_open_path(draft);
+                    shell.show_open_path(draft.to_str().unwrap_or_default());
                 }
                 if let Some((rect, folders, file)) = workspace.native_archive_path() {
                     let zoom = context.zoom_factor();
@@ -680,6 +686,8 @@ impl NativeShell {
                 }
             }
         }
+        #[cfg(windows)]
+        self.present_windows_open_path(workspace, context, frame);
         #[cfg(windows)]
         if let Some(menu) = workspace.take_context_menu() {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -761,6 +769,74 @@ impl NativeShell {
                 self.title = title;
             }
         }
+    }
+
+    #[cfg(windows)]
+    fn present_windows_open_path(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        if self.open_path_dialog.is_some() {
+            return;
+        }
+        let Some(draft) = workspace.native_open_path_draft() else {
+            return;
+        };
+        let Ok(handle) = frame.window_handle() else {
+            workspace.fail_native_open_path("the archive window is unavailable");
+            context.request_repaint();
+            return;
+        };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+            workspace.fail_native_open_path("the archive window has no Win32 handle");
+            context.request_repaint();
+            return;
+        };
+        let owner = handle.hwnd.get();
+        let draft = draft.to_owned();
+        let repaint = context.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        match std::thread::Builder::new()
+            .name("arcforge-open-path".into())
+            .spawn(move || {
+                let answer = arcforge_platform_windows::open_path(owner, &draft);
+                let _ = sender.send(answer);
+                repaint.request_repaint();
+            }) {
+            Ok(_) => self.open_path_dialog = Some(receiver),
+            Err(error) => {
+                workspace.fail_native_open_path(&error.to_string());
+                context.request_repaint();
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn finish_windows_open_path(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+    ) {
+        use std::sync::mpsc::TryRecvError;
+
+        let Some(pending) = &self.open_path_dialog else {
+            return;
+        };
+        match pending.try_recv() {
+            Ok(Ok(answer)) => {
+                workspace.answer_native_open_path(answer.draft, answer.accepted, context)
+            }
+            Ok(Err(reason)) => workspace.fail_native_open_path(&reason),
+            Err(TryRecvError::Disconnected) => {
+                workspace.fail_native_open_path("the dialog thread stopped")
+            }
+            Err(TryRecvError::Empty) => return,
+        }
+        self.open_path_dialog = None;
     }
 
     #[cfg(feature = "native-capture")]

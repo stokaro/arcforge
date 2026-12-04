@@ -1,4 +1,4 @@
-# Verify Outline selection and pane motion on an isolated Windows CI desktop.
+# Verify Outline selection, pane motion, and the path dialog on a Windows CI desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output
@@ -67,6 +67,24 @@ public sealed class ArcForgeMarquee
     struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr ExtraInfo; }
     [StructLayout(LayoutKind.Sequential)]
     struct Input { public uint Type; public MouseInput Mouse; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeyData { public ushort VirtualKey, Scan; public uint Flags, Time; public UIntPtr ExtraInfo; }
+    [StructLayout(LayoutKind.Explicit)]
+    struct InputData
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyData Key;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeyInput { public uint Type; public InputData Data; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo
+    {
+        public int Size;
+        public uint Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public NativeRect CaretBounds;
+    }
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
@@ -83,6 +101,12 @@ public sealed class ArcForgeMarquee
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, ref Input input, int size);
+    [DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)]
+    static extern uint SendKeys(uint count, KeyInput[] inputs, int size);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect bounds, int size);
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
@@ -97,7 +121,8 @@ public sealed class ArcForgeMarquee
         public int Width, Height, Dpi, VisibleRows;
         public DragEvidence Below, Above;
         public MotionEvidence Motion;
-        public string MotionError;
+        public string MotionError, PathError;
+        public PathEvidence PathPrompt;
     }
 
     public sealed class DragEvidence
@@ -120,6 +145,12 @@ public sealed class ArcForgeMarquee
         public int EndpointMilliseconds, LargestSampleGapMilliseconds;
         // Each pair contains elapsed milliseconds and the observed pane width.
         public List<int[]> Samples = new List<int[]>();
+    }
+
+    public sealed class PathEvidence
+    {
+        public int Width, Height, Dpi;
+        public bool FocusedEdit, OwnerBlocked, CancelRestoredOwner, DraftRetained, ConfirmOpenedArchive;
     }
 
     sealed class Row
@@ -476,7 +507,140 @@ public sealed class ArcForgeMarquee
         }
     }
 
-    public static Report Run(Process app, string title, string output)
+    static KeyInput Key(ushort key, uint flags = 0, ushort scan = 0) => new KeyInput
+    {
+        Type = 1,
+        Data = new InputData { Key = new KeyData { VirtualKey = key, Scan = scan, Flags = flags } }
+    };
+
+    static void Send(params KeyInput[] inputs)
+    {
+        if (SendKeys((uint)inputs.Length, inputs, Marshal.SizeOf<KeyInput>()) != inputs.Length)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not deliver the path prompt keys.");
+    }
+
+    static void Press(ushort key) => Send(Key(key), Key(key, 2));
+
+    static T Until<T>(Func<T> probe, string description) where T : class
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < 7000)
+        {
+            var answer = probe();
+            if (answer != null) return answer;
+            Thread.Sleep(40);
+        }
+        throw new TimeoutException("Timed out waiting for " + description + ".");
+    }
+
+    static string Title(IntPtr hwnd)
+    {
+        var text = new StringBuilder(160);
+        GetWindowText(hwnd, text, text.Capacity);
+        return text.ToString();
+    }
+
+    static GuiThreadInfo ThreadInfo(uint thread)
+    {
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        if (!GetGUIThreadInfo(thread, ref info)) return default;
+        return info;
+    }
+
+    static string EditValue(IntPtr edit)
+    {
+        var element = AutomationElement.FromHandle(edit);
+        var pattern = (ValuePattern)element.GetCurrentPattern(ValuePattern.Pattern);
+        return pattern.Current.Value;
+    }
+
+    PathEvidence VerifyPathPrompt(string target)
+    {
+        const ushort Alt = 0x12, Enter = 0x0d, Escape = 0x1b;
+        const ushort Home = 0x24, Down = 0x28;
+        var ownerThread = GetWindowThreadProcessId(window, out uint pid);
+        var originalTitle = Title(window);
+        var proof = new PathEvidence();
+        Func<Tuple<IntPtr, IntPtr>> open = () =>
+        {
+            VerifyFrame();
+            Send(Key(Alt), Key((ushort)'F'), Key((ushort)'F', 2), Key(Alt, 2));
+            Until(() => (ThreadInfo(ownerThread).Flags & 0x14) != 0 ? new object() : null, "the native File menu");
+            // New, Open, Open Recent, Open by Path. An archive is open and recent.
+            Press(Home);
+            Press(Down);
+            Press(Down);
+            Press(Down);
+            Press(Enter);
+            return Until(() =>
+            {
+                var foreground = GetForegroundWindow();
+                if (foreground == IntPtr.Zero || Title(foreground) != "Open Archive by Path" ||
+                    GetWindowThreadProcessId(foreground, out uint foundPid) == 0 || foundPid != pid ||
+                    GetWindow(foreground, 4) != window)
+                    return null;
+                var edit = GetDlgItem(foreground, 100);
+                return edit == IntPtr.Zero ? null : Tuple.Create(foreground, edit);
+            }, "the owned system path dialog");
+        };
+        var first = open();
+        var dialogThread = GetWindowThreadProcessId(first.Item1, out _);
+        Until(() => ThreadInfo(dialogThread).Focus == first.Item2 ? new object() : null, "focus in the path field");
+        proof.FocusedEdit = true;
+        if (IsWindowEnabled(window))
+            throw new InvalidOperationException("The path dialog left its owner enabled.");
+        proof.OwnerBlocked = true;
+
+        // The native dialog selects the existing draft when it gives the field focus.
+        var keys = new List<KeyInput>();
+        foreach (char unit in target)
+        {
+            keys.Add(Key(0, 4, unit));
+            keys.Add(Key(0, 6, unit));
+        }
+        Send(keys.ToArray());
+        Until(() => EditValue(first.Item2) == target ? new object() : null, "the exact native Unicode field value");
+
+        var dialogFrame = Frame(first.Item1);
+        if (!display.Contains(dialogFrame) || dialogFrame.IsEmpty || DwmFlush() != 0 ||
+            GetForegroundWindow() != first.Item1)
+            throw new InvalidOperationException("The attached path dialog is outside the capture area.");
+        using (var bitmap = new Bitmap(dialogFrame.Width, dialogFrame.Height, PixelFormat.Format24bppRgb))
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.CopyFromScreen(dialogFrame.Location, Point.Empty, dialogFrame.Size, CopyPixelOperation.SourceCopy);
+            if (GetForegroundWindow() != first.Item1)
+                throw new InvalidOperationException("The path dialog lost the foreground during capture.");
+            bitmap.Save(Path.Combine(output, "open-by-path-windows.png"), ImageFormat.Png);
+        }
+        proof.Width = dialogFrame.Width;
+        proof.Height = dialogFrame.Height;
+        proof.Dpi = (int)GetDpiForWindow(first.Item1);
+
+        Press(Escape);
+        Until(() => GetForegroundWindow() == window && IsWindowEnabled(window) && Title(window) == originalTitle
+            ? new object() : null, "Escape to restore the original archive window");
+        proof.CancelRestoredOwner = true;
+        // Wait for the workspace to consume the native reply before dispatching again.
+        Until(() =>
+        {
+            var root = AutomationElement.FromHandle(window);
+            var file = root.FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.NameProperty, "File"));
+            return file != null && file.Current.IsEnabled ? new object() : null;
+        }, "the File menu to resume accepting commands");
+        var second = open();
+        Until(() => EditValue(second.Item2) == target ? new object() : null, "the retained native draft");
+        proof.DraftRetained = true;
+        Press(Enter);
+        Until(() => GetForegroundWindow() == window && IsWindowEnabled(window) &&
+            Title(window) == Path.GetFileName(target) + " - ArcForge" ? new object() : null,
+            "Enter to open the typed archive and restore focus");
+        proof.ConfirmOpenedArchive = true;
+        return proof;
+    }
+
+    public static Report Run(Process app, string title, string output, string secondArchive)
     {
         if (!Environment.UserInteractive || app.SessionId != Process.GetCurrentProcess().SessionId)
             throw new InvalidOperationException("An isolated interactive desktop session is required.");
@@ -532,6 +696,8 @@ public sealed class ArcForgeMarquee
                         };
                         try { report.Motion = scene.VerifyPaneMotion(); }
                         catch (Exception error) { report.MotionError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
+                        try { report.PathPrompt = scene.VerifyPathPrompt(secondArchive); }
+                        catch (Exception error) { report.PathError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
                         return report;
                     }
                     if (!activationRequested) { SetForegroundWindow(window); activationRequested = true; }
@@ -556,16 +722,20 @@ $FixtureRows = [ArcForgeMarquee]::FixtureRows
 & python (Join-Path $PSScriptRoot 'generate_ui_fixture.py') $Fixture --long-outline $FixtureRows
 if ($LASTEXITCODE -ne 0) { throw 'Could not generate the synthetic Outline archive.' }
 $FixtureHash = (Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLowerInvariant()
+$SecondArchive = Join-Path $Output 'Field Notes — Привет.zip'
+Copy-Item -LiteralPath $Fixture -Destination $SecondArchive
 
 $Start = [Diagnostics.ProcessStartInfo]::new($Application)
 $Start.UseShellExecute = $false
+$Start.WorkingDirectory = $Output
 $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
 $Start.ArgumentList.Add($Fixture)
 $App = [Diagnostics.Process]::Start($Start)
 try {
-    $Report = [ArcForgeMarquee]::Run($App, 'marquee-demo.zip - ArcForge', $Output)
-    if ((Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLowerInvariant() -ne $FixtureHash) {
-        throw 'The selection gesture changed the original fixture.'
+    $Report = [ArcForgeMarquee]::Run($App, 'marquee-demo.zip - ArcForge', $Output, [IO.Path]::GetFileName($SecondArchive))
+    if ((Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLowerInvariant() -ne $FixtureHash -or
+        (Get-FileHash -LiteralPath $SecondArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $FixtureHash) {
+        throw 'The native interaction changed a fixture.'
     }
     [ordered]@{
         status = $Report.Status
@@ -584,6 +754,8 @@ try {
         up = $Report.Above
         pane_motion = $Report.Motion
         pane_motion_error = $Report.MotionError
+        open_by_path = $Report.PathPrompt
+        open_by_path_error = $Report.PathError
         observations = @('in_list', 'outside', 'after_release')
     } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
     if ($Report.Status -eq 'blocked') { Write-Warning $Report.Reason }
@@ -606,4 +778,7 @@ try {
 }
 if ($Report.MotionError) {
     throw "Windows pane motion check failed: $($Report.MotionError)"
+}
+if ($Report.PathError) {
+    throw "Windows Open by Path check failed: $($Report.PathError)"
 }
