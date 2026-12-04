@@ -19,9 +19,10 @@ pub use windows::{
 #[path = "../../platform-windows/src/console.rs"]
 mod windows_console;
 
-/// The console, read without echo, for the command-line password prompt.
+/// The console, read without echo, for the command-line password prompt,
+/// and the handler for the console's requests to end the process.
 #[cfg(windows)]
-pub use windows_console::RawConsole;
+pub use windows_console::{RawConsole, on_console_interrupt};
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]

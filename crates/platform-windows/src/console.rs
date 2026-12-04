@@ -1,6 +1,10 @@
 //! The console a command-line program was started from, read one key at a
 //! time without echo, for a password prompt (#49).
 //!
+//! It also installs the console control handler that lets the command
+//! line remove its private copies before Ctrl+C or a closed window ends it
+//! (#53).
+//!
 //! This file is compiled only into `arcforge-platform-fs`, the native layer
 //! the command-line interface may use; the desktop crate does not include
 //! it. Every call takes a handle that `std` opened and keeps open for the
@@ -10,11 +14,14 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::ptr;
+use std::sync::OnceLock;
 
 use windows_sys::Win32::System::Console::{
-    CONSOLE_MODE, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT, GetConsoleMode,
-    ReadConsoleW, SetConsoleMode, WriteConsoleW,
+    CONSOLE_MODE, CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT,
+    CTRL_SHUTDOWN_EVENT, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT,
+    GetConsoleMode, ReadConsoleW, SetConsoleCtrlHandler, SetConsoleMode, WriteConsoleW,
 };
+use windows_sys::core::BOOL;
 
 /// The console, switched to read keys as they are typed, without echo and
 /// without Ctrl+C ending the process, so the caller sees Enter, Backspace
@@ -116,4 +123,46 @@ impl Drop for RawConsole {
             SetConsoleMode(self.input.as_raw_handle(), self.saved);
         }
     }
+}
+
+/// The function [`on_console_interrupt`] installed.
+static INTERRUPT: OnceLock<fn()> = OnceLock::new();
+
+/// The console control handler: run the installed function for every event
+/// that asks the process to end.
+unsafe extern "system" fn console_event(event: u32) -> BOOL {
+    match INTERRUPT.get() {
+        Some(handler)
+            if matches!(
+                event,
+                CTRL_C_EVENT
+                    | CTRL_BREAK_EVENT
+                    | CTRL_CLOSE_EVENT
+                    | CTRL_LOGOFF_EVENT
+                    | CTRL_SHUTDOWN_EVENT
+            ) =>
+        {
+            handler();
+            1
+        }
+        _ => 0,
+    }
+}
+
+/// Run `handler`, on a thread the system starts, when the console asks the
+/// process to end: Ctrl+C, Ctrl+Break, closing its window, signing out or
+/// shutting down. `handler` is expected to end the process and must not
+/// panic. It can be installed once per process. While a [`RawConsole`] is
+/// open, Ctrl+C is read as a character instead.
+pub fn on_console_interrupt(handler: fn()) -> io::Result<()> {
+    INTERRUPT
+        .set(handler)
+        .map_err(|_| io::Error::from(io::ErrorKind::AlreadyExists))?;
+    // SAFETY: `console_event` is a function with the system calling
+    // convention that lives for the whole process and reads only a
+    // `OnceLock` set above.
+    if unsafe { SetConsoleCtrlHandler(Some(console_event), 1) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }

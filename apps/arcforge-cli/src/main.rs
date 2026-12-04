@@ -1,4 +1,5 @@
 mod create;
+mod interrupt;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod midnight_commander;
 mod open_progress;
@@ -175,7 +176,8 @@ Options:
   --inner ID[=INTERPRETATION]  Open entry ID as an archive, read-only, and run the command
                              on it; repeat to go one archive deeper each time
   --max-spool-bytes N        The most the private copy of one --inner entry may hold
-                             (default: 4 GiB for all copies together)
+                             (default: no limit; the copy stops while its volume keeps
+                             256 MiB, or 5% of a volume under 5 GiB, free)
   --                         End options; use before an option-like archive path
 
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
@@ -214,7 +216,9 @@ or RAR archive after it opens that archive; another file with an archive inside,
 one with more than one, needs --open-as. An archive after a program, other than a
 self-extracting RAR, and every --inner archive are read-only. --inner decodes only
 the chosen entry, into a private temporary copy that is removed when the command
-ends; it fails if the enclosing file changes.
+ends, also on Ctrl+C or SIGTERM; it fails if the enclosing file changes. Opening
+an --inner entry has no size, time or depth limit, apart from the free-space
+reserve and an entry that repeats an archive it is inside.
 
 Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
 4 archive operation failed or cancelled. A file that does not open exits with
@@ -224,9 +228,10 @@ Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemen
 report it. 14: the password is wrong; in a format without a password check, such as
 RAR 4, the decrypted data failed its checksum, which damage would also cause. 15:
 the archive or an entry needs a password and none was given. 16: the file can be
-read in more than one way; choose one with --open-as, or with --inner ID=. 17: a file
-the archive needs beside it, such as its next volume, is missing. 18: a file the
-archive refers to was refused: outside its folder, a device, a link or a cycle.
+read in more than one way; choose one with --open-as, or with --inner ID=. 17 (a
+file the archive needs beside it, such as its next volume, is missing) and 18 (a
+file the archive refers to was refused) are reserved for formats that read such
+files; none does yet.
 test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
 nothing is damaged but some entries could not be checked (encrypted, unsupported,
 missing from the archive, or a listing from --scan-entries, which no directory
@@ -280,6 +285,15 @@ fn help() -> String {
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    // The Midnight Commander commands handle Ctrl+C themselves, as a
+    // cancellation that keeps what was already extracted.
+    let midnight_commander = args
+        .first()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name == "mc" || name.starts_with("__mc-"));
+    if !midnight_commander {
+        interrupt::install();
+    }
     let mut stdout = io::stdout().lock();
     let output = run(&args, &mut stdout);
     let result = if output.code == 0 {

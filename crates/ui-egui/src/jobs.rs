@@ -1735,8 +1735,11 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                     &open_progress,
                 )
             } else if let Some(choice) = open_as {
-                // One budget for the whole open, so detection, the chosen
-                // provider and any retry draw on the same limits.
+                // Detection and the chosen provider share one budget. An
+                // open the user started has no traversal limits, only the
+                // memory cap, so a later attempt, after a password or
+                // another choice, is a job of its own with its own budget
+                // and its own Cancel, and resets no limit.
                 let budget = arcforge_core::archive::source::TraversalBudget::new(
                     arcforge_core::archive::source::TraversalLimits::default(),
                     &request.cancel,

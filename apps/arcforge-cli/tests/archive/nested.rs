@@ -356,3 +356,113 @@ fn a_program_with_a_zip_opens_read_only_and_other_content_needs_open_as() {
     let info = success(cli("info", &archive, &["--json", "--open-as", "zip@0"]));
     assert!(info["data"]["capabilities"]["read_only"].is_null());
 }
+
+/// A ZIP holding one stored entry `name` of `length` zero bytes, with the
+/// data left as a hole in a sparse file. Its CRC is not computed: the test
+/// that uses it ends the command before the entry is read to its end.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn sparse_zip(path: &Path, name: &str, length: u32) {
+    use std::io::{Seek as _, SeekFrom, Write as _};
+    let mut local = Vec::new();
+    local.extend_from_slice(b"PK\x03\x04");
+    local.extend_from_slice(&20_u16.to_le_bytes());
+    local.extend_from_slice(&[0; 4]);
+    local.extend_from_slice(&0_u16.to_le_bytes());
+    local.extend_from_slice(&0x21_u16.to_le_bytes());
+    local.extend_from_slice(&0_u32.to_le_bytes());
+    local.extend_from_slice(&length.to_le_bytes());
+    local.extend_from_slice(&length.to_le_bytes());
+    local.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    local.extend_from_slice(&0_u16.to_le_bytes());
+    local.extend_from_slice(name.as_bytes());
+    let mut central = Vec::new();
+    central.extend_from_slice(b"PK\x01\x02");
+    central.extend_from_slice(&20_u16.to_le_bytes());
+    central.extend_from_slice(&local[4..30]);
+    // Comment length, disk, internal and external attributes.
+    central.extend_from_slice(&[0; 10]);
+    central.extend_from_slice(&0_u32.to_le_bytes());
+    central.extend_from_slice(name.as_bytes());
+    let central_offset = local.len() as u32 + length;
+    let mut end = Vec::new();
+    end.extend_from_slice(b"PK\x05\x06");
+    end.extend_from_slice(&[0; 4]);
+    end.extend_from_slice(&1_u16.to_le_bytes());
+    end.extend_from_slice(&1_u16.to_le_bytes());
+    end.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    end.extend_from_slice(&central_offset.to_le_bytes());
+    end.extend_from_slice(&0_u16.to_le_bytes());
+    let mut file = fs::File::create(path).unwrap();
+    file.write_all(&local).unwrap();
+    file.seek(SeekFrom::Start(u64::from(central_offset)))
+        .unwrap();
+    file.write_all(&central).unwrap();
+    file.write_all(&end).unwrap();
+}
+
+/// Ctrl+C while an `--inner` entry is being copied removes the private copy
+/// and its folder, and the command still ends by the signal, which a shell
+/// reports as exit status 130.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn an_interrupt_removes_the_private_copy_and_ends_by_the_signal() {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new();
+    let temporary = fixture.0.join("tmp");
+    fs::create_dir(&temporary).unwrap();
+    let outer = fixture.0.join("outer.zip");
+    sparse_zip(&outer, "inner.zip", 1 << 30);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("list")
+        .arg(&outer)
+        .args(["--inner", "0", "--json"])
+        .env("TMPDIR", &temporary)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The copy lives in a private folder of the process session:
+    // <TMPDIR>/arcforge-<uid>/session-<id>/work-<n>/inner.zip.
+    let work_folders = |temporary: &Path| -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for root in fs::read_dir(temporary).unwrap().flatten() {
+            for session in fs::read_dir(root.path()).into_iter().flatten().flatten() {
+                for folder in fs::read_dir(session.path()).into_iter().flatten().flatten() {
+                    if folder.file_name().to_string_lossy().starts_with("work-") {
+                        found.push(folder.path());
+                    }
+                }
+            }
+        }
+        found
+    };
+    let copying = |temporary: &Path| {
+        work_folders(temporary)
+            .iter()
+            .any(|folder| fs::metadata(folder.join("inner.zip")).is_ok_and(|data| data.len() > 0))
+    };
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while !copying(&temporary) {
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut stderr = String::new();
+            std::io::Read::read_to_string(child.stderr.as_mut().unwrap(), &mut stderr).unwrap();
+            panic!("the command ended before the copy started: {status} {stderr}");
+        }
+        assert!(Instant::now() < deadline, "no private copy appeared");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    rustix::process::kill_process(
+        rustix::process::Pid::from_child(&child),
+        rustix::process::Signal::INT,
+    )
+    .unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.signal(), Some(2), "{status}");
+    assert_eq!(
+        work_folders(&temporary),
+        Vec::<PathBuf>::new(),
+        "a private copy was left behind"
+    );
+}
