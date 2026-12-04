@@ -14,7 +14,7 @@ jobs:
     env:
       TARGET: aarch64-apple-darwin
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
-      ARCFORGE_PROBE_SOURCE: fb444686845cecc6f447bc16d4ee0f61b26cd1bd
+      ARCFORGE_PROBE_SOURCE: a46a64eedaf920fad981250f084133f67c0b4441
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
