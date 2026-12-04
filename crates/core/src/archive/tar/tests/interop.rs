@@ -61,6 +61,23 @@ fn assert_promised(root: &Path, file: &str, micros: u32, name: &str) {
     assert_eq!(modified.subsec_micros(), micros, "{name}");
 }
 
+/// A command for GNU tar or bsdtar. bsdtar converts names and owner names
+/// to the locale's character set and refuses UTF-8 in the POSIX locale,
+/// which a bare container or CI step may have; on macOS it would add
+/// AppleDouble `._` members for metadata.
+fn tar_command(tar: &Path) -> Command {
+    let mut command = Command::new(tar);
+    command.env("COPYFILE_DISABLE", "1").env(
+        "LC_ALL",
+        if cfg!(target_os = "macos") {
+            "en_US.UTF-8"
+        } else {
+            "C.UTF-8"
+        },
+    );
+    command
+}
+
 fn run(command: &mut Command) -> bool {
     match command.output() {
         Ok(output) if output.status.success() => true,
@@ -122,9 +139,7 @@ fn archives_from_the_tar_extract_to_the_same_tree(tar: &Path, gnu: bool) {
     }
     for (name, options, format) in cases {
         let archive = folder.path(name);
-        let mut command = Command::new(tar);
-        // macOS bsdtar would add AppleDouble `._` members for metadata.
-        command.env("COPYFILE_DISABLE", "1");
+        let mut command = tar_command(tar);
         command
             .arg("-cf")
             .arg(&archive)
@@ -161,7 +176,7 @@ fn allowed_warning(line: &str) -> bool {
 /// records.
 fn read_with(tar: &Path, archive: &Path, output: &Path, extra: &[&str]) {
     let name = archive.display();
-    let listed = Command::new(tar).arg("-tvf").arg(archive).output().unwrap();
+    let listed = tar_command(tar).arg("-tvf").arg(archive).output().unwrap();
     let stderr = String::from_utf8_lossy(&listed.stderr);
     assert!(listed.status.success(), "{tar:?} -tvf {name}: {stderr}");
     assert!(
@@ -169,7 +184,7 @@ fn read_with(tar: &Path, archive: &Path, output: &Path, extra: &[&str]) {
         "{tar:?} -tvf {name}: {stderr}"
     );
     fs::create_dir_all(output).unwrap();
-    let extracted = Command::new(tar)
+    let extracted = tar_command(tar)
         .args(extra)
         .arg("-xpf")
         .arg(archive)
@@ -425,8 +440,7 @@ fn archives_arcforge_writes_and_saves_extract_with_gnu_tar_and_bsdtar() {
     // An archive each tar wrote, saved with a rename and a deletion.
     for (tar, gnu) in &tars {
         let written = folder.path(&format!("system-{gnu}.tar.gz"));
-        let mut command = Command::new(tar);
-        command.env("COPYFILE_DISABLE", "1");
+        let mut command = tar_command(tar);
         command.arg("-czf").arg(&written);
         if *gnu {
             command.args(["--format=posix", "--pax-option=ARCFORGE.note=kept"]);
