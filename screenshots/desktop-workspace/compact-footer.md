@@ -32,7 +32,7 @@ a pinned folder selected. The other four commands depend on the selection.
 
 At this combination of width and app zoom, the table can show only part of its
 headers and the Inspector tabs wrap. These frames qualify the Files controls
-and status strip. Corresponding Windows and Plasma captures at 2.4× app zoom remain open.
+and status strip. The corresponding Windows capture at 2.4× app zoom remains open.
 
 ## Original frames
 
@@ -67,3 +67,33 @@ menu in this scene and matching the GNOME 2.4× settings remain unverified.
 | --- | --- | --- |
 | 1× | [Composed window](macos-compact-footer/61-compact-toolbar-native-window.png) | `3f7d2c0831f8dac52eeca9591cbc02439d3c9a83f10c14d0447522f65a25abce` |
 | 2× | [Composed window](macos-compact-footer/62-zoomed-workspace-native-window.png) | `904051212edffbd67d2589df8f1eaaac3c33dfa68ea6fa32d74313a3ca642f1e` |
+
+## Debian 13 ARM64 with Plasma Wayland
+
+The [Plasma replay driver](https://github.com/stokaro/arcforge/tree/2081912c237129902a2da55339b800f4da8a8c33/scripts/plasma-compact-ui-475) used KWin 6.3.6 with Breeze and an isolated
+Weston 14.0.2 nested desktop. The 1440 × 900 compositor output is 1×. The
+original 1600 × 1000 frames include native Breeze window decorations. The
+900 × 660 ArcForge client moves from 1× to 2.4× app zoom. The
+[Linux ARM64 release bundle](https://github.com/stokaro/arcforge/actions/runs/47362427033/artifacts/15855778342)
+links clean source `2f263f889376bf879ce88ad8469ac9d92a25f218`, tree
+`d2084b628a7ec8aaee6765f679ba5eee6148af82`. The application code is unchanged
+from the macOS and GNOME cases. The bundle archive SHA-256 is
+`5de766dd40415b73b5ff72342bc327bd051746fad7d314c47e224ff1b8f7f9f5`.
+
+The [light](plasma-compact-footer/light/replay.json) and [dark](plasma-compact-footer/dark/replay.json)
+reports cover startup and the selected PNG. Home stays visible above Search.
+In all four cases, the status text and version are visible at client y = 604 px.
+The replay calibrated pointer positions from actual Wayland motion and clicked
+Files actions. Refresh and Pin are enabled, the four selection-dependent
+commands are unavailable, and the archive remains unchanged.
+
+| Appearance | Frame | PNG SHA-256 |
+| --- | --- | --- |
+| Light | [Startup: 2.4× layout](plasma-compact-footer/light/empty/02-compact-files-and-status.png) | `6b9e21494273b15e9b1f39321bc8ec5bdf08d2e9500a89bb0dfd05c0390c70c5` |
+| Light | [Startup: Files actions](plasma-compact-footer/light/empty/03-files-actions.png) | `18742da8d093f61b27db9ce270316dc320de579b19bdf2770b2f8b0119f6ae79` |
+| Light | [PNG selected: 2.4× layout](plasma-compact-footer/light/archive/02-compact-files-and-status.png) | `75c7d9b8c3df41db70081fd58435a7734fab586bcac25bcfaf550a270066876b` |
+| Light | [PNG selected: Files actions](plasma-compact-footer/light/archive/03-files-actions.png) | `5443a652a433419ac0952b94952df691d5b46565bcdbba77d7db937ab122c74a` |
+| Dark | [Startup: 2.4× layout](plasma-compact-footer/dark/empty/02-compact-files-and-status.png) | `bb0d008943501d382d7cf86f76281dac04c4cf77f97b186de4338d402e6e0f03` |
+| Dark | [Startup: Files actions](plasma-compact-footer/dark/empty/03-files-actions.png) | `8a4d89a59dad016b77bc8e25d50e8aa4173f38e0267418c96896538b2cf31c71` |
+| Dark | [PNG selected: 2.4× layout](plasma-compact-footer/dark/archive/02-compact-files-and-status.png) | `9fdeeb40fa94e64319e053b5afba6f92a5241dcc7ed3d16ad8ff4b365d3a0d7b` |
+| Dark | [PNG selected: Files actions](plasma-compact-footer/dark/archive/03-files-actions.png) | `02382570f895cd1662226f09f351d5b8b3561da19c449b2b1dfb757e744cc1fc` |
