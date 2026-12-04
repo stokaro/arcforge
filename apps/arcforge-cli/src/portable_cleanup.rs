@@ -49,10 +49,11 @@ pub(super) fn run(args: &[OsString]) -> Output {
     };
     let cancel = CancellationToken::new();
     let limits = StreamLimits::default();
+    // The user ran the command, so opening has no limit.
     let snapshot = match open_archive(
         &request.path,
         &FilenamePolicy::default(),
-        &ArchiveLimits::default(),
+        &ArchiveLimits::user_started(),
         &cancel,
     ) {
         Ok(snapshot) => snapshot,

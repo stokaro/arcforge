@@ -2111,6 +2111,9 @@ mod extract_into;
 #[path = "archive/open_failures.rs"]
 mod open_failures;
 
+#[path = "archive/large_open.rs"]
+mod large_open;
+
 #[path = "archive/integrity.rs"]
 mod integrity;
 

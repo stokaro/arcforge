@@ -1,6 +1,7 @@
 mod create;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod midnight_commander;
+mod open_progress;
 mod password;
 mod portable_cleanup;
 mod rewrite_review;
@@ -23,9 +24,9 @@ use arcforge_core::archive::{
     PlanSummary, Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, StagedFiles,
     StreamLimits, UpdateMode, archive_properties, container_listing, diagnose_open,
     entry_properties, escape_display, export_entry, export_listing, extract_archive_with,
-    open_archive_with_password, parse_checksum_list, plan_copy, plan_inputs, plan_move,
+    open_archive_with_progress, parse_checksum_list, plan_copy, plan_inputs, plan_move,
     plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry, preview_extraction,
-    scan_entries, supports_zip_removal, write_archive_inventory,
+    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -120,7 +121,10 @@ Options:
   --max-read-bytes N         Maximum physical archive read bytes (create, edit, extract, export-entry)
   --time-limit-seconds N     Cooperative deadline (create, edit, extract, export-entry)
                              A RAR edit has no limit, and the five options above do
-                             not apply to it
+                             not apply to it. Opening an archive has no entry, size,
+                             read or time limit; --max-entries, --max-read-bytes and
+                             --time-limit-seconds also bound the open, and list and
+                             info accept them for that
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment); a RAR 1.5
                              to 4 comment takes ASCII only
@@ -384,6 +388,10 @@ const STREAM_LIMIT_OPTIONS: [&str; 5] = [
     "--time-limit-seconds",
 ];
 
+/// The limit options that also bound opening the archive, and that `list`
+/// and `info` accept for that alone.
+const OPEN_LIMIT_OPTIONS: [&str; 3] = ["--max-entries", "--max-read-bytes", "--time-limit-seconds"];
+
 fn set_stream_limit(limits: &mut StreamLimits, flag: &str, value: &OsStr) -> Result<(), String> {
     let number = value
         .to_str()
@@ -463,7 +471,9 @@ fn archive_options(
     let mut metadata_revision = None;
     let mut view_revision = None;
     let mut expected_rewrite = None;
-    let mut limits = ArchiveLimits::default();
+    // The user started the command and can stop it, so opening the archive
+    // has no entry, metadata, read or time limit unless a flag sets one.
+    let mut limits = ArchiveLimits::user_started();
     // Extraction and entry export are started and watched by the user, so
     // they have no size or time limit unless a flag sets one; creation and
     // editing keep the ZIP write limits.
@@ -833,20 +843,27 @@ fn archive_options(
             | ArchiveOperation::ConvertFilenames
             | ArchiveOperation::Update
     );
+    let lists = matches!(operation, ArchiveOperation::List | ArchiveOperation::Info);
     if !saves
         && !user_started
-        && let Some(option) = STREAM_LIMIT_OPTIONS
-            .iter()
-            .find(|option| seen.contains(**option))
+        && let Some(option) = STREAM_LIMIT_OPTIONS.iter().find(|option| {
+            seen.contains(**option) && !(lists && OPEN_LIMIT_OPTIONS.contains(option))
+        })
     {
         return Err(format!(
             "{option} is an archive creation, editing, extraction or entry export option"
         ));
     }
-    // Use the same record count for metadata opening and for committing
-    // an edit, including when reopening a copy above the default count.
-    if saves {
+    // A limit a script sets bounds opening the archive too, so a commit and
+    // the archive it opened agree on the record count.
+    if seen.contains("--max-entries") {
         limits.max_entries = stream_limits.max_entries;
+    }
+    if seen.contains("--max-read-bytes") {
+        limits.max_read_bytes = stream_limits.max_read_bytes;
+    }
+    if seen.contains("--time-limit-seconds") {
+        limits.operation_timeout = stream_limits.operation_timeout;
     }
     if (in_place || overwrite) && !saves {
         return Err(
@@ -1467,7 +1484,16 @@ fn archive_operation(
         &options.policy
     };
     let mut snapshot = if options.scan_entries {
-        match scan_entries(&options.path, opening_policy, &options.limits, &cancel) {
+        let progress = open_progress::TerminalProgress::new();
+        let scanned = scan_entries_with_progress(
+            &options.path,
+            opening_policy,
+            &options.limits,
+            &cancel,
+            progress.sink(),
+        );
+        progress.clear();
+        match scanned {
             Ok(snapshot) => snapshot,
             Err(error) => return archive_error(error, options.json),
         }
@@ -1582,7 +1608,22 @@ fn archive_operation(
             &serde_json::json!({"kind":"container","data":container_listing(&snapshot)}),
         ),
         ArchiveOperation::List if options.json => {
-            json_output(&serde_json::json!({"kind":"list","data":snapshot}))
+            let entries = std::mem::take(&mut snapshot.entries);
+            let fields = match serde_json::to_value(&snapshot) {
+                Ok(serde_json::Value::Object(fields)) => fields,
+                _ => unreachable!("a snapshot serializes to an object"),
+            };
+            stream_json(
+                &Document {
+                    data: WithMember {
+                        fields,
+                        key: "entries",
+                        value: &entries,
+                    },
+                    kind: "list",
+                },
+                stdout,
+            )
         }
         ArchiveOperation::List => {
             // ZIP lists its method number; another provider, its codec.
@@ -1709,15 +1750,28 @@ fn archive_operation(
                 )
             });
             if options.json {
-                json_output(&serde_json::json!({"kind":"info","data":{
+                let serde_json::Value::Object(fields) = serde_json::json!({
                     "snapshot_id":snapshot.id,"metadata_revision":snapshot.metadata_revision,"source":snapshot.source,"format":format.id,
                     "entry_count":snapshot.entries.len(),"compressed_size":snapshot.compressed_size,"uncompressed_size":uncompressed,
                     "provisional_names":provisional,"conflicting_or_invalid_names":unresolved,"encrypted_entries":encrypted,
                     "comment_hex":snapshot.comment_hex,"warnings":snapshot.warnings,"filename_policy":snapshot.policy,"providers":diagnostics().providers,
                     "capabilities":capabilities,
                     "classic_zip_delete_copy":supports_zip_removal(&snapshot),
-                    "properties":properties,"entry_properties":entries,
-                }}))
+                    "properties":properties,
+                }) else {
+                    unreachable!("an object literal");
+                };
+                stream_json(
+                    &Document {
+                        data: WithMember {
+                            fields,
+                            key: "entry_properties",
+                            value: &entries,
+                        },
+                        kind: "info",
+                    },
+                    stdout,
+                )
             } else {
                 Output {
                     code: 0,
@@ -2432,6 +2486,77 @@ fn warning_lines(warnings: &[String]) -> String {
         .collect()
 }
 
+/// A JSON document `{"data": …, "kind": …}`, members in the sorted order
+/// `json!` gives them.
+#[derive(serde::Serialize)]
+struct Document<T> {
+    data: T,
+    kind: &'static str,
+}
+
+/// A JSON object of `fields` and one more member, `key`, whose value is
+/// serialized as it is written instead of being built in memory first.
+/// The members keep the sorted order of `fields`.
+struct WithMember<'a, T: ?Sized> {
+    fields: serde_json::Map<String, serde_json::Value>,
+    key: &'static str,
+    value: &'a T,
+}
+
+impl<T: serde::Serialize + ?Sized> serde::Serialize for WithMember<'_, T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.fields.len() + 1))?;
+        let mut pending = Some(self.value);
+        // A field of the same name, such as an emptied list, is replaced.
+        for (key, value) in self
+            .fields
+            .iter()
+            .filter(|(key, _)| key.as_str() != self.key)
+        {
+            if key.as_str() > self.key
+                && let Some(member) = pending.take()
+            {
+                map.serialize_entry(self.key, member)?;
+            }
+            map.serialize_entry(key, value)?;
+        }
+        if let Some(member) = pending {
+            map.serialize_entry(self.key, member)?;
+        }
+        map.end()
+    }
+}
+
+/// Write `document` to standard output while it is serialized. A listing
+/// has a record for every entry, and building the whole text first held a
+/// million entries several times over in memory.
+fn stream_json(document: &impl serde::Serialize, stdout: &mut dyn Write) -> Output {
+    let mut writer = io::BufWriter::with_capacity(1 << 16, stdout);
+    let written = serde_json::to_writer_pretty(&mut writer, document)
+        .map_err(io::Error::from)
+        .and_then(|()| writer.write_all(b"\n"))
+        .and_then(|()| writer.flush());
+    match written {
+        Ok(()) => Output {
+            code: 0,
+            text: String::new(),
+        },
+        // A reader that stops early, such as `head`, is not a failure.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Output {
+            code: 0,
+            text: String::new(),
+        },
+        Err(error) => Output {
+            code: 1,
+            text: format!(
+                "arcforge-cli: output failed: {}\n",
+                escape_display(&error.to_string())
+            ),
+        },
+    }
+}
+
 fn json_output(value: &impl serde::Serialize) -> Output {
     match serde_json::to_string_pretty(value) {
         Ok(text) => Output {
@@ -2611,13 +2736,17 @@ fn open_with_password(
     };
     let mut attempts = 0;
     let snapshot = loop {
-        match open_archive_with_password(
+        let progress = open_progress::TerminalProgress::new();
+        let opened = open_archive_with_progress(
             &options.path,
             policy,
             &options.limits,
             cancel,
             given.as_ref(),
-        ) {
+            progress.sink(),
+        );
+        progress.clear();
+        match opened {
             Ok(snapshot) => break snapshot,
             Err(error)
                 if terminal
@@ -2879,6 +3008,30 @@ mod tests {
     use super::*;
     use arcforge_core::archive::DownloadMarkOutcome;
     use arcforge_core::archive::IncompleteExtractionEntry;
+
+    #[test]
+    fn a_streamed_member_replaces_its_field_and_keeps_the_sorted_order() {
+        let serde_json::Value::Object(fields) = serde_json::json!({"a": 1, "entries": [], "z": 2})
+        else {
+            unreachable!("an object literal");
+        };
+        let document = Document {
+            data: WithMember {
+                fields,
+                key: "entries",
+                value: &[3, 4],
+            },
+            kind: "list",
+        };
+        assert_eq!(
+            serde_json::to_string(&document).unwrap(),
+            r#"{"data":{"a":1,"entries":[3,4],"z":2},"kind":"list"}"#
+        );
+        let mut written = Vec::new();
+        assert_eq!(stream_json(&document, &mut written).code, 0);
+        let parsed: serde_json::Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(parsed["data"]["entries"], serde_json::json!([3, 4]));
+    }
 
     #[test]
     fn failed_and_cancelled_extraction_reports_keep_retained_output_details() {

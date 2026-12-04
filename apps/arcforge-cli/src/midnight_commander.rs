@@ -434,7 +434,8 @@ fn extract_batch(job: Job, cancel: &CancellationToken, mut batch: BatchReport) -
         "ArcForge extraction to {}\n",
         escape_display(&destination.path.to_string_lossy())
     ));
-    let archive_limits = ArchiveLimits::default();
+    // The user asked for the extraction and can stop it with Ctrl+C.
+    let archive_limits = ArchiveLimits::user_started();
     let extraction_limits = ExtractionLimits::default();
     for name in &selected {
         if batch.failed() {
