@@ -34,7 +34,7 @@ The baseline had a stable duplicate header, a 1200 × 1200 buffer for the
 covered. The clean fix passes the visible and keyboard checks in both themes.
 Settings settles at 1200 × 833 and Preview at 1440 × 833. Both traces retain
 one mismatched buffer during startup resize before the following matching
-frame. Plasma and other display scales still need this specific replay.
+frame. See the Plasma replay below. Other display scales still need this replay.
 
 ## Original frames
 
@@ -54,3 +54,29 @@ frame. Plasma and other display scales still need this specific replay.
 | Dark | [PNG Preview after opening](dark/04-preview-open.png) | `5df1cf85653d3ed37ad631f58299ba7c9b5896cc0772d446676c73d74807401d` |
 | Dark | [PNG Preview after Tab](dark/05-preview-keyboard.png) | `781a368a45e8c9220461e5213e1b61c80578358de5bc40c189eaf2181f7822a0` |
 | Dark | [Workspace after Escape](dark/06-restored-workspace.png) | `4b779c83372b51c7c9352963f4334b55f9ca72fa8b3da0cfe381a8d1b1d4c9ba` |
+
+## Debian 13 ARM64 with Plasma Wayland
+
+The [Plasma replay driver](https://github.com/stokaro/arcforge/tree/2081912c237129902a2da55339b800f4da8a8c33/scripts/plasma-compact-ui-475) applies the same keyboard sequence to the
+[Linux ARM64 release bundle](https://github.com/stokaro/arcforge/actions/runs/47366272677/artifacts/15857207493)
+from clean source `ef05f8b6b59660ae936a6383fc9dacd7f10915ae`. Its tree
+`b17863e2d4cd9033c4db66c79768aaabfcbeac54` matches the PR at `0c791eed`.
+KWin 6.3.6 with Breeze draws native decorations. The 1440 × 900 output is
+1× and the nested composed desktop frames are 1600 × 1000. ArcForge uses
+2.4× app zoom and a 900 × 660 parent window.
+
+The [light](plasma/light/replay.json) and [dark](plasma/dark/replay.json)
+reports show a new frame after Tab in both children, followed by restored
+workspace focus after Escape. The committed buffers match the announced
+viewport destinations. The resulting 1200 × 1200 Settings and 1872 × 1296
+Preview nevertheless exceed KWin's 1438 × 831 work area. The screenshots
+retain that separate layout defect. The fixture remained byte-identical.
+
+| Appearance | Frame | PNG SHA-256 |
+| --- | --- | --- |
+| Light | [Settings after Tab](plasma/light/03-settings-keyboard.png) | `ce553e0ca394f697f60512629300a56075372836e9dea26cce1c72c4464ac4f8` |
+| Light | [PNG Preview after Tab](plasma/light/05-preview-keyboard.png) | `411a38ea37c1592b5ab76b62a72a5c750deb471b541b87022de00bbe8e7e3a5a` |
+| Light | [Workspace after Escape](plasma/light/06-restored-workspace.png) | `7f521267a1b5344f50a705e896be943dc8fc736714ed62f93ade8215e57b607c` |
+| Dark | [Settings after Tab](plasma/dark/03-settings-keyboard.png) | `cd4c1b05068804c55946694b5d2cd6f64be0e8374573d473d125d6805393e5b8` |
+| Dark | [PNG Preview after Tab](plasma/dark/05-preview-keyboard.png) | `4aa967d3425a9b6fd6e1d59f3675bbb7f78e36e7b2a841a479dcb323a552d113` |
+| Dark | [Workspace after Escape](plasma/dark/06-restored-workspace.png) | `984aabc231cd3156bc39de9249b8a03b298a2b5a34bdb2486f9e71bfdd6ee726` |
