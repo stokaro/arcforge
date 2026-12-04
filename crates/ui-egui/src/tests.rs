@@ -8806,6 +8806,35 @@ fn a_cancelled_or_unavailable_native_alert_keeps_the_document() {
     }
 }
 
+/// Without a presenter and a window, macOS cannot ask in an alert that
+/// belongs to ArcForge, so the close prompt is unavailable at once: the
+/// edits stay and the user is told. Elsewhere the test build's stand-in
+/// for rfd is an alert that nobody answers.
+#[test]
+fn without_a_presenter_or_window_the_macos_close_prompt_is_unavailable() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.close(&context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.document.is_some());
+    assert!(workspace.toolbar_state().dirty);
+    if cfg!(target_os = "macos") {
+        assert!(workspace.transition.is_none());
+        assert!(
+            workspace
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("could not ask")),
+            "{:?}",
+            workspace.error
+        );
+    } else {
+        assert!(workspace.alert_pending());
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    }
+}
+
 #[test]
 fn discard_and_revert_alerts_warn_and_name_their_action() {
     let discard = Prompt::Discard {
