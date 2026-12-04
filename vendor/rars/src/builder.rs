@@ -283,6 +283,7 @@ impl<'a> SingleOutput<'a> {
 pub struct Builder {
     format: ArchiveVersion,
     compression: Option<u8>,
+    tuning: crate::CompressionTuning,
     store: bool,
     solid: bool,
     password: Option<Vec<u8>>,
@@ -318,6 +319,7 @@ impl Builder {
         Self {
             format,
             compression: None,
+            tuning: crate::CompressionTuning::RarLike,
             store: false,
             solid: false,
             password: None,
@@ -351,6 +353,13 @@ impl Builder {
     /// Compression level, 0 to 5. `None` leaves the writer's default in place.
     pub fn compression_level(mut self, level: Option<u8>) -> Self {
         self.compression = level;
+        self
+    }
+
+    /// What the RAR 5 and RAR 7 levels trade for speed. Older formats have
+    /// one ladder and ignore it.
+    pub fn compression_tuning(mut self, tuning: crate::CompressionTuning) -> Self {
+        self.tuning = tuning;
         self
     }
 
@@ -2061,7 +2070,8 @@ impl Builder {
     /// Storing is a compression level, not a kind of member, so `store` wins
     /// over any level the caller asked for.
     fn rar50_options(&self) -> rar50::WriterOptions {
-        let mut options = rar50::WriterOptions::new(self.format, self.features());
+        let mut options =
+            rar50::WriterOptions::new(self.format, self.features()).with_tuning(self.tuning);
         if let Some(size) = self.dictionary_size {
             options = options.with_dictionary_size(size);
         }

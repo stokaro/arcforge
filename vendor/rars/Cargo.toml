@@ -97,6 +97,10 @@ name = "builder_timestamps"
 path = "tests/builder_timestamps.rs"
 
 [[test]]
+name = "builder_tuning"
+path = "tests/builder_tuning.rs"
+
+[[test]]
 name = "charge_covers_peak"
 path = "tests/charge_covers_peak.rs"
 

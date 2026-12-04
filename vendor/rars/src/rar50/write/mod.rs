@@ -40,6 +40,7 @@ pub struct WriterOptions {
     pub features: crate::FeatureSet,
     pub compression_level: Option<u8>,
     pub dictionary_size: Option<u64>,
+    pub tuning: crate::CompressionTuning,
 }
 
 impl WriterOptions {
@@ -49,7 +50,14 @@ impl WriterOptions {
             features,
             compression_level: None,
             dictionary_size: None,
+            tuning: crate::CompressionTuning::RarLike,
         }
+    }
+
+    /// What levels 3 to 5 trade for speed; see [`crate::CompressionTuning`].
+    pub const fn with_tuning(mut self, tuning: crate::CompressionTuning) -> Self {
+        self.tuning = tuning;
+        self
     }
 
     pub const fn with_compression_level(mut self, level: u8) -> Self {
@@ -70,6 +78,7 @@ impl Default for WriterOptions {
             features: crate::FeatureSet::store_only(),
             compression_level: None,
             dictionary_size: None,
+            tuning: crate::CompressionTuning::RarLike,
         }
     }
 }
@@ -671,8 +680,11 @@ fn compression_plan(
     // claims.
     let reach = if method == 0 { 0 } else { content };
     let dictionary_size = dictionary_size_for_options(options, reach, memory_limit)?;
-    let candidates =
-        encode_option_candidates_for_level(options.compression_level, dictionary_size)?;
+    let candidates = encode_option_candidates_for_level(
+        options.compression_level,
+        options.tuning,
+        dictionary_size,
+    )?;
     let encode_options = *candidates.first().ok_or(Error::WriterFailure(
         "RAR 5 compression level has no encoder options",
     ))?;
@@ -2031,6 +2043,18 @@ mod tests {
         assert_eq!(capped(4), 4 * 1024 * 1024);
         assert_eq!(capped(5), 16 * 1024 * 1024);
 
+        let rars = |level: u8| {
+            let options = WriterOptions::new(ArchiveVersion::Rar50, FeatureSet::store_only())
+                .with_compression_level(level)
+                .with_tuning(crate::CompressionTuning::Rars);
+            dictionary_size_for_options(options, plenty, u64::MAX).expect("a legal dictionary")
+        };
+        assert_eq!(rars(1), 1024 * 1024);
+        assert_eq!(rars(2), 1024 * 1024);
+        assert_eq!(rars(3), 4 * 1024 * 1024);
+        assert_eq!(rars(4), 8 * 1024 * 1024);
+        assert_eq!(rars(5), 16 * 1024 * 1024);
+
         // An absent level is the default level, and picks the same window it
         // would if the default had been spelled out.
         let absent = WriterOptions::new(ArchiveVersion::Rar50, FeatureSet::store_only());
@@ -3006,11 +3030,19 @@ mod tests {
 
     #[test]
     fn every_level_encodes_the_member_once() {
-        for level in 0..=5u8 {
-            let candidates =
-                encode_option_candidates_for_level(Some(level), DEFAULT_RAR50_DICTIONARY_SIZE)
-                    .unwrap();
-            assert_eq!(candidates.len(), 1, "level {level} encodes more than once");
+        for tuning in [
+            crate::CompressionTuning::RarLike,
+            crate::CompressionTuning::Rars,
+        ] {
+            for level in 0..=5u8 {
+                let candidates = encode_option_candidates_for_level(
+                    Some(level),
+                    tuning,
+                    DEFAULT_RAR50_DICTIONARY_SIZE,
+                )
+                .unwrap();
+                assert_eq!(candidates.len(), 1, "level {level} encodes more than once");
+            }
         }
     }
 
