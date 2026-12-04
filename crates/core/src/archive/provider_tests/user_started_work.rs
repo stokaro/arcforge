@@ -534,7 +534,23 @@ fn canceling_user_started_work_leaves_the_source_the_destination_and_no_temporar
             assert_eq!(fs::read(&file.path).unwrap(), original, "{phase:?}");
             assert_eq!(left_in(&file.directory), ["fixture.zip"], "{phase:?}");
         }
+        // Cancel after each delay. A save that wins the race published a
+        // complete archive: put the files back as they were, with a new
+        // snapshot of a replaced source, and go on with the next delay.
+        let mut current = Arc::clone(&snapshot);
         for delay in [0, 2, 10, 50] {
+            let renamed = plan_rename(
+                &current,
+                &none,
+                RenameTarget::Folder("d0000"),
+                "renamed",
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            let edits = ArchiveEdits {
+                renamed: &renamed,
+                ..no_edits(&none, &NO_STAGED_FILES)
+            };
             let cancel = CancellationToken::new();
             let canceler = {
                 let cancel = cancel.clone();
@@ -543,13 +559,19 @@ fn canceling_user_started_work_leaves_the_source_the_destination_and_no_temporar
                     cancel.cancel();
                 })
             };
-            let saved = save_archive(&snapshot, edits, target, &large, &cancel);
+            let saved = save_archive(&current, edits, target, &large, &cancel);
             canceler.join().unwrap();
             match saved {
-                // The save won the race and published a complete archive.
                 Ok(saved) => {
                     assert_eq!(saved.snapshot.entries.len(), count as usize);
-                    return;
+                    drop(saved);
+                    match target {
+                        SaveTarget::NewFile(path) => fs::remove_file(path).unwrap(),
+                        _ => {
+                            fs::write(&file.path, &original).unwrap();
+                            current = open_user_started(&file.path);
+                        }
+                    }
                 }
                 Err(error) => assert_eq!(error, ArchiveError::Cancelled, "{delay} ms"),
             }
