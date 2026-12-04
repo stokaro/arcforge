@@ -40,11 +40,15 @@ small and fixed: 512-byte header records, PAX records, GNU long-name records
 and the sparse maps. Owning the code lets each part follow ArcForge's
 contracts instead of a library's defaults:
 
-- **Bounded parsing.** One PAX header or GNU long name is capped at 16 MiB,
-  and one member's sparse map at a million segments (16 MiB of map); a
-  header's checksum is checked before any field is used, and every offset
-  and size is checked arithmetic on `u64`. Damage is reported with the
-  member and offset where it was found.
+- **Bounded memory without capping the archive.** PAX records are read as
+  they stream in: a member keeps the last value of each record ArcForge
+  interprets, at most 16 MiB each like a GNU long name, and only the names
+  and a digest of the others; global records are kept once for the archive.
+  A sparse map of any length moves past 4096 segments to a file in the
+  session's private folder. A header's checksum is checked before any field
+  is used, and every offset and size is checked arithmetic on `u64`. Damage
+  is reported with the member and offset where it was found, and the
+  members before it stay readable.
 - **One pass, no decoded copy.** A compressed TAR is listed by one forward
   pass of the stream decoder, keeping only the member index. Reading a member
   later decodes from the start of the stream up to it, in one pass for
@@ -55,15 +59,17 @@ contracts instead of a library's defaults:
   deleted on close on Windows, and only the place of each record stays in
   memory. The file's volume keeps its free-space reserve.
 - **Byte-for-byte saves.** A save copies each kept member's header records
-  and data as they are, checked against the listing, so unknown PAX records,
-  xattrs, ACLs, owners, sparse maps and times stay exactly as written. Only a
-  renamed member gets new name records, in the archive's own style.
+  and data as they are read, checked against the listing, so unknown PAX
+  records, xattrs, ACLs, owners, sparse maps and times stay exactly as
+  written, and a header of any size is copied without holding it. Only a
+  renamed member gets new name records, in the archive's own style, in the
+  last extended header that GNU tar reads.
 - **The shared policies.** Links, collisions, devices and FIFOs go through
   the same placement and link policy as ZIP and RAR; devices and FIFOs are
   never created.
 
 The cost is code to maintain: the reader, the writer, the index and the
-rewrite are about 6,200 lines, and their tests 1,900 more. The format is stable, and the tests
+rewrite are about 7,900 lines, and their tests 3,400 more. The format is stable, and the tests
 include archives written by GNU tar and bsdtar, so drift shows up as a test
 failure rather than as a silent difference.
 

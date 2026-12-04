@@ -14,6 +14,14 @@ when any member has PAX records or the archive has a global header, and
 USTAR otherwise, Seventh Edition headers included; Info says when every
 header is a V7 header.
 
+Each identity states what it holds. USTAR holds names up to 255 bytes split
+at a folder (100 without one), files under 8 GiB and modification times in
+whole seconds from 1970 to 2242. GNU holds any name and size through
+long-name records and base-256 numbers, and times in whole seconds. PAX
+holds any name, size and time, to the nanosecond. The create policies and
+support records of the three say so, and New Archive shows the chosen
+variant's.
+
 Raw and compressed TAR share these identities. `notes.tar` and
 `notes.tar.gz` holding the same members list the same entries with the same
 IDs, and every command means the same in both; the compression is a fact of
@@ -39,10 +47,21 @@ member's data. A compressed TAR is decoded once, start to end, keeping only
 the member index and nothing decoded on disk. Explicit limits, as the CLI's
 limit flags or a test set them, still apply.
 
+PAX extended headers are read as they stream in, so a header of any size,
+and any number of headers before a member, opens. A member keeps the last
+value of each record ArcForge interprets (the later record wins, within a
+header and across headers, as in libarchive; an empty value removes the
+record). Other records keep their names for Info, the first 64 and a count
+of the rest, and a digest that a save compares. Global records are kept
+once, for the archive, and each member notes the global header that
+applies to it.
+
 What stays bounded:
 
-- one PAX header or GNU long name: 16 MiB; one member's sparse map: a
-  million segments;
+- one interpreted PAX value or GNU long name: 16 MiB;
+- a sparse map of any length: past 4096 segments the map moves to a file in
+  the same private folder as the member index, checked against the
+  free-space reserve as it grows;
 - the stream decoder's window or dictionary: 256 MiB, as for any stream;
 - the member index in memory: past 64 MiB of member records, the records
   move to a file in a private folder of the process's ArcForge session, the
@@ -69,7 +88,22 @@ rest of the stream.
 A TAR records no checksum of a member's data, so a preview is not reported
 as CRC-checked and extraction reports members unverified. Test reads every
 member, checks headers, sizes and sparse maps, and reads a compressed
-stream to its end so the stream's own check covers the members.
+stream to its end so the stream's own check covers the members. Hash gives
+the SHA-256 of every member; for a raw or Brotli TAR, which records no check
+of its data, the digest is marked unconfirmed and the CLI lists it with a
+note. Filling the holes of a sparse member reports progress and stops when
+canceled.
+
+## Damaged archives
+
+A TAR damaged after its first member, such as a truncated download, opens
+with the members before the damage, as GNU tar and bsdtar list them, and a
+warning that names the place and the reason. Editing is turned off, because
+a save would lose what follows. Test reports the damage for the whole
+archive and fails it; the members before the damage are tested as usual,
+and extraction writes them. Damage in the first header leaves nothing that
+says the file is a TAR: a raw file does not open, and a compressed stream
+opens as one compressed file, with a warning.
 
 ## Metadata by operation
 
@@ -134,27 +168,37 @@ leaves no file.
 
 Delete and rename are saved as a new file (Save As) or in place (Save),
 through the same verified publication as ZIP and RAR. Each kept member's
-header records and data are copied byte for byte; the save checks each
+header records and data are copied byte for byte as they are read, so a
+header of any size is copied without holding it; the save checks each
 copied header against the listing and refuses a source that changed. A
-renamed member keeps every field but its name. Deleting a member that a
-kept hard link names, a file or a symbolic link, before or after the link,
-is refused; a hard link to a renamed file follows it. A rename that the archive's headers cannot hold is refused
-before anything is written: a USTAR name over 255 bytes, a renamed file
-whose hard links would need a target over 100 bytes in USTAR or V7, or a
-non-ASCII name in an archive whose names are in a legacy encoding (PAX
-archives store any name).
+renamed member keeps every field but its name: the new name goes in its
+header fields, or in a `path` record of its last extended header, the only
+one GNU tar reads, with the old `path` records removed from the others; an
+extended header past 16 MiB is rewritten through a file in a private folder
+of the session. A deleted member's global headers stay, as the members
+after it need them. Deleting a member that a kept hard link names, a file
+or a symbolic link, before or after the link, is refused; a hard link to a
+renamed file follows it. A rename that the archive's headers cannot hold is
+refused before anything is written: a USTAR name over 255 bytes, a star name
+over 231, a renamed file whose hard links would need a target over 100
+bytes in USTAR or V7, or a non-ASCII name in an archive whose names are in
+a legacy encoding (PAX archives store any name).
 
 A compressed TAR must pass its stream's own check while it is copied, and
 it is compressed again in the same format at the format's default level;
-gzip keeps its stored name, time and comment. The stage is read back before
+gzip keeps its stored name, time and comment but not its extra field or
+operating-system byte, and XZ is written with its default CRC-64 check. The
+save's metadata policy says so. The stage is read back before
 it is published: every copied member's header must equal the source's, every
-renamed member's fields must equal the source's but for the name, and every
-member's data must have the CRC-32 recorded while it was copied.
+renamed member must have its new name, every member must have the source's
+fields with the same global records applied, and every member's data must
+have the CRC-32 recorded while it was copied.
 
 Editing is turned off, with the reason in Info and a warning, when a save
-could not keep everything: data after the archive's end marker or after the
-compressed stream, a stream ArcForge does not write (Unix compress, LZMA
-alone), or a stream that records no check of its data (Brotli). Adding files
+could not keep everything: damage, data after the archive's end marker or
+after the compressed stream, a stream ArcForge does not write (Unix
+compress, LZMA alone), or a stream that records no check of its data
+(Brotli). Adding files
 to a TAR is not offered yet.
 
 Cancellation, a full disk or a source replaced before publication leave the
