@@ -11,7 +11,7 @@ use arcforge_core::archive::sevenz::{
     SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions,
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
-use arcforge_core::archive::tar::{TAR_CREATE_POLICY, TarVariant, TarWriteOptions};
+use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
     CancellationToken, CreateCompression, CreateFormat, CreateOptions, InputLimits,
     NewArchiveEncryption, StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch,
@@ -116,7 +116,7 @@ fn combined(request: &Request, output: &Path) -> Output {
             CreateFormat::Stream(_) => Some(STREAM_CREATE_POLICY),
             CreateFormat::Rar(_) => Some(RAR_CREATE_POLICY),
             CreateFormat::SevenZip(_) => Some(SEVENZ_CREATE_POLICY),
-            CreateFormat::Tar(_) => Some(TAR_CREATE_POLICY),
+            CreateFormat::Tar(options) => Some(options.variant.create_policy()),
             CreateFormat::Zip => plan.metadata_policy,
         };
         let zip = request.options.format == CreateFormat::Zip;

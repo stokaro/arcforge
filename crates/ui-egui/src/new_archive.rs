@@ -14,7 +14,7 @@ use arcforge_core::archive::sevenz::{
     SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SevenZipWriteOptions,
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
-use arcforge_core::archive::tar::{TAR_CREATE_POLICY, TarVariant, TarWriteOptions};
+use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
     CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, MetadataPolicy,
@@ -495,9 +495,9 @@ impl NewArchive {
                 } else if sevenz.is_some() {
                     // Nor to a 7z archive.
                     let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", SEVENZ_CREATE_POLICY.summary);
-                } else if tar.is_some() {
-                    // Nor to a TAR.
-                    let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", TAR_CREATE_POLICY.summary);
+                } else if let Some(tar) = tar {
+                    // Nor to a TAR; each variant says what it holds.
+                    let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", tar.variant.create_policy().summary);
                 } else {
                     let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
                     if let Some(policy) = plan.metadata_policy() {
@@ -2334,7 +2334,11 @@ mod tests {
             "{}",
             review.detail
         );
-        assert!(review.detail.contains(TAR_CREATE_POLICY.summary));
+        assert!(
+            review
+                .detail
+                .contains(TarVariant::Pax.create_policy().summary)
+        );
         assert!(!names(&workspace).iter().any(|name| name == "Password…"));
         assert!(
             !names(&workspace)

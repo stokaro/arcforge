@@ -592,18 +592,48 @@ const fn sevenz_codec(id: &'static str, encode: S) -> CodecRecord {
     }
 }
 
-const TAR_CREATE: OperationRecord = offered(
+const TAR_CREATE_USTAR: OperationRecord = offered(
     O::Create,
     S::Partial,
     TAR_PROVIDER,
-    "Files and folders in USTAR, PAX or GNU, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with modification times (PAX to the nanosecond) and permissions. Owners are written as 0. USTAR refuses names, sizes and times it cannot hold. The stage is read back, member by member and through the stream's own check, before it is published.",
+    "Files and folders, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. USTAR holds names up to 255 bytes split at a folder (100 without one), files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is refused before a file is chosen. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
 );
-const TAR_REWRITE: OperationRecord = offered(
-    O::Rewrite,
+const TAR_CREATE_PAX: OperationRecord = offered(
+    O::Create,
     S::Partial,
     TAR_PROVIDER,
-    "Delete and rename, saved as a new file or in place. Every kept member's header records and data are copied byte for byte and checked against the listing; a renamed member gets new name records in the archive's own style: a PAX path record, a GNU long name or the USTAR prefix. Hard links follow a renamed file, and deleting a file a kept hard link reads is refused. A compressed TAR must pass its stream's check and is compressed again in the same format. The stage is read back before it is published. Adding files, and saving a TAR in a stream ArcForge does not write or with trailing data, are not offered.",
+    "Files and folders, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. PAX holds any name and size and modification times to the nanosecond. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
 );
+const TAR_CREATE_GNU: OperationRecord = offered(
+    O::Create,
+    S::Partial,
+    TAR_PROVIDER,
+    "Files and folders, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. GNU holds any name and size, through long-name records and base-256 numbers, and modification times in whole seconds. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
+);
+
+/// The rewrite of a TAR variant, with how a renamed member stores its name.
+macro_rules! tar_rewrite {
+    ($names:expr) => {
+        offered(
+            O::Rewrite,
+            S::Partial,
+            TAR_PROVIDER,
+            concat!(
+                "Delete and rename, saved as a new file or in place. Every kept member's header records and data are copied as they are read and checked against the listing, global headers included; ",
+                $names,
+                " Hard links follow a renamed file, and deleting a member a kept hard link names is refused. A compressed TAR must pass its stream's check and is compressed again in the same format. The stage is read back before it is published. Adding files, and saving a damaged TAR, a TAR in a stream ArcForge does not write or one with trailing data, are not offered.",
+            ),
+        )
+    };
+}
+const TAR_REWRITE_USTAR: OperationRecord = tar_rewrite!(
+    "a new name must fit the member's header: 255 bytes split at a folder (231 in a star header, 100 in a Seventh Edition one), and a hard link's target 100 bytes."
+);
+const TAR_REWRITE_PAX: OperationRecord = tar_rewrite!(
+    "a renamed member takes any name, in its header fields or a PAX path record in its last extended header."
+);
+const TAR_REWRITE_GNU: OperationRecord =
+    tar_rewrite!("a renamed member takes any name, in its header or a GNU long-name record.");
 
 /// A TAR variant read by `tar-rs`, raw or inside any stream `stream-rs`
 /// decodes.
@@ -629,7 +659,7 @@ macro_rules! tar {
                     O::List,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled, and a large member index moves to a private folder of the session. A raw TAR is listed by its headers alone; a compressed TAR is decoded once, start to end, with no decoded copy on disk. Leading ./ is not part of a name; the archive's own ./ folder is not an entry.",
+                    "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled, and a large member index and large sparse maps move to a private folder of the session. PAX headers of any size are read as they stream in. A raw TAR is listed by its headers alone; a compressed TAR is decoded once, start to end, with no decoded copy on disk. A TAR damaged after its first member lists the members before the damage, with a warning and editing off. Leading ./ is not part of a name; the archive's own ./ folder is not an entry.",
                 ),
                 offered(
                     O::Metadata,
@@ -641,13 +671,13 @@ macro_rules! tar {
                     O::ReadStream,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Preview and Hash read the member; in a compressed TAR, the stream is decoded from its start to the member, within the preview's read and time limits.",
+                    "Preview and Hash read the member; in a compressed TAR, the stream is decoded from its start to the member, within the preview's read and time limits. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed.",
                 ),
                 offered(
                     O::RawExtract,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices and FIFOs are skipped and reported.",
+                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported.",
                 ),
                 not_offered(
                     O::TransformedExport,
@@ -659,7 +689,7 @@ macro_rules! tar {
                     O::Test,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Reads every member and checks headers, sizes and sparse maps. Members are verified only by a compressed stream's own check, which the test reads to its end; raw TAR records no data check, so its members are reported unverified.",
+                    "Reads every member and checks headers, sizes and sparse maps. Members are verified only by a compressed stream's own check, which the test reads to its end; raw TAR records no data check, so its members are reported unverified. Damage after the last complete member fails the test of the whole archive.",
                 ),
                 $create,
                 $rewrite,
@@ -1016,24 +1046,24 @@ pub const RECORDS: &[FormatRecord] = &[
         &["ustar", "v7 tar"],
         &["tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "taz"],
         "A USTAR or Seventh Edition header with a valid checksum, raw or as the first 512 decoded bytes of a compressed stream.",
-        TAR_CREATE,
-        TAR_REWRITE,
+        TAR_CREATE_USTAR,
+        TAR_REWRITE_USTAR,
     ),
     tar!(
         TarVariant::Pax,
         &["pax", "posix tar"],
         &[],
         "A USTAR header with a valid checksum and PAX extended records, raw or inside a compressed stream.",
-        TAR_CREATE,
-        TAR_REWRITE,
+        TAR_CREATE_PAX,
+        TAR_REWRITE_PAX,
     ),
     tar!(
         TarVariant::Gnu,
         &["gnu tar", "gtar"],
         &[],
         "A GNU header, or GNU long-name records, base-256 numbers or sparse maps, raw or inside a compressed stream.",
-        TAR_CREATE,
-        TAR_REWRITE,
+        TAR_CREATE_GNU,
+        TAR_REWRITE_GNU,
     ),
     stream!(
         StreamFormat::Gzip,

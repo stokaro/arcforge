@@ -19,7 +19,8 @@
 //!
 //! The output goes into the same private stage beside the destination as a
 //! ZIP or RAR save, compressed again with the source's format at its
-//! default level; a gzip stream keeps its stored name, time and comment.
+//! default level; a gzip stream keeps its stored name, time and comment, not
+//! its extra field or operating-system byte, and XZ gets its default check.
 //! Before publication the stage is read back member by member: copied
 //! members must have the same header bytes, renamed ones the planned names,
 //! every member the same fields with the same global records applied, and
@@ -101,7 +102,7 @@ const REWRITE_RULES: &[MetadataRule] = &[
 
 pub(super) const TAR_REWRITE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Rewrite,
-    "Save copies each retained member's header records and data as they are, so names, times, owners, permissions, extended attributes, ACLs, sparse maps and unknown PAX records are kept; a renamed member gets new name records only. A compressed TAR is compressed again in its format at the default level; gzip keeps its stored name, time and comment.",
+    "Save copies each retained member's header records and data as they are, so names, times, owners, permissions, extended attributes, ACLs, sparse maps and unknown PAX records are kept; a renamed member gets new name records only. A compressed TAR is compressed again in its format at the default level; gzip keeps its stored name, time and comment but not its extra field or operating-system byte, and XZ is written with its default CRC-64 check.",
     &[MetadataRuleGroup {
         scope: MetadataScope::RetainedEntries,
         rules: REWRITE_RULES,

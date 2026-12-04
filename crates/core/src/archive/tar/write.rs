@@ -102,47 +102,94 @@ impl TarWriteOptions {
     }
 }
 
-const CREATE_RULES: &[MetadataRule] = &[
-    MetadataRule {
-        field: MetadataField::ModificationTime,
-        action: MetadataAction::Preserve,
-        description: "PAX stores it to the nanosecond. USTAR and GNU store whole seconds; USTAR refuses a time before 1970 or after 2242.",
-    },
-    MetadataRule {
-        field: MetadataField::Permissions,
-        action: MetadataAction::Preserve,
-        description: "Unix permission bits, at most 0777.",
-    },
-    MetadataRule {
-        field: MetadataField::OtherTimes,
-        action: MetadataAction::Drop,
-        description: "Access and change times are not stored.",
-    },
-    MetadataRule {
-        field: MetadataField::OwnershipAndAcls,
-        action: MetadataAction::Drop,
-        description: "Owners and groups are written as 0 without names, so the output does not depend on the machine; ACLs are not stored.",
-    },
-    MetadataRule {
-        field: MetadataField::ExtendedAttributesAndResourceForks,
-        action: MetadataAction::Drop,
-        description: "Not stored.",
-    },
-    MetadataRule {
-        field: MetadataField::LinksAndSpecialFiles,
-        action: MetadataAction::Unsupported,
-        description: "Links, devices and FIFOs are skipped in the review.",
-    },
-];
+/// The rules every variant shares, after the modification time.
+macro_rules! create_rules {
+    ($time:expr) => {
+        &[
+            MetadataRule {
+                field: MetadataField::ModificationTime,
+                action: MetadataAction::Preserve,
+                description: $time,
+            },
+            PERMISSIONS,
+            OTHER_TIMES,
+            OWNERS,
+            EXTENDED_ATTRIBUTES,
+            LINKS,
+        ]
+    };
+}
 
-pub const TAR_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
-    MetadataOperation::Create,
-    "Each entry keeps its modification time and Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
-    &[MetadataRuleGroup {
-        scope: MetadataScope::DiskInputs,
-        rules: CREATE_RULES,
-    }],
+const PERMISSIONS: MetadataRule = MetadataRule {
+    field: MetadataField::Permissions,
+    action: MetadataAction::Preserve,
+    description: "Unix permission bits, at most 0777.",
+};
+const OTHER_TIMES: MetadataRule = MetadataRule {
+    field: MetadataField::OtherTimes,
+    action: MetadataAction::Drop,
+    description: "Access and change times are not stored.",
+};
+const OWNERS: MetadataRule = MetadataRule {
+    field: MetadataField::OwnershipAndAcls,
+    action: MetadataAction::Drop,
+    description: "Owners and groups are written as 0 without names, so the output does not depend on the machine; ACLs are not stored.",
+};
+const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
+    field: MetadataField::ExtendedAttributesAndResourceForks,
+    action: MetadataAction::Drop,
+    description: "Not stored.",
+};
+const LINKS: MetadataRule = MetadataRule {
+    field: MetadataField::LinksAndSpecialFiles,
+    action: MetadataAction::Unsupported,
+    description: "Links, devices and FIFOs are skipped in the review.",
+};
+
+/// A create policy for disk inputs.
+macro_rules! create_policy {
+    ($summary:expr, $rules:expr $(,)?) => {
+        MetadataPolicy::new(
+            MetadataOperation::Create,
+            $summary,
+            &[MetadataRuleGroup {
+                scope: MetadataScope::DiskInputs,
+                rules: $rules,
+            }],
+        )
+    };
+}
+
+/// What a new USTAR keeps, and what it cannot hold.
+pub const USTAR_CREATE_POLICY: MetadataPolicy = create_policy!(
+    "USTAR holds names up to 255 bytes split at a folder (100 without one), files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is refused before writing. Each entry keeps its modification time and Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    create_rules!(
+        "Stored in whole seconds from 1970 to 2242; a time outside them is refused before writing."
+    ),
 );
+
+/// What a new PAX archive keeps.
+pub const PAX_CREATE_POLICY: MetadataPolicy = create_policy!(
+    "PAX holds any name and size. Each entry keeps its modification time to the nanosecond and its Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    create_rules!("Stored to the nanosecond."),
+);
+
+/// What a new GNU archive keeps.
+pub const GNU_CREATE_POLICY: MetadataPolicy = create_policy!(
+    "GNU holds any name and size, through long-name records and base-256 numbers. Each entry keeps its modification time in whole seconds and its Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    create_rules!("Stored in whole seconds, any time through base-256 numbers."),
+);
+
+impl TarVariant {
+    /// What a new archive in this variant keeps and can hold.
+    pub const fn create_policy(self) -> MetadataPolicy {
+        match self {
+            Self::Ustar => USTAR_CREATE_POLICY,
+            Self::Pax => PAX_CREATE_POLICY,
+            Self::Gnu => GNU_CREATE_POLICY,
+        }
+    }
+}
 
 /// What a new member is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -773,7 +820,7 @@ pub fn create_tar(
             bytes_written,
             post_commit_warnings: warning.into_iter().collect(),
         },
-        metadata_policy: TAR_CREATE_POLICY,
+        metadata_policy: options.variant.create_policy(),
         snapshot,
     })
 }

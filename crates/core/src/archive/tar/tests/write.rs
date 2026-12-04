@@ -402,6 +402,14 @@ fn a_save_keeps_every_member_byte_for_byte_and_renames_only_names() {
                     .any(|detail| detail.label == "Stored name" && detail.value == "rich.tar"),
                 "{details:?}"
             );
+            // What the stream does not keep is said in the policy the save
+            // reports and the review shows.
+            let summary = saved.report.metadata_policy.unwrap().summary;
+            assert!(
+                summary.contains("not its extra field or operating-system byte"),
+                "{summary}"
+            );
+            assert!(summary.contains("default CRC-64 check"), "{summary}");
         }
     }
 }
@@ -658,4 +666,63 @@ fn a_legacy_encoded_archive_takes_only_ascii_new_names() {
     // The legacy name is copied as its bytes.
     let written = fs::read(folder.path("out.tar")).unwrap();
     assert_eq!(&written[..8], b"caf\xe9.txt");
+}
+
+#[test]
+fn each_variant_states_what_it_holds() {
+    use super::super::super::metadata_policy::MetadataOperation;
+    use super::super::super::support::{SupportOperation, support_report};
+
+    let descriptor = super::super::TarProvider::descriptor_static();
+    let created = |id: &str| {
+        descriptor
+            .variants
+            .iter()
+            .find(|variant| variant.id == id)
+            .unwrap()
+            .metadata_policies
+            .iter()
+            .find(|policy| policy.operation == MetadataOperation::Create)
+            .unwrap()
+            .summary
+    };
+    let report = support_report();
+    let record = |id: &str, operation: SupportOperation| {
+        report
+            .formats
+            .iter()
+            .find(|format| format.record.id == id)
+            .unwrap()
+            .record
+            .operations
+            .iter()
+            .find(|record| record.operation == operation)
+            .unwrap()
+            .note
+    };
+    for text in [
+        created("tar-ustar"),
+        record("tar-ustar", SupportOperation::Create),
+    ] {
+        for limit in ["255 bytes", "8 GiB", "1970 to 2242", "whole seconds"] {
+            assert!(text.contains(limit), "{limit}: {text}");
+        }
+    }
+    for text in [
+        created("tar-gnu"),
+        record("tar-gnu", SupportOperation::Create),
+    ] {
+        assert!(text.contains("any name and size"), "{text}");
+        assert!(text.contains("whole seconds"), "{text}");
+    }
+    for text in [
+        created("tar-pax"),
+        record("tar-pax", SupportOperation::Create),
+    ] {
+        assert!(text.contains("any name and size"), "{text}");
+        assert!(text.contains("nanosecond"), "{text}");
+    }
+    assert!(record("tar-ustar", SupportOperation::Rewrite).contains("231 in a star header"));
+    assert!(record("tar-pax", SupportOperation::Rewrite).contains("PAX path record"));
+    assert!(record("tar-gnu", SupportOperation::Rewrite).contains("GNU long-name record"));
 }

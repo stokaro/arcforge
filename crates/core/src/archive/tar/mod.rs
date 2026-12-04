@@ -46,7 +46,10 @@ mod tests;
 mod write;
 
 pub(super) use write::new_tar_destination;
-pub use write::{TAR_CREATE_POLICY, TarWriteOptions, check_tar_creation, create_tar};
+pub use write::{
+    GNU_CREATE_POLICY, PAX_CREATE_POLICY, TarWriteOptions, USTAR_CREATE_POLICY, check_tar_creation,
+    create_tar,
+};
 
 use input::{FileInput, PipeInput, ReadBudget};
 use parse::{Damage, End, Listing, WalkBudget};
@@ -215,7 +218,7 @@ fn variant(variant: TarVariant) -> FormatCapabilities {
         encrypted_headers: false,
         solid_streams: true,
         metadata_policies: vec![
-            TAR_CREATE_POLICY,
+            variant.create_policy(),
             rewrite::TAR_REWRITE_POLICY,
             TAR_EXTRACT_POLICY,
             TAR_EXTRACT_WITH_METADATA_POLICY,
