@@ -16,7 +16,7 @@ use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, ve
 use super::super::registry::snapshot_id;
 use super::super::{
     ArchiveCapabilities, ArchiveSnapshot, CreatePhase, CreateProgress, CreateReport,
-    CreatedArchive, InputAction, NewArchiveInputs, StagedInput, StreamLimits,
+    CreatedArchive, InputAction, NewArchiveInputs, OpenProgressSink, StagedInput, StreamLimits,
 };
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, CancellationToken, FilenamePolicy,
@@ -256,10 +256,11 @@ pub(in crate::archive) fn create_archive(
     drop(file);
     #[cfg(windows)]
     let identity = stage.seal_for_review(identity)?;
+    // Only the creation's own limits bound reading its listing back.
     let archive_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes,
         operation_timeout: remaining_time()?,
-        ..ArchiveLimits::default()
+        ..ArchiveLimits::user_started()
     };
     let (contents, mut session, metadata_reads) = open_source(
         ProviderSource {
@@ -269,6 +270,7 @@ pub(in crate::archive) fn create_archive(
         Some(&stage),
         &archive_limits,
         cancel,
+        &OpenProgressSink::default(),
     )?;
     if session.identity != identity {
         return Err(ArchiveError::DestinationChanged);
@@ -319,8 +321,8 @@ pub(in crate::archive) fn create_archive(
     stream.finish()?;
 
     let id = snapshot_id()?;
-    // Keep subsequent reads on the same limits as an ordinary open.
-    session.limits = ArchiveLimits::default();
+    // Keep subsequent reads on the same limits as an open the user started.
+    session.limits = ArchiveLimits::user_started();
     let descriptor = SevenZipProvider.descriptor();
     let capabilities = ArchiveCapabilities::new(&descriptor, descriptor.variants[0].clone());
     sample.phase = CreatePhase::Publishing;

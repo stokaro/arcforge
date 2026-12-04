@@ -20,9 +20,9 @@ use super::super::zip_metadata::{EntryTime, ZipReplacementMetadata, ZipReplaceme
 use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, EntryId,
     FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders,
-    ProviderSource, Publication, ReviewRewrite, RewriteCommentChange, RewriteEntryMetadata,
-    RewriteHeaderMetadata, RewriteMetadataPreview, RewriteReplacementMetadata,
-    RewriteReviewDecision, StagedInput, StreamLimits, WrittenArchive,
+    OpenProgressSink, ProviderSource, Publication, ReviewRewrite, RewriteCommentChange,
+    RewriteEntryMetadata, RewriteHeaderMetadata, RewriteMetadataPreview,
+    RewriteReplacementMetadata, RewriteReviewDecision, StagedInput, StreamLimits, WrittenArchive,
 };
 #[cfg(test)]
 use super::super::{NO_STAGED_FILES, Renames, Utf8Conversions};
@@ -86,6 +86,7 @@ pub(in crate::archive) fn rewrite_edits_for_test(
         policy,
         &ArchiveLimits::default(),
         cancel,
+        &OpenProgressSink::default(),
         None,
     )?;
     rewrite_attempt(
@@ -121,6 +122,7 @@ pub(in crate::archive) fn rewrite_publication_for_test(
         &policy,
         &ArchiveLimits::default(),
         cancel,
+        &OpenProgressSink::default(),
         None,
     )?;
     rewrite_attempt(
@@ -162,6 +164,7 @@ pub(in crate::archive) fn rewrite_revalidated_for_test(
         &policy,
         &ArchiveLimits::default(),
         &cancel,
+        &OpenProgressSink::default(),
         None,
     )?;
     let remaining_samples = std::cell::RefCell::new(elapsed_before_retry.into_iter());
@@ -252,12 +255,13 @@ pub(super) fn rewrite(
     // A touched or byte-identical file still matches the staged edits.
     // Charge both attempts and the metadata refresh to a shared budget.
     let remaining_time = || limits.operation_timeout.saturating_sub(elapsed());
-    let defaults = ArchiveLimits::default();
+    // Reading the listing again belongs to the save the user started: only
+    // the save's own limits bound it.
     let metadata_limits = ArchiveLimits {
         max_entries: limits.max_entries,
         max_read_bytes: limits.max_read_bytes - used,
-        operation_timeout: remaining_time().min(defaults.operation_timeout),
-        ..defaults
+        operation_timeout: remaining_time(),
+        ..ArchiveLimits::user_started()
     };
     cancel.check()?;
     let changed_or_limit = |error| match error {
@@ -269,6 +273,7 @@ pub(super) fn rewrite(
         policy,
         &metadata_limits,
         cancel,
+        &OpenProgressSink::default(),
         #[cfg(test)]
         None,
     )
@@ -987,17 +992,20 @@ fn rewrite_from_reader(
         ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
         error => error,
     };
+    // Reading the written listing back is part of the save: only the
+    // save's own limits bound it.
     let metadata_limits = ArchiveLimits {
         max_entries: limits.max_entries,
         max_read_bytes: limits.max_read_bytes - reader.bytes_read(),
         operation_timeout: reader.remaining_time(),
-        ..ArchiveLimits::default()
+        ..ArchiveLimits::user_started()
     };
     let mut saved = read_zip(
         ProviderSource::open(&staging.path())?,
         &policy,
         &metadata_limits,
         cancel,
+        &OpenProgressSink::default(),
         #[cfg(test)]
         None,
     )

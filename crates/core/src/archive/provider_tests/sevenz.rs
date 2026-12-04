@@ -141,3 +141,107 @@ fn consecutive_solid_members_share_one_decoded_prefix() {
     assert_eq!(total.bytes_written, 60);
     assert_eq!(total.entries, 2);
 }
+
+/// The entries of [`many_entries`].
+const MANY: u32 = 6_000;
+
+/// A 7z of [`MANY`] empty files with long names, whose decoded header is
+/// over the 2 MiB a background open allows. Made once for the tests.
+fn many_entries() -> &'static [u8] {
+    static BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    BYTES.get_or_init(|| {
+        let mut writer =
+            sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+        for index in 0..MANY {
+            let name = format!("{}/{index:05}-{}.txt", "a".repeat(100), "b".repeat(120));
+            writer
+                .push_archive_entry::<std::io::Empty>(
+                    sevenz_rust2::ArchiveEntry::new_file(&name),
+                    None,
+                )
+                .unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    })
+}
+
+/// The open progress a sink passed on, in order.
+fn recording() -> (
+    OpenProgressSink,
+    std::sync::Arc<std::sync::Mutex<Vec<OpenProgress>>>,
+) {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = {
+        let seen = std::sync::Arc::clone(&seen);
+        OpenProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+    };
+    (sink, seen)
+}
+
+/// An open the user started has no metadata budget, so a 7z whose header
+/// is over the background allowance opens, with progress (#454).
+#[test]
+fn a_header_over_the_background_budget_opens_when_the_user_starts_it() {
+    let file = TempArchive::new(many_entries());
+    let count = MANY;
+    assert!(matches!(
+        open_with_limits(&file.path, &ArchiveLimits::default()),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+
+    let (sink, seen) = recording();
+    let snapshot = open_archive_with_progress(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    )
+    .unwrap();
+    assert_eq!(snapshot.capabilities().format.id, "7z");
+    assert_eq!(snapshot.entries.len(), count as usize);
+    let seen = seen.lock().unwrap();
+    assert!(seen.iter().any(|sample| sample.phase == OpenPhase::Reading));
+    assert_eq!(
+        seen.last(),
+        Some(&OpenProgress::entries(
+            OpenPhase::Listing,
+            u64::from(count),
+            Some(u64::from(count))
+        ))
+    );
+}
+
+#[test]
+fn canceling_an_open_stops_it_in_every_phase_and_leaves_nothing() {
+    let file = TempArchive::new(many_entries());
+    for phase in [OpenPhase::Reading, OpenPhase::Listing] {
+        let cancel = CancellationToken::new();
+        let sink = {
+            let cancel = cancel.clone();
+            OpenProgressSink::new(move |sample| {
+                if sample.phase == phase {
+                    cancel.cancel();
+                }
+            })
+        };
+        let opened = open_archive_with_progress(
+            &file.path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            &cancel,
+            None,
+            &sink,
+        );
+        assert!(
+            matches!(opened, Err(ArchiveError::Cancelled)),
+            "{phase:?}: {opened:?}"
+        );
+    }
+    let left: Vec<_> = fs::read_dir(&file.directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [std::ffi::OsString::from("fixture.zip")]);
+}

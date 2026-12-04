@@ -264,13 +264,15 @@ fn read_staged_zip(
             file: staging.open_file()?,
         },
         policy,
+        // Only the creation's own limits bound reading its listing back.
         &ArchiveLimits {
             max_entries: limits.max_entries,
             max_read_bytes,
             operation_timeout: remaining_time(started, limits)?,
-            ..ArchiveLimits::default()
+            ..ArchiveLimits::user_started()
         },
         cancel,
+        &super::super::OpenProgressSink::default(),
         #[cfg(test)]
         None,
     )

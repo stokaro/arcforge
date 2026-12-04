@@ -1,0 +1,168 @@
+//! How far an open has come, for the progress the user watches while an
+//! archive they chose is read.
+
+use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+/// How often a sink passes reports on at most, apart from phase changes.
+const REPORT_INTERVAL: Duration = Duration::from_millis(100);
+
+/// What an open is doing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenPhase {
+    /// Reading the archive's directory or headers from the file.
+    Reading,
+    /// Reading each entry's own header and comparing it with the directory.
+    Checking,
+    /// Reading the entries' headers once more, to notice a change made
+    /// while the archive was being read.
+    Verifying,
+    /// Reading the names and building the listing.
+    Listing,
+}
+
+/// One progress report of an open. Counts start again at each phase.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct OpenProgress {
+    pub phase: OpenPhase,
+    /// Entries done in this phase.
+    pub entries: u64,
+    /// The entries the archive records, where it says so before they are read.
+    pub total_entries: Option<u64>,
+    /// Bytes done in this phase: of the directory read, or how far into the
+    /// file the reading has come.
+    pub bytes: u64,
+    /// The bytes this phase reads in all, where known.
+    pub total_bytes: Option<u64>,
+}
+
+impl OpenProgress {
+    /// A report of `entries` done of `total_entries`.
+    pub fn entries(phase: OpenPhase, entries: u64, total_entries: Option<u64>) -> Self {
+        Self {
+            phase,
+            entries,
+            total_entries,
+            bytes: 0,
+            total_bytes: None,
+        }
+    }
+
+    /// A report of `bytes` done of `total_bytes`.
+    pub fn bytes(phase: OpenPhase, bytes: u64, total_bytes: Option<u64>) -> Self {
+        Self {
+            phase,
+            entries: 0,
+            total_entries: None,
+            bytes,
+            total_bytes,
+        }
+    }
+}
+
+type Receiver = dyn Fn(OpenProgress) + Send + Sync;
+
+struct Shared {
+    receive: Box<Receiver>,
+    last: Mutex<Option<(Instant, OpenPhase)>>,
+}
+
+/// Where an open reports how far it has come. Clones share one receiver,
+/// and the default has none. A provider may report after every record: the
+/// sink passes a report on at once when the phase changes and otherwise at
+/// most every 100 ms. The receiver runs on the thread that reports, which
+/// may be a reader a library holds, so it must be quick.
+#[derive(Clone, Default)]
+pub struct OpenProgressSink(Option<Arc<Shared>>);
+
+impl OpenProgressSink {
+    pub fn new(receive: impl Fn(OpenProgress) + Send + Sync + 'static) -> Self {
+        Self(Some(Arc::new(Shared {
+            receive: Box::new(receive),
+            last: Mutex::new(None),
+        })))
+    }
+
+    /// Whether anything receives the reports, so a provider can skip
+    /// work that only a report needs.
+    pub fn is_active(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub fn report(&self, progress: OpenProgress) {
+        let Some(shared) = &self.0 else {
+            return;
+        };
+        let now = Instant::now();
+        {
+            let mut last = shared.last.lock().unwrap_or_else(PoisonError::into_inner);
+            if last.is_some_and(|(at, phase)| {
+                phase == progress.phase && now.duration_since(at) < REPORT_INTERVAL
+            }) {
+                return;
+            }
+            *last = Some((now, progress.phase));
+        }
+        (shared.receive)(progress);
+    }
+
+    /// Pass `progress` on whatever the interval, for the last report of a
+    /// phase.
+    pub fn finish(&self, progress: OpenProgress) {
+        let Some(shared) = &self.0 else {
+            return;
+        };
+        *shared.last.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((Instant::now(), progress.phase));
+        (shared.receive)(progress);
+    }
+}
+
+impl fmt::Debug for OpenProgressSink {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_tuple("OpenProgressSink")
+            .field(&self.is_active())
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_phase_changes_at_once_and_others_at_most_every_interval() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let seen = Arc::clone(&seen);
+            OpenProgressSink::new(move |progress| seen.lock().unwrap().push(progress))
+        };
+        for entries in 0..1000 {
+            sink.report(OpenProgress::entries(OpenPhase::Reading, entries, None));
+        }
+        sink.report(OpenProgress::entries(OpenPhase::Checking, 0, None));
+        sink.finish(OpenProgress::entries(OpenPhase::Checking, 7, None));
+        let seen = seen.lock().unwrap();
+        let reading = seen
+            .iter()
+            .filter(|progress| progress.phase == OpenPhase::Reading)
+            .count();
+        // A thousand quick reports arrive as the first one, not each one.
+        assert!(reading < 10, "{reading} reports passed on");
+        assert_eq!(seen[0].entries, 0);
+        assert_eq!(
+            seen[seen.len() - 2],
+            OpenProgress::entries(OpenPhase::Checking, 0, None)
+        );
+        assert_eq!(
+            seen[seen.len() - 1],
+            OpenProgress::entries(OpenPhase::Checking, 7, None)
+        );
+        assert!(!OpenProgressSink::default().is_active());
+    }
+}

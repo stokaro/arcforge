@@ -22,8 +22,8 @@ use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveSnapshot, ArchiveStream, CancellationToken, DownloadMark, EntryAccess, EntryChecksum,
     EntryFacts, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatCapabilities,
-    HeaderNameEvidence, ModifiedTime, ProviderDescriptor, StreamLimits, StreamProgress,
-    StreamTotals, StreamedEntry, resolve_names,
+    HeaderNameEvidence, ModifiedTime, OpenPhase, OpenProgress, OpenProgressSink,
+    ProviderDescriptor, StreamLimits, StreamProgress, StreamTotals, StreamedEntry, resolve_names,
 };
 
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
@@ -80,7 +80,7 @@ struct Scan {
     compressed_size: u64,
     uncompressed_size: u64,
     /// When the scan, and the listing built from it, must end.
-    deadline: Instant,
+    deadline: Option<Instant>,
 }
 
 /// The file as it was scanned, to notice a change before reading it again.
@@ -109,18 +109,31 @@ impl Stamp {
 /// data, so a scan may read the whole file, where opening reads only the
 /// directory. Its read limit is `limits.max_read_bytes` plus twice the
 /// file's length, and its time limit `limits.operation_timeout` plus one
-/// second for every 32 MiB.
+/// second for every 32 MiB. With [`ArchiveLimits::user_started`] it has no
+/// entry, metadata, read or time limit.
 pub fn scan_entries(
     path: &Path,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
+    scan_entries_with_progress(path, policy, limits, cancel, &OpenProgressSink::default())
+}
+
+/// [`scan_entries`], reporting the entries found and how far into the file
+/// the scan has come to `progress`.
+pub fn scan_entries_with_progress(
+    path: &Path,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+) -> Result<ArchiveSnapshot, ArchiveError> {
     cancel.check()?;
     policy.validate().map_err(ArchiveError::Unsupported)?;
     let ProviderSource { path, mut file } = ProviderSource::open(path)?;
     let stamp = Stamp::of(&file)?;
-    let scan = scan(&mut file, stamp.length, limits, cancel)?;
+    let scan = scan(&mut file, stamp.length, limits, cancel, progress)?;
     if scan.records.is_empty() {
         return Err(ArchiveError::InvalidArchive(match &scan.stopped {
             Some(reason) => format!("no entries were found: {reason}"),
@@ -209,10 +222,12 @@ fn scan(
     length: u64,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    progress: &OpenProgressSink,
 ) -> Result<Scan, ArchiveError> {
-    let deadline = Instant::now()
-        + limits.operation_timeout
-        + Duration::from_secs(length / SCAN_BYTES_PER_SECOND);
+    // Without a time limit (`Duration::MAX`) there is no deadline.
+    let deadline = limits.deadline(Instant::now()).and_then(|deadline| {
+        deadline.checked_add(Duration::from_secs(length / SCAN_BYTES_PER_SECOND))
+    });
     let mut reader = ScanReader {
         file,
         length,
@@ -228,6 +243,10 @@ fn scan(
     let mut kept = Kept::default();
     let mut offset = 0_u64;
     let stopped = loop {
+        progress.report(OpenProgress {
+            entries: records.len() as u64,
+            ..OpenProgress::bytes(OpenPhase::Reading, offset.min(length), Some(length))
+        });
         if records.len() as u64 >= limits.max_entries {
             break Some(format!(
                 "the limit of {} entries was reached",
@@ -302,14 +321,17 @@ struct ScanReader<'a> {
     file: &'a mut File,
     length: u64,
     budget: u64,
-    deadline: Instant,
+    deadline: Option<Instant>,
     cancel: &'a CancellationToken,
 }
 
 impl ScanReader<'_> {
     fn read(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), ArchiveError> {
         self.cancel.check()?;
-        if Instant::now() >= self.deadline {
+        if self
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
             return Err(ArchiveError::LimitExceeded("time".into()));
         }
         read_at(self.file, offset, buffer, &mut self.budget)
@@ -670,14 +692,14 @@ fn entries(
     records: &[Recovered],
     policy: &FilenamePolicy,
     cancel: &CancellationToken,
-    deadline: Instant,
+    deadline: Option<Instant>,
 ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
     records
         .iter()
         .enumerate()
         .map(|(index, record)| {
             cancel.check()?;
-            if Instant::now() >= deadline {
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 return Err(ArchiveError::LimitExceeded(
                     "filename interpretation time budget".into(),
                 ));

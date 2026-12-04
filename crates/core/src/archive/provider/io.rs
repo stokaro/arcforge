@@ -5,6 +5,8 @@ use std::time::Instant;
 use super::super::{ArchiveError, ArchiveLimits, CancellationToken};
 
 const READ_CHUNK: usize = 64 * 1024;
+/// The metadata window is read in pieces this large, reporting after each.
+const FREEZE_PIECE: usize = 1024 * 1024;
 // zip 9.8.2 searches this much before the logical EOF while finding its EOCD.
 const DISCOVERY_TAIL: u64 = 22 + (1 << 16);
 
@@ -77,10 +79,12 @@ impl BudgetReader {
     /// Freeze only the bounded directory/footer and the dependency's small
     /// discovery window. A second preflight must validate this exact copy before
     /// exposing it to the dependency: the source can change during this copy.
+    /// `progress` receives the bytes copied and the window's size.
     pub fn freeze_metadata(
         &mut self,
         directory_offset: u64,
         eocd_offset: u64,
+        progress: &dyn Fn(u64, u64),
     ) -> Result<(), ArchiveError> {
         self.check()?;
         let discovery_start = (eocd_offset + 22).saturating_sub(DISCOVERY_TAIL);
@@ -92,7 +96,13 @@ impl BudgetReader {
             ArchiveError::LimitExceeded("could not reserve bounded metadata window".into())
         })?;
         bytes.resize(size, 0);
-        self.read_at(start, &mut bytes)?;
+        self.seek(SeekFrom::Start(start))?;
+        let mut copied = 0_u64;
+        for piece in bytes.chunks_mut(FREEZE_PIECE) {
+            self.read_exact(piece)?;
+            copied += piece.len() as u64;
+            progress(copied, size as u64);
+        }
         let mut prefix = [0; 4];
         self.read_at(0, &mut prefix)?;
         self.frozen = Some(FrozenMetadata {

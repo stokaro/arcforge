@@ -32,6 +32,7 @@ mod recovery;
 mod replacement;
 mod rewrite_metadata;
 mod sevenz;
+mod user_started;
 #[cfg(windows)]
 mod windows_inputs;
 

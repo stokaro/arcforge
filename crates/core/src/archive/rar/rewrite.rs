@@ -895,12 +895,9 @@ pub(super) fn save(
                 file: staged,
             },
             &new_policy,
-            &ArchiveLimits {
-                max_entries: ArchiveLimits::default()
-                    .max_entries
-                    .max(expected.len() as u64),
-                ..ArchiveLimits::default()
-            },
+            // A RAR edit has no limits, and reading its listing back is
+            // part of it.
+            &ArchiveLimits::user_started(),
             cancel,
             Some(session.start),
             None,
@@ -1315,6 +1312,7 @@ fn verify(
         session.start,
         &Arc::default(),
         ArchiveReadOptions::new().with_cancellation(&token),
+        &crate::archive::OpenProgressSink::default(),
     )
     .map_err(|error| match map_error(&error, None) {
         ArchiveError::InvalidArchive(message) => mismatch(format!("cannot be read: {message}")),

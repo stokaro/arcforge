@@ -24,7 +24,8 @@ use super::{
     CancellationToken, EntryChecksum, EntryFacts, EntryId, EntryKind, FilenamePolicy,
     FormatCapabilities, MetadataAction, MetadataField, MetadataOperation, MetadataPolicy,
     MetadataRule, MetadataRuleGroup, MetadataScope, ModifiedTime, NameProvenance, NameResolution,
-    NameState, OpenedArchive, ProviderDescriptor, ProviderSource,
+    NameState, OpenPhase, OpenProgress, OpenProgressSink, OpenedArchive, ProviderDescriptor,
+    ProviderSource,
 };
 
 pub(super) const PROVIDER: &str = "sevenz-rust2";
@@ -33,7 +34,12 @@ const CODECS: &[&str] = &["stored", "lzma", "lzma2"];
 const HEADER_BYTES: u64 = 32;
 // The metadata parser allocates record arrays in proportion to the decoded
 // header. Keep its header allowance distinct from the larger payload dictionary.
+// This is the allowance of limits with a metadata budget, as in background work.
 const HEADER_MEMORY_KIB: usize = 2 * 1024;
+// An open the user started has no metadata budget
+// (`ArchiveLimits::user_started`). Its header may then use the payload
+// decoder's memory cap, which the parser also applies to the header's decoder.
+const USER_HEADER_MEMORY_KIB: usize = DICTIONARY_BYTES as usize / 1024;
 // The pinned writer advertises the preset's 8 MiB LZMA dictionary even
 // for a tiny header. Only raise the decoder allowance after proving one
 // coder and bounding its declared output by the normal metadata allowance.
@@ -99,12 +105,25 @@ impl ArchiveProvider for SevenZipProvider {
     fn open(
         &self,
         source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&super::ArchivePassword>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let progress = OpenProgressSink::default();
+        self.open_with_progress(source, policy, limits, cancel, password, &progress)
+    }
+
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        let (contents, session, _) = open_source(source, None, limits, cancel)?;
+        let (contents, session, _) = open_source(source, None, limits, cancel, progress)?;
         Ok(OpenedArchive {
             format: "7z".into(),
             metadata_revision: format!("{:x}", session.metadata.revision),
@@ -142,17 +161,21 @@ impl Binding<'_> {
     }
 }
 
+/// Read the archive's header and build its listing. `progress` receives
+/// the header bytes read, then the entries listed; cancellation is checked
+/// between reads and between entries.
 fn open_source(
     source: ProviderSource,
     stage: Option<&StagingZip<'_>>,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    progress: &OpenProgressSink,
 ) -> Result<(ArchiveContents, Session, u64), ArchiveError> {
     let ProviderSource { path, file } = source;
     let stamp = SourceStamp::read(&file)?;
     let identity = Handle::from_file(file.try_clone()?)?;
     let mut reader = BudgetReader::new(file, stamp.size, limits, cancel);
-    let (archive, metadata) = read_header(&mut reader, limits)?;
+    let (archive, metadata) = read_header_with_progress(&mut reader, limits, progress)?;
     let entry_limit = limits.max_entries;
     if archive.files.len() as u64 > entry_limit {
         return Err(ArchiveError::LimitExceeded("7z entry count".into()));
@@ -160,13 +183,26 @@ fn open_source(
     let blocks = layout(&archive, metadata.data_end)?;
     let mut entries = Vec::with_capacity(archive.files.len());
     let mut uncompressed_size = 0_u64;
+    let total = Some(archive.files.len() as u64);
     for (index, record) in archive.files.iter().enumerate() {
         reader.check()?;
+        if index % 1024 == 0 {
+            progress.report(OpenProgress::entries(
+                OpenPhase::Listing,
+                index as u64,
+                total,
+            ));
+        }
         uncompressed_size = uncompressed_size
             .checked_add(record.size)
             .ok_or_else(|| invalid("total entry size overflows"))?;
         entries.push(entry_at(&archive, &blocks, index, record));
     }
+    progress.finish(OpenProgress::entries(
+        OpenPhase::Listing,
+        entries.len() as u64,
+        total,
+    ));
     let binding = stage.map_or(Binding::Archive(&path), Binding::Stage);
     if SourceStamp::read(&reader.file)? != stamp || !binding.matches(&identity) {
         return Err(ArchiveError::SourceChanged);
@@ -222,11 +258,17 @@ struct HeaderReader<'a> {
     digest: Sha256,
     position: u64,
     checked: [(u64, &'a [u8]); 2],
+    /// Header bytes read so far, for the open's progress.
+    consumed: u64,
+    progress: &'a OpenProgressSink,
 }
 
 impl Read for HeaderReader<'_> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
         let n = self.input.read(output)?;
+        self.consumed += n as u64;
+        self.progress
+            .report(OpenProgress::bytes(OpenPhase::Reading, self.consumed, None));
         let end = self.position + n as u64;
         for (start, expected) in self.checked {
             let from = self.position.max(start);
@@ -257,6 +299,30 @@ fn read_header(
     reader: &mut BudgetReader,
     limits: &ArchiveLimits,
 ) -> Result<(Archive, Header), ArchiveError> {
+    read_header_with_progress(reader, limits, &OpenProgressSink::default())
+}
+
+/// The decoded header the parser may hold, in KiB, under `limits`: their
+/// metadata allowance, at most 2 MiB when they carry a metadata budget and
+/// at most the decoder memory cap when they carry none.
+fn header_memory_kib(limits: &ArchiveLimits) -> usize {
+    let allowance = limits
+        .max_central_directory_bytes
+        .min(limits.max_metadata_bytes);
+    let cap = if allowance == u64::MAX {
+        USER_HEADER_MEMORY_KIB
+    } else {
+        HEADER_MEMORY_KIB
+    };
+    (allowance / 1024).min(cap as u64) as usize
+}
+
+/// [`read_header`], reporting the header bytes read to `progress`.
+fn read_header_with_progress(
+    reader: &mut BudgetReader,
+    limits: &ArchiveLimits,
+    progress: &OpenProgressSink,
+) -> Result<(Archive, Header), ArchiveError> {
     let source_len = reader.seek(SeekFrom::End(0))?;
     reader.rewind()?;
     let mut signature = [0; HEADER_BYTES as usize];
@@ -278,11 +344,7 @@ fn read_header(
         .checked_add(header_size)
         .filter(|&end| end <= source_len)
         .ok_or_else(|| invalid("next header lies outside the source file"))?;
-    let memory_kib = (limits
-        .max_central_directory_bytes
-        .min(limits.max_metadata_bytes)
-        / 1024)
-        .min(HEADER_MEMORY_KIB as u64) as usize;
+    let memory_kib = header_memory_kib(limits);
     if header_size > memory_kib as u64 * 1024 {
         return Err(ArchiveError::LimitExceeded("7z header bytes".into()));
     }
@@ -316,6 +378,8 @@ fn read_header(
         digest: Sha256::new(),
         position,
         checked,
+        consumed: 0,
+        progress,
     };
     hashed.digest.update(source_len.to_le_bytes());
     hashed.digest.update(signature);

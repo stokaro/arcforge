@@ -53,9 +53,9 @@ use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
     ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, CommentChoice,
     EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryLink, FilenameChoice,
-    FilenamePolicy, FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive,
-    ProviderDescriptor, ProviderSource, Publication, StreamLimits, Utf8EntryMetadata,
-    WrittenArchive, resolve_names,
+    FilenamePolicy, FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenPhase,
+    OpenProgress, OpenProgressSink, OpenedArchive, ProviderDescriptor, ProviderSource, Publication,
+    StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
 };
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
@@ -157,15 +157,35 @@ impl super::ArchiveProvider for ZipProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        password: Option<&super::ArchivePassword>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        self.open_with_progress(
+            source,
+            policy,
+            limits,
+            cancel,
+            password,
+            &OpenProgressSink::default(),
+        )
+    }
+
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
         // ZIP encryption is not read yet (#77): an encrypted entry stays
         // listed and refused whatever password is given.
         _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         let opened = read_zip(
             source,
             policy,
             limits,
             cancel,
+            progress,
             #[cfg(test)]
             None,
         )?;
@@ -352,6 +372,7 @@ pub(super) fn open_archive_with_metadata_hook(
         policy,
         limits,
         cancel,
+        &OpenProgressSink::default(),
         Some(hook),
     )
     .map(|_| ())
@@ -362,6 +383,7 @@ fn read_zip(
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    progress: &OpenProgressSink,
     #[cfg(test)] mutation_hook: Option<MetadataMutationHook<'_>>,
 ) -> Result<OpenedZip, ArchiveError> {
     cancel.check()?;
@@ -376,7 +398,14 @@ fn read_zip(
     if let Some(hook) = mutation_hook {
         hook(OpenTestStage::BeforeFreeze, &path);
     }
-    reader.freeze_metadata(footer.directory_offset, footer.eocd_offset)?;
+    reader.freeze_metadata(
+        footer.directory_offset,
+        footer.eocd_offset,
+        &|done, total| {
+            progress.report(OpenProgress::bytes(OpenPhase::Reading, done, Some(total)));
+        },
+    )?;
+    let total_entries = Some(footer.count);
     // Checking the live file once is insufficient: it may change between that
     // check and a dependency allocation. Validate exactly the immutable bytes
     // that the dependency will see, then reject any changed directory layout.
@@ -409,8 +438,13 @@ fn read_zip(
     let files = archive.files()?;
     let directory_end = footer.directory_offset + footer.directory_size;
     let mut next_offset = footer.directory_offset;
-    for _ in 0..count {
+    for index in 0..count {
         files.reader_mut().check()?;
+        progress.report(OpenProgress {
+            bytes: next_offset - footer.directory_offset,
+            total_bytes: Some(footer.directory_size),
+            ..OpenProgress::entries(OpenPhase::Reading, index as u64, total_entries)
+        });
         let raw = read_central(files.reader_mut(), next_offset, directory_end)?;
         let metadata: OwnedZipFileEntry = files
             .next()
@@ -445,8 +479,13 @@ fn read_zip(
     files.reader_mut().resume_file_reads()?;
     let mut records = Vec::with_capacity(count);
     let mut metadata_bytes = footer.directory_size + footer.comment.len() as u64;
-    for (raw, metadata) in central_records {
+    for (index, (raw, metadata)) in central_records.into_iter().enumerate() {
         files.reader_mut().check()?;
+        progress.report(OpenProgress::entries(
+            OpenPhase::Checking,
+            index as u64,
+            total_entries,
+        ));
         let local = read_local(
             files.reader_mut(),
             &raw,
@@ -466,14 +505,19 @@ fn read_zip(
     }
     // Bind the returned snapshot to the same local bytes used for resolution,
     // including when a writer restored the file's timestamp during discovery.
-    for record in &records {
+    for (index, record) in records.iter().enumerate() {
+        progress.report(OpenProgress::entries(
+            OpenPhase::Verifying,
+            index as u64,
+            total_entries,
+        ));
         verify_local_evidence(files.reader_mut(), record)?;
     }
     check_source_identity(files.reader_mut(), &path, &identity, &stamp)?;
     let metadata_revision = evidence_revision(&fingerprint, &records);
     let name_timeout = files.reader_mut().remaining_time();
     let (entries, compressed_size, uncompressed_size) =
-        build_entries(&records, policy, cancel, name_timeout)?;
+        build_entries(&records, policy, cancel, name_timeout, progress)?;
     Ok(OpenedZip {
         bytes_read: files.reader_mut().bytes_read(),
         contents: ArchiveContents {
@@ -561,11 +605,14 @@ impl ArchiveSession for SourceState {
         cancel: &CancellationToken,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         validate_policy(policy, Some(self.records.len() as u64))?;
+        // Reading the names another way is a listing the user waits for and
+        // can cancel, so it has no time limit.
         let (entries, _, _) = build_entries(
             &self.records,
             policy,
             cancel,
-            ArchiveLimits::default().operation_timeout,
+            ArchiveLimits::user_started().operation_timeout,
+            &OpenProgressSink::default(),
         )?;
         Ok(entries)
     }
@@ -852,13 +899,20 @@ fn build_entries(
     policy: &FilenamePolicy,
     cancel: &CancellationToken,
     timeout: std::time::Duration,
+    progress: &OpenProgressSink,
 ) -> Result<(Vec<ArchiveEntry>, u64, u64), ArchiveError> {
     let started = Instant::now();
     let mut entries = Vec::with_capacity(records.len());
     let mut compressed = 0_u64;
     let mut uncompressed = 0_u64;
+    let total = Some(records.len() as u64);
     for (ordinal, record) in records.iter().enumerate() {
         cancel.check()?;
+        progress.report(OpenProgress::entries(
+            OpenPhase::Listing,
+            ordinal as u64,
+            total,
+        ));
         if started.elapsed() >= timeout {
             return Err(ArchiveError::LimitExceeded(
                 "filename interpretation time budget".into(),
@@ -940,6 +994,11 @@ fn build_entries(
     }
     add_collision_warnings(&mut entries, records, cancel, started, timeout)?;
     cancel.check()?;
+    progress.finish(OpenProgress::entries(
+        OpenPhase::Listing,
+        records.len() as u64,
+        total,
+    ));
     if started.elapsed() >= timeout {
         return Err(ArchiveError::LimitExceeded(
             "filename interpretation time budget".into(),

@@ -13,7 +13,7 @@ use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
     ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CommentChoice,
     DownloadMark, EditReport, EntryId, EntryPreview, EntryPreviewPayload, FilenamePolicy,
-    PasswordStatus, ProviderDescriptor, Publication, Renames, ReviewRewrite,
+    OpenProgressSink, PasswordStatus, ProviderDescriptor, Publication, Renames, ReviewRewrite,
     RewriteMetadataPreview, SavedArchive, StreamLimits, StreamProgress, StreamTotals,
     StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
 };
@@ -124,6 +124,20 @@ pub trait ArchiveProvider: Send + Sync {
         Ok(None)
     }
 
+    /// [`Self::open_after_program`], reporting how far the open has come to
+    /// `progress`. The default opens without reporting.
+    fn open_after_program_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        _progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        self.open_after_program(source, policy, limits, cancel, password)
+    }
+
     /// Open the archive. `password` is the one the user gave for it, if
     /// any: a provider that reads encrypted archives keeps it in its
     /// session for this document; one that does not ignores it. A password
@@ -136,6 +150,21 @@ pub trait ArchiveProvider: Send + Sync {
         cancel: &CancellationToken,
         password: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError>;
+
+    /// [`Self::open`], reporting how far the open has come to `progress`.
+    /// The default opens without reporting; a provider whose open can take
+    /// long reports from here and checks `cancel` between records.
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        _progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        self.open(source, policy, limits, cancel, password)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -511,6 +540,27 @@ impl ProviderRegistry {
         cancel: &CancellationToken,
         password: Option<&ArchivePassword>,
     ) -> Result<ArchiveSnapshot, ArchiveError> {
+        self.open_with_progress(
+            path,
+            policy,
+            limits,
+            cancel,
+            password,
+            &OpenProgressSink::default(),
+        )
+    }
+
+    /// [`Self::open_with_password`], reporting how far the open has come to
+    /// `progress`.
+    pub fn open_with_progress(
+        &self,
+        path: &Path,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
         let started = Instant::now();
         cancel.check()?;
         policy.validate().map_err(ArchiveError::Unsupported)?;
@@ -573,9 +623,15 @@ impl ProviderRegistry {
             Some(item) => (
                 item,
                 item.adapter
-                    .open(source, policy, &limits, cancel, password)?,
+                    .open_with_progress(source, policy, &limits, cancel, password, progress)?,
             ),
-            None => open_after_program(&after_program, &source, policy, &limits, cancel, password)?,
+            None => open_after_program(
+                &after_program,
+                &source,
+                policy,
+                (&limits, cancel, password),
+                progress,
+            )?,
         };
         let format = item
             .descriptor
@@ -617,9 +673,8 @@ fn open_after_program<'a>(
     candidates: &[&'a RegisteredProvider],
     source: &ProviderSource,
     policy: &FilenamePolicy,
-    limits: &ArchiveLimits,
-    cancel: &CancellationToken,
-    password: Option<&ArchivePassword>,
+    (limits, cancel, password): (&ArchiveLimits, &CancellationToken, Option<&ArchivePassword>),
+    progress: &OpenProgressSink,
 ) -> Result<(&'a RegisteredProvider, OpenedArchive), ArchiveError> {
     for item in candidates {
         let mut file = source.file.try_clone()?;
@@ -630,7 +685,7 @@ fn open_after_program<'a>(
         };
         if let Some(opened) = item
             .adapter
-            .open_after_program(attempt, policy, limits, cancel, password)?
+            .open_after_program_with_progress(attempt, policy, limits, cancel, password, progress)?
         {
             return Ok((item, opened));
         }
@@ -651,6 +706,20 @@ pub fn open_archive(
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     builtin_registry().open(path, policy, limits, cancel)
+}
+
+/// Open `path` with the password the user gave for it, reporting how far the
+/// open has come to `progress`, as [`ProviderRegistry::open_with_progress`]
+/// does.
+pub fn open_archive_with_progress(
+    path: &Path,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    password: Option<&ArchivePassword>,
+    progress: &OpenProgressSink,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    builtin_registry().open_with_progress(path, policy, limits, cancel, password, progress)
 }
 
 /// Open `path` with the password the user gave for it, as
@@ -1001,7 +1070,24 @@ pub fn revalidate_archive(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let current = match open_archive(snapshot.path(), &snapshot.policy, limits, cancel) {
+    revalidate_archive_with_progress(snapshot, limits, cancel, &OpenProgressSink::default())
+}
+
+/// [`revalidate_archive`], reporting to `progress` how far the open has come.
+pub fn revalidate_archive_with_progress(
+    snapshot: &ArchiveSnapshot,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let current = match builtin_registry().open_with_progress(
+        snapshot.path(),
+        &snapshot.policy,
+        limits,
+        cancel,
+        None,
+        progress,
+    ) {
         Ok(current) => current,
         Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)) => {
             return Err(ArchiveError::SourceChanged);

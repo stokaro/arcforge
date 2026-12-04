@@ -71,6 +71,64 @@ pub(super) fn names(snapshot: &ArchiveSnapshot) -> Vec<&str> {
 }
 
 #[test]
+fn canceling_while_rar_headers_are_read_stops_the_open() {
+    use super::super::{OpenPhase, OpenProgressSink, open_archive_with_progress};
+    let cancel = CancellationToken::new();
+    let phases = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = {
+        let cancel = cancel.clone();
+        let phases = std::sync::Arc::clone(&phases);
+        OpenProgressSink::new(move |sample| {
+            phases.lock().unwrap().push(sample.phase);
+            cancel.cancel();
+        })
+    };
+    let opened = open_archive_with_progress(
+        &fixture("rar50/multifile.rar"),
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &cancel,
+        None,
+        &sink,
+    );
+    assert!(matches!(opened, Err(ArchiveError::Cancelled)), "{opened:?}");
+    // The first report comes while the headers are read, and nothing is
+    // listed after Cancel.
+    assert_eq!(phases.lock().unwrap()[0], OpenPhase::Reading);
+    assert!(!phases.lock().unwrap().contains(&OpenPhase::Listing));
+}
+
+#[test]
+fn a_user_started_rar_open_reports_reading_and_listing() {
+    use super::super::{OpenPhase, OpenProgress, OpenProgressSink, open_archive_with_progress};
+    let path = fixture("rar50/multifile.rar");
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = {
+        let seen = std::sync::Arc::clone(&seen);
+        OpenProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+    };
+    let snapshot = open_archive_with_progress(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    )
+    .unwrap();
+    assert_eq!(snapshot.entries.len(), 3);
+    let seen = seen.lock().unwrap();
+    let length = fs::metadata(&path).unwrap().len();
+    assert!(seen.iter().any(|sample| sample.phase == OpenPhase::Reading
+        && sample.total_bytes == Some(length)
+        && sample.bytes <= length));
+    assert_eq!(
+        seen.last(),
+        Some(&OpenProgress::entries(OpenPhase::Listing, 3, Some(3)))
+    );
+}
+
+#[test]
 fn a_rar5_archive_lists_with_sizes_checksums_and_the_rars_provider() {
     let snapshot = open(&fixture("rar50/multifile.rar")).unwrap();
     assert_eq!(snapshot.capabilities().provider, "rars");

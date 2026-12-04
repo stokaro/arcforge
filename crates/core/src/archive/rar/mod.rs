@@ -65,9 +65,9 @@ use super::{
     ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     ArchiveStream, CancellationToken, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind,
     EntryLink, FilenameChoice, FilenameEncoding, FilenamePolicy, FormatCapabilities, FormatDetail,
-    ModifiedTime, NameProvenance, NameResolution, NameState, PasswordEvidence, PasswordStatus,
-    ProviderDescriptor, ProviderMetadataProperties, Publication, ReviewRewrite,
-    RewriteMetadataPreview, StreamLimits,
+    ModifiedTime, NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress,
+    OpenProgressSink, PasswordEvidence, PasswordStatus, ProviderDescriptor,
+    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, StreamLimits,
 };
 
 /// The provider ID in descriptors and support records.
@@ -176,6 +176,19 @@ impl ArchiveProvider for RarProvider {
         self.open_at(source, policy, limits, cancel, None, password)
     }
 
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        self.open_found(source, policy, (limits, cancel), None, password, progress)?
+            .ok_or_else(no_archive_after_program)
+    }
+
     fn open_after_program(
         &self,
         source: ProviderSource,
@@ -184,7 +197,20 @@ impl ArchiveProvider for RarProvider {
         cancel: &CancellationToken,
         password: Option<&ArchivePassword>,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        self.open_found(source, policy, limits, cancel, None, password)
+        let progress = OpenProgressSink::default();
+        self.open_found(source, policy, (limits, cancel), None, password, &progress)
+    }
+
+    fn open_after_program_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        self.open_found(source, policy, (limits, cancel), None, password, progress)
     }
 }
 
@@ -204,27 +230,40 @@ const SCAN_CHUNK: u64 = 1 << 20;
 /// checks every encrypted file's password check value while it parses with
 /// a password, so a password given for the files alone would otherwise
 /// refuse the whole archive when one file has another password.
+///
+/// `progress` receives how far into the archive the headers have been read.
 fn parse_at(
     file: &File,
     start: u64,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
+    progress: &OpenProgressSink,
 ) -> Result<Archive, rars::Error> {
+    let length = file
+        .metadata()
+        .ok()
+        .map(|metadata| metadata.len().saturating_sub(start));
+    let reporter = HeaderProgress::new(progress, length);
     let source = |file: &File| -> io::Result<Counted> {
         Ok(Counted {
             file: file.try_clone()?,
             read: Arc::clone(read),
             start,
+            position: None,
+            progress: reporter.clone(),
         })
     };
     let mut plain = options;
     plain.password = None;
-    match ArchiveReader::read_reader_with_options(source(file)?, plain) {
+    let result = match ArchiveReader::read_reader_with_options(source(file)?, plain) {
         Err(error) if error.kind() == ErrorKind::PasswordRequired && options.password.is_some() => {
             ArchiveReader::read_reader_with_options(source(file)?, options)
         }
         result => result,
-    }
+    };
+    // rars keeps the reader for later reads of the archive's data.
+    reporter.stop();
+    result
 }
 
 /// The archive in `file` and where it starts: at the start of the file, or
@@ -234,8 +273,8 @@ fn locate(
     file: &File,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
-    limits: &ArchiveLimits,
-    cancel: &CancellationToken,
+    (limits, cancel): (&ArchiveLimits, &CancellationToken),
+    progress: &OpenProgressSink,
 ) -> Result<Option<(Archive, u64)>, ArchiveError> {
     let mut reader = file.try_clone()?;
     reader.rewind()?;
@@ -247,11 +286,11 @@ fn locate(
     if rars::detect_archive_family(&head).is_some() {
         // As before #423: after a RAR 1.3 signature at the start, rars still
         // looks for a later RAR 1.5 or RAR 5 one, which takes precedence.
-        let archive = parse_at(file, 0, read, options)
+        let archive = parse_at(file, 0, read, options, progress)
             .map_err(|error| header_password_error(file, 0, &error))?;
         return Ok(Some((archive, 0)));
     }
-    after_program(file, read, options, limits, cancel)
+    after_program(file, read, options, (limits, cancel), progress)
 }
 
 /// The first archive rars opens after a program, within the first 8 MiB
@@ -271,8 +310,8 @@ fn after_program(
     file: &File,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
-    limits: &ArchiveLimits,
-    cancel: &CancellationToken,
+    (limits, cancel): (&ArchiveLimits, &CancellationToken),
+    progress: &OpenProgressSink,
 ) -> Result<Option<(Archive, u64)>, ArchiveError> {
     let length = file.metadata()?.len();
     let scan_length = length.min(rars::SFX_SCAN_LIMIT as u64 + SIGNATURE_RAR5.len() as u64);
@@ -309,7 +348,7 @@ fn after_program(
         if weak && scan.get(28..32) != Some(&b"RSFX"[..]) {
             break;
         }
-        match parse_at(file, start as u64, read, options) {
+        match parse_at(file, start as u64, read, options, progress) {
             // A RAR 1.3 candidate that leads rars to a later signature is
             // not the archive it was tried as.
             Ok(archive)
@@ -358,7 +397,8 @@ impl RarProvider {
         start: Option<u64>,
         password: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
-        self.open_found(source, policy, limits, cancel, start, password)?
+        let progress = OpenProgressSink::default();
+        self.open_found(source, policy, (limits, cancel), start, password, &progress)?
             .ok_or_else(no_archive_after_program)
     }
 
@@ -369,10 +409,10 @@ impl RarProvider {
         &self,
         source: ProviderSource,
         policy: &FilenamePolicy,
-        limits: &ArchiveLimits,
-        cancel: &CancellationToken,
+        (limits, cancel): (&ArchiveLimits, &CancellationToken),
         start: Option<u64>,
         password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
         let ProviderSource { path, file } = source;
         let stamp = Stamp::of(&file)?;
@@ -386,7 +426,7 @@ impl RarProvider {
         let read = Arc::new(AtomicU64::new(0));
         let (archive, start) = match start {
             Some(start) => {
-                let archive = parse_at(&file, start, &read, options)
+                let archive = parse_at(&file, start, &read, options, progress)
                     .map_err(|error| header_password_error(&file, start, &error))?;
                 if start != 0 && archive.sfx_offset() != 0 {
                     return Err(ArchiveError::InvalidArchive(
@@ -395,7 +435,7 @@ impl RarProvider {
                 }
                 (archive, start)
             }
-            None => match locate(&file, &read, options, limits, cancel)? {
+            None => match locate(&file, &read, options, (limits, cancel), progress)? {
                 Some(found) => found,
                 None => return Ok(None),
             },
@@ -462,7 +502,7 @@ impl RarProvider {
         cancel.check()?;
         let facts = ArchiveFacts::of(&archive, &members, comment_read);
         let (sources, data) = resolve_references(&members);
-        let entries = build_entries(&members, &sources, policy, detected, cancel)?;
+        let entries = build_entries(&members, &sources, policy, detected, cancel, progress)?;
         let compressed_size = members.iter().map(|member| member.meta.packed_size).sum();
         let uncompressed_size = members
             .iter()
@@ -1183,11 +1223,18 @@ fn build_entries(
     policy: &FilenamePolicy,
     detected: Option<FilenameEncoding>,
     cancel: &CancellationToken,
+    progress: &OpenProgressSink,
 ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
     let mut entries = Vec::with_capacity(members.len());
+    let total = Some(members.len() as u64);
     for (index, member) in members.iter().enumerate() {
         if index % 1024 == 0 {
             cancel.check()?;
+            progress.report(OpenProgress::entries(
+                OpenPhase::Listing,
+                index as u64,
+                total,
+            ));
         }
         let id = index as EntryId;
         let kind = member_kind(member);
@@ -1242,6 +1289,11 @@ fn build_entries(
             link,
         });
     }
+    progress.finish(OpenProgress::entries(
+        OpenPhase::Listing,
+        entries.len() as u64,
+        total,
+    ));
     Ok(entries)
 }
 
@@ -1420,13 +1472,54 @@ struct Counted {
     file: File,
     read: Arc<AtomicU64>,
     start: u64,
+    /// Where in the archive the next read starts, once a seek has said.
+    position: Option<u64>,
+    progress: HeaderProgress,
 }
 
 impl Read for Counted {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let count = self.file.read(buffer)?;
         self.read.fetch_add(count as u64, Ordering::Relaxed);
+        if let Some(position) = &mut self.position {
+            *position = position.saturating_add(count as u64);
+            self.progress.report(*position);
+        }
         Ok(count)
+    }
+}
+
+/// How far into the archive rars has read headers while it opens. The
+/// readers rars keeps for later reads hold a clone, so [`Self::stop`] lets
+/// go of the sink once the headers are read.
+#[derive(Clone, Default)]
+struct HeaderProgress(Option<Arc<HeaderSink>>);
+
+/// The open's sink and the archive's length, until the headers are read.
+type HeaderSink = Mutex<Option<(OpenProgressSink, Option<u64>)>>;
+
+impl HeaderProgress {
+    fn new(sink: &OpenProgressSink, length: Option<u64>) -> Self {
+        Self(
+            sink.is_active()
+                .then(|| Arc::new(Mutex::new(Some((sink.clone(), length))))),
+        )
+    }
+
+    fn report(&self, position: u64) {
+        let Some(shared) = &self.0 else {
+            return;
+        };
+        if let Some((sink, length)) = &*shared.lock().unwrap_or_else(PoisonError::into_inner) {
+            let position = length.map_or(position, |length| position.min(length));
+            sink.report(OpenProgress::bytes(OpenPhase::Reading, position, *length));
+        }
+    }
+
+    fn stop(&self) {
+        if let Some(shared) = &self.0 {
+            shared.lock().unwrap_or_else(PoisonError::into_inner).take();
+        }
     }
 }
 
@@ -1440,12 +1533,14 @@ impl Seek for Counted {
             }
             relative => relative,
         };
-        self.file.seek(to)?.checked_sub(self.start).ok_or_else(|| {
+        let position = self.file.seek(to)?.checked_sub(self.start).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "seek before the start of the archive",
             )
-        })
+        })?;
+        self.position = Some(position);
+        Ok(position)
     }
 }
 
@@ -1827,8 +1922,14 @@ impl ArchiveSession for RarSession {
             .with_max_header_count(limits.max_entries.saturating_add(16))
             .with_max_header_bytes(limits.max_metadata_bytes);
         options.password = password.as_ref().map(ArchivePassword::expose);
-        let archive = parse_at(&file, self.start, &Arc::default(), options)
-            .map_err(|error| header_password_error(&file, self.start, &error))?;
+        let archive = parse_at(
+            &file,
+            self.start,
+            &Arc::default(),
+            options,
+            &OpenProgressSink::default(),
+        )
+        .map_err(|error| header_password_error(&file, self.start, &error))?;
         let members: Vec<ArchiveMember> = archive.members().collect();
         if members != self.members {
             return Err(ArchiveError::SourceChanged);
@@ -1925,7 +2026,14 @@ impl ArchiveSession for RarSession {
         cancel: &CancellationToken,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         policy.validate().map_err(ArchiveError::Unsupported)?;
-        build_entries(&self.members, &self.sources, policy, self.detected, cancel)
+        build_entries(
+            &self.members,
+            &self.sources,
+            policy,
+            self.detected,
+            cancel,
+            &OpenProgressSink::default(),
+        )
     }
 
     fn preview(

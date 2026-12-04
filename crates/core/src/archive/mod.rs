@@ -20,6 +20,7 @@ mod mc_tree;
 mod metadata_policy;
 mod names;
 mod network_flush;
+mod open_progress;
 mod password;
 mod placement;
 mod portable_cleanup;
@@ -77,12 +78,13 @@ pub use listing::*;
 pub use mc_tree::McArchiveTree;
 pub use metadata_policy::*;
 pub use names::*;
+pub use open_progress::{OpenPhase, OpenProgress, OpenProgressSink};
 pub use password::{ArchivePassword, PasswordEvidence, PasswordInputError, PasswordStatus};
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
 pub use preview_model::*;
 pub use provider::DownloadMark;
-pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries};
+pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries, scan_entries_with_progress};
 pub use registry::*;
 pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,
@@ -382,7 +384,38 @@ pub struct ArchiveLimits {
     pub max_preview_bytes: u64,
     pub max_preview_compressed_bytes: u64,
     /// Cooperative wall-clock limit; it cannot interrupt an OS-blocked file read.
+    /// [`Duration::MAX`] means no time limit: code that turns it into a
+    /// deadline uses [`ArchiveLimits::deadline`].
     pub operation_timeout: Duration,
+}
+
+impl ArchiveLimits {
+    /// Limits for an open the user started, watches and can cancel: opening
+    /// an archive the user chose, reopening it, and reading a saved
+    /// archive's listing back. It has no entry count, metadata size, read or
+    /// time budget. The preview limits stay, because they bound the payload
+    /// a preview holds in memory. The decoder-memory cap and the path depth
+    /// and length rules do not come from these limits and still apply.
+    ///
+    /// [`ArchiveLimits::default`] remains the short budget for background
+    /// work the user is not waiting on, such as the automatic preview of
+    /// the selected entry.
+    pub fn user_started() -> Self {
+        Self {
+            max_entries: u64::MAX,
+            max_central_directory_bytes: u64::MAX,
+            max_metadata_bytes: u64::MAX,
+            max_read_bytes: u64::MAX,
+            operation_timeout: Duration::MAX,
+            ..Self::default()
+        }
+    }
+
+    /// The deadline for work started at `started`, or `None` without a time
+    /// limit.
+    pub fn deadline(&self, started: std::time::Instant) -> Option<std::time::Instant> {
+        started.checked_add(self.operation_timeout)
+    }
 }
 
 impl Default for ArchiveLimits {

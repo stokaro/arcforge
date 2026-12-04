@@ -840,14 +840,7 @@ fn open_created(
     // ArcForge wrote and decoded this archive itself, so the listing limits
     // for archives from elsewhere would only refuse a large one after all
     // the work was done.
-    let limits = ArchiveLimits {
-        max_entries: u64::MAX,
-        max_central_directory_bytes: u64::MAX,
-        max_metadata_bytes: u64::MAX,
-        max_read_bytes: u64::MAX,
-        operation_timeout: std::time::Duration::MAX,
-        ..ArchiveLimits::default()
-    };
+    let limits = ArchiveLimits::user_started();
     let policy = FilenamePolicy::default();
     let opened = RarProvider.open(source, &policy, &limits, cancel, password)?;
     let descriptor = RarProvider.descriptor();

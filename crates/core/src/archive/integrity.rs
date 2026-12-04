@@ -496,10 +496,12 @@ impl<'a> TestRun<'a> {
             }
         }
         self.retire();
-        let defaults = ArchiveLimits::default();
+        // The allowance of opening an archive the user chose: no read or
+        // time limit, since the user can still cancel.
+        let allowance = ArchiveLimits::user_started();
         let limits = StreamLimits {
-            max_read_bytes: defaults.max_read_bytes,
-            operation_timeout: defaults.operation_timeout,
+            max_read_bytes: allowance.max_read_bytes,
+            operation_timeout: allowance.operation_timeout,
             ..self.limits.clone()
         };
         let checked = self
