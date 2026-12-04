@@ -10,7 +10,45 @@ Run `cargo xtask gui-capture --directory target/native-gui/desktop-workspace` in
 
 The fixture SHA-256 is `eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e`. The [PR capture run](https://github.com/stokaro/arcforge/actions/runs/46783133769) checked out `d094ee4e2b2af0753a9674b1594ae254751e738b`. Its tree `f44612198372da71ab46ede837a85d01dcc4f0dc` matches the locally built Windows x64 revision `583ed4a3a95c23e2be2ec517befa12fc98077153`. The debug capture binary uses the shipping Glow renderer and enables the developer-only capture feature.
 
-## Composed windows for the project README
+## README gallery
+
+Generate the original fixture with
+`python3 scripts/generate_ui_fixture.py workspace-demo.zip --images`.
+In the light appearance, open the archive in Outline with Files and Inspector
+visible. Expand Photos and select `Color-study.png`. Wait for the 960 × 640
+color study to render above its PNG properties. Keep the pointer outside the
+window when capturing. All three PNGs contain the rendered application and its
+native window frame.
+
+| Original capture | Environment and source |
+| --- | --- |
+| [macOS](macos-26-gallery/01-image-preview.png) | macOS 26.7.2 ARM64 build 25G332 at 1×. The 1280 × 800 PNG shows the AppKit toolbar and sidebar materials with Reduce Transparency off. [Original capture](https://github.com/stokaro/arcforge/actions/runs/47326744803/artifacts/15836104023) · [Capture report](macos-26-gallery/capture.json) |
+| [Windows](windows-server-2025-gallery/01-image-preview.png) | Windows Server 2025 x64 build 26100.33828 at 96 DPI, with an integrated caption. The 1282 × 821 PNG contains the full native window and all five columns. [Original capture](https://github.com/stokaro/arcforge/actions/runs/47329206312/artifacts/15839416912) · [Capture report](windows-server-2025-gallery/capture.json) |
+| [Linux](plasma-wayland-gallery/01-image-preview.png) | Debian 13.8 ARM64, Plasma and KWin 6.3.6 with Breeze, nested Wayland at 1×. The 1282 × 808 PNG shows the 1280 × 780 client and native window decoration. [Verified development bundle](https://github.com/stokaro/arcforge/actions/runs/47309180129/artifacts/15827449616) · [Capture report](plasma-wayland-gallery/capture.json) |
+
+The macOS probe verifies the development bundle from
+[`4e741c1c`](https://github.com/stokaro/arcforge/actions/runs/47309180129/artifacts/15829431688).
+It sets a neutral AppKit window behind ArcForge on the isolated 1600 × 1200
+desktop. `screencapture -x -R` samples the resulting display pixels, including
+the native window corners and sidebar materials. In the earlier capture,
+those four corner pixels were opaque black from the runner's desktop.
+
+The Windows probe uses the Glow desktop build from
+[`2370450e`](https://github.com/stokaro/arcforge/tree/2370450e635fd494c794d3b49779a12cde08dd1c).
+Its capture-only viewport requests 1280 × 820 after Windows switches to a
+supported 1600 × 1200 display mode. The image scene ran first with a clean
+archive and passed the native caption and PNG checks. The reordered probe
+stopped at the later staged-delete scene and restored the original display mode.
+
+For the Plasma capture, install the development bundle's desktop entry and icon
+in the disposable session's XDG data directory. Use a 1440 × 900 KWin output,
+center the window, and capture the screen region occupied by the native frame.
+This run used Weston under Xvfb as the outer display. The Wayland trace
+confirmed KWin's server-side decoration and 1280 × 780 client size. The caption
+buttons, five column headers, selected row, image preview, and properties are
+visible in the PNG.
+
+## Earlier composed macOS and XFCE windows
 
 The original frames use the ArcForge packages from [main at `030f83e`](https://github.com/stokaro/arcforge/actions/runs/47233128158).
 Generate `workspace-demo.zip` with `python3 scripts/generate_ui_fixture.py workspace-demo.zip --images`.

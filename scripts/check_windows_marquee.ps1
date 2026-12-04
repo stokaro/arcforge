@@ -238,7 +238,9 @@ public sealed class ArcForgeMarquee
             try
             {
                 state = Read();
-                if (condition(state)) return state;
+                // Autoscroll can replace the virtual rows between FindAll and
+                // reading their properties. Wait for a readable Outline.
+                if (state.Rows.Count > 0 && condition(state)) return state;
             }
             catch (ElementNotAvailableException error)
             {
@@ -326,7 +328,8 @@ public sealed class ArcForgeMarquee
             if ((GetAsyncKeyState(1) & 0x8000) == 0)
                 throw new InvalidOperationException("The Windows mouse button was released during the test.");
             Capture(name + "-02-outside-window");
-            beforeRelease = Read();
+            beforeRelease = WaitFor(s => s.Selected >= outsideState.Selected,
+                "the selected rows to be readable before mouse-up", 1500);
             VerifyScrollRoom(beforeRelease, down);
         }
         finally { Button(LeftUp); }
@@ -336,7 +339,7 @@ public sealed class ArcForgeMarquee
         while (stable.ElapsedMilliseconds < 800)
         {
             Thread.Sleep(80);
-            var latest = Read();
+            var latest = WaitFor(s => true, "the Outline after mouse-up", 800);
             if (latest.Selected != stopped.Selected || latest.First != stopped.First)
                 throw new InvalidOperationException($"Selection or scrolling continued after release. Was {stopped}, now {latest}.");
         }
@@ -356,7 +359,7 @@ public sealed class ArcForgeMarquee
     {
         if (state.Rows.Count == 0 ||
             (down ? state.Rows[state.Rows.Count - 1].Index >= FixtureRows - 2 : state.First <= 1))
-            throw new InvalidOperationException("The drag reached the end of the range before the release could be tested.");
+            throw new InvalidOperationException($"No scroll room when dragging {(down ? "down" : "up")}: {state}.");
     }
 
     static bool AnimationsEnabled()
