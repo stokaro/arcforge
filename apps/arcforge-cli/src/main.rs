@@ -176,9 +176,11 @@ Options:
                              which must be a pipe or a file
   --encrypt-names            create: encrypt the list of entries too (RAR)
   --open-as INTERPRETATION   Read the file as this interpretation: an ID such as zip@4096
-                             from info or an error, or a format such as zip
+                             from info or an error, a format such as gzip, or a format
+                             family such as tar for tar-pax@0
   --inner ID[=INTERPRETATION]  Open entry ID as an archive, read-only, and run the command
-                             on it; repeat to go one archive deeper each time
+                             on it, read as INTERPRETATION as with --open-as; repeat to
+                             go one archive deeper each time
   --max-spool-bytes N        The most the private copy of one --inner entry may hold
                              (default: no limit; the copy stops while its volume keeps
                              256 MiB, or 5% of a volume under 5 GiB, free)

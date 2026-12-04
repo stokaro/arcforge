@@ -358,3 +358,67 @@ fn the_solid_prefix_is_reported_and_counted_as_discarded() {
         third.bytes_discarded
     );
 }
+
+/// A 7z of `entries`, solid with LZMA2, as the bundled writer makes it.
+fn sevenz_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    let files = entries
+        .iter()
+        .map(|(name, _)| sevenz_rust2::ArchiveEntry::new_file(name))
+        .collect();
+    let readers = entries
+        .iter()
+        .map(|(_, bytes)| sevenz_rust2::SourceReader::new(*bytes))
+        .collect();
+    writer.push_archive_entries(files, readers).unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
+/// A nested open of `entry` of `parent` with `choice`, as `--inner` does.
+fn nested(
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    budget: &TraversalBudget,
+    choice: Option<&str>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let mut request = OpenRequest::new(&policy, &limits, budget);
+    request.open_as = choice;
+    builtin_registry().open_nested(parent, entry, &request)
+}
+
+/// A 7z opens from an entry of a ZIP through a private copy, named by its
+/// format or not at all, and a ZIP opens from a member of a solid 7z: the
+/// members before it in the block are decoded, discarded and charged to
+/// the traversal.
+#[test]
+fn a_7z_opens_inside_a_zip_and_a_zip_inside_a_solid_7z() {
+    let inner = sevenz_of(&[("Docs/Guide.txt", b"nested 7z\n")]);
+    let outer = zip_fixture(&[EntryFixture::stored(b"inner.7z", &inner)], b"");
+    let file = TempArchive::new(&outer.bytes);
+    let parent = file.open();
+    for choice in [None, Some("7z"), Some("7Z")] {
+        let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+        let child = nested(&parent, 0, &budget, choice).unwrap();
+        assert_eq!(child.capabilities().format.id, "7z", "{choice:?}");
+        assert!(child.location.as_ref().unwrap().is_nested());
+        assert_eq!(child.entries[0].name.display, "Docs/Guide.txt");
+        assert_eq!(preview(&child, 0).bytes, b"nested 7z\n");
+    }
+
+    let padding = vec![b'p'; 100_000];
+    let zip = zip_fixture(&[EntryFixture::stored(b"a.txt", b"alpha\n")], b"");
+    let outer = sevenz_of(&[("padding.bin", &padding), ("inner.zip", &zip.bytes)]);
+    let file = TempArchive::new(&outer);
+    let parent = file.open();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let child = nested(&parent, 1, &budget, None).unwrap();
+    assert_eq!(child.capabilities().format.id, "zip");
+    assert_eq!(child.entries[0].name.display, "a.txt");
+    assert!(
+        budget.usage().decoded_bytes >= (padding.len() + zip.bytes.len()) as u64,
+        "{:?}",
+        budget.usage()
+    );
+}

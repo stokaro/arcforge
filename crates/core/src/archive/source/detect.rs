@@ -102,6 +102,12 @@ impl Interpretation {
 
     /// A short phrase for menus and alerts: "ZIP archive after the
     /// program".
+    /// The format family the ID starts with: the part before the first `-`
+    /// or `@`, such as `tar` for `tar-pax@0` and `zip` for `zip@4096`.
+    pub fn family(&self) -> &str {
+        self.id.split(['-', '@']).next().unwrap_or(self.id.as_str())
+    }
+
     pub fn description(&self) -> String {
         match self.confidence {
             Confidence::Signature | Confidence::Name | Confidence::Payload => {
@@ -134,8 +140,10 @@ pub struct Detection {
 }
 
 impl Detection {
-    /// The interpretation `choice` names: its ID, or a format ID, label or
-    /// provider ID that names exactly one interpretation.
+    /// The interpretation `choice` names, ignoring case: its ID, or a format
+    /// ID, label or provider ID that names exactly one interpretation, or,
+    /// when none of those match, a format family (`tar` for `tar-pax@0`)
+    /// that names exactly one. Several matches list those to choose from.
     pub fn find(&self, choice: &str) -> Result<&Interpretation, ArchiveError> {
         if let Some(found) = self
             .interpretations
@@ -144,7 +152,7 @@ impl Detection {
         {
             return Ok(found);
         }
-        let matching: Vec<_> = self
+        let mut matching: Vec<_> = self
             .interpretations
             .iter()
             .filter(|item| {
@@ -153,6 +161,13 @@ impl Detection {
                     || item.provider.eq_ignore_ascii_case(choice)
             })
             .collect();
+        if matching.is_empty() {
+            matching = self
+                .interpretations
+                .iter()
+                .filter(|item| item.family().eq_ignore_ascii_case(choice))
+                .collect();
+        }
         match matching.as_slice() {
             [one] => Ok(one),
             [] if self.interpretations.is_empty() => Err(ArchiveError::Unsupported(format!(

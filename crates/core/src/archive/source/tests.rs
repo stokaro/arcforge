@@ -365,6 +365,82 @@ fn detection_is_deterministic_and_reports_choices_for_other_content() {
     }
 }
 
+/// An interpretation for a hand-made detection, read through its window.
+fn found(id: &str, format: &str, label: &str, provider: &str, offset: u64) -> Interpretation {
+    Interpretation {
+        id: id.into(),
+        format: format.into(),
+        label: label.into(),
+        provider: provider.into(),
+        offset,
+        length: 1024,
+        confidence: Confidence::Structure,
+        evidence: "Recognized by a test.".into(),
+        route: Default::default(),
+    }
+}
+
+/// After an exact ID, format, label or provider, a choice names a format
+/// family: the start of the ID before `-` or `@`, ignoring case. A family
+/// with several interpretations still asks which one.
+#[test]
+fn a_choice_names_a_format_family_when_nothing_else_matches() {
+    let detection = Detection {
+        length: 4096,
+        program: None,
+        interpretations: vec![
+            found("gzip@0", "gzip", "gzip", "stream-rs", 0),
+            found("tar-pax@0", "tar-pax", "TAR (PAX)", "tar-rs", 0),
+            found("zip@1024", "zip", "ZIP", "zip-rs", 1024),
+            found("split-zip@2048", "split-zip", "Split ZIP", "split-rs", 2048),
+        ],
+        default: None,
+    };
+    let id = |choice: &str| detection.find(choice).map(|found| found.id.clone());
+    for (choice, expected) in [
+        ("tar", "tar-pax@0"),
+        ("TAR", "tar-pax@0"),
+        ("gzip", "gzip@0"),
+        ("split", "split-zip@2048"),
+        // An exact format still wins over the family it shares.
+        ("zip", "zip@1024"),
+        ("tar-pax", "tar-pax@0"),
+    ] {
+        assert_eq!(id(choice).unwrap(), expected, "{choice}");
+    }
+    // Only the whole family matches, not any start of the ID.
+    for choice in ["ta", "pax", "tar-"] {
+        assert!(
+            matches!(
+                detection.find(choice),
+                Err(ArchiveError::InterpretationRequired { .. })
+            ),
+            "{choice}"
+        );
+    }
+    // Two TARs at different offsets: the family names both, so the
+    // choice is refused with the two to choose from.
+    let two = Detection {
+        length: 8192,
+        program: None,
+        interpretations: vec![
+            found("tar-gnu@512", "tar-gnu", "TAR (GNU)", "tar-rs", 512),
+            found("tar-ustar@4096", "tar-ustar", "TAR (USTAR)", "tar-rs", 4096),
+        ],
+        default: None,
+    };
+    match two.find("tar").unwrap_err() {
+        ArchiveError::InterpretationRequired {
+            interpretations,
+            choice,
+        } => {
+            assert_eq!(interpretations, two.interpretations);
+            assert_eq!(choice.as_deref(), Some("tar"));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 /// A provider that recognizes `fixture:` and counts its calls; it fails to
 /// open after reading what it was allowed.
 struct Counting {

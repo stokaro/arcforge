@@ -136,7 +136,14 @@ fn a_compressed_tar_is_a_tar_by_default_and_its_stream_the_alternative() {
             assert_eq!(stream.capabilities().format.id, "gzip", "{name} {choice}");
             assert_eq!(stream.entries.len(), 1, "{name} {choice}");
         }
-        for choice in ["tar-ustar", "tar-ustar@0", "TAR (USTAR)", "tar-rs"] {
+        for choice in [
+            "tar-ustar",
+            "tar-ustar@0",
+            "TAR (USTAR)",
+            "tar-rs",
+            "tar",
+            "Tar",
+        ] {
             let tar = open(&path, &budget(), Some(choice)).unwrap();
             assert_eq!(tar.capabilities().format.id, "tar-ustar", "{name} {choice}");
         }
@@ -153,7 +160,15 @@ fn a_compressed_tar_is_a_tar_by_default_and_its_stream_the_alternative() {
         .map(|interpretation| interpretation.id.as_str())
         .collect();
     assert_eq!(ids, ["gzip@0"]);
-    assert!(open(&path, &budget(), Some("tar-ustar")).is_err());
+    for choice in ["tar-ustar", "tar"] {
+        assert!(
+            matches!(
+                open(&path, &budget(), Some(choice)),
+                Err(ArchiveError::InterpretationRequired { .. })
+            ),
+            "{choice}"
+        );
+    }
 }
 
 /// A stream whose first block is a TAR header but which cannot be read as
@@ -209,6 +224,13 @@ fn a_tar_inside_another_archive_opens_through_a_copy_the_chain_counts() {
             "inner.tar.gz",
             Some("gzip"),
             "gzip",
+        ),
+        (
+            "outer.zip",
+            &outer_zip,
+            "inner.tar.gz",
+            Some("tar"),
+            "tar-ustar",
         ),
         ("outer.tar", &outer_tar, "inner.tar.gz", None, "tar-ustar"),
     ];

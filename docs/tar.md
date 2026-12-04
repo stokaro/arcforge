@@ -41,7 +41,8 @@ Detection offers both readings of a compressed TAR
 ([interpretations](architecture.md#sources-detection-and-nesting)): the TAR
 (`tar-pax@0`, for example, named after the variant its first header shows)
 opens by default, and the stream (`gzip@0`) is the alternative in Open As
-and for `--open-as gzip`. When the first block is a TAR header but the open
+and for `--open-as gzip`; `--open-as tar` names the TAR whatever its
+variant. When the first block is a TAR header but the open
 finds no complete member, the file opens as the stream with a warning that
 says why. A TAR inside another archive, compressed or not, opens the same
 way through `--inner` or the desktop's Open, from a private copy of that

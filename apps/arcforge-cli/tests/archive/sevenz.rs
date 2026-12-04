@@ -331,3 +331,74 @@ fn sevenz_creation_does_not_publish_when_verification_exceeds_its_read_budget() 
     assert_eq!(fs::read(&source).unwrap(), b"source data");
     assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
 }
+
+/// Run `create` with `args` over `sources`, with no display.
+fn create_from(sources: &[&Path], args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("create")
+        .args(args)
+        .arg("--")
+        .args(sources)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .expect("run create without a display")
+}
+
+/// `--open-as 7z` names a 7z by its format and its family, and a 7z
+/// stored in a TAR opens with `--inner`, from a private copy of that one
+/// entry, with or without naming the interpretation.
+#[test]
+fn a_7z_opens_by_its_format_and_inside_a_tar() {
+    let fixture = Fixture::new();
+    let docs = fixture.0.join("Docs");
+    fs::create_dir(&docs).unwrap();
+    fs::write(docs.join("Guide.txt"), b"ArcForge nested 7z\n").unwrap();
+    let archive = fixture.0.join("inner.7z");
+    success(create_from(
+        &[&docs],
+        &[
+            "--json",
+            "--format",
+            "7z",
+            "--output",
+            archive.to_str().unwrap(),
+        ],
+    ));
+    for choice in ["7z", "7Z", "7z@0", "sevenz-rust2"] {
+        let info = success(cli("info", &archive, &["--json", "--open-as", choice]));
+        assert_eq!(info["data"]["capabilities"]["id"], "7z", "{choice}");
+    }
+
+    let outer = fixture.0.join("outer.tar");
+    success(create_from(
+        &[&archive],
+        &[
+            "--json",
+            "--format",
+            "tar",
+            "--output",
+            outer.to_str().unwrap(),
+        ],
+    ));
+    let listed = success(cli("list", &outer, &["--json"]));
+    let inner = listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"]["display"] == "inner.7z")
+        .expect("the 7z is listed")["id"]
+        .to_string();
+    for choice in [inner.clone(), format!("{inner}=7z")] {
+        let nested = success(cli("list", &outer, &["--json", "--inner", &choice]));
+        let names: Vec<_> = nested["data"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["name"]["display"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"Docs/Guide.txt"), "{choice}: {names:?}");
+        let checked = success(cli("test", &outer, &["--json", "--inner", &choice]));
+        assert_eq!(checked["data"]["report"]["outcome"], "verified", "{choice}");
+    }
+}

@@ -309,7 +309,8 @@ fn a_read_limit_charges_a_tar_open_only_for_its_headers() {
 
 /// A compressed TAR opens as a TAR, with its stream as the alternative
 /// `--open-as` names; inside another archive `--inner` opens it the same
-/// way, and `--inner ID=gzip` gives the stream.
+/// way, and `--inner ID=gzip` gives the stream. `tar` names the TAR by its
+/// format family.
 #[test]
 fn a_tar_gz_opens_as_a_tar_and_as_its_stream_on_request() {
     let fixture = Fixture::new();
@@ -340,6 +341,22 @@ fn a_tar_gz_opens_as_a_tar_and_as_its_stream_on_request() {
     let entries = stream["data"]["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 1, "{stream}");
     assert_eq!(entries[0]["name"]["display"], "notes.tar");
+    // The format family names the TAR, whichever variant it is.
+    for choice in ["tar", "TAR", "tar-pax@0"] {
+        let tar = success(cli("info", &archive, &["--json", "--open-as", choice]));
+        assert_eq!(tar["data"]["capabilities"]["id"], "tar-pax", "{choice}");
+    }
+    // A family the file does not hold lists the ways to read it.
+    let output = cli("list", &archive, &["--json", "--open-as", "zip"]);
+    assert_eq!(output.status.code(), Some(16));
+    let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+    let offered: Vec<_> = value["data"]["open_failure"]["interpretations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|interpretation| interpretation["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(offered, ["gzip@0", "tar-pax@0"]);
 
     let outer = fixture.0.join("outer.zip");
     success(create(
@@ -364,4 +381,7 @@ fn a_tar_gz_opens_as_a_tar_and_as_its_stream_on_request() {
     let choice = format!("{inner}=gzip");
     let stream = success(cli("list", &outer, &["--json", "--inner", &choice]));
     assert_eq!(stream["data"]["entries"].as_array().unwrap().len(), 1);
+    let choice = format!("{inner}=tar");
+    let tar = success(cli("info", &outer, &["--json", "--inner", &choice]));
+    assert_eq!(tar["data"]["capabilities"]["id"], "tar-pax");
 }
