@@ -73,20 +73,15 @@ func fitDesktop() {
     ]
     // Leave space for the actual menu bar, Dock and native window decorations.
     // These are supported display modes, not virtual/constructed image sizes.
-    if before.width >= 1600 && before.height >= 1000
-        && CGDisplayBounds(display).width >= 1600 && CGDisplayBounds(display).height >= 1000 {
-        report["status"] = "already-sufficient"
-        report["after"] = modeDescription(before)
-        report["after_bounds"] = displayBounds(display)
-        output(report)
-        return
-    }
     let candidates = modes.filter {
         $0.isUsableForDesktopGUI() && $0.width >= 1440 && $0.height >= 900
             && $0.pixelWidth > 0 && $0.pixelHeight > 0
             && $0.pixelWidth <= 8192 && $0.pixelHeight <= 8192
             && $0.pixelWidth * $0.pixelHeight <= 16 * 1024 * 1024
     }.sorted {
+        let leftHiDPI = $0.pixelWidth >= $0.width * 2
+        let rightHiDPI = $1.pixelWidth >= $1.width * 2
+        if leftHiDPI != rightHiDPI { return leftHiDPI }
         let leftPreferred = $0.width >= 1600 && $0.height >= 1000
         let rightPreferred = $1.width >= 1600 && $1.height >= 1000
         if leftPreferred != rightPreferred { return leftPreferred }

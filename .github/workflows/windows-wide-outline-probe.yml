@@ -1,0 +1,51 @@
+name: Windows wide Outline probe
+
+on:
+  push:
+    branches: [probe/readme-platform-gallery]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted Windows Server 2025 native desktop session
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: windows-wide-outline-probe
+          save-if: false
+      - name: Build the native capture application
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare pinned software OpenGL
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the 1280-point native window and compact control
+        run: ./scripts/probe_windows_wide_outline.ps1
+      - name: Upload the original composed frames
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-wide-outline
+          path: |
+            ${{ runner.temp }}/arcforge-wide-display.json
+            ${{ runner.temp }}/arcforge-wide-outline/capture-run.json
+            ${{ runner.temp }}/arcforge-wide-outline/01-text-preview-native-window.png
+            ${{ runner.temp }}/arcforge-wide-outline/61-compact-toolbar-native-window.png
+            ${{ runner.temp }}/arcforge-wide-outline/client/01-text-preview.json
+            ${{ runner.temp }}/arcforge-wide-outline/client/61-compact-toolbar.json
+            ${{ runner.temp }}/arcforge-wide-outline/app.stderr.log
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Remove CI-only OpenGL library
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup

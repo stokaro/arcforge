@@ -1,0 +1,71 @@
+name: macOS composed README gallery probe
+on:
+  push:
+    branches: [probe/readme-platform-gallery]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  capture:
+    runs-on: macos-26
+    timeout-minutes: 22
+    env:
+      TARGET: aarch64-apple-darwin
+      PACKAGE_RUN: '47318653658'
+      SOURCE_COMMIT: d7433346c78d94f2328d83c566f0f6fb0dc450ff
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the source-bound macOS bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/readme-gallery"
+          mkdir -p "$output/settings" "$RUNNER_TEMP/package"
+          printf 'OUTPUT=%s\n' "$output" >> "$GITHUB_ENV"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          test "$(gh run view "$PACKAGE_RUN" --json headSha --jq .headSha)" = "$SOURCE_COMMIT"
+          cd "$RUNNER_TEMP/package"
+          for attempt in {1..48}; do
+            if gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D .; then break; fi
+            printf "Waiting for the development bundle (%s/48)\n" "$attempt"
+            sleep 15
+          done
+          shasum -c "$bundle.zip.sha256"
+          ditto -x -k "$bundle.zip" .
+          test "$(jq -er --arg target "$TARGET" 'select(.target == $target and .source_dirty == false).source_commit' "$bundle/BUILD-INFO.json")" = "$SOURCE_COMMIT"
+          cp "$bundle/BUILD-INFO.json" "$output/build-info.json"
+          printf 'APP=%s/%s/ArcForge.app/Contents/MacOS/arcforge\n' "$PWD" "$bundle" >> "$GITHUB_ENV"
+      - name: Capture the visible macOS window
+        run: |
+          set -euo pipefail
+          printf '{"appearance":"light","pane_sizes":{"favorites":230,"inspector":385}}\n' > "$OUTPUT/settings/settings.json"
+          python3 scripts/generate_ui_fixture.py "$OUTPUT/workspace-demo.zip" --images
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/capture-macos-window"
+          "$RUNNER_TEMP/capture-macos-window" --fit-desktop > "$OUTPUT/display.json"
+          swiftc scripts/check_macos_readme_window.swift -o "$RUNNER_TEMP/check-macos-readme"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          domain=com.apple.universalaccess
+          old=$(defaults read "$domain" reduceTransparency 2>/dev/null || true)
+          restore() {
+            case "$old" in
+              1|0) defaults write "$domain" reduceTransparency -bool "$old" || true ;;
+              *) defaults delete "$domain" reduceTransparency 2>/dev/null || true ;;
+            esac
+          }
+          if defaults write "$domain" reduceTransparency -bool false; then
+            trap restore EXIT
+          fi
+          "$RUNNER_TEMP/check-macos-readme" "$APP" "$OUTPUT"
+      - name: Upload the original native capture
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-readme-gallery
+          path: |
+            ${{ env.OUTPUT }}/*.png
+            ${{ env.OUTPUT }}/*.json
+          if-no-files-found: warn
+          retention-days: 7
