@@ -98,6 +98,48 @@ fn encrypted_headers_need_the_password_and_a_wrong_one_exits_14() {
     assert!(tested.status.success(), "{}", text(&tested));
 }
 
+/// `--password-stdin` gives one password to the archive and to every
+/// `--inner` archive in it (#458).
+#[test]
+fn one_password_from_standard_input_opens_an_encrypted_inner_archive() {
+    let fixture = Fixture::new();
+    let rar = vendored("rar50/header_encrypted.rar", &fixture);
+    let outer = super::nested::create_zip(
+        &fixture.0,
+        "outer-enc.zip",
+        &[("enc.rar", &fs::read(&rar).unwrap())],
+    );
+    let missing = cli("list", &outer, &["--inner", "0"]);
+    assert_eq!(missing.status.code(), Some(15), "{}", text(&missing));
+    let message = text(&missing);
+    assert!(
+        message.contains("entry 0 (“enc.rar”) of “outer-enc.zip”"),
+        "{message}"
+    );
+    assert!(message.contains("--ask-password"), "{message}");
+
+    let listed = archive_command(
+        "list",
+        &outer,
+        &["--json", "--inner", "0", "--password-stdin"],
+        "password\n",
+    );
+    assert!(listed.status.success(), "{}", text(&listed));
+    let value: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(!value["data"]["entries"].as_array().unwrap().is_empty());
+
+    let wrong = archive_command(
+        "list",
+        &outer,
+        &["--json", "--inner", "0", "--password-stdin"],
+        "wrong\n",
+    );
+    assert_eq!(wrong.status.code(), Some(14), "{}", text(&wrong));
+    let failure: Value = serde_json::from_slice(&wrong.stderr).unwrap();
+    assert_eq!(failure["data"]["exit_code"], 14);
+    assert_eq!(failure["data"]["inner"]["name"], "enc.rar");
+}
+
 #[test]
 fn encrypted_files_extract_with_the_password_and_not_without() {
     let fixture = Fixture::new();
@@ -498,6 +540,94 @@ mod terminal {
             .unwrap();
         let after = rustix::termios::tcgetattr(&reopened).unwrap();
         assert_eq!(after.local_modes, before.local_modes);
+    }
+
+    /// An encrypted archive inside one that needs no password asks for
+    /// its own, naming the layer (#458).
+    #[test]
+    fn ask_password_asks_for_an_encrypted_inner_archive_by_its_layer() {
+        become_cli();
+        let fixture = Fixture::new();
+        let rar = vendored("rar50/header_encrypted.rar", &fixture);
+        let outer = super::super::nested::create_zip(
+            &fixture.0,
+            "outer-enc.zip",
+            &[("enc.rar", &fs::read(&rar).unwrap())],
+        );
+        let mut pty = pty();
+        let child = spawn(
+            "passwords::terminal::ask_password_asks_for_an_encrypted_inner_archive_by_its_layer",
+            &pty.slave,
+            &[
+                "list".as_ref(),
+                "--json".as_ref(),
+                "--ask-password".as_ref(),
+                "--inner".as_ref(),
+                "0".as_ref(),
+                "--".as_ref(),
+                outer.as_os_str(),
+            ],
+        );
+        pty.wait_for("Password for entry 0 (“enc.rar”) of “outer-enc.zip”: ");
+        pty.master.write_all(b"wrong-typed\r").unwrap();
+        pty.wait_for("The password for entry 0 (“enc.rar”) of “outer-enc.zip” is not correct.");
+        pty.wait_for("Password for entry 0 (“enc.rar”) of “outer-enc.zip”: ");
+        pty.master.write_all(b"password\r").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let terminal = pty.transcript();
+        assert!(!terminal.contains("wrong-typed"), "echoed: {terminal}");
+        // The outer archive needed no password, so nothing asked for it.
+        assert!(!terminal.contains("Password for “outer-enc.zip”"), "{terminal}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let json = &stdout[stdout.find('{').expect("JSON from the CLI")..];
+        let value: Value = serde_json::from_str(json).unwrap();
+        assert!(!value["data"]["entries"].as_array().unwrap().is_empty());
+    }
+
+    /// An inner archive whose files are encrypted asks for their password
+    /// when the command reads them (#458).
+    #[test]
+    fn ask_password_asks_for_the_files_of_an_inner_archive_it_extracts() {
+        become_cli();
+        let fixture = Fixture::new();
+        let rar = vendored("rar50/password_aes.rar", &fixture);
+        let outer = super::super::nested::create_zip(
+            &fixture.0,
+            "outer.zip",
+            &[("aes.rar", &fs::read(&rar).unwrap())],
+        );
+        let out = fixture.0.join("out");
+        let mut pty = pty();
+        let child = spawn(
+            "passwords::terminal::ask_password_asks_for_the_files_of_an_inner_archive_it_extracts",
+            &pty.slave,
+            &[
+                "extract".as_ref(),
+                "--ask-password".as_ref(),
+                "--inner".as_ref(),
+                "0".as_ref(),
+                "--output".as_ref(),
+                out.as_os_str(),
+                "--".as_ref(),
+                outer.as_os_str(),
+            ],
+        );
+        pty.wait_for("Password for entry 0 (“aes.rar”) of “outer.zip”: ");
+        pty.master.write_all(b"password\r").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(fs::read_dir(&out).unwrap().next().is_some());
     }
 
     #[test]

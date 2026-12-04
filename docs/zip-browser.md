@@ -259,6 +259,14 @@ twice on the terminal; `--encrypt-names` also encrypts the headers. Without
 a password option an encrypted archive gives exit code 15, and a refused
 password exit code 14.
 
+With `--inner`, each archive is first tried with the password the archive
+around it took. `--password-stdin` reads one password, which is then used
+for the selected archive and for every `--inner` archive. `--ask-password`
+asks again for each archive that needs another one, because its headers are
+encrypted or because the next `--inner` entry or the entries the command
+reads are, and names it in the prompt, for example “Password for entry 0
+(“enc.rar”) of “outer.zip”:”. Each archive has three tries.
+
 ```sh
 arcforge-cli list locked.rar --ask-password
 printf '%s\n' "$PASSWORD" | arcforge-cli extract locked.rar --output out --password-stdin

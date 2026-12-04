@@ -177,10 +177,12 @@ Options:
                              test, hash)
   --ask-password             Ask at the terminal, without showing what is typed, for the
                              password of an encrypted archive when it is needed; a wrong
-                             one is asked again, 3 tries in all. create: ask for a new
-                             password twice
+                             one is asked again, 3 tries in all. Each --inner archive
+                             that needs another password asks for its own. create: ask
+                             for a new password twice
   --password-stdin           Read the password from the first line of standard input,
-                             which must be a pipe or a file
+                             which must be a pipe or a file; every --inner archive is
+                             tried with it too
   --encrypt-names            create: encrypt the list of entries too (RAR)
   --open-as INTERPRETATION   Read the file as this interpretation: an ID such as zip@4096
                              from info or an error, a format such as gzip, or a format
@@ -2967,7 +2969,8 @@ const fn reads_entry_data(operation: ArchiveOperation) -> bool {
 /// `--ask-password` the terminal is asked when the headers are encrypted,
 /// or when an entry the operation reads is, and asked again after a wrong
 /// password, at most [`password::TERMINAL_ATTEMPTS`] times. Only the
-/// password typed is tried; nothing is guessed.
+/// password given for this command is tried; nothing is guessed. Each
+/// `--inner` archive is opened as [`open_inner`] says.
 fn open_with_password(
     operation: ArchiveOperation,
     options: &ArchiveOptions,
@@ -3041,10 +3044,10 @@ fn open_with_password(
             else {
                 // Cancelled: the operation reports each encrypted entry as
                 // needing the password.
-                return open_inner(snapshot, options, policy, &budget, given.as_ref());
+                return open_inner(snapshot, operation, options, policy, &budget, given);
             };
             match snapshot.unlock(&typed, None, cancel) {
-                Ok(()) => return open_inner(snapshot, options, policy, &budget, given.as_ref()),
+                Ok(()) => return open_inner(snapshot, operation, options, policy, &budget, given),
                 Err(error @ ArchiveError::WrongPassword { .. }) => {
                     let diagnosis = diagnose_open(&options.path, &error);
                     password::say(&diagnosis.failure.summary(&name))
@@ -3058,33 +3061,134 @@ fn open_with_password(
             return Err(archive_error(error, options.json));
         }
     }
-    open_inner(snapshot, options, policy, &budget, given.as_ref())
+    open_inner(snapshot, operation, options, policy, &budget, given)
 }
 
 /// Open each `--inner` entry as an archive, inside the one before it,
 /// under the invocation's budget. The result is read-only.
+///
+/// Each layer is first tried with the password the layer before took, if
+/// any: with `--password-stdin` that one password is all there is. With
+/// `--ask-password` a layer that needs another one, for its headers or for
+/// the entries the next layer or the operation reads, asks for it, naming
+/// the layer, at most [`password::TERMINAL_ATTEMPTS`] times.
 fn open_inner(
     mut snapshot: ArchiveSnapshot,
+    operation: ArchiveOperation,
     options: &ArchiveOptions,
     policy: &FilenamePolicy,
     budget: &TraversalBudget,
-    password: Option<&arcforge_core::archive::ArchivePassword>,
+    mut password: Option<arcforge_core::archive::ArchivePassword>,
 ) -> Result<ArchiveSnapshot, Output> {
+    let terminal = options.password == PasswordSource::Terminal;
     for (index, layer) in options.inner.iter().enumerate() {
-        let mut request = OpenRequest::new(policy, &options.limits, budget);
-        request.open_as = layer.open_as.as_deref();
-        request.password = password;
-        request.spool_limit = options.max_spool_bytes;
-        let progress = open_progress::TerminalProgress::new();
-        request.progress = progress.sink().clone();
-        let opened = builtin_registry().open_nested(&snapshot, layer.entry, &request);
-        progress.clear();
-        snapshot = match opened {
-            Ok(child) => child,
-            Err(error) => return Err(inner_failure(&snapshot, index, layer, error, options.json)),
+        let label = layer_label(&snapshot, layer);
+        let prompt = format!("Password for {label}: ");
+        let mut attempts = 0;
+        let mut typed = false;
+        let child = loop {
+            let mut request = OpenRequest::new(policy, &options.limits, budget);
+            request.open_as = layer.open_as.as_deref();
+            request.password = password.as_ref();
+            request.spool_limit = options.max_spool_bytes;
+            let progress = open_progress::TerminalProgress::new();
+            request.progress = progress.sink().clone();
+            let opened = builtin_registry().open_nested(&snapshot, layer.entry, &request);
+            progress.clear();
+            match opened {
+                Ok(child) => break child,
+                Err(
+                    error @ (ArchiveError::PasswordRequired { .. }
+                    | ArchiveError::WrongPassword { .. }),
+                ) if terminal && attempts < password::TERMINAL_ATTEMPTS => {
+                    // The password the layer before took is tried without
+                    // a word; only one typed for this layer is called wrong.
+                    if typed && let ArchiveError::WrongPassword { evidence, .. } = &error {
+                        password::say(&wrong_password_line(&label, *evidence))
+                            .map_err(|error| usage_error(&error))?;
+                    }
+                    attempts += 1;
+                    match password::ask(&prompt).map_err(|error| usage_error(&error))? {
+                        password::Typed::Password(entered) => {
+                            password = Some(entered);
+                            typed = true;
+                        }
+                        password::Typed::Nothing => {
+                            return Err(inner_failure(&snapshot, index, layer, error, options));
+                        }
+                    }
+                }
+                Err(error) => {
+                    return Err(inner_failure(&snapshot, index, layer, error, options));
+                }
+            }
         };
+        // Open headers and encrypted entries: the next layer's entry, or
+        // the entries the operation reads, need the password.
+        let reads_data = index + 1 < options.inner.len() || reads_entry_data(operation);
+        if terminal && reads_data && child.password_status() == PasswordStatus::Missing {
+            let mut wrong = None;
+            let mut tries = 0;
+            loop {
+                if tries == password::TERMINAL_ATTEMPTS {
+                    if let Some(error) = wrong {
+                        return Err(archive_error(error, options.json));
+                    }
+                    break;
+                }
+                tries += 1;
+                let password::Typed::Password(entered) =
+                    password::ask(&prompt).map_err(|error| usage_error(&error))?
+                else {
+                    // Cancelled: the operation reports each encrypted entry
+                    // as needing the password.
+                    break;
+                };
+                match child.unlock(&entered, None, budget.cancellation()) {
+                    Ok(()) => {
+                        password = Some(entered);
+                        break;
+                    }
+                    Err(error @ ArchiveError::WrongPassword { .. }) => {
+                        if let ArchiveError::WrongPassword { evidence, .. } = &error {
+                            password::say(&wrong_password_line(&label, *evidence))
+                                .map_err(|error| usage_error(&error))?;
+                        }
+                        wrong = Some(error);
+                    }
+                    Err(error) => return Err(archive_error(error, options.json)),
+                }
+            }
+        }
+        snapshot = child;
     }
     Ok(snapshot)
+}
+
+/// An `--inner` layer as a prompt or a message names it: entry 0 (“b.rar”)
+/// of “a.zip”, or of “a.zip › b.zip” further in.
+fn layer_label(parent: &ArchiveSnapshot, layer: &InnerLayer) -> String {
+    let inside = escape_display(&parent.nesting_path(" › "));
+    match parent.entry(layer.entry) {
+        Some(entry) => format!(
+            "entry {} (“{}”) of “{inside}”",
+            layer.entry,
+            escape_display(&entry.name.display)
+        ),
+        None => format!("entry {} of “{inside}”", layer.entry),
+    }
+}
+
+/// What the terminal says after a typed password for `label` was wrong.
+fn wrong_password_line(label: &str, evidence: arcforge_core::archive::PasswordEvidence) -> String {
+    match evidence {
+        arcforge_core::archive::PasswordEvidence::CheckValue => {
+            format!("The password for {label} is not correct.")
+        }
+        arcforge_core::archive::PasswordEvidence::Checksum => {
+            format!("{label} could not be decrypted with this password.")
+        }
+    }
 }
 
 /// Where an archive was read from, for `info`: the archives it is inside,
@@ -3132,14 +3236,14 @@ fn inner_failure(
     index: usize,
     layer: &InnerLayer,
     error: ArchiveError,
-    json: bool,
+    options: &ArchiveOptions,
 ) -> Output {
     let code = operation_exit_code(&error);
     let inside = parent.nesting_path(" › ");
     let name = parent
         .entry(layer.entry)
         .map(|entry| entry.name.display.clone());
-    if json {
+    if options.json {
         return Output {
             code,
             text: format!(
@@ -3152,13 +3256,9 @@ fn inner_failure(
             ),
         };
     }
-    let entry = match &name {
-        Some(name) => format!("entry {} (“{}”)", layer.entry, escape_display(name)),
-        None => format!("entry {}", layer.entry),
-    };
     let mut text = format!(
-        "arcforge-cli: {entry} of “{}” did not open as an archive: {}\n",
-        escape_display(&inside),
+        "arcforge-cli: {} did not open as an archive: {}\n",
+        layer_label(parent, layer),
         escape_display(&error.to_string())
     );
     if let ArchiveError::InterpretationRequired {
@@ -3170,7 +3270,11 @@ fn inner_failure(
             interpretations,
         ));
     }
-    if let Some(hint) = error_hint(&error) {
+    // A layer that needs a password after --ask-password was cancelled at
+    // its prompt; the flag is no news to the user.
+    if let Some(hint) = error_hint(&error)
+        && options.password == PasswordSource::None
+    {
         text.push_str(hint);
     }
     Output { code, text }
