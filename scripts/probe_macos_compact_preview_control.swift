@@ -120,8 +120,11 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 }
 
 func elements(_ root: AXUIElement, named name: String) -> AXUIElement? {
-    for key in ["AXTitle", "AXDescription", "AXValue"] {
-        if attribute(root, key) as? String == name { return root }
+    for key in ["AXTitle", "AXDescription", "AXValue", "AXHelp", "AXIdentifier"] {
+        if let value = attribute(root, key) as? String,
+           value == name || value == "\(name) (Space)" {
+            return root
+        }
     }
     for child in attribute(root, "AXChildren") as? [AXUIElement] ?? [] {
         if let match = elements(child, named: name) { return match }
@@ -182,6 +185,7 @@ backdrop.ignoresMouseEvents = true
 backdrop.orderFrontRegardless()
 
 let size = CGSize(width: 900, height: 660)
+let application = Process()
 var report: [String: Any] = [
     "product_commit": environment["ARCFORGE_PROBE_SOURCE"] ?? "unknown",
     "platform": ProcessInfo.processInfo.operatingSystemVersionString,
@@ -198,15 +202,10 @@ do {
         "pane_sizes": ["favorites": 220, "inspector": 300],
     ]
     try JSONSerialization.data(withJSONObject: settings).write(to: preferences.appendingPathComponent("settings.json"))
-    let application = Process()
     application.executableURL = executable
     application.arguments = [fixture.path]
     application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, current in current }
     try application.run()
-    defer {
-        if application.isRunning { application.terminate() }
-        application.waitUntilExit()
-    }
     let (frame, _, _) = try windowFrame(for: application, size: size, display: display)
     let ax = AXUIElementCreateApplication(application.processIdentifier)
     guard let main = attribute(ax, "AXMainWindow"), CFGetTypeID(main) == AXUIElementGetTypeID() else {
@@ -215,14 +214,15 @@ do {
     let workspace = main as! AXUIElement
     _ = try waitForElement(workspace, named: "Guide.txt")
     press(125)
+    try capture(output.appendingPathComponent("00-selected-at-normal-zoom.png"), frame: frame)
     for _ in 0..<14 { press(24, flags: .maskCommand) }
+    try capture(output.appendingPathComponent("01-compact-inspector.png"), frame: frame)
 
     let action = try waitForElement(workspace, named: "Open Preview Window")
     try require(attribute(action, "AXRole") as? String == "AXButton", "The preview action is not a button")
     let location = try point(action)
     try require(frame.contains(location) && location.x > frame.minX + frame.width * 0.77 && location.y < frame.midY,
                 "The AppKit action fell outside the compact Inspector")
-    try capture(output.appendingPathComponent("01-compact-inspector.png"), frame: frame)
     click(location)
     let title = "Guide.txt — Preview"
     let preview = try waitForElement(ax, named: title)
@@ -248,6 +248,28 @@ do {
     report["passed"] = false
     report["error"] = failure
     try? capture(output.appendingPathComponent("failure.png"), frame: display)
+    if application.isRunning {
+        let ax = AXUIElementCreateApplication(application.processIdentifier)
+        var nodes = [ax]
+        var cursor = 0
+        var controls: [[String: String]] = []
+        while cursor < min(nodes.count, 400) {
+            let item = nodes[cursor]
+            nodes += attribute(item, "AXChildren") as? [AXUIElement] ?? []
+            let values = ["AXRole", "AXTitle", "AXDescription", "AXHelp", "AXIdentifier"]
+            if let role = attribute(item, "AXRole") as? String, ["AXButton", "AXWindow", "AXMenuItem"].contains(role) {
+                controls.append(Dictionary(uniqueKeysWithValues: values.compactMap { key in
+                    (attribute(item, key) as? String).map { (key, $0) }
+                }))
+            }
+            cursor += 1
+        }
+        report["controls"] = controls
+    }
+}
+if application.isRunning {
+    application.terminate()
+    application.waitUntilExit()
 }
 try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
     .write(to: output.appendingPathComponent("replay.json"))
