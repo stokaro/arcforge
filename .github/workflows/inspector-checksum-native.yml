@@ -28,7 +28,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends libgtk-3-dev libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev pkg-config xvfb xauth openbox dbus-x11 imagemagick tesseract-ocr xclip xdotool
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev pkg-config xvfb xauth openbox dbus-x11 imagemagick tesseract-ocr xclip xdotool x11-utils
       - name: Install pinned Rust toolchain
         shell: bash
         run: rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
@@ -45,7 +45,9 @@ jobs:
           set -euo pipefail
           output="$RUNNER_TEMP/inspector-checksum"
           mkdir -p "$output/settings"
-          printf '{"appearance":"light","window":{"width":1280,"height":800},"pane_sizes":{"favorites":200,"inspector":385}}\n' > "$output/settings/settings.json"
+          window='"width":1280,"height":800'
+          if [[ "$RUNNER_OS" == Windows ]]; then window='"width":960,"height":650'; fi
+          printf '{"appearance":"light","window":{%s},"pane_sizes":{"favorites":200,"inspector":385}}\n' "$window" > "$output/settings/settings.json"
           python -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1],"w"); z.writestr(zipfile.ZipInfo("Checksum.txt",(2026,1,15,10,30,0)),b"abc"); z.close()' "$output/checksum-demo.zip"
           printf 'OUTPUT=%s\nARCFORGE_PORTABLE_HOME=%s/settings\n' "$output" "$output" >> "$GITHUB_ENV"
       - name: Capture the native AppKit checksum path

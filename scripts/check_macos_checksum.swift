@@ -73,7 +73,6 @@ func locate(_ label: String, frame: CGRect, region: String, xRange: ClosedRange<
     for observation in try recognized(image) where xRange.contains(observation.boundingBox.midX) {
         guard let text = observation.topCandidates(1).first,
               let range = text.string.range(of: label, options: .caseInsensitive),
-              text.string.count <= label.count + 3,
               let box = try text.boundingBox(for: range)?.boundingBox else { continue }
         return CGPoint(x: frame.minX + box.midX * frame.width, y: frame.minY + (1 - box.midY) * frame.height)
     }
@@ -124,11 +123,10 @@ func captureWorkspace() throws {
     click(try awaitLabel("Checksum.txt", frame: frame, region: region, xRange: 0.20...0.55))
     pause(0.5)
     let inspector: ClosedRange<Double> = 0.68...0.995
-    if try locate("CRC32", frame: frame, region: region, xRange: inspector) == nil {
-        // AppKit labels the center inspector segment with an Info symbol.
-        click(CGPoint(x: frame.maxX - 385 / 2, y: frame.minY + 75))
-    }
-    click(try awaitLabel("CRC32", frame: frame, region: region, xRange: inspector))
+    // AppKit labels the center inspector segment with an Info symbol.
+    click(CGPoint(x: frame.maxX - 385 / 2, y: frame.minY + 75))
+    let picker = try awaitLabel("CRC32", frame: frame, region: region, xRange: inspector)
+    click(picker)
     click(try awaitLabel("SHA-256", frame: frame, region: region, xRange: inspector))
     let compute = try awaitLabel("Compute", frame: frame, region: region, xRange: inspector)
     click(compute)

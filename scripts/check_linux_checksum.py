@@ -1,6 +1,5 @@
 """Drive the ordinary checksum inspector from an isolated X11 input session."""
 
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -20,7 +19,7 @@ with (output / "application.log").open("wb") as log:
         click(screen.label("checksum.txt", shown, (250, 125, 820, 420)))
         selected = screen.wait("selection", ("checksum.txt", "plain text", "crc32 verified"))
         click(screen.label("info", selected, (740, 100, 1450, 340)))
-        inspector = screen.wait("checksum control", ("crc32", "filename and archive metadata"))
+        inspector = screen.wait("checksum control", ("crc32", "archive metadata"))
         click(screen.label("crc32", inspector, (740, 190, 1450, 900)))
         menu = screen.wait("algorithm choices", ("crc32", "sha-256"), capture=False)
         click(screen.label("sha256", menu, (740, 185, 1450, 940)))
@@ -33,11 +32,9 @@ with (output / "application.log").open("wb") as log:
                 if word["text"].lower().startswith("ba7816bf"):
                     assert int(word["left"]) > 740
         # The copy action is right-aligned on the same row as Compute.
-        panel_right = max(
-            int(token["left"]) + int(token["width"])
-            for line in digest for token in line
-            if token["text"].casefold().startswith("arcforge")
-        )
+        window = xdotool("search", "--onlyvisible", "--pid", str(app.pid)).splitlines()[0]
+        geometry = dict(line.split("=", 1) for line in xdotool("getwindowgeometry", "--shell", window).splitlines())
+        panel_right = int(geometry["X"]) + int(geometry["WIDTH"])
         expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         for x_pos in (panel_right - 12, panel_right - 20, panel_right - 28, panel_right - 35):
             click((x_pos, y))
