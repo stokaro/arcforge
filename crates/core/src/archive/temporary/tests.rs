@@ -116,7 +116,8 @@ fn copy_of(session: &Arc<Session>, snapshot: &ArchiveSnapshot, entry: u64) -> Te
 }
 
 /// Every byte under `folder` except the payload folders: the markers and
-/// records a crash leaves behind.
+/// records a crash leaves behind. The session lock is skipped: it is always
+/// empty, and Windows refuses to read a file range another handle has locked.
 fn metadata_bytes(folder: &Path) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut stack = vec![folder.to_path_buf()];
@@ -126,7 +127,7 @@ fn metadata_bytes(folder: &Path) -> Vec<u8> {
             let kind = entry.file_type().unwrap();
             if kind.is_dir() && entry.file_name() != PAYLOAD_DIR {
                 stack.push(entry.path());
-            } else if kind.is_file() {
+            } else if kind.is_file() && entry.file_name() != LOCK_FILE {
                 bytes.extend(fs::read(entry.path()).unwrap());
             }
         }
