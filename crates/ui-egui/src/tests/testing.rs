@@ -325,3 +325,205 @@ fn a_native_test_report_blocks_archive_input_until_answered() {
     );
     assert!(!workspace.hold_window_close());
 }
+
+#[test]
+fn inspector_sha256_reads_the_complete_selected_file_beyond_preview_size() {
+    let fixture = Fixture::new(b"unused.txt");
+    let payload = vec![b'a'; jobs::DESKTOP_PREVIEW_BYTES as usize + 1];
+    let original = stored_zip_entries(&[(b"a.bin", &payload), (b"b.txt", b"unrelated")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let entry = workspace
+        .hashable_selection()
+        .expect("saved regular member");
+
+    workspace.run_menu_command(
+        MenuCommand::ShowChecksum(ChecksumAlgorithm::Sha256),
+        &context,
+    );
+    workspace.start_entry_hash(entry, &context);
+    assert!(workspace.toolbar_state().can_cancel);
+    finish_job(&mut workspace);
+
+    assert_eq!(
+        workspace
+            .entry_hash(entry)
+            .and_then(|result| result.sha256.as_deref()),
+        Some("333c085aa86d99197c17caa2a911eff4d8abe8632034389be18974a0a8436038")
+    );
+    assert!(workspace.test_verdict(entry).is_none());
+    workspace.select_row(1, egui::Modifiers::NONE);
+    assert!(workspace.entry_hash(entry).is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn inspector_sha256_reports_a_damaged_entry_without_offering_a_digest() {
+    let fixture = damaged_fixture();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::FlatList, &context);
+    finish_job(&mut workspace);
+    workspace.select_row(1, egui::Modifiers::NONE);
+    let entry = workspace
+        .hashable_selection()
+        .expect("saved regular member");
+
+    workspace.start_entry_hash(entry, &context);
+    finish_job(&mut workspace);
+
+    let result = workspace.entry_hash(entry).expect("a failed entry report");
+    assert!(result.verdict.damaged());
+    assert_eq!(result.sha256, None);
+}
+
+#[test]
+fn inspector_sha256_stop_cancels_the_worker_and_leaves_no_digest() {
+    let fixture = Fixture::new(b"a.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let entry = workspace
+        .hashable_selection()
+        .expect("saved regular member");
+    let (worker, requests, replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+
+    workspace.start_entry_hash(entry, &context);
+    let request = requests.try_recv().expect("SHA-256 request");
+    workspace.cancel();
+    assert!(request.cancel.is_cancelled());
+    assert!(!workspace.toolbar_state().can_cancel);
+    replies
+        .send(Reply {
+            ticket: request.ticket,
+            result: Err(ArchiveError::Cancelled),
+        })
+        .unwrap();
+    workspace.poll();
+
+    assert!(workspace.entry_hash(entry).is_none());
+    assert_eq!(workspace.status, "SHA-256 calculation canceled.");
+    assert!(workspace.workspace_idle());
+}
+
+#[test]
+fn inspector_sha256_withholds_the_digest_until_source_validation_finishes() {
+    use arcforge_core::archive::{CancellationToken, IntegrityMode, test_archive, test_limits};
+    use std::collections::BTreeSet;
+
+    let fixture = Fixture::new(b"a.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let entry = workspace
+        .hashable_selection()
+        .expect("saved regular member");
+    let document = workspace.document.as_ref().unwrap();
+    let mut report = test_archive(
+        &document.snapshot,
+        &BTreeSet::from([entry]),
+        IntegrityMode::Sha256,
+        &test_limits(fs::metadata(&fixture.path).unwrap().len()),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(report.entries[0].sha256.is_some());
+
+    // The payload finished, but the worker's final source check exhausted a limit.
+    report.stopped = Some("read limit checking the file again".into());
+    workspace.finish_entry_hash(entry, report);
+
+    let result = workspace
+        .entry_hash(entry)
+        .expect("an incomplete entry report");
+    assert!(result.sha256.is_none());
+    assert_eq!(
+        result.verdict.reason().as_deref(),
+        Some("read limit checking the file again"),
+    );
+}
+
+#[test]
+fn inspector_sha256_menu_takes_return_without_starting_rename() {
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+
+    let fixture = Fixture::new(b"a.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Mac);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_inspector = true;
+    workspace.inspector_tab = 1;
+    workspace.select_row(0, egui::Modifiers::NONE);
+    assert!(workspace.toolbar_state().can_rename);
+
+    let size = egui::vec2(1280.0, 900.0);
+    let initial = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let picker = initial
+        .platform_output
+        .accesskit_update
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| {
+            node.role() == Role::Button
+                && node.label().is_some_and(|label| label.starts_with("CRC32"))
+        })
+        .expect("focusable checksum picker")
+        .0;
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target_tree: TreeId::ROOT,
+            target_node: picker,
+            data: None,
+        })],
+    );
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        vec![key(egui::Key::Enter)],
+    );
+    assert!(workspace.inline_rename.is_none());
+    assert!(workspace.drawn_menu_open());
+
+    for frame_index in 4..=5 {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame_index,
+            vec![key(egui::Key::ArrowDown)],
+        );
+    }
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        6,
+        vec![key(egui::Key::Enter)],
+    );
+    assert_eq!(
+        workspace.testing.checksum_algorithm,
+        ChecksumAlgorithm::Sha256
+    );
+    assert!(workspace.inline_rename.is_none());
+    assert!(!workspace.drawn_menu_open());
+}

@@ -64,7 +64,7 @@ pub use open_path::{
 pub use open_with::{Application, Applications, Chooser, ChooserFuture, ChooserOutcome};
 pub use preferences::settings_path;
 pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
-pub use row_menu::{ContextMenu, FilesAction, MenuCommand, MenuEntry};
+pub use row_menu::{ChecksumAlgorithm, ContextMenu, FilesAction, MenuCommand, MenuEntry};
 
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
@@ -2409,6 +2409,7 @@ impl ArchiveWorkspace {
             if !egui::Popup::is_any_open(ui.ctx())
                 && !self.drawn_menu_open()
                 && self.toolbar_state().can_rename
+                && !checksum_control_focused(ui.ctx())
                 && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, rename_key))
             {
                 self.begin_inline_rename(ui.ctx());
@@ -2776,7 +2777,12 @@ impl ArchiveWorkspace {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
                 if self.testing.running.take().is_some() {
-                    self.status = "The worker stopped before the test finished.".into();
+                    self.status = if self.testing.hash_entry.take().is_some() {
+                        "The worker stopped before computing SHA-256."
+                    } else {
+                        "The worker stopped before the test finished."
+                    }
+                    .into();
                 }
                 self.edit_pending = false;
                 self.rename_in_flight = None;
@@ -2832,6 +2838,7 @@ impl ArchiveWorkspace {
         let opening_file = self.opening_file.take().is_some();
         let exporting_listing = self.exporting_listing.take().is_some();
         let testing = self.testing.running.take().is_some();
+        let hash_entry = self.testing.hash_entry.take();
         let preparing_listing = std::mem::take(&mut self.listing.preparing);
         let preparing_filenames = std::mem::take(&mut self.filename_review.preparing);
         let applying_filenames = std::mem::take(&mut self.filename_review.applying);
@@ -3060,7 +3067,14 @@ impl ArchiveWorkspace {
                 self.error =
                     (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
             }
-            Ok(Completed::Tested(report)) => self.finish_test(*report),
+            Ok(Completed::Tested(report)) => {
+                if let Some(entry) = hash_entry {
+                    self.finish_entry_hash(entry, *report);
+                } else {
+                    self.finish_test(*report);
+                }
+            }
+            Err(error) if hash_entry.is_some() => self.entry_hash_failed(&error),
             Err(error) if testing => self.test_failed(&error),
             Err(error) if exporting_listing => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
@@ -7353,7 +7367,11 @@ impl ArchiveWorkspace {
                 }
                 let height = ui.available_height();
                 let compact = ui.available_width() < 150.0;
-                let checksum_height = if compact { 108.0_f32.min(height * 0.45) } else { 68.0 };
+                let checksum_height = if ui.available_width() < 210.0 {
+                    108.0_f32.min(height * 0.45)
+                } else {
+                    68.0
+                };
                 // In the narrow layout the checksum actions wrap. Leave
                 // room for the preview controls too.
                 let mut max_info_height = height * 0.67;
@@ -7403,12 +7421,12 @@ impl ArchiveWorkspace {
                     .exact_size(checksum_height)
                     .frame(egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(10, 5)))
                     .show(ui, |ui| {
-                        if compact {
+                        if ui.available_width() < 190.0 {
                             egui::ScrollArea::vertical().id_salt("checksum_controls").show_contrasted(ui, |ui| {
-                                self.checksum_bar(ui, &document, compact);
+                                self.checksum_bar(ui, &document);
                             });
                         } else {
-                            self.checksum_bar(ui, &document, compact);
+                            self.checksum_bar(ui, &document);
                         }
                     });
                 egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(10, 9)).show(ui, |ui| {
@@ -7590,7 +7608,7 @@ impl ArchiveWorkspace {
                                 ui.add_space(12.0);
                                 horizontal_hairline(ui);
                                 ui.add_space(8.0);
-                                self.checksum_bar(ui, document, false);
+                                self.checksum_bar(ui, document);
                             }
                             // Below the checksum, which a short inspector
                             // must still show without scrolling.
@@ -8126,41 +8144,90 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn checksum_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument, compact: bool) {
-        let entry = self
-            .selected
-            .and_then(|id| document.entry(id))
-            .filter(|entry| !entry.is_directory);
+    fn checksum_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        let compact = ui.available_width() < 190.0;
+        let entry = self.selected_preview_entry(document);
+        let hash_entry = self.hashable_selection();
+        let algorithm = self.testing.checksum_algorithm;
         let exceeds_limit = self.uses_inspector_tabs() && entry.is_some_and(preview_exceeds_limit);
+        let menu_open = self.drawn_menu_open() || self.context_menu.is_some();
         let controls = |ui: &mut egui::Ui| {
-            ui.add_enabled_ui(entry.is_some(), |ui| {
-                ui.menu_button(egui::RichText::new("CRC32").font(typography::regular(METRICS.body)), |ui| {
-                    ui.selectable_label(true, "CRC32").on_hover_text("Checksum recorded in the archive; verified when the complete preview is loaded.");
-                    disabled_action(ui, "SHA-1");
-                    disabled_action(ui, "SHA-256");
-                });
+            let disclosure = egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
+                paint_disclosure(
+                    ui.painter(),
+                    atom.rect,
+                    true,
+                    atom.fallback_text_color,
+                    None,
+                );
             });
-            if icon_button(
-                ui,
-                LineIcon::Refresh,
-                "Read the complete preview and verify CRC32",
-                entry.is_some()
-                    && !exceeds_limit
-                    && !self.blocks_selection
-                    && !self.source_changed
-                    && self.workspace_idle(),
-                false,
-            )
-            .clicked()
-            {
-                self.preview_selected(ui.ctx());
+            let button = ui.add_enabled(
+                entry.is_some(),
+                egui::Button::new(algorithm.label()).right_text(disclosure),
+            );
+            remember_checksum_focus(&button);
+            if button.clicked() && !menu_open {
+                let entries = [ChecksumAlgorithm::Crc32, ChecksumAlgorithm::Sha256]
+                    .into_iter()
+                    .map(|choice| MenuEntry::Item {
+                        title: choice.label().into(),
+                        enabled: choice == ChecksumAlgorithm::Crc32 || hash_entry.is_some(),
+                        checked: choice == algorithm,
+                        radio: true,
+                        shortcut: None,
+                        command: MenuCommand::ShowChecksum(choice),
+                    })
+                    .collect();
+                self.open_context_menu(entries, button.rect.left_bottom());
             }
+            let ready = !menu_open
+                && !self.blocks_selection
+                && !self.source_changed
+                && self.workspace_idle();
+            match algorithm {
+                ChecksumAlgorithm::Crc32 => {
+                    let refresh = icon_button(
+                        ui,
+                        LineIcon::Refresh,
+                        "Read the complete preview and verify CRC32",
+                        ready && entry.is_some() && !exceeds_limit,
+                        false,
+                    );
+                    remember_checksum_focus(&refresh);
+                    if refresh.clicked() {
+                        self.preview_selected(ui.ctx());
+                    }
+                }
+                ChecksumAlgorithm::Sha256 => {
+                    let compute =
+                        ui.add_enabled(ready && hash_entry.is_some(), egui::Button::new("Compute"));
+                    remember_checksum_focus(&compute);
+                    if compute.clicked()
+                        && let Some(entry) = hash_entry
+                    {
+                        self.start_entry_hash(entry, ui.ctx());
+                    }
+                }
+            }
+            let value = match algorithm {
+                ChecksumAlgorithm::Crc32 => entry
+                    .and_then(ArchiveEntry::recorded_crc32)
+                    .map(|crc| format!("{crc:08x}")),
+                ChecksumAlgorithm::Sha256 => hash_entry
+                    .and_then(|entry| self.entry_hash(entry))
+                    .and_then(|result| result.sha256.clone()),
+            };
             let copy = |ui: &mut egui::Ui| {
-                let crc = entry.and_then(ArchiveEntry::recorded_crc32);
-                if icon_button(ui, LineIcon::Copy, "Copy CRC32", crc.is_some(), false).clicked()
-                    && let Some(crc) = crc
+                let tooltip = match algorithm {
+                    ChecksumAlgorithm::Crc32 => "Copy CRC32",
+                    ChecksumAlgorithm::Sha256 => "Copy SHA-256",
+                };
+                let copy = icon_button(ui, LineIcon::Copy, tooltip, value.is_some(), false);
+                remember_checksum_focus(&copy);
+                if copy.clicked()
+                    && let Some(value) = value
                 {
-                    ui.ctx().copy_text(format!("{crc:08x}"));
+                    ui.ctx().copy_text(value);
                 }
             };
             if compact {
@@ -8174,7 +8241,9 @@ impl ArchiveWorkspace {
         } else {
             ui.horizontal(controls);
         }
-        if let Some(entry) = entry {
+        if algorithm == ChecksumAlgorithm::Sha256 {
+            self.sha256_result(ui, hash_entry);
+        } else if let Some(entry) = entry {
             ui.horizontal_wrapped(|ui| {
                 ui.monospace(
                     entry
@@ -8204,6 +8273,20 @@ impl ArchiveWorkspace {
             }
         } else {
             ui.weak("Select a file to inspect its checksum.");
+        }
+    }
+
+    fn sha256_result(&self, ui: &mut egui::Ui, entry: Option<EntryId>) {
+        if let Some(result) = entry.and_then(|entry| self.entry_hash(entry)) {
+            if let Some(digest) = &result.sha256 {
+                ui.add(egui::Label::new(egui::RichText::new(digest).monospace()).wrap());
+            } else if let Some(reason) = result.verdict.reason() {
+                ui.weak(reason);
+            }
+        } else if self.testing.hash_entry.is_some() {
+            ui.weak(&self.status);
+        } else if entry.is_none() {
+            ui.weak("Select one saved file to compute its SHA-256.");
         }
     }
 
@@ -9561,6 +9644,20 @@ fn toolbar_menu(
         egui::WidgetInfo::labeled(egui::Role::Button, enabled && ui.is_enabled(), label)
     });
     response.on_hover_text(label).on_disabled_hover_text(label);
+}
+
+fn remember_checksum_focus(response: &egui::Response) {
+    if response.has_focus() {
+        response.ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::unique("focused_checksum_control"), response.id);
+        });
+    }
+}
+
+fn checksum_control_focused(context: &egui::Context) -> bool {
+    let control = context
+        .data(|data| data.get_temp::<egui::Id>(egui::Id::unique("focused_checksum_control")));
+    control.is_some_and(|id| context.memory(|memory| memory.has_focus(id)))
 }
 
 fn icon_button(
