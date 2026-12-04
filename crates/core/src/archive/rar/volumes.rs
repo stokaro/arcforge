@@ -33,8 +33,8 @@ use std::sync::atomic::AtomicU64;
 use rars::extract_engine::{VolumeSelection, VolumeSet as RarsVolumeSet, walk_selected_volumes};
 use rars::volume_order::VolumeOrder;
 use rars::{
-    Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveReadOptions, ArchiveReader,
-    ErrorKind, ExtractedLink, VolumeMemberPlace, VolumeMembers,
+    Archive, ArchiveFamily, ArchiveMember, ArchiveReadOptions, ArchiveReader, ErrorKind,
+    ExtractedLink, VolumeMemberPlace, VolumeMembers,
 };
 
 use super::super::source::{PartFile, Parts, SidecarAccess, SidecarKind, SidecarReference};
@@ -287,11 +287,39 @@ fn selected_place(archive: &Archive, path: &Path) -> Result<usize, ArchiveError>
     }
 }
 
-/// Whether the member split at the start of a volume can continue the
-/// member the volume before ended with: the same name, encryption and
-/// compression, and for RAR 1.5 to 4, which records it in every part, the
-/// same size.
-fn continues(previous: &ArchiveMember, next: &ArchiveMember) -> Result<(), &'static str> {
+/// The whole member's size as one part's file header records it. A RAR 5
+/// part written before the size was known marks it unknown; only the last
+/// part's header then has it.
+fn recorded_size(archive: &Archive, member: &ArchiveMember, last: bool) -> Option<u64> {
+    match archive {
+        Archive::Rar50Plus(inner) => {
+            let mut files = inner.blocks.iter().filter_map(|block| match block {
+                rars::rar50::Block::File(header) => Some(header),
+                _ => None,
+            });
+            let header = if last {
+                files.next_back()
+            } else {
+                files.next()
+            }?;
+            if header.name != member.meta.name {
+                return None;
+            }
+            header.known_unpacked_size()
+        }
+        _ => Some(member.meta.unpacked_size),
+    }
+}
+
+/// Whether the member split at the start of `next_archive` can continue
+/// the member `previous_archive` ended with. Every part's header repeats
+/// the member's name, encryption, compression, size, modification time and
+/// attributes, so a volume of another set made from files of the same
+/// names and sizes still differs in its times or attributes.
+fn continues(
+    (previous_archive, previous): (&Archive, &ArchiveMember),
+    (next_archive, next): (&Archive, &ArchiveMember),
+) -> Result<(), &'static str> {
     if previous.meta.name != next.meta.name {
         return Err("does not continue the member the volume before it ends with");
     }
@@ -303,11 +331,19 @@ fn continues(previous: &ArchiveMember, next: &ArchiveMember) -> Result<(), &'sta
     {
         return Err("continues a member with a different compression method");
     }
-    if let (ArchiveMemberDetail::Rar15To40 { .. }, ArchiveMemberDetail::Rar15To40 { .. }) =
-        (&previous.detail, &next.detail)
-        && previous.meta.unpacked_size != next.meta.unpacked_size
+    if let (Some(before), Some(after)) = (
+        recorded_size(previous_archive, previous, true),
+        recorded_size(next_archive, next, false),
+    ) && before != after
     {
         return Err("continues a member of a different size");
+    }
+    if previous.meta.modification_time() != next.meta.modification_time() {
+        return Err("continues a member with a different modification time");
+    }
+    if previous.meta.file_attr != next.meta.file_attr || previous.meta.host_os != next.meta.host_os
+    {
+        return Err("continues a member with different attributes");
     }
     Ok(())
 }
@@ -558,7 +594,8 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
         if let (Some(last), Some(next)) = (previous.members().last(), archive.members().next())
             && next.meta.is_split_before
         {
-            continues(&last, &next).map_err(|problem| in_volume(index, &name, problem))?;
+            continues((&previous, &last), (&archive, &next))
+                .map_err(|problem| in_volume(index, &name, problem))?;
         }
         members.push(&archive).map_err(|error| {
             in_volume(

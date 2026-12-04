@@ -287,6 +287,47 @@ fn sets_rar_wrote_open_in_each_naming_and_version() {
             "rar13/MULTIVOL.R01",
             "rar13/MULTIVOL.R02",
         ],
+        // The checks a member continued across volumes gets must hold for
+        // every set RAR wrote.
+        &[
+            "rar50/stored_multivol.part1.rar",
+            "rar50/stored_multivol.part2.rar",
+            "rar50/stored_multivol.part3.rar",
+        ],
+        &[
+            "rar50/htb_multivol.part1.rar",
+            "rar50/htb_multivol.part2.rar",
+            "rar50/htb_multivol.part3.rar",
+        ],
+        &[
+            "rar50/multivol_rev.part1.rar",
+            "rar50/multivol_rev.part2.rar",
+            "rar50/multivol_rev.part3.rar",
+            "rar50/multivol_rev.part4.rar",
+            "rar50/multivol_rev.part5.rar",
+        ],
+        &[
+            "rar15_40/rar300/stored_multivol_rar300.rar",
+            "rar15_40/rar300/stored_multivol_rar300.r00",
+            "rar15_40/rar300/stored_multivol_rar300.r01",
+            "rar15_40/rar300/stored_multivol_rar300.r02",
+        ],
+        &[
+            "rar15_40/rar300/multivol_oldnaming_rar300.rar",
+            "rar15_40/rar300/multivol_oldnaming_rar300.r00",
+        ],
+        &[
+            "rar15_40/rar300/rev_newstyle.part1.rar",
+            "rar15_40/rar300/rev_newstyle.part2.rar",
+            "rar15_40/rar300/rev_newstyle.part3.rar",
+            "rar15_40/rar300/rev_newstyle.part4.rar",
+        ],
+        &[
+            "rar15_40/rar300/rev_oldstyle.part1.rar",
+            "rar15_40/rar300/rev_oldstyle.part2.rar",
+            "rar15_40/rar300/rev_oldstyle.part3.rar",
+            "rar15_40/rar300/rev_oldstyle.part4.rar",
+        ],
     ];
     for set in sets {
         let scratch = Scratch::new();
@@ -502,6 +543,125 @@ fn a_volume_of_another_set_fails_naming_it() {
         reason.starts_with(&format!("volume 2 (“{}”)", name(&volumes[1]))),
         "{reason}"
     );
+}
+
+/// A set of one stored member, written with the given time and mode, as
+/// another archive made from a file of the same name could be.
+fn one_member_set(
+    base: &Path,
+    version: ArchiveVersion,
+    data: &[u8],
+    seconds: i64,
+    mode: u32,
+) -> Vec<PathBuf> {
+    let mut builder = Builder::new(version)
+        .store(true)
+        .volume_size(Some(16 * 1024));
+    builder
+        .add_bytes(
+            b"big.bin".to_vec(),
+            data.to_vec(),
+            Some(rars::Timestamp::from_unix_seconds(seconds)),
+            Some(mode),
+        )
+        .unwrap();
+    let volumes = builder.build_volumes(None).unwrap();
+    assert!(volumes.len() >= 3, "{} volumes", volumes.len());
+    let naming = rars::volume_name::VolumeNaming::of(version);
+    volumes
+        .iter()
+        .enumerate()
+        .map(|(index, bytes)| {
+            let path = rars::volume_name::for_writing(base, naming, index, volumes.len()).unwrap();
+            fs::write(&path, bytes).unwrap();
+            path
+        })
+        .collect()
+}
+
+/// A volume of another set made from a file of the same name and size is
+/// refused before anything is decoded: every part's header repeats the
+/// member's size, time and attributes, and they differ.
+#[test]
+fn a_volume_of_a_set_with_the_same_names_and_sizes_fails_before_decoding() {
+    for version in [ArchiveVersion::Rar50, ArchiveVersion::Rar29] {
+        let data = noise(40_000, 1);
+        let cases: [(&str, Vec<u8>, i64, u32); 3] = [
+            ("modification time", noise(40_000, 2), 1_700_000_100, 0o644),
+            ("attributes", noise(40_000, 2), 1_700_000_000, 0o600),
+            ("size", noise(40_002, 2), 1_700_000_000, 0o644),
+        ];
+        for (what, other_data, seconds, mode) in cases {
+            let scratch = Scratch::new();
+            let volumes = one_member_set(
+                &scratch.0.join("set.rar"),
+                version,
+                &data,
+                1_700_000_000,
+                0o644,
+            );
+            let elsewhere = scratch.0.join("other");
+            fs::create_dir(&elsewhere).unwrap();
+            let others = one_member_set(
+                &elsewhere.join("set.rar"),
+                version,
+                &other_data,
+                seconds,
+                mode,
+            );
+            fs::copy(&others[1], &volumes[1]).unwrap();
+            let error = open(&volumes[0]).expect_err(what);
+            let reason = invalid(&error);
+            assert!(
+                reason.starts_with(&format!("volume 2 (“{}”)", name(&volumes[1]))),
+                "{version:?} {what}: {reason}"
+            );
+            assert!(reason.contains(what), "{version:?} {what}: {reason}");
+        }
+    }
+}
+
+/// When a volume of another set repeats every fact of the member it
+/// continues, only the data can tell, and the CRC fails. Extraction then
+/// keeps the bytes it wrote as a file it reports incomplete, never as a
+/// completed one, as for a damaged single archive.
+#[test]
+fn a_member_whose_volumes_differ_only_in_data_is_reported_incomplete() {
+    let scratch = Scratch::new();
+    let volumes = one_member_set(
+        &scratch.0.join("set.rar"),
+        ArchiveVersion::Rar50,
+        &noise(40_000, 1),
+        1_700_000_000,
+        0o644,
+    );
+    let elsewhere = scratch.0.join("other");
+    fs::create_dir(&elsewhere).unwrap();
+    let others = one_member_set(
+        &elsewhere.join("set.rar"),
+        ArchiveVersion::Rar50,
+        &noise(40_000, 2),
+        1_700_000_000,
+        0o644,
+    );
+    fs::copy(&others[1], &volumes[1]).unwrap();
+    let snapshot = open(&volumes[0]).unwrap();
+    let destination = scratch.0.join("out");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .expect("a report of what was written");
+    assert_eq!(report.status, ExtractionStatus::Failed, "{report:?}");
+    assert!(report.completed_entries.is_empty(), "{report:?}");
+    assert_eq!(report.files_written, 0, "{report:?}");
+    let incomplete = report.incomplete.as_ref().expect("an incomplete entry");
+    assert_eq!(incomplete.path, "big.bin");
+    assert!(!report.crc32_verified);
 }
 
 #[test]
