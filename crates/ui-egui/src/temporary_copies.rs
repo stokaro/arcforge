@@ -621,7 +621,7 @@ fn recovery_alert(
             question: format!(
                 "Do you want to delete {folder_note} that ArcForge left when it ended unexpectedly?"
             ),
-            detail: "They hold private copies of archives that were opened inside other archives, and may hold decrypted data. They hold no changes of yours.".into(),
+            detail: "They hold copies ArcForge made while reading archives, such as an archive opened inside another or the list of a large archive, and may hold decrypted data. They hold no changes of yours.".into(),
             details: None,
             actions: vec![AlertAction {
                 label: "Delete".into(),
@@ -657,7 +657,7 @@ fn recovery_alert(
     if folders > 0 {
         let _ = write!(
             detail,
-            " Both delete {folder_note} of archives opened inside other archives, which hold no changes."
+            " Both delete {folder_note} with copies ArcForge made while reading archives, which hold no changes."
         );
     }
     NativeAlert {
