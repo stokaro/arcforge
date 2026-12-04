@@ -33,6 +33,7 @@ mod recovery;
 mod replacement;
 mod rewrite_metadata;
 mod sevenz;
+mod split_zip;
 mod user_started;
 mod user_started_work;
 #[cfg(windows)]

@@ -15,8 +15,9 @@ use super::super::source::{
 use super::super::{
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken,
     ExtractionLimits, ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode,
-    OpenFailure, StreamLimits, TestReport, archive_properties, builtin_registry, diagnose_open,
-    entry_properties, extract_archive, open_archive_with_password, preview_entry, test_archive,
+    OpenFailure, StreamLimits, TestReport, UnsupportedLayout, archive_properties, builtin_registry,
+    diagnose_open, entry_properties, extract_archive, open_archive_with_password, preview_entry,
+    test_archive,
 };
 use super::tests::{Scratch, fixture, names, open, sha256};
 
@@ -1704,10 +1705,18 @@ fn volume_sizes_are_named_in_the_unit_that_divides_them() {
 /// the size of `stdin.bin` until the end: every volume but the last
 /// records it as unknown, all ones (see THIRD_PARTY_NOTICES.md).
 fn rar4_stdin_set(scratch: &Scratch) -> Vec<PathBuf> {
-    let text = include_str!("../../../../../tests/fixtures/rar4-stdin-volumes.hex");
+    hex_files(
+        scratch,
+        include_str!("../../../../../tests/fixtures/rar4-stdin-volumes.hex"),
+    )
+}
+
+/// Write the files of a hex fixture, each a line with its name and then
+/// lines of hex, into the scratch folder, and return them in order.
+fn hex_files(scratch: &Scratch, text: &str) -> Vec<PathBuf> {
     let mut volumes: Vec<(PathBuf, String)> = Vec::new();
     for line in text.lines() {
-        if line.ends_with(".rar") {
+        if line.contains('.') {
             volumes.push((scratch.0.join(line), String::new()));
         } else if let Some((_, hex)) = volumes.last_mut() {
             hex.push_str(line.trim());
@@ -1746,5 +1755,114 @@ fn a_rar4_set_written_from_standard_input_opens_and_extracts() {
             )]
         );
         assert!(passed(&test_all(&snapshot)));
+    }
+}
+
+/// RAR 6.24 wrote `tests/fixtures/rar-recovery-volumes.hex`, a RAR 4 and a
+/// RAR 5 set of four volumes with two recovery volumes each,
+/// `rar a -ma4|-ma5 -m0 -v1k -rv2 revN.rar data.bin`; its own `rar rc`
+/// rebuilt a deleted second volume of each from them byte for byte (see
+/// THIRD_PARTY_NOTICES.md).
+fn recovery_volume_sets(scratch: &Scratch) -> Vec<PathBuf> {
+    let files = hex_files(
+        scratch,
+        include_str!("../../../../../tests/fixtures/rar-recovery-volumes.hex"),
+    );
+    assert_eq!(files.len(), 12);
+    files
+}
+
+const RECOVERY_SET_DATA: &str = "360822d9ac30b81ff69fdeb094dce9c80641bb9f79ef27b1f320fbae6f79eea2";
+
+/// A RAR recovery volume holds no files; opening one is refused with that
+/// reason, not as "not an archive" and not as a damaged volume, for RAR 3
+/// and RAR 5 alike, while the set beside it opens from its first volume
+/// and the recovery volumes are not taken for its volumes (#84).
+#[test]
+fn a_recovery_volume_is_refused_with_its_reason_and_the_set_still_opens() {
+    let scratch = Scratch::new();
+    let files = recovery_volume_sets(&scratch);
+    let recovery: Vec<_> = files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|extension| extension == "rev"))
+        .collect();
+    assert_eq!(recovery.len(), 4);
+    for file in recovery {
+        let error = open(file).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                ArchiveError::UnsupportedLayout(UnsupportedLayout::RarRecoveryVolume)
+            ),
+            "{}: {error:?}",
+            name(file)
+        );
+        let failure = diagnose_open(file, &error).failure;
+        assert_eq!(
+            failure,
+            OpenFailure::UnsupportedLayout {
+                layout: UnsupportedLayout::RarRecoveryVolume
+            }
+        );
+        assert!(!failure.can_scan());
+        assert_eq!(failure.exit_code(), 7);
+        assert_eq!(
+            failure.summary(&name(file)),
+            format!("“{}” is a RAR recovery volume, not an archive.", name(file))
+        );
+        assert!(failure.explanation().contains("(#83)"));
+    }
+    for first in ["rev3.part1.rar", "rev5.part1.rar"] {
+        let snapshot = open(&scratch.0.join(first)).unwrap();
+        assert_eq!(
+            extracted(&snapshot),
+            [("data.bin".to_owned(), RECOVERY_SET_DATA.to_owned())],
+            "{first}"
+        );
+        assert!(passed(&test_all(&snapshot)), "{first}");
+    }
+}
+
+/// A set missing a volume still names that volume with recovery volumes
+/// beside it: ArcForge does not rebuild it from them (#83), and a recovery
+/// volume renamed to the missing volume's name is not read as it.
+#[test]
+fn a_missing_volume_is_named_although_recovery_volumes_sit_beside_it() {
+    for set in ["rev3", "rev5"] {
+        let scratch = Scratch::new();
+        recovery_volume_sets(&scratch);
+        let first = scratch.0.join(format!("{set}.part1.rar"));
+        let second = scratch.0.join(format!("{set}.part2.rar"));
+        fs::remove_file(&second).unwrap();
+        let before: BTreeSet<_> = fs::read_dir(&scratch.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        let error = open(&first).unwrap_err();
+        match &error {
+            ArchiveError::MissingSidecar {
+                kind, reference, ..
+            } => {
+                assert_eq!(kind, "volume 2", "{set}");
+                assert_eq!(reference, &name(&second), "{set}");
+            }
+            other => panic!("{set}: {other:?}"),
+        }
+        assert!(matches!(
+            diagnose_open(&first, &error).failure,
+            OpenFailure::MissingSidecar { .. }
+        ));
+        let after: BTreeSet<_> = fs::read_dir(&scratch.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(before, after, "{set}: nothing was rebuilt or written");
+        fs::copy(scratch.0.join(format!("{set}.part1.rev")), &second).unwrap();
+        let error = open(&first).unwrap_err();
+        assert!(
+            !matches!(error, ArchiveError::UnsupportedLayout(_)),
+            "{set}: {error:?}"
+        );
+        assert!(error.to_string().contains(&name(&second)), "{set}: {error}");
     }
 }

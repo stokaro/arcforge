@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{ArchiveError, Interpretation, PasswordEvidence};
+use super::{ArchiveError, Interpretation, PasswordEvidence, UnsupportedLayout};
 
 /// Bytes read from the start of the file to recognize its kind. An ISO 9660
 /// image has its signature at 32 KiB.
@@ -28,6 +28,9 @@ pub enum OpenFailure {
     Incomplete,
     /// An archive format this build does not read.
     UnsupportedFormat { format: &'static str },
+    /// A file of a layout ArcForge recognizes and does not read, such as
+    /// a split ZIP, refused rather than read as another layout (#84).
+    UnsupportedLayout { layout: UnsupportedLayout },
     /// A ZIP whose directory is damaged; the first problem found.
     Damaged { problem: String },
     /// An archive in another format ArcForge opens whose headers cannot be
@@ -116,6 +119,17 @@ impl OpenFailure {
             Self::UnsupportedFormat { format } => {
                 format!("“{name}” is a {format} archive, which ArcForge cannot open yet.")
             }
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::SplitZip,
+            } => {
+                format!("“{name}” is part of a split ZIP archive, which ArcForge cannot open yet.")
+            }
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::RarRecoveryVolume,
+            } => format!("“{name}” is a RAR recovery volume, not an archive."),
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::EnclosedRarVolume,
+            } => format!("“{name}” holds one volume of a RAR volume set."),
             Self::Damaged { .. } | Self::BrokenArchive { .. } => {
                 format!("“{name}” is damaged.")
             }
@@ -168,6 +182,15 @@ impl OpenFailure {
                 ),
                 None => "This version of ArcForge opens ZIP and RAR archives and single compressed files. Another application may open this one.".into(),
             },
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::SplitZip,
+            } => "A split ZIP keeps one archive in several files, name.z01, name.z02 and so on, with name.zip last. ArcForge does not read that layout yet (#491), and it does not open one of the files, or the files joined, as a ZIP: either would list the wrong entries. Another application may open it. The file was not changed.".into(),
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::RarRecoveryVolume,
+            } => "RAR uses a recovery volume to rebuild a missing or damaged volume of its set; it holds no files of its own. Open the set from one of its volumes. ArcForge does not rebuild volumes from recovery volumes yet (#83).".into(),
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::EnclosedRarVolume,
+            } => "ArcForge opens a volume set only from its own files in a folder, where it finds the other volumes. Extract the volumes into one folder and open the first one there. Nothing was changed.".into(),
             Self::ProviderUnavailable { provider, reason } => format!(
                 "ArcForge opens this format with {provider}, which is not available: {reason}. The file itself was not judged."
             ),
@@ -301,7 +324,7 @@ impl OpenFailure {
         match self {
             Self::Empty => 5,
             Self::NotArchive { .. } => 6,
-            Self::UnsupportedFormat { .. } => 7,
+            Self::UnsupportedFormat { .. } | Self::UnsupportedLayout { .. } => 7,
             Self::Incomplete => 8,
             Self::Damaged { .. } | Self::BrokenArchive { .. } => 9,
             // 10 to 12 belong to test and hash reports.
@@ -327,6 +350,9 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
         ArchiveError::Cancelled | ArchiveError::LimitExceeded(_) => OpenFailure::Other {
             reason: technical.clone(),
         },
+        ArchiveError::UnsupportedLayout(layout) => {
+            OpenFailure::UnsupportedLayout { layout: *layout }
+        }
         ArchiveError::ProviderUnavailable { provider, reason } => {
             OpenFailure::ProviderUnavailable {
                 provider: provider.clone(),

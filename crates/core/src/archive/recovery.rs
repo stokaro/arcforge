@@ -227,6 +227,18 @@ fn scan(
     cancel: &CancellationToken,
     progress: &OpenProgressSink,
 ) -> Result<Scan, ArchiveError> {
+    // The first file of a split ZIP holds only the start of its entries;
+    // a scan does not take it for a damaged ZIP of its own.
+    if length >= 4 {
+        let mut signature = [0; 4];
+        file.seek(SeekFrom::Start(0))?;
+        file.read_exact(&mut signature)?;
+        if signature == *super::source::layout::SPANNING_SIGNATURE {
+            return Err(ArchiveError::UnsupportedLayout(
+                super::UnsupportedLayout::SplitZip,
+            ));
+        }
+    }
     // Without a time limit (`Duration::MAX`) there is no deadline.
     let deadline = limits.deadline(Instant::now()).and_then(|deadline| {
         deadline.checked_add(Duration::from_secs(length / SCAN_BYTES_PER_SECOND))

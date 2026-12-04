@@ -15,7 +15,7 @@ use crate::archive::registry::{
 use crate::archive::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     CancellationToken, EntryId, FilenamePolicy, FormatCapabilities, ProviderDescriptor,
-    StreamLimits, begin_stream, open_archive,
+    StreamLimits, UnsupportedLayout, begin_stream, open_archive,
 };
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -2599,4 +2599,60 @@ fn a_fifo_chosen_as_the_archive_is_never_waited_on() {
     // Opened without waiting; never the identity of an opened archive.
     assert!(identity.is_ok());
     assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
+}
+
+/// A file of a layout ArcForge does not read is refused with its reason
+/// inside another archive too: one volume of a RAR set, which opens only
+/// from its own files in a folder, a RAR recovery volume and the first
+/// file of a split ZIP. None of them opens as an archive of its own (#84).
+#[test]
+fn a_volume_a_recovery_volume_or_a_split_zip_file_inside_an_archive_is_refused() {
+    let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar50).volume_size(Some(4096));
+    // Bytes that do not compress, so the file spans the volumes.
+    let mut state = 0x9e37_79b9_u32;
+    let noise: Vec<u8> = (0..20_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    builder
+        .add_bytes(b"spans.bin".to_vec(), noise, None, None)
+        .unwrap();
+    let volumes = builder.build_volumes(None).unwrap();
+    assert!(volumes.len() > 1);
+    let mut recovery = b"Rar!\x1aRev".to_vec();
+    recovery.resize(512, 0);
+    let mut split = b"PK\x07\x08".to_vec();
+    split.extend_from_slice(&zip(&[("notes.txt", b"calm water")])[..40]);
+    let folder = Folder::new();
+    let path = folder.write(
+        "outer.zip",
+        &zip(&[
+            ("Holiday.part1.rar", &volumes[0]),
+            ("Holiday.part1.rev", &recovery),
+            ("Notes.z01", &split),
+        ]),
+    );
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    for (name, layout) in [
+        ("Holiday.part1.rar", UnsupportedLayout::EnclosedRarVolume),
+        ("Holiday.part1.rev", UnsupportedLayout::RarRecoveryVolume),
+        ("Notes.z01", UnsupportedLayout::SplitZip),
+    ] {
+        let error = nested(&parent, entry(&parent, name), &budget, None).unwrap_err();
+        assert!(
+            matches!(error, ArchiveError::UnsupportedLayout(found) if found == layout),
+            "{name}: {error:?}"
+        );
+        let failure = crate::archive::diagnose_open(Path::new(name), &error).failure;
+        assert_eq!(
+            failure,
+            crate::archive::OpenFailure::UnsupportedLayout { layout }
+        );
+        assert_eq!(failure.exit_code(), 7);
+    }
 }

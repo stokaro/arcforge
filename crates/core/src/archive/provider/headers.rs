@@ -1,4 +1,4 @@
-use super::super::{ArchiveError, ArchiveLimits};
+use super::super::{ArchiveError, ArchiveLimits, UnsupportedLayout};
 use super::io::BudgetReader;
 use sha2::{Digest, Sha256};
 
@@ -148,6 +148,15 @@ pub(super) fn preflight(
     limits: &ArchiveLimits,
 ) -> Result<Footer, ArchiveError> {
     reader.check()?;
+    // The first file of a split ZIP starts with the spanning signature;
+    // its entries continue in files this one does not hold.
+    if file_len >= 4 {
+        let mut signature = [0; 4];
+        reader.read_at(0, &mut signature)?;
+        if signature == *super::super::source::layout::SPANNING_SIGNATURE {
+            return split_zip();
+        }
+    }
     if file_len < 22 {
         return invalid("missing end-of-central-directory record");
     }
@@ -186,7 +195,7 @@ pub(super) fn preflight(
     let (directory_offset, directory_size, count, footer_start, has_zip64_extension) = if has_zip64
     {
         if u32_at(&locator, 4) != 0 || u32_at(&locator, 16) != 1 {
-            return unsupported("multi-volume ZIP64 archives");
+            return split_zip();
         }
         let zip64_offset = u64_at(&locator, 8);
         checked_end(zip64_offset, 56, eocd_offset - 20, "ZIP64 end record")?;
@@ -217,7 +226,7 @@ pub(super) fn preflight(
             || !matches!(u16_at(eocd, 4), 0 | u16::MAX)
             || !matches!(u16_at(eocd, 6), 0 | u16::MAX)
         {
-            return unsupported("multi-volume ZIP64 archives");
+            return split_zip();
         }
         let count = u64_at(&fixed, 32);
         let size = u64_at(&fixed, 40);
@@ -235,7 +244,7 @@ pub(super) fn preflight(
             return invalid("ZIP64 placeholders require a ZIP64 end record and locator");
         }
         if u16_at(eocd, 4) != 0 || u16_at(eocd, 6) != 0 || u16_at(eocd, 8) != count32 {
-            return unsupported("multi-volume ZIP archives");
+            return split_zip();
         }
         (
             u64::from(directory_offset32),
@@ -443,4 +452,10 @@ pub(super) fn invalid<T>(message: &str) -> Result<T, ArchiveError> {
 
 fn unsupported<T>(message: &str) -> Result<T, ArchiveError> {
     Err(ArchiveError::Unsupported(message.into()))
+}
+
+/// A footer that names another disk belongs to a split ZIP, which is
+/// refused as one: never read as a single file, joined or not.
+fn split_zip<T>() -> Result<T, ArchiveError> {
+    Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip))
 }

@@ -1,0 +1,226 @@
+//! A genuine split ZIP stays unavailable (#84, #491): each of its files is
+//! refused with that reason, and neither ZIP64 nor concatenation is taken
+//! for one.
+
+use super::*;
+
+fn diagnose(path: &Path) -> OpenFailure {
+    let error = open_with_limits(path, &ArchiveLimits::default()).expect_err("does not open");
+    diagnose_open(path, &error).failure
+}
+
+fn scan(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
+    scan_entries(
+        path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+}
+
+/// A local header for a stored, unencrypted `name` holding `data`.
+fn local_header(name: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    push32(&mut bytes, 0x0403_4b50);
+    push16(&mut bytes, 20);
+    push16(&mut bytes, 0);
+    push16(&mut bytes, 0);
+    push16(&mut bytes, 0);
+    push16(&mut bytes, 0x5821);
+    push32(&mut bytes, crc32fast::hash(data));
+    push32(&mut bytes, u32_len(data));
+    push32(&mut bytes, u32_len(data));
+    push16(&mut bytes, u16_len(name));
+    push16(&mut bytes, 0);
+    bytes.extend_from_slice(name);
+    bytes
+}
+
+/// A central-directory record for a stored `name` whose local header is
+/// at `offset` of disk `disk`.
+fn central_record(name: &[u8], data: &[u8], disk: u16, offset: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    push32(&mut bytes, 0x0201_4b50);
+    push16(&mut bytes, 0x0314);
+    push16(&mut bytes, 20);
+    push16(&mut bytes, 0);
+    push16(&mut bytes, 0);
+    push16(&mut bytes, 0);
+    push16(&mut bytes, 0x5821);
+    push32(&mut bytes, crc32fast::hash(data));
+    push32(&mut bytes, u32_len(data));
+    push32(&mut bytes, u32_len(data));
+    push16(&mut bytes, u16_len(name));
+    push16(&mut bytes, 0);
+    push16(&mut bytes, 0);
+    push16(&mut bytes, disk);
+    push16(&mut bytes, 0);
+    push32(&mut bytes, 0);
+    push32(&mut bytes, offset);
+    bytes.extend_from_slice(name);
+    bytes
+}
+
+/// A split ZIP of two stored files in three parts, `Notes.z01`,
+/// `Notes.z02` and `Notes.zip`, laid out as Info-ZIP's `zip -s` writes
+/// one: the spanning signature starts the first part, the first file's
+/// data runs on into the second, which holds the second file, and the
+/// last part holds the central directory, whose end record names its own
+/// disk, the third, as the one the directory starts on.
+fn split_zip_set(folder: &Path) -> [PathBuf; 3] {
+    let first = (
+        b"Field Notes/readings.csv".as_slice(),
+        b"time,depth\n".repeat(30),
+    );
+    let second = (
+        b"Field Notes/notes.txt".as_slice(),
+        b"calm water\n".repeat(5),
+    );
+    let mut stream = b"PK\x07\x08".to_vec();
+    let first_offset = stream.len();
+    stream.extend(local_header(first.0, &first.1));
+    stream.extend_from_slice(&first.1);
+    let second_offset = stream.len();
+    stream.extend(local_header(second.0, &second.1));
+    stream.extend_from_slice(&second.1);
+    // The first part ends inside the first file's data.
+    let cut = 160;
+    assert!(first_offset < cut && cut < second_offset);
+    let mut directory = central_record(first.0, &first.1, 0, u32::try_from(first_offset).unwrap());
+    directory.extend(central_record(
+        second.0,
+        &second.1,
+        1,
+        u32::try_from(second_offset - cut).unwrap(),
+    ));
+    let mut last = directory.clone();
+    push32(&mut last, 0x0605_4b50);
+    push16(&mut last, 2);
+    push16(&mut last, 2);
+    push16(&mut last, 2);
+    push16(&mut last, 2);
+    push32(&mut last, u32_len(&directory));
+    push32(&mut last, 0);
+    push16(&mut last, 0);
+    let parts = [
+        folder.join("Notes.z01"),
+        folder.join("Notes.z02"),
+        folder.join("Notes.zip"),
+    ];
+    fs::write(&parts[0], &stream[..cut]).unwrap();
+    fs::write(&parts[1], &stream[cut..]).unwrap();
+    fs::write(&parts[2], last).unwrap();
+    parts
+}
+
+fn refused_as_split_zip(path: &Path) {
+    let name = path.file_name().unwrap().to_string_lossy();
+    match open_with_limits(path, &ArchiveLimits::default()) {
+        Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip)) => {}
+        other => panic!("{name}: {:?}", other.map(|snapshot| snapshot.entries.len())),
+    }
+    let failure = diagnose(path);
+    assert_eq!(
+        failure,
+        OpenFailure::UnsupportedLayout {
+            layout: UnsupportedLayout::SplitZip
+        },
+        "{name}"
+    );
+    // Nothing offers to read one file of the set as a damaged ZIP.
+    assert!(!failure.can_scan(), "{name}");
+    assert_eq!(failure.exit_code(), 7, "{name}");
+    assert_eq!(
+        failure.summary(&name),
+        format!("“{name}” is part of a split ZIP archive, which ArcForge cannot open yet.")
+    );
+    assert!(failure.explanation().contains("(#491)"), "{name}");
+}
+
+/// Each file of a split ZIP is refused as one, whichever is opened, and
+/// so are its files joined: no part, and not the parts end to end, is
+/// read as a ZIP of its own, and the scan does not take the first part
+/// for a damaged one.
+#[test]
+fn every_file_of_a_split_zip_and_its_files_joined_are_refused_as_one() {
+    let file = TempArchive::new(b"");
+    let parts = split_zip_set(&file.directory);
+    for part in &parts {
+        refused_as_split_zip(part);
+    }
+    assert!(matches!(
+        scan(&parts[0]),
+        Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip))
+    ));
+    for later in &parts[1..] {
+        assert!(scan(later).is_err(), "{}", later.display());
+    }
+    let joined = file.directory.join("Joined.zip");
+    let bytes: Vec<u8> = parts
+        .iter()
+        .flat_map(|part| fs::read(part).unwrap())
+        .collect();
+    fs::write(&joined, bytes).unwrap();
+    refused_as_split_zip(&joined);
+    // A copy without the spanning signature still names its other disks.
+    let unmarked = file.directory.join("Unmarked.zip");
+    fs::write(&unmarked, &fs::read(&joined).unwrap()[4..]).unwrap();
+    refused_as_split_zip(&unmarked);
+}
+
+/// A ZIP whose end record or ZIP64 locator names a disk other than the
+/// first is a split ZIP's last file, refused as such rather than read as a
+/// damaged ZIP or as one with its directory where it says.
+#[test]
+fn an_end_record_or_zip64_locator_naming_another_disk_is_refused_as_a_split_zip() {
+    let plain = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    assert_eq!(TempArchive::new(&plain.bytes).open().entries.len(), 1);
+    // This disk, then the disk the directory starts on.
+    for field in [4, 6] {
+        let mut bytes = plain.bytes.clone();
+        bytes[plain.eocd_offset + field..plain.eocd_offset + field + 2]
+            .copy_from_slice(&1_u16.to_le_bytes());
+        refused_as_split_zip(&TempArchive::new(&bytes).path);
+    }
+    let zip64 = zip64_fixture();
+    assert_eq!(TempArchive::new(&zip64.bytes).open().entries.len(), 1);
+    let locator = zip64.eocd_offset - 20;
+    // The disk with the ZIP64 end record, then the number of disks.
+    for (field, value) in [(4, 1_u32), (16, 2)] {
+        let mut bytes = zip64.bytes.clone();
+        bytes[locator + field..locator + field + 4].copy_from_slice(&value.to_le_bytes());
+        refused_as_split_zip(&TempArchive::new(&bytes).path);
+    }
+}
+
+/// Two ZIPs end to end are not a split ZIP: the end record of the second
+/// names the first disk, and its directory is not where it says. The file
+/// is refused as damaged, with that reason, and the entries of neither are
+/// listed. A ZIP64 archive end to end with another is refused the same way.
+#[test]
+fn concatenated_zips_are_refused_as_damaged_and_never_as_a_split_zip() {
+    let one = zip_fixture(&[EntryFixture::stored(b"one.txt", b"first archive")], b"");
+    let two = zip_fixture(&[EntryFixture::stored(b"two.txt", b"second archive")], b"");
+    let file = TempArchive::new(&[one.bytes.clone(), two.bytes].concat());
+    match open_with_limits(&file.path, &ArchiveLimits::default()) {
+        Err(ArchiveError::Unsupported(reason)) => {
+            assert_eq!(
+                reason,
+                "central directory must end immediately at the ZIP footer"
+            );
+        }
+        other => panic!("{:?}", other.map(|snapshot| snapshot.entries.len())),
+    }
+    assert_eq!(
+        diagnose(&file.path),
+        OpenFailure::Damaged {
+            problem: "central directory must end immediately at the ZIP footer".into()
+        }
+    );
+    let file = TempArchive::new(&[one.bytes, zip64_fixture().bytes].concat());
+    let failure = diagnose(&file.path);
+    assert!(
+        matches!(failure, OpenFailure::Damaged { .. }),
+        "{failure:?}"
+    );
+}

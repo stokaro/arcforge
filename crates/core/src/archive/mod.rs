@@ -675,12 +675,46 @@ impl CancellationToken {
     }
 }
 
+/// A layout of one archive across several files, or a file that belongs
+/// to one, that ArcForge recognizes and does not read (#84). It is refused
+/// with this reason and never read as another layout: no part of a split
+/// ZIP, nor its parts joined, is taken for a ZIP.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnsupportedLayout {
+    /// A file of a split ZIP, name.z01, name.z02, … name.zip: it starts
+    /// with the spanning signature, its end record or ZIP64 locator names
+    /// another disk, or nothing else claims a file named name.zNN (#491).
+    SplitZip,
+    /// A RAR recovery volume (.rev), which RAR uses to rebuild a volume
+    /// of its set and which holds no files of its own (#83).
+    RarRecoveryVolume,
+    /// One volume of a RAR volume set read from inside another file, such
+    /// as an entry of another archive, where its other volumes are not
+    /// files beside it.
+    EnclosedRarVolume,
+}
+
+impl UnsupportedLayout {
+    /// What the file is, for messages.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::SplitZip => "a file of a split ZIP archive (name.z01, name.z02, … name.zip)",
+            Self::RarRecoveryVolume => "a RAR recovery volume",
+            Self::EnclosedRarVolume => "one volume of a RAR volume set, inside another file",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 pub enum ArchiveError {
     Io(String),
     InvalidArchive(String),
     Unsupported(String),
+    /// The file belongs to a layout of several files that ArcForge
+    /// recognizes and does not read, such as a split ZIP (#84).
+    UnsupportedLayout(UnsupportedLayout),
     LimitExceeded(String),
     Cancelled,
     SourceChanged,
@@ -826,6 +860,11 @@ impl fmt::Display for ArchiveError {
             Self::Io(message) => write!(f, "archive I/O failed: {message}"),
             Self::InvalidArchive(message) => write!(f, "invalid archive: {message}"),
             Self::Unsupported(message) => write!(f, "unsupported archive operation: {message}"),
+            Self::UnsupportedLayout(layout) => write!(
+                f,
+                "unsupported archive layout: {}, which ArcForge does not read",
+                layout.description()
+            ),
             Self::LimitExceeded(message) => write!(f, "archive limit exceeded: {message}"),
             Self::Cancelled => f.write_str("archive operation cancelled"),
             Self::SourceChanged => {

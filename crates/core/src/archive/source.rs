@@ -24,6 +24,7 @@
 
 mod budget;
 mod detect;
+pub(in crate::archive) mod layout;
 mod nested;
 mod parts;
 mod sidecar;

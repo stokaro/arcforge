@@ -447,6 +447,14 @@ pub(in crate::archive) fn open_detected(
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     let detection = detect(registry, &source, name, request.budget, request.limits)?;
+    // A file no format claims may belong to a layout ArcForge recognizes
+    // and does not read, such as a split ZIP: say so, rather than that it
+    // is not an archive.
+    if detection.interpretations.is_empty()
+        && let Some(layout) = super::layout::recognize(&source, name, request.budget)?
+    {
+        return Err(ArchiveError::UnsupportedLayout(layout));
+    }
     let chosen = choose(&detection, request.open_as)?.clone();
     // What a compressed stream holds opens by default. When its start
     // looked like another format that then cannot be read, such as a TAR

@@ -3508,7 +3508,8 @@ fn error_hint(error: &ArchiveError) -> Option<&'static str> {
 }
 
 /// The exit code for a failed archive operation: 2 for a volume size too
-/// small for a set, as for another option that cannot be used, 14 for a
+/// small for a set, as for another option that cannot be used, 7 for a
+/// layout ArcForge does not read, as for such a format, 14 for a
 /// wrong password, 15 for a password that was needed and not given, 16 for
 /// a file that needs --open-as or --inner ID=, 17 for a missing file the
 /// archive needs beside it, 18 for one that was refused, the status the
@@ -3517,6 +3518,7 @@ fn error_hint(error: &ArchiveError) -> Option<&'static str> {
 fn operation_exit_code(error: &ArchiveError) -> u8 {
     match error {
         ArchiveError::VolumeTooSmall { .. } => 2,
+        ArchiveError::UnsupportedLayout(_) => 7,
         ArchiveError::WrongPassword { .. } => 14,
         ArchiveError::PasswordRequired { .. } => 15,
         ArchiveError::InterpretationRequired { .. } => 16,

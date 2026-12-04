@@ -78,6 +78,7 @@ use super::{
     ModifiedTime, NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress,
     OpenProgressSink, PasswordEvidence, PasswordStatus, ProviderDescriptor,
     ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, StreamLimits,
+    UnsupportedLayout,
 };
 
 /// The provider ID in descriptors and support records.
@@ -559,8 +560,10 @@ impl RarProvider {
         cancel.check()?;
         let (archive, start, set) = if archive.is_volume() {
             let Some(access) = sidecars else {
-                return Err(ArchiveError::Unsupported(
-                    "this archive is one volume of a RAR volume set, which ArcForge opens only from the set's own files, not from inside another file".into(),
+                // A set opens only from its own files, where its other
+                // volumes are found beside the one selected.
+                return Err(ArchiveError::UnsupportedLayout(
+                    UnsupportedLayout::EnclosedRarVolume,
                 ));
             };
             // The set parses every volume, the selected one included,
