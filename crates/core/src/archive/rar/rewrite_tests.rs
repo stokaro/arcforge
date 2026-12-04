@@ -1076,6 +1076,111 @@ fn hard_links_and_copies_follow_their_file_into_a_renamed_folder() {
     assert_tests_clean(&output);
 }
 
+/// RAR 2.0 to 4 archives with a recovery record are edited, and the save
+/// writes the record again in the form the source used: it repairs damage
+/// in the saved archive, and official UnRAR tests the result.
+#[test]
+fn a_rar_2_to_4_recovery_record_is_written_again() {
+    let scratch = Scratch::new();
+    let made = scratch.0.join("made-rr.rar");
+    let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar40).recovery_percent(Some(5));
+    for (name, line) in [
+        ("notes/a.txt", "alpha line\n"),
+        ("notes/b.txt", "beta line\n"),
+        ("c.txt", "gamma line\n"),
+    ] {
+        builder
+            .add_bytes(
+                name.as_bytes().to_vec(),
+                line.repeat(4000).into_bytes(),
+                None,
+                None,
+            )
+            .unwrap();
+    }
+    builder.write_to_path(&made, None).unwrap();
+    for (case, source_path, delete) in [
+        (
+            "RAR 2.50 protect header",
+            fixture("rar15_40/rar250_protect_head_rr5.rar"),
+            false,
+        ),
+        (
+            "RAR 3.00 recovery record",
+            fixture("rar15_40/rar300/with_recovery_rar300.rar"),
+            false,
+        ),
+        ("rars RAR 4 recovery record", made, true),
+    ] {
+        let path = scratch.0.join("source.rar");
+        fs::copy(&source_path, &path).unwrap();
+        let source = open(&path).unwrap();
+        assert_eq!(
+            detail(&source, "Recovery record").as_deref(),
+            Some("Yes"),
+            "{case}"
+        );
+        assert!(
+            source.capabilities().supports(ArchiveCapability::Rename),
+            "{case}: {:?}",
+            source.warnings
+        );
+        let before: BTreeMap<_, _> = extract_all(&source).into_iter().collect();
+        let first = source.entries[0].name.display.clone();
+        let renamed = Renames::from([(source.entries[0].id, Arc::from("renamed.bin"))]);
+        let removed = if delete {
+            BTreeSet::from([id(&source, "c.txt")])
+        } else {
+            BTreeSet::new()
+        };
+        let output = scratch.0.join("edited.rar");
+        let _ = fs::remove_file(&output);
+        save(
+            &source,
+            edits(&removed, &renamed, None),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{case}: {error}"));
+        let reopened = open(&output).unwrap();
+        assert_eq!(
+            detail(&reopened, "Recovery record").as_deref(),
+            Some("Yes"),
+            "{case}"
+        );
+        let after: BTreeMap<_, _> = extract_all(&reopened).into_iter().collect();
+        assert_eq!(after["renamed.bin"], before[&first], "{case}");
+        assert_eq!(after.len(), before.len() - removed.len(), "{case}");
+        assert_tests_clean(&output);
+
+        // The written record rebuilds a damaged byte of the first file.
+        let good = fs::read(&output).unwrap();
+        let first_data = packed_data(&output)
+            .into_iter()
+            .find(|(name, _)| name.as_slice() == b"renamed.bin")
+            .map(|(_, data)| data)
+            .unwrap();
+        let at = good
+            .windows(first_data.len().min(64))
+            .position(|window| window == &first_data[..first_data.len().min(64)])
+            .unwrap()
+            + first_data.len() / 2;
+        let mut damaged = good.clone();
+        damaged[at] ^= 0x55;
+        let damaged_path = scratch.0.join("damaged.rar");
+        fs::write(&damaged_path, &damaged).unwrap();
+        let repaired = rars::ArchiveReader::read_path(&damaged_path)
+            .unwrap()
+            .repair_recovery()
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert!(
+            repaired == good,
+            "{case}: the record does not repair the saved archive"
+        );
+        fs::remove_file(&damaged_path).unwrap();
+        fs::remove_file(&path).unwrap();
+    }
+}
+
 /// A save that packs a damaged file again finds the damage and says so,
 /// rather than reporting a changed source.
 #[test]
