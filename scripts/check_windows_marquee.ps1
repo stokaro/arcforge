@@ -682,12 +682,30 @@ public sealed class ArcForgeMarquee
             return openButton != null && openButton.Current.IsEnabled ? new object() : null;
         }, "the workspace to reenable Open");
         var second = open();
-        Until(() => EditValue(second.Item2) == target ? new object() : null, "the retained native draft");
+        var secondThread = GetWindowThreadProcessId(second.Item1, out _);
+        Until(() => GetForegroundWindow() == second.Item1 &&
+            ThreadInfo(secondThread).Focus == second.Item2 && EditValue(second.Item2) == target
+            ? new object() : null, "the focused edit with the retained native draft");
         proof.DraftRetained = true;
+        var confirm = GetDlgItem(second.Item1, 1); // IDOK
+        if (confirm == IntPtr.Zero || !IsWindowEnabled(confirm))
+            throw new InvalidOperationException("The retained path left the dialog's Open button unavailable.");
         Press(Enter);
-        Until(() => GetForegroundWindow() == window && IsWindowEnabled(window) &&
-            Title(window) == Path.GetFileName(target) + " - ArcForge" ? new object() : null,
-            "Enter to open the typed archive and restore focus");
+        Until(() => !IsWindowVisible(second.Item1) ? new object() : null, "Enter to dismiss the native path dialog");
+        string expectedTitle = Path.GetFileName(target) + " - ArcForge";
+        try
+        {
+            Until(() => Title(window) == expectedTitle ? new object() : null, "the archive title after Enter");
+            Until(() => GetForegroundWindow() == window && IsWindowEnabled(window) ? new object() : null,
+                "focus to return to the archive after Enter");
+        }
+        catch (TimeoutException error)
+        {
+            throw new InvalidOperationException(
+                $"{error.Message} Owner title: '{Title(window)}', enabled: {IsWindowEnabled(window)}, " +
+                $"foreground: {GetForegroundWindow() == window}.", error);
+        }
+        Capture("open-by-path-confirmed");
         proof.ConfirmOpenedArchive = true;
         return proof;
     }
@@ -811,7 +829,7 @@ $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
 $Start.ArgumentList.Add($Fixture)
 $App = [Diagnostics.Process]::Start($Start)
 try {
-    $Report = [ArcForgeMarquee]::Run($App, 'marquee-demo.zip - ArcForge', $Output, [IO.Path]::GetFileName($SecondArchive))
+    $Report = [ArcForgeMarquee]::Run($App, 'marquee-demo.zip - ArcForge', $Output, $SecondArchive)
     if ((Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLowerInvariant() -ne $FixtureHash -or
         (Get-FileHash -LiteralPath $SecondArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $FixtureHash) {
         throw 'The native interaction changed a fixture.'
