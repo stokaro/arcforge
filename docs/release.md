@@ -46,13 +46,13 @@ The packager checks executable architecture before archiving. `verify-package` r
 
 The current limits are 512 MiB for the archive or any individual file, 2 GiB for the expanded stream/content, and 10,000 entries. ZIP uses stored regular files and a classic bounded central directory; ZIP64 is outside these development-bundle limits. TAR permits regular files and bounded GNU long-name records (up to 1,200 bytes), rejecting PAX, links, and other special records before their payloads can be expanded into metadata buffers. Increasing package size or changing the writer's format requires an explicit matching verifier change.
 
-Native verification runs these fifteen commands from the unpacked bundle and checks their exit and output contracts.
+Native verification runs these twenty commands from the unpacked bundle and checks their exit and output contracts.
 
 | Executable | Arguments | Evidence |
 | --- | --- | --- |
 | CLI | `--version` | Expected application/version output |
 | CLI | `commands --json` | Valid command catalog with truthful availability |
-| CLI | `doctor --json` | Valid capability report for ZIP browsing, preview, and extraction |
+| CLI | `doctor --json` | Valid capability report for the compiled archive providers |
 | GUI | `--version` | Expected version output without opening a window |
 | CLI | `list arcforge-smoke.zip --json` | Expected entries and metadata from the independent ZIP fixture |
 | CLI | `preview arcforge-smoke.zip --entry 1 --json` | Expected Deflate entry bytes and verified CRC32 |
@@ -65,10 +65,15 @@ Native verification runs these fifteen commands from the unpacked bundle and che
 | CLI | `test arcforge-smoke.zip --json` | Complete data verification of both entry IDs |
 | CLI | `hash arcforge-smoke.zip --entry 0 --expect DIGEST --json` | SHA-256 of the Stored entry matches the known digest and the CRC is verified |
 | CLI | `list arcforge-smoke.zip --csv` | UTF-8 CSV with exact entry IDs, sizes, names, raw bytes and shared revision |
+| CLI | `create --compression stored --output arcforge-smoke-created.zip --json -- arcforge-smoke-create.txt` | Created ZIP from the disk fixture |
+| CLI | `preview arcforge-smoke-created.zip --entry 0 --json` | Exact created payload, verified CRC, and unchanged disk input |
+| CLI | `create --format 7z --level 5 --output arcforge-smoke-created.7z --json -- "ArcForge Привет.txt"` | Level-5 creation returns an archive with the 7z signature, using an empty `PATH` |
+| CLI | `test arcforge-smoke-created.7z --json` | Whole-archive verification of the Unicode-named entry with an empty `PATH` |
+| CLI | `extract arcforge-smoke-created.7z --output arcforge-smoke-7z-output --json` | Exact extracted filename and bytes with an empty `PATH`, with both the archive and its input unchanged |
 
 The ZIP commands use `arcforge-smoke.zip`, materialized in the isolated verification directory from the committed [Python zipfile fixture](../tests/fixtures/python-zipfile.hex). It contains independently generated Stored and Deflate entries. The default package checks use the committed bytes. The optional [fixture generator](../scripts/generate_zip_fixture.py) and packaged ZIP conformance checks use Python.
 
-The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and fifteen successful command records. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.
+The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.
 
 CI also passes `--zip-write-evidence NEW_DIR` to exercise the unpacked CLI
 with the independent ZIP reader. The resulting `bundle-evidence.json` is a

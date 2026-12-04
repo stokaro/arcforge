@@ -183,6 +183,7 @@ fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
         "host_target": target.target,
         "checks": smoke_commands(target).iter().map(|(program, arguments)| json!({
             "program": program, "arguments": arguments, "exit_code": 0,
+            "empty_path": arguments.contains(&SMOKE_CREATED_SEVENZ),
             "stdout_sha256": "0".repeat(64)
         })).collect::<Vec<_>>()
     })
@@ -303,7 +304,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let build = build_info(&manifest, target, Some(COMMIT), false);
     let digest = "a".repeat(64);
     let evidence = evidence_fixture(target, &build, &digest);
-    assert_eq!(smoke_commands(target).len(), 17);
+    assert_eq!(smoke_commands(target).len(), 20);
     validate_evidence(&evidence, target, &build, &digest)?;
     for key in ["host_target", "evidence_class"] {
         let mut invalid = evidence.clone();
@@ -313,6 +314,11 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let mut incomplete = evidence.clone();
     incomplete["checks"].as_array_mut().unwrap().pop();
     assert!(validate_evidence(&incomplete, target, &build, &digest).is_err());
+    for index in [SMOKE_SEVENZ_CREATE, SMOKE_SEVENZ_TEST, SMOKE_SEVENZ_EXTRACT] {
+        let mut inherited_path = evidence.clone();
+        inherited_path["checks"][index]["empty_path"] = json!(false);
+        assert!(validate_evidence(&inherited_path, target, &build, &digest).is_err());
+    }
     let mut failed = evidence;
     failed["checks"][0]["exit_code"] = json!(1);
     assert!(validate_evidence(&failed, target, &build, &digest).is_err());
@@ -580,6 +586,30 @@ fn extraction_smoke_checks_actual_delivered_bytes_and_source_preservation() -> R
     fs::remove_file(destination.join("unexpected.txt"))?;
     fs::write(directory.0.join("arcforge-smoke.zip"), b"changed")?;
     assert!(validate_extracted_fixture(&directory.0, original).is_err());
+    Ok(())
+}
+
+#[test]
+fn sevenz_smoke_checks_extracted_bytes_and_source_preservation() -> Result<()> {
+    let directory = Directory::new()?;
+    let created = b"created 7z fixture bytes";
+    let archive = directory.0.join(SMOKE_CREATED_SEVENZ);
+    let input = directory.0.join(SMOKE_SEVENZ_INPUT);
+    let destination = directory.0.join(SMOKE_SEVENZ_DESTINATION);
+    let extracted = destination.join(SMOKE_SEVENZ_INPUT);
+    fs::create_dir(&destination)?;
+    fs::write(&archive, created)?;
+    fs::write(&input, SMOKE_CREATE_TEXT)?;
+    fs::write(&extracted, SMOKE_CREATE_TEXT)?;
+    validate_sevenz_extraction(&directory.0, created)?;
+    fs::write(&extracted, b"wrong bytes")?;
+    assert!(validate_sevenz_extraction(&directory.0, created).is_err());
+    fs::write(&extracted, SMOKE_CREATE_TEXT)?;
+    fs::write(&archive, b"changed")?;
+    assert!(validate_sevenz_extraction(&directory.0, created).is_err());
+    fs::write(&archive, created)?;
+    fs::write(&input, b"changed")?;
+    assert!(validate_sevenz_extraction(&directory.0, created).is_err());
     Ok(())
 }
 

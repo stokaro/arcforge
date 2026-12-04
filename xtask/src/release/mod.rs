@@ -28,6 +28,13 @@ const SMOKE_EDITED_ZIP: &str = "arcforge-smoke-edited.zip";
 const SMOKE_CREATED_ZIP: &str = "arcforge-smoke-created.zip";
 const SMOKE_CREATE_INPUT: &str = "arcforge-smoke-create.txt";
 const SMOKE_CREATE_TEXT: &str = "Verified creation from the unpacked CLI.\n";
+const SMOKE_CREATED_SEVENZ: &str = "arcforge-smoke-created.7z";
+const SMOKE_SEVENZ_INPUT: &str = "ArcForge Привет.txt";
+const SMOKE_SEVENZ_DESTINATION: &str = "arcforge-smoke-7z-output";
+const SMOKE_SEVENZ_MAX_BYTES: u64 = 64 * 1024;
+const SMOKE_SEVENZ_CREATE: usize = 17;
+const SMOKE_SEVENZ_TEST: usize = 18;
+const SMOKE_SEVENZ_EXTRACT: usize = 19;
 const SMOKE_SHA256: &str = "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d";
 const SMOKE_EXTRACT_BYTES: u64 =
     (b"Hello from ArcForge.\n".len() + "Привет из ZIP.\n".len()) as u64;
@@ -506,6 +513,32 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
             &target.cli,
             vec!["preview", SMOKE_CREATED_ZIP, "--entry", "0", "--json"],
         ),
+        (
+            &target.cli,
+            vec![
+                "create",
+                "--format",
+                "7z",
+                "--level",
+                "5",
+                "--output",
+                SMOKE_CREATED_SEVENZ,
+                "--json",
+                "--",
+                SMOKE_SEVENZ_INPUT,
+            ],
+        ),
+        (&target.cli, vec!["test", SMOKE_CREATED_SEVENZ, "--json"]),
+        (
+            &target.cli,
+            vec![
+                "extract",
+                SMOKE_CREATED_SEVENZ,
+                "--output",
+                SMOKE_SEVENZ_DESTINATION,
+                "--json",
+            ],
+        ),
     ]
 }
 
@@ -540,11 +573,18 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
         .collect::<std::result::Result<_, _>>()?;
     fs::write(directory.join("arcforge-smoke.zip"), &fixture)?;
     fs::write(directory.join(SMOKE_CREATE_INPUT), SMOKE_CREATE_TEXT)?;
+    fs::write(directory.join(SMOKE_SEVENZ_INPUT), SMOKE_CREATE_TEXT)?;
     let mut checks = Vec::new();
+    let mut created_sevenz = None;
     for (index, (program, arguments)) in smoke_commands(target).iter().enumerate() {
         let stdout_path = directory.join(format!("smoke-{index}.stdout"));
         let stderr_path = directory.join(format!("smoke-{index}.stderr"));
-        let mut child = Command::new(directory.join(program))
+        let empty_path = arguments.contains(&SMOKE_CREATED_SEVENZ);
+        let mut command = Command::new(directory.join(program));
+        if empty_path {
+            command.env("PATH", "");
+        }
+        let mut child = command
             .args(arguments)
             .current_dir(directory)
             .stdin(Stdio::null())
@@ -579,27 +619,69 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
             .into());
         }
         validate_smoke_output(index, &stdout)?;
-        if index == 6 {
-            validate_extracted_fixture(directory, &fixture)?;
-        } else if matches!(index, 8 | 11 | 14 | 16) {
-            validate_smoke_source(directory, &fixture)?;
-            if index == 16
-                && read_small(
+        match index {
+            6 => validate_extracted_fixture(directory, &fixture)?,
+            8 | 11 | 14 => validate_smoke_source(directory, &fixture)?,
+            16 => {
+                validate_smoke_source(directory, &fixture)?;
+                if read_small(
                     &directory.join(SMOKE_CREATE_INPUT),
                     SMOKE_CREATE_TEXT.len() as u64,
                 )? != SMOKE_CREATE_TEXT.as_bytes()
-            {
-                return Err("unpacked CLI changed the new archive's disk input".into());
+                {
+                    return Err("unpacked CLI changed the new archive's disk input".into());
+                }
             }
+            SMOKE_SEVENZ_CREATE => {
+                let bytes = read_small(
+                    &directory.join(SMOKE_CREATED_SEVENZ),
+                    SMOKE_SEVENZ_MAX_BYTES,
+                )?;
+                if !bytes.starts_with(b"7z\xbc\xaf\x27\x1c") {
+                    return Err("unpacked CLI did not write a 7z archive signature".into());
+                }
+                created_sevenz = Some(bytes);
+            }
+            SMOKE_SEVENZ_EXTRACT => validate_sevenz_extraction(
+                directory,
+                created_sevenz
+                    .as_deref()
+                    .ok_or("missing created 7z fixture")?,
+            )?,
+            _ => {}
         }
         checks.push(json!({
             "program": program,
             "arguments": arguments,
             "exit_code": 0,
+            "empty_path": empty_path,
             "stdout_sha256": format!("{:x}", Sha256::digest(&stdout)),
         }));
     }
     Ok(checks)
+}
+
+fn validate_sevenz_extraction(directory: &Path, created: &[u8]) -> Result<()> {
+    let destination = directory.join(SMOKE_SEVENZ_DESTINATION);
+    if !fs::symlink_metadata(&destination)?.file_type().is_dir()
+        || relative_files(&destination, &destination)?
+            != BTreeSet::from([SMOKE_SEVENZ_INPUT.into()])
+        || read_small(
+            &destination.join(SMOKE_SEVENZ_INPUT),
+            SMOKE_CREATE_TEXT.len() as u64,
+        )? != SMOKE_CREATE_TEXT.as_bytes()
+    {
+        return Err("unpacked CLI extracted unexpected 7z contents".into());
+    }
+    if read_small(&directory.join(SMOKE_CREATED_SEVENZ), created.len() as u64)? != created
+        || read_small(
+            &directory.join(SMOKE_SEVENZ_INPUT),
+            SMOKE_CREATE_TEXT.len() as u64,
+        )? != SMOKE_CREATE_TEXT.as_bytes()
+    {
+        return Err("unpacked CLI changed the 7z archive or its disk input".into());
+    }
+    Ok(())
 }
 
 fn validate_extracted_fixture(directory: &Path, original: &[u8]) -> Result<()> {
@@ -867,18 +949,26 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
             {
                 return Err("unpacked CLI did not hash and verify the Stored entry".into());
             }
-        } else if index == 15 {
+        } else if matches!(index, 15 | SMOKE_SEVENZ_CREATE) {
             let report = &value["data"]["report"];
+            let (format, minimum_size) = if index == SMOKE_SEVENZ_CREATE {
+                ("7z", 32)
+            } else {
+                ("zip", 22)
+            };
             if value["kind"] != "create"
-                || report["format"] != "zip"
+                || report["format"] != format
                 || report["files"] != 1
                 || report["folders"] != 0
                 || report["skipped"] != 0
                 || report["bytes_written"]
                     .as_u64()
-                    .is_none_or(|bytes| bytes < 22)
+                    .is_none_or(|bytes| bytes < minimum_size)
             {
-                return Err("unpacked CLI did not create a ZIP from the disk fixture".into());
+                return Err(format!(
+                    "unpacked CLI did not create a {format} archive from the disk fixture"
+                )
+                .into());
             }
         } else if index == 16
             && (value["kind"] != "preview"
@@ -887,6 +977,38 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["preview"]["crc32_verified"] != true)
         {
             return Err("unpacked CLI could not verify its created ZIP payload".into());
+        } else if index == SMOKE_SEVENZ_TEST {
+            let report = &value["data"]["report"];
+            let entries = &report["entries"];
+            if value["kind"] != "test"
+                || report["whole_archive"] != true
+                || report["outcome"] != "verified"
+                || report["verified"] != 1
+                || report["bytes_verified"] != SMOKE_CREATE_TEXT.len()
+                || entries.as_array().map(Vec::len) != Some(1)
+                || entries[0]["entry_id"] != 0
+                || entries[0]["name"] != SMOKE_SEVENZ_INPUT
+                || entries[0]["result"] != "verified"
+            {
+                return Err("unpacked CLI did not verify its created 7z entry".into());
+            }
+        } else if index == SMOKE_SEVENZ_EXTRACT {
+            let report = &value["data"]["report"];
+            if value["kind"] != "extract"
+                || report["status"] != "completed"
+                || report["destination_created"] != true
+                || report["completed_entries"] != json!([0])
+                || report["files_written"] != 1
+                || report["bytes_written"] != SMOKE_CREATE_TEXT.len()
+                || report["crc32_verified"] != true
+                || !report["incomplete"].is_null()
+                || !report["error"].is_null()
+            {
+                return Err(
+                    "unpacked CLI did not complete verified extraction of its created 7z entry"
+                        .into(),
+                );
+            }
         }
     }
     Ok(())
@@ -946,6 +1068,7 @@ fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &
         if check["program"] != program
             || check["arguments"] != json!(arguments)
             || check["exit_code"] != 0
+            || check["empty_path"] != arguments.contains(&SMOKE_CREATED_SEVENZ)
             || hash.len() != 64
             || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
