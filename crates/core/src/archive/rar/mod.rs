@@ -2138,6 +2138,10 @@ fn largest_before(members: &[ArchiveMember], solid: bool) -> Vec<u64> {
 }
 
 impl ArchiveSession for RarSession {
+    fn source_length(&self) -> Option<u64> {
+        self.volumes.as_ref().map(|set| set.total_length())
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         let legacy = self
             .members

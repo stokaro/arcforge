@@ -332,6 +332,12 @@ impl EntryAccess {
 /// A provider's source state pinned for this document's lifetime. Checks called
 /// by the UI use retained metadata. Reads and writes run in the archive worker.
 pub trait ArchiveSession: fmt::Debug + Send + Sync {
+    /// The length of every file this session reads, when the archive is
+    /// more than the file it was opened from, as a volume set is (#84).
+    fn source_length(&self) -> Option<u64> {
+        None
+    }
+
     /// Retained, format-specific metadata; unknown fields stay absent.
     fn metadata_properties(&self, _entry: Option<EntryId>) -> super::ProviderMetadataProperties {
         super::ProviderMetadataProperties::default()

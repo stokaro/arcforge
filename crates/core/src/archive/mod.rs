@@ -314,6 +314,16 @@ impl ArchiveSnapshot {
         self
     }
 
+    /// The bytes the archive takes: every volume of a set, the parts of a
+    /// split or the private copy joined from them, the private copy of an
+    /// archive inside another one ([`Self::layer_len`]), or else the file it
+    /// was opened from. 0 when none of them can be measured.
+    pub fn archive_bytes(&self) -> u64 {
+        let layer = self.layer_len().unwrap_or(0);
+        let session = self.session.source_length().unwrap_or(0);
+        layer.max(session)
+    }
+
     /// Fail with `SourceChanged` when a private copy this snapshot reads,
     /// or the file it was copied from, changed since it was opened.
     pub fn check_backing(&self) -> Result<(), ArchiveError> {

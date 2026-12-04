@@ -40,6 +40,8 @@ fn limits(
     snapshot: &ArchiveSnapshot,
     remaining: Remaining,
 ) -> arcforge_core::archive::StreamLimits {
+    // Every volume of a set counts; a file that cannot be measured fails
+    // when the test opens it.
     remaining.bound(test_limits_of(snapshot))
 }
 

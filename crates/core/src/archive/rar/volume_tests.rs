@@ -854,6 +854,33 @@ fn first_volume_names_cover_widths_and_self_extracting_volumes() {
     );
 }
 
+/// Test and Hash take their read allowance from every volume of a set, not
+/// from the volume that was opened (#84).
+#[test]
+fn a_set_counts_every_volume_for_the_test_s_read_allowance() {
+    use super::super::{test_limits, test_limits_of};
+    let scratch = Scratch::new();
+    let volumes = write_set(
+        &scratch.0.join("set.rar"),
+        ArchiveVersion::Rar50,
+        16 * 1024,
+        &set_members(),
+        |builder| builder,
+    );
+    let total: u64 = volumes
+        .iter()
+        .map(|volume| fs::metadata(volume).unwrap().len())
+        .sum();
+    let last = volumes.last().unwrap();
+    let snapshot = open(last).unwrap();
+    assert_eq!(snapshot.archive_bytes(), total);
+    assert_eq!(
+        test_limits_of(&snapshot).max_read_bytes,
+        test_limits(total).max_read_bytes
+    );
+    assert!(total > fs::metadata(last).unwrap().len());
+}
+
 /// A set whose volumes differ in the case of their extension, as one
 /// copied between systems can, opens from any volume on a file system that
 /// tells the cases apart (#84).

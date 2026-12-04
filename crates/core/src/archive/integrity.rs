@@ -155,12 +155,13 @@ pub fn test_limits(archive_bytes: u64) -> StreamLimits {
     }
 }
 
-/// The stream limits for a test of `snapshot`, sized by the bytes it is
-/// read from: for an archive inside another one, its private copy, not the
-/// file it came from. A file that cannot be measured fails when the test
-/// opens it.
+/// The stream limits for a test of `snapshot`, sized by the bytes its
+/// archive takes: every volume of a set, the copy joined from a split's
+/// parts, for an archive inside another one its private copy, not the file
+/// it came from (see [`ArchiveSnapshot::archive_bytes`]). A file that
+/// cannot be measured fails when the test opens it.
 pub fn test_limits_of(snapshot: &ArchiveSnapshot) -> StreamLimits {
-    test_limits(snapshot.layer_len().unwrap_or(0))
+    test_limits(snapshot.archive_bytes())
 }
 
 /// Read every selected entry (all entries when `selected` is empty) and

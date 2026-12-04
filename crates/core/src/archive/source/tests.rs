@@ -1479,6 +1479,8 @@ fn a_split_past_the_open_budget_opens_and_saves_only_as_a_new_file() {
         )
         .unwrap();
     assert_eq!(snapshot.entries.len(), 2);
+    // Test and Hash count the joined archive, not the part opened.
+    assert_eq!(snapshot.archive_bytes(), bytes.len() as u64);
     let copied = seen
         .lock()
         .unwrap()
