@@ -285,10 +285,10 @@ fn inspect_package(
     }
     verify_bundle_inventory(root, &directory.0, target)?;
     for relative in [&target.cli, &target.gui] {
-        crate::package::verify_binary(&directory.0.join(relative), &target.target)?;
+        crate::package::verify_packaged_binary(&directory.0.join(relative), &target.target)?;
     }
     for helper in target.helpers() {
-        crate::package::verify_binary(&directory.0.join(helper), &target.target)?;
+        crate::package::verify_packaged_binary(&directory.0.join(helper), &target.target)?;
     }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
         same_file(&root.join(filename), &directory.0.join(filename))?;

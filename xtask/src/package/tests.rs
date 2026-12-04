@@ -131,6 +131,43 @@ fn executable_machine_check_rejects_mislabeled_target_artifacts() -> Result<()> 
 }
 
 #[test]
+fn macos_gui_bundle_requires_the_sdk_that_enables_liquid_glass() -> Result<()> {
+    let directory = TestDirectory::new();
+    let gui = directory.0.join("arcforge");
+    let cli = directory.0.join("arcforge-cli");
+    for (target, cpu, minimum_os) in [
+        ("aarch64-apple-darwin", 0x0100_000c_u32, 0x000b_0000_u32),
+        ("x86_64-apple-darwin", 0x0100_0007_u32, 0x000a_0c00_u32),
+    ] {
+        let mut bytes = [0_u8; 64];
+        bytes[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
+        bytes[4..8].copy_from_slice(&cpu.to_le_bytes());
+        bytes[16..20].copy_from_slice(&1_u32.to_le_bytes());
+        bytes[20..24].copy_from_slice(&24_u32.to_le_bytes());
+        bytes[32..36].copy_from_slice(&0x32_u32.to_le_bytes()); // LC_BUILD_VERSION
+        bytes[36..40].copy_from_slice(&24_u32.to_le_bytes());
+        bytes[40..44].copy_from_slice(&1_u32.to_le_bytes()); // PLATFORM_MACOS
+        bytes[44..48].copy_from_slice(&minimum_os.to_le_bytes());
+        bytes[48..52].copy_from_slice(&0x000f_0500_u32.to_le_bytes());
+        fs::write(&gui, bytes)?;
+        verify_binary(&gui, target)?;
+        let error = verify_packaged_binary(&gui, target).expect_err("legacy toolbar SDK accepted");
+        assert!(error.to_string().contains("macOS SDK 26"));
+        fs::write(&cli, bytes)?;
+        verify_packaged_binary(&cli, target)?;
+
+        bytes[48..52].copy_from_slice(&0x001a_0000_u32.to_le_bytes());
+        fs::write(&gui, bytes)?;
+        verify_packaged_binary(&gui, target)?;
+
+        bytes[36..40].copy_from_slice(&28_u32.to_le_bytes());
+        fs::write(&gui, bytes)?;
+        assert!(verify_packaged_binary(&gui, target).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn windows_gui_bundle_requires_a_graphical_subsystem() -> Result<()> {
     let directory = TestDirectory::new();
     let gui = directory.0.join("arcforge.exe");

@@ -62,7 +62,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     for name in ["arcforge", "arcforge-cli"] {
         let filename = format!("{name}{suffix}");
         let source = binary_dir.join(&filename);
-        verify_binary(&source, &target)?;
+        verify_packaged_binary(&source, &target)?;
         let destination = if name == "arcforge" {
             staging.join(&delivery.gui)
         } else {
@@ -72,7 +72,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     }
     for helper in delivery.helpers() {
         let source = binary_dir.join(format!("{helper}{suffix}"));
-        verify_binary(&source, &target)?;
+        verify_packaged_binary(&source, &target)?;
         copy_file(&source, &staging.join(format!("{helper}{suffix}")))?;
     }
     for (source, destination) in application_icon_files(&target) {
@@ -378,6 +378,80 @@ pub(crate) fn verify_binary(path: &Path, target: &str) -> Result<()> {
     } else {
         Err(format!("{} is not a {target} executable", path.display()).into())
     }
+}
+
+pub(crate) fn verify_packaged_binary(path: &Path, target: &str) -> Result<()> {
+    verify_binary(path, target)?;
+    if target.ends_with("-apple-darwin") && path.file_name().is_some_and(|name| name == "arcforge")
+    {
+        verify_macos_gui_sdk(path)?;
+    }
+    Ok(())
+}
+
+fn verify_macos_gui_sdk(path: &Path) -> Result<()> {
+    const HEADER_SIZE: u64 = 32;
+    const LC_BUILD_VERSION: u32 = 0x32;
+    const PLATFORM_MACOS: u32 = 1;
+    const MINIMUM_SDK_MAJOR: u32 = 26;
+    let mut file = File::open(path)?;
+    let mut header = [0_u8; HEADER_SIZE as usize];
+    file.read_exact(&mut header)?;
+    let command_count = u32::from_le_bytes(header[16..20].try_into()?);
+    let mut remaining = u64::from(u32::from_le_bytes(header[20..24].try_into()?));
+    let invalid_table = || {
+        format!(
+            "{} has an invalid Mach-O load command table",
+            path.display()
+        )
+    };
+    if u64::from(command_count) * 8 > remaining || HEADER_SIZE + remaining > file.metadata()?.len()
+    {
+        return Err(invalid_table().into());
+    }
+
+    for _ in 0..command_count {
+        if remaining < 8 {
+            return Err(invalid_table().into());
+        }
+        let mut command = [0_u8; 8];
+        file.read_exact(&mut command)?;
+        let kind = u32::from_le_bytes(command[..4].try_into()?);
+        let size = u32::from_le_bytes(command[4..].try_into()?);
+        if size < 8 || u64::from(size) > remaining {
+            return Err(invalid_table().into());
+        }
+        if kind == LC_BUILD_VERSION {
+            if size < 24 {
+                return Err(invalid_table().into());
+            }
+            let mut build = [0_u8; 16];
+            file.read_exact(&mut build)?;
+            let platform = u32::from_le_bytes(build[..4].try_into()?);
+            if platform == PLATFORM_MACOS {
+                // The SDK controls AppKit's appearance. The adjacent minimum
+                // OS field is independent of the SDK and is left unchanged.
+                let sdk = u32::from_le_bytes(build[8..12].try_into()?);
+                if sdk >> 16 < MINIMUM_SDK_MAJOR {
+                    return Err(format!(
+                        "{} was linked with macOS SDK {}.{}.{}. Use macOS SDK {MINIMUM_SDK_MAJOR} or newer for AppKit's current toolbar appearance.",
+                        path.display(), sdk >> 16, (sdk >> 8) & 0xff, sdk & 0xff
+                    )
+                    .into());
+                }
+                return Ok(());
+            }
+            file.seek(SeekFrom::Current(i64::from(size - 24)))?;
+        } else {
+            file.seek(SeekFrom::Current(i64::from(size - 8)))?;
+        }
+        remaining -= u64::from(size);
+    }
+    Err(format!(
+        "{} has no macOS LC_BUILD_VERSION. Use macOS SDK {MINIMUM_SDK_MAJOR} or newer for the GUI bundle.",
+        path.display()
+    )
+    .into())
 }
 
 fn pe_has_expected_subsystem(file: &mut File, offset: u32, path: &Path) -> Result<bool> {
