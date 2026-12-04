@@ -348,6 +348,55 @@ mod terminal {
         panic!("could not start the CLI: {error}");
     }
 
+    /// As [`become_cli`], but run the CLI as a child of the session leader
+    /// instead of becoming it, so the terminal outlives it: print its
+    /// process ID, wait for it, then print how it ended and the terminal's
+    /// local modes as it left them. (A session leader's exit revokes the
+    /// terminal, and macOS resets the settings of a revoked one.)
+    fn watch_cli() {
+        use std::io::Write as _;
+        use std::os::unix::process::ExitStatusExt as _;
+
+        let Some(slave) = std::env::var_os(SLAVE_ENV) else {
+            return;
+        };
+        rustix::process::setsid().unwrap();
+        let terminal = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&slave)
+            .unwrap();
+        rustix::process::ioctl_tiocsctty(&terminal).unwrap();
+        let args = std::env::var_os(ARGS_ENV).unwrap();
+        let args: Vec<&std::ffi::OsStr> = args
+            .as_bytes()
+            .split(|&byte| byte == SEPARATOR)
+            .map(std::ffi::OsStr::from_bytes)
+            .collect();
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(args)
+            .env_remove(SLAVE_ENV)
+            .env_remove(ARGS_ENV)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdout = std::io::stdout();
+        writeln!(stdout, "cli-pid {}", cli.id()).unwrap();
+        stdout.flush().unwrap();
+        let status = cli.wait().unwrap();
+        let modes = rustix::termios::tcgetattr(&terminal).unwrap().local_modes;
+        writeln!(
+            stdout,
+            "cli-ended {} {}",
+            status.signal().unwrap_or(0),
+            modes.bits()
+        )
+        .unwrap();
+        stdout.flush().unwrap();
+        std::process::exit(0);
+    }
+
     fn joined(args: &[&std::ffi::OsStr]) -> std::ffi::OsString {
         let mut bytes = Vec::new();
         for (index, arg) in args.iter().enumerate() {
@@ -583,7 +632,10 @@ mod terminal {
         let terminal = pty.transcript();
         assert!(!terminal.contains("wrong-typed"), "echoed: {terminal}");
         // The outer archive needed no password, so nothing asked for it.
-        assert!(!terminal.contains("Password for “outer-enc.zip”"), "{terminal}");
+        assert!(
+            !terminal.contains("Password for “outer-enc.zip”"),
+            "{terminal}"
+        );
         let stdout = String::from_utf8_lossy(&output.stdout);
         let json = &stdout[stdout.find('{').expect("JSON from the CLI")..];
         let value: Value = serde_json::from_str(json).unwrap();
@@ -628,6 +680,57 @@ mod terminal {
             String::from_utf8_lossy(&output.stderr)
         );
         assert!(fs::read_dir(&out).unwrap().next().is_some());
+    }
+
+    /// SIGTERM while the prompt waits: the prompt does not see it, so the
+    /// handler ends the process after its grace, and puts the terminal's
+    /// echo back first (#458).
+    #[test]
+    fn sigterm_at_the_prompt_ends_the_command_with_the_terminal_restored() {
+        use std::io::BufRead as _;
+
+        use rustix::termios::LocalModes;
+
+        watch_cli();
+        let fixture = Fixture::new();
+        let path = vendored("rar50/header_encrypted.rar", &fixture);
+        let pty = pty();
+        let before = rustix::termios::tcgetattr(&pty.slave_guard).unwrap();
+        let mut watcher = spawn(
+            "passwords::terminal::sigterm_at_the_prompt_ends_the_command_with_the_terminal_restored",
+            &pty.slave,
+            &[
+                "list".as_ref(),
+                "--ask-password".as_ref(),
+                "--".as_ref(),
+                path.as_os_str(),
+            ],
+        );
+        let mut lines = std::io::BufReader::new(watcher.stdout.take().unwrap()).lines();
+        let mut field = |prefix: &str| loop {
+            let line = lines.next().expect("a line from the watcher").unwrap();
+            if let Some(rest) = line.strip_prefix(prefix) {
+                break rest.to_owned();
+            }
+        };
+        let cli: i32 = field("cli-pid ").parse().unwrap();
+        pty.wait_for("Password for “header_encrypted.rar”: ");
+        let during = rustix::termios::tcgetattr(&pty.slave_guard).unwrap();
+        assert!(!during.local_modes.contains(LocalModes::ECHO));
+        rustix::process::kill_process(
+            rustix::process::Pid::from_raw(cli).unwrap(),
+            rustix::process::Signal::TERM,
+        )
+        .unwrap();
+        let ended = field("cli-ended ");
+        let (signal, modes) = ended.split_once(' ').unwrap();
+        assert_eq!(signal, "15", "{ended}");
+        // The settings the prompt changes. The kernel may add a state bit
+        // such as PENDIN when canonical mode comes back.
+        let changed = LocalModes::ECHO | LocalModes::ICANON | LocalModes::ISIG | LocalModes::IEXTEN;
+        let after = LocalModes::from_bits_retain(modes.parse().unwrap());
+        assert_eq!(after & changed, before.local_modes & changed, "{ended}");
+        assert!(watcher.wait().unwrap().success());
     }
 
     #[test]

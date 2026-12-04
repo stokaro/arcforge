@@ -20,7 +20,7 @@
 //! offered for deletion by the desktop's next start.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use arcforge_core::archive::CancellationToken;
@@ -115,10 +115,43 @@ pub fn end_if_interrupted() {
     }
 }
 
-/// Remove the copies and the session from the handler and end the process
-/// at once. The guard is held until the process ends, so no new copy is
-/// made in between.
+/// What puts back the terminal settings a password prompt changed, while
+/// the prompt waits.
+type Restore = Box<dyn Fn() + Send>;
+
+static TERMINAL: Mutex<Option<Restore>> = Mutex::new(None);
+
+/// Held while a prompt has turned the terminal's echo off: if the handler
+/// ends the process meanwhile, it runs `restore` first, so the shell does
+/// not get the terminal back without echo. Dropping it forgets `restore`;
+/// the prompt puts the settings back itself.
+pub(crate) struct TerminalHold(());
+
+pub(crate) fn hold_terminal(restore: impl Fn() + Send + 'static) -> TerminalHold {
+    *TERMINAL.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(restore));
+    TerminalHold(())
+}
+
+impl Drop for TerminalHold {
+    fn drop(&mut self) {
+        TERMINAL
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+    }
+}
+
+/// Put the terminal back, restore the copies and the session from the
+/// handler and end the process at once. The guard is held until the
+/// process ends, so no new copy is made in between.
 fn end_now() -> ! {
+    if let Some(restore) = TERMINAL
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+    {
+        restore();
+    }
     let _held = remove_session();
     end_by(shared().signal.load(Ordering::Acquire))
 }

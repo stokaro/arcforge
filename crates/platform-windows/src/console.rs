@@ -115,6 +115,35 @@ impl RawConsole {
     }
 }
 
+impl RawConsole {
+    /// What puts back the mode this console found, for a thread that ends
+    /// the process while the prompt still waits for a key.
+    pub fn restorer(&self) -> io::Result<ConsoleModeRestore> {
+        Ok(ConsoleModeRestore {
+            input: self.input.try_clone()?,
+            saved: self.saved,
+        })
+    }
+}
+
+/// The console mode a [`RawConsole`] found, with a handle of its own to the
+/// console input, so another thread can put the mode back.
+pub struct ConsoleModeRestore {
+    input: File,
+    saved: CONSOLE_MODE,
+}
+
+impl ConsoleModeRestore {
+    /// Put back the mode the console had before the prompt changed it.
+    pub fn restore(&self) {
+        // SAFETY: `input` is an open console input handle this value owns,
+        // and `saved` is the mode GetConsoleMode returned for that console.
+        unsafe {
+            SetConsoleMode(self.input.as_raw_handle(), self.saved);
+        }
+    }
+}
+
 impl Drop for RawConsole {
     fn drop(&mut self) {
         // SAFETY: `input` is still open, and `saved` is the mode

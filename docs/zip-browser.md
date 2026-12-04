@@ -259,6 +259,12 @@ twice on the terminal; `--encrypt-names` also encrypts the headers. Without
 a password option an encrypted archive gives exit code 15, and a refused
 password exit code 14.
 
+Ctrl+C typed at the prompt cancels it. A signal sent from elsewhere, such
+as SIGTERM, or Ctrl+Break and closing the window on Windows, ends the
+command after the two-second grace (see [work over an opened
+archive](#work-over-an-opened-archive)); the prompt's terminal settings are
+put back first, so the shell gets its echo back.
+
 With `--inner`, each archive is first tried with the password the archive
 around it took. `--password-stdin` reads one password, which is then used
 for the selected archive and for every `--inner` archive. `--ask-password`
