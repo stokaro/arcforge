@@ -2,22 +2,20 @@
 
 ArcForge carries the [rars](https://github.com/bitplane/rars) crate in
 [`vendor/rars`](../../vendor/rars) so it can fix what blocks ArcForge without
-waiting for a release. Each fix is also offered upstream; when a release
-contains it, the copy goes back to the published crate or to a smaller diff.
+waiting for a release. ArcForge pulls upstream changes in periodically and
+keeps its own modifications on top; fixes upstream may want can be offered
+there, and paths upstream removed on purpose stay ArcForge only.
 
 | | |
 | --- | --- |
-| Crate | `rars` 0.13.2, as published on crates.io; built as `0.13.2+arcforge` |
-| Archive checksum | `1847bb2911a4a532744c10fd7a4eb9c94a287c0e0ae8abb374586993b45cf1e5` (the `Cargo.lock` entry) |
-| Upstream commit | [`c5fafb98ffe7655494f2e278dab0bb8ffba410ce`](https://github.com/bitplane/rars/tree/c5fafb98ffe7655494f2e278dab0bb8ffba410ce/crates/rars), path `crates/rars` |
+| Crate | `rars` from upstream `master`, packaged with `cargo package` as crates.io would publish it; its manifest says 0.13.2, and the copy builds as `0.13.2+arcforge` |
+| Upstream revision | [`52490c6cd225685a533112903c174c338fc0d839`](https://github.com/bitplane/rars/tree/52490c6cd225685a533112903c174c338fc0d839/crates/rars), 3 December 2026 (the merge of bitplane/rars#1043), path `crates/rars`. [`vendor/rars-upstream.json`](../../vendor/rars-upstream.json) records it |
+| Before | rars 0.13.2 as published on crates.io (upstream `c5fafb98ffe7655494f2e278dab0bb8ffba410ce`), 254 upstream commits earlier |
 | License | Apache-2.0, full text in [`vendor/rars/COPYING`](../../vendor/rars/COPYING) |
 | Fixture licenses | [`vendor/rars/tests/fixtures/LICENSES.md`](../../vendor/rars/tests/fixtures/LICENSES.md) |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval` through `[patch.crates-io]` |
 
-The first commit that adds the directory holds the unpacked archive
-unchanged, so `git diff <that commit> -- vendor/rars` shows every ArcForge
-change. `.gitattributes` keeps the directory byte-identical, CRLF fixtures
-included. The root workspace excludes it; build and test it from its own
+The root workspace excludes the directory; build and test it from its own
 directory:
 
 ```sh
@@ -27,70 +25,129 @@ cargo test --locked --config 'profile.dev.package."*".opt-level=3' \
 ```
 
 The two `--config` flags stand in for the profile settings of the upstream
-workspace, which a published crate does not carry. Without them the crypto
+workspace, which a packaged crate does not carry. Without them the crypto
 tests run unoptimized and take very long.
+
+## Syncing with upstream
+
+The history of `vendor/rars` is one commit that replaces the directory with
+the upstream crate at the recorded revision, packaged and unpacked
+unchanged, followed by one commit for each modification below, in the order
+listed. `git diff <that commit> -- vendor/rars` shows every ArcForge change,
+and `git log` on the directory shows one modification at a time.
+`.gitattributes` keeps the directory byte-identical, CRLF fixtures included.
+
+[`vendor/rars-upstream.json`](../../vendor/rars-upstream.json) is the one
+place that records the upstream URL, revision and crate path. It also lists
+each modification under the title of its section here, with its commit and
+the files it changes. `cargo xtask rars-sync` packages the recorded
+revision with `cargo package` and compares it with `vendor/rars`, file by
+file. It fails on a file that differs, was added or was removed without a
+modification that lists it, on a listed file that is the same as
+upstream's, and when this page does not name the revision or its
+modification sections are not the listed ones in the same order. It needs
+Git and network access to fetch the revision and the crates.io index, so it
+is not part of `cargo xtask check`; `--directory DIR` takes a clean checkout
+of the revision instead of fetching one.
+
+To move to a newer upstream revision:
+
+1. In a clean clone of upstream at the new revision, run
+   `cargo package --no-verify -p rars` and unpack
+   `target/package/rars-<version>.crate`.
+2. Replace `vendor/rars` with the unpacked tree in one commit, and record
+   the revision in `vendor/rars-upstream.json`.
+3. Take each modification in order. If upstream merged it, or replaced it
+   with something at least as good, move it to
+   [Retired modifications](#retired-modifications) with the upstream commit.
+   Keep ArcForge's version over upstream's only when it is measurably
+   better, and say why here. Otherwise apply it again as its own commit.
+4. Update the file lists in `vendor/rars-upstream.json`, then run
+   `cargo xtask rars-sync`, the crate's tests above and ArcForge's own
+   checks.
+
+The packaged manifest lists its test targets one by one, so a modification
+that adds a test file also registers it in `Cargo.toml`.
+
+Each entry gives its upstream status as one of: merged upstream (with the
+pull request or commit); superseded by upstream's own version; ArcForge
+only, where upstream removed the path on purpose (with the commit); or not
+offered yet. ArcForge sends nothing upstream on its own; the owner decides
+what to offer.
+
+The move from 0.13.2 to `52490c6c` dropped three modifications upstream
+merged or replaced and kept the rest. Upstream's own work in those 254
+commits that changes what ArcForge sees:
+
+- `rewrite_builder_copying` (bitplane/rars#1005 for RAR 5, #1013 for RAR 1.5
+  to 4) copies the packed data of members a rewrite keeps in a non-solid
+  archive. ArcForge's RAR save uses it since #448.
+- afdc33e6 writes RAR 2.0 protect headers and RAR 2.9 to 4 recovery
+  records and keeps them on rewrite, so ArcForge now edits such archives.
+- The volume feed checks each volume's number as it hands it out (5ff08930),
+  and the generic entry points check a whole set before decoding, which
+  covers most of #441.
+- `ArchiveReadOptions::with_salvage` reads past damage and delivers what
+  decodes before it.
+- bc9c9009 made the rar-like levels the only ladder; see
+  [Keep rars's own ladder](#keep-rarss-own-ladder).
 
 ## Modifications
 
-### Edit archives that RAR for Unix wrote
+### Producer record names ArcForge
 
-rars 0.13.2 refused to delete or rename members in any RAR 5 archive made by
-RAR for macOS or Linux. RAR 7.23 sets the skip-if-unknown header flag
-(`0x0004`) on its main header, its quick-open (`QO`) and recovery (`RR`)
-service headers and its end header, and records Unix as the host of `QO`,
-`RR` and the comment (`CMT`). The preservation preflight accepted only the
-values rars writes itself, so it reported "main header metadata",
-"unsupported derived service" and "end header flags" for every such archive.
+Every archive rars writes carries a small `RARS` service record naming its
+producer, `rars/<version>`. The copy's version is `0.13.2+arcforge`, so
+ArcForge's archives say `rars/0.13.2+arcforge`. The record keeps rars's
+format, so stock rars still recognizes it and can edit those archives. Its
+skip-if-unknown flag now uses the named constant (`src/rar50/producer.rs`).
 
-The writer regenerates those headers and records on a rewrite. The flag only
-tells an updater what to do with a block it does not know, and the host of a
-service record is not metadata a user sees. The preflight now accepts the
-flag on the main and end headers and on the three regenerated services, and
-a Windows or Unix host on those services. RAR does not set the flag on `CMT`;
-accepting it there loses nothing, since the comment is regenerated too. Other
-flags and hosts are still refused.
+- Files: `Cargo.toml` and `Cargo.lock` (the version), `src/rar50/producer.rs`
+  (the named constant), the golden files and two tests below.
+- Tests: the existing `producer_marker*` tests, which build the expected
+  record from the package version. The record is 9 bytes longer in every
+  format, so the golden archives in `tests/fixtures/golden` were regenerated
+  with `RARS_BLESS_GOLDEN=1`, and two tests that fix volume sizes in bytes
+  were adjusted: `tests/extraction_links.rs` (141 to 150, the same split)
+  and `tests/legacy_compressed_volumes.rs` (the last volume, 1610 to 1637).
+- Issue: #401.
+- Commit: "Name ArcForge's build in the rars producer record".
+- Upstream: ArcForge only; the version suffix is ArcForge's own.
 
-- Files: `src/rar50.rs` (`HFL_SKIP_IF_UNKNOWN`), `src/rewrite.rs`.
-- Tests: `tests/rewrite_rar7_sources.rs` with two RAR 7.23 fixtures and
-  their provenance note `tests/fixtures/rar50/README-rar723-unix.md`; two
-  expectations in `tests/rewrite_settings.rs` now use values that stay
-  refused (split-before and host 2).
-- Still refused: RAR 5 archives with encrypted headers *and* a quick-open
-  record, because the rars writer cannot write quick-open data under header
-  encryption, and volume sets.
-- Issue: #398.
-- Upstream: [bitplane/rars#996](https://github.com/bitplane/rars/pull/996).
+### Keep rars's own ladder
 
-### Levels tuned like RAR
+rars 0.13.2 had one ladder of levels, whose levels 3 to 5 pack 3 to 5
+percent smaller than RAR at several times its time: the optimal parse
+searches 32 to 128 tree candidates. ArcForge added `CompressionTuning` with
+a `RarLike` ladder next to it (#399), which upstream merged
+(bitplane/rars#1001). Upstream then made its own rar-like levels the only
+ladder and removed the old one (bc9c9009, "rar50: Make the rar-like levels
+the only ladder").
 
-rars's levels 3 to 5 pack 3 to 5 percent smaller than RAR at the same level,
-in several times RAR's time: the optimal parse searches 32 to 128 tree
-candidates. A new `CompressionTuning` setting keeps that ladder as `Rars`,
-the default, and adds `RarLike`, where levels 3 to 5 search 4, 8 and 8
-candidates with fewer passes and smaller dictionaries (4, 4 and 8 MiB).
-With at most 8 candidates those levels also choose filters from byte
-statistics instead of trial encodes, as levels 1 and 2 do. Levels 0 to 2 and
-the older formats are the same in both. On the benchmark set each `RarLike`
-level lands within 0.9 percent of RAR 7.23's size at that level; see the
-[evaluation](../verification/rars-evaluation.md#benchmarks).
+The copy keeps the old ladder as `CompressionTuning::Rars`, with the API it
+had: `Builder::compression_tuning`, `WriterOptions::tuning`, and the
+default `RarLike`. ArcForge's "Smallest (slower than RAR)" choice packs RAR
+5 at level 5 with it. Levels 3 to 5 search 32, 128 and 128 candidates with
+nice lengths of 64, 256 and 512 and 2, 3 and 5 passes, fit their
+dictionaries up to 4, 8 and 16 MiB, never give up a tree descent early, and
+choose filters by trial encodes. Levels 0 to 2 and the older formats are
+the same in both tunings. `RarLike` is upstream's ladder with the settings
+of [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5).
 
 - Files: `src/filter.rs` (`CompressionTuning`), `src/lib.rs` (export),
   `src/builder.rs` (`Builder::compression_tuning`), `src/rar50/write/mod.rs`
   (`WriterOptions::tuning`), `src/rar50/write/filter_policy.rs` (the
   settings and dictionary caps per tuning), `src/rar50/extract.rs` (test
-  constructors).
-- Tests: `tuning_tests` in `src/rar50/write/filter_policy.rs` (settings,
-  statistics-based filter choice), the dictionary caps in
-  `the_cap_on_a_fitted_dictionary_climbs_with_the_level`,
-  `tests/builder_tuning.rs` (round trips, and output that differs from the
-  `Rars` tuning only at levels 3 to 5), and the `w-rar50-rar-like-*` and
-  `w-rar70-rar-like-*` plans of the evaluation harness, which official
-  UnRAR reads.
+  constructors), `Cargo.toml` (the test target).
+- Tests: `tests/builder_tuning.rs`.
+  `the_rars_ladder_writes_what_it_wrote_before_the_move_to_upstream` writes
+  RAR 5 and RAR 7 archives at levels 3 to 5, solid and not, and compares
+  their sizes and BLAKE2s with what the copy at ArcForge commit `b05f4eb`
+  (rars 0.13.2) wrote. Round trips at every level in both tunings, and
+  older formats that ignore the tuning.
 - Issue: #399.
-- Upstream: [bitplane/rars#1001](https://github.com/bitplane/rars/pull/1001).
-- Later: #403 changed the settings of levels 3 to 5 and the filter choice
-  of levels 4 and 5; see
-  [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5).
+- Commit: "Keep rars's own ladder as CompressionTuning::Rars".
+- Upstream: ArcForge only, upstream removed this on purpose in bc9c9009.
 
 ### Faster RAR-like levels 3 to 5
 
@@ -103,14 +160,14 @@ much as parsing the run. Three changes bring the levels close to RAR's
 time at about the same sizes:
 
 - The tree search can give up early (`EncodeOptions::tree_impatience`, the
-  `Cut` of `TreeMatchFinder`). At 1, a node that does not lengthen the
-  longest match while it is shorter than six bytes counts as four of the
-  descent's budget; at 2, a hash collision also ends the descent. On the benchmark set, leaving out
-  what the rest of such a descent would find costs little in size. The
-  rule depends only on the nodes a descent has visited, so a tree seeded
-  for a run still holds what the parse before it built, and the output is
-  the same at any thread count. The default, 0, is the old search, and the
-  `Rars` levels keep it.
+  `Cut` of `TreeMatchFinder`). At 1, a node that does not lengthen the longest
+  match while it is shorter than six bytes counts as four of the descent's
+  budget; at 2, a hash collision also ends the descent. On the benchmark set,
+  leaving out what the rest of such a descent would find costs little in size.
+  The rule depends only on the nodes a descent has visited, so a tree seeded
+  for a run still holds what the parse before it built, and the output is the
+  same at any thread count. The default, 0, is the old search, and the `Rars`
+  levels keep it.
 - New `RarLike` settings: level 3 searches 8 candidates at impatience 2,
   level 4 12 candidates and level 5 12 with a nice length of 128, both at
   impatience 1. Levels 3 and 4 price once and level 5 twice, with flat
@@ -118,6 +175,13 @@ time at about the same sizes:
   statistics. Levels 4 and 5 search more than 8 candidates, so they run
   sample encodes again; on the benchmark set that packs 0.13 percent
   smaller for about 4 percent more time.
+- Pricing once takes upstream's single-pass parse, which no upstream level
+  uses. Under a memory ceiling (`WriterResources`) it grew its token buffer
+  with `grow_in_place`, which counts only the new storage and is meant for
+  budgets without a ceiling; debug builds stopped on its assertion. It now
+  grows with `grow_exact`, which counts the old and new storage while both
+  may be alive, as the rest of the bounded parse does. The output is the
+  same.
 - A solid archive joins runs into one job while every thread still has a
   job, the windows fit the budget, and the chain still takes at least two
   waves (`solid_runs_per_job`), as independent members already joined runs.
@@ -127,17 +191,26 @@ time at about the same sizes:
   it starts on the job's grid of noise cells, so the archive is the same as
   with one run a job.
 
-On the benchmark set each level now lands within 0.5 percent of RAR's size
-and takes 0.73 to 1.17 times its wall time and 0.90 to 1.17 times its CPU
-time, except non-solid level 3, which uses 1.25 to 1.36 times RAR's CPU
-time over four runs, short of #403's target of 1.2; see the
+Upstream's rar-like ladder, which the copy now starts from, searches 8,
+32 and 128 candidates at levels 3 to 5, with 2, 2 and 5 passes and no
+early give-up. These settings stay on top of it because they are
+measurably faster at the same sizes; see
+[Upstream's levels and these](#upstreams-levels-and-these) below.
+
+In #403's runs against RAR 7.23 on Linux, each level landed within 0.5
+percent of RAR's size and took 0.73 to 1.17 times its wall time and 0.90 to
+1.17 times its CPU time, except non-solid level 3, which used 1.25 to 1.36
+times RAR's CPU time over four runs, short of #403's target of 1.2; see the
 [evaluation](../verification/rars-evaluation.md#benchmarks).
 
 - Files: `src/codec/match_finder.rs` (`Cut`, the impatient descent),
-  `src/codec/rar50/encoder.rs` (`EncodeOptions::tree_impatience`),
+  `src/codec/rar50/encoder.rs` (`EncodeOptions::tree_impatience`, the
+  single-pass parse's token growth),
   `src/codec/rar20/encoder.rs` (the new cut type),
   `src/rar50/write/filter_policy.rs` (the settings),
-  `src/rar50/write/compress.rs` (`solid_runs_per_job`, joined solid jobs).
+  `src/rar50/write/compress.rs` (`solid_runs_per_job`, joined solid jobs),
+  `src/rar50/write/plan.rs` and `src/rar50/write/mod.rs` (the job and
+  dictionary sizes of the new settings), `tests/builder_tuning.rs`.
 - Tests: in `src/codec/match_finder.rs`,
   `an_impatient_descent_counts_a_node_that_leaves_the_match_short_as_four`,
   `the_most_impatient_descent_ends_at_a_hash_collision`, and
@@ -146,50 +219,43 @@ time over four runs, short of #403's target of 1.2; see the
   `solid_runs_are_joined_only_while_every_thread_keeps_a_job` and
   `solid_runs_code_alike_on_any_thread_count` with impatient trees and 1, 2,
   3 and 8 threads; the settings in `tuning_tests` of
-  `src/rar50/write/filter_policy.rs`. No golden archive changed: they use
-  the `Rars` levels or older formats.
+  `src/rar50/write/filter_policy.rs`;
+  `the_rar_like_levels_write_what_they_wrote_before_the_move_to_upstream`
+  in `tests/builder_tuning.rs`, which compares sizes and BLAKE2s with the
+  copy at `b05f4eb`. Upstream's tests that pinned its own level 3 to 5
+  settings now pin these. Upstream's `tests/encoder_memory_regression.rs`
+  writes the default level under memory ceilings; three of its tests
+  failed on the assertion above before the single-pass parse grew with
+  `grow_exact`.
 - Issue: #403.
+- Commit: "Bring the RAR-like levels 3 to 5 close to RAR's time".
 - Upstream: not offered yet.
 
-### Start a solid stream where RAR does
+#### Upstream's levels and these
 
-The RAR 5 writer marked every member after the first as a solid
-continuation, so a solid archive that began with a directory or an empty file
-had its first member with data marked solid. UnRAR accepts that, but
-libarchive refuses it ("Declared solid file, but no window buffer initialized
-yet"). RAR marks a member solid only once an earlier member has put data into
-the stream, and the copy now does the same. The packed data does not change:
-nothing came before that member in the stream.
+The benchmark set of the
+[evaluation](../verification/rars-evaluation.md#benchmarks) (71.2 MB) packed as
+RAR 5 by upstream at `52490c6c` and by the copy, with each one's default
+tuning, on the Apple M3 Pro of the evaluation, shared with other work (load
+average 13 to 17 on 11 cores), on 4 December 2026. Medians of three runs; CPU
+is user plus system time. RAR 6.24 for macOS, from the evaluation's benchmark
+run the same hour, for comparison.
 
-- Files: `src/rar50/write/compress.rs` (the flag, and the hand-off of a member
-  packed in place), `src/rar50/write/engine.rs` (the headers of members packed
-  in place).
-- Tests: `tests/solid_first_member.rs`;
-  `an_in_place_member_after_an_empty_one_starts_the_solid_stream` in
-  `src/rar50/write/in_place_tests.rs` for a member packed in place;
-  `a_solid_volume_set_starts_its_stream_at_the_first_member_with_data` in
-  `src/rar50/write/volume_body_tests.rs`; and the four solid plans of the
-  evaluation harness, which libarchive now reads.
-- Issue: #400.
-- Upstream: [bitplane/rars#1000](https://github.com/bitplane/rars/pull/1000).
+| Level | Upstream | The copy | RAR 6.24 |
+| --- | --- | --- | --- |
+| 3 | 5.02 s, 28.9 s CPU, 36,828,087 B | 1.64 s, 11.6 s CPU, 37,672,544 B | 1.28 s, 6.5 s CPU, 37,534,170 B |
+| 4 | 9.75 s, 64.2 s CPU, 35,614,135 B | 2.81 s, 20.3 s CPU, 36,877,655 B | 1.58 s, 8.9 s CPU, 37,223,116 B |
+| 5 | 13.5 s, 98.4 s CPU, 35,439,034 B | 3.72 s, 25.5 s CPU, 36,669,307 B | 1.82 s, 11.4 s CPU, 37,119,827 B |
+| 3 solid | 5.85 s, 32.6 s CPU, 36,251,441 B | 2.11 s, 12.3 s CPU, 37,081,934 B | 1.28 s, 7.6 s CPU, 36,931,613 B |
 
-### Producer record names ArcForge
-
-Every archive rars writes carries a small `RARS` service record naming its
-producer, `rars/<version>`. The copy's version is `0.13.2+arcforge`, so
-ArcForge's archives say `rars/0.13.2+arcforge`. The record keeps rars's
-format, so stock rars still recognizes it and can edit those archives. Its
-skip-if-unknown flag now uses the named constant (`src/rar50/producer.rs`).
-
-- Files: `Cargo.toml` and `Cargo.lock` (the version).
-- Tests: the existing `producer_marker*` tests, which build the expected
-  record from the package version. The record is 9 bytes longer in every
-  format, so the golden archives in `tests/fixtures/golden` were regenerated
-  with `RARS_BLESS_GOLDEN=1`, and two tests that fix volume sizes in bytes
-  were adjusted: `tests/extraction_links.rs` (141 to 150, the same split)
-  and `tests/legacy_compressed_volumes.rs` (the last volume, 1610 to 1637).
-- Issue: #401.
-- Upstream: not offered; the version suffix is ArcForge's own.
+Upstream's levels pack 2 to 5 percent smaller than RAR 6.24 and take 4.3
+to 8.6 times its CPU time; at levels 4 and 5 they come close to the old
+ladder in size and time. The copy's levels stay within 1.2 percent of RAR's
+size and take 2.5 to 3.9 times less CPU time than upstream's. On this loaded
+machine they took 1.3 to 2.0 times RAR 6.24's wall time and 1.6 to 2.3
+times its CPU time, more than against RAR 7.23 on the quiet Linux machine
+of #403. Staying close to RAR's time is what the RAR-like levels are for, so
+the copy keeps these settings; Smallest offers the slow, small end.
 
 ### Observe the application's cancellation flag
 
@@ -204,8 +270,8 @@ already owns instead; storing `true` in it is the same as `cancel()`, and
 - Tests: `crates/core/src/archive/rar/tests.rs::cancellation_stops_a_stream`
   in ArcForge.
 - Issue: #83.
-- Upstream: to be offered with the provider; it adds one constructor and
-  changes no behavior.
+- Commit: "Let a rars cancellation token observe the caller's flag".
+- Upstream: not offered yet.
 
 ### Write into a file the caller publishes
 
@@ -223,8 +289,8 @@ staging and rename.
   `crates/core/src/archive/rar/tests.rs`, and official UnRAR 6.24 testing and
   extracting archives written in every level, format and solid mode.
 - Issue: #83.
-- Upstream: to be offered with the provider; it adds one method around the
-  existing private file path and changes no behavior.
+- Commit: "Let the rars builder write into a file the caller publishes".
+- Upstream: not offered yet.
 
 ### List without reading the members between headers
 
@@ -267,7 +333,8 @@ earlier would change which archive opens.
   in `tests/reader_source.rs`, which failed before the change (RAR 1.5 read
   524,296 bytes for 32 headers).
 - Issue: #406.
-- Upstream: to be offered.
+- Commit: "List RAR archives without reading the members between headers".
+- Upstream: not offered yet.
 
 ### Unicode names in RAR 2.9 to 4 archives
 
@@ -317,7 +384,9 @@ before.
   `keep_legacy_name_bytes_by_id`, and the volume-size check that refused
   Unicode names in volume output), `src/rewrite_plan.rs` (copied members
   without a field), `src/rar15_40/write/volumes.rs` (the field in volume
-  parts).
+  parts), `src/rar15_40.rs` (a test), `Cargo.toml` (the test target).
+  Upstream's `Member::from_builder_entry` now sets the flag for volume
+  parts itself, so that part of the change is gone.
 - Tests: `tests/legacy_unicode_names.rs` (round trips of Cyrillic, CJK, Greek
   and U+1F600 names in RAR 2.9, 3 and 4 archives, fields compared with two
   RAR 3.93 fixtures, volume sets, renames, the list for the older formats,
@@ -331,30 +400,9 @@ before.
   give back those names; see the
   [evaluation](../verification/rars-evaluation.md#writing).
 - Issue: #410.
-- Upstream: to be offered; upstream `main` at `0158a56` still writes these
+- Commit: "Write Unicode names in RAR 2.9 to 4 archives".
+- Upstream: not offered yet; upstream at `52490c6c` still writes these
   names as bytes alone.
-
-### Keep the host of RAR 1.5 to 4 members a rewrite copies
-
-rars 0.13.2 wrote every RAR 1.5 to 4 member with DOS attributes as made on
-MS-DOS (host 0). A rewrite therefore changed the host of every retained
-member made on Windows (host 2) or OS/2 (host 1), such as almost every
-archive WinRAR made, although its attributes stayed the same. The host shows
-in Info and in other tools, and decides how a reader takes the attributes.
-
-The builder now keeps a DOS-family host with the DOS attributes it was given:
-`Builder::set_legacy_host_os_by_id` sets MS-DOS, OS/2 or Win32 for a member
-of RAR 1.5 to 4 output and refuses any other host, format or Unix
-attributes. A rewrite that preserves a RAR 1.5 to 4 archive copies each
-member's host with its attributes. New members still get MS-DOS.
-
-- Files: `src/builder.rs` (`BuilderEntry::legacy_host_os`,
-  `rar15_host_os`, `set_legacy_host_os_by_id`), `src/rewrite_plan.rs`.
-- Tests: ArcForge's RAR edit tests save official RAR 2.50, 3.00 and 4.20
-  archives made on Windows and compare each member's host after the save;
-  the save's read-back compares the host of every retained member.
-- Found by: the review of ArcForge's RAR editing (#83).
-- Upstream: to be offered; upstream `main` at `0158a56` writes host 0.
 
 ### Refuse a volume set out of order before decoding
 
@@ -365,35 +413,54 @@ uses, nor in `rar50::extract_volumes_to` and
 `rar50::extract_volumes_to_with_redirections`. Those decoded across a
 missing, swapped or repeated volume, so a deleted volume showed as a
 decoding error such as "codec input is truncated" or "stored split file has
-mismatched packed and unpacked sizes", depending on the data. RAR 1.5 to 4
-sets with numbered end blocks got the right error, but only once extraction
-reached the volume, after the members before it had been written.
+mismatched packed and unpacked sizes", depending on the data.
 
-The typed RAR 5 and RAR 1.5 to 4 volume extractors, which every whole-set
-entry point goes through, now check the set before they decode anything and
-refuse it with the error `test_volumes_with_options` gives, "in volume N:
-volume is out of order". The rules are those of `volume_order`: RAR 5
-numbers each volume from the start of the set, and RAR 1.5 to 4 counts on
-from the volume before when both record a number. RAR 1.3 and 2.0 volumes,
-and RAR 3.00 ones, whose end blocks carry no number, still have nothing to
-check. Volumes handed over as they arrive (`Archive::extract_with_volumes`,
-`extract_engine::walk_selected_volumes`) are still checked one by one as
-they come, so a selection that ends before a gap still extracts.
+Upstream now checks each volume's number as the volume feed hands it out,
+and its generic entry points (`extract_volumes_to`,
+`extract_volumes_with_links`, `extract_volumes_to_dir`,
+`test_volumes_with_options`) check a whole set before they decode
+anything. The typed `rar50::extract_volumes_to`,
+`rar50::extract_volumes_to_with_redirections` and
+`rar15_40::extract_volumes_to` still decode the members before a gap and
+fail when the feed reaches it, so with a volume missing they open a member
+first. The copy checks the set in those as well, before they start, with
+upstream's `volume_order::check_set`, made generic over `PlacedVolume`. The
+rules are upstream's: RAR 5 numbers each volume from the start of the set,
+and RAR 1.5 to 4 counts on from the volume before when both record a
+number. RAR 1.3 and 2.0 volumes, and RAR 3.00 ones, whose end blocks carry
+no number, still have nothing to check.
 
-- Files: `src/volume_order.rs` (`check_rar50_set`, `check_rar15_40_set`),
-  `src/rar50/extract.rs`, `src/rar15_40/extract.rs`,
-  `src/extraction_links.rs` (documentation).
-- Tests: `tests/volume_set_order.rs` copies `htb_multivol` and
-  `solid_multivol` (RAR 5) and `rev_newstyle` (RAR 4.20) into a scratch
-  directory, deletes the second volume, swaps the second and third, or adds
-  a copy of the second, and checks that `extract_volumes_with_links`,
-  `extract_volumes_to`, `extract_volumes_to_dir` and the typed extractors
-  return the error `test_volumes_with_options` gives without opening a
-  member. Before the change `htb_multivol` without its second volume failed
-  with "RAR 5 stored split file has mismatched packed and unpacked sizes",
-  and the RAR 4 set opened its member before the refusal.
+A review found two more problems, both now fixed for every entry point:
+
+- A RAR 5 first volume records no number, and the order check took it as
+  following any volume. The copy counts it as volume 0, so the first volume
+  given again later is out of order: `[part1, part1, part2]` is refused at
+  the second volume rather than the third, and `[part1, part1]` no longer
+  passes.
+- Salvaging (`ArchiveReadOptions::with_salvage`), a member split across a
+  missing volume is promised what decodes from the volumes before it, but
+  the check before decoding refused the set before anything was opened.
+  When salvaging, no entry point checks the set first; the feed reports the
+  gap when it reaches it, to the member error handler or as the call's
+  error.
+
+- Files: `src/volume_order.rs` (`check_set`), `src/volume_extract.rs` (the
+  RAR 5 first volume's number), `src/lib.rs` (no check first when
+  salvaging), `src/rar50/extract.rs`, `src/rar15_40/extract.rs`,
+  `Cargo.toml` (the test target).
+- Tests: `tests/volume_set_order.rs` copies `htb_multivol` and `solid_multivol`
+  (RAR 5) and `rev_newstyle` (RAR 4.20) into a scratch directory, deletes the
+  second volume, swaps the second and third, or adds a copy of the second, and
+  checks that every whole-set entry point, generic and typed, returns the error
+  `test_volumes_with_options` gives without opening a member.
+  `a_rar5_first_volume_given_again_later_is_out_of_order` gives the first
+  volume twice, and `salvaging_a_set_with_a_volume_missing_reads_up_to_the_gap`
+  checks that a salvaging extraction opens the split member, delivers the bytes
+  before the gap and reports it.
 - Issue: #441.
-- Upstream: to be offered.
+- Commit: "Refuse a typed RAR volume set out of order before decoding".
+- Upstream: not offered yet. Upstream's feed and generic checks superseded
+  the rest of the change the copy of 0.13.2 carried.
 
 ### Check RAR 3 recovery volumes before rebuilding from them
 
@@ -423,9 +490,30 @@ repair is refused. Every rebuilt volume is checked the same way before
 anything is written, and one that fails refuses the repair. Volumes given
 that check out are written as given.
 
-Volumes that record no CRC32 and volumes with encrypted headers can be
-checked only as far as their headers, and RAR 3.0 recovery volumes not at
-all, so damage elsewhere in those still goes into the result undetected.
+A review of that first version found that it still returned bytes it had
+not checked. Volumes with encrypted headers (`-hp`) passed every check, so
+a RAR 6.24 `-ma4 -v100k -hp -rv2` set with its last volume deleted came
+back with a last volume of 102,400 bytes instead of 33,416, and success; a
+forged `.rev` with a recomputed CRC32 gave a wrong volume, and a damaged
+volume given as present was written back unchanged. The repair now refuses
+a set with encrypted headers, since without the password none of its
+volumes can be checked, and finds the archive in a first volume after a
+self-extracting program. In a set whose recovery volumes end in a trailer,
+every data volume ends in an end block that records its number and CRC32,
+so a volume without one, such as one cut exactly where its end block
+starts, is damaged and rebuilt; before, it passed, and with another volume
+missing the repair failed as too short. `Rev3Volume`'s fields are private
+behind accessors and the repair checks its numbers again, so an index or
+count its constructors refuse no longer panics or aborts on an allocation.
+The decoder allocates for the missing volumes only, so a set of many small
+volumes given with one large recovery volume no longer takes a recovery
+volume's length for each, and the caller sets a limit on what the repair
+holds.
+
+RAR 3.00 writes neither a CRC32 nor a number in its end blocks, so its
+volumes are checked only as far as their headers, and RAR 3.0 recovery
+volumes not at all; damage elsewhere in those still goes into the result
+undetected.
 
 The layout is the one in the format notes rars names as its specification,
 [bitplane/rar-research](https://github.com/bitplane/rar-research) at
@@ -433,32 +521,44 @@ The layout is the one in the format notes rars names as its specification,
 against the RAR 3.00 and RAR 4.20 fixtures. Those notes carry no license,
 so nothing is copied from them, and no UnRAR source was read.
 
-- API: `repair_rev3_volumes_to(data_volumes, recovery_volumes, write)`
-  takes `&[Rev3Volume]`; the separate count of recovery volumes is gone.
+- API: `repair_rev3_volumes_to(data_volumes, recovery_volumes,
+  max_rebuilt_bytes, write)` takes `&[Rev3Volume]`, whose numbers are read
+  through methods, and refuses with `TotalOutputLimitExceeded` when the
+  rebuilt volumes would take more than `max_rebuilt_bytes`; the separate
+  count of recovery volumes is gone.
 - Files: `src/rar15_40/rev3.rs` (new: `Rev3Volume`, the repair and its
   checks, moved out of `src/rar15_40.rs`), `src/rar15_40.rs` (the module,
-  and two unit tests on the new API).
+  and two unit tests on the new API), `src/recovery/rar3/implementation.rs`
+  (`reconstruct_missing_data_volumes`), the `rev_header_encrypted` set in
+  `tests/fixtures/rar15_40/encrypted` with its README row, `Cargo.toml` (the
+  test target).
 - Tests: `tests/rev3_volumes.rs`, on the RAR 4.20 and RAR 3.00 sets in
-  `tests/fixtures/rar15_40/rar300`, damaged at test time: the trailer and
-  its CRC32; a deleted volume, the short last one included, rebuilt byte for
-  byte from a whole recovery volume (before the change the last 7 bytes of
-  the second volume came out wrong and the call succeeded); a damaged
-  recovery volume left out; damaged packed data and a damaged header in a
-  data volume rebuilt; two volumes swapped; damage that leaves too few
-  recovery volumes refused without writing; a volume altered and given a
-  matching CRC32, whose rebuilt neighbor then fails its own and is refused;
-  recovery volumes from different sets, given twice or not at all; RAR 3.0
-  volumes taken from their names, and a RAR 3.0 rebuild with broken headers
-  refused. In `tests/rar15_40_fixtures.rs` the two repair tests take whole
-  recovery volumes, and the test that kept a damaged volume now expects it
-  rebuilt and refused. The `rev` check of `research/rars-eval` reads RAR 3
-  recovery volumes as it reads RAR 5 ones.
+  `tests/fixtures/rar15_40/rar300`, damaged at test time: the trailer and its
+  CRC32; a deleted volume, the short last one included, rebuilt byte for byte
+  from a whole recovery volume (before the change the last 7 bytes of the
+  second volume came out wrong and the call succeeded); a damaged recovery
+  volume left out; damaged packed data and a damaged header in a data volume
+  rebuilt; two volumes swapped; damage that leaves too few recovery volumes
+  refused without writing; a volume altered and given a matching CRC32, whose
+  rebuilt neighbor then fails its own and is refused; recovery volumes from
+  different sets, given twice or not at all; RAR 3.0 volumes taken from their
+  names, and a RAR 3.0 rebuild with broken headers refused; a set with
+  encrypted headers refused with a volume missing, with a damaged one given,
+  whole, and after a self-extracting program; a volume cut at its end block
+  rebuilt, alone and with another missing; the caller's limit. In the crate,
+  numbers the constructors refuse, and memory for the missing volumes only. In
+  `tests/rar15_40_fixtures.rs` the two repair tests take whole recovery
+  volumes, and the test that kept a damaged volume now expects it rebuilt and
+  refused. The `rev` check of `research/rars-eval` reads RAR 3 recovery volumes
+  as it reads RAR 5 ones.
 - Evaluation: `rev` run again on macOS arm64 with RAR 6.24 and UnRAR 6.24;
   see [Recovery volumes](../verification/rars-evaluation.md#recovery-volumes).
-- Not covered: rars writes no RAR 3 recovery volumes, so the tests use the
-  two committed sets, and none has encrypted headers.
+- Not covered: rars writes no RAR 3 recovery volumes, so the tests use
+  committed sets: the two older ones and a small RAR 6.24 set with
+  encrypted headers made for these tests.
 - Issue: #442.
-- Upstream: to be offered.
+- Commit: "Check RAR 3 recovery volumes before rebuilding from them".
+- Upstream: not offered yet.
 
 ### Fit a named RAR 7 dictionary to the input
 
@@ -471,32 +571,35 @@ files are at most half the dictionary) and wrote a v50 member with 128 KiB
 for the same file (#405). UnRAR 6.24, which has no v70 decoder, reports
 "Unknown method" for such an archive.
 
-For the RAR 7 target a named dictionary is now the most the writer uses.
-It is checked as before, then fitted as the RAR 5 path fits its own
-choice: the smallest power-of-two multiple of 128 KiB that reaches past the
-largest member, or the whole archive when it is solid, but without the
-level's cap, and never above the named size. A stored member reaches
-nothing and gets 128 KiB, and a source of unknown length keeps the named
-size. A size fitted below the named one is a power of two, and one of
-4 GiB or less is written as a v50 member, as such sizes were before, so a
-dictionary over 4 GiB is declared only for data that reaches past 4 GiB. A
-size between two powers of two, such as 192 KiB, stands in a v70 member
-once the data reaches past the one below it. The RAR 5 target keeps a
-named dictionary as given, as upstream's test pins.
+For the RAR 7 target a named dictionary is now the most the writer uses. It is
+checked as before, then fitted to the smallest power-of-two multiple of 128 KiB
+that holds the largest member, or the whole stream when the archive is solid,
+without the level's cap, and never above the named size. A stored member
+reaches nothing and gets 128 KiB, and a source of unknown length keeps the
+named size. A size fitted below the named one is a power of two, and one of 4
+GiB or less is written as a v50 member, as such sizes were before, so a
+dictionary over 4 GiB is declared only for data larger than 4 GiB. A size
+between two powers of two, such as 192 KiB, stands in a v70 member once the
+data is larger than the one below it. The first version took a size equal to
+the data as too small, so a review found data of exactly 4 GiB declaring 4224
+MiB in a v70 member; it now gets 4 GiB in a v50 member. The RAR 5 target keeps
+a named dictionary as given, as upstream's test pins.
 
 A rewrite of a RAR 7 archive asks for the source's dictionary, so its small
 members now come out as v50 members, which UnRAR 6 reads too.
 
 - Files: `src/rar50/write/filter_policy.rs` (`dictionary_size_for_options`,
-  `named_rar7_dictionary_size`).
+  `named_rar7_dictionary_size`), `src/rar50/write/mod.rs` (a unit test),
+  `src/rar50/independent_history_tests.rs` and `tests/rewrite_settings.rs`
+  (more data, below), `Cargo.toml` (the test target).
 - Tests: `tests/rar7_dictionary_fit.rs`: a 64 KiB file with 4224 MiB named
   declares at most what the RAR 5 path picks (128 KiB, v50) and decodes;
   before the change it declared 4429185024 bytes. The window reaches the
   larger member, or the solid stream, and a stored member gets 128 KiB; a
   192 KiB size stands for 160 KiB of input in a v70 member and is fitted to
   128 KiB for 100 KiB; sizes the format cannot take are still refused. A
-  unit test in `src/rar50/write/mod.rs` covers the reach up to 4 GiB and
-  past it. The tests that write v70 members with 192 KiB
+  unit test in `src/rar50/write/mod.rs` covers sizes below 4 GiB, data of
+  exactly 4 GiB and data past it. The tests that write v70 members with 192 KiB
   (`writer_uses_rar7_dictionary_fields_when_size_needs_v1_encoding`, the
   RAR 7 case of `src/rar50/independent_history_tests.rs` and
   `preserving_builder_keeps_rar7_compression_version` in
@@ -507,9 +610,43 @@ members now come out as v50 members, which UnRAR 6 reads too.
   (exit code 2); after it, `lta` shows `RAR 5.0(v50) -m3 -md=128K`, `t`
   passes, and `x` gives back the file. UnRAR 7.23 was not run on it.
 - Issue: #443.
-- Upstream: to be offered.
+- Commit: "Fit a named RAR 7 dictionary to the input".
+- Upstream: not offered yet.
 
-### Manifest
+## Retired modifications
 
-`Cargo.toml` registers the seven new test targets, since the published
-manifest lists its tests explicitly.
+These were part of the copy of 0.13.2 and are no longer applied.
+
+### Edit archives that RAR for Unix wrote
+
+rars 0.13.2 refused to delete or rename members in RAR 5 archives that RAR
+for macOS or Linux wrote, because RAR sets the skip-if-unknown flag on
+several headers and records a Unix host on its service records (#398).
+
+- Upstream: merged upstream, bitplane/rars#996 (bf3fa131 and f8c49dee).
+
+### Start a solid stream where RAR does
+
+The RAR 5 writer marked the first member with data as solid when a
+directory or an empty file came first, which libarchive refuses (#400).
+
+- Upstream: merged upstream, bitplane/rars#1000 (d7ad5ce8).
+
+### Levels tuned like RAR
+
+`CompressionTuning::RarLike` (#399).
+
+- Upstream: merged upstream, bitplane/rars#1001 (857576c7); bc9c9009 then
+  made it the only ladder, and the copy keeps the old one as
+  [Keep rars's own ladder](#keep-rarss-own-ladder).
+
+### Keep the host of RAR 1.5 to 4 members a rewrite copies
+
+rars 0.13.2 wrote every RAR 1.5 to 4 member a rewrite copied with host 0,
+MS-DOS, so a save changed the host of members made on Windows (#83).
+
+- Upstream: superseded by upstream's own version, 0f084f5e ("rewrite: Keep
+  each legacy member's host when preserving"). It keeps the host on the
+  paths ArcForge uses, the packed-data copy of #448 included, so the copy
+  takes upstream's. ArcForge's RAR edit tests still compare each member's
+  host after a save of RAR 2.50, 3.00 and 4.20 archives made on Windows.

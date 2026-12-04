@@ -7,6 +7,7 @@ mod gui_capture;
 mod layers;
 mod notices;
 mod package;
+mod rars_sync;
 mod release;
 mod skills;
 
@@ -23,6 +24,7 @@ Usage: cargo xtask <command> [options]
   check    Check formatting, skills, dependency layers, notices, Clippy, tests and builds
   layers   Check workspace layering and headless core/CLI dependencies
   notices  Verify license notice snapshot hashes match the committed inputs
+  rars-sync  Diff vendor/rars against its pinned upstream revision (needs Git and network)
   skills   Verify scoped agent skills and generated Claude entry points
   skills-sync  Update generated Claude entry points from canonical skills
   build    Build the workspace with the committed dependency lockfile
@@ -40,6 +42,7 @@ verify-package: [--target TARGET] [--directory DIR] (default: dist)
                 [--zip-write-evidence NEW_DIR [--large-zip64]]
 verify-release: --commit FULL_SHA [--directory DIR] (default: dist)
 gui-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
+rars-sync: [--directory UPSTREAM_CHECKOUT] (default: fetch the pinned revision)
 type-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
 Other commands take no options.
 
@@ -102,6 +105,7 @@ fn execute() -> Result<()> {
         }
         Some("layers") => layers::run(&root),
         Some("notices") => notices::run(&root),
+        Some("rars-sync") => rars_sync::run(&root, options.directory.as_deref()),
         Some("skills") => skills::check(&root),
         Some("skills-sync") => skills::sync(&root),
         Some(operation @ ("build" | "test")) => cargo_operation(&root, operation, &options),
@@ -199,7 +203,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_release = matches!(command, "check" | "build" | "test" | "package");
     let supports_directory = matches!(
         command,
-        "verify-package" | "verify-release" | "gui-capture" | "type-capture"
+        "verify-package" | "verify-release" | "gui-capture" | "type-capture" | "rars-sync"
     );
     if (options.target.is_some() && !supports_target)
         || (options.release && !supports_release)
