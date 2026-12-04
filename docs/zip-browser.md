@@ -703,8 +703,13 @@ volume of the set could be named as, in any case, refuses the set
 `name.r00` on for RAR 4); another file, such as `name.rar` beside a RAR 5
 set, stays. A file that is already there is never replaced; if one volume
 cannot be published, the volumes already published are removed again, and
-cancelling leaves no volume.
-RAR 4 sets are not written encrypted.
+cancelling leaves no volume. A volume size too small for a volume's headers
+and the header of a file to add stops the set with that reason (exit 2 in the
+CLI, as for another option that cannot be used), and leaves nothing. RAR 4
+sets are not written encrypted, since rars writes no such set: the review
+says so as soon as RAR 4, volumes and a password are all chosen, the check
+before the destination panel refuses them, and the CLI refuses
+`--format rar4 --volume-size` with a password before asking for it.
 
 A numbered byte split (`name.zip.001`, `name.7z.001`, `name.001`), as file
 splitters and 7-Zip's volumes write it, opens from any part as the archive

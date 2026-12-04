@@ -1103,6 +1103,8 @@ pub(super) enum Task {
     CheckCreation {
         inputs: CreationPlan,
         options: CreateOptions,
+        /// Whether the archive will be written with a password.
+        encrypted: bool,
     },
     Create {
         inputs: CreationPlan,
@@ -1617,15 +1619,23 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             };
             Ok(Completed::CreationPlanned(plan, summary))
         }
-        Task::CheckCreation { inputs, options } => {
+        Task::CheckCreation {
+            inputs,
+            options,
+            encrypted,
+        } => {
             let creation_limits = match options.format {
                 CreateFormat::SevenZip(_) => &StreamLimits::user_started(),
                 _ => &write_limits,
             };
             match inputs {
-                CreationPlan::Combined(inputs) => {
-                    check_creation_options(inputs, options, creation_limits, &request.cancel)
-                }
+                CreationPlan::Combined(inputs) => check_creation_options(
+                    inputs,
+                    options,
+                    *encrypted,
+                    creation_limits,
+                    &request.cancel,
+                ),
                 CreationPlan::Separate(batch) => {
                     check_create_batch_options(batch, options, &write_limits, &request.cancel)
                 }

@@ -748,6 +748,11 @@ pub enum ArchiveError {
         destination_verified: bool,
         cause: Box<ArchiveError>,
     },
+    /// The volume size chosen for a new volume set cannot hold a volume's
+    /// headers with the header of a file to add. Nothing was published.
+    VolumeTooSmall {
+        volume_size: u64,
+    },
     /// A file or folder to add is missing, unreadable, or not the version
     /// that was staged. Nothing was published.
     InputUnavailable {
@@ -930,6 +935,10 @@ impl fmt::Display for ArchiveError {
                     free_space::size_label(*reserve)
                 )
             }
+            Self::VolumeTooSmall { volume_size } => write!(
+                f,
+                "volumes of {volume_size} bytes cannot hold a volume's headers and the header of a file to add; choose a larger volume size"
+            ),
             Self::InputUnavailable { path, reason } => {
                 write!(f, "{path:?} {reason}; nothing was saved")
             }

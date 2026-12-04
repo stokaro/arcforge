@@ -1256,6 +1256,88 @@ fn an_existing_volume_name_refuses_the_set_and_keeps_that_file() {
     assert_eq!(folder_names(&scratch.0), ["Backup.part02.rar"]);
 }
 
+/// A volume size too small for a volume's headers and a file's header is
+/// its own error, for every version, and leaves nothing (#84).
+#[test]
+fn a_volume_too_small_for_the_headers_is_named_and_leaves_nothing() {
+    for version in [super::RarVersion::Rar5, super::RarVersion::Rar4] {
+        let scratch = Scratch::new();
+        let destination = scratch.0.join("Tiny.rar");
+        let (created, _) = create_set(
+            &destination,
+            version,
+            40,
+            None,
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
+        assert_eq!(
+            created.unwrap_err(),
+            ArchiveError::VolumeTooSmall { volume_size: 40 },
+            "{version:?}"
+        );
+        assert!(folder_names(&scratch.0).is_empty(), "{version:?}");
+    }
+}
+
+/// RAR 4 sets are not written with a password, and the check before a
+/// destination is chosen says so, as writing would (#84).
+#[test]
+fn an_encrypted_rar4_set_is_refused_before_a_destination_is_chosen() {
+    use super::super::{CreateFormat, CreateOptions, check_creation_options};
+    let scratch = Scratch::new();
+    let (root, _) = super::tests::sample_folder(&scratch, true);
+    let inputs = super::tests::plan(&[root]);
+    let check = |version, volume_size, encrypted| {
+        let options = CreateOptions {
+            format: CreateFormat::Rar(super::RarWriteOptions {
+                version,
+                level: 3,
+                solid: false,
+                volume_size,
+            }),
+            ..CreateOptions::default()
+        };
+        check_creation_options(
+            &inputs,
+            &options,
+            encrypted,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+        )
+    };
+    use super::RarVersion::{Rar4, Rar5};
+    assert_eq!(
+        check(Rar4, Some(1 << 20), true),
+        Err(ArchiveError::Unsupported(
+            super::RAR4_ENCRYPTED_VOLUMES.into()
+        ))
+    );
+    for (version, volume_size, encrypted) in [
+        (Rar4, Some(1 << 20), false),
+        (Rar4, None, true),
+        (Rar5, Some(1 << 20), true),
+    ] {
+        assert_eq!(
+            check(version, volume_size, encrypted),
+            Ok(()),
+            "{version:?} {volume_size:?} {encrypted}"
+        );
+    }
+    let (created, _) = create_set(
+        &scratch.0.join("Locked.rar"),
+        Rar4,
+        16 * 1024,
+        Some("secret"),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert_eq!(
+        created.unwrap_err(),
+        ArchiveError::Unsupported(super::RAR4_ENCRYPTED_VOLUMES.into())
+    );
+}
+
 /// A file that a volume of the set could be named as refuses the set before
 /// anything is written; a file the set can never be named as stays, and
 /// the set is written beside it (#84).

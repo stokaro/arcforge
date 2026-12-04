@@ -139,7 +139,7 @@ pub fn check_create_batch_options(
     for archive in plan.archives() {
         cancel.check()?;
         if archive.filename.is_some() || (!options.skip_problems && archive.summary.problems > 0) {
-            check_creation_options(&archive.inputs, options, limits, cancel)?;
+            check_creation_options(&archive.inputs, options, false, limits, cancel)?;
         }
         entries = entries.saturating_add(archive.summary.added as u64);
         bytes = bytes.saturating_add(archive.summary.bytes);

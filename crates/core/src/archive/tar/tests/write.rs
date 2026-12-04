@@ -174,6 +174,7 @@ fn ustar_refuses_what_it_cannot_hold_before_choosing_a_file() {
     let error = check_creation_options(
         &plan(std::slice::from_ref(&source)),
         &tar_options(TarVariant::Ustar, None),
+        false,
         &StreamLimits::default(),
         &CancellationToken::new(),
     )

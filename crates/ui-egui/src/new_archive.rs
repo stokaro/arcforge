@@ -498,6 +498,13 @@ impl NewArchive {
                         warning = true;
                         let _ = write!(detail, "\n\n{text}");
                     }
+                    // A refused check says the same as its problem below.
+                    if let Some(text) = rar.encryption_problem(self.encryption.is_some())
+                        && self.problem.is_none()
+                    {
+                        warning = true;
+                        let _ = write!(detail, "\n\n{text}");
+                    }
                 } else if sevenz.is_some() {
                     // Nor to a 7z archive.
                     let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", SEVENZ_CREATE_POLICY.summary);
@@ -1372,6 +1379,7 @@ impl ArchiveWorkspace {
                 let task = Task::CheckCreation {
                     inputs: inputs.clone(),
                     options: creation.options.clone(),
+                    encrypted: creation.encryption.is_some(),
                 };
                 creation.step = Step::Checking;
                 let previous = self.current;
@@ -2560,6 +2568,66 @@ mod tests {
                 .starts_with("Created Field Notes.part01.rar · "),
             "{}",
             workspace.status
+        );
+    }
+
+    /// RAR 4 sets are not written with a password: the review says so as
+    /// soon as both are chosen, and the check refuses a destination (#84).
+    #[test]
+    fn an_encrypted_rar4_volume_set_is_refused_in_the_review() {
+        use crate::{PasswordAnswer, Zeroizing};
+        use arcforge_core::archive::rar::RAR4_ENCRYPTED_VOLUMES;
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("README.txt"), b"Read me.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_native_password_prompt(Box::new(|_, _| {
+            Box::pin(std::future::ready(PasswordAnswer::Typed {
+                password: Zeroizing::new("sentinel-new".into()),
+                confirmation: Some(Zeroizing::new("sentinel-new".into())),
+            }))
+        }));
+        let review = |workspace: &ArchiveWorkspace| {
+            workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .offer(workspace.appearance, true)
+                .unwrap()
+                .0
+                .detail
+                .to_string()
+        };
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Compression Options…");
+        choose(&mut workspace, &context, "RAR Archive…");
+        choose(&mut workspace, &context, "RAR 4…");
+        choose(&mut workspace, &context, "Normal");
+        choose(&mut workspace, &context, "Not Solid");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Volumes…");
+        choose(&mut workspace, &context, "100 MB");
+        assert!(!review(&workspace).contains(RAR4_ENCRYPTED_VOLUMES));
+        choose(&mut workspace, &context, "Password…");
+        choose(&mut workspace, &context, "Encrypt Files…");
+        workspace.service_creation_alert(&NoNativeParent, &context);
+        let detail = review(&workspace);
+        assert!(detail.contains(RAR4_ENCRYPTED_VOLUMES), "{detail}");
+        choose(&mut workspace, &context, "Choose Destination…");
+        finish_job(&mut workspace);
+        assert_eq!(workspace.native_picker_request, None);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(creation.step == Step::Review);
+        let problem = creation.problem.as_deref().unwrap_or_default();
+        assert!(problem.contains(RAR4_ENCRYPTED_VOLUMES), "{problem}");
+        assert_eq!(
+            review(&workspace).matches(RAR4_ENCRYPTED_VOLUMES).count(),
+            1
         );
     }
 

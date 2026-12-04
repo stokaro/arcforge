@@ -251,10 +251,11 @@ ends, also on Ctrl+C or SIGTERM; it fails if the enclosing file changes. Opening
 an --inner entry has no size, time or depth limit, apart from the free-space
 reserve and an entry that repeats an archive it is inside.
 
-Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
-4 archive operation failed, 130 stopped by Ctrl+C and 143 by SIGTERM (on Unix the
-process ends by the signal, which a shell reports as that status; on Windows Ctrl+C,
-Ctrl+Break and closing the console exit with 130; JSON exit_code is the same).
+Exit codes: 0 success, 1 output error, 2 invalid usage (also a --volume-size too
+small for a volume's headers), 3 operation not implemented, 4 archive operation
+failed, 130 stopped by Ctrl+C and 143 by SIGTERM (on Unix the process ends by the
+signal, which a shell reports as that status; on Windows Ctrl+C, Ctrl+Break and
+closing the console exit with 130; JSON exit_code is the same).
 A file that does not open exits with
 5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
 (--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13
@@ -3471,9 +3472,9 @@ fn archive_error(error: ArchiveError, json: bool) -> Output {
 }
 
 /// What to do next, for an error the user can resolve: how to give a
-/// password, or how to see why items are blocked. A blocked item can have
-/// a reason the error does not name, such as a replacement that cannot be
-/// staged, which the review explains.
+/// password, how to see why items are blocked, or a larger volume size. A
+/// blocked item can have a reason the error does not name, such as a
+/// replacement that cannot be staged, which the review explains.
 fn error_hint(error: &ArchiveError) -> Option<&'static str> {
     match error {
         ArchiveError::PasswordRequired { .. } => {
@@ -3482,17 +3483,21 @@ fn error_hint(error: &ArchiveError) -> Option<&'static str> {
         ArchiveError::OutputConflicts { .. } => Some(
             "Run the command with --dry-run to see why each item is blocked, and choose another action with --if-exists, --folders or --choice PATH=ACTION.\n",
         ),
+        ArchiveError::VolumeTooSmall { .. } => Some("Give a larger --volume-size.\n"),
         _ => None,
     }
 }
 
-/// The exit code for a failed archive operation: 14 for a wrong password,
-/// 15 for a password that was needed and not given, 16 for a file that
-/// needs --open-as or --inner ID=, 17 for a missing file the archive needs
-/// beside it, 18 for one that was refused, the status the shell sees when
-/// a signal stopped it (130 for Ctrl+C, 143 for SIGTERM), else 4.
+/// The exit code for a failed archive operation: 2 for a volume size too
+/// small for a set, as for another option that cannot be used, 14 for a
+/// wrong password, 15 for a password that was needed and not given, 16 for
+/// a file that needs --open-as or --inner ID=, 17 for a missing file the
+/// archive needs beside it, 18 for one that was refused, the status the
+/// shell sees when a signal stopped it (130 for Ctrl+C, 143 for SIGTERM),
+/// else 4.
 fn operation_exit_code(error: &ArchiveError) -> u8 {
     match error {
+        ArchiveError::VolumeTooSmall { .. } => 2,
         ArchiveError::WrongPassword { .. } => 14,
         ArchiveError::PasswordRequired { .. } => 15,
         ArchiveError::InterpretationRequired { .. } => 16,

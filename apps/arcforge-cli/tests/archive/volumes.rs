@@ -228,9 +228,50 @@ fn volume_size_is_checked_before_writing() {
         &["--format", "rar", "--volume-size", "-1"],
         &["--volume-size", "1m"],
         &["--format", "gzip", "--volume-size", "1m"],
+        // RAR 4 sets are not written with a password: said before a
+        // password is asked for.
+        &[
+            "--format",
+            "rar4",
+            "--volume-size",
+            "1m",
+            "--password-stdin",
+        ],
+        &["--format", "rar4", "--volume-size", "1m", "--ask-password"],
     ] {
         let output = create_set(&fixture, args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
+    let refused = create_set(
+        &fixture,
+        &[
+            "--format",
+            "rar4",
+            "--volume-size",
+            "1m",
+            "--password-stdin",
+        ],
+    );
+    let text = String::from_utf8_lossy(&refused.stderr);
+    assert!(text.contains("RAR 5 only"), "{text}");
+    // A volume too small for its headers is a usage error too, in text and
+    // in JSON.
+    for format in ["rar", "rar4"] {
+        let tiny = create_set(&fixture, &["--format", format, "--volume-size", "40"]);
+        assert_eq!(tiny.status.code(), Some(2), "{format}");
+        let text = String::from_utf8_lossy(&tiny.stderr);
+        assert!(
+            text.contains("volumes of 40 bytes cannot hold") && text.contains("--volume-size"),
+            "{format}: {text}"
+        );
+        let json = failure(
+            &create_set(
+                &fixture,
+                &["--format", format, "--volume-size", "40", "--json"],
+            ),
+            2,
+        );
+        assert_eq!(json["data"]["error"]["kind"], "volume_too_small", "{json}");
     }
     // The fixture's sample ZIP and the input, and nothing written.
     assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);

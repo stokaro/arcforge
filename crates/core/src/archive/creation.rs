@@ -154,10 +154,12 @@ pub struct CreatedArchive {
     pub snapshot: ArchiveSnapshot,
 }
 
-/// Check a confirmed input plan and its options before choosing an output.
+/// Check a confirmed input plan and its options before choosing an output;
+/// `encrypted` says whether a password will be given.
 pub fn check_creation_options(
     inputs: &NewArchiveInputs,
     options: &CreateOptions,
+    encrypted: bool,
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
@@ -173,7 +175,7 @@ pub fn check_creation_options(
         // Nor to a RAR archive: it has no time or size limit, reports
         // progress and stops when cancelled.
         CreateFormat::Rar(rar) => {
-            super::rar::check_rar_creation(inputs, rar, options.skip_problems, cancel)
+            super::rar::check_rar_creation(inputs, rar, encrypted, options.skip_problems, cancel)
         }
         // Nor to a TAR, for the same reasons.
         CreateFormat::Tar(tar) => {
@@ -188,10 +190,11 @@ pub fn check_creation(
     inputs: &NewArchiveInputs,
     destination: &Path,
     options: &CreateOptions,
+    encrypted: bool,
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
-    check_creation_options(inputs, options, limits, cancel)?;
+    check_creation_options(inputs, options, encrypted, limits, cancel)?;
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
         CreateFormat::Stream(_) => super::stream::new_stream_destination(destination).map(|_| ()),

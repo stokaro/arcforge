@@ -208,7 +208,17 @@ impl RarWriteOptions {
     pub fn warning(&self) -> Option<&'static str> {
         (self.version == RarVersion::Rar4 && self.solid_stream()).then_some(SOLID_RAR4_WARNING)
     }
+
+    /// Why these options cannot be written with a password, when they
+    /// cannot: rars writes no encrypted RAR 4 volume set.
+    pub fn encryption_problem(&self, encrypted: bool) -> Option<&'static str> {
+        (encrypted && self.version == RarVersion::Rar4 && self.volume_size.is_some())
+            .then_some(RAR4_ENCRYPTED_VOLUMES)
+    }
 }
+
+/// Why a RAR 4 volume set is not written with a password.
+pub const RAR4_ENCRYPTED_VOLUMES: &str = "ArcForge writes encrypted volume sets in RAR 5 only. Choose RAR 5, one file instead of volumes, or no password.";
 
 const CREATE_RULES: &[MetadataRule] = &[
     MetadataRule {
@@ -281,15 +291,16 @@ pub const RAR_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
     }],
 );
 
-/// Check a confirmed plan and the RAR options before choosing an output.
+/// Check a confirmed plan and the RAR options before choosing an output;
+/// `encrypted` says whether a password will be given.
 pub fn check_rar_creation(
     inputs: &NewArchiveInputs,
     options: &RarWriteOptions,
+    encrypted: bool,
     skip_problems: bool,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
-    // Whether the archive is encrypted is known when it is written.
-    planned(inputs, options, false, skip_problems, cancel).map(|_| ())
+    planned(inputs, options, encrypted, skip_problems, cancel).map(|_| ())
 }
 
 pub(in crate::archive) fn new_rar_destination(
@@ -396,11 +407,8 @@ fn planned<'a>(
                 "a RAR volume must hold at least one byte".into(),
             ));
         }
-        if options.version == RarVersion::Rar4 && encrypted {
-            return Err(ArchiveError::Unsupported(
-                "ArcForge writes encrypted volume sets in RAR 5 only; choose RAR 5, or one file"
-                    .into(),
-            ));
+        if let Some(problem) = options.encryption_problem(encrypted) {
+            return Err(ArchiveError::Unsupported(problem.into()));
         }
     }
     if !skip_problems
@@ -1021,11 +1029,19 @@ fn create_volumes(
         return Err(error);
     }
     cancel.check()?;
-    written.map_err(|error| match map_error(&error, None) {
-        ArchiveError::InvalidArchive(message) => ArchiveError::Io(format!(
-            "the RAR volume set could not be written: {message}"
-        )),
-        other => other,
+    written.map_err(|error| {
+        // rars says so only in its message.
+        if let rars::Error::InvalidArgument(message) = error.root_cause()
+            && message.contains("volume size is too small")
+        {
+            return ArchiveError::VolumeTooSmall { volume_size };
+        }
+        match map_error(&error, None) {
+            ArchiveError::InvalidArchive(message) => ArchiveError::Io(format!(
+                "the RAR volume set could not be written: {message}"
+            )),
+            other => other,
+        }
     })?;
     let mut staged = sink.volumes;
     let expected = expected_files(&planned, &shared, cancel)?;

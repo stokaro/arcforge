@@ -107,8 +107,15 @@ fn combined(request: &Request, output: &Path) -> Output {
     let plan = sources.preview();
     let summary = plan.summary();
     if request.dry_run {
-        let blocked =
-            check_creation(&sources, output, &request.options, &request.limits, &cancel).err();
+        let blocked = check_creation(
+            &sources,
+            output,
+            &request.options,
+            request.password != PasswordSource::None,
+            &request.limits,
+            &cancel,
+        )
+        .err();
         // The plan maps each input to ZIP metadata. A stream stores only
         // data and a RAR archive keeps its own fields, so their policies say
         // what is kept instead.
@@ -561,12 +568,16 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     "--solid needs --level 1 to 5; level 0 stores each file as it is".into(),
                 );
             }
-            options.format = CreateFormat::Rar(RarWriteOptions {
+            let rar = RarWriteOptions {
                 version,
                 level,
                 solid,
                 volume_size,
-            });
+            };
+            if let Some(problem) = rar.encryption_problem(password != PasswordSource::None) {
+                return Err(problem.trim_end_matches('.').to_owned());
+            }
+            options.format = CreateFormat::Rar(rar);
         }
         Some(Requested::Stream(stream)) => {
             if stored.is_some() || size {
