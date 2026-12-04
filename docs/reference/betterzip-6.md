@@ -375,7 +375,18 @@ platform's own save prompt rather than one shared layout.
   verifies that the installed Breeze review closes at expiry, restores
   keyboard focus, retains the staged rename and original ZIP, and permits
   a successful retry.
-- macOS keeps rfd's AppKit sheet, which already follows the HIG.
+- macOS keeps rfd's AppKit sheet, which already follows the HIG. Reviews
+  that need a scrolling list use ArcForge's own `NSAlert` sheet. When the
+  choice loses data, such as Replace File in a save review, Cancel is the
+  default button, as in the save panel's own replace confirmation (#434).
+  `NSAlert` gives Return to its first button and Escape to a button titled
+  Cancel, so a Cancel added first got only Escape and the sheet had no
+  default button. ArcForge gives that Cancel Return, which makes it the
+  window's default button with the accent fill at the trailing edge, and
+  answers Escape and Command-period in that sheet with Cancel through a
+  key monitor, since a button has one key equivalent. Capture scene 76
+  presses Escape in the sheet and scene 77 checks that the save was
+  canceled.
 
 ### Context menus — 2026-11-29
 
@@ -539,6 +550,22 @@ item types. The card uses the workspace renderer and its selectable, accessible
 labels. [Inspector captures](../../screenshots/inspector-property-layout/README.md) ·
 [Windows content layout](https://learn.microsoft.com/en-us/windows/uwp/design/basics/content-basics) ·
 [GNOME boxed lists](https://developer.gnome.org/hig/patterns/containers/boxed-lists.html)
+
+**File tab height (#435).** For a file with a preview, the File tab gives the
+preview up to half of the height below the filename. When the rest cannot hold
+the card and the closed Filename and archive metadata header, the property
+rows shrink from 36 points to a compact height before the preview gets less
+than half. The preview never gets less than its summary line, four text lines
+and a scroll bar; below that the tab scrolls. The compact row is 28 points on
+macOS and Linux and 22 px on Windows, where property lists are denser: the
+Details tab of a file's Properties dialog is a report-mode list view with one
+line of Segoe UI per row. In the 960 × 671 Windows window the 28 px rows left
+the preview about three lines, the last one clipped, and put the header out
+of view. Shrinking only the
+Windows rows was chosen over a smaller half for the preview, which would
+shrink it at every size, and over moving the properties to the Info tab, which
+would split one file's facts across two tabs. The macOS and Linux layouts at
+1280 × 800 do not change, because their preview stays above the floor.
 
 **Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.
@@ -827,7 +854,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Loading / filtered / error | Reference evidence per state, OpenZip where unclear | Clear status, stable selection and focus, honest action availability | Expanded visual inventory across all OS families |
 | Archive comment | [Comments](https://macitbetter.com/library/betterzip/docs/comments/) | With nothing selected, the inspector shows an editable archive comment; a draft offers Cancel and Save, and Save stages the comment for the next archive save, as BetterZip's normal (non-direct) mode does. Written as UTF-8. [Native capture](../../screenshots/zip-archive-comment/README.md) | BetterZip edits the comment in an overlay at the bottom of the preview sidebar; ArcForge uses an inline field in the inspector. Entry comments stay read-only in both |
 | Delete / Undo / Save / Save As | [Delete](https://macitbetter.com/library/betterzip/docs/delete/) and [staged document mode](https://macitbetter.com/library/betterzip/docs/) | Delete updates the classic ZIP workspace and creates an undo step. The toolbar Save button and File > Save (Command-S) replace the opened archive after verification; Save As (Shift-Command-S) uses the system file panel, which confirms an existing name. A source changed by another application is not overwritten; the status bar offers Reopen. macOS uses AppKit menu actions and the window's document-edited indicator. Leaving staged edits asks Save, Don't Save or Cancel in the standard AppKit document alert sheet; File > Revert to Saved reloads after a confirmation. [Native captures](../../screenshots/zip-save-transaction/README.md); [unsaved-changes alert](../../screenshots/zip-document-lifecycle/README.md) | Delete with Filter, save settings and external-editor round trips |
-| Password / encryption | Owner's New password sheet | Reference inventory only; no password or encryption support is advertised | Provider support, password handling and matching native confirmation/error states are planned |
+| Password / encryption | Owner's New password sheet | Encrypted RAR archives ask for a session password in the platform's own prompt (an AppKit sheet with secure fields, a Win32 password dialog, the GTK or KDE helper), and ask again after a wrong one. New Archive's Password… types a new password twice, with Password and Verify fields on macOS as in the reference sheet. ArcForge keeps no password manager and no master password: the password lives only as long as the document | Remembered passwords in the OS credential store, passphrase suggestions and a reveal toggle are planned (#49) |
 | Save / extract presets | Owner's Settings → Presets and Extract menu | Reference inventory and disabled planned actions only | Preset model, editor, defaults and supported options are planned; visible names/options do not imply implementation |
 | Finder compression menu | Owner's Finder `Docs` scene | External integration reference; not part of the archive workspace implementation | Finder extension, selected-file dispatch, compression presets and creation/collection workflows are planned |
 | Native archive hierarchy preview | Owner's Quick Look scene | The [shared bounded hierarchy model](../native-preview-model.md) preserves record identities, hidden-item counts and provider-specific payload availability. [#13](https://github.com/stokaro/arcforge/issues/13) specifies the consuming Quick Look and Explorer adapters | Native extensions, packaging, activation, lifecycle and actual host execution remain planned; a preview pane is not an Explorer namespace extension |

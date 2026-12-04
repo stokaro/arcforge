@@ -11,6 +11,10 @@ repository.workspace = true
 arcforge-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+arcforge-platform-fs.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 cap-fs-ext.workspace = true

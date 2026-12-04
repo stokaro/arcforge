@@ -12,6 +12,8 @@ mod macos;
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
+pub use macos::ask_password;
+#[cfg(target_os = "macos")]
 pub use macos::{
     NativeShell, disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
     generic_file_icon, persistent_scrollbars, reduce_motion, review_inputs,
@@ -28,6 +30,58 @@ pub struct InputReview<'a> {
     pub cancel_is_default: bool,
     pub warning: bool,
     pub close_requested: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+/// A document sheet asking for an archive password: an alert with a secure
+/// text field, and a second one when a new password must be typed twice.
+/// [`ask_password`] shows it.
+#[cfg(target_os = "macos")]
+pub struct PasswordPrompt<'a> {
+    /// The alert's message text.
+    pub heading: &'a str,
+    /// The alert's informative text.
+    pub detail: &'a str,
+    /// The placeholder and accessibility label of the password field.
+    pub field: &'a str,
+    /// For a new password: the placeholder and accessibility label of a
+    /// second secure field below the first.
+    pub confirm: Option<&'a str>,
+    /// The default button, chosen by Return.
+    pub accept: &'a str,
+    /// The button chosen by Escape. Name it Cancel.
+    pub cancel: &'a str,
+    /// Asked again after a wrong password: the alert shows the warning style.
+    pub retry: bool,
+    /// Setting it ends the sheet with [`PasswordReply::Cancel`].
+    pub close_requested: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+/// How a [`PasswordPrompt`] ended. The text is read once the sheet has
+/// ended, and the fields are emptied before the alert is released.
+#[cfg(target_os = "macos")]
+pub enum PasswordReply {
+    /// The default button: the text typed, and the second field's when the
+    /// prompt asks for confirmation.
+    Typed {
+        password: String,
+        confirmation: Option<String>,
+    },
+    /// Cancel, Escape, or a close request.
+    Cancel,
+}
+
+#[cfg(target_os = "macos")]
+impl std::fmt::Debug for PasswordReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Typed { confirmation, .. } => f
+                .debug_struct("Typed")
+                .field("password", &"<redacted>")
+                .field("confirmation", &confirmation.as_ref().map(|_| "<redacted>"))
+                .finish(),
+            Self::Cancel => f.write_str("Cancel"),
+        }
+    }
 }
 
 /// An application Launch Services offers for a file type, as Finder's
@@ -497,10 +551,12 @@ impl std::error::Error for AttachError {}
 /// Identity of an alert sheet (not a file panel) attached to this shell's
 /// exact window.
 #[cfg(feature = "native-capture")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AlertSheetInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
+    /// The title of the sheet's default button, if it has one.
+    pub default_button: Option<String>,
 }
 
 /// Identity of a filesystem sheet attached to this shell's exact window.
@@ -538,6 +594,36 @@ mod tests {
     }
 
     #[test]
+    fn escape_and_command_period_cancel_a_sheet_whose_cancel_takes_return() {
+        use objc2_app_kit::NSEventModifierFlags as Flags;
+        for (characters, modifiers) in [
+            ("\u{1b}", Flags::empty()),
+            ("\u{1b}", Flags::CapsLock),
+            ("\u{1b}", Flags::Function),
+            (".", Flags::Command),
+            (".", Flags::Command | Flags::CapsLock),
+        ] {
+            assert!(
+                macos::cancels_dialog(characters, modifiers),
+                "{characters:?} {modifiers:?}"
+            );
+        }
+        for (characters, modifiers) in [
+            ("\r", Flags::empty()),
+            ("\u{1b}", Flags::Option),
+            ("\u{1b}", Flags::Command),
+            (".", Flags::empty()),
+            (".", Flags::Command | Flags::Shift),
+            ("w", Flags::Command),
+        ] {
+            assert!(
+                !macos::cancels_dialog(characters, modifiers),
+                "{characters:?} {modifiers:?}"
+            );
+        }
+    }
+
+    #[test]
     fn launch_services_lists_textedit_for_text_from_a_worker_thread() {
         let applications = std::thread::spawn(|| applications_for("notes.txt"))
             .join()
@@ -560,5 +646,44 @@ mod tests {
         );
         // Launch Services can recognize a basename without an extension.
         assert!(applications_for("Makefile").is_ok());
+    }
+
+    #[test]
+    fn password_reply_debug_never_shows_the_typed_text() {
+        let reply = PasswordReply::Typed {
+            password: "sentinel-macos-password".into(),
+            confirmation: Some("sentinel-macos-password".into()),
+        };
+        let debug = format!("{reply:?}");
+        assert!(!debug.contains("sentinel"), "{debug}");
+        assert_eq!(format!("{:?}", PasswordReply::Cancel), "Cancel");
+    }
+
+    #[test]
+    fn password_sheet_off_the_main_thread_fails_without_answering() {
+        let outcome = std::thread::spawn(|| {
+            let answered = std::rc::Rc::new(std::cell::Cell::new(false));
+            let flag = answered.clone();
+            // The handle is never read: the main-thread check comes first.
+            let parent = raw_window_handle::RawWindowHandle::AppKit(
+                raw_window_handle::AppKitWindowHandle::new(std::ptr::NonNull::dangling()),
+            );
+            let prompt = PasswordPrompt {
+                heading: "Enter the password",
+                detail: "",
+                field: "Password",
+                confirm: None,
+                accept: "OK",
+                cancel: "Cancel",
+                retry: false,
+                close_requested: None,
+            };
+            let result = ask_password(parent, prompt, move |_| flag.set(true));
+            (result, answered.get())
+        })
+        .join()
+        .unwrap();
+        assert!(outcome.0.is_err());
+        assert!(!outcome.1, "an error must not also answer");
     }
 }
