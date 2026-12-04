@@ -774,7 +774,7 @@ With `--json` every entry has `entry_id`, `name` and `result` from the table. A 
 
 `--expect` compares exactly one entry to a 64-digit hexadecimal digest. A match exits as the test of that entry would (0, or 11 for a listing from `--scan-entries`), and stdout is the entry's line whatever its path; with `--json`, `matches_expected` reports the comparison itself. A mismatch returns exit 4 and a `hash_mismatch` error with the expected and actual digest, and prints no list.
 
-Nothing is written, so a test has no limit on decoded bytes beyond each entry's declared size, which the provider enforces. Physical reads are limited to four times the archive's length plus 8 GiB, which only entries that overlap each other reach. There is no time limit: the user started the test, progress shows the entries and bytes checked, and Stop ends it. The source is revalidated through a final stream before the report is released. CRC32 detects accidental damage; a SHA-256 digest identifies bytes. Neither says who made the archive.
+Nothing is written, so a test has no limit on decoded bytes beyond each entry's declared size, which the provider enforces. Physical reads are limited to four times the archive's length plus 8 GiB, which only entries that overlap each other reach. For an `--inner` archive that length is the length of its private copy, not of the file it is in. There is no time limit: the user started the test, progress shows the entries and bytes checked, and Stop ends it. The source is revalidated through a final stream before the report is released. CRC32 detects accidental damage; a SHA-256 digest identifies bytes. Neither says who made the archive.
 
 ### CSV listing
 

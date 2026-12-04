@@ -630,6 +630,31 @@ fn a_failed_tar_attempt_leaves_the_rest_of_the_read_limit_to_the_stream() {
     assert!(read < 64 * 1024, "{read}");
 }
 
+/// A test of an archive inside another one reads its private copy, so
+/// its read limit follows the copy's length, not the enclosing file's
+/// (#458).
+#[test]
+fn a_test_of_an_inner_archive_is_sized_by_the_inner_archive() {
+    let folder = Folder::new();
+    // Zeros compress well: the inner archive is far larger than the file
+    // it is in.
+    let inner = zip(&[("zeros.bin", &vec![0_u8; 4 << 20])]);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    encoder.write_all(&inner).unwrap();
+    let outer_path = folder.write("inner.zip.gz", &encoder.finish().unwrap());
+    let budget = budget();
+    let parent = open(&outer_path, &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    let outer_length = fs::metadata(&outer_path).unwrap().len();
+    assert_eq!(parent.layer_len(), Some(outer_length));
+    assert_eq!(child.layer_len(), Some(inner.len() as u64));
+    assert!(inner.len() as u64 > 4 * outer_length);
+    assert_eq!(
+        crate::archive::test_limits_of(&child).max_read_bytes,
+        crate::archive::test_limits(inner.len() as u64).max_read_bytes
+    );
+}
+
 /// A header-encrypted RAR asks for its password; the attempt without it is
 /// charged its header reads, so the retry with the password opens under a
 /// script's read limit (#458).

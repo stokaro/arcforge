@@ -73,7 +73,7 @@ pub use inputs::{
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
-    test_limits,
+    test_limits, test_limits_of,
 };
 pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;
@@ -105,6 +105,7 @@ pub use zip_metadata::{
 };
 
 use std::fmt;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -334,6 +335,16 @@ impl ArchiveSnapshot {
     /// Original native path; the display/JSON path is never reopened instead.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The length of the bytes this archive is read from: the private copy
+    /// of an archive inside another one, or the file at [`Self::path`].
+    /// `None` when that file cannot be measured.
+    pub fn layer_len(&self) -> Option<u64> {
+        match &self.origin {
+            Some(origin) => Some(origin.source.len()),
+            None => fs::metadata(&self.path).ok().map(|metadata| metadata.len()),
+        }
     }
 
     pub fn capabilities(&self) -> &ArchiveCapabilities {

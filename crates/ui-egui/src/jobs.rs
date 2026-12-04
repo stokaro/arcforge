@@ -22,7 +22,7 @@ use arcforge_core::archive::{
     plan_new_archive_inputs, plan_new_folder, plan_portable_cleanup_with_progress,
     plan_rename_with_edits, preview_entry_payload, preview_extraction, project_names, reinterpret,
     revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
-    test_limits, validate_archive_comment,
+    test_limits_of, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -2223,8 +2223,6 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             hash_entry,
         } => {
             let snapshot = &document.snapshot;
-            // A file that cannot be measured fails when the test opens it.
-            let length = std::fs::metadata(snapshot.path()).map_or(0, |metadata| metadata.len());
             let (total_bytes, mode) = match hash_entry {
                 Some(id) => (
                     snapshot
@@ -2240,7 +2238,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                 snapshot,
                 &selection,
                 mode,
-                &test_limits(length),
+                &test_limits_of(snapshot),
                 &request.cancel,
                 &mut |step| {
                     // The progress channel carries extraction progress; a

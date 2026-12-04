@@ -12,7 +12,7 @@ use std::io::{self, Write};
 use arcforge_core::archive::{
     ArchiveError, ArchiveSnapshot, CancellationToken, ChecksumResult, EntryId, EntryVerdict,
     IntegrityMode, ListedChecksum, TestOutcome, TestReport, checksum_list, escape_display,
-    list_line, test_archive, test_limits, verify_checksums,
+    list_line, test_archive, test_limits_of, verify_checksums,
 };
 
 use crate::{Output, Remaining, archive_error};
@@ -40,9 +40,7 @@ fn limits(
     snapshot: &ArchiveSnapshot,
     remaining: Remaining,
 ) -> arcforge_core::archive::StreamLimits {
-    // A file that cannot be measured fails when the test opens it.
-    let length = std::fs::metadata(snapshot.path()).map_or(0, |metadata| metadata.len());
-    remaining.bound(test_limits(length))
+    remaining.bound(test_limits_of(snapshot))
 }
 
 /// Write the report to stdout and return the exit code, with `notes` for

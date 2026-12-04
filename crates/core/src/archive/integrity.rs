@@ -155,6 +155,14 @@ pub fn test_limits(archive_bytes: u64) -> StreamLimits {
     }
 }
 
+/// The stream limits for a test of `snapshot`, sized by the bytes it is
+/// read from: for an archive inside another one, its private copy, not the
+/// file it came from. A file that cannot be measured fails when the test
+/// opens it.
+pub fn test_limits_of(snapshot: &ArchiveSnapshot) -> StreamLimits {
+    test_limits(snapshot.layer_len().unwrap_or(0))
+}
+
 /// Read every selected entry (all entries when `selected` is empty) and
 /// report each one, going on past damaged entries. In Sha256 mode only
 /// files are read, and each verified file carries its digest.
