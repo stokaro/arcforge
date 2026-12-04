@@ -755,12 +755,22 @@ mod tests {
     /// what it is admitted for, with `resources` deciding the plan as a write
     /// would.
     fn default_job(level: u8, solid: bool, resources: &WriterResources) -> (CompressPlan, u64) {
+        tuned_job(level, solid, crate::CompressionTuning::default(), resources)
+    }
+
+    fn tuned_job(
+        level: u8,
+        solid: bool,
+        tuning: crate::CompressionTuning,
+        resources: &WriterResources,
+    ) -> (CompressPlan, u64) {
         let features = crate::FeatureSet {
             solid,
             ..crate::FeatureSet::default()
         };
         let options = super::super::WriterOptions::new(crate::ArchiveVersion::Rar50, features)
-            .with_compression_level(level);
+            .with_compression_level(level)
+            .with_tuning(tuning);
         let size = 1 << 30;
         let settings = super::super::compression_plan(
             options,
@@ -801,9 +811,10 @@ mod tests {
     }
 
     /// One thread's default budget admits the largest job a default plan makes,
-    /// level 5's at its fitted 16 MiB dictionary with filters searched, without
-    /// shrinking its dictionary, and reaches the routing threshold, so a
-    /// member is routed the same at every thread count.
+    /// level 5's at its fitted 8 MiB dictionary with filters searched, and
+    /// the 16 MiB one of rars's own level 5, without shrinking its
+    /// dictionary, and reaches the routing threshold, so a member is routed
+    /// the same at every thread count.
     #[test]
     fn the_one_thread_default_admits_every_default_job_and_routes_as_many_do() {
         let resources = WriterResources::with_default_planning(DEFAULT_WRITER_MEMORY_LIMIT);
@@ -812,11 +823,14 @@ mod tests {
             for solid in [false, true] {
                 let (settings, admission) = default_job(level, solid, &resources);
                 if level == 5 {
-                    assert_eq!(settings.dictionary_size, 16 * 1024 * 1024, "solid {solid}");
+                    assert_eq!(settings.dictionary_size, 8 * 1024 * 1024, "solid {solid}");
                 }
                 largest = largest.max((admission, level));
             }
         }
+        let (settings, admission) = tuned_job(5, false, crate::CompressionTuning::Rars, &resources);
+        assert_eq!(settings.dictionary_size, 16 * 1024 * 1024);
+        assert!(admission <= DEFAULT_WRITER_PLANNING_LIMIT);
         assert_eq!(largest.1, 5);
         assert!(largest.0 <= DEFAULT_WRITER_PLANNING_LIMIT);
         assert!(largest.0 <= DEFAULT_WRITER_MEMORY_LIMIT);
@@ -828,7 +842,10 @@ mod tests {
     #[test]
     fn one_default_thread_admits_a_level_5_job_unclamped() {
         let resources = WriterResources::with_default_planning(DEFAULT_WRITER_MEMORY_LIMIT);
-        let (settings, admission) = default_job(5, false, &resources);
+        let (settings, _) = default_job(5, false, &resources);
+        assert_eq!(settings.dictionary_size, 8 * 1024 * 1024);
+        // rars's own level 5 makes the larger job.
+        let (settings, admission) = tuned_job(5, false, crate::CompressionTuning::Rars, &resources);
         assert_eq!(settings.dictionary_size, 16 * 1024 * 1024);
         assert!(admission <= resources.memory_limit());
         let permit = resources

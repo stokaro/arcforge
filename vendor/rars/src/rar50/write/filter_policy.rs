@@ -284,14 +284,63 @@ pub(super) fn tuned_encode_options(
     dictionary_size: u64,
 ) -> Result<EncodeOptions> {
     let options = encode_options_for_level(level, dictionary_size)?;
-    let Some((candidates, nice, passes)) = rars_ladder_effort(resolved_level(level), tuning) else {
+    let level = resolved_level(level);
+    if let Some((candidates, nice, passes)) = rars_ladder_effort(level, tuning) {
+        let mut options = options
+            .with_nice_match_length(nice)
+            .with_parse_passes(passes);
+        options.max_match_candidates = candidates;
+        return Ok(options);
+    }
+    let Some(effort) = rar_like_effort(level, tuning) else {
         return Ok(options);
     };
     let mut options = options
-        .with_nice_match_length(nice)
-        .with_parse_passes(passes);
-    options.max_match_candidates = candidates;
+        .with_nice_match_length(effort.nice)
+        .with_parse_passes(effort.passes)
+        .with_tree_impatience(effort.impatience);
+    options.max_match_candidates = effort.candidates;
     Ok(options)
+}
+
+/// How hard the optimal parse searches at a rar-like level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RarLikeEffort {
+    candidates: usize,
+    nice: usize,
+    passes: usize,
+    /// See [`EncodeOptions::tree_impatience`].
+    impatience: u8,
+}
+
+/// The search of the optimal parse at the rar-like levels 3 to 5, which
+/// take it in place of the ladder's own settings, or `None` elsewhere.
+///
+/// Measured on 68 MiB of text, random bytes, x86 code and small files against
+/// RAR 7.23 (ArcForge #403). Where RAR spends its time is on text and machine
+/// code, and it packs text smaller and code larger than rars does. The parse
+/// at these levels prices once, or twice at `-m5`, with flat prices on the
+/// first pass, and searches a tree that gives up early on positions whose
+/// matches stay short. That leaves text a little larger and code still
+/// smaller than RAR's, each level within 1% of RAR's size in all, in about
+/// RAR's time: 8 candidates and the hash-collision cutoff for `-m3`, 12
+/// candidates for `-m4`, 12 with a nice length of 128 and two passes for
+/// `-m5`. `-m3` also judges filters by byte statistics, as levels 1 and 2 do,
+/// and `-m4` and `-m5` by sample encodes, since they search past that depth
+/// (see [`estimated_search`]); the measurement includes that.
+fn rar_like_effort(level: u8, tuning: CompressionTuning) -> Option<RarLikeEffort> {
+    let (candidates, nice, passes, impatience) = match (tuning, level) {
+        (CompressionTuning::Rars, _) | (_, 0..=2) => return None,
+        (_, 3) => (8, 32, 1, 2),
+        (_, 4) => (12, 64, 1, 1),
+        (_, _) => (12, 128, 2, 1),
+    };
+    Some(RarLikeEffort {
+        candidates,
+        nice,
+        passes,
+        impatience,
+    })
 }
 
 /// The candidates, nice length and passes of rars's own ladder at levels 3
@@ -353,6 +402,7 @@ fn fitted_dictionary_cap(level: u8, tuning: CompressionTuning) -> u64 {
         (_, 0..=2) => 1,
         (_, 3) => 4,
         (CompressionTuning::RarLike, 4) => 4,
+        (CompressionTuning::RarLike, _) => 8,
         (CompressionTuning::Rars, 4) => 8,
         _ => 16,
     };
@@ -1545,7 +1595,9 @@ mod run_search_tests {
         let policy = FilterPolicy::Explicit(crate::FilterSpec::whole(crate::FilterKind::Delta {
             channels: 1,
         }));
-        let options = encode_options_for_level(Some(3), 128 * 1024).unwrap();
+        // The archive below is written at the default tuning's level 3.
+        let options =
+            tuned_encode_options(Some(3), crate::CompressionTuning::default(), 128 * 1024).unwrap();
         let whole = super::super::plan::with_filter_search_bytes(SEARCH, || {
             encode_member_with_filter_policy_candidates_and_progress(
                 &data,
@@ -1763,16 +1815,47 @@ mod tuning_tests {
     }
 
     #[test]
-    fn the_rar_like_tuning_is_the_level_ladder_itself() {
+    fn the_rar_like_tuning_is_the_level_ladder_up_to_level_two() {
         for level in 0..=5 {
-            assert_eq!(
-                options(level, CompressionTuning::RarLike),
-                encode_options_for_level(Some(level), DICTIONARY).unwrap()
-            );
             assert_eq!(
                 options(level, CompressionTuning::default()),
                 options(level, CompressionTuning::RarLike)
             );
+        }
+        for level in 0..=2 {
+            assert_eq!(
+                options(level, CompressionTuning::RarLike),
+                encode_options_for_level(Some(level), DICTIONARY).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn the_rar_like_levels_three_to_five_search_like_rar() {
+        for (level, candidates, nice, passes, impatience, megabytes) in [
+            (3, 8, 32, 1, 2, 4),
+            (4, 12, 64, 1, 1, 4),
+            (5, 12, 128, 2, 1, 8),
+        ] {
+            let rar_like = options(level, CompressionTuning::RarLike);
+            assert!(rar_like.optimal_parse && rar_like.lazy_matching && !rar_like.greedy);
+            assert_eq!(rar_like.max_match_candidates, candidates, "level {level}");
+            assert_eq!(rar_like.nice_match_length, nice, "level {level}");
+            assert_eq!(rar_like.parse_passes, passes, "level {level}");
+            assert_eq!(rar_like.tree_impatience, impatience, "level {level}");
+            assert_eq!(
+                fitted_dictionary_cap(level, CompressionTuning::RarLike),
+                megabytes << 20
+            );
+            // Level 3 judges filters by byte statistics, 4 and 5 by sample
+            // encodes.
+            assert_eq!(estimated_search(rar_like), level == 3, "level {level}");
+            // rars's own levels search the whole cut and search deeper.
+            let rars = options(level, CompressionTuning::Rars);
+            assert_eq!(rars.tree_impatience, 0);
+            assert!(rar_like.max_match_candidates < rars.max_match_candidates);
+            assert!(rar_like.parse_passes <= rars.parse_passes);
+            assert!(rar_like.nice_match_length <= rars.nice_match_length);
         }
     }
 
