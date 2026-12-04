@@ -1,0 +1,35 @@
+{
+  "source": "9d3fe5f1ebd298bff4606f4ba4dcc5ae72ce8306",
+  "architecture": "aarch64",
+  "desktop": "GNOME",
+  "wayland_display": "arcforge-gnome-shell",
+  "status": "passed",
+  "settings_toplevels": [
+    {
+      "toplevel": "60",
+      "surface": "56"
+    },
+    {
+      "toplevel": "55",
+      "surface": "88"
+    }
+  ],
+  "toolbar_actions": [
+    "click"
+  ],
+  "settings_roles": {
+    "Text only": "radio button",
+    "Show Files": "check box",
+    "Restore defaults": "push button"
+  },
+  "label_actions": [
+    "click"
+  ],
+  "reopened_toolbar_actions": [
+    "click"
+  ],
+  "restore_actions": [
+    "click"
+  ],
+  "workspace_regained_keyboard_focus": true
+}

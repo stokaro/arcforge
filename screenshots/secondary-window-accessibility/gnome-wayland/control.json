@@ -1,0 +1,14 @@
+{
+  "source": "5a3b6b365af8184ee7182e9a671bf16663bcc7b6",
+  "architecture": "aarch64",
+  "desktop": "GNOME",
+  "wayland_display": "arcforge-gnome-shell",
+  "status": "control-confirmed",
+  "settings_toplevels": [
+    {
+      "toplevel": "51",
+      "surface": "56"
+    }
+  ],
+  "missing_toolbar_observed": true
+}

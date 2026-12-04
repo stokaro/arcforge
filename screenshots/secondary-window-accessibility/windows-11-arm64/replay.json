@@ -1,0 +1,281 @@
+{
+  "status": "captured",
+  "source": "910aefb1ed012abe73cef092c74ef6ff4e522915",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "stages": [
+    {
+      "dpi": 96,
+      "pixels": [
+        922,
+        642
+      ],
+      "name": "01-default-toolbar"
+    },
+    {
+      "dpi": 96,
+      "pixels": [
+        502,
+        532
+      ],
+      "name": "02-toolbar-settings"
+    },
+    {
+      "dpi": 96,
+      "pixels": [
+        502,
+        532
+      ],
+      "name": "03-customized-settings"
+    },
+    {
+      "dpi": 96,
+      "pixels": [
+        922,
+        642
+      ],
+      "name": "04-customized-live"
+    },
+    {
+      "dpi": 96,
+      "pixels": [
+        922,
+        673
+      ],
+      "name": "05-persisted-after-restart"
+    },
+    {
+      "dpi": 96,
+      "pixels": [
+        362,
+        332
+      ],
+      "name": "06-compact-settings"
+    },
+    {
+      "dpi": 96,
+      "pixels": [
+        922,
+        673
+      ],
+      "name": "07-restored-toolbar"
+    }
+  ],
+  "reason": null,
+  "compact_client": [
+    360,
+    300
+  ],
+  "settings_actions": [
+    {
+      "name": "Toolbar",
+      "pattern": "Toggle"
+    },
+    {
+      "name": "Toolbar",
+      "pattern": "Toggle"
+    },
+    {
+      "name": "Restore defaults",
+      "pattern": "Invoke"
+    }
+  ],
+  "settings_uia_initial": {
+    "descendant_count": 10,
+    "controls": [
+      {
+        "enabled": true,
+        "role": "ControlType.Pane",
+        "offscreen": false,
+        "name": ""
+      },
+      {
+        "enabled": true,
+        "role": "ControlType.Button",
+        "offscreen": false,
+        "name": "General"
+      },
+      {
+        "enabled": true,
+        "role": "ControlType.Button",
+        "offscreen": false,
+        "name": "Toolbar"
+      },
+      {
+        "enabled": true,
+        "role": "ControlType.Text",
+        "offscreen": false,
+        "name": "Archive filename fallback"
+      },
+      {
+        "enabled": true,
+        "role": "ControlType.Text",
+        "offscreen": false,
+        "name": "Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata."
+      },
+      {
+        "enabled": false,
+        "role": "ControlType.ComboBox",
+        "offscreen": false,
+        "name": ""
+      },
+      {
+        "enabled": false,
+        "role": "ControlType.CheckBox",
+        "offscreen": false,
+        "name": "Recovery: ignore filename metadata"
+      },
+      {
+        "enabled": true,
+        "role": "ControlType.Text",
+        "offscreen": false,
+        "name": "Interpretation does not rewrite the source archive."
+      },
+      {
+        "enabled": true,
+        "role": "ControlType.Button",
+        "offscreen": false,
+        "name": "Command availability…"
+      },
+      {
+        "enabled": true,
+        "role": "ControlType.Button",
+        "offscreen": false,
+        "name": "Reset Workspace Settings…"
+      }
+    ],
+    "root_name": "ArcForge Settings"
+  },
+  "settings_control_types": {
+    "Restore defaults": "ControlType.Button",
+    "Toolbar": "ControlType.Button",
+    "Open": "ControlType.Button",
+    "Text only": "ControlType.RadioButton",
+    "Show Files": "ControlType.CheckBox"
+  },
+  "settings_uia": {
+    "descendant_count": 32,
+    "root_name": "ArcForge Settings",
+    "names": [
+      "",
+      "General",
+      "Toolbar",
+      "",
+      "Move up",
+      "Move down",
+      "Restore defaults",
+      "Button labels",
+      "Automatic",
+      "Icons only",
+      "Icons and text",
+      "Text only",
+      "Command",
+      "Show",
+      "Open",
+      "Show Open",
+      "Files",
+      "Show Files",
+      "Add files",
+      "Show Add files",
+      "Extract",
+      "Show Extract",
+      "Save changes",
+      "Show Save changes",
+      "Delete selected",
+      "Show Delete selected",
+      "View",
+      "Show View",
+      "Search archive",
+      "Show Search archive",
+      "Inspector",
+      "Show Inspector"
+    ]
+  },
+  "custom": {
+    "items": [
+      {
+        "id": "open",
+        "visible": true
+      },
+      {
+        "id": "files",
+        "visible": false
+      },
+      {
+        "id": "add",
+        "visible": true
+      },
+      {
+        "id": "extract",
+        "visible": true
+      },
+      {
+        "id": "save",
+        "visible": true
+      },
+      {
+        "id": "delete",
+        "visible": true
+      },
+      {
+        "id": "view",
+        "visible": true
+      },
+      {
+        "id": "search",
+        "visible": true
+      },
+      {
+        "id": "inspector",
+        "visible": true
+      }
+    ],
+    "labels": "text"
+  },
+  "reset_attempts": 1,
+  "reset": {
+    "items": [
+      {
+        "id": "files",
+        "visible": true
+      },
+      {
+        "id": "open",
+        "visible": true
+      },
+      {
+        "id": "add",
+        "visible": true
+      },
+      {
+        "id": "extract",
+        "visible": true
+      },
+      {
+        "id": "save",
+        "visible": true
+      },
+      {
+        "id": "delete",
+        "visible": true
+      },
+      {
+        "id": "view",
+        "visible": true
+      },
+      {
+        "id": "search",
+        "visible": true
+      },
+      {
+        "id": "inspector",
+        "visible": true
+      },
+      {
+        "id": "future-command",
+        "visible": true
+      }
+    ],
+    "labels": "automatic"
+  }
+}

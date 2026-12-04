@@ -564,26 +564,38 @@ impl NativeShell {
         use arcforge_platform_windows::{DesktopMenuBar, TitleBar};
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        if !std::mem::replace(&mut self.desktop_menu_attempted, true)
-            && let Ok(handle) = frame.window_handle()
-            && let RawWindowHandle::Win32(handle) = handle.as_raw()
-        {
-            let owner = handle.hwnd.get();
-            self.title_bar = TitleBar::attach(owner);
-            if self.title_bar.is_none() {
-                let repaint = context.clone();
-                self.desktop_menu =
-                    DesktopMenuBar::attach(owner, move || repaint.request_repaint());
+        let owner_window = || {
+            let handle = frame.window_handle().ok()?;
+            if let RawWindowHandle::Win32(handle) = handle.as_raw() {
+                Some(handle.hwnd.get())
+            } else {
+                None
             }
+        };
+        let mut attach_standard_menu = false;
+        if !std::mem::replace(&mut self.desktop_menu_attempted, true)
+            && let Some(owner) = owner_window()
+        {
+            self.title_bar = TitleBar::attach(owner);
+            attach_standard_menu = self.title_bar.is_none();
         }
         if let Some(band) = &self.title_bar {
-            let size = band.metrics();
-            let scale = context.pixels_per_point();
-            workspace.set_windows_title_bar(
-                size.height_px as f32 / scale,
-                size.caption_buttons_px as f32 / scale,
-            );
-            return;
+            if band.finish_startup_geometry(|| context.request_repaint()) {
+                let size = band.metrics();
+                let scale = context.pixels_per_point();
+                workspace.set_windows_title_bar(Some([
+                    size.height_px as f32 / scale,
+                    size.caption_buttons_px as f32 / scale,
+                ]));
+                return;
+            }
+            self.title_bar = None;
+            workspace.set_windows_title_bar(None);
+            attach_standard_menu = true;
+        }
+        if attach_standard_menu && let Some(owner) = owner_window() {
+            let repaint = context.clone();
+            self.desktop_menu = DesktopMenuBar::attach(owner, move || repaint.request_repaint());
         }
         let Some(bar) = &self.desktop_menu else {
             return;
