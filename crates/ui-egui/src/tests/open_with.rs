@@ -296,7 +296,7 @@ fn open_with_lists_the_default_first_below_open_and_opens_the_temporary_copy() {
         [("/apps/Zed".to_owned(), b"notes".to_vec())]
     );
     assert_eq!(workspace.status, "Opened notes.txt in Zed · Temporary copy");
-    assert_eq!(workspace.opened_files.len(), 1, "the copy is kept");
+    assert_eq!(workspace.temporary.copies().len(), 1, "the copy is kept");
 }
 
 #[test]
@@ -420,7 +420,7 @@ fn canceling_open_with_releases_the_temporary_copy_and_preserves_selection() {
     assert_eq!(chosen.lock().unwrap().as_slice(), [b"notes".to_vec()]);
     assert_eq!(workspace.selected, Some(entry));
     assert!(
-        workspace.opened_files.is_empty(),
+        workspace.temporary.copies().is_empty(),
         "dismissing the chooser without opening the file must release the temporary copy"
     );
     assert_eq!(workspace.status, "File open cancelled.");
@@ -468,10 +468,10 @@ fn an_unconfirmed_handoff_keeps_the_file_available_to_the_chosen_app() {
     workspace.service_native_picker(&NoNativeParent, &context);
     finish_job(&mut workspace);
 
-    let [copy] = workspace.opened_files.as_slice() else {
+    let [copy] = workspace.temporary.copies() else {
         panic!("keep the file when the chooser may already have handed it off");
     };
-    assert_eq!(fs::read(&copy.path).unwrap(), b"notes");
+    assert_eq!(fs::read(copy.path()).unwrap(), b"notes");
     assert_eq!(
         workspace.status,
         "Could not confirm opening notes.txt · Temporary copy kept"

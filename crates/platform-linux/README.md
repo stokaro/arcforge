@@ -54,7 +54,8 @@ Plasma's palette in System appearance and loads the corresponding Breeze
 scheme in ArcForge's Light or Dark appearance.
 
 Build it with CMake, a C++17 compiler, Qt Widgets 6.8 or later,
-KColorScheme 6.6 or later, and KWindowSystem 6.0 or later. Wayland needs
+KColorScheme 6.6 or later, KWindowSystem 6.0 or later, and KWidgetsAddons
+6.0 or later for the password prompt. Wayland needs
 external dialog modality from [KWindowSystem 6.14 or later](https://kde.org/announcements/frameworks/6/6.14.0/)
 or [Debian 13's patched 6.13.0 package](https://bugs.debian.org/1107346),
 plus the KWindowSystem Wayland plugin. A native Debian build detects
@@ -104,3 +105,29 @@ cmake -S crates/platform-linux/kde-alert -B target/kde-companion/build -G Ninja 
 cmake --build target/kde-companion/build
 cpack --config target/kde-companion/build/CPackConfig.cmake -B target/kde-companion/out
 ```
+
+## Archive password prompt
+
+ArcForge asks for an archive password (#49) through the same helpers as a
+document alert, in the same order. Under Plasma it tries the KDE companion,
+which shows KPasswordDialog, or KNewPasswordDialog for a new password, then
+`kdialog --password` or `kdialog --newpassword`. Elsewhere, and when those
+fail, the GTK helper shows the libadwaita message dialog with a
+`GtkPasswordEntry` under the body, plus a second entry to confirm a new
+password. The last fallback is a `zenity --forms` dialog with password
+fields. A prompt that ArcForge withdraws, for example because its document
+closed, is dismissed: a helper sees end-of-file on its standard input, and
+kdialog or zenity is ended.
+
+Both helpers take the alert options plus `--field=LABEL`, which makes the
+alert a password prompt. `--confirm=LABEL` adds the confirmation field and
+`--retry=yes` marks the field after a wrong password. No password is ever
+passed in. After the default response a helper prints the response ID and a
+line break, then the password and the confirmation, each followed by a NUL
+byte, so a pasted line break stays part of the password. After Cancel it
+prints only the ID and a line break. The text goes to standard output, a
+private pipe to ArcForge, and never to standard error. ArcForge reads it into
+a fixed buffer that is zeroed when dropped, and log lines about a failed
+prompt never quote that output. The helper processes keep their own copies
+of the text, in GTK or Qt strings, only until they exit, right after
+printing.

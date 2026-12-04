@@ -1091,8 +1091,7 @@ fn compare_descriptor(
             !variant.metadata_policies.is_empty(),
         ),
         (SupportFeature::SolidStreams, variant.solid_streams),
-        // Descriptors cannot declare this yet, so no record may offer it.
-        (SupportFeature::HeaderEncryption, false),
+        (SupportFeature::HeaderEncryption, variant.encrypted_headers),
     ];
     for (feature, declared) in features {
         let offered = record

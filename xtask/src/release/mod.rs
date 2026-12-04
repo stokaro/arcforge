@@ -831,8 +831,8 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                     != json!(["list", "info", "preview", "create", "extract", "test", "hash"])
                 || value["data"]["providers"][1]["write"] != true
                 // The RAR provider reads every RAR generation, creates RAR 4
-                // and RAR 5, and saves deletions, renames and the comment; it
-                // lists encrypted entries but cannot decrypt them yet (#49).
+                // and RAR 5, saves deletions, renames and the comment, and
+                // opens and creates encrypted archives with a password (#49).
                 || value["data"]["providers"][2]["name"] != "rars"
                 || value["data"]["providers"][2]["operations"]
                     != json!([
@@ -849,7 +849,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "hash"
                     ])
                 || value["data"]["providers"][2]["write"] != true
-                || value["data"]["providers"][2]["encrypted_content"] != false
+                || value["data"]["providers"][2]["encrypted_content"] != true
                 || value["data"]["providers"][3]["name"] != "sevenz-rust2"
                 || value["data"]["providers"][3]["operations"]
                     != json!(["list", "info", "preview", "create", "extract", "test", "hash"])

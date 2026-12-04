@@ -100,6 +100,124 @@ fn a_new_workspace_follows_the_system_appearance_as_it_changes() {
 }
 
 #[test]
+fn contrast_theme_recolors_the_workspace_and_restores_the_chosen_appearance() {
+    use egui::{Color32, Shape};
+
+    fn painted(shape: &Shape, fill: Color32) -> bool {
+        match shape {
+            Shape::Rect(rect) => rect.fill == fill && rect.rect.width() > 80.0,
+            Shape::Vec(shapes) => shapes.iter().any(|shape| painted(shape, fill)),
+            _ => false,
+        }
+    }
+
+    let fixture = Fixture::new(b"contrast-guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_appearance(Appearance::Light, &context);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    select_entry(&mut workspace, "contrast-guide.txt");
+    let standard = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    let standard_visuals = context.global_style().visuals.clone();
+
+    let contrast = SystemContrast {
+        window: Color32::from_rgb(28, 29, 34),
+        window_text: Color32::from_rgb(250, 245, 239),
+        control: Color32::from_rgb(39, 43, 45),
+        control_text: Color32::from_rgb(222, 230, 242),
+        selection: Color32::from_rgb(146, 249, 219),
+        selected_text: Color32::from_rgb(35, 29, 42),
+        disabled_text: Color32::from_rgb(162, 162, 162),
+        hyperlink: Color32::from_rgb(255, 215, 187),
+        caption_text: Color32::from_rgb(15, 20, 25),
+        inactive_caption_text: Color32::from_rgb(40, 35, 29),
+    };
+    workspace.set_system_contrast(Some(contrast));
+    let contrasted = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert_eq!(workspace.appearance(), Appearance::Light);
+    for fill in [contrast.window, contrast.selection] {
+        assert!(
+            contrasted
+                .shapes
+                .iter()
+                .any(|shape| painted(&shape.shape, fill))
+        );
+        assert!(
+            !standard
+                .shapes
+                .iter()
+                .any(|shape| painted(&shape.shape, fill))
+        );
+    }
+    let visuals = context.global_style().visuals.clone();
+    assert_eq!(visuals.text_color(), contrast.window_text);
+    assert_eq!(visuals.selection.stroke.color, contrast.selected_text);
+    assert_eq!(
+        visuals.widgets.inactive.fg_stroke.color,
+        contrast.control_text
+    );
+
+    use crate::appearance::ContrastScroll as _;
+    let scrollbar = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(320.0, 240.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+            egui::ScrollArea::vertical()
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                .max_height(160.0)
+                .show_contrasted(ui, |ui| {
+                    assert_eq!(ui.visuals().widgets.inactive.bg_fill, contrast.control);
+                    ui.add_space(400.0);
+                });
+            assert_eq!(ui.visuals().widgets.inactive.bg_fill, contrast.control);
+        },
+    );
+    assert!(scrollbar.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        Shape::Rect(rect) if rect.fill == contrast.window_text
+            && rect.rect.width() < 24.0 && rect.rect.height() > 25.0
+    )));
+
+    let mut query = String::new();
+    let input_id = egui::Id::unique("contrast-test-search");
+    context.memory_mut(|memory| memory.request_focus(input_id));
+    let search = context.run_ui(egui::RawInput::default(), |ui| {
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut query)
+                .id(input_id)
+                .text_color_opt(crate::appearance::editor_color(ui)),
+        );
+        assert!(response.has_focus());
+        crate::appearance::editor_outline(ui, &response);
+    });
+    assert!(search.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        Shape::Rect(rect) if rect.stroke == egui::Stroke::new(2.0, contrast.window_text)
+    )));
+
+    workspace.set_system_contrast(None);
+    let restored = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(
+        !restored
+            .shapes
+            .iter()
+            .any(|shape| painted(&shape.shape, contrast.selection))
+    );
+    let visuals = context.global_style().visuals.clone();
+    assert_eq!(visuals.panel_fill, standard_visuals.panel_fill);
+    assert_eq!(visuals.selection, standard_visuals.selection);
+    assert_eq!(visuals.text_color(), standard_visuals.text_color());
+    assert_eq!(workspace.appearance(), Appearance::Light);
+}
+
+#[test]
 fn a_chosen_appearance_reaches_the_window_and_survives_a_restart() {
     let folder = Folder::new();
     let context = egui::Context::default();

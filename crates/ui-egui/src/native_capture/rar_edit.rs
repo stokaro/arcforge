@@ -45,9 +45,10 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Scene 74's alert closes first. The RAR opens again, both edits are
-    /// staged through the ordinary commands, and the renamed file is
-    /// selected with its CRC-checked preview.
+    /// Scene 81's password prompt closes first, which the scene dispatch
+    /// waits for. The RAR opens again, both edits are staged through the
+    /// ordinary commands, and the renamed file is selected with its
+    /// CRC-checked preview.
     fn prepare_rar_staged_edit(
         &mut self,
         context: &egui::Context,
@@ -56,7 +57,6 @@ impl ArchiveWorkspace {
         if self.current.is_some() || self.open_failure.is_some() {
             return Ok(None);
         }
-        // The error scene 74 left stays until the open replaces it.
         let Some(document) = self
             .document
             .clone()
@@ -298,7 +298,9 @@ impl ArchiveWorkspace {
                 "{RAR_RENAMED_PATH} did not produce a CRC-checked text preview"
             ));
         }
-        Ok(self.capture_row_center(RAR_RENAMED_PATH).is_some())
+        // The File tab records its layout once the preview is drawn.
+        Ok(self.capture_row_center(RAR_RENAMED_PATH).is_some()
+            && (!self.uses_inspector_tabs() || self.capture_file_tab.is_some()))
     }
 
     fn rar_edit_record(
@@ -349,6 +351,7 @@ impl ArchiveWorkspace {
             preview_bytes,
             inspector_tab: self.inspector_tab,
             inspector_visible: self.show_inspector,
+            inspector_layout: self.capture_file_tab,
             comment: document.properties.comment.text.clone(),
             saved_status: self.capture_rar_saved_status.clone(),
             alert,

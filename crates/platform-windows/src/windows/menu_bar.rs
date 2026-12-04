@@ -8,7 +8,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyMenu, DrawMenuBar, HMENU, SetMenu, WM_COMMAND, WM_ENTERMENULOOP, WM_EXITMENULOOP,
-    WM_NCDESTROY,
+    WM_NCDESTROY, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
 };
 
 use super::{MenuImages, build_menu};
@@ -142,6 +142,7 @@ unsafe extern "system" fn on_owner_message(
         return 0;
     }
     match message {
+        WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (events.repaint)(),
         WM_ENTERMENULOOP => events.tracking.set(true),
         WM_EXITMENULOOP => {
             events.tracking.set(false);

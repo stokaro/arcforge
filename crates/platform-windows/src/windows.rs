@@ -1,15 +1,19 @@
-//! The audited Win32 boundary: the `TaskDialogIndirect` call, the popup
-//! menu calls, the message-only window that starts a menu, the thread
-//! timer that closes it, the uxtheme calls that choose the menus'
-//! appearance, and the shell's association handlers for Open with.
+//! The audited Win32 boundary: the `TaskDialogIndirect` call, the password
+//! dialog, the popup menu calls, the message-only window that starts a
+//! menu, the thread timer that closes it, the uxtheme calls that choose the
+//! menus' appearance, and the shell's association handlers for Open with.
 //!
 //! Every pointer in the configuration refers to a UTF-16 buffer or button
 //! array owned by this function's stack frame, which outlives the call.
 //! `TaskDialogIndirect` does not retain them after it returns.
 
+mod contrast;
 mod menu_bar;
+mod password;
 mod title_bar;
+pub use contrast::system_contrast_colors;
 pub use menu_bar::DesktopMenuBar;
+pub(crate) use password::ask_password;
 pub use title_bar::{TitleBar, TitleBarMetrics};
 
 use windows_sys::Win32::Foundation::HWND;
@@ -352,6 +356,7 @@ pub(super) fn set_menu_appearance(appearance: MenuAppearance) -> bool {
         )
     };
     let mode = match appearance {
+        MenuAppearance::System => 0,
         MenuAppearance::Light => FORCE_LIGHT,
         MenuAppearance::Dark => FORCE_DARK,
     };

@@ -376,7 +376,11 @@ fn cancellation(work: &Path) -> Result<Vec<Row>> {
     // 64 MiB keeps the uncanceled baseline short on slow runners.
     let write_input = work.join("write-input.txt");
     fs::write(&write_input, source::words(13, 64 << 20))?;
-    let mut builder = Builder::new(ArchiveVersion::Rar50).compression_level(Some(3));
+    // rars 0.13.2's own ladder, the default when this was recorded; the
+    // rar-like level 3 that is the default now is several times faster.
+    let mut builder = Builder::new(ArchiveVersion::Rar50)
+        .compression_level(Some(3))
+        .compression_tuning(rars::CompressionTuning::Rars);
     builder.add_path(&write_input, b"large.txt")?;
     let started = Instant::now();
     builder.write_to_path(&work.join("uncanceled.rar"), None)?;

@@ -1,0 +1,730 @@
+//! A temporary copy of one archive entry, for another application.
+
+use std::fmt;
+use std::io::{self, Read as _};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
+use cap_std::fs::{Dir, OpenOptions};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
+
+use super::session::{Session, write_atomic};
+use super::{HASH_LIMIT, RECORD_FORMAT, hex, now_ms, private};
+use crate::archive::{
+    ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMarkOutcome, EntryId, EntryKind,
+    ExtractionLimits, ExtractionSelection, ExtractionStatus, extract_archive, plan_extraction,
+};
+
+pub(super) const RECORD_FILE: &str = "copy.json";
+pub(super) const PAYLOAD_DIR: &str = "entry";
+
+/// The document a copy was made from, as the host numbers it. A host
+/// releases a document's sensitive copies when that document closes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CopyOrigin {
+    /// The host's number for the open document; it changes when another
+    /// document opens, not on reinterpretation or Revert.
+    pub document: u64,
+    /// The document generation the copy was read at.
+    pub generation: u64,
+}
+
+/// Whether a copy holds decrypted data.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Sensitivity {
+    Ordinary,
+    /// An entry of an encrypted archive: its content was encrypted, or the
+    /// archive's names and list of entries were.
+    Sensitive,
+}
+
+/// How a copy compares with what ArcForge wrote.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CopyState {
+    Unmodified,
+    /// Its size, modification time, file identity or SHA-256 differs, or
+    /// something else took its place.
+    Modified,
+    /// The file is gone; the other application moved or deleted it.
+    Missing,
+}
+
+/// The state of the payload when it was written.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct Written {
+    pub size: u64,
+    /// Nanoseconds since the Unix epoch.
+    pub modified: Option<u64>,
+    /// The volume and file number, which change when an editor saves by
+    /// replacing the file.
+    pub identity: Option<String>,
+    /// For a copy no larger than [`HASH_LIMIT`].
+    pub sha256: Option<String>,
+}
+
+/// `copy.json`: what recovery needs to know about one copy. It names the
+/// archive, the entry by its ID and the generation, never a password, and
+/// the entry's name only for an ordinary copy.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct CopyRecord {
+    pub format: u32,
+    pub sensitive: bool,
+    /// The archive's native path, in the settings file's reversible
+    /// platform-tagged form.
+    pub source: serde_json::Value,
+    /// The archive's metadata revision when the copy was made.
+    pub revision: String,
+    pub entry: EntryId,
+    /// The entry's display name, for an ordinary copy only.
+    pub name: Option<String>,
+    pub document: u64,
+    pub generation: u64,
+    /// Milliseconds since the Unix epoch.
+    pub created: u64,
+    pub written: Written,
+    /// Left on disk when its session ended, because it had changed.
+    #[serde(default)]
+    pub retained: bool,
+}
+
+/// Why a copy was not removed or moved.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RemoveFailure {
+    /// Another application has the file open, which Windows refuses.
+    Locked,
+    Failed(String),
+}
+
+impl RemoveFailure {
+    fn of(error: &io::Error) -> Self {
+        if private::locked(error) {
+            Self::Locked
+        } else {
+            Self::Failed(error.to_string())
+        }
+    }
+}
+
+/// A copy that was not removed; it is still owned and can be tried again.
+#[derive(Debug)]
+pub struct Unremoved {
+    pub copy: TemporaryCopy,
+    pub reason: RemoveFailure,
+}
+
+/// A copy that was not moved to where the user chose; it is still owned.
+#[derive(Debug)]
+pub struct Unkept {
+    pub copy: TemporaryCopy,
+    pub reason: RemoveFailure,
+}
+
+/// The outcome of [`TemporaryCopy::release`].
+#[derive(Debug)]
+pub enum Released {
+    /// Unmodified, or already gone; the folder is removed.
+    Removed,
+    /// Changed since it was written: ask before deleting it.
+    Changed(TemporaryCopy),
+    /// Unmodified, but its archive is no longer on disk, so this is the
+    /// only copy left: ask before deleting it.
+    SourceMissing(TemporaryCopy),
+    Unremoved(Unremoved),
+}
+
+/// A file ArcForge wrote for another application, in its session's private
+/// folder. Release it with [`Self::release`], [`Self::remove`],
+/// [`Self::keep_at`] or [`Self::retain`]. Dropped without a decision, an
+/// unmodified copy is removed and any other is retained for the next
+/// session's recovery scan.
+pub struct TemporaryCopy {
+    session: Arc<Session>,
+    directory: String,
+    details: Box<Details>,
+    open: bool,
+}
+
+struct Details {
+    /// The payload's path in the copy folder: `entry/<archive path>`.
+    relative: PathBuf,
+    path: PathBuf,
+    source: PathBuf,
+    record: CopyRecord,
+}
+
+impl fmt::Debug for TemporaryCopy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut debug = f.debug_struct("TemporaryCopy");
+        debug
+            .field("directory", &self.directory)
+            .field("sensitive", &self.details.record.sensitive);
+        if !self.details.record.sensitive {
+            debug.field("path", &self.details.path);
+        }
+        debug.finish_non_exhaustive()
+    }
+}
+
+impl Session {
+    /// Extract the regular file `entry` of `snapshot` into a new copy
+    /// folder of this session. `check` sees the entry's archive path before
+    /// anything is written and can refuse it. A copy of an encrypted entry,
+    /// or of any entry when the archive's names are encrypted, is
+    /// sensitive. A failed or canceled extraction leaves nothing behind;
+    /// where the partial folder cannot be removed, the error says so and the
+    /// session tries again when it ends.
+    pub fn copy_entry(
+        self: &Arc<Self>,
+        snapshot: &ArchiveSnapshot,
+        entry: EntryId,
+        origin: CopyOrigin,
+        cancel: &CancellationToken,
+        check: impl FnOnce(&Path) -> Result<(), ArchiveError>,
+    ) -> Result<(TemporaryCopy, DownloadMarkOutcome), ArchiveError> {
+        let selection = ExtractionSelection::ExactEntries(vec![entry]);
+        let limits = ExtractionLimits::default();
+        let plan = plan_extraction(snapshot, &selection, &limits, cancel)?;
+        let [planned] = plan.entries.as_slice() else {
+            return Err(ArchiveError::EntryNotFound(entry));
+        };
+        if planned.kind != EntryKind::File {
+            return Err(ArchiveError::Unsupported(
+                "only regular files can be opened in another app".into(),
+            ));
+        }
+        let archive_path = PathBuf::from(&planned.path);
+        check(&archive_path)?;
+        let listed = snapshot
+            .entry(entry)
+            .ok_or(ArchiveError::EntryNotFound(entry))?;
+        let sensitive = listed.encrypted || headers_encrypted(snapshot);
+        let name = (!sensitive).then(|| listed.name.display.clone());
+
+        let directory = self.next_copy_name();
+        let folder = private::create_private(self.dir(), self.path(), &directory)?;
+        let destination = self.path().join(&directory).join(PAYLOAD_DIR);
+        let outcome = extract_archive(
+            snapshot,
+            &selection,
+            &destination,
+            &limits,
+            cancel,
+            &mut |_| {},
+        );
+        let failure = match outcome {
+            Err(error) => Some(error),
+            Ok(report) => match report.status {
+                ExtractionStatus::Completed => {
+                    let relative = Path::new(PAYLOAD_DIR).join(&archive_path);
+                    match self.record(
+                        &folder, &directory, &relative, snapshot, entry, sensitive, name, origin,
+                    ) {
+                        Ok(record) => {
+                            self.hold(record.written.size);
+                            drop(folder);
+                            return Ok((
+                                TemporaryCopy {
+                                    session: Arc::clone(self),
+                                    details: Box::new(Details {
+                                        path: self.path().join(&directory).join(&relative),
+                                        relative,
+                                        source: snapshot.path().to_path_buf(),
+                                        record,
+                                    }),
+                                    directory,
+                                    open: true,
+                                },
+                                report.download_mark,
+                            ));
+                        }
+                        Err(error) => Some(ArchiveError::from(error)),
+                    }
+                }
+                ExtractionStatus::Cancelled => Some(ArchiveError::Cancelled),
+                ExtractionStatus::Failed => Some(
+                    report
+                        .error
+                        .unwrap_or_else(|| ArchiveError::Io("temporary extraction failed".into())),
+                ),
+            },
+        };
+        drop(folder);
+        let error =
+            failure.unwrap_or_else(|| ArchiveError::Io("temporary extraction failed".into()));
+        match self.dir().remove_dir_all(&directory) {
+            Ok(()) => Err(error),
+            Err(cleanup) => {
+                self.leave(directory);
+                Err(ArchiveError::Io(format!(
+                    "{error}. The partial temporary copy could not be removed ({cleanup}); ArcForge removes it when it quits"
+                )))
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &self,
+        folder: &Dir,
+        directory: &str,
+        relative: &Path,
+        snapshot: &ArchiveSnapshot,
+        entry: EntryId,
+        sensitive: bool,
+        name: Option<String>,
+        origin: CopyOrigin,
+    ) -> io::Result<CopyRecord> {
+        let written = observe(self.dir(), &Path::new(directory).join(relative), true)?;
+        let record = CopyRecord {
+            format: RECORD_FORMAT,
+            sensitive,
+            source: crate::settings::encode_native_path(snapshot.path()),
+            revision: snapshot.metadata_revision.clone(),
+            entry,
+            name,
+            document: origin.document,
+            generation: origin.generation,
+            created: now_ms(),
+            written,
+            retained: false,
+        };
+        let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
+        write_atomic(folder, RECORD_FILE, &bytes)?;
+        Ok(record)
+    }
+}
+
+/// Whether the archive's names and list of entries are encrypted.
+fn headers_encrypted(snapshot: &ArchiveSnapshot) -> bool {
+    snapshot.session.metadata_properties(None).header_encrypted == Some(true)
+}
+
+/// The state of the regular file at `relative` in `dir`, read through one
+/// handle that does not follow a final link. `hash` adds the SHA-256 of a
+/// file no larger than [`HASH_LIMIT`].
+pub(super) fn observe(dir: &Dir, relative: &Path, hash: bool) -> io::Result<Written> {
+    let file = dir
+        .open_with(
+            relative,
+            OpenOptions::new().read(true).follow(FollowSymlinks::No),
+        )?
+        .into_std();
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the temporary copy is not a regular file",
+        ));
+    }
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|elapsed| u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX));
+    let size = metadata.len();
+    let sha256 = if hash && size <= HASH_LIMIT {
+        Some(sha256(&file)?)
+    } else {
+        None
+    };
+    Ok(Written {
+        size,
+        modified,
+        identity: identity(&file, &metadata),
+        sha256,
+    })
+}
+
+#[cfg(unix)]
+fn identity(_file: &std::fs::File, metadata: &std::fs::Metadata) -> Option<String> {
+    use std::os::unix::fs::MetadataExt as _;
+    Some(format!("{}:{}", metadata.dev(), metadata.ino()))
+}
+
+#[cfg(windows)]
+fn identity(file: &std::fs::File, _metadata: &std::fs::Metadata) -> Option<String> {
+    let (volume, number) = arcforge_platform_fs::input_file_identity(file)
+        .ok()?
+        .parts();
+    Some(format!("{volume:x}:{}", hex(&number)))
+}
+
+pub(super) fn sha256(mut file: &std::fs::File) -> io::Result<String> {
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => digest.update(&buffer[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(hex(&digest.finalize()))
+}
+
+/// Compare a payload's state now with the state written. `hash` reads the
+/// file again when its size, time and identity agree.
+pub(super) fn compare(
+    dir: &Dir,
+    relative: &Path,
+    written: &Written,
+    hash: bool,
+) -> io::Result<CopyState> {
+    match dir.symlink_metadata(relative) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(CopyState::Missing),
+        Err(error) => return Err(error),
+        Ok(metadata) if private::is_link(&metadata) || !metadata.is_file() => {
+            return Ok(CopyState::Modified);
+        }
+        Ok(_) => {}
+    }
+    let now = observe(dir, relative, false)?;
+    if now.size != written.size
+        || now.modified != written.modified
+        || (written.identity.is_some() && now.identity != written.identity)
+    {
+        return Ok(CopyState::Modified);
+    }
+    if hash && let Some(expected) = &written.sha256 {
+        let file = dir
+            .open_with(
+                relative,
+                OpenOptions::new().read(true).follow(FollowSymlinks::No),
+            )?
+            .into_std();
+        if sha256(&file)? != *expected {
+            return Ok(CopyState::Modified);
+        }
+    }
+    Ok(CopyState::Unmodified)
+}
+
+impl TemporaryCopy {
+    /// The file to hand to the other application.
+    pub fn path(&self) -> &Path {
+        &self.details.path
+    }
+
+    pub fn sensitivity(&self) -> Sensitivity {
+        if self.details.record.sensitive {
+            Sensitivity::Sensitive
+        } else {
+            Sensitivity::Ordinary
+        }
+    }
+
+    pub fn origin(&self) -> CopyOrigin {
+        CopyOrigin {
+            document: self.details.record.document,
+            generation: self.details.record.generation,
+        }
+    }
+
+    /// The archive the copy was read from.
+    pub fn source(&self) -> &Path {
+        &self.details.source
+    }
+
+    /// The entry's ID in the snapshot it was read from.
+    pub fn entry(&self) -> EntryId {
+        self.details.record.entry
+    }
+
+    /// The size when it was written.
+    pub fn size(&self) -> u64 {
+        self.details.record.written.size
+    }
+
+    /// Move the copy's ownership to another document number, for an
+    /// archive that moved or was saved under another name.
+    pub fn set_document(&mut self, document: u64) {
+        self.details.record.document = document;
+    }
+
+    /// Whether the archive it was read from is still on disk.
+    pub fn source_present(&self) -> bool {
+        !matches!(
+            std::fs::symlink_metadata(&self.details.source),
+            Err(error) if error.kind() == io::ErrorKind::NotFound
+        )
+    }
+
+    fn payload(&self) -> PathBuf {
+        Path::new(&self.directory).join(&self.details.relative)
+    }
+
+    /// Compare the file with what was written: size, modification time,
+    /// file identity and, for a file up to 512 MiB, its SHA-256. Blocking.
+    pub fn state(&self) -> io::Result<CopyState> {
+        compare(
+            self.session.dir(),
+            &self.payload(),
+            &self.details.record.written,
+            true,
+        )
+    }
+
+    /// Remove an unmodified copy; hand back one that changed, or whose
+    /// archive is gone, for a decision. Blocking.
+    pub fn release(self) -> Released {
+        match self.state() {
+            Ok(CopyState::Modified) => Released::Changed(self),
+            Ok(CopyState::Unmodified) if !self.source_present() => Released::SourceMissing(self),
+            Ok(_) => match self.remove() {
+                Ok(()) => Released::Removed,
+                Err(unremoved) => Released::Unremoved(unremoved),
+            },
+            Err(error) => Released::Unremoved(Unremoved {
+                reason: RemoveFailure::of(&error),
+                copy: self,
+            }),
+        }
+    }
+
+    /// Remove the copy whatever its state. Blocking.
+    pub fn remove(mut self) -> Result<(), Unremoved> {
+        match self.remove_files() {
+            Ok(()) => Ok(()),
+            Err(reason) => Err(Unremoved { copy: self, reason }),
+        }
+    }
+
+    fn remove_files(&mut self) -> Result<(), RemoveFailure> {
+        let dir = self.session.dir();
+        // The payload goes first: if another application holds it, the
+        // record stays and the copy can still be recovered.
+        match dir.remove_file_or_symlink(self.payload()) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(RemoveFailure::of(&error)),
+        }
+        if dir.remove_dir_all(&self.directory).is_err() {
+            // Something the other application left beside the file, such
+            // as an editor's lock file. The copy itself is gone.
+            self.session.leave(self.directory.clone());
+        }
+        self.finish();
+        Ok(())
+    }
+
+    fn finish(&mut self) {
+        if self.open {
+            self.open = false;
+            self.session.release(self.details.record.written.size);
+        }
+    }
+
+    /// Move the copy to `destination`, which the user chose in the save
+    /// panel, replacing a file there. Across volumes the file is copied
+    /// next to the destination, flushed and renamed into place. Blocking.
+    pub fn keep_at(mut self, destination: &Path) -> Result<PathBuf, Unkept> {
+        let moved = match std::fs::rename(&self.details.path, destination) {
+            Err(error) if private::cross_device(&error) => {
+                copy_into_place(&self.details.path, destination)
+            }
+            result => result,
+        };
+        match moved {
+            Ok(()) => {
+                if self.session.dir().remove_dir_all(&self.directory).is_err() {
+                    self.session.leave(self.directory.clone());
+                }
+                self.finish();
+                Ok(destination.to_path_buf())
+            }
+            Err(error) => Err(Unkept {
+                reason: RemoveFailure::of(&error),
+                copy: self,
+            }),
+        }
+    }
+
+    /// Move the copy into `folder` under its own name, or a numbered one
+    /// such as `notes 2.txt` where that is taken. Nothing in `folder` is
+    /// replaced. Blocking.
+    pub fn keep_in(mut self, folder: &Path) -> Result<PathBuf, Unkept> {
+        let placed = self
+            .session
+            .dir()
+            .open_dir_nofollow(&self.directory)
+            .and_then(|copy_folder| {
+                let relative = self.details.relative.clone();
+                place_new(
+                    &copy_folder,
+                    &relative,
+                    &self.details.path,
+                    folder,
+                    Naming::Numbered,
+                )
+            });
+        match placed {
+            Ok(path) => {
+                if self.session.dir().remove_dir_all(&self.directory).is_err() {
+                    self.session.leave(self.directory.clone());
+                }
+                self.finish();
+                Ok(path)
+            }
+            Err(error) => Err(Unkept {
+                reason: RemoveFailure::of(&error),
+                copy: self,
+            }),
+        }
+    }
+
+    /// Leave the copy on disk for the next session's recovery scan.
+    pub fn retain(mut self) -> io::Result<()> {
+        self.retain_files()
+    }
+
+    fn retain_files(&mut self) -> io::Result<()> {
+        self.details.record.retained = true;
+        self.finish();
+        let folder = self.session.dir().open_dir_nofollow(&self.directory)?;
+        let bytes = serde_json::to_vec_pretty(&self.details.record).map_err(io::Error::other)?;
+        write_atomic(&folder, RECORD_FILE, &bytes)
+    }
+}
+
+impl Drop for TemporaryCopy {
+    fn drop(&mut self) {
+        if !self.open {
+            return;
+        }
+        // Without a decision, only what can be read again from the archive
+        // is removed. Size, time and identity decide; hashing a large file
+        // here could hold up the exit.
+        let removable = match compare(
+            self.session.dir(),
+            &self.payload(),
+            &self.details.record.written,
+            false,
+        ) {
+            Ok(CopyState::Missing) => true,
+            Ok(CopyState::Unmodified) => self.source_present(),
+            _ => false,
+        };
+        if removable {
+            if self.remove_files().is_err() {
+                self.session.leave(self.directory.clone());
+                self.finish();
+            }
+        } else if self.retain_files().is_err() {
+            self.finish();
+        }
+    }
+}
+
+/// Copy `source` beside `destination` under a temporary name, flush it and
+/// rename it over `destination`, then remove `source`.
+fn copy_into_place(source: &Path, destination: &Path) -> io::Result<()> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no folder to keep it in"))?;
+    let mut random = [0_u8; 8];
+    getrandom::fill(&mut random).map_err(io::Error::other)?;
+    let temporary = parent.join(format!(".arcforge-keep-{}", hex(&random)));
+    let copied = (|| {
+        let mut input = std::fs::File::open(source)?;
+        let mut output = std::fs::File::create_new(&temporary)?;
+        io::copy(&mut input, &mut output)?;
+        crate::durable::sync_all(&output)?;
+        drop(output);
+        std::fs::rename(&temporary, destination)
+    })();
+    if let Err(error) = copied {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    // The file is in place; a source that cannot be removed now goes with
+    // its folder, or when the session ends.
+    let _ = std::fs::remove_file(source);
+    Ok(())
+}
+
+/// How [`place_new`] names a file whose name is taken.
+#[derive(Clone, Copy)]
+pub(super) enum Naming {
+    /// `notes (recovered).txt`, `notes (recovered 2).txt`.
+    Recovered,
+    /// `notes 2.txt`, `notes 3.txt`, as the platform file managers do.
+    Numbered,
+}
+
+/// Move the regular file `relative` of `folder_dir`, whose path is
+/// `source`, into `destination` without replacing anything there. A hard
+/// link never replaces a file; across volumes the bytes go into a file
+/// created only if its name is free. The source is removed once the file
+/// is in place.
+pub(super) fn place_new(
+    folder_dir: &Dir,
+    relative: &Path,
+    source: &Path,
+    destination: &Path,
+    naming: Naming,
+) -> io::Result<PathBuf> {
+    let name = relative
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "the file has no name"))?;
+    for attempt in 0..100 {
+        let target = destination.join(candidate_name(name, attempt, naming));
+        let placed = match std::fs::hard_link(source, &target) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => copy_exclusive(folder_dir, relative, &target),
+            Ok(()) => Ok(()),
+        };
+        match placed {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+            Ok(()) => {
+                // The file is in place. A source another app still holds
+                // goes with its folder, or when the session ends.
+                let _ = folder_dir.remove_file(relative);
+                return Ok(target);
+            }
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "every free name for the file is taken",
+    ))
+}
+
+fn copy_exclusive(folder: &Dir, relative: &Path, target: &Path) -> io::Result<()> {
+    let mut input = folder
+        .open_with(
+            relative,
+            OpenOptions::new().read(true).follow(FollowSymlinks::No),
+        )?
+        .into_std();
+    let mut output = std::fs::File::create_new(target)?;
+    let copied = io::copy(&mut input, &mut output).and_then(|_| crate::durable::sync_all(&output));
+    if let Err(error) = copied {
+        drop(output);
+        let _ = std::fs::remove_file(target);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn candidate_name(name: &std::ffi::OsStr, attempt: usize, naming: Naming) -> std::ffi::OsString {
+    if attempt == 0 {
+        return name.to_owned();
+    }
+    let path = Path::new(name);
+    let stem = path.file_stem().unwrap_or(name);
+    let mut renamed = stem.to_owned();
+    renamed.push(match (naming, attempt) {
+        (Naming::Recovered, 1) => " (recovered)".to_owned(),
+        (Naming::Recovered, _) => format!(" (recovered {attempt})"),
+        (Naming::Numbered, _) => format!(" {}", attempt + 1),
+    });
+    if let Some(extension) = path.extension() {
+        renamed.push(".");
+        renamed.push(extension);
+    }
+    renamed
+}

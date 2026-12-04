@@ -393,7 +393,7 @@ fn run(args: &[String]) -> Result<()> {
     let environment = serde_json::json!({
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
-        "rars": "0.13.2 with ArcForge's changes (vendor/rars)",
+        "rars": "0.13.2+arcforge, the arcforge branch of stokaro/rars at the pinned commit",
         "tools": [&tools.rar, &tools.unrar, &tools.bsdtar, &tools.sevenzip],
     });
     corpus::write_json(&out.join("environment.json"), &environment)?;

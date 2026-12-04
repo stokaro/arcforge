@@ -1,6 +1,7 @@
 mod create;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod midnight_commander;
+mod password;
 mod portable_cleanup;
 mod rewrite_review;
 
@@ -18,17 +19,18 @@ use arcforge_core::archive::{
     FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
     IntegrityMode, InventoryError, ListedChecksum, ListingFormat, ListingLimits, ListingRequest,
     ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy,
-    MetadataScope, NameCandidateId, NameState, NewFolders, OutputAction, Placement, PlanSummary,
-    Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, StagedFiles, StreamLimits,
-    UpdateMode, archive_properties, container_listing, diagnose_open, entry_properties,
-    escape_display, export_entry, export_listing, extract_archive_with, open_archive,
-    parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
-    preview_archive_rewrite, preview_entry, preview_extraction, scan_entries, supports_zip_removal,
-    write_archive_inventory,
+    MetadataScope, NameCandidateId, NameState, NewFolders, OutputAction, PasswordStatus, Placement,
+    PlanSummary, Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, StagedFiles,
+    StreamLimits, UpdateMode, archive_properties, container_listing, diagnose_open,
+    entry_properties, escape_display, export_entry, export_listing, extract_archive_with,
+    open_archive_with_password, parse_checksum_list, plan_copy, plan_inputs, plan_move,
+    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry, preview_extraction,
+    scan_entries, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
 };
+use password::PasswordSource;
 
 const HELP: &str = "ArcForge command-line interface
 
@@ -57,8 +59,10 @@ Usage: arcforge-cli <command> [arguments]
                              Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
                              Brotli or lzip stream
   create [PATH...] --output 7Z --format 7z [--level N]
-  create [PATH...] --output RAR --format rar|rar4 [--level N] [--solid]
-                             Create a RAR 5 or RAR 4 archive
+  create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
+         [--ask-password | --password-stdin] [--encrypt-names]
+                             Create a RAR 5 or RAR 4 archive, encrypted with a password
+                             (AES-256 in RAR 5, AES-128 in RAR 4) when one is given
   portable-cleanup ZIP --dry-run [--output ZIP | --in-place]
   portable-cleanup ZIP (--output ZIP | --in-place) --expect-plan ID
                              Remove only the reviewed portable metadata artifacts
@@ -127,7 +131,9 @@ Options:
                              bzip2, xz, zstd, brotli or lzip
   --level N                  create: Deflate 1-9 (default 6); for a stream, the
                              format's range: gzip, zlib, bzip2 1-9; xz, lzip 0-6;
-                             zstd 1; brotli 0-11; RAR 0 (store) to 5 (default 3)
+                             zstd 1; brotli 0-11; RAR 0 (store) to 5 (default 3);
+                             RAR 5 also smallest, smaller than 5 and several
+                             times slower
   --solid                    create: compress RAR files as one stream
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
@@ -149,6 +155,13 @@ Options:
   --scan-entries             Read entries from their local headers when the ZIP's end or
                              directory is missing or damaged (list, info, preview, extract,
                              test, hash)
+  --ask-password             Ask at the terminal, without showing what is typed, for the
+                             password of an encrypted archive when it is needed; a wrong
+                             one is asked again, 3 tries in all. create: ask for a new
+                             password twice
+  --password-stdin           Read the password from the first line of standard input,
+                             which must be a pipe or a file
+  --encrypt-names            create: encrypt the list of entries too (RAR)
   --                         End options; use before an option-like archive path
 
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
@@ -161,7 +174,10 @@ Selected UTF-8 conversion requires --metadata-revision. Use --dry-run to inspect
 full name/comment effects, then the same options with --output to publish a new copy.
 Unmarked non-ASCII names use a visible provisional CP437 fallback. Filename choices
 do not change file contents or the archive. Preview is complete and CRC-checked;
-oversized entries, encrypted content and other compression methods are rejected.
+oversized entries, encrypted content without its password and other compression
+methods are rejected. A password is never taken from the command line or the
+environment; give it with --ask-password or --password-stdin. One password is used
+for the whole archive and tried once per entry.
 Extraction streams Stored/Deflate files with CRC verification. Names must be
 resolved; unsafe paths, collisions, symlinks and special files are rejected.
 --output must not exist. --into checks every output first and writes nothing
@@ -184,14 +200,18 @@ Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemen
 4 archive operation failed or cancelled. A file that does not open exits with
 5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
 (--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13
-(provider not available on this computer) and 14 (password rejected) are reserved
-for providers that can report them; none ships yet.
+(provider not available on this computer) is reserved for providers that can
+report it. 14: the password is wrong; in a format without a password check, such as
+RAR 4, the decrypted data failed its checksum, which damage would also cause. 15:
+the archive or an entry needs a password and none was given.
 test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
 nothing is damaged but some entries could not be checked (encrypted, unsupported,
 missing from the archive, or a listing from --scan-entries, which no directory
 confirms) or hash had to leave a path out of its list, and 12 when a limit
-stopped them first.
-No interactive prompts or stdin reads.
+stopped them first. An entry the password does not decrypt is reported as
+Wrong password, apart from Encrypted (no password given) and Damaged.
+No interactive prompts or stdin reads, except for the password that --ask-password
+or --password-stdin asks for.
 ";
 
 fn filename_encoding_names(allow_auto: bool) -> String {
@@ -418,6 +438,8 @@ struct ArchiveOptions {
     skip_problems: bool,
     /// Read the entries from their local headers (Scan for Entries).
     scan_entries: bool,
+    /// Where the password of an encrypted archive comes from.
+    password: PasswordSource,
 }
 
 fn archive_options(
@@ -470,6 +492,7 @@ fn archive_options(
     let mut mode = UpdateMode::AddReplace;
     let mut skip_problems = false;
     let mut scan_entries = false;
+    let mut password = PasswordSource::None;
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -531,6 +554,10 @@ fn archive_options(
             }
             if option == "--scan-entries" {
                 scan_entries = true;
+                continue;
+            }
+            if let Some(source) = PasswordSource::from_flag(option) {
+                password.choose(source)?;
                 continue;
             }
             if option == "--flat" {
@@ -1082,6 +1109,9 @@ fn archive_options(
     if let Some(file) = comment_file {
         archive_comment = Some(read_comment_file(&file)?);
     }
+    if scan_entries && password != PasswordSource::None {
+        return Err("--scan-entries reads ZIP headers and takes no password".into());
+    }
     let checksums = checksum_file
         .map(|file| read_checksum_file(&file))
         .transpose()?;
@@ -1114,6 +1144,7 @@ fn archive_options(
         mode,
         skip_problems,
         scan_entries,
+        password,
     })
 }
 
@@ -1435,15 +1466,16 @@ fn archive_operation(
     } else {
         &options.policy
     };
-    let opened = if options.scan_entries {
-        scan_entries(&options.path, opening_policy, &options.limits, &cancel)
+    let mut snapshot = if options.scan_entries {
+        match scan_entries(&options.path, opening_policy, &options.limits, &cancel) {
+            Ok(snapshot) => snapshot,
+            Err(error) => return archive_error(error, options.json),
+        }
     } else {
-        open_archive(&options.path, opening_policy, &options.limits, &cancel)
-    };
-    let mut snapshot = match opened {
-        Ok(snapshot) => snapshot,
-        Err(error) if options.scan_entries => return archive_error(error, options.json),
-        Err(error) => return open_failure(&options.path, error, options.json),
+        match open_with_password(operation, &options, opening_policy, &cancel) {
+            Ok(snapshot) => snapshot,
+            Err(output) => return output,
+        }
     };
     if options
         .metadata_revision
@@ -2493,6 +2525,24 @@ pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditR
         text.push_str(policy.summary);
         text.push('\n');
     }
+    let files = |count: usize| {
+        if count == 1 {
+            "1 kept file was".to_owned()
+        } else {
+            format!("{count} kept files were")
+        }
+    };
+    if report.retained_unverified > 0 {
+        text.push_str(&format!(
+            "{} copied without decoding, and the archive has no recovery record to check them against; Test checks them.\n",
+            files(report.retained_unverified)
+        ));
+    } else if report.retained_copied > 0 {
+        text.push_str(&format!(
+            "{} copied without decoding; the source's recovery record found no damage.\n",
+            files(report.retained_copied)
+        ));
+    }
     text.push_str(&warning_lines(&report.post_commit_warnings));
     text
 }
@@ -2518,6 +2568,112 @@ fn save_error(error: ArchiveError, json: bool) -> Output {
             }})
         ),
     }
+}
+
+/// Whether `operation` reads the data of entries, so an encrypted entry
+/// needs the password.
+const fn reads_entry_data(operation: ArchiveOperation) -> bool {
+    matches!(
+        operation,
+        ArchiveOperation::Preview
+            | ArchiveOperation::Extract
+            | ArchiveOperation::ExportEntry
+            | ArchiveOperation::Test
+            | ArchiveOperation::Hash
+    )
+}
+
+/// Open the archive with the password the flags provide. With
+/// `--ask-password` the terminal is asked when the headers are encrypted,
+/// or when an entry the operation reads is, and asked again after a wrong
+/// password, at most [`password::TERMINAL_ATTEMPTS`] times. Only the
+/// password typed is tried; nothing is guessed.
+fn open_with_password(
+    operation: ArchiveOperation,
+    options: &ArchiveOptions,
+    policy: &FilenamePolicy,
+    cancel: &CancellationToken,
+) -> Result<ArchiveSnapshot, Output> {
+    let name = options.path.file_name().map_or_else(
+        || options.path.to_string_lossy(),
+        |name| name.to_string_lossy(),
+    );
+    let prompt = format!("Password for “{}”: ", escape_display(&name));
+    let terminal = options.password == PasswordSource::Terminal;
+    let mut given = match options.password {
+        PasswordSource::Stdin => Some(password::read_stdin().map_err(|error| usage_error(&error))?),
+        PasswordSource::Terminal if !password::terminal_available() => {
+            return Err(usage_error(
+                "--ask-password needs a terminal; in a script use --password-stdin",
+            ));
+        }
+        _ => None,
+    };
+    let mut attempts = 0;
+    let snapshot = loop {
+        match open_archive_with_password(
+            &options.path,
+            policy,
+            &options.limits,
+            cancel,
+            given.as_ref(),
+        ) {
+            Ok(snapshot) => break snapshot,
+            Err(error)
+                if terminal
+                    && attempts < password::TERMINAL_ATTEMPTS
+                    && match &error {
+                        ArchiveError::PasswordRequired { .. } => given.is_none(),
+                        ArchiveError::WrongPassword { .. } => true,
+                        _ => false,
+                    } =>
+            {
+                if matches!(error, ArchiveError::WrongPassword { .. }) {
+                    let diagnosis = diagnose_open(&options.path, &error);
+                    password::say(&diagnosis.failure.summary(&name))
+                        .map_err(|error| usage_error(&error))?;
+                }
+                attempts += 1;
+                match password::ask(&prompt).map_err(|error| usage_error(&error))? {
+                    password::Typed::Password(typed) => given = Some(typed),
+                    password::Typed::Nothing => {
+                        return Err(open_failure(&options.path, error, options.json));
+                    }
+                }
+            }
+            Err(error) => return Err(open_failure(&options.path, error, options.json)),
+        }
+    };
+    if terminal
+        && reads_entry_data(operation)
+        && snapshot.password_status() == PasswordStatus::Missing
+    {
+        let mut wrong = None;
+        while attempts < password::TERMINAL_ATTEMPTS {
+            attempts += 1;
+            let password::Typed::Password(typed) =
+                password::ask(&prompt).map_err(|error| usage_error(&error))?
+            else {
+                // Cancelled: the operation reports each encrypted entry as
+                // needing the password.
+                return Ok(snapshot);
+            };
+            match snapshot.unlock(&typed, None, cancel) {
+                Ok(()) => return Ok(snapshot),
+                Err(error @ ArchiveError::WrongPassword { .. }) => {
+                    let diagnosis = diagnose_open(&options.path, &error);
+                    password::say(&diagnosis.failure.summary(&name))
+                        .map_err(|error| usage_error(&error))?;
+                    wrong = Some(error);
+                }
+                Err(error) => return Err(archive_error(error, options.json)),
+            }
+        }
+        if let Some(error) = wrong {
+            return Err(archive_error(error, options.json));
+        }
+    }
+    Ok(snapshot)
 }
 
 /// Say why the archive did not open, from its content, with an exit code
@@ -2549,6 +2705,9 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     if diagnosis.failure.can_scan() {
         text.push_str("Use --scan-entries to list and extract the entries that are there.\n");
     }
+    if let Some(hint) = password_hint(&error) {
+        text.push_str(hint);
+    }
     text.push_str(&format!(
         "Technical detail: {}\n",
         escape_display(&diagnosis.technical)
@@ -2560,21 +2719,43 @@ fn archive_error(error: ArchiveError, json: bool) -> Output {
     archive_error_with_warnings(error, json, &[])
 }
 
+/// How to give a password, for an error that needs one.
+fn password_hint(error: &ArchiveError) -> Option<&'static str> {
+    match error {
+        ArchiveError::PasswordRequired { .. } => {
+            Some("Give the password with --ask-password, or with --password-stdin in a script.\n")
+        }
+        _ => None,
+    }
+}
+
+/// The exit code for a failed archive operation: 14 for a wrong password,
+/// 15 for a password that was needed and not given, else 4.
+fn operation_exit_code(error: &ArchiveError) -> u8 {
+    match error {
+        ArchiveError::WrongPassword { .. } => 14,
+        ArchiveError::PasswordRequired { .. } => 15,
+        _ => 4,
+    }
+}
+
 fn archive_error_with_warnings(error: ArchiveError, json: bool, warnings: &[String]) -> Output {
+    let code = operation_exit_code(&error);
     let text = if json {
-        let mut data = serde_json::json!({"exit_code":4,"error":error});
+        let mut data = serde_json::json!({"exit_code":code,"error":error});
         if !warnings.is_empty() {
             data["warnings"] = serde_json::json!(warnings);
         }
         format!("{}\n", serde_json::json!({"kind":"error","data":data}))
     } else {
         format!(
-            "arcforge-cli: {}\n{}",
+            "arcforge-cli: {}\n{}{}",
             escape_display(&error.to_string()),
+            password_hint(&error).unwrap_or_default(),
             warning_lines(warnings)
         )
     };
-    Output { code: 4, text }
+    Output { code, text }
 }
 
 fn render_text(result: CommandResult) -> String {

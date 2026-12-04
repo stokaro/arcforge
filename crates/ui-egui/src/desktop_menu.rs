@@ -266,6 +266,13 @@ impl ArchiveWorkspace {
         let font = super::typography::regular(12.0 * scale);
         let enabled = !self.inline_filename_review();
         let focused = ui.input(|input| input.focused);
+        let caption_text = super::appearance::system_contrast(ui.ctx()).map(|colors| {
+            if focused {
+                colors.caption_text
+            } else {
+                colors.inactive_caption_text
+            }
+        });
         egui::Panel::top("windows_title_bar")
             .exact_size(height)
             .frame(egui::Frame::NONE)
@@ -286,6 +293,12 @@ impl ArchiveWorkspace {
                     vec2(menu_width, height),
                     Layout::left_to_right(Align::Center),
                     |ui| {
+                        if let Some(color) = caption_text {
+                            // Unframed headings sit on the DWM caption color.
+                            // Active and hovered buttons keep their Highlight pair.
+                            ui.visuals_mut().widgets.inactive.fg_stroke.color = color;
+                            ui.visuals_mut().widgets.noninteractive.fg_stroke.color = color;
+                        }
                         ui.spacing_mut().item_spacing.x = 2.0 * scale;
                         ui.add_space(6.0 * scale);
                         let button = |label: &str| {
@@ -357,11 +370,13 @@ impl ArchiveWorkspace {
                 let left = menu_right + 12.0 * scale;
                 let right = band.right() - caption_buttons - 8.0 * scale;
                 if right - left > 36.0 * scale {
-                    let color = if focused {
-                        ui.visuals().text_color()
-                    } else {
-                        ui.visuals().weak_text_color()
-                    };
+                    let color = caption_text.unwrap_or_else(|| {
+                        if focused {
+                            ui.visuals().text_color()
+                        } else {
+                            ui.visuals().weak_text_color()
+                        }
+                    });
                     let mut layout =
                         egui::text::LayoutJob::simple_singleline(title, font.clone(), color);
                     layout.wrap.max_width = right - left;

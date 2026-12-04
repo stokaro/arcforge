@@ -1,0 +1,7 @@
+[ 919962.943] zxdg_toplevel_decoration_v1#32.configure(2)
+[ 919962.951] xdg_toplevel#31.configure(0, 0, array[0])
+[ 920014.391] xdg_toplevel#31.configure(0, 0, array[0])
+[ 920021.179] xdg_toplevel#31.configure(1040, 700, array[4])
+[ 925817.606] xdg_toplevel#31.configure(1440, 832, array[8])
+[ 927004.684] xdg_toplevel#31.configure(1040, 700, array[4])
+[ 929608.485] xdg_toplevel#31.close()
