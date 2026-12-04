@@ -365,6 +365,34 @@ fn xz_filters_and_a_larger_dictionary_are_reviewed_first() {
         facts(StreamFormat::Xz, &saved).header.dictionary,
         Some(8 << 20)
     );
+
+    // Blocks of a set size, as xz -T writes them, become one block.
+    let mut raw = Raw::default();
+    raw.directory(Magic::Ustar, "docs/");
+    raw.file(
+        Magic::Ustar,
+        "docs/readme.txt",
+        b"hello tar
+",
+    );
+    raw.file(Magic::Ustar, "docs/big.bin", &vec![7; 64 << 10]);
+    let mut options = lzma_rust2::XzOptions::with_preset(1);
+    options.lzma_options.dict_size = 4096;
+    options.block_size = std::num::NonZeroU64::new(16 << 10);
+    let mut writer = lzma_rust2::XzWriter::new(Vec::new(), options).unwrap();
+    writer.write_all(&raw.end()).unwrap();
+    let source = writer.finish().unwrap();
+    let blocks = facts(StreamFormat::Xz, &source).header.xz_blocks.unwrap();
+    assert!(blocks > 1, "{blocks}");
+    let (review, saved) = review_and_save("blocks.tar.xz", &source);
+    assert_eq!(changes(&review), ["xz_blocks"]);
+    assert_eq!(
+        review.stream.as_ref().unwrap().changes[0].detail,
+        format!(
+            "The {blocks} XZ blocks become one, which xz cannot split between threads to decode."
+        )
+    );
+    assert_eq!(facts(StreamFormat::Xz, &saved).header.xz_blocks, Some(1));
 }
 
 #[test]

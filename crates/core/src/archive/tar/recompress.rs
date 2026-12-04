@@ -8,8 +8,8 @@
 //! other recorded property the save changes is listed in the review, which
 //! then asks before the save: a gzip header CRC, a header text cut short,
 //! several members, streams or frames written as one, Zstandard skippable
-//! frames, XZ filters, a larger dictionary, a zlib window, and a Zstandard
-//! window or content size.
+//! frames, XZ blocks written as one, XZ filters, a larger dictionary, a
+//! zlib window, and a Zstandard window or content size.
 
 use super::super::stream::{
     GzipFields, KeptHeader, MAX_KEPT_DICTIONARY, StreamFormat, StreamHeader, StreamWriteOptions,
@@ -198,6 +198,8 @@ pub(super) fn written_header(format: StreamFormat, level: u32, kept: &KeptHeader
             ),
             xz_filters: Some(vec![0x21]),
             dictionary: Some(dictionary),
+            // lzma-rust2 writes one block, without sizes in its header.
+            xz_blocks: Some(1),
             ..StreamHeader::default()
         },
         StreamFormat::Lzip => StreamHeader {
@@ -371,6 +373,16 @@ fn compare(
                 "The XZ filters change from {} to {}.",
                 names(source),
                 names(written)
+            ),
+        );
+    }
+    if let (Some(blocks), Some(1)) = (source.xz_blocks, written.xz_blocks)
+        && blocks > 1
+    {
+        review.change(
+            "xz_blocks",
+            format!(
+                "The {blocks} XZ blocks become one, which xz cannot split between threads to decode."
             ),
         );
     }

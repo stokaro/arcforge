@@ -97,6 +97,8 @@ pub(in crate::archive) struct StreamHeader {
     pub xz_filters: Option<Vec<u64>>,
     /// The LZMA2 dictionary of the first XZ block, or an lzip dictionary.
     pub dictionary: Option<u32>,
+    /// The blocks the XZ indexes record, in every stream.
+    pub xz_blocks: Option<u64>,
     /// The first Zstandard frame's descriptor byte, and its window byte
     /// when the frame has one.
     pub zstd: Option<(u8, Option<u8>)>,
@@ -1243,7 +1245,9 @@ pub fn read_facts(
                 facts.header.xz_filters = Some(block.filters);
                 facts.header.dictionary = block.dictionary;
             }
-            facts.size = xz_index_size(file, length, budget)?;
+            let index = xz_index_size(file, length, budget)?;
+            facts.size = index.map(|(size, _)| size);
+            facts.header.xz_blocks = index.map(|(_, blocks)| blocks);
         }
         StreamFormat::LzmaAlone => {
             if let Some((_, dictionary, size)) = lzma_header(&head) {
@@ -1503,7 +1507,9 @@ fn xz_integer(bytes: &[u8]) -> Option<(u64, usize)> {
 
 /// The uncompressed bytes and block bytes an XZ index records, when the
 /// index and its CRC32 are valid.
-fn xz_index_totals(index: &[u8]) -> Option<(u64, u64)> {
+/// The uncompressed size, the padded size of the blocks and the number
+/// of blocks one XZ index records.
+fn xz_index_totals(index: &[u8]) -> Option<(u64, u64, u64)> {
     let (body, crc) = index.split_at(index.len().checked_sub(4)?);
     if index.first() != Some(&0)
         || u32::from_le_bytes(crc.try_into().ok()?) != crc32fast::hash(body)
@@ -1526,11 +1532,16 @@ fn xz_index_totals(index: &[u8]) -> Option<(u64, u64)> {
     }
     // Up to three zero bytes pad the index to a multiple of four.
     let padding = body.get(at..)?;
-    (padding.len() < 4 && padding.iter().all(|&byte| byte == 0)).then_some((uncompressed, blocks))
+    (padding.len() < 4 && padding.iter().all(|&byte| byte == 0)).then_some((
+        uncompressed,
+        blocks,
+        records,
+    ))
 }
 
-/// The size the indexes of an XZ file record, walking its streams back
-/// from the end under the read budget, the deadline and cancellation.
+/// The size and the number of blocks the indexes of an XZ file record,
+/// walking its streams back from the end under the read budget, the
+/// deadline and cancellation.
 /// `None` when the structure is not as the format requires; decoding then
 /// reports what is wrong. Decoding also checks each index record against
 /// the block it describes.
@@ -1538,12 +1549,13 @@ fn xz_index_size(
     file: &mut (impl Read + Seek),
     length: u64,
     budget: &DecodeBudget<'_>,
-) -> Result<Option<u64>, StreamFailure> {
+) -> Result<Option<(u64, u64)>, StreamFailure> {
     if !length.is_multiple_of(4) {
         return Ok(None);
     }
     let mut end = length;
     let mut size = 0_u64;
+    let mut records = 0_u64;
     let mut streams = 0_u64;
     let mut reads = 0_u64;
     let mut chunk = vec![0; 4096];
@@ -1602,9 +1614,10 @@ fn xz_index_size(
         if !read_fact_bytes(file, index_start, &mut index, &mut reads, budget)? {
             return Ok(None);
         }
-        let Some((uncompressed, blocks)) = xz_index_totals(&index) else {
+        let Some((uncompressed, blocks, count)) = xz_index_totals(&index) else {
             return Ok(None);
         };
+        records = records.saturating_add(count);
         let Some(start) = index_start
             .checked_sub(blocks)
             .and_then(|start| start.checked_sub(12))
@@ -1632,5 +1645,5 @@ fn xz_index_size(
         }
         end = start;
     }
-    Ok(Some(size))
+    Ok(Some((size, records)))
 }

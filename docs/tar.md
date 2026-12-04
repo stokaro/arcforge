@@ -231,8 +231,8 @@ property the save changes is listed in the review before the save, in the
 desktop's save alert and in the CLI's `--dry-run` (text and JSON
 `stream.changes`), and the desktop asks before saving: a gzip header CRC-16
 or a header text over 1024 bytes, several gzip members, bzip2 or XZ streams
-or Zstandard frames written as one, Zstandard skippable frames, XZ filters
-other than LZMA2, a larger dictionary, a zlib window under 32 KiB, a
+or Zstandard frames written as one, XZ blocks written as one, Zstandard
+skippable frames, XZ filters other than LZMA2, a larger dictionary, a zlib window under 32 KiB, a
 Zstandard content size, and a Zstandard window other than the writer's
 128 KiB. XZ, lzip and Zstandard do not record their level, so the save uses
 the format's default (XZ and lzip 6 with the source's dictionary, Zstandard
