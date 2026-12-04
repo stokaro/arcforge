@@ -469,7 +469,10 @@ fn inspector_sha256_menu_takes_return_without_starting_rename() {
         .unwrap()
         .nodes
         .into_iter()
-        .find(|(_, node)| node.role() == Role::Button && node.label() == Some("CRC32 ▾"))
+        .find(|(_, node)| {
+            node.role() == Role::Button
+                && node.label().is_some_and(|label| label.starts_with("CRC32"))
+        })
         .expect("focusable checksum picker")
         .0;
     native_workspace_frame(

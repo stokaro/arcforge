@@ -8154,7 +8154,7 @@ impl ArchiveWorkspace {
         let controls = |ui: &mut egui::Ui| {
             let button = ui.add_enabled(
                 entry.is_some(),
-                egui::Button::new(format!("{} ▾", algorithm.label())),
+                egui::Button::new(algorithm.label()).right_text("▾"),
             );
             remember_checksum_focus(&button);
             if button.clicked() && !menu_open {
