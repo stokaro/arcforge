@@ -104,9 +104,12 @@ func captureWorkspace() throws {
     pause(0.5)
     let destination = output.appendingPathComponent("01-text-preview.png")
     try capture(destination, region: region)
-    let found = try recognized(destination).flatMap { $0.topCandidates(1) }.map(\.string)
-    try require(found.contains(where: { $0.contains("workspace guide") }),
-                "Missing the text preview in the rendered image")
+    let previewText = try recognized(destination).filter { $0.boundingBox.midX > 0.70 }
+        .compactMap { $0.topCandidates(1).first?.string }.joined()
+    let normalized = previewText.lowercased().filter { $0.isLetter || $0.isNumber }
+    try require(normalized.contains("guidetxt") && normalized.contains("crc32verified")
+                    && normalized.contains("thesourcearchivestaysunchanged"),
+                "Missing the text preview in the rendered inspector: \(previewText)")
     try FileManager.default.removeItem(at: check)
     let report: [String: Any] = [
         "platform": ProcessInfo.processInfo.operatingSystemVersionString, "appearance": "Light",
