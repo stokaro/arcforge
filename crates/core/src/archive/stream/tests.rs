@@ -559,6 +559,17 @@ fn open(path: &Path) -> Result<super::super::ArchiveSnapshot, ArchiveError> {
 }
 
 #[test]
+fn a_stream_open_says_how_many_bytes_it_read() {
+    let corpus = corpus();
+    let folder = Folder::new();
+    let bytes = &corpus.get("xz/two-streams.xz").bytes;
+    let snapshot = open(&folder.write("data.xz", bytes)).unwrap();
+    // The head, and the index walked back from the end, not the data.
+    let read = snapshot.bytes_read_opening().unwrap();
+    assert!(read > 0 && read <= bytes.len() as u64 * 2, "{read}");
+}
+
+#[test]
 fn a_stream_opens_as_one_file_named_after_the_compressed_file() {
     let corpus = corpus();
     let folder = Folder::new();

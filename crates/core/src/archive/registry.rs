@@ -266,6 +266,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         true
     }
 
+    /// How many bytes of the archive file the open read, when the provider
+    /// counts them, so a caller can charge them to a read limit it shares
+    /// between the open and what follows.
+    fn bytes_read_opening(&self) -> Option<u64> {
+        None
+    }
+
     fn begin_stream<'a>(
         &'a self,
         _policy: &'a FilenamePolicy,
@@ -1182,6 +1189,12 @@ impl ArchiveSnapshot {
     /// selection change, asks this first and offers Load Preview instead.
     pub fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
         self.session.preview_within(id, limits)
+    }
+
+    /// How many bytes of the archive file opening it read, or `None` when
+    /// its provider does not count them.
+    pub fn bytes_read_opening(&self) -> Option<u64> {
+        self.session.bytes_read_opening()
     }
 
     /// The limits a save of this archive honors when the caller asks for

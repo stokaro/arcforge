@@ -1279,3 +1279,12 @@ fn a_preview_says_beforehand_when_a_solid_member_before_it_is_too_large() {
         "{refused:?}"
     );
 }
+
+#[test]
+fn a_rar_open_says_how_many_bytes_it_read() {
+    let path = fixture("rar50/multifile.rar");
+    let length = fs::metadata(&path).unwrap().len();
+    let snapshot = open(&path).unwrap();
+    let read = snapshot.bytes_read_opening().unwrap();
+    assert!(read > 0 && read <= length * 2, "{read} of {length}");
+}

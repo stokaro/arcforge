@@ -15,7 +15,7 @@ use arcforge_core::archive::{
     list_line, test_archive, test_limits, verify_checksums,
 };
 
-use crate::{Output, archive_error};
+use crate::{Output, Remaining, archive_error};
 
 /// The exit codes of an outcome other than success.
 pub(crate) const DAMAGED: u8 = 10;
@@ -34,10 +34,15 @@ fn exit_code(outcome: TestOutcome) -> u8 {
     }
 }
 
-fn limits(snapshot: &ArchiveSnapshot) -> arcforge_core::archive::StreamLimits {
+/// The limits of a test, held to what the script's read and time limits
+/// left after the open.
+fn limits(
+    snapshot: &ArchiveSnapshot,
+    remaining: Remaining,
+) -> arcforge_core::archive::StreamLimits {
     // A file that cannot be measured fails when the test opens it.
     let length = std::fs::metadata(snapshot.path()).map_or(0, |metadata| metadata.len());
-    test_limits(length)
+    remaining.bound(test_limits(length))
 }
 
 /// Write the report to stdout and return the exit code, with `notes` for
@@ -139,11 +144,16 @@ pub(crate) fn summary(report: &TestReport) -> String {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the test and hash command, with what is left of its budget"
+)]
 pub(crate) fn report(
     snapshot: &ArchiveSnapshot,
     selected: &BTreeSet<EntryId>,
     mode: IntegrityMode,
     expected_sha256: Option<&str>,
+    remaining: Remaining,
     cancel: &CancellationToken,
     json: bool,
     stdout: &mut dyn Write,
@@ -152,7 +162,7 @@ pub(crate) fn report(
         snapshot,
         selected,
         mode,
-        &limits(snapshot),
+        &limits(snapshot, remaining),
         cancel,
         &mut |_| {},
     ) {
@@ -279,11 +289,18 @@ pub(crate) fn report(
 pub(crate) fn check(
     snapshot: &ArchiveSnapshot,
     listed: &[ListedChecksum],
+    remaining: Remaining,
     cancel: &CancellationToken,
     json: bool,
     stdout: &mut dyn Write,
 ) -> Output {
-    let report = match verify_checksums(snapshot, listed, &limits(snapshot), cancel, &mut |_| {}) {
+    let report = match verify_checksums(
+        snapshot,
+        listed,
+        &limits(snapshot, remaining),
+        cancel,
+        &mut |_| {},
+    ) {
         Ok(report) => report,
         Err(error) => return archive_error(error, json),
     };

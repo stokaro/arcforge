@@ -11,7 +11,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
@@ -119,13 +119,14 @@ Options:
   --max-entry-bytes N        Maximum uncompressed bytes per entry (create, edit, extract,
                              export-entry; extract and export-entry have no limit by default)
   --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, extract, export-entry)
-  --max-read-bytes N         Maximum physical archive read bytes (create, edit, extract, export-entry)
-  --time-limit-seconds N     Cooperative deadline (create, edit, extract, export-entry)
+  --max-read-bytes N         Maximum physical archive read bytes of the whole command
+  --time-limit-seconds N     Cooperative deadline of the whole command
                              A RAR edit has no limit, and the five options above do
                              not apply to it. Opening an archive has no entry, size,
                              read or time limit unless one of these sets it; every
                              command that opens an archive accepts --max-entries,
-                             --max-read-bytes and --time-limit-seconds
+                             --max-read-bytes and --time-limit-seconds, and the open
+                             and the work after it share one read and time budget
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment); a RAR 1.5
                              to 4 comment takes ASCII only
@@ -390,8 +391,55 @@ const STREAM_LIMIT_OPTIONS: [&str; 5] = [
 ];
 
 /// The limit options that bound opening the archive, which every command
-/// that opens one accepts.
+/// that opens one accepts. A read or time limit is one budget for the whole
+/// command: what the open used is gone for the operation that follows.
 const OPEN_LIMIT_OPTIONS: [&str; 3] = ["--max-entries", "--max-read-bytes", "--time-limit-seconds"];
+
+/// The read and time limits a script set, as one budget for the command.
+#[derive(Clone, Copy, Debug)]
+struct ScriptBudget {
+    started: Instant,
+    time: Option<Duration>,
+    read_bytes: Option<u64>,
+}
+
+/// What is left of a [`ScriptBudget`] once the archive is open.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Remaining {
+    pub time: Option<Duration>,
+    pub read_bytes: Option<u64>,
+}
+
+impl Remaining {
+    /// `limits` held to what is left: the smaller of each.
+    pub(crate) fn bound(self, mut limits: StreamLimits) -> StreamLimits {
+        if let Some(time) = self.time {
+            limits.operation_timeout = limits.operation_timeout.min(time);
+        }
+        if let Some(bytes) = self.read_bytes {
+            limits.max_read_bytes = limits.max_read_bytes.min(bytes);
+        }
+        limits
+    }
+}
+
+impl ScriptBudget {
+    /// What is left after an open of `snapshot`. A provider that does not
+    /// count what its open read is taken to have read the whole file once.
+    fn after_open(&self, snapshot: &ArchiveSnapshot) -> Remaining {
+        Remaining {
+            time: self
+                .time
+                .map(|time| time.saturating_sub(self.started.elapsed())),
+            read_bytes: self.read_bytes.map(|bytes| {
+                let opened = snapshot.bytes_read_opening().unwrap_or_else(|| {
+                    std::fs::metadata(snapshot.path()).map_or(bytes, |metadata| metadata.len())
+                });
+                bytes.saturating_sub(opened)
+            }),
+        }
+    }
+}
 
 fn set_stream_limit(limits: &mut StreamLimits, flag: &str, value: &OsStr) -> Result<(), String> {
     let number = value
@@ -429,6 +477,10 @@ struct ArchiveOptions {
     expected_rewrite: Option<String>,
     limits: ArchiveLimits,
     stream_limits: StreamLimits,
+    /// The read and time limits a script set for the whole command.
+    budget: ScriptBudget,
+    /// What is left of `budget` once the archive is open.
+    remaining: Remaining,
     format: ListingFormat,
     expected_sha256: Option<String>,
     /// The sha256sum list `hash --check` verifies.
@@ -455,6 +507,7 @@ fn archive_options(
     operation: ArchiveOperation,
     args: &[OsString],
 ) -> Result<ArchiveOptions, String> {
+    let started = Instant::now();
     let mut path = None;
     let mut json = matches!(
         operation,
@@ -855,7 +908,17 @@ fn archive_options(
         ));
     }
     // A limit a script sets bounds opening the archive too, so a commit and
-    // the archive it opened agree on the record count.
+    // the archive it opened agree on the record count. The read and time
+    // limits are one budget: the operation gets what the open left.
+    let budget = ScriptBudget {
+        started,
+        time: seen
+            .contains("--time-limit-seconds")
+            .then_some(stream_limits.operation_timeout),
+        read_bytes: seen
+            .contains("--max-read-bytes")
+            .then_some(stream_limits.max_read_bytes),
+    };
     if seen.contains("--max-entries") {
         limits.max_entries = stream_limits.max_entries;
     }
@@ -1148,6 +1211,8 @@ fn archive_options(
         expected_rewrite,
         limits,
         stream_limits,
+        budget,
+        remaining: Remaining::default(),
         format,
         expected_sha256,
         checksums,
@@ -1503,6 +1568,7 @@ fn archive_operation(
             Err(output) => return output,
         }
     };
+    options.charge_open(&snapshot);
     if options
         .metadata_revision
         .as_ref()
@@ -1821,6 +1887,7 @@ fn archive_operation(
         ArchiveOperation::Hash if options.checksums.is_some() => integrity::check(
             &snapshot,
             options.checksums.as_deref().unwrap_or_default(),
+            options.remaining,
             &cancel,
             options.json,
             stdout,
@@ -1834,6 +1901,7 @@ fn archive_operation(
                 IntegrityMode::Sha256
             },
             options.expected_sha256.as_deref(),
+            options.remaining,
             &cancel,
             options.json,
             stdout,
@@ -2571,6 +2639,20 @@ fn json_output(value: &impl serde::Serialize) -> Output {
 }
 
 impl ArchiveOptions {
+    /// Charge the open of `snapshot` to the script's budget: the operation
+    /// that follows gets only what is left of its read and time limits.
+    fn charge_open(&mut self, snapshot: &ArchiveSnapshot) {
+        self.remaining = self.budget.after_open(snapshot);
+        if let Some(time) = self.remaining.time {
+            self.limits.operation_timeout = time;
+            self.stream_limits.operation_timeout = time;
+        }
+        if let Some(bytes) = self.remaining.read_bytes {
+            self.limits.max_read_bytes = bytes;
+            self.stream_limits.max_read_bytes = bytes;
+        }
+    }
+
     fn has_save_target(&self) -> bool {
         self.output.is_some() || self.publication == Publication::ReplaceSource
     }

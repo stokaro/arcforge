@@ -154,6 +154,10 @@ impl ArchiveSession for Session {
             .map(drop)
     }
 
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
+    }
+
     fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
         if !self.recheck_within(limits) {
             return false;

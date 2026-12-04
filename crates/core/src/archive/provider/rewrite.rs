@@ -282,7 +282,7 @@ pub(super) fn rewrite(
         return Err(ArchiveError::SourceChanged);
     }
     let limits = StreamLimits {
-        max_read_bytes: metadata_limits.max_read_bytes - current.bytes_read,
+        max_read_bytes: metadata_limits.max_read_bytes - current.source.opened_read,
         operation_timeout: remaining_time(),
         ..limits.clone()
     };
@@ -1112,7 +1112,7 @@ fn rewrite_from_reader(
             )?;
         }
     }
-    reader.account_archive_reads(saved.bytes_read)?;
+    reader.account_archive_reads(saved.source.opened_read)?;
     let verify_limits = StreamLimits {
         max_read_bytes: limits.max_read_bytes - reader.bytes_read(),
         operation_timeout: reader.remaining_time(),

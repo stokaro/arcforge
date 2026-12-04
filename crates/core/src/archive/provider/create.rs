@@ -174,7 +174,7 @@ pub(in crate::archive) fn create_zip_at(
             .iter()
             .any(|record| creation_versions(record).needs_patch())
     {
-        remaining_reads = verification_remaining(remaining_reads, opened.bytes_read)?;
+        remaining_reads = verification_remaining(remaining_reads, opened.source.opened_read)?;
         // Normalize headers in the private stage bound to the discovered file.
         let mut patch = staging.open_file_to_patch(&identity, &opened.source.stamp)?;
         let file = patch.as_file_mut();
@@ -199,7 +199,8 @@ pub(in crate::archive) fn create_zip_at(
 
     let mut verifier_limits = limits.clone();
     verifier_limits.operation_timeout = remaining_time(started, limits)?;
-    verifier_limits.max_read_bytes = verification_remaining(remaining_reads, opened.bytes_read)?;
+    verifier_limits.max_read_bytes =
+        verification_remaining(remaining_reads, opened.source.opened_read)?;
     let verification_reads = verify_contents(
         &opened,
         &entries,

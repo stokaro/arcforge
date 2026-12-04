@@ -109,3 +109,54 @@ fn every_command_that_opens_an_archive_accepts_the_open_limits() {
         let _ = fs::remove_file(listing);
     }
 }
+
+#[test]
+fn a_read_limit_is_one_budget_for_the_open_and_the_extraction() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("many.zip");
+    write_many_entries(&path, 5_000, 0).unwrap();
+    // The fewest bytes an open alone needs: `list` does nothing after it.
+    let opens = |bytes: u64| {
+        cli("list", &path, &["--max-read-bytes", &bytes.to_string()])
+            .status
+            .success()
+    };
+    let (mut low, mut high) = (1_u64, 64 * 1024 * 1024);
+    assert!(opens(high));
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if opens(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    let open_bytes = low;
+    assert!(!opens(open_bytes - 1));
+
+    // With that cap the open fits, but nothing is left for the extraction,
+    // which the old double budget would have let read as much again.
+    let destination = fixture.0.join("out");
+    let limited = extract(
+        &path,
+        &destination,
+        &["--entry", "0", "--max-read-bytes", &open_bytes.to_string()],
+    );
+    let error = archive_failure(limited);
+    assert_eq!(error["data"]["error"]["kind"], "limit_exceeded");
+    let extracted = extract(
+        &path,
+        &destination,
+        &[
+            "--entry",
+            "0",
+            "--max-read-bytes",
+            &(open_bytes * 3).to_string(),
+        ],
+    );
+    assert!(
+        extracted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&extracted.stderr)
+    );
+}

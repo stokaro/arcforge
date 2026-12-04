@@ -214,6 +214,8 @@ struct SourceState {
     metadata_bytes: u64,
     footer: Footer,
     records: Vec<ProviderRecord>,
+    /// Bytes of the file the open read.
+    opened_read: u64,
 }
 
 impl SourceState {
@@ -354,7 +356,6 @@ impl SourceStamp {
 struct OpenedZip {
     source: SourceState,
     contents: ArchiveContents,
-    bytes_read: u64,
 }
 
 #[cfg(test)]
@@ -528,8 +529,8 @@ fn read_zip(
     let name_timeout = files.reader_mut().remaining_time();
     let (entries, compressed_size, uncompressed_size) =
         build_entries(&records, policy, cancel, name_timeout, progress)?;
+    let opened_read = files.reader_mut().bytes_read();
     Ok(OpenedZip {
-        bytes_read: files.reader_mut().bytes_read(),
         contents: ArchiveContents {
             entries,
             compressed_size,
@@ -546,6 +547,7 @@ fn read_zip(
             metadata_bytes,
             footer,
             records,
+            opened_read,
         },
     })
 }
@@ -658,6 +660,10 @@ impl ArchiveSession for SourceState {
 
     fn preview_within(&self, _entry: EntryId, limits: &ArchiveLimits) -> bool {
         self.recheck_within(limits)
+    }
+
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
     }
 
     fn preview(

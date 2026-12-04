@@ -332,3 +332,41 @@ fn a_zip_preview_says_beforehand_which_limits_its_recheck_would_pass() {
         );
     }
 }
+
+#[test]
+fn a_zip_open_and_a_scan_say_how_many_bytes_they_read() {
+    let file = TempArchive::new(b"");
+    write_many_entries(&file.path, 2_000, 0).unwrap();
+    let length = fs::metadata(&file.path).unwrap().len();
+    let snapshot = open_user_started(&file.path).unwrap();
+    let opened = snapshot.bytes_read_opening().unwrap();
+    // The directory, read more than once, and every local header twice.
+    assert!(
+        opened > length && opened < length * 4,
+        "{opened} of {length}"
+    );
+    let limited = open_archive(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits {
+            max_read_bytes: opened - 1,
+            ..ArchiveLimits::user_started()
+        },
+        &CancellationToken::new(),
+    );
+    assert!(
+        matches!(limited, Err(ArchiveError::LimitExceeded(_))),
+        "{limited:?}"
+    );
+
+    let scanned = scan_entries(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    // Each local header; the scan steps over data whose size it knows.
+    let read = scanned.bytes_read_opening().unwrap();
+    assert!(read >= 2_000 * 48 && read < length, "{read} of {length}");
+}

@@ -825,7 +825,8 @@ struct Session {
     /// The least the decoded header can hold, which each preview decodes
     /// again.
     header_bytes: u64,
-    /// Bytes of the file the open read: the header a preview reads again.
+    /// Bytes of the file the open read: the header a preview reads again,
+    /// and what a script's read limit is charged for the open.
     opened_read: u64,
 }
 

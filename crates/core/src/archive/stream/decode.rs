@@ -6,7 +6,6 @@
 //! decoder that reads ahead give back what it did not use, so each family
 //! can find where a member ends and what follows it.
 
-use std::fs::File;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::time::Instant;
 
@@ -1114,18 +1113,13 @@ pub(super) fn plausible_start(format: StreamFormat, prefix: &[u8]) -> bool {
 /// padding, all under the read budget, the deadline and cancellation.
 pub fn read_facts(
     format: StreamFormat,
-    file: &mut File,
+    file: &mut (impl Read + Seek),
     budget: &DecodeBudget<'_>,
 ) -> Result<StreamFacts, StreamFailure> {
-    let length = file
-        .metadata()
-        .map_err(|error| StreamFailure::Io {
-            detail: error.to_string(),
-        })?
-        .len();
     let io = |error: io::Error| StreamFailure::Io {
         detail: error.to_string(),
     };
+    let length = file.seek(SeekFrom::End(0)).map_err(io)?;
     file.seek(SeekFrom::Start(0)).map_err(io)?;
     let mut facts = StreamFacts {
         format,
@@ -1247,7 +1241,7 @@ fn latin1(bytes: &[u8]) -> String {
 /// trailers record. `None` when the walk does not land exactly on the
 /// start: trailing data or damage, which decoding then reports.
 fn lzip_members(
-    file: &mut File,
+    file: &mut (impl Read + Seek),
     length: u64,
     budget: &DecodeBudget<'_>,
 ) -> Result<Option<(u64, u64, Option<u32>)>, StreamFailure> {
@@ -1320,7 +1314,7 @@ const MAX_XZ_INDEX: u64 = 1 << 20;
 /// Read `buffer.len()` bytes at `offset` for the facts walk, charged to the
 /// read budget. False when the file cannot supply them.
 fn read_fact_bytes(
-    file: &mut File,
+    file: &mut (impl Read + Seek),
     offset: u64,
     buffer: &mut [u8],
     reads: &mut u64,
@@ -1390,7 +1384,7 @@ fn xz_index_totals(index: &[u8]) -> Option<(u64, u64)> {
 /// reports what is wrong. Decoding also checks each index record against
 /// the block it describes.
 fn xz_index_size(
-    file: &mut File,
+    file: &mut (impl Read + Seek),
     length: u64,
     budget: &DecodeBudget<'_>,
 ) -> Result<Option<u64>, StreamFailure> {

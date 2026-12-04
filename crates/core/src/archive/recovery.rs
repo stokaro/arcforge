@@ -81,6 +81,8 @@ struct Scan {
     uncompressed_size: u64,
     /// When the scan, and the listing built from it, must end.
     deadline: Option<Instant>,
+    /// Bytes of the file the scan read.
+    read: u64,
 }
 
 /// The file as it was scanned, to notice a change before reading it again.
@@ -158,6 +160,7 @@ pub fn scan_entries_with_progress(
         file: Mutex::new(file),
         stamp,
         records: scan.records,
+        opened_read: scan.read,
     });
     let descriptor = descriptor();
     let format = descriptor.variants[0].clone();
@@ -228,12 +231,13 @@ fn scan(
     let deadline = limits.deadline(Instant::now()).and_then(|deadline| {
         deadline.checked_add(Duration::from_secs(length / SCAN_BYTES_PER_SECOND))
     });
+    let budget = limits
+        .max_read_bytes
+        .saturating_add(length.saturating_mul(2));
     let mut reader = ScanReader {
         file,
         length,
-        budget: limits
-            .max_read_bytes
-            .saturating_add(length.saturating_mul(2)),
+        budget,
         deadline,
         cancel,
     };
@@ -279,6 +283,7 @@ fn scan(
         compressed_size: kept.compressed_size,
         uncompressed_size: kept.uncompressed_size,
         deadline,
+        read: budget - reader.budget,
     })
 }
 
@@ -801,6 +806,8 @@ struct RecoveredSession {
     file: Mutex<File>,
     stamp: Stamp,
     records: Vec<Recovered>,
+    /// Bytes of the file the scan read.
+    opened_read: u64,
 }
 
 impl RecoveredSession {
@@ -923,6 +930,10 @@ impl RecoveredSession {
 }
 
 impl ArchiveSession for RecoveredSession {
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
+    }
+
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.readable(access, id).map(|_| ())
     }

@@ -1,7 +1,7 @@
 //! The provider that opens a single-file stream as a one-entry document.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Instant, SystemTime};
@@ -91,6 +91,10 @@ impl ArchiveProvider for StreamProvider {
         let mut head = Vec::new();
         (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
         file.rewind()?;
+        let mut counted = Counted {
+            inner: &mut file,
+            count: head.len() as u64,
+        };
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -102,7 +106,7 @@ impl ArchiveProvider for StreamProvider {
             })?;
         let facts = read_facts(
             format,
-            &mut file,
+            &mut counted,
             &DecodeBudget {
                 max_output: 0,
                 output_limit: "stream header output bytes",
@@ -113,6 +117,7 @@ impl ArchiveProvider for StreamProvider {
                 cancel,
             },
         )?;
+        let opened_read = counted.count;
         let display = format.payload_name(&path);
         let name_hex = hex(display.as_bytes());
         let entry = ArchiveEntry {
@@ -183,6 +188,7 @@ impl ArchiveProvider for StreamProvider {
                 file: Mutex::new(file),
                 stamp,
                 facts,
+                opened_read,
             }),
         })
     }
@@ -228,12 +234,20 @@ impl Read for Counted<'_> {
     }
 }
 
+impl Seek for Counted<'_> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.inner.seek(position)
+    }
+}
+
 #[derive(Debug)]
 struct StreamSession {
     path: PathBuf,
     file: Mutex<File>,
     stamp: Stamp,
     facts: StreamFacts,
+    /// Bytes of the file the open read.
+    opened_read: u64,
 }
 
 impl StreamSession {
@@ -333,6 +347,10 @@ impl StreamSession {
 }
 
 impl ArchiveSession for StreamSession {
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         ProviderMetadataProperties {
             // None of these formats can encrypt anything.
@@ -357,7 +375,7 @@ impl ArchiveSession for StreamSession {
         self.check_unchanged(&file)?;
         let facts = read_facts(
             self.facts.format,
-            &mut file,
+            &mut *file,
             &DecodeBudget {
                 max_output: 0,
                 output_limit: "stream header output bytes",

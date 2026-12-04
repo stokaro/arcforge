@@ -284,3 +284,26 @@ fn an_automatic_preview_is_held_back_when_its_prefix_or_header_is_over_budget() 
     assert!(!large.preview_within(0, &ArchiveLimits::default()));
     assert!(large.preview_within(0, &ArchiveLimits::user_started()));
 }
+
+/// A script's read limit is one budget for the open and the work after it,
+/// so a 7z open says how many bytes of the file it read.
+#[test]
+fn an_open_says_how_many_bytes_it_read() {
+    let source = solid_fixture();
+    let snapshot = source.open();
+    let opened = snapshot.bytes_read_opening().unwrap();
+    let length = fs::metadata(&source.path).unwrap().len();
+    // The start header, then the header at the end, each once or twice.
+    assert!(opened > 32 && opened < 2 * length, "{opened} of {length}");
+    let limited = open_with_limits(
+        &source.path,
+        &ArchiveLimits {
+            max_read_bytes: opened - 1,
+            ..ArchiveLimits::user_started()
+        },
+    );
+    assert!(
+        matches!(limited, Err(ArchiveError::LimitExceeded(_))),
+        "{limited:?}"
+    );
+}

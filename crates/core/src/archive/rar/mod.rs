@@ -555,6 +555,7 @@ impl RarProvider {
             detected,
             comment,
             facts,
+            opened_read: read.load(Ordering::Relaxed),
             read,
             identity,
             revision: revision.clone(),
@@ -1447,6 +1448,8 @@ pub(super) struct RarSession {
     /// Bytes rars has read from the archive file, for the read totals and
     /// the read limit of a stream.
     read: Arc<AtomicU64>,
+    /// What `read` was when the open ended.
+    opened_read: u64,
     /// The opened file, to check that the path still names it.
     identity: Handle,
     /// The metadata revision the snapshot carries.
@@ -2057,6 +2060,10 @@ impl ArchiveSession for RarSession {
             cancel,
             &OpenProgressSink::default(),
         )
+    }
+
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
     }
 
     fn preview_within(&self, entry: EntryId, limits: &ArchiveLimits) -> bool {
