@@ -119,6 +119,9 @@ fn rar5_encrypted_headers_open_with_the_password_and_say_so_in_info() {
     let snapshot = open_with(&path, "password").unwrap();
     assert!(!snapshot.entries.is_empty());
     assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
+    // The password that opened the headers is right, so it is not forgotten.
+    snapshot.forget_password();
+    assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
     assert_eq!(
         detail(&snapshot, "Header encryption").as_deref(),
         Some("Yes; names and the list of entries are encrypted")
@@ -229,11 +232,21 @@ fn a_rar4_file_password_is_tried_when_read_and_a_wrong_one_names_both_causes() {
             evidence: PasswordEvidence::Checksum
         }
     );
+    // A desktop shell forgets the refused password, so the next read asks
+    // again rather than trying it once more.
+    snapshot.forget_password();
+    assert_eq!(snapshot.password_status(), PasswordStatus::Missing);
+    assert!(snapshot.password_for_reopen().is_none());
     // Entering it again replaces the password the session tries.
     snapshot
         .unlock(&password("password"), Some(0), &CancellationToken::new())
         .unwrap();
     assert_eq!(preview(&snapshot, 0).unwrap(), b"file1\n");
+    assert!(
+        snapshot
+            .password_for_reopen()
+            .is_some_and(|kept| kept.matches(b"password"))
+    );
     assert!(
         detail(&snapshot, "Content encryption")
             .unwrap()

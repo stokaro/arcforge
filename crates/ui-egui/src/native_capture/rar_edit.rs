@@ -45,9 +45,10 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Scene 74's alert closes first. The RAR opens again, both edits are
-    /// staged through the ordinary commands, and the renamed file is
-    /// selected with its CRC-checked preview.
+    /// Scene 81's password prompt closes first, which the scene dispatch
+    /// waits for. The RAR opens again, both edits are staged through the
+    /// ordinary commands, and the renamed file is selected with its
+    /// CRC-checked preview.
     fn prepare_rar_staged_edit(
         &mut self,
         context: &egui::Context,
@@ -56,7 +57,6 @@ impl ArchiveWorkspace {
         if self.current.is_some() || self.open_failure.is_some() {
             return Ok(None);
         }
-        // The error scene 74 left stays until the open replaces it.
         let Some(document) = self
             .document
             .clone()

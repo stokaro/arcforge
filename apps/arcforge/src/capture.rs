@@ -855,6 +855,10 @@ impl Session {
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
                     Scene::RarSaveReview => AlertAnswer::Escape,
+                    // The password sheet has OK then Cancel.
+                    Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {
+                        AlertAnswer::Button(1)
+                    }
                     _ => AlertAnswer::Button(1),
                 };
                 metadata["capture_api"] =
@@ -879,8 +883,10 @@ impl Session {
                 );
                 // Windows captions the task dialog "ArcForge", and so does
                 // the GTK alert helper; zenity 4, its fallback, uses the
-                // question as heading and window title.
+                // question as heading and window title. Every password
+                // prompt, zenity's form included, is captioned "ArcForge".
                 let expected_title = if cfg!(windows)
+                    || scene.asks_password()
                     || arcforge_ui_egui::gtk_alert::helper().is_some()
                 {
                     "ArcForge".to_owned()
@@ -1603,6 +1609,21 @@ fn scene_metadata(
             });
             value["workspace_status"] = json!(failure.status);
             value["workspace_error"] = json!(failure.error);
+        }
+        ReadyScene::Password(prompt) => {
+            value["archive_open"] = json!(false);
+            value["native_picker_pending"] = json!(false);
+            value["archive_name"] = json!(prompt.file_name);
+            value["password_prompt"] = json!({
+                "heading": prompt.heading,
+                "detail": prompt.detail,
+                "retry": prompt.retry,
+                "field": prompt.field,
+                "confirm": prompt.confirm,
+                "buttons": prompt.buttons,
+            });
+            value["workspace_status"] = json!(prompt.status);
+            value["workspace_error"] = json!(prompt.error);
         }
         ReadyScene::Rename(rename) => {
             value["archive_open"] = json!(true);

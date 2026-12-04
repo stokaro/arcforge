@@ -391,6 +391,7 @@ dependencies = [
  "tempfile",
  "two-face",
  "unicode-segmentation",
+ "zeroize",
 ]
 
 [[package]]

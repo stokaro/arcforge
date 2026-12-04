@@ -175,6 +175,68 @@ Show in Finder is **Open file location** on Windows and **Show in Folder** on Li
 
 **Scan for Entries** reads the entries from the local header in front of each one, starting at the beginning of the file. It stops at the central directory, at the first byte that is not a header, or at a limit, and the window says where. It never writes to the file. The listing is read-only: it can be browsed, previewed, tested and extracted, but not edited or saved. Every entry carries the warning that it was recovered from its local header and that the archive's directory does not confirm it. Stored and Deflate entries that are not encrypted are read, and each is checked against its size and CRC as it is read; an entry cut off by the end of the file is listed but cannot be read. Names, sizes and dates come from the local headers, sizes stored after the data come from the entry's data descriptor (with its signature, or without one when the next ZIP record or the end of the file follows and the data matches the descriptor's size and CRC; an encrypted entry or one in a method ArcForge does not read cannot be decoded for that comparison, so its descriptor is taken as written and the entry stays unreadable), and links and Unix permissions, which only the directory records, are not restored. The scan uses the same entry and metadata limits as opening an archive. Finding an entry whose sizes are written after its data means reading that data, as Finder and many other writers record every entry, so the scan may read the whole file: its read limit is the usual one plus twice the file's length, and its time limit the usual 15 seconds plus one second for every 32 MiB. The search for each entry's end starts with a 512-byte read and doubles, so small entries cost small reads. The scan can be cancelled, and the reads stop if the file changes.
 
+### Encrypted RAR archives
+
+RAR archives can encrypt their files' contents, and also their headers, so
+that even the list of entries needs the password. ArcForge reads both in
+RAR 5 (AES-256) and RAR 2.9 to 4 (AES-128), and files encrypted with the
+older RAR 1.3, 1.5 and 2.0 ciphers. Info shows the two kinds separately: **Content encryption**
+counts the encrypted entries and names the cipher, **Header encryption** says
+whether the list is encrypted, and **Password** says whether one was given and
+whether the archive's check value accepted it.
+
+The desktop asks with the platform's own prompt: an AppKit sheet with a
+secure text field on macOS, a Win32 dialog with a password edit control on
+Windows, and on Linux the GTK helper's alert with a password entry, the KDE
+companion's password dialog, or `kdialog --password` and `zenity --password`
+where those are missing. The prompt names the archive and offers OK and
+Cancel. Opening a file with encrypted headers asks before anything is listed.
+An archive whose headers are not encrypted opens and lists at once; the
+preview of an encrypted entry offers **Enter Password…**, and Open, Test
+Archive and Extract ask before they read an encrypted entry. Checking the
+password runs on the archive worker and waits for the job before it, so the
+prompt never cancels another job; while the prompt is open the window keeps
+running.
+
+The password is kept for the open document only. It is used for every
+encrypted entry of the same archive, tried once per entry, and nothing else
+is tried. ArcForge never stores it, writes it to a log, a report, a preset
+or job history, or passes it on a command line; Revert to Saved reopens the
+file with it. Closing the document drops it, and the buffers that held it are
+cleared.
+
+A wrong password, a missing password, unsupported encryption and damage are
+told apart. A RAR 5 archive records a check value for the password, so a
+wrong one is refused at once and the prompt asks again, saying the password
+is not correct. RAR 4 records none, so a wrong password shows only when the
+decrypted data fails its checksum: the message then says the password may be
+wrong or the archive damaged, the password is forgotten, and the next read
+asks again. A RAR 5 entry whose data fails its checksum with a password its
+check value accepts is reported as damaged.
+
+New Archive asks, for a RAR archive, whether to set a password after the
+level and solid choices: **No Password**, **Encrypt Files…** or **Encrypt
+Files and Names…**. The last one also encrypts the headers. The password is
+typed twice in the platform's prompt, and the read-back that verifies every
+new RAR archive decrypts it with that password. ZIP encryption is not
+written ([#77](https://github.com/stokaro/arcforge/issues/77)). Editing and
+saving an encrypted archive stay off, with the reason in Info.
+
+The CLI reads a password only when asked to: `--ask-password` prompts on
+the terminal without echo, up to three times after a wrong password, and
+`--password-stdin` reads one line from standard input, which must not be a
+terminal. Neither reads a password from the command line or the
+environment. `create --format rar|rar4` takes the same options and asks
+twice on the terminal; `--encrypt-names` also encrypts the headers. Without
+a password option an encrypted archive gives exit code 15, and a refused
+password exit code 14.
+
+```sh
+arcforge-cli list locked.rar --ask-password
+printf '%s\n' "$PASSWORD" | arcforge-cli extract locked.rar --output out --password-stdin
+arcforge-cli create --output private.rar --format rar --ask-password --encrypt-names -- project
+```
+
 ### Test an archive
 
 **Test Archive** (the toolbar's Test button and File > Test Archive on macOS, the Archive menu on Windows and Linux) reads every entry of the file on disk to its end and checks its size and CRC32, without writing anything. It runs in the background like an extraction: the status bar counts the entries, and Cancel Operation (Command-period or Escape) stops it. Staged edits are not part of the file yet, so the test covers the archive as saved.
@@ -389,10 +451,10 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
-| 14 | Reserved: the provider rejected the password. No shipped provider takes a password yet. |
-| 15 | The archive's headers are encrypted, so even its list of entries needs a password (#49). |
+| 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
+| 15 | A password is needed and none was given: the archive's headers are encrypted, or the operation reads an encrypted entry. |
 
-Codes 5 to 9 and 13 to 15 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
+Codes 5 to 9 and 13 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Codes 14 and 15 are also given when `preview`, `extract` or `export-entry` stops at an encrypted entry; `test` and `hash` report a wrong password per entry and keep 11. Before these codes, every failure to open gave 4.
 
 ### Metadata policy
 
@@ -512,8 +574,9 @@ Each entry keeps its modification time and Unix permission bits, and the
 archive records Unix as the system that made it. RAR 5 keeps the time to the
 nanosecond; RAR 4 keeps local time in 2-second steps from 1980 to 2107 and
 leaves out a time outside that range. Ownership, other times and extended
-attributes are not stored. Encryption (#49), volumes (#84) and recovery
-records are not offered yet.
+attributes are not stored. Volumes (#84) and recovery records are not
+offered yet. A password is offered for RAR only; see
+[encrypted RAR archives](#encrypted-rar-archives).
 
 Names are stored in Unicode in both formats. RAR 4 gives a name outside ASCII
 the format's Unicode name field, with its UTF-8 bytes as the older name, as
@@ -918,7 +981,8 @@ themselves after a Delete or a Rename in place, and ones made with
 WinRAR 6.24's module passed `unrar t` (they were not run on Windows).
 
 Editing is turned off, with the reason in Info, for an encrypted archive or
-one with an encrypted comment ([#49](https://github.com/stokaro/arcforge/issues/49),
+one with an encrypted comment, because ArcForge does not write an encrypted
+RAR archive again yet ([#49](https://github.com/stokaro/arcforge/issues/49),
 and [#402](https://github.com/stokaro/arcforge/issues/402) for encrypted
 headers with quick-open data), an archive whose comment is damaged or larger
 than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a

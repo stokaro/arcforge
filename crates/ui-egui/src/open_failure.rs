@@ -9,7 +9,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
-use arcforge_core::archive::{ArchiveError, OpenDiagnosis, diagnose_open};
+use arcforge_core::archive::{ArchiveError, OpenDiagnosis, OpenFailure, diagnose_open};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::jobs::Task;
@@ -165,6 +165,28 @@ impl ArchiveWorkspace {
     /// failure without a second alert.
     pub(super) fn report_open_failure(&mut self, mut failed: OpenFailed) {
         failed.generation = self.generation;
+        // A file whose list of entries is encrypted opens with its
+        // password: ask for it, or again after a wrong one, instead of
+        // reporting a failure.
+        let retry = match failed.diagnosis.failure {
+            OpenFailure::PasswordRequired { .. } => Some(None),
+            OpenFailure::WrongPassword { evidence } => {
+                Some(Some(super::password_prompt::Retry::Wrong(evidence)))
+            }
+            _ => None,
+        };
+        if let Some(retry) = retry
+            && self.native_passwords.is_some()
+        {
+            self.ask_password(
+                super::password_prompt::Purpose::Open {
+                    path: failed.path,
+                    generation: failed.generation,
+                },
+                retry,
+            );
+            return;
+        }
         let failure = &failed.diagnosis.failure;
         self.status = failure.summary(&failed.name());
         self.error = Some(format!(
@@ -269,6 +291,7 @@ impl ArchiveWorkspace {
                 preferences: self.filename_preferences_path.clone(),
                 how: super::jobs::OpenAs::Scan,
                 mode: self.view_mode,
+                password: None,
             },
             true,
             &format!("Scanning “{name}” for entries…"),

@@ -9,8 +9,11 @@ use std::path::Path;
 mod filename_workflow;
 mod files_sidebar;
 mod new_archive;
+mod passwords;
 mod rar;
 mod rar_edit;
+
+pub use passwords::ReadyPassword;
 
 use super::lifecycle::{Decision, Transition};
 use super::{
@@ -138,9 +141,12 @@ pub enum Scene {
     /// The review of that solid RAR 4 archive, with the same warning; the
     /// observer cancels it.
     NewRarReview,
-    /// Opening a RAR whose headers are encrypted asks the native alert that
-    /// says it is encrypted.
-    EncryptedOpenFailure,
+    /// Opening a RAR whose headers are encrypted asks for its password
+    /// with the platform's prompt; the observer cancels it.
+    EncryptedOpenPassword,
+    /// The same RAR opened with a wrong password: the prompt asks again
+    /// and says the password is not correct; the observer cancels it.
+    WrongPasswordRetry,
     /// The RAR of scene 70 again, with one file deleted and another renamed
     /// but not saved.
     RarStagedEdit,
@@ -244,7 +250,10 @@ impl Scene {
         Self::RarInfo,
         Self::NewRarSolid,
         Self::NewRarReview,
-        Self::EncryptedOpenFailure,
+        Self::EncryptedOpenPassword,
+        // Scene 81 comes next so that scene 75 checks that its Cancel left
+        // the file closed, as scene 81 does for scene 74.
+        Self::WrongPasswordRetry,
         Self::RarStagedEdit,
         Self::RarSaveReview,
         Self::RarSaveCanceled,
@@ -332,7 +341,8 @@ impl Scene {
             Self::RarInfo => "71-rar-archive-info",
             Self::NewRarSolid => "72-new-rar-solid",
             Self::NewRarReview => "73-new-rar-review",
-            Self::EncryptedOpenFailure => "74-encrypted-open-alert",
+            Self::EncryptedOpenPassword => "74-encrypted-open-alert",
+            Self::WrongPasswordRetry => "81-wrong-password-retry",
             Self::RarStagedEdit => "75-rar-staged-edit",
             Self::RarSaveReview => "76-rar-save-review",
             Self::RarSaveCanceled => "77-rar-save-canceled",
@@ -389,9 +399,16 @@ impl Scene {
                 | Self::NewStreamReview
                 | Self::NewRarSolid
                 | Self::NewRarReview
-                | Self::EncryptedOpenFailure
+                | Self::EncryptedOpenPassword
+                | Self::WrongPasswordRetry
                 | Self::RarSaveReview
         )
+    }
+
+    /// A scene whose subject is the platform's password prompt, which
+    /// the shell captions "ArcForge" on Windows and Linux.
+    pub fn asks_password(self) -> bool {
+        matches!(self, Self::EncryptedOpenPassword | Self::WrongPasswordRetry)
     }
 
     /// The scene shows the dark appearance; every other scene is light.
@@ -443,6 +460,7 @@ pub enum ReadyScene {
     },
     Empty,
     OpenFailure(ReadyOpenFailure),
+    Password(ReadyPassword),
     ScannedInfo(ReadyScannedInfo),
     TestFailure(ReadyTestFailure),
     WriteLimits(ReadyInputAlert),
@@ -1446,6 +1464,9 @@ impl ArchiveWorkspace {
         if !self.filesystem_favorites_ready() {
             return Ok(None);
         }
+        if !self.capture_password_closed(scene)? {
+            return Ok(None);
+        }
         match scene {
             Scene::FilenameGroupPreview
             | Scene::FilenameCancelled
@@ -1557,11 +1578,15 @@ impl ArchiveWorkspace {
             | Scene::NewStreamCreated => {
                 return self.prepare_new_stream_capture(scene, context, saved_copy);
             }
-            Scene::RarEntry
-            | Scene::RarInfo
-            | Scene::EncryptedOpenFailure
-            | Scene::SfxArchiveInfo => {
+            Scene::RarEntry | Scene::RarInfo | Scene::SfxArchiveInfo => {
                 return self.prepare_rar_capture(scene, context, saved_copy);
+            }
+            Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {
+                return self.prepare_password_capture(
+                    scene,
+                    context,
+                    &saved_copy.with_file_name(rar::LOCKED_FIXTURE),
+                );
             }
             Scene::NewRarSolid | Scene::NewRarReview => {
                 return self.prepare_new_rar_capture(scene, context, saved_copy);

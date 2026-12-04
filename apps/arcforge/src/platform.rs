@@ -67,24 +67,69 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
             )
         })
     }));
+    // An AppKit sheet with secure text fields, attached to the window.
+    #[cfg(target_os = "macos")]
+    workspace.set_native_password_prompt(Box::new(|request, parent| {
+        use arcforge_platform_macos::{PasswordPrompt, PasswordReply, ask_password};
+        use arcforge_ui_egui::{PasswordAnswer, Zeroizing, password_from_callback};
+        password_from_callback(|answer| {
+            let window = parent.window.ok_or("the archive window is unavailable")?;
+            ask_password(
+                window,
+                PasswordPrompt {
+                    heading: &request.heading,
+                    detail: &request.detail,
+                    field: request.field,
+                    confirm: request.confirm,
+                    accept: request.accept,
+                    cancel: request.cancel,
+                    retry: request.retry,
+                    close_requested: request.close_requested.clone(),
+                },
+                move |reply| {
+                    answer(match reply {
+                        PasswordReply::Typed {
+                            password,
+                            confirmation,
+                        } => PasswordAnswer::Typed {
+                            password: Zeroizing::new(password),
+                            confirmation: confirmation.map(Zeroizing::new),
+                        },
+                        PasswordReply::Cancel => PasswordAnswer::Cancel,
+                    })
+                },
+            )
+        })
+    }));
     #[cfg(windows)]
     {
         workspace.set_native_alerts(Box::new(windows_alerts::present));
+        workspace.set_native_password_prompt(Box::new(windows_alerts::ask_password));
         // Context menus are Win32 popup menus, shown in `after_frame`.
         workspace.set_native_context_menus(true);
     }
     // The GNOME alert of ArcForge's GTK helper, transient for this window;
     // zenity where the helper is not installed or cannot start.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    workspace.set_native_alerts(arcforge_ui_egui::gtk_alert::presenter(|parent| {
-        let export =
-            arcforge_platform_linux::export_window(&parent.window?, parent.display.as_ref())?;
-        Some(arcforge_ui_egui::gtk_alert::Parent {
-            identifier: export.identifier(),
-            // The Wayland handle is valid while the export lives.
-            keep: Some(Box::new(export)),
-        })
-    }));
+    {
+        fn linux_parent(
+            parent: arcforge_ui_egui::AlertParent,
+        ) -> Option<arcforge_ui_egui::gtk_alert::Parent> {
+            let export =
+                arcforge_platform_linux::export_window(&parent.window?, parent.display.as_ref())?;
+            Some(arcforge_ui_egui::gtk_alert::Parent {
+                identifier: export.identifier(),
+                // The Wayland handle is valid while the export lives.
+                keep: Some(Box::new(export)),
+            })
+        }
+        workspace.set_native_alerts(arcforge_ui_egui::gtk_alert::presenter(linux_parent));
+        // The KDE companion's password dialog on Plasma, the GTK helper's
+        // alert with a password entry elsewhere, then kdialog or zenity.
+        workspace.set_native_password_prompt(arcforge_ui_egui::gtk_alert::password_presenter(
+            linux_parent,
+        ));
+    }
     #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
     let _ = workspace;
 }
@@ -174,6 +219,43 @@ mod windows_alerts {
                 Answer::Button(index) => NativeAlertAnswer::Action(index),
                 Answer::Cancel => NativeAlertAnswer::Cancel,
                 Answer::Unavailable(reason) => NativeAlertAnswer::Unavailable(reason),
+            }
+        })
+    }
+
+    /// A Win32 dialog with password edit controls, modal to the window.
+    pub(super) fn ask_password(
+        request: arcforge_ui_egui::PasswordRequest,
+        parent: AlertParent,
+    ) -> arcforge_ui_egui::PasswordFuture {
+        use arcforge_platform_windows::{PasswordPrompt, PasswordReply};
+        use arcforge_ui_egui::{PasswordAnswer, Zeroizing, password_on_thread};
+        let owner = match parent.window {
+            Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
+            _ => None,
+        };
+        // The dialog adds each label's colon and access key itself.
+        password_on_thread(move || {
+            let prompt = PasswordPrompt {
+                title: "ArcForge",
+                heading: &request.heading,
+                detail: &request.detail,
+                field: request.field,
+                confirm: request.confirm,
+                accept: request.accept,
+                cancel: request.cancel,
+                close_requested: request.close_requested.clone(),
+            };
+            match arcforge_platform_windows::ask_password(owner, &prompt) {
+                PasswordReply::Typed {
+                    password,
+                    confirmation,
+                } => PasswordAnswer::Typed {
+                    password: Zeroizing::new(password),
+                    confirmation: confirmation.map(Zeroizing::new),
+                },
+                PasswordReply::Cancel => PasswordAnswer::Cancel,
+                PasswordReply::Unavailable(reason) => PasswordAnswer::Unavailable(reason),
             }
         })
     }

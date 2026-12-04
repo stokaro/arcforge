@@ -895,7 +895,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Create,
                 S::Partial,
                 RAR_PROVIDER,
-                "New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). Passwords are #49; volumes and recovery records are not offered yet.",
+                "New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). A password, typed twice, encrypts the files and optionally the headers, and the read-back decrypts with it; volumes and recovery records are not offered yet.",
             ),
             OperationRecord {
                 operation: O::Rewrite,
@@ -917,7 +917,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::ContentEncryption,
                 S::Partial,
                 &[49],
-                "Files encrypted with AES-256 (RAR 5), AES-128 (RAR 2.9 to 4) or the older RAR ciphers are previewed, tested and extracted with the password given once for the session; it is reused for every file of the archive and never guessed. RAR 5's check value refuses a wrong password before any data is decrypted; older versions show it only as a checksum failure. Info shows content encryption apart from header encryption. Remembered passwords are not offered (#49).",
+                "Files encrypted with AES-256 (RAR 5), AES-128 (RAR 2.9 to 4) or the older RAR ciphers are previewed, tested and extracted with the password given once for the session; it is reused for every file of the archive and never guessed. RAR 5's check value refuses a wrong password before any data is decrypted; older versions show it only as a checksum failure. Info shows content encryption apart from header encryption. Remembered passwords and a store in the system keychain are not offered (#49).",
             ),
             feature(
                 F::HeaderEncryption,
@@ -952,7 +952,7 @@ pub const RECORDS: &[FormatRecord] = &[
         ],
         codecs: RAR_CODECS,
         pending: &[83, 84, 49],
-        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Passwords are #49, volumes #84, repair #83.",
+        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Reading and writing encrypted archives with a session password; remembered passwords and editing encrypted archives are #49, volumes #84, repair #83.",
     },
     pending(
         "ar",

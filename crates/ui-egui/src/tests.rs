@@ -4231,6 +4231,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
             preferences: None,
             how: crate::jobs::OpenAs::Document,
             mode: crate::jobs::ViewMode::Outline,
+            password: None,
         },
     };
     worker
@@ -8234,6 +8235,7 @@ mod native_paths;
 mod open_failure;
 mod open_with;
 mod palette;
+mod passwords;
 #[cfg(feature = "native-capture")]
 mod rar_capture;
 mod relocation;
@@ -8242,7 +8244,7 @@ mod support;
 mod testing;
 
 /// A parent without native handles, as in a headless test.
-struct NoNativeParent;
+pub(crate) struct NoNativeParent;
 
 impl HasWindowHandle for NoNativeParent {
     fn window_handle(

@@ -126,6 +126,23 @@ pub enum PasswordStatus {
     Unchecked,
 }
 
+impl PasswordStatus {
+    /// The Info line for the session's password, or `None` when nothing is
+    /// encrypted. `headers_encrypted` says whether the password opened the
+    /// list of entries.
+    pub fn summary(self, headers_encrypted: bool) -> Option<&'static str> {
+        Some(match self {
+            Self::NotNeeded => return None,
+            Self::Missing => "Not given",
+            Self::Checked => "Given for this session; the archive's check values accept it",
+            Self::Unchecked if headers_encrypted => {
+                "Given for this session; it opened the encrypted headers"
+            }
+            Self::Unchecked => "Given for this session; checked as each file is read",
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

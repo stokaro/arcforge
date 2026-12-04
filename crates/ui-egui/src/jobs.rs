@@ -9,19 +9,19 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
-    ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateOptions, CreateProgress,
-    CreateReport, CreatedArchiveBatch, EditReport, EntryId, EntryPreviewPayload, ExtractionLimits,
-    ExtractionOptions, ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport,
-    ExtractionSelection, FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode,
-    ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
-    NameResolution, NameState, NewFolders, PlanSummary, RenameTarget, SaveTarget, StagedFiles,
-    StreamLimits, archive_properties, check_create_batch_options, check_creation_options,
-    check_staged_files, create_archive, create_archive_batch, export_listing, extract_archive_with,
-    open_archive, plan_copy, plan_create_batch, plan_inputs, plan_move, plan_new_archive_inputs,
-    plan_new_folder, plan_rename_with_edits, preview_entry_payload, preview_extraction,
-    project_names, reinterpret, revalidate_archive, save_archive_reviewed, test_archive,
-    test_limits, validate_archive_comment,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
+    ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateOptions,
+    CreateProgress, CreateReport, CreatedArchiveBatch, EditReport, EntryId, EntryPreviewPayload,
+    ExtractionLimits, ExtractionOptions, ExtractionPhase, ExtractionPreview, ExtractionProgress,
+    ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits, InputPlan, InputRequest,
+    IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime,
+    NameProvenance, NameResolution, NameState, NewFolders, PlanSummary, RenameTarget, SaveTarget,
+    StagedFiles, StreamLimits, archive_properties, check_create_batch_options,
+    check_creation_options, check_staged_files, create_archive_batch, export_listing,
+    extract_archive_with, plan_copy, plan_create_batch, plan_inputs, plan_move,
+    plan_new_archive_inputs, plan_new_folder, plan_rename_with_edits, preview_entry_payload,
+    preview_extraction, project_names, reinterpret, revalidate_archive, save_archive_reviewed,
+    test_archive, test_limits, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -1132,6 +1132,8 @@ pub(super) enum Task {
         inputs: CreationPlan,
         destination: PathBuf,
         options: CreateOptions,
+        /// The password for a new RAR archive, shared with New Archive.
+        encryption: Option<Arc<arcforge_core::archive::NewArchiveEncryption>>,
         mode: ViewMode,
     },
     Filenames(super::filename_review::FilenameTask),
@@ -1161,6 +1163,16 @@ pub(super) enum Task {
         how: OpenAs,
         /// The view the first rows are built for.
         mode: ViewMode,
+        /// The password for a file whose list of entries is encrypted, or
+        /// the session's own for Revert.
+        password: Option<ArchivePassword>,
+    },
+    /// Give the document's session a password. Checking it derives a key,
+    /// which takes a noticeable moment, so it runs here.
+    Unlock {
+        document: Arc<PreparedDocument>,
+        password: ArchivePassword,
+        entry: Option<EntryId>,
     },
     Reinterpret {
         document: Arc<PreparedDocument>,
@@ -1261,6 +1273,8 @@ pub(super) enum Completed {
     },
     /// The file did not open; why, found from its content.
     OpenFailed(Box<super::open_failure::OpenFailed>),
+    /// The session took the password.
+    Unlocked,
     Filenames(super::filename_review::FilenameCompleted),
     InputsPlanned {
         plan: InputPlan,
@@ -1588,6 +1602,7 @@ fn execute(
             inputs,
             destination,
             options,
+            encryption,
             mode,
         } => {
             let inputs = match inputs {
@@ -1604,10 +1619,11 @@ fn execute(
                     .map(Completed::CreatedBatch);
                 }
             };
-            let created = create_archive(
+            let created = arcforge_core::archive::create_archive_encrypted(
                 inputs,
                 destination,
                 options,
+                encryption.as_deref(),
                 &write_limits,
                 &request.cancel,
                 &mut |sample| progress(JobProgress::Creation(sample)),
@@ -1664,11 +1680,18 @@ fn execute(
             preferences,
             how,
             mode,
+            password,
         } => {
             let opened = if *how == OpenAs::Scan {
                 arcforge_core::archive::scan_entries(path, policy, &limits, &request.cancel)
             } else {
-                open_archive(path, policy, &limits, &request.cancel)
+                arcforge_core::archive::open_archive_with_password(
+                    path,
+                    policy,
+                    &limits,
+                    &request.cancel,
+                    password.as_ref(),
+                )
             };
             let snapshot = match opened {
                 Ok(snapshot) => snapshot,
@@ -1696,6 +1719,14 @@ fn execute(
                 mode: *mode,
             })
         }
+        Task::Unlock {
+            document,
+            password,
+            entry,
+        } => document
+            .snapshot
+            .unlock(password, *entry, &request.cancel)
+            .map(|()| Completed::Unlocked),
         Task::Reinterpret {
             document,
             policy,
@@ -2236,6 +2267,7 @@ mod tests {
                 preferences: None,
                 how: OpenAs::Document,
                 mode: ViewMode::Outline,
+                password: None,
             },
         }
     }

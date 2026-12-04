@@ -200,6 +200,17 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         PasswordStatus::NotNeeded
     }
 
+    /// Drop a password that reading an entry has shown to be wrong, so the
+    /// next read asks again. A password that opened encrypted headers is
+    /// right and stays.
+    fn forget_password(&self) {}
+
+    /// The session's password, to open the same file again for Revert or
+    /// Reopen without asking.
+    fn password_for_reopen(&self) -> Option<ArchivePassword> {
+        None
+    }
+
     fn reinterpret(
         &self,
         _policy: &FilenamePolicy,
@@ -1047,6 +1058,18 @@ impl ArchiveSnapshot {
     /// What the document's session knows about its password.
     pub fn password_status(&self) -> PasswordStatus {
         self.session.password_status()
+    }
+
+    /// Forget a password that an entry read has shown to be wrong; see
+    /// [`ArchiveSession::forget_password`].
+    pub fn forget_password(&self) {
+        self.session.forget_password();
+    }
+
+    /// The password to open this file again with, for Revert or Reopen.
+    /// It shares the session's buffer rather than copying it.
+    pub fn password_for_reopen(&self) -> Option<ArchivePassword> {
+        self.session.password_for_reopen()
     }
 
     pub fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {

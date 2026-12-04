@@ -1656,23 +1656,10 @@ impl RarSession {
             }
             .to_owned(),
         );
-        if facts.needs_password() {
-            push(
-                "Password",
-                match self.password_status() {
-                    PasswordStatus::Checked => {
-                        "Given for this session; the archive's check values accept it"
-                    }
-                    PasswordStatus::Unchecked if facts.headers_encrypted => {
-                        "Given for this session; it opened the encrypted headers"
-                    }
-                    PasswordStatus::Unchecked => {
-                        "Given for this session; checked as each file is read"
-                    }
-                    _ => "Not given",
-                }
-                .to_owned(),
-            );
+        if facts.needs_password()
+            && let Some(summary) = self.password_status().summary(facts.headers_encrypted)
+        {
+            push("Password", summary.to_owned());
         }
         if let Some(largest) = self.members.iter().filter_map(dictionary_bytes).max() {
             push("Dictionary", size_text(largest));
@@ -1907,6 +1894,16 @@ impl ArchiveSession for RarSession {
         cancel.check()?;
         self.keep_password(password, checked);
         Ok(())
+    }
+
+    fn forget_password(&self) {
+        if !self.facts.headers_encrypted {
+            *self.password.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+    }
+
+    fn password_for_reopen(&self) -> Option<ArchivePassword> {
+        self.password()
     }
 
     fn password_status(&self) -> PasswordStatus {

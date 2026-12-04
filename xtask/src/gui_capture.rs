@@ -100,6 +100,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("72-new-rar-solid", None),
     ("73-new-rar-review", None),
     ("74-encrypted-open-alert", None),
+    // Scene 75 starts only after scene 81's prompt was canceled, as scene
+    // 81 does after scene 74's.
+    ("81-wrong-password-retry", None),
     ("75-rar-staged-edit", None),
     ("76-rar-save-review", None),
     ("77-rar-save-canceled", None),
@@ -112,7 +115,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
 const PROCESS_DEADLINE: Duration = Duration::from_secs(300);
 
 /// Scenes whose subject is a native alert: unsaved changes, a file that
-/// did not open, or a test that found damage.
+/// did not open, a test that found damage, or a password prompt.
 pub(super) fn alert_scene(scene: &str) -> bool {
     matches!(
         scene,
@@ -136,7 +139,14 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "73-new-rar-review"
             | "74-encrypted-open-alert"
             | "76-rar-save-review"
+            | "81-wrong-password-retry"
     )
+}
+
+/// Scenes whose subject is the platform's password prompt for the RAR
+/// whose headers are encrypted.
+pub(super) fn password_scene(scene: &str) -> bool {
+    matches!(scene, "74-encrypted-open-alert" | "81-wrong-password-retry")
 }
 
 /// The appearance a scene is captured in: the dark scenes choose Dark as
@@ -191,8 +201,11 @@ const AGENDA_ZIP_MODE: u32 = 0o444;
 const RAR_FIXTURE: &str = "Field Notes.rar";
 const RAR_FIXTURE_SHA256: &str = "85fadb8bee14db75fa7fd3b779e25640a9aad544482dc3f095be25e49837c77a";
 const RAR_ENTRY: &str = "Field Notes/Data/readings.csv";
-/// rars's RAR 5 test archive whose headers are encrypted, for scene 74.
+/// rars's RAR 5 test archive whose headers are encrypted, for scenes 74
+/// and 81.
 const LOCKED_FIXTURE: &str = "locked.rar";
+/// The wrong password scene 81 opens the encrypted RAR with.
+const WRONG_PASSWORD: &str = "capture-wrong";
 const LOCKED_SOURCE: &str = "vendor/rars/tests/fixtures/rar50/header_encrypted.rar";
 /// The folder scenes 72 and 73 plan as a solid RAR 4 archive.
 const RAR_INPUT: &str = "Station Log";
@@ -749,7 +762,11 @@ fn capture(
                         alert["mean_luma"] = json!(dark_luma(&png, &format!("the {scene} alert"))?);
                     }
                 }
-                alert["window_role"] = json!("alert");
+                alert["window_role"] = json!(if password_scene(scene) {
+                    "password-prompt"
+                } else {
+                    "alert"
+                });
                 recorded["native_window"] = alert;
             } else if matches!(
                 *scene,
@@ -1123,9 +1140,14 @@ fn capture(
                     | "72-new-rar-solid"
                     | "73-new-rar-review"
                     | "74-encrypted-open-alert"
+                    | "81-wrong-password-retry"
             ) {
-                // Scenes 71 to 73 keep the archive scene 70 opened.
-                if *scene != "70-rar-entry-details" && *scene != "74-encrypted-open-alert" {
+                // Scenes 71 to 73 keep the archive scene 70 opened; the
+                // password scenes open none.
+                if matches!(
+                    *scene,
+                    "71-rar-archive-info" | "72-new-rar-solid" | "73-new-rar-review"
+                ) {
                     let opened = read_json(&clients.join("70-rar-entry-details.json"))?;
                     if observed["snapshot_id"] != opened["snapshot_id"] {
                         return Err(
@@ -2526,8 +2548,8 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene.contains("-new-rar-") {
         return validate_new_rar_state(value, scene);
     }
-    if scene == "74-encrypted-open-alert" {
-        return validate_encrypted_open_state(value);
+    if password_scene(scene) {
+        return validate_password_state(value, scene);
     }
     if scene == "76-rar-save-review" {
         return validate_rar_edit_state(value, scene);
@@ -2787,6 +2809,8 @@ fn validate_rar_state(value: &Value, scene: &str) -> Result<()> {
                 "Version: RAR 5",
                 "Solid: Yes",
                 "Recovery record: Yes",
+                "Content encryption: No",
+                "Header encryption: No",
                 "Dictionary: 1 MiB"
             ]);
     let valid = valid_common
@@ -2856,10 +2880,12 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
                         == json!([
                             "Choose Destination…",
                             "Compression Options…",
+                            "Password…",
                             "Add More Inputs…"
                         ])
                     && detail.contains("3 entries")
                     && detail.contains(RAR_SETTINGS)
+                    && detail.contains("No password.")
                     && detail.contains("Each entry keeps its modification time")
                     // The input rows are in the detail or, where the
                     // platform scrolls them, in the details.
@@ -3039,6 +3065,8 @@ fn validate_sfx_info_state(value: &Value) -> Result<()> {
                 SFX_ARCHIVE_START,
                 "Solid: Yes",
                 "Recovery record: Yes",
+                "Content encryption: No",
+                "Header encryption: No",
                 "Dictionary: 1 MiB"
             ])
         && value["implementation"] == "Native Rust, bundled"
@@ -3170,38 +3198,37 @@ fn validate_open_failure_state(value: &Value) -> Result<()> {
 }
 
 /// Scene 74 opens rars's RAR whose headers are encrypted in place of the
-/// clean RAR of scenes 70 to 73. The alert says so and points at the
-/// password issue; with no headers to read there is no scan, so it offers
-/// the usual application and the folder, and the shell adds Cancel. As for
-/// every failed open, the workspace keeps the detail with its technical
-/// reason.
-fn validate_encrypted_open_state(value: &Value) -> Result<()> {
-    let actions = match value["os"].as_str() {
-        Some("windows") => json!(["Open in default app", "Open file location"]),
-        Some("macos") => json!(["Open in Default App", "Show in Finder"]),
-        _ => json!(["Open in Default App", "Show in Folder"]),
+/// clean RAR of scenes 70 to 73, and the platform's prompt asks for its
+/// password. Scene 81 opens it with a wrong password; the archive's check
+/// value refuses it and the prompt asks again. The observer cancels each
+/// prompt. The wrong password itself appears nowhere in the record.
+fn validate_password_state(value: &Value, scene: &str) -> Result<()> {
+    let retry = scene == "81-wrong-password-retry";
+    let heading = format!("Enter the password for “{LOCKED_FIXTURE}”.");
+    let detail = if retry {
+        "The password is not correct. Try again."
+    } else {
+        "Its list of files is encrypted. ArcForge keeps the password only while the archive is open."
     };
-    let failure = &value["open_failure"];
+    let prompt = &value["password_prompt"];
+    if value.to_string().contains(WRONG_PASSWORD) {
+        return Err(format!("{scene} recorded the wrong password it opened with").into());
+    }
     if value["archive_open"] == false
         && value["archive_name"] == LOCKED_FIXTURE
-        && failure["question"] == format!("“{LOCKED_FIXTURE}” is encrypted.").as_str()
-        && failure["detail"].as_str().is_some_and(|detail| {
-            detail.contains("Even its list of entries is encrypted")
-                && detail.contains("cannot ask for archive passwords yet (#49)")
-        })
-        && failure["details"] == true
-        && failure["actions"] == actions
-        && value["workspace_status"] == failure["question"]
-        && value["workspace_error"].as_str().is_some_and(|error| {
-            failure["detail"]
-                .as_str()
-                .is_some_and(|detail| error.starts_with(detail))
-                && error.contains("Technical detail: the archive's headers are encrypted")
-        })
+        && prompt["heading"] == heading.as_str()
+        && prompt["detail"] == detail
+        && prompt["retry"] == retry
+        && prompt["field"] == "Password"
+        && prompt["confirm"].is_null()
+        && prompt["buttons"] == json!(["OK", "Cancel"])
+        && value["workspace_status"] == heading.as_str()
+        && value["workspace_error"].is_null()
+        && value["open_failure"].is_null()
     {
         Ok(())
     } else {
-        Err("the open-failure alert does not say the RAR is encrypted".into())
+        Err(format!("{scene} did not present the expected password prompt").into())
     }
 }
 
@@ -4087,6 +4114,7 @@ fn capture_mac_window(
                 | "45-open-failure-alert"
                 | "46-test-damaged-alert"
                 | "74-encrypted-open-alert"
+                | "81-wrong-password-retry"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "19-filename-group-preview"
@@ -5247,6 +5275,8 @@ mod tests {
             "Version: RAR 5",
             "Solid: Yes",
             "Recovery record: Yes",
+            "Content encryption: No",
+            "Header encryption: No",
             "Dictionary: 1 MiB"
         ]);
         entry["implementation"] = json!("Native Rust, bundled");
@@ -5350,17 +5380,33 @@ mod tests {
         let review = &mut solid["new_archive_review"];
         review["question"] = json!("Review New RAR Archive");
         review["detail"] = json!(format!(
-            "3 entries · 87 B · {RAR_SETTINGS}\nEncryption is unavailable.\n\nEach entry keeps its modification time and Unix permissions.\n\n{warning}"
+            "3 entries · 87 B · {RAR_SETTINGS}\nNo password.\n\nEach entry keeps its modification time and Unix permissions.\n\n{warning}"
         ));
         review["details"] = json!("Station Log/\nStation Log/notes.txt\nStation Log/readings.csv");
         review["actions"] = json!([
             "Choose Destination…",
             "Compression Options…",
+            "Password…",
             "Add More Inputs…"
         ]);
         assert!(alert_scene("73-new-rar-review"));
         assert!(validate_alert_state(&solid, "73-new-rar-review").is_ok());
         for (pointer, value) in [
+            // A RAR review offers a password and says there is none.
+            (
+                "/new_archive_review/actions",
+                json!([
+                    "Choose Destination…",
+                    "Compression Options…",
+                    "Add More Inputs…"
+                ]),
+            ),
+            (
+                "/new_archive_review/detail",
+                json!(format!(
+                    "3 entries · 87 B · {RAR_SETTINGS}\nEncryption is unavailable.\n\nEach entry keeps its modification time and Unix permissions.\n\n{warning}"
+                )),
+            ),
             (
                 "/new_archive_review/actions",
                 json!([
@@ -5390,56 +5436,64 @@ mod tests {
     }
 
     #[test]
-    fn the_encrypted_open_alert_offers_the_application_and_the_folder() {
-        let mut failed = scene();
-        failed["scene"] = json!("74-encrypted-open-alert");
-        failed["archive_open"] = json!(false);
-        failed["archive_name"] = json!(LOCKED_FIXTURE);
-        let actions = match failed["os"].as_str() {
-            Some("windows") => ["Open in default app", "Open file location"],
-            Some("macos") => ["Open in Default App", "Show in Finder"],
-            _ => ["Open in Default App", "Show in Folder"],
-        };
-        failed["open_failure"] = json!({
-            "question": "“locked.rar” is encrypted.",
-            "detail": "Even its list of entries is encrypted, and ArcForge cannot ask for archive passwords yet (#49). Another application may open it now.",
-            "actions": actions,
-            "details": true,
+    fn the_password_scenes_ask_for_the_encrypted_rar_and_ask_again_after_a_wrong_password() {
+        let mut asked = scene();
+        asked["scene"] = json!("74-encrypted-open-alert");
+        asked["archive_open"] = json!(false);
+        asked["archive_name"] = json!(LOCKED_FIXTURE);
+        asked["password_prompt"] = json!({
+            "heading": "Enter the password for “locked.rar”.",
+            "detail": "Its list of files is encrypted. ArcForge keeps the password only while the archive is open.",
+            "retry": false,
+            "field": "Password",
+            "confirm": null,
+            "buttons": ["OK", "Cancel"],
         });
-        failed["workspace_status"] = json!("“locked.rar” is encrypted.");
-        failed["workspace_error"] = json!(
-            "Even its list of entries is encrypted, and ArcForge cannot ask for archive passwords yet (#49). Another application may open it now. Technical detail: the archive's headers are encrypted and need a password"
-        );
-        assert!(alert_scene("74-encrypted-open-alert"));
-        assert_eq!(expected_theme("74-encrypted-open-alert"), "light");
-        assert!(validate_alert_state(&failed, "74-encrypted-open-alert").is_ok());
-        for (pointer, value) in [
-            ("/archive_open", json!(true)),
-            ("/archive_name", json!(RAR_FIXTURE)),
-            ("/open_failure/question", json!("“locked.rar” is damaged.")),
-            (
-                "/open_failure/actions",
-                json!([actions[0], actions[1], "Cancel"]),
-            ),
-            (
-                "/open_failure/actions",
-                json!(["Scan for Entries", actions[1]]),
-            ),
-            ("/open_failure/details", json!(false)),
-            ("/workspace_status", json!("Opened locked.rar")),
-            ("/workspace_error", json!(null)),
-            (
-                "/workspace_error",
-                json!("Technical detail: the archive's headers are encrypted"),
-            ),
+        asked["workspace_status"] = json!("Enter the password for “locked.rar”.");
+        asked["workspace_error"] = json!(null);
+        let mut retry = asked.clone();
+        retry["scene"] = json!("81-wrong-password-retry");
+        retry["password_prompt"]["detail"] = json!("The password is not correct. Try again.");
+        retry["password_prompt"]["retry"] = json!(true);
+        for (scene, value) in [
+            ("74-encrypted-open-alert", &asked),
+            ("81-wrong-password-retry", &retry),
         ] {
-            let mut invalid = failed.clone();
-            *invalid.pointer_mut(pointer).unwrap() = value;
-            assert!(
-                validate_alert_state(&invalid, "74-encrypted-open-alert").is_err(),
-                "{pointer}"
-            );
+            assert!(alert_scene(scene) && password_scene(scene));
+            assert_eq!(expected_theme(scene), "light");
+            assert!(validate_alert_state(value, scene).is_ok(), "{scene}");
+            for (pointer, invalid_value) in [
+                ("/archive_open", json!(true)),
+                ("/archive_name", json!(RAR_FIXTURE)),
+                (
+                    "/password_prompt/heading",
+                    json!("Enter the password for “Field Notes.rar”."),
+                ),
+                ("/password_prompt/confirm", json!("Verify")),
+                ("/password_prompt/buttons", json!(["OK"])),
+                ("/password_prompt/field", json!("Passphrase")),
+                ("/workspace_status", json!("“locked.rar” is encrypted.")),
+                ("/workspace_error", json!("needs its password")),
+            ] {
+                let mut invalid = value.clone();
+                *invalid.pointer_mut(pointer).unwrap() = invalid_value;
+                assert!(
+                    validate_alert_state(&invalid, scene).is_err(),
+                    "{scene}: {pointer}"
+                );
+            }
+            // The record never holds the wrong password, in any field.
+            let mut leaked = value.clone();
+            leaked["native_alert"] = json!({"observation": format!("typed {WRONG_PASSWORD}")});
+            assert!(validate_alert_state(&leaked, scene).is_err(), "{scene}");
         }
+        // Each scene's detail and retry mark belong to that scene only.
+        assert!(validate_alert_state(&retry, "74-encrypted-open-alert").is_err());
+        assert!(validate_alert_state(&asked, "81-wrong-password-retry").is_err());
+        // A failure alert in place of the prompt is refused.
+        let mut failure = asked.clone();
+        failure["open_failure"] = json!({"question": "“locked.rar” is encrypted."});
+        assert!(validate_alert_state(&failure, "74-encrypted-open-alert").is_err());
     }
 
     #[test]
@@ -5953,6 +6007,8 @@ mod tests {
             "Archive starts at: byte 4,096",
             "Solid: Yes",
             "Recovery record: Yes",
+            "Content encryption: No",
+            "Header encryption: No",
             "Dictionary: 1 MiB"
         ]);
         info["implementation"] = json!("Native Rust, bundled");
@@ -5997,6 +6053,8 @@ mod tests {
                     "Version: RAR 5",
                     "Solid: Yes",
                     "Recovery record: Yes",
+                    "Content encryption: No",
+                    "Header encryption: No",
                     "Dictionary: 1 MiB",
                 ]),
             ),
@@ -6008,6 +6066,8 @@ mod tests {
                     "Archive starts at: byte 4,096",
                     "Solid: Yes",
                     "Recovery record: Yes",
+                    "Content encryption: No",
+                    "Header encryption: No",
                     "Dictionary: 1 MiB",
                 ]),
             ),
@@ -6020,6 +6080,8 @@ mod tests {
                     "Archive starts at: byte 4,097",
                     "Solid: Yes",
                     "Recovery record: Yes",
+                    "Content encryption: No",
+                    "Header encryption: No",
                     "Dictionary: 1 MiB",
                 ]),
             ),
@@ -6030,6 +6092,8 @@ mod tests {
                     "Self-extracting: Yes",
                     "Solid: Yes",
                     "Recovery record: Yes",
+                    "Content encryption: No",
+                    "Header encryption: No",
                     "Dictionary: 1 MiB",
                 ]),
             ),

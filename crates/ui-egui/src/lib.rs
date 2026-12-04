@@ -28,6 +28,7 @@ mod new_folder;
 mod open_failure;
 mod open_file;
 mod open_with;
+mod password_prompt;
 mod portable_cleanup;
 mod preferences;
 mod preview_image;
@@ -61,7 +62,10 @@ pub use row_menu::{ContextMenu, FilesAction, MenuCommand, MenuEntry};
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
     NativeAlertFuture, NativeAlertPresenter, answer_from_callback, answer_on_thread,
+    password_from_callback, password_on_thread,
 };
+pub use password_prompt::{PasswordAnswer, PasswordFuture, PasswordPresenter, PasswordRequest};
+pub use zeroize::Zeroizing;
 
 #[cfg(feature = "native-capture")]
 pub mod native_capture;
@@ -593,6 +597,14 @@ pub struct ArchiveWorkspace {
     native_input_review: Option<lifecycle::NativeAlertPresenter>,
     /// The alert about a file that did not open (#150).
     open_failure: Option<open_failure::Pending>,
+    /// The platform's password prompt, installed by the desktop shell.
+    native_passwords: Option<password_prompt::PasswordPresenter>,
+    password_prompt: Option<password_prompt::Pending>,
+    /// The unlock the worker is running.
+    unlocking: Option<password_prompt::Unlocking>,
+    /// The action to repeat on the next frame, now that the session has
+    /// the password, with the document it is for.
+    resume_after_unlock: Option<(Arc<PreparedDocument>, password_prompt::Resume)>,
     /// File > Test Archive: the running test and the last result.
     testing: testing::TestState,
     /// Scene 45 has opened its cut-off fixture.
@@ -607,9 +619,13 @@ pub struct ArchiveWorkspace {
     /// Scene 70 has opened the RAR fixture.
     #[cfg(feature = "native-capture")]
     capture_rar_open_requested: bool,
-    /// Scene 74 has opened the RAR whose headers are encrypted.
+    /// Scene 74 or 81 has opened the RAR whose headers are encrypted, and
+    /// the password prompt it presented. The next scene starts once the
+    /// prompt is canceled.
     #[cfg(feature = "native-capture")]
-    capture_encrypted_open_requested: bool,
+    capture_password_scene: Option<native_capture::Scene>,
+    #[cfg(feature = "native-capture")]
+    capture_password_request: Option<password_prompt::PasswordRequest>,
     /// Scene 75 has opened the RAR it edits.
     #[cfg(feature = "native-capture")]
     capture_rar_edit_open_requested: bool,
@@ -868,6 +884,10 @@ impl ArchiveWorkspace {
             new_archive: None,
             native_input_review: None,
             open_failure: None,
+            native_passwords: None,
+            password_prompt: None,
+            unlocking: None,
+            resume_after_unlock: None,
             testing: testing::TestState::default(),
             #[cfg(feature = "native-capture")]
             capture_open_failure_requested: false,
@@ -878,7 +898,9 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_rar_open_requested: false,
             #[cfg(feature = "native-capture")]
-            capture_encrypted_open_requested: false,
+            capture_password_scene: None,
+            #[cfg(feature = "native-capture")]
+            capture_password_request: None,
             #[cfg(feature = "native-capture")]
             capture_rar_edit_open_requested: false,
             #[cfg(feature = "native-capture")]
@@ -1355,6 +1377,13 @@ impl ArchiveWorkspace {
     /// Windows task dialog, instead of rfd's.
     pub fn set_native_alerts(&mut self, presenter: lifecycle::NativeAlertPresenter) {
         self.native_alerts = Some(presenter);
+    }
+
+    /// Install the platform's password prompt (#49). Without one, an
+    /// encrypted archive's window says it needs a password the desktop
+    /// cannot ask for.
+    pub fn set_native_password_prompt(&mut self, presenter: password_prompt::PasswordPresenter) {
+        self.native_passwords = Some(presenter);
     }
 
     /// Resolve file artwork from a suffix, or folder artwork for `None`.
@@ -1876,6 +1905,7 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
+        self.service_password_prompt(parent, context);
         self.service_test_alert(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
@@ -2782,7 +2812,14 @@ impl ArchiveWorkspace {
             self.cancel_extraction_review();
             return;
         }
-        match reply.result {
+        let mut result = Some(reply.result);
+        if self.apply_password_reply(reply.ticket, &mut result) {
+            return;
+        }
+        let Some(result) = result else {
+            return;
+        };
+        match result {
             Ok(Completed::CreationPlanned(inputs, summary)) => {
                 self.creation_plan_ready(inputs, summary)
             }
@@ -2837,6 +2874,8 @@ impl ArchiveWorkspace {
                 }
             },
             Ok(Completed::OpenFailed(failed)) => self.report_open_failure(*failed),
+            // An unlock replaced by a later request: its answer is not used.
+            Ok(Completed::Unlocked) => {}
             Ok(Completed::Edited {
                 document,
                 rows,
@@ -3244,10 +3283,22 @@ impl ArchiveWorkspace {
     }
 
     fn open_document(&mut self, path: PathBuf, context: &egui::Context) {
+        self.open_document_with(path, None, context);
+    }
+
+    /// Open `path`, with the password for a file whose list of entries is
+    /// encrypted when one was asked for.
+    fn open_document_with(
+        &mut self,
+        path: PathBuf,
+        password: Option<arcforge_core::archive::ArchivePassword>,
+        context: &egui::Context,
+    ) {
         if !self.next_generation() {
             return;
         }
         self.forget_open_failure();
+        self.forget_password_prompt();
         self.native_picker_request = None;
         self.document = None;
         self.rows.clear();
@@ -3260,6 +3311,7 @@ impl ArchiveWorkspace {
                 preferences: self.filename_preferences_path.clone(),
                 how: jobs::OpenAs::Document,
                 mode: self.view_mode,
+                password,
             },
             true,
             "Reading archive metadata…",
@@ -3310,6 +3362,7 @@ impl ArchiveWorkspace {
             return;
         }
         self.native_picker_request = None;
+        self.forget_password_prompt();
         self.document = None;
         self.rows.clear();
         self.selected = None;
@@ -3356,6 +3409,7 @@ impl ArchiveWorkspace {
             }
         }
         self.current = None;
+        self.unlock_canceled();
         self.edit_pending = false;
         // A cancelled rename stages nothing, so nothing waits for it.
         self.rename_in_flight = None;
@@ -3601,6 +3655,8 @@ impl ArchiveWorkspace {
         if document
             .entry(entry)
             .is_none_or(|entry| !load.permits(entry))
+            // An encrypted entry waits for Enter Password in the preview.
+            || password_prompt::needed_for(&document, entry)
             || ((self.uses_inspector_tabs() || matches!(load, jobs::PreviewLoad::OnDemand))
                 && document
                     .snapshot
@@ -3725,7 +3781,7 @@ impl ArchiveWorkspace {
                     .snapshot
                     .check_entry(EntryAccess::Preview, entry_id)
                 {
-                    ui.weak(native_path::archive_error(&error));
+                    self.preview_unavailable(ui, &error, entry_id);
                 } else if self
                     .preview
                     .as_ref()
@@ -3961,6 +4017,21 @@ impl ArchiveWorkspace {
         status: &str,
         context: &egui::Context,
     ) {
+        if password_prompt::needed_for(&document, entry) {
+            self.ask_password(
+                password_prompt::Purpose::Unlock {
+                    document,
+                    entry: Some(entry),
+                    resume: password_prompt::Resume::OpenFile {
+                        entry,
+                        handoff,
+                        status: status.to_owned(),
+                    },
+                },
+                None,
+            );
+            return;
+        }
         self.submit(
             Task::OpenFile {
                 document,
@@ -4250,6 +4321,34 @@ impl ArchiveWorkspace {
                 return;
             }
         };
+        // A selected folder holds entries the selection does not list, so
+        // any encrypted entry then asks, as extracting everything does.
+        let encrypted = match &selection {
+            ExtractionSelection::Entries(ids)
+                if self.selected_folders.is_empty()
+                    && ids
+                        .iter()
+                        .all(|id| document.entry(*id).is_some_and(|entry| !entry.is_directory)) =>
+            {
+                password_prompt::needed(&document, ids.iter().filter_map(|id| document.entry(*id)))
+            }
+            _ => password_prompt::needed(&document, document.snapshot.entries.iter()),
+        };
+        if encrypted {
+            let entry = match &selection {
+                ExtractionSelection::Entries(ids) => ids.first().copied(),
+                _ => None,
+            };
+            self.ask_password(
+                password_prompt::Purpose::Unlock {
+                    document,
+                    entry,
+                    resume: password_prompt::Resume::Extract,
+                },
+                None,
+            );
+            return;
+        }
         self.error = None;
         let options = self.extraction_defaults.options(self.extraction.placement);
         let policy = options.metadata_policy(&document.snapshot);
@@ -7337,13 +7436,29 @@ impl ArchiveWorkspace {
                                 ]);
                             // Facts only this format has, such as a gzip
                             // header's stored name or an XZ stream's check.
-                            rows.extend(
-                                document
-                                    .properties
-                                    .format_details
-                                    .iter()
-                                    .map(|detail| (detail.label, bounded_display(&detail.value))),
-                            );
+                            // A format's own line replaces the general one
+                            // of the same name, and the password line says
+                            // what the session knows now, after an unlock.
+                            let details = &document.properties.format_details;
+                            rows.retain(|(label, _)| {
+                                details.iter().all(|detail| detail.label != *label)
+                            });
+                            let headers_encrypted =
+                                document.properties.header_encrypted == Some(true);
+                            rows.extend(details.iter().map(|detail| {
+                                let value = match detail.label {
+                                    "Password" => document
+                                        .snapshot
+                                        .password_status()
+                                        .summary(headers_encrypted)
+                                        .map_or_else(
+                                            || bounded_display(&detail.value),
+                                            str::to_owned,
+                                        ),
+                                    _ => bounded_display(&detail.value),
+                                };
+                                (detail.label, value)
+                            }));
                             macos_inspector_card(ui, &rows);
                             ui.add_space(12.0);
                             if self.selected_preview_entry(document).is_some() {
@@ -7432,7 +7547,7 @@ impl ArchiveWorkspace {
             .snapshot
             .check_entry(EntryAccess::Preview, entry.id)
         {
-            ui.weak(native_path::archive_error(&error));
+            self.preview_unavailable(ui, &error, entry.id);
         } else if preview_exceeds_limit(entry) {
             self.large_preview_controls(ui, entry);
         } else if ui
@@ -7967,6 +8082,40 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Why an entry has no preview. An encrypted entry offers Enter
+    /// Password, which asks with the platform's prompt and then loads the
+    /// preview with the password the session keeps.
+    fn preview_unavailable(&mut self, ui: &mut egui::Ui, error: &ArchiveError, entry: EntryId) {
+        // Without a native prompt there is nothing to offer here.
+        if !matches!(error, ArchiveError::PasswordRequired { entry_id: Some(_) })
+            || self.native_passwords.is_none()
+        {
+            ui.weak(native_path::archive_error(error));
+            return;
+        }
+        ui.label("This file is encrypted.");
+        ui.weak("Enter the archive's password to preview, open, or extract it.");
+        let label = if cfg!(target_os = "windows") {
+            "Enter password…"
+        } else {
+            "Enter Password…"
+        };
+        if ui
+            .add_enabled(!self.password_pending(), egui::Button::new(label))
+            .clicked()
+            && let Some(document) = self.document.clone()
+        {
+            self.ask_password(
+                password_prompt::Purpose::Unlock {
+                    document,
+                    entry: Some(entry),
+                    resume: password_prompt::Resume::Preview(entry),
+                },
+                None,
+            );
+        }
+    }
+
     fn large_preview_controls(&mut self, ui: &mut egui::Ui, entry: &ArchiveEntry) {
         if self.preview_is_loading(entry.id) {
             ui.horizontal(|ui| {
@@ -7981,7 +8130,7 @@ impl ArchiveWorkspace {
                 .check_entry(EntryAccess::Preview, entry.id)
                 .err()
         }) {
-            ui.weak(native_path::archive_error(&error));
+            self.preview_unavailable(ui, &error, entry.id);
             return;
         }
         let can_load = jobs::PreviewLoad::OnDemand.permits(entry);

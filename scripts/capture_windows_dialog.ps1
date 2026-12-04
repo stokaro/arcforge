@@ -5,7 +5,9 @@ Usage: pwsh -NoProfile -File capture_windows_dialog.ps1 -AppProcessId 1234 `
 An alert (-Kind message-box) must show exactly the -Buttons labels, separated
 by '|', left to right, ending with Cancel or, for a report, OK (the button
 with the IDCANCEL ID either way); the default is the unsaved-changes alert's
-Save|Don't Save|Cancel.
+Save|Don't Save|Cancel. With -PasswordPrompt the alert is ArcForge's password
+dialog: one secure edit field, and OK and Cancel with the IDOK and IDCANCEL
+IDs, which the helper cancels without typing anything.
 
 Pixels come from the interactive desktop or the verified HWND's PrintWindow
 rendering, including its native frame. The actual source is recorded explicitly.
@@ -26,6 +28,7 @@ param(
     [switch]$WaitForExpiry,
     [switch]$OpenAgenda,
     [switch]$StageChanges,
+    [switch]$PasswordPrompt,
     [ValidateSet('CompressionOptions', 'Store', 'Automatic', 'ChooseDestination', 'StreamXz', 'StreamLevel0', 'ChooseStreamDestination', 'RarSolid')]
     [string]$CreationAction
 )
@@ -65,6 +68,10 @@ try {
     if ($AlertLabels.Count -lt 1 -or $AlertLabels.Count -gt 8 -or $AlertLabels[-1] -cnotin @('Cancel', 'OK') -or
         @($AlertLabels | Where-Object { $_.Length -eq 0 -or $_.Length -gt 64 -or $_ -match '\p{Cc}' }).Count -ne 0) {
         throw 'Buttons must be 1 to 8 nonempty labels separated by |, ending with Cancel or OK.'
+    }
+    if ($PasswordPrompt -and ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $Buttons -cne 'OK|Cancel' -or
+        $WaitForExpiry -or $StageChanges -or $OpenAgenda -or $CreationAction)) {
+        throw 'The password prompt requires an owned ArcForge dialog with OK and Cancel.'
     }
     $ActionLabel = if ($StageChanges) { 'Stage Changes' } else { '' }
     if ($CreationAction) {
@@ -160,6 +167,7 @@ namespace ArcForge.Capture
         public string[] ButtonLabels;
         public int[] ButtonIds;
         public string[] ButtonAutomationIds;
+        public bool PasswordFieldVerified;
     }
 
     public static class WindowsNativeDialog
@@ -193,6 +201,7 @@ namespace ArcForge.Capture
             public string[] ButtonLabels;
             public int[] ButtonIds;
             public string[] ButtonAutomationIds;
+            public bool PasswordField;
         }
 
         // arcforge-platform-windows creates its alerts with
@@ -201,6 +210,11 @@ namespace ArcForge.Capture
         // scene's alert must show before it looks for the dialog.
         private static string[] AlertLabels = { "Save", "Don't Save", "Cancel" };
         private static int[] AlertIds = { 100, 101, 2 };
+        // arcforge-platform-windows asks for a password with a dialog
+        // template instead: static text, a secure edit field, and OK and
+        // Cancel with the IDOK and IDCANCEL IDs.
+        private static bool PasswordPrompt = false;
+        private const long EsPassword = 0x20;
 
         /// The alert's push buttons as UI Automation reports them, left to
         /// right: the label, the automation ID and the button ID it contains.
@@ -274,6 +288,8 @@ namespace ArcForge.Capture
         private static extern int GetClassNameW(IntPtr window, StringBuilder text, int capacity);
         [DllImport("user32.dll")]
         private static extern int GetDlgCtrlID(IntPtr window);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+        private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
         [DllImport("user32.dll")]
         private static extern bool ShowWindowAsync(IntPtr window, int command);
         [DllImport("user32.dll")]
@@ -362,6 +378,7 @@ namespace ArcForge.Capture
             var classes = new HashSet<string>(StringComparer.Ordinal);
             var cancelButtons = new List<IntPtr>();
             var acceptButtons = new List<IntPtr>();
+            var passwordFields = new List<IntPtr>();
             bool foreignControl = false;
             int childCount = 0;
             EnumChildWindows(window, delegate(IntPtr child, IntPtr ignored) {
@@ -380,15 +397,43 @@ namespace ArcForge.Capture
                     if (id == 1) acceptButtons.Add(child);
                     if (id == 2 && IsWindowEnabled(child)) cancelButtons.Add(child);
                 }
+                if (PasswordPrompt && childClass == "Edit")
+                {
+                    if (WindowProcess(child) != appProcessId) foreignControl = true;
+                    // GWL_STYLE; the field must hide what is typed.
+                    if (IsWindowVisible(child) && GetAncestor(child, 2) == window &&
+                        (GetWindowLongPtr(child, -16).ToInt64() & EsPassword) != 0)
+                        passwordFields.Add(child);
+                }
                 return true;
             }, IntPtr.Zero);
             bool taskDialog = false;
             int[] buttonIds = new int[0];
             string[] buttonLabels = new string[0];
             string[] buttonAutomationIds = new string[0];
+            bool passwordField = false;
             if (childCount > 1024 || foreignControl)
                 throw new InvalidOperationException("Native dialog contains excessive or foreign controls.");
-            if (alert)
+            if (alert && PasswordPrompt)
+            {
+                // One secure field, no confirmation field, and the dialog
+                // manager's OK and Cancel buttons, whose text is read
+                // without the access-key marker.
+                if (classes.Contains("DirectUIHWND") || !classes.Contains("Static") ||
+                    passwordFields.Count != 1 || acceptButtons.Count != 1 || cancelButtons.Count != 1)
+                    throw new InvalidOperationException("The password dialog's controls are not ready or verified: " +
+                        String.Join(",", classes) + "; secure fields " + passwordFields.Count);
+                buttonLabels = new string[] {
+                    WindowText(acceptButtons[0]).Replace("&", ""),
+                    WindowText(cancelButtons[0]).Replace("&", "")
+                };
+                if (String.Join("\n", buttonLabels) != String.Join("\n", AlertLabels))
+                    throw new InvalidOperationException("The password dialog does not show " +
+                        String.Join(", ", AlertLabels) + ": " + String.Join(", ", buttonLabels));
+                buttonIds = new int[] { 1, 2 };
+                passwordField = true;
+            }
+            else if (alert)
             {
                 // TaskDialog draws its buttons in a DirectUIHWND child.
                 // Inspect every choice before allowing cancellation. The
@@ -410,11 +455,11 @@ namespace ArcForge.Capture
             sortedClasses.Sort(StringComparer.Ordinal);
             return new Dialog {
                 Window = window, Owner = owner, CancelButton = cancelButtons[0],
-                AcceptButton = alert ? IntPtr.Zero : acceptButtons[0],
+                AcceptButton = alert && !passwordField ? IntPtr.Zero : acceptButtons[0],
                 ProcessId = processId, OwnerProcessId = WindowProcess(owner),
                 ThreadId = threadId, ControlClasses = sortedClasses.ToArray(),
                 TaskDialog = taskDialog, ButtonLabels = buttonLabels, ButtonIds = buttonIds,
-                ButtonAutomationIds = buttonAutomationIds
+                ButtonAutomationIds = buttonAutomationIds, PasswordField = passwordField
             };
         }
 
@@ -613,10 +658,14 @@ namespace ArcForge.Capture
         }
 
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
-            string[] alertLabels, bool waitForExpiry, string agendaPath, string actionLabel)
+            string[] alertLabels, bool waitForExpiry, string agendaPath, string actionLabel, bool passwordPrompt)
         {
             if (waitForExpiry && !alert)
                 throw new ArgumentException("Expiry observation requires a native alert.");
+            if (passwordPrompt && (!alert || waitForExpiry || !String.IsNullOrEmpty(agendaPath) ||
+                !String.IsNullOrEmpty(actionLabel)))
+                throw new ArgumentException("The password prompt is only observed and canceled.");
+            PasswordPrompt = passwordPrompt;
             AlertLabels = alertLabels;
             AlertIds = new int[alertLabels.Length];
             for (int index = 0; index + 1 < alertLabels.Length; index++)
@@ -791,10 +840,12 @@ namespace ArcForge.Capture
                         ControlClasses = dialog.ControlClasses, ScreenCopy = screenCopy,
                         ScreenCaptureUnavailableReason = screenCaptureUnavailableReason,
                         DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" :
+                            dialog.PasswordField ? "DialogBoxIndirectParamW" :
                             !String.IsNullOrEmpty(agendaPath) ? "IFileOpenDialog" : "IFileSaveDialog",
                         SelectedFixture = String.IsNullOrEmpty(agendaPath) ? null : Path.GetFileName(agendaPath),
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
                         ButtonAutomationIds = dialog.ButtonAutomationIds,
+                        PasswordFieldVerified = dialog.PasswordField,
                         OwnerDisabledDuringReview = ownerDisabled,
                         OwnerEnabledAfterClose = ownerEnabled,
                         OwnerForegroundAfterClose = ownerForeground,
@@ -812,7 +863,7 @@ namespace ArcForge.Capture
     [Console]::Error.WriteLine('Native capture stage: compiling helper')
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
-    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box', $AlertLabels, [bool]$WaitForExpiry, $AgendaPath, $ActionLabel)
+    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box', $AlertLabels, [bool]$WaitForExpiry, $AgendaPath, $ActionLabel, [bool]$PasswordPrompt)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'
@@ -827,13 +878,14 @@ namespace ArcForge.Capture
         print_window_flags = if ($Captured.ScreenCopy) { $null } else { 0 }
         native_window_chrome = $true
         native_controls_verified = $true
-        window_role = if ($Kind -eq 'message-box') { 'alert' } else { $Kind }
+        window_role = if ($PasswordPrompt) { 'password-prompt' } elseif ($Kind -eq 'message-box') { 'alert' } else { $Kind }
         selected_fixture = $Captured.SelectedFixture
         dialog_backend = $Captured.DialogBackend
         button_labels = $Captured.ButtonLabels
         button_ids = $Captured.ButtonIds
         button_automation_ids = $Captured.ButtonAutomationIds
-        button_inspection = if ($Kind -eq 'message-box') { 'UI Automation (Name, AutomationId, BoundingRectangle)' } else { $null }
+        button_inspection = if ($PasswordPrompt) { 'GetDlgCtrlID and GetWindowTextW of the dialog buttons' } elseif ($Kind -eq 'message-box') { 'UI Automation (Name, AutomationId, BoundingRectangle)' } else { $null }
+        password_field_verified = $Captured.PasswordFieldVerified
         window_id = $Captured.WindowId
         process_id = $Captured.ProcessId
         parent_window_id = $Captured.ParentWindowId

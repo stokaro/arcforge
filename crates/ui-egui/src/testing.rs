@@ -326,6 +326,19 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        // Encrypted entries are tested with the session's password; ask
+        // for it first rather than skip them.
+        if super::password_prompt::needed(&document, document.snapshot.entries.iter()) {
+            self.ask_password(
+                super::password_prompt::Purpose::Unlock {
+                    document,
+                    entry: None,
+                    resume: super::password_prompt::Resume::Test,
+                },
+                None,
+            );
+            return;
+        }
         let name = archive_label(document.snapshot.path());
         let before = self.request;
         self.submit(
