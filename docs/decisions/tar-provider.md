@@ -96,8 +96,8 @@ wrote, one with a private global record, keep it through a rename and a
 deletion. A test whose reader is missing skips with a message on a
 developer machine and fails in CI, where the native job installs the
 readers. The runs recorded with the change used GNU tar 1.35, bsdtar 3.5.3
-(libarchive 3.7.4) and Python 3.15 on macOS, and the versions in a Debian
-container on Linux.
+(libarchive 3.7.4) and Python 3.15 on macOS, and GNU tar 1.34, bsdtar 3.6.2
+(libarchive 3.6.2) and Python 3.11 in a Debian bookworm container.
 
 ## Measurements
 
