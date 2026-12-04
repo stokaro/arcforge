@@ -296,3 +296,39 @@ fn disjoint_local_headers_still_open() {
     assert_eq!(snapshot.entries.len(), 2);
     assert_eq!(snapshot.entries[1].name.display, "f0000001");
 }
+
+#[test]
+fn a_zip_preview_says_beforehand_which_limits_its_recheck_would_pass() {
+    let mut bytes = Vec::new();
+    push_local(&mut bytes, b"f0000000", b"");
+    push_local(&mut bytes, b"f0000001", b"");
+    push_directory(&mut bytes, &[0, 38]);
+    let file = TempArchive::new(&bytes);
+    let snapshot = open_user_started(&file.path).unwrap();
+    let defaults = ArchiveLimits::default();
+    assert!(snapshot.preview_within(0, &defaults));
+    assert!(preview_entry(&snapshot, 0, &defaults, &CancellationToken::new()).is_ok());
+    // Each budget the recheck uses: one over it refuses the preview, and the
+    // check says so before it starts.
+    for tight in [
+        ArchiveLimits {
+            max_entries: 1,
+            ..defaults
+        },
+        ArchiveLimits {
+            max_central_directory_bytes: 10,
+            ..defaults
+        },
+        ArchiveLimits {
+            max_metadata_bytes: 10,
+            ..defaults
+        },
+    ] {
+        assert!(!snapshot.preview_within(0, &tight), "{tight:?}");
+        let refused = preview_entry(&snapshot, 0, &tight, &CancellationToken::new());
+        assert!(
+            matches!(refused, Err(ArchiveError::LimitExceeded(_))),
+            "{refused:?}"
+        );
+    }
+}

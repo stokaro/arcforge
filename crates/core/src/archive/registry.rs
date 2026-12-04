@@ -258,6 +258,14 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Preview))
     }
 
+    /// Whether a preview of `entry` keeps to `limits` in the work it does
+    /// besides reading the entry: rechecking the archive's metadata, and
+    /// decoding the entries a solid entry depends on. The entry's own sizes
+    /// are the caller's to compare with the preview size limits.
+    fn preview_within(&self, _entry: EntryId, _limits: &ArchiveLimits) -> bool {
+        true
+    }
+
     fn begin_stream<'a>(
         &'a self,
         _policy: &'a FilenamePolicy,
@@ -1165,6 +1173,15 @@ impl ArchiveSnapshot {
         self.require(access.capability())?;
         self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
         self.session.check_entry(access, id)
+    }
+
+    /// Whether a preview of entry `id` under `limits` stays within them for
+    /// everything except the entry's own sizes: the whole-archive recheck a
+    /// ZIP preview does, or the earlier entries a solid RAR entry needs
+    /// decoded. A caller that previews without being asked, such as on a
+    /// selection change, asks this first and offers Load Preview instead.
+    pub fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
+        self.session.preview_within(id, limits)
     }
 
     /// The limits a save of this archive honors when the caller asks for

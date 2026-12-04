@@ -48,13 +48,29 @@ impl PreviewLoad {
         }
     }
 
-    /// Whether a preview of this kind reads entries of `snapshot`. Each
-    /// preview rechecks the whole directory, so an automatic one, which the
-    /// user did not ask for, keeps to the short background budget; one the
-    /// user asks for reads any archive the user opened.
-    pub fn permits_archive(self, snapshot: &ArchiveSnapshot) -> bool {
-        matches!(self, Self::OnDemand)
-            || snapshot.entries.len() as u64 <= ArchiveLimits::default().max_entries
+    /// The limits a preview of this kind reads with. An automatic preview,
+    /// which the user did not ask for, keeps the short background budget;
+    /// one the user asked for is bound only by the preview size limits.
+    pub fn limits(self) -> ArchiveLimits {
+        let base = match self {
+            Self::Automatic => ArchiveLimits::default(),
+            Self::OnDemand => ArchiveLimits::user_started(),
+        };
+        ArchiveLimits {
+            max_preview_bytes: self.byte_limit(),
+            max_preview_compressed_bytes: self.byte_limit() + 1024 * 1024,
+            ..base
+        }
+    }
+
+    /// Whether a preview of this kind reads `entry` of `snapshot`, apart
+    /// from the entry's own size. A preview also rechecks a ZIP's whole
+    /// directory, or decodes the files before a solid RAR entry; an
+    /// automatic one starts only when that keeps to its budget, so it never
+    /// ends in a limit error the user did not cause. One the user asks for
+    /// reads any archive the user opened.
+    pub fn permits_archive(self, snapshot: &ArchiveSnapshot, entry: EntryId) -> bool {
+        matches!(self, Self::OnDemand) || snapshot.preview_within(entry, &self.limits())
     }
 
     /// An entry whose size is not recorded is not loaded automatically.
@@ -1563,9 +1579,6 @@ impl Drop for Worker {
 
 fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, ArchiveError> {
     check_cancel(&request.cancel)?;
-    // The short budget of background work the user is not waiting on, such
-    // as an automatic preview. Opening an archive the user chose has none.
-    let limits = ArchiveLimits::default();
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
         Task::PlanCleanup { document } => arcforge_core::archive::plan_portable_cleanup(
@@ -1808,19 +1821,8 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             entry,
             load,
         } => {
-            // An automatic preview keeps the background budget; one the user
-            // asked for is bound only by its own size.
-            let base = match load {
-                PreviewLoad::Automatic => limits,
-                PreviewLoad::OnDemand => ArchiveLimits::user_started(),
-            };
-            let limits = ArchiveLimits {
-                max_preview_bytes: load.byte_limit(),
-                max_preview_compressed_bytes: load.byte_limit() + 1024 * 1024,
-                ..base
-            };
             let preview =
-                preview_entry_payload(&document.source, *entry, &limits, &request.cancel)?;
+                preview_entry_payload(&document.source, *entry, &load.limits(), &request.cancel)?;
             let name = document
                 .entry(*entry)
                 .map(|entry| entry.name.display.as_str());

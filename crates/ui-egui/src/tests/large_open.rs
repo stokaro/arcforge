@@ -134,3 +134,51 @@ fn stop_ends_an_open_at_once_and_keeps_no_document() {
     left.sort();
     assert_eq!(left, ["fixture.zip", "small.zip"]);
 }
+
+#[test]
+fn a_large_directory_waits_for_load_preview_instead_of_a_limit_error() {
+    // Fewer entries than an automatic preview's count limit, but a central
+    // directory over its 32 MiB: each preview rechecks the whole directory.
+    let fixture = Fixture::new(b"unused.txt");
+    let count = 40_000;
+    let directory = write_many_entries(&fixture.path, count, 900).unwrap();
+    let defaults = ArchiveLimits::default();
+    assert!(u64::from(count) <= defaults.max_entries);
+    assert!(
+        directory > defaults.max_central_directory_bytes,
+        "{directory}"
+    );
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    statuses_until_done(&mut workspace, Duration::from_secs(600));
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    workspace.selected_entries = BTreeSet::from([0]);
+    workspace.selected = Some(0);
+
+    // Selecting the file starts no preview that would end in a limit
+    // error; the inspector offers Load Preview instead.
+    workspace.preview_selected(&context);
+    assert!(workspace.current.is_none());
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    let document = workspace.document.clone().unwrap();
+    assert!(preview_exceeds_limit(
+        &document.snapshot,
+        document.entry(0).unwrap()
+    ));
+    workspace.show_inspector = true;
+    let output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1100.0, 760.0),
+        0,
+        vec![],
+    );
+    assert!(painted_text_rect(&output, "Load Preview").is_some());
+
+    // Load Preview reads it, bound only by the preview size limit.
+    workspace.load_preview(crate::jobs::PreviewLoad::OnDemand, &context);
+    finish_job_with_timeout(&mut workspace, Duration::from_secs(600));
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 0);
+}

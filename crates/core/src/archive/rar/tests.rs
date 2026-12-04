@@ -1255,3 +1255,27 @@ fn only_solid_rar4_warns_that_libarchive_cannot_open_it() {
 }
 
 mod links;
+
+#[test]
+fn a_preview_says_beforehand_when_a_solid_member_before_it_is_too_large() {
+    let snapshot = open(&fixture("rar50/solid.rar")).unwrap();
+    let skipped = snapshot.entries[0].size;
+    assert!(skipped > 1);
+    let defaults = ArchiveLimits::default();
+    assert!(snapshot.preview_within(0, &defaults));
+    assert!(snapshot.preview_within(1, &defaults));
+    // The first member decodes nothing before it; the second needs the
+    // first decoded, which is larger than this preview size limit.
+    let tight = ArchiveLimits {
+        max_preview_bytes: skipped - 1,
+        ..defaults
+    };
+    assert!(snapshot.entries[1].size <= tight.max_preview_bytes);
+    assert!(snapshot.preview_within(0, &tight));
+    assert!(!snapshot.preview_within(1, &tight));
+    let refused = preview_entry(&snapshot, 1, &tight, &CancellationToken::new());
+    assert!(
+        matches!(refused, Err(ArchiveError::LimitExceeded(_))),
+        "{refused:?}"
+    );
+}

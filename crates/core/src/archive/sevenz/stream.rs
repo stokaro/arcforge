@@ -20,6 +20,9 @@ use super::{
 };
 
 const CHUNK_BYTES: usize = 64 * 1024;
+/// Decoded bytes a BCJ filter may read past the end of an entry before it
+/// returns the entry's last bytes. The preview budget charges them.
+const FILTER_LOOKAHEAD: u64 = 16;
 
 impl Session {
     fn open_reader(
@@ -151,6 +154,52 @@ impl ArchiveSession for Session {
             .map(drop)
     }
 
+    fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
+        if !self.recheck_within(limits) {
+            return false;
+        }
+        let Ok((index, record)) = self.entry(id) else {
+            return true;
+        };
+        let Some(layout) =
+            self.archive.stream_map.file_block_index[index].map(|block| &self.blocks[block])
+        else {
+            return true;
+        };
+        // A solid entry decodes every entry before it in its block, and a
+        // BCJ filter reads a little ahead. The preview's size limit holds
+        // all of it.
+        let prefix = self
+            .archive
+            .files
+            .get(layout.first_entry..index)
+            .unwrap_or_default()
+            .iter()
+            .fold(0_u64, |total, file| total.saturating_add(file.size));
+        let lookahead = match layout.decoder.as_ref().ok().and_then(|spec| spec.filter) {
+            Some(Filter::X86 | Filter::Arm64) => FILTER_LOOKAHEAD,
+            _ => 0,
+        };
+        let decoded = prefix.saturating_add(record.size).saturating_add(lookahead);
+        if decoded > limits.max_preview_bytes {
+            return false;
+        }
+        // The packed bytes to the entry's end, in proportion to the block,
+        // with one read chunk of slack: the packed limit and the read limit
+        // hold them, and the read limit also the header read again.
+        let packed = if layout.size == 0 {
+            layout.packed_size
+        } else {
+            let share = u128::from(layout.packed_size) * u128::from(decoded.min(layout.size))
+                / u128::from(layout.size);
+            (share as u64)
+                .saturating_add(CHUNK_BYTES as u64)
+                .min(layout.packed_size)
+        };
+        packed <= limits.max_preview_compressed_bytes
+            && self.opened_read.saturating_add(packed) <= limits.max_read_bytes
+    }
+
     fn preview(
         &self,
         id: EntryId,
@@ -159,6 +208,13 @@ impl ArchiveSession for Session {
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, ArchiveError> {
         self.check_entry(EntryAccess::Preview, id)?;
+        // A preview reads the header again; work the user did not start
+        // keeps the entry and metadata budgets of its limits for that.
+        if !self.recheck_within(limits) {
+            return Err(ArchiveError::LimitExceeded(
+                "snapshot exceeds operation metadata limits".into(),
+            ));
+        }
         let (_, record) = self.entry(id)?;
         let preview_limits = StreamLimits {
             max_entries: 1,

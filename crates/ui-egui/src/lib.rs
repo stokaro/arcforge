@@ -3748,7 +3748,7 @@ impl ArchiveWorkspace {
         if document
             .entry(entry)
             .is_none_or(|entry| !load.permits(entry))
-            || !load.permits_archive(&document.snapshot)
+            || !load.permits_archive(&document.snapshot, entry)
             // An encrypted entry waits for Enter Password in the preview.
             || password_prompt::needed_for(&document, entry)
             || ((self.uses_inspector_tabs() || matches!(load, jobs::PreviewLoad::OnDemand))
@@ -8365,7 +8365,7 @@ impl ArchiveWorkspace {
         // A small file waits only because the archive is large.
         let large_archive = jobs::PreviewLoad::Automatic.permits(entry);
         ui.label(if large_archive {
-            "This archive has more entries than a preview loads automatically."
+            "Previewing this file reads more of the archive than an automatic preview."
         } else if can_load {
             "Load this large file on demand."
         } else {
@@ -11476,14 +11476,14 @@ fn take_preview_space(ui: &egui::Ui) -> bool {
 }
 
 /// Whether the entry's preview waits for the user to ask for it: the file is
-/// too large to load automatically, or the archive has more entries than an
-/// automatic preview checks.
+/// too large to load automatically, or the rest of the archive the preview
+/// reads, such as a large ZIP directory, is over the automatic budget.
 fn preview_exceeds_limit(
     snapshot: &arcforge_core::archive::ArchiveSnapshot,
     entry: &ArchiveEntry,
 ) -> bool {
     !jobs::PreviewLoad::Automatic.permits(entry)
-        || !jobs::PreviewLoad::Automatic.permits_archive(snapshot)
+        || !jobs::PreviewLoad::Automatic.permits_archive(snapshot, entry.id)
 }
 
 fn preview_row_page(ui: &mut egui::Ui, rows: usize, page: &mut usize) -> std::ops::Range<usize> {

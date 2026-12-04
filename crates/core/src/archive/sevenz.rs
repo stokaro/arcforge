@@ -208,6 +208,12 @@ fn open_source(
         return Err(ArchiveError::SourceChanged);
     }
     let compressed_size = blocks.iter().map(|block| block.packed_size).sum();
+    // The decoded header holds at least every name in UTF-16 with its
+    // terminator, and at least what is stored when it is not encoded.
+    let names = archive.files.iter().fold(0_u64, |total, file| {
+        total.saturating_add(2 * (file.name.encode_utf16().count() as u64 + 1))
+    });
+    let header_bytes = names.max(metadata.size);
     Ok((
         ArchiveContents {
             entries,
@@ -224,6 +230,8 @@ fn open_source(
             stamp,
             limits: limits.clone(),
             metadata,
+            header_bytes,
+            opened_read: reader.bytes_read(),
         },
         reader.bytes_read(),
     ))
@@ -249,6 +257,8 @@ impl SourceStamp {
 struct Header {
     revision: sha2::digest::Output<Sha256>,
     data_end: u64,
+    /// The size of the next header as stored, encoded or not.
+    size: u64,
 }
 
 /// Hash the actual bytes consumed by metadata parsing, including the packed
@@ -399,6 +409,7 @@ fn read_header_with_progress(
         Header {
             revision: hashed.digest.finalize(),
             data_end,
+            size: header_size,
         },
     ))
 }
@@ -811,9 +822,22 @@ struct Session {
     stamp: SourceStamp,
     limits: ArchiveLimits,
     metadata: Header,
+    /// The least the decoded header can hold, which each preview decodes
+    /// again.
+    header_bytes: u64,
+    /// Bytes of the file the open read: the header a preview reads again.
+    opened_read: u64,
 }
 
 impl Session {
+    /// Whether rechecking the header, as each preview does, keeps to the
+    /// entry count and the header allowance of `limits`: what an open under
+    /// them would accept.
+    fn recheck_within(&self, limits: &ArchiveLimits) -> bool {
+        self.archive.files.len() as u64 <= limits.max_entries
+            && self.header_bytes <= header_memory_kib(limits) as u64 * 1024
+    }
+
     fn entry(&self, id: EntryId) -> Result<(usize, &SevenZipEntry), ArchiveError> {
         let index = usize::try_from(id).map_err(|_| ArchiveError::EntryNotFound(id))?;
         self.archive

@@ -245,3 +245,42 @@ fn canceling_an_open_stops_it_in_every_phase_and_leaves_nothing() {
         .collect();
     assert_eq!(left, [std::ffi::OsString::from("fixture.zip")]);
 }
+
+/// An automatic preview asks `preview_within` first. It answers with the
+/// budgets the preview reads under: the earlier members a solid entry
+/// decodes, and the header it reads again, which a background open could
+/// not hold for an archive the user opened without limits.
+#[test]
+fn an_automatic_preview_is_held_back_when_its_prefix_or_header_is_over_budget() {
+    let source = solid_fixture();
+    let snapshot = source.open();
+    let cancel = CancellationToken::new();
+    let defaults = ArchiveLimits::default();
+    assert!(snapshot.preview_within(3, &defaults));
+    assert!(snapshot.preview_within(4, &defaults));
+    // README.txt decodes Docs/Guide.txt first: 60 bytes in all.
+    let small = ArchiveLimits {
+        max_preview_bytes: 45,
+        ..defaults.clone()
+    };
+    assert!(snapshot.preview_within(3, &small));
+    assert!(!snapshot.preview_within(4, &small));
+    assert!(matches!(
+        preview_entry_payload(&snapshot, 4, &small, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    let few = ArchiveLimits {
+        max_entries: 1,
+        ..defaults
+    };
+    assert!(!snapshot.preview_within(3, &few));
+    assert!(matches!(
+        preview_entry_payload(&snapshot, 3, &few, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+
+    let file = TempArchive::new(many_entries());
+    let large = open_with_limits(&file.path, &ArchiveLimits::user_started()).unwrap();
+    assert!(!large.preview_within(0, &ArchiveLimits::default()));
+    assert!(large.preview_within(0, &ArchiveLimits::user_started()));
+}

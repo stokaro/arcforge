@@ -217,6 +217,14 @@ struct SourceState {
 }
 
 impl SourceState {
+    /// Whether rechecking the whole directory and every local header, as
+    /// each preview does, keeps to `limits`.
+    fn recheck_within(&self, limits: &ArchiveLimits) -> bool {
+        self.footer.directory_size <= limits.max_central_directory_bytes
+            && self.records.len() as u64 <= limits.max_entries
+            && self.metadata_bytes <= limits.max_metadata_bytes
+    }
+
     fn record(&self, id: EntryId) -> Result<&ProviderRecord, ArchiveError> {
         usize::try_from(id)
             .ok()
@@ -648,6 +656,10 @@ impl ArchiveSession for SourceState {
         Ok(entries)
     }
 
+    fn preview_within(&self, _entry: EntryId, limits: &ArchiveLimits) -> bool {
+        self.recheck_within(limits)
+    }
+
     fn preview(
         &self,
         entry: EntryId,
@@ -836,10 +848,7 @@ fn preview_zip_entry(
             "compressed preview input bytes".into(),
         ));
     }
-    if source.footer.directory_size > limits.max_central_directory_bytes
-        || source.records.len() as u64 > limits.max_entries
-        || source.metadata_bytes > limits.max_metadata_bytes
-    {
+    if !source.recheck_within(limits) {
         return Err(ArchiveError::LimitExceeded(
             "snapshot exceeds operation metadata limits".into(),
         ));

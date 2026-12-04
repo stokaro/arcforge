@@ -502,6 +502,7 @@ impl RarProvider {
         cancel.check()?;
         let facts = ArchiveFacts::of(&archive, &members, comment_read);
         let (sources, data) = resolve_references(&members);
+        let solid_before = largest_before(&members, archive.is_solid());
         let entries = build_entries(&members, &sources, policy, detected, cancel, progress)?;
         let compressed_size = members.iter().map(|member| member.meta.packed_size).sum();
         let uncompressed_size = members
@@ -550,6 +551,7 @@ impl RarProvider {
             members,
             sources,
             data,
+            solid_before,
             detected,
             comment,
             facts,
@@ -1435,6 +1437,10 @@ pub(super) struct RarSession {
     sources: Vec<Option<usize>>,
     /// For each member, the member whose data it reads.
     data: Vec<Option<usize>>,
+    /// For each member, the largest earlier file a read of it decodes
+    /// first: in a solid archive, rars decodes every file before the one
+    /// it reads, each under the preview's size limit.
+    solid_before: Vec<u64>,
     detected: Option<FilenameEncoding>,
     comment: Option<Vec<u8>>,
     facts: ArchiveFacts,
@@ -1871,6 +1877,23 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
+/// For each member, the largest file before it, when the archive is solid:
+/// a read of one file decodes every file before it, and each of those is
+/// held to the output limit of the read.
+fn largest_before(members: &[ArchiveMember], solid: bool) -> Vec<u64> {
+    let mut largest = 0_u64;
+    members
+        .iter()
+        .map(|member| {
+            let before = largest;
+            if solid && member.meta.has_payload() {
+                largest = largest.max(member.meta.unpacked_size);
+            }
+            before
+        })
+        .collect()
+}
+
 impl ArchiveSession for RarSession {
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         let legacy = self
@@ -2034,6 +2057,15 @@ impl ArchiveSession for RarSession {
             cancel,
             &OpenProgressSink::default(),
         )
+    }
+
+    fn preview_within(&self, entry: EntryId, limits: &ArchiveLimits) -> bool {
+        let Ok((index, _)) = self.data_member(entry) else {
+            return true;
+        };
+        self.solid_before
+            .get(index)
+            .is_none_or(|&bytes| bytes <= limits.max_preview_bytes)
     }
 
     fn preview(
