@@ -613,6 +613,75 @@ public sealed class ArcForgeMarquee
         Button(LeftUp);
     }
 
+    static Bitmap CopyComposedArea(Rectangle bounds)
+    {
+        var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb);
+        try
+        {
+            using var graphics = Graphics.FromImage(bitmap);
+            graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
+    }
+
+    static int ChangedSamples(Bitmap a, Bitmap b)
+    {
+        int changed = 0;
+        for (int y = 2; y < a.Height - 2; y += 5)
+            for (int x = 2; x < a.Width - 2; x += 5)
+            {
+                var oldPixel = a.GetPixel(x, y);
+                var newPixel = b.GetPixel(x, y);
+                if (Math.Abs(oldPixel.R - newPixel.R) + Math.Abs(oldPixel.G - newPixel.G) +
+                    Math.Abs(oldPixel.B - newPixel.B) > 40)
+                    changed++;
+            }
+        return changed;
+    }
+
+    void CaptureSettledFrame(IntPtr hwnd, Rectangle bounds, string file, Bitmap previousScene = null)
+    {
+        var wait = Stopwatch.StartNew();
+        var stable = new Stopwatch();
+        Bitmap previousSample = null;
+        try
+        {
+            while (wait.ElapsedMilliseconds < 6000)
+            {
+                if (GetForegroundWindow() != hwnd || Frame(hwnd) != bounds ||
+                    bounds.IsEmpty || !display.Contains(bounds))
+                    throw new InvalidOperationException("The capture window moved or lost foreground.");
+                if (DwmFlush() != 0)
+                    throw new InvalidOperationException("Could not flush the Windows desktop compositor.");
+                using var current = CopyComposedArea(bounds);
+                bool showsNewScene = previousScene == null ||
+                    ChangedSamples(previousScene, current) >= current.Width * current.Height / 500;
+                if (!showsNewScene || previousSample == null || ChangedSamples(previousSample, current) > 12)
+                    stable.Restart();
+                else if (stable.ElapsedMilliseconds >= 350)
+                {
+                    if (GetForegroundWindow() != hwnd)
+                        throw new InvalidOperationException("The capture window lost foreground after composition.");
+                    current.Save(Path.Combine(output, file), ImageFormat.Png);
+                    return;
+                }
+                previousSample?.Dispose();
+                previousSample = (Bitmap)current.Clone();
+                Thread.Sleep(55);
+            }
+            throw new TimeoutException("The compositor did not settle on the expected scene.");
+        }
+        finally
+        {
+            previousSample?.Dispose();
+        }
+    }
+
     PathEvidence VerifyPathPrompt(string target)
     {
         const ushort Alt = 0x12, Enter = 0x0d, Escape = 0x1b;
@@ -635,6 +704,7 @@ public sealed class ArcForgeMarquee
                 return edit == IntPtr.Zero ? null : Tuple.Create(foreground, edit);
             }, "the owned system path dialog");
         };
+        using var ownerBeforeOpen = CopyComposedArea(frame);
         var first = open();
         var dialogThread = GetWindowThreadProcessId(first.Item1, out _);
         Until(() => ThreadInfo(dialogThread).Focus == first.Item2 ? new object() : null, "focus in the path field");
@@ -654,17 +724,12 @@ public sealed class ArcForgeMarquee
         Until(() => EditValue(first.Item2) == target ? new object() : null, "the exact native Unicode field value");
 
         var dialogFrame = Frame(first.Item1);
-        if (!display.Contains(dialogFrame) || dialogFrame.IsEmpty || DwmFlush() != 0 ||
-            GetForegroundWindow() != first.Item1)
-            throw new InvalidOperationException("The attached path dialog is outside the capture area.");
-        using (var bitmap = new Bitmap(dialogFrame.Width, dialogFrame.Height, PixelFormat.Format24bppRgb))
-        using (var graphics = Graphics.FromImage(bitmap))
-        {
-            graphics.CopyFromScreen(dialogFrame.Location, Point.Empty, dialogFrame.Size, CopyPixelOperation.SourceCopy);
-            if (GetForegroundWindow() != first.Item1)
-                throw new InvalidOperationException("The path dialog lost the foreground during capture.");
-            bitmap.Save(Path.Combine(output, "open-by-path-windows.png"), ImageFormat.Png);
-        }
+        if (!frame.Contains(dialogFrame))
+            throw new InvalidOperationException("The path dialog exceeds the test owner's capture area.");
+        var relativeDialog = dialogFrame;
+        relativeDialog.Offset(-frame.X, -frame.Y);
+        using var previousScene = ownerBeforeOpen.Clone(relativeDialog, PixelFormat.Format24bppRgb);
+        CaptureSettledFrame(first.Item1, dialogFrame, "open-by-path-windows.png", previousScene);
         proof.Width = dialogFrame.Width;
         proof.Height = dialogFrame.Height;
         proof.Dpi = (int)GetDpiForWindow(first.Item1);
@@ -706,7 +771,7 @@ public sealed class ArcForgeMarquee
                 $"{error.Message} Owner title: '{Title(window)}', enabled: {IsWindowEnabled(window)}, " +
                 $"foreground: {GetForegroundWindow() == window}.", error);
         }
-        Capture("open-by-path-confirmed");
+        CaptureSettledFrame(window, frame, "open-by-path-confirmed.png");
         proof.ConfirmOpenedArchive = true;
         return proof;
     }
