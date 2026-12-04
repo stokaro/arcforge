@@ -250,8 +250,9 @@ fn a_split_of_many_parts_asks_for_one_full_flush() {
     .unwrap();
     let after = crate::durable::FULL_SYNCS.with(std::cell::Cell::get);
     assert_eq!(report.written.len(), 128);
-    // The parts, and the folder once they are published.
-    assert_eq!(after - before, 2);
+    // The parts, and on Unix the folder once they are published; on
+    // Windows `sync_parent` flushes no folder, which std cannot do there.
+    assert_eq!(after - before, if cfg!(unix) { 2 } else { 1 });
     let mut joined = Vec::new();
     for part in &report.written {
         joined.extend(fs::read(part).unwrap());
