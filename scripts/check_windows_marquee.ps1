@@ -86,8 +86,15 @@ public sealed class ArcForgeMarquee
         public NativeRect CaretBounds;
     }
 
+    delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowProc callback, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassNameW(IntPtr window, StringBuilder name, int capacity);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
@@ -554,10 +561,60 @@ public sealed class ArcForgeMarquee
         return pattern.Current.Value;
     }
 
+    static bool IsNativePopup(IntPtr candidate, uint ownerThread)
+    {
+        if (!IsWindowVisible(candidate) || GetWindowThreadProcessId(candidate, out _) != ownerThread)
+            return false;
+        var name = new StringBuilder(32);
+        return GetClassNameW(candidate, name, name.Capacity) != 0 && name.ToString() == "#32768";
+    }
+
+    Tuple<IntPtr, AutomationRect> FindNativeMenuItem(uint ownerThread, string title)
+    {
+        var menus = new List<IntPtr>();
+        EnumWindows((candidate, unused) =>
+        {
+            if (IsNativePopup(candidate, ownerThread)) menus.Add(candidate);
+            return true;
+        }, IntPtr.Zero);
+        foreach (var menu in menus)
+        {
+            try
+            {
+                var root = AutomationElement.FromHandle(menu);
+                var items = root.FindAll(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem));
+                foreach (AutomationElement item in items)
+                {
+                    var info = item.Current;
+                    if (info.Name?.TrimEnd('…', '.') == title && info.IsEnabled &&
+                        !info.IsOffscreen && !info.BoundingRectangle.IsEmpty)
+                        return Tuple.Create(menu, info.BoundingRectangle);
+                }
+            }
+            catch (ElementNotAvailableException) { }
+        }
+        return null;
+    }
+
+    void ClickNativeMenuItem(uint ownerThread, string title)
+    {
+        var item = Until(() => FindNativeMenuItem(ownerThread, title), $"the native File menu item '{title}'");
+        var bounds = item.Item2;
+        var point = new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
+        if (!display.Contains(point) || GetAncestor(WindowFromPoint(point), RootWindow) != item.Item1)
+            throw new InvalidOperationException($"Another window covers the native File menu item '{title}'.");
+        if (!SetCursorPos(point.X, point.Y)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        VerifyPointer(point);
+        if (GetAncestor(WindowFromPoint(point), RootWindow) != item.Item1)
+            throw new InvalidOperationException("The File menu moved before the click.");
+        Button(LeftDown);
+        Button(LeftUp);
+    }
+
     PathEvidence VerifyPathPrompt(string target)
     {
         const ushort Alt = 0x12, Enter = 0x0d, Escape = 0x1b;
-        const ushort Home = 0x24, Down = 0x28;
         var ownerThread = GetWindowThreadProcessId(window, out uint pid);
         var originalTitle = Title(window);
         var proof = new PathEvidence();
@@ -565,13 +622,7 @@ public sealed class ArcForgeMarquee
         {
             VerifyFrame();
             Send(Key(Alt), Key((ushort)'F'), Key((ushort)'F', 2), Key(Alt, 2));
-            Until(() => (ThreadInfo(ownerThread).Flags & 0x14) != 0 ? new object() : null, "the native File menu");
-            // New, Open, Open Recent, Open by Path. An archive is open and recent.
-            Press(Home);
-            Press(Down);
-            Press(Down);
-            Press(Down);
-            Press(Enter);
+            ClickNativeMenuItem(ownerThread, "Open by path");
             return Until(() =>
             {
                 var foreground = GetForegroundWindow();
@@ -625,19 +676,52 @@ public sealed class ArcForgeMarquee
         Until(() =>
         {
             var root = AutomationElement.FromHandle(window);
-            var file = root.FindFirst(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.NameProperty, "File"));
-            return file != null && file.Current.IsEnabled ? new object() : null;
-        }, "the File menu to resume accepting commands");
+            var openButton = root.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.NameProperty, "Open"),
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)));
+            return openButton != null && openButton.Current.IsEnabled ? new object() : null;
+        }, "the workspace to reenable Open");
         var second = open();
-        Until(() => EditValue(second.Item2) == target ? new object() : null, "the retained native draft");
+        var secondThread = GetWindowThreadProcessId(second.Item1, out _);
+        Until(() => GetForegroundWindow() == second.Item1 &&
+            ThreadInfo(secondThread).Focus == second.Item2 && EditValue(second.Item2) == target
+            ? new object() : null, "the focused edit with the retained native draft");
         proof.DraftRetained = true;
+        var confirm = GetDlgItem(second.Item1, 1); // IDOK
+        if (confirm == IntPtr.Zero || !IsWindowEnabled(confirm))
+            throw new InvalidOperationException("The retained path left the dialog's Open button unavailable.");
         Press(Enter);
-        Until(() => GetForegroundWindow() == window && IsWindowEnabled(window) &&
-            Title(window) == Path.GetFileName(target) + " - ArcForge" ? new object() : null,
-            "Enter to open the typed archive and restore focus");
+        Until(() => !IsWindowVisible(second.Item1) ? new object() : null, "Enter to dismiss the native path dialog");
+        string expectedTitle = Path.GetFileName(target) + " - ArcForge";
+        try
+        {
+            Until(() => Title(window) == expectedTitle ? new object() : null, "the archive title after Enter");
+            Until(() => GetForegroundWindow() == window && IsWindowEnabled(window) ? new object() : null,
+                "focus to return to the archive after Enter");
+        }
+        catch (TimeoutException error)
+        {
+            throw new InvalidOperationException(
+                $"{error.Message} Owner title: '{Title(window)}', enabled: {IsWindowEnabled(window)}, " +
+                $"foreground: {GetForegroundWindow() == window}.", error);
+        }
+        Capture("open-by-path-confirmed");
         proof.ConfirmOpenedArchive = true;
         return proof;
+    }
+
+    static bool ClickVisibleCaption(IntPtr window, Rectangle frame, Rectangle display)
+    {
+        int captionInset = (int)Math.Round(12 * GetDpiForWindow(window) / 96.0);
+        var point = new Point(frame.Left + frame.Width / 2, frame.Top + captionInset);
+        if (frame.IsEmpty || !display.Contains(point) || GetAncestor(WindowFromPoint(point), RootWindow) != window)
+            return false;
+        if (!SetCursorPos(point.X, point.Y)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        VerifyPointer(point);
+        if (GetAncestor(WindowFromPoint(point), RootWindow) != window) return false;
+        Button(LeftDown);
+        Button(LeftUp);
+        return true;
     }
 
     public static Report Run(Process app, string title, string output, string secondArchive)
@@ -651,7 +735,8 @@ public sealed class ArcForgeMarquee
         {
             var display = new Rectangle(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
             var wait = Stopwatch.StartNew();
-            bool activationRequested = false, centered = false;
+            bool activationRequested = false, activationClicked = false, centered = false;
+            long activationTime = 0;
             while (wait.ElapsedMilliseconds < 7000 && !app.HasExited)
             {
                 app.Refresh();
@@ -700,7 +785,19 @@ public sealed class ArcForgeMarquee
                         catch (Exception error) { report.PathError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
                         return report;
                     }
-                    if (!activationRequested) { SetForegroundWindow(window); activationRequested = true; }
+                    if (!activationRequested)
+                    {
+                        if (IsIconic(window)) ShowWindowAsync(window, 9); // SW_RESTORE
+                        SetForegroundWindow(window);
+                        activationRequested = true;
+                        activationTime = wait.ElapsedMilliseconds;
+                    }
+                    else if (!activationClicked && wait.ElapsedMilliseconds - activationTime >= 250)
+                    {
+                        // A CI runner can lack permission to call SetForegroundWindow.
+                        // A click can activate a visible ArcForge window in the usual way.
+                        activationClicked = ClickVisibleCaption(window, frame, display);
+                    }
                 }
                 Thread.Sleep(100);
             }
@@ -732,7 +829,7 @@ $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
 $Start.ArgumentList.Add($Fixture)
 $App = [Diagnostics.Process]::Start($Start)
 try {
-    $Report = [ArcForgeMarquee]::Run($App, 'marquee-demo.zip - ArcForge', $Output, [IO.Path]::GetFileName($SecondArchive))
+    $Report = [ArcForgeMarquee]::Run($App, 'marquee-demo.zip - ArcForge', $Output, $SecondArchive)
     if ((Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLowerInvariant() -ne $FixtureHash -or
         (Get-FileHash -LiteralPath $SecondArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $FixtureHash) {
         throw 'The native interaction changed a fixture.'
@@ -754,6 +851,9 @@ try {
         up = $Report.Above
         pane_motion = $Report.Motion
         pane_motion_error = $Report.MotionError
+        open_by_path_status = if ($Report.PathError) { 'failed' }
+            elseif ($Report.PathPrompt) { 'verified' }
+            else { $Report.Status }
         open_by_path = $Report.PathPrompt
         open_by_path_error = $Report.PathError
         observations = @('in_list', 'outside', 'after_release')

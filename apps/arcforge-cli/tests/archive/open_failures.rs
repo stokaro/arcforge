@@ -53,7 +53,7 @@ fn each_kind_of_file_that_does_not_open_has_its_own_error_and_exit_code() {
                 let path = fixture.0.join("locked.rar");
                 fs::copy(
                     Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../vendor/rars/tests/fixtures/rar50/header_encrypted.rar"),
+                        .join("../../tests/fixtures/rars/rar50/header_encrypted.rar"),
                     &path,
                 )
                 .unwrap();

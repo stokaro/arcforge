@@ -61,7 +61,7 @@ use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
     u16_at, u32_at, u64_at, zip64_extra, zip64_value,
 };
-use io::BudgetReader;
+pub(super) use io::BudgetReader;
 
 const CODECS: &[(u16, &str)] = &[(0, "stored"), (8, "deflate")];
 /// The codec identity of a ZIP method, as in the support records.
@@ -127,6 +127,7 @@ impl super::ArchiveProvider for ZipProvider {
             write_compression: codecs,
             encrypted_content: false,
             multi_disk: false,
+            encrypted_headers: false,
             solid_streams: false,
             metadata_policies: super::zip_metadata::policy::ZIP_METADATA_POLICIES.to_vec(),
             write: true,
@@ -156,6 +157,9 @@ impl super::ArchiveProvider for ZipProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        // ZIP encryption is not read yet (#77): an encrypted entry stays
+        // listed and refused whatever password is given.
+        _password: Option<&super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let opened = read_zip(
             source,

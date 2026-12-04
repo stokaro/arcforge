@@ -1,9 +1,10 @@
-//! Scenes 70 to 80 reach their ready state with the real RAR fixtures, so a
+//! Scenes 70 to 81 reach their ready state with the real RAR fixtures, so a
 //! native capture run only has to add the pixels.
 
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::task::Poll;
 
 use arcforge_core::archive::rar::{RAR_CREATE_POLICY, SOLID_RAR4_WARNING};
@@ -12,7 +13,7 @@ use super::open_failure::{Apps, Shown};
 use super::*;
 use crate::filesystem::FilesystemBrowser;
 use crate::native_capture::{ReadyFilesSidebar, ReadyScene, Scene};
-use crate::open_failure::FailureAction;
+use crate::{PasswordAnswer, PasswordRequest};
 
 /// A folder for the scenes, outside the temporary folder because Files
 /// does not pin a temporary location: next to the test executable, in the
@@ -108,6 +109,24 @@ impl Future for Pending {
     }
 }
 
+/// A password prompt that stays open until the test cancels it.
+struct PromptUntilCanceled(Arc<AtomicBool>);
+
+impl Future for PromptUntilCanceled {
+    type Output = PasswordAnswer;
+
+    fn poll(self: Pin<&mut Self>, _: &mut std::task::Context<'_>) -> Poll<PasswordAnswer> {
+        if self.0.swap(false, Ordering::AcqRel) {
+            Poll::Ready(PasswordAnswer::Cancel)
+        } else {
+            Poll::Pending
+        }
+    }
+}
+
+/// The wrong password scene 81 opens with; nothing shown may contain it.
+const WRONG_PASSWORD: &str = "capture-wrong";
+
 /// Where scene 80's archive starts: after a program of this many bytes.
 const SFX_STUB_BYTES: usize = 4_096;
 
@@ -145,14 +164,14 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     let sfx_bytes = [sfx_stub(), field_notes].concat();
     fs::write(&sfx, &sfx_bytes).unwrap();
     fs::copy(
-        root.join("vendor/rars/tests/fixtures/rar50/header_encrypted.rar"),
+        root.join("tests/fixtures/rars/rar50/header_encrypted.rar"),
         directory.join("locked.rar"),
     )
     .unwrap();
     // The existing file scene 76's Save As would replace.
     let review_target = directory.join("Field Notes copy.rar");
     fs::copy(
-        root.join("vendor/rars/tests/fixtures/rar50/multifile.rar"),
+        root.join("tests/fixtures/rars/rar50/multifile.rar"),
         &review_target,
     )
     .unwrap();
@@ -173,6 +192,13 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     workspace.set_native_alerts(Box::new(move |alert, _| {
         recorder.lock().unwrap().push(alert.question.clone());
         Box::pin(Pending(slot.clone()))
+    }));
+    let cancel_password = Arc::new(AtomicBool::new(false));
+    let prompted = Arc::new(Mutex::new(Vec::<PasswordRequest>::new()));
+    let (canceled, prompts) = (cancel_password.clone(), prompted.clone());
+    workspace.set_native_password_prompt(Box::new(move |request, _| {
+        prompts.lock().unwrap().push(request);
+        Box::pin(PromptUntilCanceled(canceled.clone()))
     }));
 
     let mut frame = 0;
@@ -248,6 +274,8 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
             "Version: RAR 5",
             "Solid: Yes",
             "Recovery record: Yes",
+            "Content encryption: No",
+            "Header encryption: No",
             "Dictionary: 1 MiB"
         ]
     );
@@ -283,12 +311,13 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         [
             "Choose Destination…",
             "Compression Options…",
+            "Password…",
             "Add More Inputs…"
         ]
     );
     assert_eq!(alert.kind, "warning");
     for text in [
-        "RAR 4 · Normal · Solid · RAR archive",
+        "RAR 4 · Normal · Solid · RAR archive\nNo password.",
         SOLID_RAR4_WARNING,
         RAR_CREATE_POLICY.summary,
         "3 entries",
@@ -298,35 +327,57 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     }
     *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
 
-    let ReadyScene::OpenFailure(failure) = ready(&mut workspace, Scene::EncryptedOpenFailure)
-    else {
-        panic!("scene 74 must report the open failure");
+    // Scene 74: the failed open asks for the password instead of
+    // reporting a failure.
+    let ReadyScene::Password(prompt) = ready(&mut workspace, Scene::EncryptedOpenPassword) else {
+        panic!("scene 74 must report the password prompt");
     };
-    assert_eq!(failure.file_name, "locked.rar");
-    assert_eq!(failure.question, "“locked.rar” is encrypted.");
-    assert!(failure.detail.contains("(#49)"), "{}", failure.detail);
-    assert!(failure.details);
-    // An encrypted file can go to the usual application, or be shown in its
-    // folder; a scan for local headers cannot read encrypted headers.
+    let heading = "Enter the password for “locked.rar”.";
+    assert_eq!(prompt.file_name, "locked.rar");
+    assert_eq!(prompt.heading, heading);
     assert_eq!(
-        failure.actions,
-        [
-            FailureAction::OpenInDefaultApp.label(),
-            FailureAction::Reveal.label()
-        ]
+        prompt.detail,
+        "Its list of files is encrypted. ArcForge keeps the password only while the archive is open."
     );
-    assert_eq!(failure.status, failure.question);
-    assert!(workspace.document.is_none());
+    assert!(!prompt.retry);
+    assert_eq!(prompt.field, "Password");
+    assert_eq!(prompt.confirm, None);
+    assert_eq!(prompt.buttons, ["OK", "Cancel"]);
+    assert_eq!(prompt.status, heading);
+    assert!(prompt.error.is_none());
+    assert!(workspace.document.is_none() && workspace.open_failure.is_none());
     assert!(!directory.join("Station Log.rar").exists());
     assert_eq!(
         *asked.lock().unwrap(),
-        [
-            "Solid Compression",
-            "Review New RAR Archive",
-            "“locked.rar” is encrypted."
-        ]
+        ["Solid Compression", "Review New RAR Archive"]
     );
-    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+    cancel_password.store(true, Ordering::Release);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.password_prompt.is_none());
+    assert!(workspace.document.is_none());
+    assert_eq!(
+        workspace.status,
+        "“locked.rar” was not opened without its password."
+    );
+
+    // Scene 81: a wrong password, refused by the archive's check value,
+    // brings the prompt back with the reason.
+    let ReadyScene::Password(retry) = ready(&mut workspace, Scene::WrongPasswordRetry) else {
+        panic!("scene 81 must report the password prompt");
+    };
+    assert_eq!(retry.file_name, "locked.rar");
+    assert_eq!(retry.heading, heading);
+    assert_eq!(retry.detail, "The password is not correct. Try again.");
+    assert!(retry.retry);
+    assert_eq!(retry.field, "Password");
+    assert_eq!(retry.confirm, None);
+    assert_eq!(retry.buttons, ["OK", "Cancel"]);
+    assert_eq!(retry.status, heading);
+    assert!(retry.error.is_none());
+    assert!(workspace.document.is_none() && workspace.open_failure.is_none());
+    assert_eq!(prompted.lock().unwrap().len(), 2);
+    assert!(!format!("{retry:?} {:?}", prompted.lock().unwrap()).contains(WRONG_PASSWORD));
+    cancel_password.store(true, Ordering::Release);
 
     let source = directory.join("Field Notes.rar");
     let source_bytes = fs::read(&source).unwrap();
@@ -340,9 +391,12 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         "Field Notes/Journal/",
         "Field Notes/Journal/2026-11-29.txt",
     ];
+    // Scene 75 starts once scene 81's Cancel has left the file closed.
     let ReadyScene::RarEdit(staged) = ready(&mut workspace, Scene::RarStagedEdit) else {
         panic!("scene 75 must report the RAR edit record");
     };
+    assert!(workspace.capture_password_scene.is_none());
+    assert_eq!(prompted.lock().unwrap().len(), 2);
     assert_eq!(staged.archive_name, "Field Notes.rar");
     assert_eq!(
         (staged.provider.as_str(), staged.format.as_str()),
@@ -471,8 +525,8 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
             "Field Notes/Journal/2026-11-29.txt",
         ]
     );
-    // Only the review and the encrypted RAR asked questions after scene
-    // 73; the new-file save asked none.
+    // Only the review asked a question after scene 73; the encrypted RAR
+    // asked for its password, and the new-file save asked nothing.
     assert_eq!(
         asked.lock().unwrap().last().map(String::as_str),
         Some("Replace this file?")
@@ -543,6 +597,8 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
             "Archive starts at: byte 4,096",
             "Solid: Yes",
             "Recovery record: Yes",
+            "Content encryption: No",
+            "Header encryption: No",
             "Dictionary: 1 MiB"
         ]
     );

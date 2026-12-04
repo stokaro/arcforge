@@ -12,22 +12,31 @@ use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode};
 use x11rb::wrapper::ConnectionExt as _;
 
-use crate::request::{Appearance, ColorScheme, Parent, Request};
+use crate::request::{Appearance, ColorScheme, Parent, Password, Request};
 
 pub const MAX_PATH_CHARS: u32 = 16_384;
 
-/// Show an alert and return the chosen response's ID.
-pub fn ask(request: &Request) -> Result<String, String> {
-    show(request, None).map(|answer| answer.0)
+/// The response chosen and, in a password prompt, the text typed.
+pub struct Answer {
+    pub response: String,
+    /// The password and its confirmation, for any response but the close
+    /// one. GTK keeps an entry's own text in memory it clears; these copies
+    /// end with the process, right after they are printed.
+    pub secrets: Vec<glib::GString>,
+}
+
+/// Show the dialog and return the chosen response. An error means the
+/// dialog was never shown.
+pub fn ask(request: &Request) -> Result<Answer, String> {
+    show(request, None).map(|(answer, _)| answer)
 }
 
 pub fn ask_path(request: &Request, draft: &str) -> Result<(bool, Option<String>), String> {
-    let (response, edited) = show(request, Some(draft))?;
-    Ok((response == "action-0", edited))
+    let (answer, edited) = show(request, Some(draft))?;
+    Ok((answer.response == "action-0", edited))
 }
 
-/// An error means the dialog was never shown.
-fn show(request: &Request, draft: Option<&str>) -> Result<(String, Option<String>), String> {
+fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String>), String> {
     // The window class on X11 and the application ID on Wayland: the
     // ArcForge window's own, so a dialog the window manager could not
     // attach still groups with ArcForge and shows its icon.
@@ -59,15 +68,30 @@ fn show(request: &Request, draft: Option<&str>) -> Result<(String, Option<String
             },
         );
     }
-    let entry = if let Some(draft) = draft {
+    let entry = draft.map(|draft| {
         let field = path_entry(&dialog, draft);
         let initial = field.text();
-        Some((field, initial))
-    } else {
+        (field, initial)
+    });
+    let fields = if let Some(password) = &request.password {
+        let fields = password_fields(&dialog, request, password);
+        let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        let labels = std::iter::once(&password.field).chain(password.confirm.as_ref());
+        for (field, label) in fields.iter().zip(labels) {
+            extra.append(&labeled(label, field));
+        }
         if let Some(details) = &request.details {
+            extra.append(&details_expander(details));
+        }
+        dialog.set_extra_child(Some(&extra));
+        fields
+    } else {
+        if entry.is_none()
+            && let Some(details) = &request.details
+        {
             dialog.set_extra_child(Some(&details_expander(details)));
         }
-        None
+        Vec::new()
     };
     dialog.set_default_response(request.default.as_deref());
     dialog.set_close_response(&request.close);
@@ -85,8 +109,22 @@ fn show(request: &Request, draft: Option<&str>) -> Result<(String, Option<String
     dialog.connect_response(None, {
         let main_loop = main_loop.clone();
         let chosen = chosen.clone();
+        let fields = fields.clone();
+        let close = request.close.clone();
         move |_, response| {
-            *chosen.borrow_mut() = Some(response.to_owned());
+            // The first response stands; a dismissal arriving after it does
+            // not replace it.
+            if chosen.borrow().is_none() {
+                let secrets = if response == close {
+                    Vec::new()
+                } else {
+                    fields.iter().map(EditableExt::text).collect()
+                };
+                *chosen.borrow_mut() = Some(Answer {
+                    response: response.to_owned(),
+                    secrets,
+                });
+            }
             main_loop.quit();
         }
     });
@@ -131,19 +169,28 @@ fn show(request: &Request, draft: Option<&str>) -> Result<(String, Option<String
     if let Some((field, _)) = &entry {
         gtk::prelude::GtkWindowExt::set_focus(&dialog, Some(field));
     }
+    if let Some(first) = fields.first() {
+        GtkWindowExt::set_focus(&dialog, Some(first));
+    }
     dialog.present();
+    if let Some(first) = fields.first() {
+        first.grab_focus();
+    }
     main_loop.run();
     if let Some(dismissal) = dismissal {
         dismissal.remove();
     }
     // The loop ends only with a response; closing the window gives the
     // close response.
-    let response = chosen.take().unwrap_or_else(|| request.close.clone());
+    let answer = chosen.take().unwrap_or_else(|| Answer {
+        response: request.close.clone(),
+        secrets: Vec::new(),
+    });
     let edited = entry.and_then(|(entry, initial)| {
         let text = entry.text();
         (text != initial).then(|| text.to_string())
     });
-    Ok((response, edited))
+    Ok((answer, edited))
 }
 
 fn path_entry(dialog: &adw::MessageDialog, draft: &str) -> gtk::Entry {
@@ -174,6 +221,80 @@ fn path_entry(dialog: &adw::MessageDialog, draft: &str) -> gtk::Entry {
     });
     entry.select_region(0, -1);
     entry
+}
+
+/// The password entry, and the confirmation entry for a new password. Each
+/// has a peek icon, as GNOME's own password fields do, and Enter in it
+/// chooses the default response. The responses that return the text are
+/// enabled only while every field holds some.
+fn password_fields(
+    dialog: &adw::MessageDialog,
+    request: &Request,
+    password: &Password,
+) -> Vec<gtk::PasswordEntry> {
+    let mut fields = vec![password_entry()];
+    if password.retry {
+        fields[0].add_css_class("error");
+    }
+    if password.confirm.is_some() {
+        fields.push(password_entry());
+    }
+    let returning: Vec<String> = request
+        .responses
+        .iter()
+        .filter(|response| response.id != request.close)
+        .map(|response| response.id.clone())
+        .collect();
+    let gate = Rc::new({
+        let dialog = dialog.downgrade();
+        let fields = fields.clone();
+        move || {
+            let Some(dialog) = dialog.upgrade() else {
+                return;
+            };
+            let filled = fields.iter().all(|field| !is_empty(field));
+            for id in &returning {
+                dialog.set_response_enabled(id, filled);
+            }
+        }
+    });
+    gate();
+    for field in &fields {
+        let gate = gate.clone();
+        field.connect_changed(move |_| gate());
+    }
+    fields
+}
+
+fn password_entry() -> gtk::PasswordEntry {
+    gtk::PasswordEntry::builder()
+        .show_peek_icon(true)
+        .activates_default(true)
+        .hexpand(true)
+        .build()
+}
+
+/// A field with its label above it. GNOME's guidelines ask for a visible
+/// label rather than placeholder text, and making the label the field's
+/// mnemonic widget is also how GTK 4 names the field for screen readers:
+/// it sets the labelled-by relation. The accessible property setter needs
+/// GTK 4.10, and ArcForge supports GTK 4.2.
+fn labeled(label: &str, field: &gtk::PasswordEntry) -> gtk::Box {
+    let text = gtk::Label::builder().label(label).xalign(0.0).build();
+    text.set_mnemonic_widget(Some(field));
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    column.append(&text);
+    column.append(field);
+    column
+}
+
+/// Whether `field` is empty, read from its text's length so that no copy
+/// of the password is made for each key typed.
+fn is_empty(field: &gtk::PasswordEntry) -> bool {
+    field
+        .delegate()
+        .and_downcast::<gtk::Text>()
+        .map_or_else(|| field.text().is_empty(), |text| text.text_length() == 0)
 }
 
 /// The technical text under a collapsed Details expander, as the Windows

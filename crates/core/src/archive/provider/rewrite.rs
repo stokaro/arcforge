@@ -1204,6 +1204,8 @@ fn rewrite_from_reader(
             entries_retained: retained - files.replaced.len(),
             bytes_written,
             retained_crc32_verified: true,
+            retained_copied: 0,
+            retained_unverified: 0,
             source_revalidated: false,
             post_commit_warnings: metadata_warnings,
         },

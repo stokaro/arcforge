@@ -53,6 +53,7 @@ fn variant(format: StreamFormat) -> FormatCapabilities {
         write_compression: if format.writes() { codec } else { Vec::new() },
         encrypted_content: false,
         multi_disk: false,
+        encrypted_headers: false,
         solid_streams: false,
         metadata_policies,
         write: format.writes(),
@@ -82,6 +83,8 @@ impl ArchiveProvider for StreamProvider {
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        // Single-file streams are never encrypted.
+        _password: Option<&super::super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let ProviderSource { path, mut file } = source;
         let stamp = Stamp::of(&file)?;

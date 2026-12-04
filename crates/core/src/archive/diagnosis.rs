@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::ArchiveError;
+use super::{ArchiveError, PasswordEvidence};
 
 /// Bytes read from the start of the file to recognize its kind. An ISO 9660
 /// image has its signature at 32 KiB.
@@ -44,8 +44,10 @@ pub enum OpenFailure {
     /// A provider for the format exists but is not available here, such
     /// as an optional helper that is not installed. Not a fault of the file.
     ProviderUnavailable { provider: String, reason: String },
-    /// The provider rejected the given password.
-    WrongPassword,
+    /// The provider rejected the given password: its check value did, or
+    /// the decrypted headers failed their checksum, which a damaged
+    /// archive would also cause.
+    WrongPassword { evidence: PasswordEvidence },
     /// Anything else, such as a limit, with the reason as given.
     Other { reason: String },
 }
@@ -82,7 +84,12 @@ impl OpenFailure {
             Self::ProviderUnavailable { .. } => {
                 format!("“{name}” needs a component that is not available on this computer.")
             }
-            Self::WrongPassword => format!("The password for “{name}” is not correct."),
+            Self::WrongPassword {
+                evidence: PasswordEvidence::CheckValue,
+            } => format!("The password for “{name}” is not correct."),
+            Self::WrongPassword {
+                evidence: PasswordEvidence::Checksum,
+            } => format!("“{name}” could not be decrypted with this password."),
             Self::Other { .. } => format!("“{name}” could not be opened."),
         }
     }
@@ -110,8 +117,13 @@ impl OpenFailure {
             Self::ProviderUnavailable { provider, reason } => format!(
                 "ArcForge opens this format with {provider}, which is not available: {reason}. The file itself was not judged."
             ),
-            Self::WrongPassword => "Enter the password again. The archive was not changed.".into(),
-            Self::PasswordRequired { .. } => "Even its list of entries is encrypted, and ArcForge cannot ask for archive passwords yet (#49). Another application may open it now.".into(),
+            Self::WrongPassword {
+                evidence: PasswordEvidence::CheckValue,
+            } => "Enter the password again. The archive was not changed.".into(),
+            Self::WrongPassword {
+                evidence: PasswordEvidence::Checksum,
+            } => "The password is wrong, or the archive is damaged: this format cannot tell the two apart. Enter the password again. The archive was not changed.".into(),
+            Self::PasswordRequired { .. } => "Even its list of entries is encrypted, so it opens only with its password.".into(),
             Self::BrokenArchive { format, problem } => format!(
                 "This {format} archive cannot be read: {problem}. The file was not changed."
             ),
@@ -192,7 +204,7 @@ impl OpenFailure {
             Self::Damaged { .. } | Self::BrokenArchive { .. } => 9,
             // 10 to 12 belong to test and hash reports.
             Self::ProviderUnavailable { .. } => 13,
-            Self::WrongPassword => 14,
+            Self::WrongPassword { .. } => 14,
             Self::PasswordRequired { .. } => 15,
             Self::Unreadable { .. } | Self::Other { .. } => 4,
         }
@@ -216,7 +228,9 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
                 reason: reason.clone(),
             }
         }
-        ArchiveError::WrongPassword { .. } => OpenFailure::WrongPassword,
+        ArchiveError::WrongPassword { evidence, .. } => OpenFailure::WrongPassword {
+            evidence: *evidence,
+        },
         ArchiveError::PasswordRequired { .. } => OpenFailure::PasswordRequired {
             format: match sniff(path).map(|found| found.content) {
                 Ok(Content::Archive(format)) => Some(format),
@@ -548,8 +562,14 @@ mod tests {
             OpenFailure::NotArchive { content: None }
         );
         assert_eq!(
-            failure(b"7z\xbc\xaf\x27\x1c\0\x04rest", unrecognized()),
-            OpenFailure::UnsupportedFormat { format: "7-Zip" }
+            failure(
+                b"7z\xbc\xaf\x27\x1c\0\x04rest",
+                ArchiveError::InvalidArchive("the start header is cut short".into())
+            ),
+            OpenFailure::BrokenArchive {
+                format: "7-Zip",
+                problem: "the start header is cut short".into()
+            }
         );
         assert_eq!(
             failure(b"MSCF\0\0\0\0rest", unrecognized()),

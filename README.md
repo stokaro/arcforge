@@ -2,7 +2,7 @@
 
 A cross-platform archive manager written in Rust. Its goal is to be the reference archive manager to use: its own interface, native on every OS, with the best ideas taken from BetterZip 6, [OpenZip](https://github.com/burakgon/openzip-mac) and other current tools. MIT-covered reuse retains attribution.
 
-ArcForge supports ZIP/ZIP64 browsing, bounded previews and extraction. It opens a single file compressed as gzip, zlib, bzip2, XZ, LZMA, Zstandard, Brotli, lzip or Unix compress, and writes most of those from one file; see [single-file streams](docs/streams.md). Classic ZIP supports staged rename and deletion with Undo, Redo, Save and Save As in the desktop. The desktop and headless CLI share filename interpretation, streaming extraction, and the verified ZIP save transaction. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
+ArcForge browses and extracts ZIP/ZIP64 and [7z archives](docs/sevenz.md) and previews their files. It opens a single file compressed as gzip, zlib, bzip2, XZ, LZMA, Zstandard, Brotli, lzip or Unix compress, and writes most of those from one file; see [single-file streams](docs/streams.md). Classic ZIP supports staged rename and deletion with Undo, Redo, Save and Save As in the desktop. The desktop and headless CLI share filename interpretation, streaming extraction, and the verified ZIP save transaction. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
 
 ## Screenshots
 
@@ -111,7 +111,7 @@ Follow the engine-first approach demonstrated by [ArtCraft / PhotoCraft](https:/
 
 The workspace reuses PhotoCraft's Cargo-environment helper and adapts its dependency-layer checker under the MIT option of its dual license. Workspace organization, shared commands, and packaging conventions also draw on the ArtCraft ecosystem. [The reuse inventory](docs/artcraft-reuse.md) records exact upstream commits, files, modifications, and license notices. ArtCraft branding and application assets are not used.
 
-egui/eframe is the initial GUI toolkit. Native integration, broader format support, and reference fidelity still require the capability checks in the epic. Headless rendering tests do not establish native menus, accessibility, file associations, or complete drag-and-drop behavior. RAR reading, creation and editing go through the rars Rust crate, kept in `vendor/rars` with ArcForge's fixes; repair through the same crate is planned, and official `rar` stays an optional, versioned fallback. See the [RAR provider decision](docs/decisions/rar-provider.md).
+egui/eframe is the initial GUI toolkit. Native integration, broader format support, and reference fidelity still require the capability checks in the epic. Headless rendering tests do not establish native menus, accessibility, file associations, or complete drag-and-drop behavior. RAR reading, creation and editing go through the rars Rust crate, built from the `arcforge` branch of ArcForge's fork, stokaro/rars, with ArcForge's fixes; repair through the same crate is planned, and official `rar` stays an optional, versioned fallback. See the [RAR provider decision](docs/decisions/rar-provider.md).
 
 ## License
 

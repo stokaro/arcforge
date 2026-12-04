@@ -19,6 +19,13 @@
 //! with the action that keeps the user's work last, so the actions come in
 //! reverse after Cancel. zenity 3 shows the title only in the window frame,
 //! so there the question goes into the body under the caption "ArcForge".
+//!
+//! The archive password prompt (#49) is a `--forms` dialog: unlike
+//! `--password` it shows the question above the field. Its text is Pango
+//! markup with backslash escapes, so both are escaped. With a confirmation
+//! field the two values come back separated by U+001F, which a password
+//! typed into a GTK entry does not contain; the output is read into a
+//! zeroing buffer.
 
 use std::ffi::OsStr;
 use std::process::{Command, Output, Stdio};
@@ -26,9 +33,11 @@ use std::sync::OnceLock;
 
 use arcforge_core::settings::Appearance;
 
+use super::alert_process::{self, SecretOutput, Withdraw};
 use super::lifecycle::{
     AlertKind, NativeAlert, NativeAlertAnswer, NativeAlertPresenter, answer_on_thread,
 };
+use super::password_prompt::{PasswordAnswer, PasswordRequest};
 
 /// The arguments for one alert and the labels zenity prints back, with the
 /// index in `NativeAlert::actions` each label stands for (None for Cancel).
@@ -205,47 +214,166 @@ fn text_locale_key(
     })
 }
 
-/// Ask with zenity and wait for the answer. Blocking; call it off the
-/// event loop. `parent` names the ArcForge window, as for the GTK helper.
-pub(crate) fn ask(alert: &NativeAlert, parent: Option<&str>) -> NativeAlertAnswer {
-    let modern = heading_from_title();
-    let invocation = invocation(alert, modern);
+/// zenity with `arguments`, shown in `appearance`, attached by `attach`.
+fn command(
+    arguments: &[String],
+    appearance: Appearance,
+    modern: bool,
+    attach: &[String],
+) -> Command {
     let theme_set = std::env::var_os("GTK_THEME").is_some();
     let text_locale = text_locale_key(
         std::env::var_os("LC_ALL").as_deref(),
         std::env::var_os("LC_CTYPE").as_deref(),
         std::env::var_os("LANG").as_deref(),
     );
-    let run = |attach: &[String]| {
-        let mut command = Command::new("zenity");
-        command
-            .args(&invocation.arguments)
-            .args(attach)
-            .envs(appearance_environment(alert.appearance, modern, theme_set))
-            .stdin(Stdio::null());
-        if let Some(key) = text_locale {
-            command.env(key, "C.UTF-8");
-        }
-        if !attach.is_empty() {
-            // The window ID is an X11 one.
-            command.env("GDK_BACKEND", "x11");
-        }
-        command.output()
-    };
+    let mut command = Command::new("zenity");
+    command
+        .args(arguments)
+        .args(attach)
+        .envs(appearance_environment(appearance, modern, theme_set))
+        .stdin(Stdio::null());
+    if let Some(key) = text_locale {
+        command.env(key, "C.UTF-8");
+    }
+    if !attach.is_empty() {
+        // The window ID is an X11 one.
+        command.env("GDK_BACKEND", "x11");
+    }
+    command
+}
+
+/// Run zenity attached to `parent` where it can be, and again without the
+/// options when they are refused: 255 is an option zenity does not know, a
+/// build without --attach, or a zenity 4 whose version could not be read.
+fn run<T>(
+    parent: Option<&str>,
+    modern: bool,
+    mut run: impl FnMut(&[String]) -> std::io::Result<T>,
+    status: impl Fn(&T) -> Option<i32>,
+) -> std::io::Result<T> {
     let attach = attach(parent, modern);
-    let mut output = run(&attach);
-    // 255 is an option zenity does not know: a build without --attach, or
-    // a zenity 4 whose version could not be read. Ask without it.
+    let output = run(&attach);
     if !attach.is_empty()
         && output
             .as_ref()
-            .is_ok_and(|output| output.status.code() == Some(255))
+            .is_ok_and(|output| status(output) == Some(255))
     {
-        output = run(&[]);
+        return run(&[]);
     }
+    output
+}
+
+/// Ask with zenity and wait for the answer. Blocking; call it off the
+/// event loop. `parent` names the ArcForge window, as for the GTK helper.
+pub(crate) fn ask(alert: &NativeAlert, parent: Option<&str>) -> NativeAlertAnswer {
+    let modern = heading_from_title();
+    let invocation = invocation(alert, modern);
+    let output = run(
+        parent,
+        modern,
+        |attach| command(&invocation.arguments, alert.appearance, modern, attach).output(),
+        |output| output.status.code(),
+    );
     match output {
         Ok(output) => answer(&output, &invocation.labels),
         Err(error) => NativeAlertAnswer::Unavailable(format!("could not run zenity: {error}")),
+    }
+}
+
+/// Separates the password from its confirmation in a form's output.
+const SEPARATOR: u8 = 0x1f;
+
+/// `text` for a label that reads Pango markup after backslash escapes.
+fn forms_text(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn password_arguments(request: &PasswordRequest) -> Vec<String> {
+    let text = if request.detail.is_empty() {
+        request.heading.clone()
+    } else {
+        format!("{}\n\n{}", request.heading, request.detail)
+    };
+    let mut arguments = vec![
+        "--forms".to_owned(),
+        "--title=ArcForge".to_owned(),
+        format!("--text={}", forms_text(&text)),
+        format!("--add-password={}", request.field),
+    ];
+    if let Some(confirm) = request.confirm {
+        arguments.push(format!("--add-password={confirm}"));
+        arguments.push(format!("--separator={}", char::from(SEPARATOR)));
+    }
+    arguments.push(format!("--ok-label={}", request.accept));
+    arguments.push(format!("--cancel-label={}", request.cancel));
+    arguments
+}
+
+/// The text zenity printed after OK, or Cancel. A failure is never taken
+/// for Cancel, and its reason never quotes standard output.
+fn password_answer(output: &SecretOutput, confirm: bool) -> PasswordAnswer {
+    let printed = alert_process::without_line_break(&output.stdout);
+    let unseen =
+        output.stdout.is_empty() && output.stderr.to_ascii_lowercase().contains("open display");
+    let unavailable = |reason: &str| PasswordAnswer::Unavailable(reason.to_owned());
+    match output.status.code() {
+        Some(0) => {
+            let (password, confirmation) = if confirm {
+                // A field holding the separator itself makes the two
+                // halves differ, which asks again.
+                let Some(split) = printed.iter().position(|&byte| byte == SEPARATOR) else {
+                    return unavailable("zenity printed one field where two were asked for");
+                };
+                (&printed[..split], Some(&printed[split + 1..]))
+            } else {
+                (printed, None)
+            };
+            let Some(password) = alert_process::secret_text(password) else {
+                return unavailable("zenity printed a password that is not UTF-8");
+            };
+            let confirmation = match confirmation.map(alert_process::secret_text) {
+                None => None,
+                Some(Some(confirmation)) => Some(confirmation),
+                Some(None) => return unavailable("zenity printed a password that is not UTF-8"),
+            };
+            PasswordAnswer::Typed {
+                password,
+                confirmation,
+            }
+        }
+        Some(1) if !unseen => PasswordAnswer::Cancel,
+        code => PasswordAnswer::Unavailable(format!(
+            "zenity exited with {code:?}: {}",
+            output.stderr.trim()
+        )),
+    }
+}
+
+/// Ask for a password with zenity and wait for the answer. Blocking; call
+/// it off the event loop.
+pub(crate) fn password(request: &PasswordRequest, parent: Option<&str>) -> PasswordAnswer {
+    let modern = heading_from_title();
+    let arguments = password_arguments(request);
+    let output = run(
+        parent,
+        modern,
+        |attach| {
+            alert_process::secret_output(
+                &mut command(&arguments, request.appearance, modern, attach),
+                request.close_requested.as_deref(),
+                Withdraw::Kill,
+            )
+        },
+        |output| output.as_ref().and_then(|output| output.status.code()),
+    );
+    match output {
+        Ok(Some(output)) => password_answer(&output, request.confirm.is_some()),
+        Ok(None) => PasswordAnswer::Cancel,
+        Err(error) => PasswordAnswer::Unavailable(format!("could not run zenity: {error}")),
     }
 }
 
@@ -481,5 +609,93 @@ mod tests {
         assert_eq!(parse_major("4.0.1\n"), Some(4));
         assert_eq!(parse_major("3.44.0"), Some(3));
         assert_eq!(parse_major(""), None);
+    }
+
+    fn password_request(confirm: bool) -> PasswordRequest {
+        PasswordRequest {
+            heading: "Enter the password for “a<b>&c\\n.rar”.".into(),
+            detail: "The archive's contents are encrypted.".into(),
+            retry: false,
+            field: "Password",
+            confirm: confirm.then_some("Confirm Password"),
+            accept: "Unlock",
+            cancel: "Cancel",
+            appearance: Appearance::System,
+            close_requested: None,
+        }
+    }
+
+    fn secret(code: i32, stdout: &[u8], stderr: &str) -> SecretOutput {
+        SecretOutput {
+            status: output(code, "").status,
+            stdout: zeroize::Zeroizing::new(stdout.to_vec()),
+            stderr: stderr.to_owned(),
+        }
+    }
+
+    fn typed(answer: &PasswordAnswer) -> Option<(String, Option<String>)> {
+        match answer {
+            PasswordAnswer::Typed {
+                password,
+                confirmation,
+            } => Some((
+                password.as_str().to_owned(),
+                confirmation.as_deref().cloned(),
+            )),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_password_form_shows_the_question_as_written() {
+        assert_eq!(
+            password_arguments(&password_request(false)),
+            [
+                "--forms",
+                "--title=ArcForge",
+                "--text=Enter the password for “a&lt;b&gt;&amp;c\\\\n.rar”.\n\n\
+                 The archive's contents are encrypted.",
+                "--add-password=Password",
+                "--ok-label=Unlock",
+                "--cancel-label=Cancel",
+            ]
+        );
+        let confirmed = password_arguments(&password_request(true));
+        assert_eq!(
+            &confirmed[3..6],
+            [
+                "--add-password=Password",
+                "--add-password=Confirm Password",
+                "--separator=\u{1f}",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_form_output_becomes_the_password_and_its_confirmation() {
+        let answer = password_answer(&secret(0, b" pass word \n\n", ""), false);
+        assert_eq!(typed(&answer), Some((" pass word \n".into(), None)));
+        let answer = password_answer(&secret(0, b"new\x1fnew|\n", ""), true);
+        assert_eq!(typed(&answer), Some(("new".into(), Some("new|".into()))));
+        assert!(matches!(
+            password_answer(&secret(1, b"", ""), true),
+            PasswordAnswer::Cancel
+        ));
+    }
+
+    #[test]
+    fn a_form_that_failed_is_never_cancel_and_never_quoted() {
+        for (code, stdout, stderr, confirm) in [
+            (1, b"".as_slice(), "Failed to open display", false),
+            (255, b"sentinel-pw-7f3a\n", "Unknown option", false),
+            (0, b"sentinel-pw-7f3a\n", "", true),
+            (0, b"\xff\n", "", false),
+        ] {
+            let answer = password_answer(&secret(code, stdout, stderr), confirm);
+            let PasswordAnswer::Unavailable(reason) = answer else {
+                panic!("{code} {stderr} answered {answer:?}");
+            };
+            assert!(!reason.contains("sentinel"), "{reason}");
+        }
     }
 }

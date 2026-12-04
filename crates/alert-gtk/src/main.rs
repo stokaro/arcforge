@@ -13,6 +13,16 @@
 //! malformed request and 3 means the dialog could not be shown at all (no
 //! display, or GTK failed to start); the caller then asks another way.
 //!
+//! With `--field=LABEL` the dialog is an archive password prompt (#49): a
+//! password entry under the body, and a second one with `--confirm=LABEL`
+//! for a new password; `--retry=yes` marks the entry after a wrong
+//! password. For any response but the close one the helper prints the
+//! response ID and a line break, then the password and the confirmation,
+//! each followed by a NUL byte, since a pasted password may hold a line
+//! break. For the close response it prints only the ID and a line break.
+//! The text is written straight to standard output, a pipe to ArcForge,
+//! and never to standard error; no password is ever passed in.
+//!
 //! The file-type icon command uses GIO and the current GTK icon theme without
 //! presenting a window. It writes one bounded premultiplied RGBA bitmap to stdout.
 
@@ -71,13 +81,44 @@ fn main() -> ExitCode {
 #[cfg(target_os = "linux")]
 fn show(request: &request::Request) -> ExitCode {
     match dialog::ask(request) {
-        Ok(response) => {
-            println!("{response}");
+        Ok(answer) if request.password.is_some() => print_password(&answer),
+        Ok(answer) => {
+            println!("{}", answer.response);
             ExitCode::SUCCESS
         }
         Err(error) => {
             eprintln!("arcforge-alert-gtk: {error}");
             ExitCode::from(UNAVAILABLE)
+        }
+    }
+}
+
+/// Print a password prompt's answer through a duplicate of the output
+/// descriptor, without Rust's line buffer, so no other copy of the text is
+/// made in this process.
+#[cfg(target_os = "linux")]
+fn print_password(answer: &dialog::Answer) -> ExitCode {
+    use std::io::Write as _;
+    use std::os::fd::AsFd as _;
+
+    let printed = std::io::stdout()
+        .as_fd()
+        .try_clone_to_owned()
+        .map(std::fs::File::from)
+        .and_then(|mut output| {
+            output.write_all(answer.response.as_bytes())?;
+            output.write_all(b"\n")?;
+            for secret in &answer.secrets {
+                output.write_all(secret.as_bytes())?;
+                output.write_all(b"\0")?;
+            }
+            Ok(())
+        });
+    match printed {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("arcforge-alert-gtk: could not print the answer: {error}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -93,6 +134,7 @@ fn show_path(request: &request::Request) -> ExitCode {
     use std::io::{BufRead, Read};
 
     if !request.dismiss_on_stdin_eof
+        || request.password.is_some()
         || request.default.as_deref() != Some("action-0")
         || request.close == "action-0"
     {

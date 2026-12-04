@@ -11,6 +11,7 @@ repository.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zip = { workspace = true, features = ["deflate-flate2"] }
+sevenz-rust2.workspace = true
 flate2.workspace = true
 crc32fast.workspace = true
 bzip2.workspace = true
@@ -27,6 +28,7 @@ caseless.workspace = true
 unicode-normalization.workspace = true
 jiff.workspace = true
 rars.workspace = true
+zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process"] }

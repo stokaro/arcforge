@@ -8,6 +8,7 @@ use super::{
     ProviderRecord, ProviderRoute, SupportFeature as F, SupportOperation as O, SupportStatus as S,
 };
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
+use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 
 /// The release targets in `release/targets.json`.
@@ -146,9 +147,34 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims",
     },
+    ProviderRecord {
+        id: SEVENZ_PROVIDER,
+        version: SEVENZ_VERSION,
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[
+            Dependency {
+                name: SEVENZ_PROVIDER,
+                version: SEVENZ_VERSION,
+                features: &[],
+            },
+            Dependency {
+                name: "lzma-rust2",
+                version: "0.26.0",
+                features: &["std", "optimization"],
+            },
+            Dependency {
+                name: "crc32fast",
+                version: "1.5.6",
+                features: &[],
+            },
+        ],
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file whose first bytes are the 7z signature",
+    },
 ];
 
-/// ArcForge's copy of rars (`vendor/rars`, docs/reference/rars.md) and the
+/// The rars build ArcForge pins (docs/reference/rars.md) and the
 /// crates it decodes, decrypts and hashes with, as `Cargo.lock` pins them.
 /// No C library is linked.
 const RAR_DEPENDENCIES: &[Dependency] = &[
@@ -541,6 +567,17 @@ macro_rules! stream {
     };
 }
 
+const fn sevenz_codec(id: &'static str) -> CodecRecord {
+    CodecRecord {
+        id,
+        decode: S::Partial,
+        encode: S::Planned,
+        evidence: None,
+        pending: &[78],
+        note: "Single-coder blocks with a bounded dictionary. Filter chains need separate coverage.",
+    }
+}
+
 pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "zip",
@@ -714,14 +751,111 @@ pub const RECORDS: &[FormatRecord] = &[
         &[77],
         "Semantic and signature validity is separate from repacking. CBR, CB7 and CBT map to their actual RAR, 7z or TAR container.",
     ),
-    pending(
-        "7z",
-        "7z",
-        3,
-        &[],
-        &[78],
-        "Decoding a codec does not imply encoding it; rewrites share the safe writer contract.",
-    ),
+    FormatRecord {
+        id: "7z",
+        label: "7z",
+        matrix_row: MATRIX_ROWS[3],
+        aliases: &[],
+        extensions: &["7z"],
+        provider: Some(SEVENZ_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Recognizes the signature of a standalone archive.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Plain and compressed headers with supported, unencrypted header codecs.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Names, types, sizes, modification times, and member CRCs where recorded. Solid blocks share packed bytes.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Stored, LZMA, and LZMA2 blocks. Preview checks the member CRC and bounds both the requested output and its solid prefix.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Checks entry sizes, recorded CRCs, and completed compression blocks.",
+            ),
+            not_offered(
+                O::Create,
+                S::Planned,
+                &[78],
+                "Creation requires independent round-trip validation.",
+            ),
+            not_offered(
+                O::Rewrite,
+                S::Planned,
+                &[78],
+                "Rewriting requires a preservation contract for blocks and metadata.",
+            ),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Planned,
+                &[78],
+                "Encrypted payloads are refused.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Planned,
+                &[78],
+                "Encrypted headers are refused.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Partial,
+                &[78],
+                "Supports solid blocks that use one supported codec.",
+            ),
+            feature(
+                F::Volumes,
+                S::Planned,
+                &[84],
+                "Only complete single-file archives open.",
+            ),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "Comments are not exposed.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "The explicit metadata option restores recorded UTC modification times on verified outputs.",
+            ),
+        ],
+        codecs: &[
+            sevenz_codec("stored"),
+            sevenz_codec("lzma"),
+            sevenz_codec("lzma2"),
+        ],
+        pending: &[78],
+        boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for reproduction and limits.",
+    },
     pending(
         "7z-volumes-sfx",
         "7z volumes and self-extracting archives",
@@ -859,7 +993,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::List,
                 S::Partial,
                 RAR_PROVIDER,
-                "Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. The first part of a volume set is refused (#84); an archive whose headers are encrypted asks for a password that cannot be given yet (#49).",
+                "Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. The first part of a volume set is refused (#84). An archive whose headers are encrypted, RAR 5 or RAR 2.9 to 4, opens with the password given for the session; RAR 5 says when the password is wrong, while RAR 4 can only say that the decrypted headers fail their checksum, which damage would also cause.",
             ),
             offered(
                 O::Metadata,
@@ -877,7 +1011,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::RawExtract,
                 S::Partial,
                 RAR_PROVIDER,
-                "Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Symbolic links and junctions are created when their target stays inside the destination and refused otherwise; a hard link links to its file and a file copy copies it, or either is decoded from the archive when its file is not extracted. Encrypted files need passwords (#49).",
+                "Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Symbolic links and junctions are created when their target stays inside the destination and refused otherwise; a hard link links to its file and a file copy copies it, or either is decoded from the archive when its file is not extracted. Encrypted files are decrypted with the session's password; without one, extraction asks for it before anything is written.",
             ),
             not_offered(
                 O::TransformedExport,
@@ -889,13 +1023,13 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Test,
                 S::Partial,
                 RAR_PROVIDER,
-                "Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one. An older link, whose target is its data, is checked the same way; a RAR 5 link is verified by its header, whose CRC32 is checked on opening, and a hard link or file copy by the file it names. Encrypted files are reported as needing a password (#49).",
+                "Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one. An older link, whose target is its data, is checked the same way; a RAR 5 link is verified by its header, whose CRC32 is checked on opening, and a hard link or file copy by the file it names. Encrypted files are tested with the session's password; without one they are reported as needing it, and with a wrong one as such, separately from damage.",
             ),
             offered(
                 O::Create,
                 S::Partial,
                 RAR_PROVIDER,
-                "New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). Passwords are #49; volumes and recovery records are not offered yet.",
+                "New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not; RAR 5 also offers Smallest (`--level smallest`), rars's own level 5, a few percent smaller than Best at several times its time. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). A password, typed twice, encrypts the files and optionally the headers, and the read-back decrypts with it; volumes and recovery records are not offered yet.",
             ),
             OperationRecord {
                 operation: O::Rewrite,
@@ -903,7 +1037,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 provider: Some(RAR_PROVIDER),
                 evidence: None,
                 pending: &[49, 402],
-                note: "Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again: the retained files are decoded, checked and packed again at the highest level the source used, keeping times, attributes, host system, comments, links, solid mode, checksum type, a RAR 5 recovery record and quick-open data; the stage is decoded and compared with the source before it is published. A self-extracting archive keeps its program byte for byte in front of the archive. Turned off for encrypted archives (#49; with encrypted headers and quick-open data also #402), locked and RAR 1.3 archives, an unreadable archive comment, files packed with RAR 7 compression, a RAR 1.5 to 4 recovery record, and archives holding something rars cannot write again. Adding files and new folders are not offered.",
+                note: "Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again. The files a non-solid archive keeps keep their packed data, so a save reads and writes about the archive's size once and decodes nothing it keeps (#448); the files of a solid archive are decoded, checked and packed again at the highest level the source used. Times, attributes, host system, comments, links, solid mode, checksum type, the recovery record (RAR 5, RAR 2.9 to 4, or a RAR 2.0 protect header) and quick-open data are kept; the stage is read back and compared with the source before it is published, decoding the files packed again and comparing the headers, coding and packed bytes of the files copied. Before copying, a source with a recovery record is checked against it; when it finds damage, the kept files are decoded and a damaged one refuses the save until the archive is repaired. Without a recovery record the copied files are not checked, and the save says how many. A self-extracting archive keeps its program byte for byte in front of the archive. Turned off for encrypted archives (#49; with encrypted headers and quick-open data also #402), locked and RAR 1.3 archives, an unreadable archive comment, solid archives with files packed with RAR 7 compression, which a save packs again (a non-solid archive's are copied), files packed with a method ArcForge does not know, a recovery record rars cannot write again such as a RAR 1.5 one, and archives holding something else rars cannot write again. Adding files and new folders are not offered.",
             },
             not_offered(
                 O::Repair,
@@ -915,15 +1049,15 @@ pub const RECORDS: &[FormatRecord] = &[
         features: &[
             feature(
                 F::ContentEncryption,
-                S::Planned,
+                S::Partial,
                 &[49],
-                "Encrypted files are listed and marked; reading them needs the password dialog.",
+                "Files encrypted with AES-256 (RAR 5), AES-128 (RAR 2.9 to 4) or the older RAR ciphers are previewed, tested and extracted with the password given once for the session; it is reused for every file of the archive and never guessed. RAR 5's check value refuses a wrong password before any data is decrypted; older versions show it only as a checksum failure. Info shows content encryption apart from header encryption. Remembered passwords and a store in the system keychain are not offered (#49).",
             ),
             feature(
                 F::HeaderEncryption,
-                S::Planned,
+                S::Partial,
                 &[49],
-                "An archive whose headers are encrypted reports that it needs a password.",
+                "An archive whose headers are encrypted, RAR 5 or RAR 2.9 to 4, asks for its password when it is opened and opens with it.",
             ),
             feature(
                 F::SolidStreams,
@@ -952,7 +1086,7 @@ pub const RECORDS: &[FormatRecord] = &[
         ],
         codecs: RAR_CODECS,
         pending: &[83, 84, 49],
-        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Passwords are #49, volumes #84, repair #83.",
+        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Reading and writing encrypted archives with a session password; remembered passwords and editing encrypted archives are #49, volumes #84, repair #83.",
     },
     pending(
         "ar",

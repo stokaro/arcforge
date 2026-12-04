@@ -25,6 +25,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
 | `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims |
 | `rars` | 0.13.2+arcforge | native Rust | bundled | `rars 0.13.2+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
+| `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0`, `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
 
 ## Shipped formats
 
@@ -140,6 +141,38 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-scan`. A read-
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Read only; checked against the local header's size and CRC. |
 | deflate | partial | unsupported |  | Read only; checked against the local header's size and CRC. |
+
+### 7z (`7z`)
+
+Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Provider: `sevenz-rust2`. Built into the shared Rust engine. See [7z support](sevenz.md) for reproduction and limits.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Recognizes the signature of a standalone archive. |
+| list | partial |  | Plain and compressed headers with supported, unencrypted header codecs. |
+| metadata | partial |  | Names, types, sizes, modification times, and member CRCs where recorded. Solid blocks share packed bytes. |
+| read_stream | partial |  | Stored, LZMA, and LZMA2 blocks. Preview checks the member CRC and bounds both the requested output and its solid prefix. |
+| raw_extract | partial |  | Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | partial |  | Checks entry sizes, recorded CRCs, and completed compression blocks. |
+| create | planned | #78 | Creation requires independent round-trip validation. |
+| rewrite | planned | #78 | Rewriting requires a preservation contract for blocks and metadata. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | planned | #78 | Encrypted payloads are refused. |
+| header_encryption | planned | #78 | Encrypted headers are refused. |
+| solid_streams | partial | #78 | Supports solid blocks that use one supported codec. |
+| volumes | planned | #84 | Only complete single-file archives open. |
+| comments | unsupported |  | Comments are not exposed. |
+| metadata_preservation | partial |  | The explicit metadata option restores recorded UTC modification times on verified outputs. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | planned | #78 | Single-coder blocks with a bounded dictionary. Filter chains need separate coverage. |
+| lzma | partial | planned | #78 | Single-coder blocks with a bounded dictionary. Filter chains need separate coverage. |
+| lzma2 | partial | planned | #78 | Single-coder blocks with a bounded dictionary. Filter chains need separate coverage. |
 
 ### gzip stream (`gzip`)
 
@@ -413,25 +446,25 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### RAR (`rar`)
 
-Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Passwords are #49, volumes #84, repair #83.
+Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Reading and writing encrypted archives with a session password; remembered passwords and editing encrypted archives are #49, volumes #84, repair #83.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | The RAR 1.3, RAR 1.5 to 4 and RAR 5 signatures at the start of the file, and a self-extracting RAR: a Windows, Linux or macOS program with a RAR archive in its first 8 MiB, which opens like the archive alone. Up to 32 RAR 1.5 or RAR 5 signatures in the program are tried in order until one starts an archive whose headers check out; a RAR 1.3 one counts only after RAR 1.4's self-extractor marker. A program without such an archive keeps the program diagnosis. |
-| list | partial |  | Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. The first part of a volume set is refused (#84); an archive whose headers are encrypted asks for a password that cannot be given yet (#49). |
+| list | partial |  | Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. The first part of a volume set is refused (#84). An archive whose headers are encrypted, RAR 5 or RAR 2.9 to 4, opens with the password given for the session; RAR 5 says when the password is wrong, while RAR 4 can only say that the decrypted headers fail their checksum, which damage would also cause. |
 | metadata | partial |  | Info shows the version, where a self-extracting archive starts, solid and locked flags, recovery record, comment and each entry's method, dictionary, host, times, attributes, CRC32 or BLAKE2sp and link target. |
 | read_stream | partial |  | Preview and Hash decode one file; in a solid archive the files before it are decoded too, as RAR itself does. |
-| raw_extract | partial |  | Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Symbolic links and junctions are created when their target stays inside the destination and refused otherwise; a hard link links to its file and a file copy copies it, or either is decoded from the archive when its file is not extracted. Encrypted files need passwords (#49). |
+| raw_extract | partial |  | Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Symbolic links and junctions are created when their target stays inside the destination and refused otherwise; a hard link links to its file and a file copy copies it, or either is decoded from the archive when its file is not extracted. Encrypted files are decrypted with the session's password; without one, extraction asks for it before anything is written. |
 | transformed_export | unsupported |  | RAR stores each payload as a file; there is no decoded or converted representation to export. |
-| test | partial |  | Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one. An older link, whose target is its data, is checked the same way; a RAR 5 link is verified by its header, whose CRC32 is checked on opening, and a hard link or file copy by the file it names. Encrypted files are reported as needing a password (#49). |
-| create | partial |  | New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). Passwords are #49; volumes and recovery records are not offered yet. |
-| rewrite | partial | #49, #402 | Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again: the retained files are decoded, checked and packed again at the highest level the source used, keeping times, attributes, host system, comments, links, solid mode, checksum type, a RAR 5 recovery record and quick-open data; the stage is decoded and compared with the source before it is published. A self-extracting archive keeps its program byte for byte in front of the archive. Turned off for encrypted archives (#49; with encrypted headers and quick-open data also #402), locked and RAR 1.3 archives, an unreadable archive comment, files packed with RAR 7 compression, a RAR 1.5 to 4 recovery record, and archives holding something rars cannot write again. Adding files and new folders are not offered. |
+| test | partial |  | Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one. An older link, whose target is its data, is checked the same way; a RAR 5 link is verified by its header, whose CRC32 is checked on opening, and a hard link or file copy by the file it names. Encrypted files are tested with the session's password; without one they are reported as needing it, and with a wrong one as such, separately from damage. |
+| create | partial |  | New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not; RAR 5 also offers Smallest (`--level smallest`), rars's own level 5, a few percent smaller than Best at several times its time. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). A password, typed twice, encrypts the files and optionally the headers, and the read-back decrypts with it; volumes and recovery records are not offered yet. |
+| rewrite | partial | #49, #402 | Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again. The files a non-solid archive keeps keep their packed data, so a save reads and writes about the archive's size once and decodes nothing it keeps (#448); the files of a solid archive are decoded, checked and packed again at the highest level the source used. Times, attributes, host system, comments, links, solid mode, checksum type, the recovery record (RAR 5, RAR 2.9 to 4, or a RAR 2.0 protect header) and quick-open data are kept; the stage is read back and compared with the source before it is published, decoding the files packed again and comparing the headers, coding and packed bytes of the files copied. Before copying, a source with a recovery record is checked against it; when it finds damage, the kept files are decoded and a damaged one refuses the save until the archive is repaired. Without a recovery record the copied files are not checked, and the save says how many. A self-extracting archive keeps its program byte for byte in front of the archive. Turned off for encrypted archives (#49; with encrypted headers and quick-open data also #402), locked and RAR 1.3 archives, an unreadable archive comment, solid archives with files packed with RAR 7 compression, which a save packs again (a non-solid archive's are copied), files packed with a method ArcForge does not know, a recovery record rars cannot write again such as a RAR 1.5 one, and archives holding something else rars cannot write again. Adding files and new folders are not offered. |
 | repair | planned | #83 | rars rebuilds damaged data from a recovery record; Repair is not offered yet. Writing a recovery record into a new archive is part of creating it, not repair. |
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | planned | #49 | Encrypted files are listed and marked; reading them needs the password dialog. |
-| header_encryption | planned | #49 | An archive whose headers are encrypted reports that it needs a password. |
+| content_encryption | partial | #49 | Files encrypted with AES-256 (RAR 5), AES-128 (RAR 2.9 to 4) or the older RAR ciphers are previewed, tested and extracted with the password given once for the session; it is reused for every file of the archive and never guessed. RAR 5's check value refuses a wrong password before any data is decrypted; older versions show it only as a checksum failure. Info shows content encryption apart from header encryption. Remembered passwords and a store in the system keychain are not offered (#49). |
+| header_encryption | partial | #49 | An archive whose headers are encrypted, RAR 5 or RAR 2.9 to 4, asks for its password when it is opened and opens with it. |
 | solid_streams | partial |  | Solid archives of every generation are decoded once in archive order for an extraction or test; a file read alone decodes the files before it. |
 | volumes | planned | #84 | A part of a volume set is refused with the issue that will join them. |
 | comments | partial |  | Info shows the archive comment, and Save sets or clears it: UTF-8 in RAR 5, ASCII in RAR 1.5 to 4, whose comments record no encoding. |
@@ -455,7 +488,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | --- | --- | --- | --- | --- |
 | ZIP with extended codecs and encryption (`zip-extended`) | Extended ZIP codecs/AES-256 read-create-rewrite/legacy encrypted input/comments |  | #77, #34, #35, #49, #7 | Codec and encryption support need independent evidence per method and direction; #7 owns name and comment interpretation. |
 | ZIP-based document and package formats (`zip-aliases`) | ZIP aliases JAR/WAR/EAR/EPUB/APK/OOXML/CBZ, CBR/CB7/CBT | jar, war, ear, epub, apk, docx, xlsx, pptx, cbz | #77 | Semantic and signature validity is separate from repacking. CBR, CB7 and CBT map to their actual RAR, 7z or TAR container. |
-| 7z (`7z`) | 7z, solid/non-solid, codecs/filters, encrypted headers/content |  | #78 | Decoding a codec does not imply encoding it; rewrites share the safe writer contract. |
 | 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #84, #120 | Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled. |
 | TAR (USTAR, PAX, GNU) and compressed TAR (`tar`) | USTAR/PAX/GNU TAR and compressed TAR | ustar, pax, gnu tar, tgz, tbz2, txz, tzst | #79 | Sparse files, links, unknown PAX keys and metadata preservation are explicit. A compressed TAR opens today as a stream whose one file is the TAR. |
 | Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | A raw stream has no header or check; it is never chosen from an extension alone. |

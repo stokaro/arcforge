@@ -12,7 +12,8 @@ description = "Research harness for evaluating rars as ArcForge's RAR provider (
 [workspace]
 
 [dependencies]
-rars = { version = "=0.13.2" }
+# The commit the product pins; `cargo xtask rars-pin` keeps them equal.
+rars = { git = "https://github.com/stokaro/rars", rev = "e220217e74c090dc3d7973187d58cd38fffe6b21" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -20,11 +21,6 @@ sha2 = "0.11"
 # Peak resident size of benchmark processes.
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.30", default-features = false, features = ["resource"] }
-
-# ArcForge's copy of rars 0.13.2 with its fixes; see
-# docs/reference/rars.md for the modifications.
-[patch.crates-io]
-rars = { path = "../../vendor/rars" }
 
 [profile.release]
 debug = "line-tables-only"

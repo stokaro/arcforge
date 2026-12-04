@@ -1,9 +1,12 @@
-//! Run a native alert helper that dismisses its dialog on standard-input EOF.
+//! Run a native alert helper that dismisses its dialog on standard-input EOF,
+//! and a password dialog whose answer is read into a zeroing buffer.
 
-use std::io::{self, Write};
-use std::process::{Command, Output, Stdio};
+use std::io::{self, Read, Write};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+use zeroize::Zeroizing;
 
 pub(super) fn output(
     command: &mut Command,
@@ -47,6 +50,249 @@ pub(super) fn output_with_input(
         sender.thread().unpark();
         output.map(Some)
     })
+}
+
+/// The most a password dialog may print: an answer ID and two passwords,
+/// with room to spare. The buffer is reserved whole before the first read,
+/// so it never moves and leaves no copy of a password behind.
+const SECRET_LIMIT: usize = 64 * 1024;
+/// The most of a password dialog's error output kept for the log.
+const STDERR_LIMIT: u64 = 16 * 1024;
+
+/// What a password dialog printed. Standard output holds the typed text;
+/// it is zeroed when dropped, and only its parser may read it. Standard
+/// error never carries a password and may go to the log.
+pub(super) struct SecretOutput {
+    pub status: ExitStatus,
+    pub stdout: Zeroizing<Vec<u8>>,
+    pub stderr: String,
+}
+
+/// How a password dialog is closed when the prompt it answers is withdrawn.
+#[derive(Clone, Copy)]
+pub(super) enum Withdraw {
+    /// An ArcForge helper started with `--dismiss-on-stdin=eof`: closing
+    /// its standard input makes it answer Cancel.
+    CloseInput,
+    /// kdialog and zenity have no such option and are ended.
+    Kill,
+}
+
+/// Run a password dialog and read what it prints into a zeroing buffer of
+/// a fixed size. `None` means the prompt was withdrawn before the dialog
+/// answered and nothing was typed.
+pub(super) fn secret_output(
+    command: &mut Command,
+    close_requested: Option<&AtomicBool>,
+    withdraw: Withdraw,
+) -> io::Result<Option<SecretOutput>> {
+    if close_requested.is_some_and(|close| close.load(Ordering::Acquire)) {
+        return Ok(None);
+    }
+    let input = match (close_requested, withdraw) {
+        (Some(_), Withdraw::CloseInput) => Stdio::piped(),
+        _ => Stdio::null(),
+    };
+    let mut child = command
+        .stdin(input)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut input = child.stdin.take();
+    let stdout = child.stdout.take().expect("stdout was piped");
+    let stderr = child.stderr.take().expect("stderr was piped");
+    std::thread::scope(|scope| {
+        let printed = scope.spawn(move || read_secret(stdout));
+        let errors = scope.spawn(move || read_errors(stderr));
+        let mut killed = false;
+        let status = loop {
+            let Some(close_requested) = close_requested else {
+                break child.wait();
+            };
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) => {}
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err(error);
+                }
+            }
+            if close_requested.load(Ordering::Acquire) {
+                match withdraw {
+                    Withdraw::CloseInput => drop(input.take()),
+                    Withdraw::Kill if !killed => {
+                        killed = true;
+                        let _ = child.kill();
+                    }
+                    Withdraw::Kill => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        let printed = printed.join().expect("the output reader does not panic");
+        let stderr = errors.join().expect("the error reader does not panic");
+        let status = status?;
+        let (stdout, overflow) = printed?;
+        if killed {
+            return Ok(None);
+        }
+        if overflow {
+            return Err(io::Error::other("the dialog printed more than an answer"));
+        }
+        Ok(Some(SecretOutput {
+            status,
+            stdout,
+            stderr,
+        }))
+    })
+}
+
+/// Read all of `pipe` into a buffer reserved at its final size. The bool is
+/// true when the pipe held more; the rest is read and dropped so the
+/// dialog never blocks on a full pipe.
+fn read_secret(mut pipe: impl Read) -> io::Result<(Zeroizing<Vec<u8>>, bool)> {
+    let mut buffer = Zeroizing::new(Vec::with_capacity(SECRET_LIMIT));
+    buffer.resize(SECRET_LIMIT, 0);
+    let mut filled = 0;
+    let result = loop {
+        if filled == SECRET_LIMIT {
+            break drain(&mut pipe);
+        }
+        match pipe.read(&mut buffer[filled..]) {
+            Ok(0) => break Ok(false),
+            Ok(read) => filled += read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => break Err(error),
+        }
+    };
+    buffer.truncate(filled);
+    result.map(|overflow| (buffer, overflow))
+}
+
+/// Read the rest of `pipe` into a zeroing scratch buffer; true when there
+/// was any.
+fn drain(pipe: &mut impl Read) -> io::Result<bool> {
+    let mut scratch = Zeroizing::new([0_u8; 512]);
+    let mut more = false;
+    loop {
+        match pipe.read(&mut scratch[..]) {
+            Ok(0) => return Ok(more),
+            Ok(_) => more = true,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn read_errors(mut pipe: impl Read) -> String {
+    let mut kept = Vec::new();
+    let _ = (&mut pipe).take(STDERR_LIMIT).read_to_end(&mut kept);
+    let _ = io::copy(&mut pipe, &mut io::sink());
+    String::from_utf8_lossy(&kept).into_owned()
+}
+
+/// The typed text in `bytes`, copied into a zeroing string of the exact
+/// size. None when it is not UTF-8.
+pub(super) fn secret_text(bytes: &[u8]) -> Option<Zeroizing<String>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let mut secret = Zeroizing::new(String::with_capacity(text.len()));
+    secret.push_str(text);
+    Some(secret)
+}
+
+/// `bytes` without the one line break a dialog prints after the text. Only
+/// that one is removed: a password may end with a space or a line break of
+/// its own.
+pub(super) fn without_line_break(bytes: &[u8]) -> &[u8] {
+    bytes.strip_suffix(b"\n").unwrap_or(bytes)
+}
+
+#[cfg(all(test, unix))]
+mod secret_tests {
+    use super::*;
+
+    fn shell(script: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script]);
+        command
+    }
+
+    #[test]
+    fn the_whole_answer_is_read_and_the_status_kept() {
+        let output = secret_output(
+            &mut shell("printf 'accept\\nsentinel-pw\\0'; echo note >&2; exit 0"),
+            None,
+            Withdraw::Kill,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout.as_slice(), b"accept\nsentinel-pw\0");
+        assert_eq!(output.stderr, "note\n");
+    }
+
+    #[test]
+    fn an_answer_longer_than_the_buffer_is_refused_without_blocking() {
+        let error = secret_output(&mut shell("head -c 200000 /dev/zero"), None, Withdraw::Kill)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("more than an answer"), "{error}");
+        let exact = format!("head -c {SECRET_LIMIT} /dev/zero");
+        let output = secret_output(&mut shell(&exact), None, Withdraw::Kill)
+            .unwrap()
+            .unwrap();
+        assert_eq!(output.stdout.len(), SECRET_LIMIT);
+    }
+
+    #[test]
+    fn a_withdrawn_prompt_ends_a_dialog_that_cannot_be_dismissed() {
+        let close_requested = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let close = &close_requested;
+            let answer = scope.spawn(move || {
+                secret_output(&mut shell("exec sleep 30"), Some(close), Withdraw::Kill)
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            close_requested.store(true, Ordering::Release);
+            assert!(answer.join().unwrap().unwrap().is_none());
+        });
+        assert!(
+            secret_output(&mut shell("exit 0"), Some(&close_requested), Withdraw::Kill)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_withdrawn_prompt_closes_the_helper_input_and_keeps_its_answer() {
+        let close_requested = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let close = &close_requested;
+            let answer = scope.spawn(move || {
+                secret_output(
+                    &mut shell("cat >/dev/null; printf 'cancel\\n'"),
+                    Some(close),
+                    Withdraw::CloseInput,
+                )
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            close_requested.store(true, Ordering::Release);
+            let output = answer.join().unwrap().unwrap().unwrap();
+            assert_eq!(output.stdout.as_slice(), b"cancel\n");
+        });
+    }
+
+    #[test]
+    fn only_the_final_line_break_is_removed_and_text_must_be_utf8() {
+        assert_eq!(without_line_break(b"a b \n\n"), b"a b \n");
+        assert_eq!(without_line_break(b"plain"), b"plain");
+        assert_eq!(
+            secret_text("pässword".as_bytes()).unwrap().as_str(),
+            "pässword"
+        );
+        assert!(secret_text(b"\xff").is_none());
+    }
 }
 
 #[cfg(all(test, unix))]

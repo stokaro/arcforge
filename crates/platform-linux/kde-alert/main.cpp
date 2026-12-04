@@ -1,6 +1,23 @@
 // SPDX-License-Identifier: MIT
 
+// ArcForge's alert and archive password prompt under Plasma. It takes the
+// options of the GTK helper, arcforge-alert-gtk: --heading, --body,
+// --details, --response=ID:APPEARANCE:LABEL, --default, --close, --parent,
+// --color-scheme and --dismiss-on-stdin=eof, plus --icon and --dismiss-role
+// for an alert. It prints the chosen response's ID and a line break.
+//
+// With --field=LABEL it asks for an archive password (#49) with
+// KPasswordDialog, or with KNewPasswordDialog when --confirm=LABEL asks for
+// a new password; --retry=yes shows the body as the dialog's password
+// error. After the default response it prints the ID and a line break,
+// then the password and the confirmation, each followed by a NUL byte;
+// KNewPasswordDialog accepts only matching fields, so the confirmation is
+// the password. The text goes straight to standard output, a pipe to
+// ArcForge, and never to standard error; no password is passed in.
+
 #include <KColorSchemeManager>
+#include <KNewPasswordDialog>
+#include <KPasswordDialog>
 #include <KWindowSystem>
 #include <QApplication>
 #include <QAbstractItemModel>
@@ -15,12 +32,14 @@
 #include <QRegularExpression>
 #include <QSocketNotifier>
 #include <QStringDecoder>
+#include <QTextDocument>
 #include <QVBoxLayout>
 #include <QWindow>
 
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <unistd.h>
 
 namespace {
@@ -37,6 +56,9 @@ struct Request {
     QString close;
     QString initial;
     QString parent;
+    QString field;
+    QString confirm;
+    bool retry = false;
     QList<Response> responses;
     QMessageBox::Icon icon = QMessageBox::Information;
     QMessageBox::ButtonRole closeRole = QMessageBox::RejectRole;
@@ -121,23 +143,39 @@ bool parse(int argc, char **argv, Request &request, int first) {
     request.close = options.take(QStringLiteral("close"));
     request.initial = options.take(QStringLiteral("default"));
     request.parent = options.take(QStringLiteral("parent"));
-    const auto icon = options.take(QStringLiteral("icon"));
-    if (icon == QStringLiteral("question")) {
-        request.icon = QMessageBox::Question;
-    } else if (icon == QStringLiteral("warning")) {
-        request.icon = QMessageBox::Warning;
-    } else if (icon == QStringLiteral("error")) {
-        request.icon = QMessageBox::Critical;
-    } else if (icon == QStringLiteral("information")) {
-        request.icon = QMessageBox::Information;
-    } else {
-        return false;
+    request.field = options.take(QStringLiteral("field"));
+    const bool password = !request.field.isEmpty();
+    if (options.contains(QStringLiteral("confirm"))) {
+        request.confirm = options.take(QStringLiteral("confirm"));
+        if (!password || request.confirm.isEmpty()) {
+            return false;
+        }
     }
-    const auto dismissRole = options.take(QStringLiteral("dismiss-role"));
-    if (dismissRole == QStringLiteral("accept")) {
-        request.closeRole = QMessageBox::AcceptRole;
-    } else if (dismissRole != QStringLiteral("reject")) {
-        return false;
+    if (options.contains(QStringLiteral("retry"))) {
+        if (!password || options.take(QStringLiteral("retry")) != QStringLiteral("yes")) {
+            return false;
+        }
+        request.retry = true;
+    }
+    if (!password) {
+        const auto icon = options.take(QStringLiteral("icon"));
+        if (icon == QStringLiteral("question")) {
+            request.icon = QMessageBox::Question;
+        } else if (icon == QStringLiteral("warning")) {
+            request.icon = QMessageBox::Warning;
+        } else if (icon == QStringLiteral("error")) {
+            request.icon = QMessageBox::Critical;
+        } else if (icon == QStringLiteral("information")) {
+            request.icon = QMessageBox::Information;
+        } else {
+            return false;
+        }
+        const auto dismissRole = options.take(QStringLiteral("dismiss-role"));
+        if (dismissRole == QStringLiteral("accept")) {
+            request.closeRole = QMessageBox::AcceptRole;
+        } else if (dismissRole != QStringLiteral("reject")) {
+            return false;
+        }
     }
     if (options.contains(QStringLiteral("color-scheme"))) {
         const auto scheme = options.take(QStringLiteral("color-scheme"));
@@ -160,6 +198,10 @@ bool parse(int argc, char **argv, Request &request, int first) {
     for (const auto &response : request.responses) {
         hasClose |= response.id == request.close && response.role != QMessageBox::DestructiveRole;
         hasInitial |= response.id == request.initial && response.role != QMessageBox::DestructiveRole;
+    }
+    // Enter in a password field must choose the response that returns it.
+    if (password && request.initial == request.close) {
+        return false;
     }
     return options.isEmpty() && !request.heading.isEmpty() && !request.parent.isEmpty()
         && hasClose && hasInitial;
@@ -226,6 +268,114 @@ void dismissOnParentExit(QSocketNotifier &dismissal, QDialog &dialog, bool enabl
     });
 }
 
+bool writeAll(const char *data, qsizetype size) {
+    while (size > 0) {
+        const auto written = ::write(STDOUT_FILENO, data, static_cast<size_t>(size));
+        if (written < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        data += written;
+        size -= written;
+    }
+    return true;
+}
+
+bool writeLine(const QString &id) {
+    auto line = id.toUtf8();
+    line.append('\n');
+    return writeAll(line.constData(), line.size());
+}
+
+// The text, then a NUL byte; the UTF-8 copy is cleared after writing.
+bool writeSecret(const QString &text) {
+    auto bytes = text.toUtf8();
+    const bool written = writeAll(bytes.constData(), bytes.size()) && writeAll("", 1);
+    bytes.fill('\0');
+    return written;
+}
+
+QString responseLabel(const Request &request, const QString &id) {
+    for (const auto &response : request.responses) {
+        if (response.id == id) {
+            return response.label;
+        }
+    }
+    return {};
+}
+
+void relabel(QDialogButtonBox *buttons, const Request &request) {
+    if (!buttons) {
+        return;
+    }
+    if (auto *accept = buttons->button(QDialogButtonBox::Ok)) {
+        accept->setText(responseLabel(request, request.initial));
+    }
+    if (auto *cancel = buttons->button(QDialogButtonBox::Cancel)) {
+        cancel->setText(responseLabel(request, request.close));
+    }
+}
+
+// The labels read rich text; an archive name is shown as written.
+QString plain(const QString &text) {
+    return Qt::convertFromPlainText(text, Qt::WhiteSpaceNormal);
+}
+
+int askPassword(const Request &request) {
+    std::unique_ptr<QDialog> owner;
+    KPasswordDialog *existing = nullptr;
+    KNewPasswordDialog *fresh = nullptr;
+    // After a wrong password the body is the dialog's error message.
+    QString prompt = request.heading;
+    if (!request.body.isEmpty() && !request.retry) {
+        prompt += QStringLiteral("\n\n");
+        prompt += request.body;
+    }
+    if (request.confirm.isEmpty()) {
+        existing = new KPasswordDialog;
+        owner.reset(existing);
+        existing->setPrompt(plain(prompt));
+        if (request.retry && !request.body.isEmpty()) {
+            existing->showErrorMessage(plain(request.body), KPasswordDialog::PasswordError);
+        }
+        relabel(existing->buttonBox(), request);
+    } else {
+        fresh = new KNewPasswordDialog;
+        owner.reset(fresh);
+        fresh->setPrompt(plain(prompt));
+        fresh->setAllowEmptyPasswords(false);
+        relabel(fresh->findChild<QDialogButtonBox *>(), request);
+    }
+    QDialog *dialog = owner.get();
+    dialog->setWindowTitle(QStringLiteral("ArcForge"));
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->winId();
+    if (!attach(dialog->windowHandle(), request.parent)) {
+        std::fputs("arcforge-alert-kde: the window backend cannot attach the requested parent\n", stderr);
+        return 3;
+    }
+
+    QSocketNotifier dismissal(STDIN_FILENO, QSocketNotifier::Read);
+    dismissOnParentExit(dismissal, *dialog, request.dismissOnEof);
+    bool written = false;
+    if (dialog->exec() == QDialog::Accepted) {
+        const auto password = existing ? existing->password() : fresh->password();
+        written = writeLine(request.initial) && writeSecret(password);
+        if (fresh) {
+            written = written && writeSecret(password);
+        }
+    } else {
+        written = writeLine(request.close);
+    }
+    if (!written) {
+        std::fputs("arcforge-alert-kde: could not print the answer\n", stderr);
+        return 1;
+    }
+    return 0;
+}
+
 int openPath(const Request &request, const QString &draft) {
     constexpr int maxLength = 16'384;
     if (draft.size() > maxLength) {
@@ -286,7 +436,7 @@ int main(int argc, char **argv) {
 
     QString draft;
     if (pathEntry) {
-        if (!request.dismissOnEof) {
+        if (!request.dismissOnEof || !request.field.isEmpty()) {
             return 2;
         }
         QByteArray encoded;
@@ -310,6 +460,9 @@ int main(int argc, char **argv) {
     if (!applyColorScheme(request.scheme)) {
         std::fputs("arcforge-alert-kde: the requested Breeze color scheme is unavailable\n", stderr);
         return 3;
+    }
+    if (!request.field.isEmpty()) {
+        return askPassword(request);
     }
 
     if (pathEntry) {

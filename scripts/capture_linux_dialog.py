@@ -421,6 +421,19 @@ class X11Capture:
             "s", "GTK Stage Changes mnemonic",
         )
 
+    def verify_password_prompt(self):
+        """ArcForge's GTK alert with one password entry and no confirmation
+        field. The helper reads no password from its arguments; they hold
+        the heading, the body and the field labels only."""
+        if not is_helper(self.backend):
+            raise CaptureError("the password prompt requires ArcForge's GTK alert")
+        with (Path("/proc") / str(self.backend["pid"]) / "cmdline").open("rb") as source:
+            command = source.read(8193)
+        arguments = command.split(b"\0")
+        if (len(command) > 8192 or b"--field=Password" not in arguments
+                or any(argument.startswith(b"--confirm=") for argument in arguments)):
+            raise CaptureError("the owned GTK alert is not a password prompt with one field")
+
     def activate_alert_action(self, window, observed, heading, response, key, method):
         if not is_helper(self.backend):
             raise CaptureError("the native mnemonic requires ArcForge's GTK alert")
@@ -487,6 +500,8 @@ def capture(arguments):
     session = X11Capture(arguments.app_pid, arguments.title, arguments.kind)
     try:
         window, observed = session.wait_ready()
+        if arguments.password_prompt:
+            session.verify_password_prompt()
         session.revalidate(window, observed)
         image = session.image(observed)
         session.revalidate(window, observed)
@@ -509,7 +524,9 @@ def capture(arguments):
             "status": "captured", "os": "linux", "capture_kind": "native-window",
             "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
             "native_window_chrome": True,
-            "window_role": "alert" if arguments.kind == "message-box" else arguments.kind,
+            "window_role": ("password-prompt" if arguments.password_prompt
+                            else "alert" if arguments.kind == "message-box" else arguments.kind),
+            "password_field_verified": arguments.password_prompt,
             "selected_fixture": agenda.name if agenda is not None else None,
             "dialog_backend": ("xdg-desktop-portal-gtk" if arguments.kind != "message-box"
                                else ALERT_HELPER if is_helper(session.backend) else "zenity"),
@@ -539,6 +556,8 @@ def main():
     completion.add_argument("--open-agenda", action="store_true")
     completion.add_argument("--stage-changes", action="store_true")
     completion.add_argument("--creation-action", choices=CREATION_ACTIONS)
+    # Observe ArcForge's password prompt and cancel it; nothing is typed.
+    completion.add_argument("--password-prompt", action="store_true")
     arguments = parser.parse_args()
     if (arguments.wait_for_expiry or arguments.stage_changes or arguments.creation_action) and arguments.kind != "message-box":
         parser.error("expiry observation and native review actions require a native alert")
@@ -548,6 +567,8 @@ def main():
         parser.error("the Add Files picker title must match exactly")
     if (arguments.stage_changes or arguments.creation_action) and arguments.title != "ArcForge":
         parser.error("native mnemonics require the shipped ArcForge alert")
+    if arguments.password_prompt and (arguments.kind != "message-box" or arguments.title != "ArcForge"):
+        parser.error("the password prompt is the shipped ArcForge alert")
     try:
         result = capture(arguments)
     except Exception as error:

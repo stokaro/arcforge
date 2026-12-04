@@ -301,6 +301,7 @@ dependencies = [
  "sha2 0.10.9",
  "signal-hook",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]
@@ -326,8 +327,10 @@ dependencies = [
  "same-file",
  "serde",
  "serde_json",
+ "sevenz-rust2",
  "sha2 0.10.9",
  "unicode-normalization",
+ "zeroize",
  "zip",
 ]
 
@@ -389,6 +392,7 @@ dependencies = [
  "tempfile",
  "two-face",
  "unicode-segmentation",
+ "zeroize",
 ]
 
 [[package]]
@@ -3801,6 +3805,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 [[package]]
 name = "rars"
 version = "0.13.2+arcforge"
+source = "git+https://github.com/stokaro/rars?rev=e220217e74c090dc3d7973187d58cd38fffe6b21#e220217e74c090dc3d7973187d58cd38fffe6b21"
 dependencies = [
  "aes",
  "aho-corasick",
@@ -4152,6 +4157,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "sevenz-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e668242e054ba8b7360918104c30c6685bdedf847909a784cf267d002f40a6a"
+dependencies = [
+ "crc32fast",
+ "js-sys",
+ "lzma-rust2",
+ "wasm-bindgen",
 ]
 
 [[package]]

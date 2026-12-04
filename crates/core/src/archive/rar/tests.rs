@@ -1,6 +1,6 @@
 //! RAR provider tests against archives that official RAR and other tools
-//! wrote, from rars's fixture set (`vendor/rars/tests/fixtures`, see its
-//! `LICENSES.md`). The expected SHA-256 digests come from the official
+//! wrote, from rars's fixture set (copied to `tests/fixtures/rars`, see its
+//! `README.md`). The expected SHA-256 digests come from the official
 //! UnRAR 6.24 (`unrar p`), not from rars.
 
 use std::collections::BTreeSet;
@@ -19,13 +19,13 @@ use super::super::{
     extract_archive, open_archive, preview_entry, test_archive,
 };
 use super::super::{CreateFormat, CreateOptions, CreatePhase, create_archive};
-use super::{RarVersion, RarWriteOptions, SOLID_RAR4_WARNING};
+use super::{RAR_SMALLEST_LEVEL, RarVersion, RarWriteOptions, SOLID_RAR4_WARNING};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../vendor/rars/tests/fixtures")
+        .join("../../tests/fixtures/rars")
         .join(name)
 }
 
@@ -875,6 +875,7 @@ fn a_new_rar_archive_holds_the_selected_files_in_every_mode() {
         (RarVersion::Rar5, 3, false),
         (RarVersion::Rar5, 5, true),
         (RarVersion::Rar5, 0, false),
+        (RarVersion::Rar5, RAR_SMALLEST_LEVEL, true),
         (RarVersion::Rar4, 3, false),
         (RarVersion::Rar4, 1, true),
         (RarVersion::Rar4, 0, false),
@@ -1103,6 +1104,78 @@ fn creating_a_rar_stops_when_cancelled_in_any_phase_and_refuses_an_existing_file
     );
     assert!(result.is_err());
     assert_eq!(fs::read(&existing).unwrap(), b"keep");
+}
+
+/// Smallest packs RAR 5 with rars's own search at level 5, which the archive
+/// records as RAR's Best; RAR 4 offers RAR's levels only.
+#[test]
+fn smallest_packs_rar5_no_larger_than_best_and_is_refused_for_rar4() {
+    let scratch = Scratch::new();
+    let root = scratch.0.join("words");
+    fs::create_dir_all(&root).unwrap();
+    let words = [
+        "level ",
+        "ladder ",
+        "window ",
+        "match ",
+        "archive ",
+        "smallest\n",
+    ];
+    let mut state = 0x2545_f491_u32;
+    let text: String = (0..60_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            words[state as usize % words.len()]
+        })
+        .collect();
+    fs::write(root.join("words.txt"), &text).unwrap();
+    let inputs = plan(std::slice::from_ref(&root));
+    let size = |level: u8| {
+        let destination = scratch.0.join(format!("level-{level}.rar"));
+        create_archive(
+            &inputs,
+            &destination,
+            &rar_options(RarVersion::Rar5, level, false),
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("level {level}: {error}"));
+        let archive = rars::ArchiveReader::read_path(&destination).unwrap();
+        let rars::Archive::Rar50Plus(archive) = archive else {
+            panic!("a RAR 5 archive");
+        };
+        let info = archive
+            .files()
+            .find(|file| !file.is_directory())
+            .unwrap()
+            .decoded_compression_info()
+            .unwrap();
+        (fs::metadata(&destination).unwrap().len(), info.method)
+    };
+    let (best, best_level) = size(5);
+    let (smallest, smallest_level) = size(RAR_SMALLEST_LEVEL);
+    assert!(smallest <= best, "Smallest {smallest} bytes, Best {best}");
+    assert_eq!((best_level, smallest_level), (5, 5));
+    assert_eq!(
+        RarWriteOptions::level_name(RAR_SMALLEST_LEVEL),
+        Some("Smallest")
+    );
+
+    let refused = create_archive(
+        &inputs,
+        &scratch.0.join("rar4.rar"),
+        &rar_options(RarVersion::Rar4, RAR_SMALLEST_LEVEL, false),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(
+        matches!(&refused, Err(ArchiveError::Unsupported(message)) if message.contains("RAR 5 only")),
+        "{refused:?}"
+    );
 }
 
 #[test]

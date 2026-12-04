@@ -35,6 +35,9 @@ fn capture_checked(
 ) -> Result<Value> {
     let title = validate_request(observed, scene, app_pid)?;
     let alert = super::alert_scene(scene);
+    // The password prompt is a dialog with a secure field, not a task
+    // dialog or a question: the observer checks the field as well.
+    let password = super::password_scene(scene);
     let wait_for_expiry = scene == "50-save-review";
     let open_agenda = scene == "52-add-picker";
     let stage_changes = scene == "53-add-picked-review";
@@ -52,7 +55,9 @@ fn capture_checked(
         _ => None,
     };
     let buttons = alert_buttons(observed);
-    let role = if alert {
+    let role = if password {
+        "password-prompt"
+    } else if alert {
         "alert"
     } else if open_agenda {
         "open-panel"
@@ -105,6 +110,13 @@ fn capture_checked(
             "-WaitForExpiry"
         } else {
             "--wait-for-expiry"
+        });
+    }
+    if password {
+        command.arg(if cfg!(windows) {
+            "-PasswordPrompt"
+        } else {
+            "--password-prompt"
         });
     }
     if open_agenda {
@@ -243,9 +255,10 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     Ok(title.expect("bounded title validated"))
 }
 
-/// The buttons the scene's alert shows, left to right: the open-failure
-/// alert's actions then Cancel, the test alert's actions then OK, or the
-/// unsaved-changes alert's choices.
+/// The buttons the scene's alert shows, left to right: the password
+/// prompt's OK and Cancel, the open-failure alert's actions then Cancel,
+/// the test alert's actions then OK, an alert about temporary copies'
+/// actions then Cancel, or the unsaved-changes alert's choices.
 fn alert_buttons(observed: &Value) -> Vec<String> {
     let listed = |actions: &Vec<Value>, last: &'static str| {
         actions
@@ -255,6 +268,13 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
             .map(str::to_owned)
             .collect()
     };
+    if let Some(buttons) = observed["password_prompt"]["buttons"].as_array() {
+        return buttons
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+    }
     if let Some(actions) = observed["zip_write_limits"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
@@ -269,6 +289,9 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     }
     if let Some(actions) = observed["test_failure"]["actions"].as_array() {
         return listed(actions, "OK");
+    }
+    if let Some(actions) = observed["temporary_alert"]["actions"].as_array() {
+        return listed(actions, "Cancel");
     }
     match observed["open_failure"]["actions"].as_array() {
         Some(actions) => listed(actions, "Cancel"),
@@ -289,7 +312,8 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["add_review"]["question"] == title
                 || value["save_review"]["question"] == title
                 || value["zip_write_limits"]["question"] == title
-                || value["new_archive_review"]["question"] == title))
+                || value["new_archive_review"]["question"] == title
+                || value["temporary_alert"]["question"] == title))
 }
 
 fn validate_report(
@@ -315,7 +339,10 @@ fn validate_report(
         || value["os"] != os
         || value["capture_kind"] != "native-window"
         || value["native_window_chrome"] != true
-        || !matches!(role, "save-panel" | "open-panel" | "alert")
+        || !matches!(
+            role,
+            "save-panel" | "open-panel" | "alert" | "password-prompt"
+        )
         || value["window_role"] != role
         || value["ownership_verified"] != true
         || value["app_process_id"].as_u64() != Some(u64::from(app_pid))
@@ -348,7 +375,14 @@ fn validate_report(
                 && (role != "alert"
                     || (value["dialog_backend"] == "TaskDialogIndirect"
                         && value["button_labels"] == json!(buttons)
-                        && value["button_ids"] == json!(ids))) =>
+                        && value["button_ids"] == json!(ids)))
+                // The password dialog is a dialog template with OK and
+                // Cancel under the IDs Enter and Escape send.
+                && (role != "password-prompt"
+                    || (value["dialog_backend"] == "DialogBoxIndirectParamW"
+                        && value["password_field_verified"] == true
+                        && value["button_labels"] == json!(buttons)
+                        && value["button_ids"] == json!([1, 2]))) =>
         {
             Ok(())
         }
@@ -357,10 +391,12 @@ fn validate_report(
                 && ((matches!(role, "save-panel" | "open-panel")
                     && value["dialog_backend"] == "xdg-desktop-portal-gtk"
                     && value["transient_for_verified"] == true)
-                    || (role == "alert"
+                    || (matches!(role, "alert" | "password-prompt")
                         && value["dialog_backend"] == "arcforge-alert-gtk"
                         && value["parent_process_verified"] == true
-                        && value["transient_for_verified"] == true)) =>
+                        && value["transient_for_verified"] == true
+                        && (role != "password-prompt"
+                            || value["password_field_verified"] == true))) =>
         {
             Ok(())
         }
@@ -737,6 +773,72 @@ mod tests {
                 validate_request(&invalid, "14-listing-save-panel", 41).is_err(),
                 "{key}"
             );
+        }
+    }
+
+    #[test]
+    fn an_alert_about_temporary_copies_ends_with_cancel_and_may_be_titled_by_its_question() {
+        let observed = json!({"temporary_alert": {
+            "question": "Do you want to keep the changes made to “Handbook.txt”?",
+            "actions": ["Keep…", "Delete"],
+        }});
+        assert_eq!(alert_buttons(&observed), ["Keep…", "Delete", "Cancel"]);
+        assert!(alert_title(&observed, "ArcForge"));
+        assert_eq!(
+            alert_title(
+                &observed,
+                "Do you want to keep the changes made to “Handbook.txt”?"
+            ),
+            cfg!(target_os = "linux")
+        );
+        assert!(!alert_title(&observed, "Do you want to keep it?"));
+    }
+
+    #[test]
+    fn password_prompt_requires_its_secure_field_and_ok_cancel() {
+        let observed = json!({"password_prompt": {"buttons": ["OK", "Cancel"]}});
+        let buttons = alert_buttons(&observed);
+        assert_eq!(buttons, ["OK", "Cancel"]);
+        for os in ["windows", "linux"] {
+            let mut prompt = report(os);
+            prompt["title"] = json!("ArcForge");
+            prompt["window_role"] = json!("password-prompt");
+            prompt["parent_process_verified"] = json!(true);
+            prompt["password_field_verified"] = json!(true);
+            if os == "windows" {
+                prompt["dialog_backend"] = json!("DialogBoxIndirectParamW");
+                prompt["button_labels"] = json!(["OK", "Cancel"]);
+                prompt["button_ids"] = json!([1, 2]);
+            } else {
+                prompt["dialog_backend"] = json!("arcforge-alert-gtk");
+            }
+            let validate = |value: &Value, role: &str| {
+                validate_report(value, 41, "ArcForge", [800, 600], os, role, &buttons)
+            };
+            assert!(validate(&prompt, "password-prompt").is_ok(), "{os}");
+            // An alert report does not stand for the prompt, nor the
+            // prompt for an alert.
+            assert!(validate(&prompt, "alert").is_err(), "{os}");
+            let mut invalid = prompt.clone();
+            invalid["password_field_verified"] = json!(false);
+            assert!(validate(&invalid, "password-prompt").is_err(), "{os}");
+            let mut invalid = prompt.clone();
+            invalid["dialog_backend"] = json!(if os == "windows" {
+                "TaskDialogIndirect"
+            } else {
+                "zenity"
+            });
+            assert!(validate(&invalid, "password-prompt").is_err(), "{os}");
+            if os == "windows" {
+                for (key, value) in [
+                    ("button_ids", json!([100, 2])),
+                    ("button_labels", json!(["Cancel", "OK"])),
+                ] {
+                    let mut invalid = prompt.clone();
+                    invalid[key] = value;
+                    assert!(validate(&invalid, "password-prompt").is_err(), "{key}");
+                }
+            }
         }
     }
 }
