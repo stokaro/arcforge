@@ -1,0 +1,31 @@
+{
+  "status": "captured",
+  "runtime_source_commit": "58e68524a35418985972eff9d7ad2db32aa6b23c",
+  "runtime_source_tree": "fa2af81094dff9ffce22dc9b1f455f552b41b1ed",
+  "ci_run": 47282431384,
+  "platform": "Debian 13 ARM64",
+  "desktop": "Openbox 3.6.1 on Xvfb 21.1.16",
+  "file_chooser": "ArcForge GTK 4.18.6 helper, owned X11 dialog",
+  "display_pixels": [
+    1600,
+    1000
+  ],
+  "workspace_client_size": [
+    1140,
+    720
+  ],
+  "dpi": 96,
+  "appearance": "light",
+  "input": "XTEST pointer, wheel and keyboard",
+  "capture": "composed X11 root window",
+  "cancel_frame_comparison": {
+    "region_xywh": [416, 286, 629, 514],
+    "different_pixels": 0
+  },
+  "frames": [
+    "01-scrolled-original.png",
+    "02-canceled-open-keeps-position.png",
+    "03-replacement-starts-at-first-entry.png"
+  ],
+  "source_fixtures_unchanged": true
+}

@@ -236,7 +236,7 @@ Names stay on one line and retain their full labels for hover and accessibility.
 stops at either end of scrolling and accepts reverse input immediately.
 Opening another archive returns the contents to the first row and column.
 Within an archive, each scroll area keeps its position when it is hidden
-by a view change and shown again.
+by a view change and shown again. [Linux X11 capture](../../screenshots/archive-open-scroll/README.md)
 
 The [workspace screenshot gallery](../../screenshots/workspace-refinements/README.md)
 records the toolbar, compact and zoomed layouts, and file-type rendering.
