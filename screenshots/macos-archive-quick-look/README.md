@@ -26,6 +26,18 @@ under Reduce Motion. The [first replay](https://github.com/stokaro/arcforge/acti
 captured the ArcForge fallback for the same PNG before the native panel
 was allowed to claim its responder during presentation.
 
+The [animation replay](https://github.com/stokaro/arcforge/actions/runs/47414295659)
+used the same executable source with Reduce Motion disabled. The native
+panel requested the same 16 × 16 point file icon rectangle on opening and
+closing, with ten source-frame requests and four transition-image requests
+across the two cycles. The rectangle at (498, 764) in AppKit screen coordinates
+aligns with the file icon in the selected row. The screenshots record the
+states before and after the system transition. See the [callback log](motion/app.log),
+[replay report](motion/replay.json), and [restored preference](motion/preferences.txt).
+
+[Selected row](motion/00-selected.png) · [Quick Look](motion/01-quick-look-space.png) ·
+[Returned to archive](motion/02-returned-space.png)
+
 The system panel centers its image without clipping it and supplies Quick
 Look's close, Share, and Open with Preview controls. The workspace remains
 visible behind it and the same row is highlighted after dismissal. Windows
