@@ -1,0 +1,164 @@
+"""Drive one ZIP through native Open, Preview, and Save As on Wayland."""
+
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import zipfile
+
+import pyatspi
+
+from check_wayland_archive_go import find, keys, wait, walk
+from check_wayland_detached_preview import activate, clipboard
+from check_wayland_window_captions import capture, window_state
+from check_x11_archive_open_scroll import xdotool
+
+
+ARCHIVE = "Desktop smoke.zip"
+GUIDE = "Guide.txt"
+NOTES = "Notes.txt"
+CONTENTS = {GUIDE: b"ArcForge native desktop smoke test.\n", NOTES: b"Remove this staged entry.\n"}
+
+
+def run(application, output, source):
+    output.mkdir()
+    portable = output / "settings"
+    portable.mkdir()
+    home = output / "home"
+    home.mkdir()
+    (portable / "settings.json").write_text(json.dumps({
+        "appearance": "light",
+        "window": {"width": 1040, "height": 700},
+        "pane_sizes": {"favorites": 180, "inspector": 300},
+    }) + "\n")
+    fixture = output / ARCHIVE
+    with zipfile.ZipFile(fixture, "x") as archive:
+        for name, payload in CONTENTS.items():
+            archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), payload)
+    source_bytes = fixture.read_bytes()
+    target = fixture.with_name("Desktop smoke edited.zip")
+    trace = output / "wayland-client.log"
+    env = {**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
+    env.pop("DISPLAY", None)
+    desktop = pyatspi.Registry.getDesktop(0)
+    report = {"source_commit": source, "desktop": env["XDG_CURRENT_DESKTOP"],
+              "platform": platform.platform(), "status": "failed", "steps": {}}
+    steps = report["steps"]
+
+    def workspace():
+        return next((app for app in desktop if app.name == "arcforge"), None)
+
+    def state(title):
+        return next((window for name, window in window_state(trace).items()
+                     if title in name and window["keyboard_focus"]), None)
+
+    def row(name):
+        return find(workspace(), name, "table row")
+
+    def selected(name):
+        entry = row(name)
+        return bool(entry and entry.getState().contains(pyatspi.STATE_SELECTED))
+
+    def chooser(title):
+        for app in desktop:
+            if app.name == "arcforge":
+                continue
+            for node in walk(app):
+                if node.getRoleName() in ("file chooser", "dialog", "frame") and title(node.name.casefold()):
+                    if node.getState().contains(pyatspi.STATE_SHOWING):
+                        return {"provider": app.name, "caption": node.name, "role": node.getRoleName()}
+        return None
+
+    with trace.open("wb") as log:
+        process = subprocess.Popen([application], env=env, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            root = wait("ArcForge in the accessibility tree", workspace)
+            initial = wait("focus in the empty ArcForge workspace", lambda: state("ArcForge"))
+            keys("alt+f")
+            menu = wait("the File menu's Open archive command", lambda: find(root, "Open archive…", "menu item"))
+            capture(output, "01-file-menu")
+            steps["file_menu"] = activate(menu)
+
+            open_title = lambda title: title == "open archive"
+            steps["open_picker"] = wait("the visible OS Open archive chooser", lambda: chooser(open_title))
+            capture(output, "02-system-open")
+            keys("ctrl+l")
+            xdotool("type", "--clearmodifiers", "--delay", "12", str(fixture))
+            keys("Return")
+            loaded = wait("focus in the opened archive", lambda: state(ARCHIVE))
+            assert loaded["surface"] == initial["surface"], (initial, loaded)
+            wait("both archived files", lambda: row(GUIDE) and row(NOTES))
+            keys("Down")
+            wait("keyboard selection on Guide.txt", lambda: selected(GUIDE))
+            assert not selected(NOTES)
+
+            keys("space")
+            preview = wait("focus in detached Preview", lambda: state(f"{GUIDE} — Preview"))
+            assert preview["surface"] != loaded["surface"]
+            keys("ctrl+a", "ctrl+c")
+            wait("clipboard contents match Guide.txt", lambda: clipboard() == CONTENTS[GUIDE])
+            capture(output, "03-detached-preview")
+            steps["preview_clipboard_bytes"] = len(CONTENTS[GUIDE])
+            keys("Escape")
+            restored = wait("focus back in the same archive with Guide.txt selected", lambda: (
+                state(ARCHIVE) if selected(GUIDE) and not selected(NOTES) else None
+            ))
+            assert restored["surface"] == loaded["surface"]
+            capture(output, "04-workspace-focus")
+            steps["preview_focus_and_selection_restored"] = True
+
+            keys("Down")
+            wait("keyboard selection on Notes.txt", lambda: selected(NOTES))
+            keys("Delete")
+            wait("Notes.txt removed from the staged workspace", lambda: row(GUIDE) and not row(NOTES))
+
+            def save_title(title):
+                return title.startswith("save ") and title.endswith(" as")
+
+            keys("ctrl+shift+s")
+            steps["save_picker"] = wait("the visible OS Save As chooser", lambda: chooser(save_title))
+            capture(output, "05-system-save-as")
+            keys("Escape")
+            wait("Cancel restores archive focus", lambda: state(ARCHIVE) and not chooser(save_title))
+            assert row(GUIDE) and not row(NOTES), "Cancel discarded the staged edit"
+            assert fixture.read_bytes() == source_bytes and not target.exists()
+            capture(output, "06-save-cancel-preserves-stage")
+            steps["cancel_preserved_edit_and_source"] = True
+
+            keys("ctrl+shift+s")
+            wait("the OS Save As chooser on retry", lambda: chooser(save_title))
+            keys("Return")
+            saved = wait("the saved copy open and focused", lambda: target.is_file() and state(target.name))
+            assert saved["surface"] == loaded["surface"]
+            with zipfile.ZipFile(target) as copy:
+                assert copy.namelist() == [GUIDE] and copy.testzip() is None
+                assert copy.read(GUIDE) == CONTENTS[GUIDE]
+            assert fixture.read_bytes() == source_bytes
+            assert not list(output.glob(".arcforge-save-*"))
+            capture(output, "07-saved-copy")
+            steps["saved_verified_entry_bytes"] = len(CONTENTS[GUIDE])
+            steps["source_unchanged"] = True
+            report["status"] = "passed"
+        except Exception as error:
+            report["reason"] = str(error)
+            report["visible_windows"] = window_state(trace)
+            report["accessible_windows"] = [
+                [app.name, node.getRoleName(), node.name]
+                for app in desktop for node in walk(app)
+                if node.getRoleName() in ("file chooser", "dialog", "frame") and node.name
+            ]
+            capture(output, "failure")
+            raise
+        finally:
+            (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=8)
+
+
+if __name__ == "__main__":
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    assert os.environ.get("WAYLAND_DISPLAY") == "arcforge-test"
+    run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])

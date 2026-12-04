@@ -1,0 +1,67 @@
+name: GNOME native Open, Preview and Save As
+
+on:
+  push:
+    branches: [probe/gnome-native-open-preview-save]
+
+permissions:
+  contents: read
+
+env:
+  PRODUCT_SOURCE: 42f96c50aa36a2798607625b08d8dc274684c001
+  TARGET: aarch64-unknown-linux-gnu
+  RUSTUP_TOOLCHAIN: 1.100.1-aarch64-unknown-linux-gnu
+
+jobs:
+  gnome:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SOURCE }}
+          path: product
+          persist-credentials: false
+      - name: Install an isolated GNOME Wayland desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-gi python3-pyatspi at-spi2-core fonts-cantarell libgtk-4-1 libadwaita-1-0 \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev \
+            libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev wl-clipboard
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: product
+          save-if: false
+      - name: Build the exact main snapshot and the installed GTK chooser helper
+        working-directory: product
+        run: |
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SOURCE"
+          test -z "$(git status --porcelain)"
+          cargo build --locked --target "$TARGET" -p arcforge -p arcforge-alert-gtk
+          out="$RUNNER_TEMP/desktop-smoke"
+          mkdir -p "$out"
+          binary="$PWD/target/$TARGET/debug/arcforge"
+          sha256sum "$binary" "$PWD/target/$TARGET/debug/arcforge-alert-gtk" > "$out/build-digests.txt"
+          printf 'WORKSPACE_APP=%s\n' "$binary" >> "$GITHUB_ENV"
+      - name: Exercise the file menu, OS Open picker, detached Preview and Save As
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          bash scripts/probe_gnome_native_open_preview_save.sh "$WORKSPACE_APP" "$RUNNER_TEMP/desktop-smoke" "$PRODUCT_SOURCE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: gnome-native-open-preview-save
+          path: |
+            ${{ runner.temp }}/desktop-smoke/flow/*.png
+            ${{ runner.temp }}/desktop-smoke/flow/replay.json
+            ${{ runner.temp }}/desktop-smoke/flow/wayland-client.log
+            ${{ runner.temp }}/desktop-smoke/*.log
+            ${{ runner.temp }}/desktop-smoke/versions.txt
+            ${{ runner.temp }}/desktop-smoke/build-digests.txt
+          retention-days: 7
