@@ -73,11 +73,13 @@ the individual crates, modifications, and embedded asset licenses.
 
 ## rars source
 
-[`vendor/rars`](vendor/rars/) holds the `rars` 0.13.2 crate as published on
-crates.io (upstream [bitplane/rars](https://github.com/bitplane/rars),
-commit `c5fafb98ffe7655494f2e278dab0bb8ffba410ce`), with ArcForge's fixes. It
-retains its **Apache-2.0** license in [`vendor/rars/COPYING`](vendor/rars/COPYING)
-and its fixture licenses in
+[`vendor/rars`](vendor/rars/) holds the `rars` crate from upstream
+[bitplane/rars](https://github.com/bitplane/rars) `master` at commit
+`52490c6cd225685a533112903c174c338fc0d839` (path `crates/rars`, packaged with
+`cargo package`; its manifest says 0.13.2), with ArcForge's modifications.
+[`vendor/rars-upstream.json`](vendor/rars-upstream.json) records the revision.
+It retains its **Apache-2.0** license in
+[`vendor/rars/COPYING`](vendor/rars/COPYING) and its fixture licenses in
 [`vendor/rars/tests/fixtures/LICENSES.md`](vendor/rars/tests/fixtures/LICENSES.md).
 The [rars inventory](docs/reference/rars.md) records the modifications.
 ArcForge's RAR provider builds it into the product, so the dependency notices

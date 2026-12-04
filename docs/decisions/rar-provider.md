@@ -73,16 +73,21 @@ official RAR as it can, without pretending to be RAR: the producer record
 rars adds names ArcForge's build (`rars/0.13.2+arcforge`), and official RAR
 drops it when it updates the archive.
 
-- **Levels follow RAR.** The default `CompressionTuning::RarLike`, added in
-  ArcForge's copy, makes levels 1 to 5 pack within 0.9 percent of RAR 7.23 at
-  the same level. UnRAR 7.23 reads every archive rars wrote in the
+- **Levels follow RAR.** The default `CompressionTuning::RarLike`, which
+  ArcForge added and upstream merged (bitplane/rars#1001), with ArcForge's
+  level 3 to 5 settings on top (#403), makes levels 1 to 5 pack within 0.9
+  percent of RAR 7.23 at the same level. UnRAR 7.23 reads every archive rars wrote in the
   evaluation: all levels, solid, volumes, passwords, encrypted headers,
   comments, BLAKE2, lock, quick open and recovery records.
-- **A better path is offered separately.** rars's own ladder
+- **A smaller path is offered separately.** rars's own ladder
   (`CompressionTuning::Rars`) packs 3 to 5 percent smaller than RAR at the
-  same level, at 3.4 to 5.9 times RAR's CPU time. ArcForge offers it as a
-  separate choice, labeled as not RAR's own setting, and its archives open in
-  official RAR and UnRAR like any other.
+  same level, at 3.4 to 5.9 times RAR's CPU time. Upstream dropped it
+  (bc9c9009) and ArcForge's copy keeps it. ArcForge offers its level 5 for
+  RAR 5 as "Smallest (slower than RAR)" after RAR's five levels, which stay
+  the default: in New Archive and as `create --level smallest` in the CLI.
+  Against RAR 6.24 at `-m5` it packs 4.3 to 4.5 percent smaller at 6 to 9
+  times RAR's wall time, and its archives open in official RAR and UnRAR
+  like any other.
 - **Older formats are a compatibility option.** RAR 7 no longer creates RAR
   1.5 to 4 archives. rars can, and UnRAR reads all of them. ArcForge offers
   them only as an explicit choice for old readers, never by default, and
@@ -115,15 +120,20 @@ and 0.90 to 1.17 times its CPU time, except non-solid level 3, which uses
 ### Editing: adopt, through ArcForge's copy
 
 rars rewrites an archive with members renamed or deleted. Its rewrite
-builder keeps every member's properties and the archive's settings; the
-retained members are decoded and packed again, and the headers, comment,
-quick-open data and recovery record are written anew. rars has no way to copy
-an untouched member's packed data as it is, so a save takes about as long as
-creating the archive. Stock rars 0.13.2 refused every archive
-that RAR for macOS or Linux writes. ArcForge's copy accepts the header flag
-and service host those archives carry, so 10 of 11 RAR 7.23 archives now
-edit with all properties kept, and the evaluation checks each result with
-UnRAR.
+builder keeps every member's properties and the archive's settings, and the
+headers, comment, quick-open data and recovery record are written anew. In a
+non-solid archive the retained members keep their packed data
+(`rewrite_builder_copying`, upstream since bitplane/rars#1005 and #1013,
+used since #448), so deleting one file from a 177 MB archive reads and
+writes about 171 MB once and takes about as long as `rar d`. A solid
+archive's members are decoded and packed again, as RAR packs them again.
+Stock rars 0.13.2 refused every archive that RAR for macOS or Linux writes.
+ArcForge fixed that in its copy and upstream merged the fix
+(bitplane/rars#996), so 10 of 11 RAR 7.23 archives now edit with all
+properties kept, and the evaluation checks each result with UnRAR. Since
+upstream writes the RAR 2.0 protect header and the RAR 2.9 to 4 recovery
+record again (afdc33e6), archives with one edit too; a RAR 1.5 record
+still turns editing off.
 
 Still refused, before anything is written: RAR 5 archives with encrypted
 headers and a quick-open record, and volume sets (#84). Packing an encrypted
@@ -136,7 +146,9 @@ unchanged.
 
 Save, Save As and the CLI's `delete`, `rename`, `move` and `comment` use this
 path for RAR 1.5 to 5 (`crates/core/src/archive/rar/rewrite.rs`). The stage is
-decoded and compared with the source before it is published; see
+read back and compared with the source before it is published: files packed
+again are decoded, and copied files must list the source's size, CRC32,
+packed size, method and dictionary; see
 [Editing RAR archives](../zip-browser.md#editing-rar-archives).
 
 rars refuses to rewrite an archive behind a self-extractor program, which
@@ -166,8 +178,9 @@ trusted every file it was given. ArcForge's copy reads each recovery
 volume's trailer, leaves out one that fails its CRC32, rebuilds a volume
 whose end block's CRC32 does not match, and checks every volume it rebuilds
 (#442), so a RAR 6.24 set is rebuilt byte for byte as RAR's `rc` does. RAR
-3.0 recovery volumes, volumes without that CRC32 and volumes with encrypted
-headers carry less to check. rars writes no recovery volumes. ArcForge
+3.0 recovery volumes and RAR 3.00 volumes, which record no CRC32, carry less
+to check, and a set with encrypted headers is refused, since none of its
+volumes can be checked without the password. rars writes no recovery volumes. ArcForge
 opens no volume sets yet (#84). When it does, it can rebuild from RAR 5 and
 RAR 3 recovery volumes under the repair rules (new files, a test of the
 result before it is published).
@@ -185,12 +198,20 @@ ArcForge does not bundle RAR.
 ### ArcForge's copy of rars
 
 ArcForge keeps the crate in `vendor/rars` so it can fix what blocks it
-without waiting for a release. The [inventory](../reference/rars.md) lists
-every change with its tests. Each change is also offered upstream; ArcForge
-does not wait for those to merge. When a release contains them, the copy
-returns to the published crate or to a smaller diff. ArcForge's changes
-follow rars's own rules: no UnRAR or 7-Zip RAR source is read, parallel work
-goes through rayon, and output is the same at any thread count.
+without waiting for a release. The copy is upstream `master` at a recorded
+revision with ArcForge's modifications on top, one commit each. ArcForge
+pulls upstream changes in periodically and keeps its own modifications on
+top; fixes upstream may want can be offered there, and paths upstream
+removed on purpose stay ArcForge only. The owner decides what is offered.
+The [inventory](../reference/rars.md) lists every modification with its
+tests and upstream status, and `cargo xtask rars-sync` checks that the copy
+differs from the recorded revision only in the files those modifications
+list ([syncing with upstream](../reference/rars.md#syncing-with-upstream)).
+Where upstream replaced a modification, ArcForge takes upstream's version
+when it is at least as good and keeps its own only when it is measurably
+better. ArcForge's changes follow rars's own rules: no UnRAR or 7-Zip RAR
+source is read, parallel work goes through rayon, and output is the same at
+any thread count.
 
 ## Provenance
 
@@ -210,14 +231,15 @@ description, and the bytes official RAR writes.
 
 - RAR reading, creation, editing and repair become native and work on all
   six release targets, without a display server and without official RAR.
-- ArcForge maintains a copy of rars and sends its changes upstream.
+- ArcForge maintains a copy of rars on top of upstream `master` and pulls
+  upstream changes in periodically.
 - `rars` is a product dependency since the provider landed
   (`crates/core/src/archive/rar`), and its notices ship with ArcForge.
 - The format support records list RAR reading, testing, extraction and
   creation as partial, with the remaining work linked: passwords #49,
   volumes #84, and repair #83; editing is partial, without adding files or
   new folders. Creation writes RAR 5 or RAR 4 with the `RarLike` levels, so
-  sizes match RAR's at each level. Links, hard links and file copies are
+  sizes match RAR's at each level; RAR 5 also offers Smallest. Links, hard links and file copies are
   extracted under the shared link rules since #417.
 
 ## Follow-ups
@@ -236,12 +258,14 @@ Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
   (`.rev`), recorded in the evaluation. It found the conditions above for
   reading larger dictionaries, and the rars issues listed below.
 - #406: read less of the archive to list it.
-- Not filed yet: copy untouched members' packed data when saving a non-solid
-  archive, so a delete or rename does not pack every file again.
+- #448, done: a save copies the packed data of the files a non-solid archive
+  keeps, so a delete or rename does not pack every file again.
 - #441, fixed in ArcForge's copy: `extract_volumes_with_links` did not
   check RAR 5 volume numbers, so a missing volume showed as a decoding error
   instead of "volume is out of order", which `test_volumes_with_options`
-  reports. It now checks the whole set before decoding.
+  reports. It now checks the whole set before decoding. Upstream has since
+  added the check to its generic entry points; the copy keeps it in the
+  typed ones.
 - #442, fixed in ArcForge's copy: `repair_rev3_volumes_to` returned
   success with wrong volumes when it was given whole RAR 3 recovery
   volumes, a damaged recovery volume or a damaged data volume, since rars

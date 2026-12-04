@@ -6,10 +6,20 @@ against official RAR, UnRAR and libarchive: reading, writing, editing,
 repair, dictionaries over 4 GiB, recovery volumes, faults, resource limits,
 cancellation, random access and speed.
 
-The candidate is rars 0.13.2 with ArcForge's changes, built from
-[`vendor/rars`](../../vendor/rars). The [rars inventory](../reference/rars.md)
-lists the changes; the stock 0.13.2 results are kept for comparison in
+The candidate is rars from upstream `master` at `52490c6c` with ArcForge's
+modifications, built from [`vendor/rars`](../../vendor/rars). The
+[rars inventory](../reference/rars.md) lists the modifications; the stock
+0.13.2 results are kept for comparison in
 `research/rars-eval/results/stock-0.13.2/`.
+
+Most results here were recorded with ArcForge's copy of rars 0.13.2,
+before the copy moved to upstream `master` on 4 December 2026. Sections
+measured again after the move say so. After the move,
+`run --check results/summary.json` with official RAR and UnRAR turned off
+(`RAR= UNRAR=`) reproduced all 369 recorded results the machine produced
+without them on macOS arm64, among them reading, editing, faults, limits,
+cancellation and random access. The checks that need RAR 7.23 or UnRAR
+7.23 were not run again.
 
 ## How to reproduce
 
@@ -92,22 +102,25 @@ quick open, a recovery record and high-precision times.
 | Read RAR 7 archives with dictionaries over 4 GiB (`v70`) | verified, 4224 MiB | rars lists, tests and extracts RAR 7.23's archive as UnRAR does with `-md4224m`; a 4 GiB limit refuses it before decoding. See [RAR 7 dictionaries over 4 GiB](#rar-7-dictionaries-over-4-gib) |
 | Solid, PPMd, all RAR 3 and RAR 5 filters | verified | 12 solid, 3 PPMd and 9 filter archives agree |
 | Passwords and encrypted headers, RAR 3 and RAR 5 | verified | All 20 encrypted archives agree; wrong and missing passwords fail cleanly |
-| Volumes, including solid volumes | verified | 11 volume sets agree; a missing or out-of-order volume is an error. `extract_volumes_with_links` reported a RAR 5 gap only as a decoding error; ArcForge's copy names the volume since #441 ([Recovery volumes](#recovery-volumes)) |
+| Volumes, including solid volumes | verified | 11 volume sets agree; a missing or out-of-order volume is an error. rars 0.13.2's `extract_volumes_with_links` reported a RAR 5 gap only as a decoding error; upstream now checks the set first in its generic entry points, and ArcForge's copy in the typed ones too (#441, [Recovery volumes](#recovery-volumes)) |
 | Symbolic links, hard links, file copies | verified | Read and resolved; one crafted link differs, below |
 | Comments, quick open, recovery records, BLAKE2, times, owners | verified | Read and compared with UnRAR's listing |
 | SFX archives | verified | 2 agree |
 | Malformed archives | verified, stricter | 30 agree with UnRAR; 3 that UnRAR reads, rars refuses |
 | Create RAR 5 and RAR 7, all levels, solid, volumes, passwords, encrypted headers, comments, BLAKE2, lock, quick open, recovery records | verified | 36 plans; UnRAR 7.23 reads all, matching the source tree |
 | Create RAR 1.4, 1.5, 2.0 and 2.9 | verified | 30 plans; UnRAR 7.23 reads all. Official RAR 7 no longer creates these formats |
-| Create with RAR-like levels (`CompressionTuning::RarLike`) | verified | 6 plans; UnRAR reads all |
+| Create with RAR-like levels (`CompressionTuning::RarLike`, the default) | verified | 6 plans; UnRAR reads all. Since the move, upstream's ladder with ArcForge's level 3 to 5 settings (#403); the benchmark archives are the same size to the byte as before it |
+| Create with rars's own ladder (`CompressionTuning::Rars`), ArcForge's Smallest | verified | Writes what the copy of 0.13.2 wrote, byte for byte (`tests/builder_tuning.rs`); UnRAR 6.24 tests ArcForge's Smallest archives, solid and not. See [Benchmarks](#benchmarks) |
 | Create RAR 7 archives with dictionaries over 4 GiB | unsupported in practice | rars asks for 72 GiB of working memory for 4224 MiB, where RAR uses 10.2 GiB |
 | Edit (rename, delete) archives rars made | verified | RAR 5, solid, encrypted, RAR 2.9 and RAR 2.9 encrypted |
-| Edit archives RAR 7.23 made | verified with ArcForge's fix | 10 cases edited, 1 refused as expected; stock 0.13.2 refused them |
+| Edit archives RAR 7.23 made | verified | 10 cases edited, 1 refused as expected; stock 0.13.2 refused them, and upstream merged ArcForge's fix (bitplane/rars#996) |
+| Edit RAR 2 to 4 archives with a recovery record or protect header | verified | Upstream keeps the RAR 2.0 protect header and the RAR 2.9 to 4 recovery record on rewrite since afdc33e6. ArcForge's tests rename and delete in RAR 2.50, RAR 3.00 and rars RAR 4 archives with one; UnRAR 6.24 tests each result and its record still repairs a damaged byte. A RAR 1.5 record still blocks a save |
+| Save a non-solid archive without decoding the files it keeps | verified | Deleting one of 12 files from a 177 MB RAR 5 or RAR 4 archive reads and writes about 171 MB once and decodes nothing (#448); see [Editing](#editing) |
 | Edit RAR 5 archives with encrypted headers and a quick-open record | unsupported | Refused before writing; the writer cannot add quick-open data under header encryption |
 | Edit volume sets | unsupported | #84 |
 | Repair from a recovery record | verified | rars repairs archives from rars and from RAR 7.23; official RAR repairs archives from rars |
 | Rebuild volumes from RAR 5 recovery volumes (`.rev`) | verified | rars rebuilds damaged and deleted volumes byte for byte, from RAR 7.23 sets and from a rars set; see [Recovery volumes](#recovery-volumes) |
-| Rebuild volumes from RAR 3 recovery volumes (RAR 4 sets) | verified with ArcForge's fix | rars rebuilds damaged and deleted volumes byte for byte from a RAR 6.24 set and leaves out a damaged `.rev`; stock 0.13.2 needed each trailer stripped and the damaged volumes named, and trusted a damaged `.rev` (#442) |
+| Rebuild volumes from RAR 3 recovery volumes (RAR 4 sets) | verified with ArcForge's fix | rars rebuilds damaged and deleted volumes byte for byte from a RAR 6.24 set and leaves out a damaged `.rev`; stock 0.13.2 needed each trailer stripped and the damaged volumes named, and trusted a damaged `.rev` (#442). A set with encrypted headers is refused, since none of its volumes can be checked without the password |
 | Create recovery volumes | unsupported | rars has no API for them |
 | Resource limits, cancellation, full disk | verified | 17 fault cases |
 
@@ -229,7 +242,36 @@ RAR for Unix sets the skip-if-unknown header flag and a Unix host on its
 service records; see the
 [inventory](../reference/rars.md#edit-archives-that-rar-for-unix-wrote). The
 stock run in `results/stock-0.13.2/rewrite-macos-arm64.json` shows the
-refusal for the two RAR 7.23 cases the harness had then.
+refusal for the two RAR 7.23 cases the harness had then. Upstream merged
+the fix (bitplane/rars#996).
+
+### Saving without decoding the kept files
+
+Until #448 ArcForge's RAR save decoded every file it kept, staged the
+decoded bytes and packed them again. It now saves a non-solid archive with
+upstream's `rewrite_builder_copying`: each kept file keeps its packed data
+behind a header written again. The read-back before publication still
+runs; it compares each copied file's size, CRC32, packed size, method and
+dictionary with the source's, without decoding it. A solid archive is
+still packed again, as RAR packs it again.
+
+Measured after the move to upstream, on the Apple M3 Pro shared with other
+work, with `arcforge-cli` built in release mode before and after the
+change: delete the first of 12 files (384 MiB of generated text, noise and
+code, packed by RAR 6.24 at `-m3`) and save to a new file. A library
+loaded with `DYLD_INSERT_LIBRARIES` counted the bytes read and written on
+regular files. Times are two runs each.
+
+| Archive | Source | Before: time, CPU, read, written | After: time, CPU, read, written | `rar d` |
+| --- | --- | --- | --- | --- |
+| RAR 5 | 176,664,862 B | 8.9 to 9.1 s, 64 to 65 s, 888 MB, 717 MB | 0.13 to 0.19 s, 0.07 to 0.11 s, 171.4 MB, 171.4 MB | 0.11 s |
+| RAR 4 | 176,650,743 B | 11.4 to 11.7 s, 44 to 46 s, 831 MB, 660 MB | 0.07 to 0.11 s, 0.06 s, 171.4 MB, 171.3 MB | 0.11 s |
+
+After the change the save spends no user CPU time; what remains is the
+system time of copying. UnRAR 6.24 tests every result. The saved archives
+are 171,359,045 and 171,346,591 bytes, 64 and 73 bytes more than `rar d`
+leaves. Before the change the saves packed every file again at rars's
+settings, to 173,921,552 and 156,373,119 bytes.
 
 ## Repair
 
@@ -389,7 +431,9 @@ anything, in `extract_volumes_with_links` and every other entry point that
 extracts a whole set, so these sets get "in volume 6: volume is out of
 order" from both functions (#441, see the
 [copy's modifications](../reference/rars.md#refuse-a-volume-set-out-of-order-before-decoding)).
-The messages above were recorded before that change.
+Upstream has since added the same check to its generic entry points; the
+copy keeps it in the typed ones. The messages above were recorded before
+either change.
 
 RAR 4 set, rebuilt with `rar15_40::repair_rev3_volumes_to`. The function
 takes each recovery volume's data and number, and the number of recovery
@@ -516,7 +560,10 @@ where it uses 1.3 times. It uses less memory than RAR except at level 3,
 solid or not.
 rars's own ladder packs 3 to 5 percent smaller than RAR at 3.4 to 5.6 times
 its CPU time. Stock 0.13.2 had only its own ladder; in its recorded run,
-level 3 took 8.8 times RAR's wall time.
+level 3 took 8.8 times RAR's wall time. Upstream later dropped that ladder
+(bc9c9009); the copy keeps it as `CompressionTuning::Rars`, and ArcForge
+offers its level 5 as Smallest. Its level 3, level 4 and solid level 3
+rows are kept for history.
 
 #403 set a target of 1.2 times RAR's wall and CPU time for levels 3 to 5
 and solid level 3, at sizes within 1 percent of RAR's. The ratios to RAR,
@@ -570,6 +617,80 @@ sizes as on Linux. Against RAR 7.23 for macOS, the RAR-like tuning used 0.7
 times RAR's CPU time at level 1 and 1.3 to 2.8 times at levels 2 to 5, and
 the own ladder 3.8 to 9.1 times. rars was faster than UnRAR in wall time in
 every read operation there.
+
+### After the move to upstream
+
+The benchmark ran again on 4 December 2026, after the move to upstream
+`52490c6c`, on the Apple M3 Pro of the recorded run with RAR 6.24 and
+UnRAR 6.24 for macOS arm64 (3 October 2023). The machine was shared with
+other work (load average 13 to 24 on 11 cores), so the times are rough.
+Report: `research/rars-eval/results/bench-macos-arm64-rar624.json`. The
+harness used to print "RAR 7.23" for whichever RAR it ran; it now prints
+the version it found, and the report's rows carry the names it prints
+now, matching its `rar` and `unrar` fields.
+
+| Create | Tool | Wall | CPU | Size | vs RAR size | Peak memory |
+| --- | --- | --- | --- | --- | --- | --- |
+| m1 | RAR 6.24 | 0.39 s | 1.3 s | 39.67 MB | | 415 MiB |
+| m1 | rars | 0.26 s | 1.2 s | 40.19 MB | +1.3 % | 105 MiB |
+| m2 | RAR 6.24 | 0.88 s | 4.7 s | 38.08 MB | | 444 MiB |
+| m2 | rars | 0.82 s | 5.7 s | 38.44 MB | +1.0 % | 113 MiB |
+| m3 | RAR 6.24 | 1.28 s | 6.5 s | 37.53 MB | | 444 MiB |
+| m3 | rars, RAR-like | 1.70 s | 11.3 s | 37.68 MB | +0.4 % | 571 MiB |
+| m3 | rars, own ladder | 8.96 s | 66.6 s | 35.62 MB | −5.1 % | 680 MiB |
+| m4 | RAR 6.24 | 1.58 s | 8.9 s | 37.22 MB | | 444 MiB |
+| m4 | rars, RAR-like | 2.82 s | 19.6 s | 36.88 MB | −0.9 % | 605 MiB |
+| m4 | rars, own ladder | 11.1 s | 77.4 s | 35.50 MB | −4.6 % | 819 MiB |
+| m5 | RAR 6.24 | 1.82 s | 11.4 s | 37.12 MB | | 444 MiB |
+| m5 | rars, RAR-like | 3.06 s | 23.3 s | 36.68 MB | −1.2 % | 771 MiB |
+| m5 | rars, own ladder (Smallest) | 12.7 s | 95.9 s | 35.45 MB | −4.5 % | 986 MiB |
+| m3 solid | RAR 6.24 | 1.28 s | 7.6 s | 36.93 MB | | 443 MiB |
+| m3 solid | rars, RAR-like | 1.78 s | 11.5 s | 37.09 MB | +0.4 % | 542 MiB |
+| m3 solid | rars, own ladder | 9.31 s | 58.7 s | 34.99 MB | −5.3 % | 588 MiB |
+
+Every rars archive is the same size, to the byte, as in the Linux run
+before the move. RAR 6.24 packs levels 4 and 5 larger than RAR 7.23 does,
+so against it the RAR-like levels 4 and 5 come out smaller. On this loaded
+machine they took 1.3 to 1.8 times RAR 6.24's wall time and 1.5 to 2.2
+times its CPU time at levels 3 to 5, more than against RAR 7.23 on the
+quiet Linux machine. The own ladder took about 7 times RAR's wall time and
+7.7 to 10.2 times its CPU time.
+
+| Read | Tool | Wall | CPU | Peak memory |
+| --- | --- | --- | --- | --- |
+| List (m3) | rars / UnRAR | 3.0 / 4.8 ms | 2 / 4 ms | 3.5 / 2.6 MiB |
+| Test (m3) | rars / UnRAR | 113 / 159 ms | 200 / 326 ms | 86 / 44 MiB |
+| Extract all (m3) | rars / UnRAR | 262 / 325 ms | 277 / 444 ms | 103 / 44 MiB |
+| Extract one file (m3) | rars / UnRAR | 3.6 / 6.9 ms | 3 / 6 ms | 4.4 / 39 MiB |
+| List (m3 solid) | rars / UnRAR | 2.6 / 4.6 ms | 2 / 4 ms | 3.5 / 2.5 MiB |
+| Test (m3 solid) | rars / UnRAR | 93 / 176 ms | 266 / 434 ms | 169 / 43 MiB |
+| Extract all (m3 solid) | rars / UnRAR | 227 / 291 ms | 374 / 547 ms | 166 / 43 MiB |
+| Extract one file (m3 solid) | rars / UnRAR | 49 / 108 ms | 187 / 325 ms | 147 / 41 MiB |
+
+rars was faster than UnRAR 6.24 in wall and CPU time in every read
+operation. It used more memory in all but one: extracting one file from
+the non-solid archive.
+
+#### Smallest
+
+ArcForge's Smallest packs RAR 5 at rars's level 5 with its own ladder.
+Measured through `arcforge-cli create --format rar` on the same data, in
+release mode, three runs each, against RAR 6.24 at `-m5` (`rar a -ma5 -m5
+-r`, with `-s` for solid). The load average rose from 21 to 41 during the
+run.
+
+| Archive | Tool | Wall | CPU | Size | vs RAR size |
+| --- | --- | --- | --- | --- | --- |
+| Non-solid | RAR 6.24 `-m5` | 2.75 s | 14.9 s | 37,119,827 B | |
+| Non-solid | ArcForge, Best (`--level 5`) | 4.40 s | 27.0 s | 36,688,526 B | −1.2 % |
+| Non-solid | ArcForge, Smallest | 16.4 s | 103 s | 35,458,262 B | −4.5 % |
+| Solid | RAR 6.24 `-m5 -s` | 2.79 s | 16.4 s | 36,494,058 B | |
+| Solid | ArcForge, Best | 4.48 s | 27.6 s | 36,100,728 B | −1.1 % |
+| Solid | ArcForge, Smallest | 24.0 s | 79.5 s | 34,933,222 B | −4.3 % |
+
+Smallest packs 4.5 and 4.3 percent smaller than RAR and 3.4 and 3.2
+percent smaller than Best, at 5.9 and 8.6 times RAR's wall time and 6.9
+and 4.9 times its CPU time. UnRAR 6.24 tests all six archives.
 
 ## CI evidence
 

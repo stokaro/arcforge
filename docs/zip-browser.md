@@ -923,21 +923,23 @@ arcforge-cli rename project.rar --folder Journal --name Diary --in-place
 arcforge-cli comment project.rar --text "Second edition" --in-place
 ```
 
-The rars writer writes the whole archive again. Each retained file is decoded
-from the source and checked against its stored CRC32 or BLAKE2sp, then packed
-again at the level the source used, with RAR's settings for that level: the
-highest level among the source's compressed files, or stored when every file
-is stored, so a stored file in a mixed archive is compressed. The new archive
-keeps the format (RAR 5, or the RAR 1.5 to 4 version), solid mode, checksum
-type, a RAR 5 recovery record and quick-open data, and each entry's times,
-attributes, host system, file comment and link. A RAR 1.5 to 4 archive with a
-recovery record is not edited, because the writer cannot write one again. It
-keeps the archive
-comment unless the edit changes it. Packing again takes about as long as
-creating the archive, a solid archive is decoded once from its start, and the
-packed size can differ from the original's. Copying the packed data of
-untouched files as it is would be faster for a non-solid archive; ArcForge
-does not do that yet.
+The rars writer writes the whole archive again. A file of a non-solid archive
+keeps its packed data: rars copies it behind a header written again, as RAR
+does, so a save reads and writes about the archive's size once and decodes
+nothing it keeps ([#448](https://github.com/stokaro/arcforge/issues/448)). The
+files of a solid archive depend on the files before them, so they are decoded
+from the source in one pass, each checked against its stored CRC32 or
+BLAKE2sp, and packed again at the level the source used, with RAR's settings
+for that level: the highest level among the source's compressed files, or
+stored when every file is stored, so a stored file in a mixed solid archive is
+compressed. Packing a solid archive again takes about as long as creating it,
+and its packed size can differ from the original's. The new archive keeps the
+format (RAR 5, or the RAR 1.5 to 4 version), solid mode, checksum type,
+recovery record (RAR 5, RAR 2.9 to 4, or a RAR 2.0 protect header) and
+quick-open data, and each entry's times, attributes, host system, file comment
+and link. A recovery record the writer cannot write again, such as one in a
+RAR 1.5 archive, turns editing off. The archive comment is kept unless the
+edit changes it.
 
 A RAR 5 name, and a RAR 1.5 to 4 name with a Unicode field, can become any
 valid name. A RAR 1.5 to 4 name without a Unicode field is in the code page of
@@ -951,10 +953,11 @@ link stays is refused, because the link takes its data from it.
 Before publication ArcForge reads the stage with rars. It must list every
 retained entry in order with the planned name, kind, size, attributes, host
 system, modification time and checksums, keep the archive's version, solid
-mode and recovery record, and hold the planned comment. Every file is then
-decoded and
-must give the source's size and CRC32, or match the source's BLAKE2sp, which
-rars checks while decoding. The stage is published as a ZIP save is, with the
+mode and recovery record, and hold the planned comment. Every file packed
+again is then decoded and must give the source's size and CRC32, or match the
+source's BLAKE2sp, which rars checks while decoding. A copied file must list
+the source's packed size, method and dictionary as well, and is not decoded:
+its data is the source's, and Test checks it as it checked the source. The stage is published as a ZIP save is, with the
 same replacement guarantees below: an exclusive hard link for a new file, and
 one atomic rename over a replaced file, which keeps its permissions, extended
 attributes and download mark. The save review and the CLI's `--dry-run` and
