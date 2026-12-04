@@ -536,6 +536,9 @@ record the resulting control layout and outstanding native evidence.
 The [Wayland layout replay](../../screenshots/desktop-workspace/wayland-layout.md)
 records empty startup, the image inspector, and the trailing Outline columns
 at normal and compact widths in GNOME Shell and Plasma.
+The empty Inspector uses a shorter hint when space is tight.
+[Native high-zoom captures](../../screenshots/compact-empty-inspector/README.md)
+record the legible words and both appearances.
 The [native rectangle selection captures](../../screenshots/desktop-marquee/README.md)
 record where a drag can start, how autoscroll extends the selection past
 the viewport, and what happens on release outside the window. The same
