@@ -273,6 +273,21 @@ impl<'app> WgpuWinitApp<'app> {
         }
 
         let wgpu_render_state = painter.render_state();
+        #[cfg(target_os = "macos")]
+        if matches!(
+            std::env::var("ARCFORGE_PROBE_RENDERER").as_deref(),
+            Ok("metal" | "transaction")
+        ) {
+            let backend = wgpu_render_state
+                .as_ref()
+                .map(|state| state.adapter.get_info().backend);
+            assert_eq!(backend, Some(egui_wgpu::wgpu::Backend::Metal));
+            eprintln!("Pane presentation probe backend: {backend:?}");
+            if pane_transaction_probe(ViewportId::ROOT) {
+                painter.on_window_resize_state_change(ViewportId::ROOT, true);
+                eprintln!("Pane presentation probe transaction enabled");
+            }
+        }
 
         let integration = EpiIntegration::new(
             egui_ctx.clone(),
@@ -960,7 +975,9 @@ impl WgpuWinitRunning<'_> {
             && let Some(id) = viewport_id
             && shared.resized_viewport == viewport_id
         {
-            shared.painter.on_window_resize_state_change(id, false);
+            if !pane_transaction_probe(id) {
+                shared.painter.on_window_resize_state_change(id, false);
+            }
             shared.resized_viewport = None;
         }
 
@@ -1458,4 +1475,10 @@ fn initialize_or_update_viewport<'a>(
             entry.into_mut()
         }
     }
+}
+
+fn pane_transaction_probe(viewport_id: ViewportId) -> bool {
+    cfg!(target_os = "macos")
+        && viewport_id == ViewportId::ROOT
+        && std::env::var("ARCFORGE_PROBE_RENDERER").as_deref() == Ok("transaction")
 }

@@ -22,6 +22,7 @@ serde_json = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 arcforge-platform-macos.workspace = true
+eframe = { workspace = true, features = ["macos-metal-probe"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 arcforge-platform-linux.workspace = true

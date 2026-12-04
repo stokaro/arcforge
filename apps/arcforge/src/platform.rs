@@ -1609,6 +1609,15 @@ pub(crate) fn native_options(
 
     eframe::NativeOptions {
         viewport,
+        #[cfg(target_os = "macos")]
+        renderer: if matches!(
+            std::env::var("ARCFORGE_PROBE_RENDERER").as_deref(),
+            Ok("metal" | "transaction")
+        ) {
+            eframe::Renderer::Wgpu
+        } else {
+            eframe::Renderer::Glow
+        },
         ..Default::default()
     }
 }

@@ -105,6 +105,10 @@ wgpu = [
     "wgpu_no_default_features",
     "egui-wgpu/default",
 ]
+macos-metal-probe = [
+    "wgpu_no_default_features",
+    "egui-wgpu/macos-window-resize-jitter-fix",
+]
 wgpu_no_default_features = [
     "dep:wgpu",
     "dep:egui-wgpu",
