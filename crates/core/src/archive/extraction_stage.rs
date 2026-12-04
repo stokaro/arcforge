@@ -329,11 +329,24 @@ impl Volume {
         }
         // Linux refuses to rename an entry with another project ID into a
         // folder that passes on its own. Without the flag the staged entry
-        // gets ID 0. The IDs themselves cannot be read without unsafe code.
-        if self.project == Some(true) && home.project != Some(true) {
-            return Some("does not pass on a project quota ID like the destination");
+        // gets ID 0. The IDs themselves cannot be read without unsafe code;
+        // a folder above the destination is the only one likely to have
+        // passed on the same ID, as with encryption.
+        if self.project == Some(true) {
+            if home.project != Some(true) {
+                return Some("does not pass on a project quota ID like the destination");
+            }
+            if !above {
+                return Some("may pass on another project quota ID than the destination");
+            }
         }
         None
+    }
+
+    /// Only a folder above the destination can hold its stages, so a home
+    /// found for one destination says nothing about another.
+    fn only_above(&self) -> bool {
+        self.encrypted || self.project == Some(true)
     }
 }
 
@@ -432,9 +445,10 @@ impl StageHomes {
         }
         let volume = Volume::of(destination)?;
         let mut state = self.state.borrow_mut();
-        // A folder above an encrypted destination is only known to share
-        // its policy with folders below it, so search again for each.
-        if !volume.encrypted {
+        // A folder above an encrypted or project-quota destination is only
+        // known to share its policy with folders below it, so search again
+        // for each.
+        if !volume.only_above() {
             let cached = state
                 .homes
                 .iter()
@@ -922,7 +936,10 @@ mod tests {
         let quota = volume(false, Some(true));
         assert!(quota.refuses(&plain, true).is_some());
         assert!(quota.refuses(&volume(false, None), true).is_some());
-        assert_eq!(quota.refuses(&quota, false), None);
+        // Only a folder above it is likely to pass on the same ID.
+        assert!(quota.refuses(&quota, false).is_some());
+        assert_eq!(quota.refuses(&quota, true), None);
+        assert!(quota.only_above() && encrypted.only_above() && !plain.only_above());
         assert_eq!(plain.refuses(&quota, false), None);
         // Flags that cannot be read do not refuse a home.
         assert_eq!(volume(false, None).refuses(&plain, false), None);
