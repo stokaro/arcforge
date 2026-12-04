@@ -1,0 +1,109 @@
+name: Compact empty inspector on Windows and GNOME
+
+on:
+  push:
+    branches: [probe/compact-empty-inspector-desktop]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  PACKAGE_RUN: 47378146639
+  PRODUCT_SOURCE: 42d229bdaa3771635ca4ab2ecaa203a6357b0fa0
+
+jobs:
+  windows:
+    runs-on: windows-11-arm
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the source-bound package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download $env:PACKAGE_RUN -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the build.' }
+          $zip = Join-Path $dist "$bundle.zip"
+          $evidence = Get-Content -Raw -LiteralPath (Join-Path $dist "$bundle.evidence.json") | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
+              $evidence.build.source_commit -ne $env:PRODUCT_SOURCE -or $evidence.build.source_dirty -or
+              $evidence.build.target -ne $env:TARGET) {
+            throw 'The downloaded package does not match the clean pinned build.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $bin = Join-Path $target 'debug'
+          Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination $bin
+          "WORKSPACE_APP=$(Join-Path $bin 'arcforge.exe')" >> $env:GITHUB_ENV
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the visible Windows window at regular and high zoom
+        run: ./scripts/probe_windows_compact_empty_inspector.ps1 -Application $env:WORKSPACE_APP -Output (Join-Path $env:RUNNER_TEMP 'inspector')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: windows-compact-empty-inspector
+          path: |
+            ${{ runner.temp }}/inspector/*.png
+            ${{ runner.temp }}/inspector/replay.json
+            ${{ runner.temp }}/package/*.evidence.json
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
+  gnome:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 16
+    env:
+      TARGET: aarch64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install an isolated GNOME Wayland desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-gi python3-pyatspi at-spi2-core fonts-cantarell libgtk-4-1 libadwaita-1-0
+      - name: Fetch and verify the source-bound package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist"
+          evidence="$dist/$bundle.evidence.json"
+          jq -e --arg source "$PRODUCT_SOURCE" --arg target "$TARGET" '
+            .build.source_commit == $source and .build.source_dirty == false and .build.target == $target
+          ' "$evidence"
+          printf '%s  %s\n' "$(jq -r '.archive_sha256' "$evidence")" "$dist/$bundle.tar.gz" | sha256sum -c
+          tar -xzf "$dist/$bundle.tar.gz" -C "$dist"
+          printf 'WORKSPACE_APP=%s\n' "$dist/$bundle/arcforge" >> "$GITHUB_ENV"
+      - name: Capture the composed GNOME Wayland desktop at regular and high zoom
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          bash scripts/probe_gnome_compact_empty_inspector.sh "$WORKSPACE_APP" "$RUNNER_TEMP/inspector" "$PRODUCT_SOURCE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: gnome-compact-empty-inspector
+          path: |
+            ${{ runner.temp }}/inspector/**/*.png
+            ${{ runner.temp }}/inspector/**/replay.json
+            ${{ runner.temp }}/inspector/**/*.log
+            ${{ runner.temp }}/inspector/versions.txt
+            ${{ runner.temp }}/package/*.evidence.json
+          retention-days: 7
