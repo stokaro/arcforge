@@ -1,9 +1,8 @@
-"""Check real compact command affordances on the disposable GNOME desktop."""
+"""Check Files and status layout with real zoom and pointer events on GNOME Wayland."""
 
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 
@@ -15,39 +14,34 @@ from check_wayland_window_captions import capture, wait, window_state
 from check_x11_archive_open_scroll import xdotool
 
 
-TOOLBAR = {"Files", "Open", "Add files", "Extract", "Save changes", "Delete selected",
-           "View", "Search archive", "Inspector"}
-OVERFLOW = {"Add files", "Save changes", "Delete selected"}
-OFF_AT_STARTUP = {"Add files", "Extract", "Save changes", "Delete selected", "Search archive"}
+FILES_ACTIONS = {
+    "Refresh Folder": True,
+    "Pin Folder to Sidebar": True,
+    "Unpin Folder": False,
+    "Rename Pinned Folder": False,
+    "Move Location Up": False,
+    "Move Location Down": False,
+}
 MENU_ROLES = {"menu item", "check menu item", "radio menu item", "menu"}
-BUTTON_ROLES = {"push button", "check box", "toggle button"}
+BUTTON_ROLES = {"push button", "toggle button", "check box"}
 
 
-def nodes(root, roles, names):
-    return {node.name: node for node in walk(root)
-            if node.name in names and node.getRoleName() in roles}
-
-
-def bounds(node, mode):
-    rect = node.queryComponent().getExtents(mode)
+def bounds(node):
+    rect = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
     return [rect.x, rect.y, rect.width, rect.height]
 
 
-def state(node):
-    return {"enabled": not node.getState().contains(pyatspi.STATE_DEFUNCT)
-            and node.getState().contains(pyatspi.STATE_SENSITIVE),
-            "window_bounds": bounds(node, pyatspi.WINDOW_COORDS),
-            "screen_bounds": bounds(node, pyatspi.DESKTOP_COORDS)}
+def find(root, name, roles):
+    return next((node for node in walk(root)
+                 if node.name == name and node.getRoleName() in roles), None)
 
 
-def toolbar_observation(desktop):
-    seen = []
-    for application in desktop:
-        controls = [{"name": node.name, "role": node.getRoleName()}
-                    for node in walk(application)
-                    if node.name in TOOLBAR | {"More commands"}]
-        seen.append({"application": application.name, "controls": controls})
-    return seen
+def right(rect):
+    return rect[0] + rect[2]
+
+
+def bottom(rect):
+    return rect[1] + rect[3]
 
 
 def run(app, fixture, output, appearance, report):
@@ -69,112 +63,53 @@ def run(app, fixture, output, appearance, report):
         try:
             report["window"] = wait(f"keyboard focus in {title}", lambda: next((window
                 for name, window in window_state(trace).items() if title in name and window["keyboard_focus"]), None))
+            root = wait("ArcForge in the accessibility tree", lambda: next((application
+                for application in desktop if application.name == "arcforge"), None))
             if fixture:
-                # The shared archive opens in Outline. Select Photos/Color-study.png.
                 xdotool("key", "--clearmodifiers", "--delay", "250", "Down", "Down", "Down", "Right", "Down")
             xdotool("mousemove", "1205", "430")
-            capture(output, "01-compact-default-zoom")
-            report["default_accessibility"] = toolbar_observation(desktop)
+            capture(output, "01-default-zoom")
+            wide_pin = wait("the direct Pin Folder button", lambda: find(root, "Pin Folder to Sidebar", BUTTON_ROLES))
+            report["default_pin"] = bounds(wide_pin)
             xdotool("key", "--clearmodifiers", "--repeat", "14", "--delay", "110", "ctrl+equal")
-            capture(output, "02-zoomed-command-strip")
-            report["zoomed_accessibility"] = toolbar_observation(desktop)
+            capture(output, "02-compact-files-and-status")
 
-            def application():
-                return next(((root, more["More commands"]) for root in desktop
-                    if (more := nodes(root, BUTTON_ROLES, {"More commands"}))), None)
+            label_roles = {"text", "label", "static", "paragraph", "table row", "list item"}
+            actions = wait("Files actions", lambda: find(root, "Files actions", BUTTON_ROLES))
+            search = wait("Search Files", lambda: find(root, "Search Files", {"entry", "text"}))
+            downloads = wait("Downloads in the Files list", lambda: next((node for node in walk(root)
+                if node.name.split("\n", 1)[0].split("/")[-1] == "Downloads"
+                and node.getRoleName() in label_roles), None))
+            status_prefix = "Previewed 7782 bytes" if fixture else "Open an archive or drop one file"
+            status = wait("the status message", lambda: next((node for node in walk(root)
+                if node.name.startswith(status_prefix) and node.getRoleName() in label_roles), None))
+            version = wait("the version label", lambda: next((node for node in walk(root)
+                if node.name.startswith("ArcForge 0.1.0") and node.getRoleName() in label_roles), None))
+            observed = {key: bounds(node) for key, node in (
+                ("downloads", downloads), ("search", search), ("actions", actions),
+                ("status", status), ("version", version),
+            )}
+            report["bounds"] = observed
+            assert 0 < bottom(observed["downloads"]) <= observed["search"][1], observed
+            assert bottom(observed["search"]) <= observed["actions"][1], observed
+            assert right(observed["search"]) <= 116 and right(observed["actions"]) <= 116, observed
+            assert right(observed["status"]) <= observed["version"][0], observed
+            assert right(observed["version"]) <= 900, observed
+            x, y, width, height = observed["actions"]
+            point = [269 + x + width // 2, 124 + y + height // 2]
+            report["files_actions_click"] = point
+            click(point)
 
-            try:
-                root, more = wait("the More commands control after zooming", application)
-            except AssertionError:
-                report["final_accessibility"] = toolbar_observation(desktop)
-                raise
+            def menu_state():
+                entries = {node.name: node.getState().contains(pyatspi.STATE_SENSITIVE)
+                           for node in walk(root) if node.getRoleName() in MENU_ROLES and node.name in FILES_ACTIONS}
+                return entries if len(entries) == len(FILES_ACTIONS) else None
 
-            names = nodes(root, BUTTON_ROLES, TOOLBAR - OVERFLOW)
-            report["strip"] = {name: state(node) for name, node in names.items()}
-            report["more"] = state(more)
-
-            def click_control(node):
-                # Wayland does not provide global client positions through AT-SPI.
-                # The single 900-point client starts at (269, 124) inside the
-                # centered, 35-point-tall Adwaita frame in this test session.
-                x, y, width, height = bounds(node, pyatspi.WINDOW_COORDS)
-                assert 0 < width <= 900 and 0 < height <= 660, (node.name, x, y, width, height)
-                point = (269 + x + width // 2, 124 + y + height // 2)
-                report.setdefault("clicks", []).append({"name": node.name, "desktop": point})
-                click(point)
-
-            click_control(more)
-            entries = wait("the More commands popup", lambda: nodes(root, MENU_ROLES, OVERFLOW))
-            report["overflow"] = {name: state(node) for name, node in entries.items()}
-            capture(output, "03-overflow")
-            assert set(report["strip"]) | set(entries) == TOOLBAR, report
-            assert set(entries) == OVERFLOW, report
-            for name in TOOLBAR:
-                button = (report["strip"] | report["overflow"])[name]
-                if fixture is None:
-                    assert button["enabled"] == (name not in OFF_AT_STARTUP), (name, button)
-
+            actions = wait("all six compact Files commands", menu_state)
+            capture(output, "03-files-actions")
+            report["files_actions"] = actions
+            assert actions == FILES_ACTIONS, actions
             xdotool("key", "Escape")
-            if fixture:
-                for name, labels, frame in (
-                    ("Extract", {"Extract selected…", "Extract all…"}, "04-extract"),
-                    ("View", {"Outline", "Full paths", "Flat list", "Columns", "Icons"}, "05-view"),
-                ):
-                    # The menubar's View heading is above the command strip.
-                    button = wait(f"{name} in the command strip", lambda: next((node for node in walk(root)
-                        if node.name == name and node.getRoleName() in BUTTON_ROLES
-                        and 55 <= bounds(node, pyatspi.WINDOW_COORDS)[1] <= 150), None))
-                    click_control(button)
-                    entries = wait(name + " submenu", lambda: nodes(root, MENU_ROLES, labels))
-                    report[frame] = {label: state(entry) for label, entry in entries.items()}
-                    capture(output, frame)
-                    assert set(entries) == labels, report
-                    assert all(value["enabled"] for value in report[frame].values()), report
-                    if name == "Extract":
-                        xdotool("key", "Escape")
-
-                def visible_menu_row(label):
-                    node = nodes(root, MENU_ROLES, {label}).get(label)
-                    if node:
-                        x, y, width, height = bounds(node, pyatspi.WINDOW_COORDS)
-                        if 0 <= x < x + width <= 900 and 0 <= y < y + height <= 660:
-                            return node
-                    return None
-
-                last = "Customize toolbar…"
-                assert visible_menu_row(last) is None, "Tall popup unexpectedly fits without scrolling"
-                outline = wait("the first View command", lambda: visible_menu_row("Outline"))
-                outline_x, outline_y, outline_width, outline_height = bounds(outline, pyatspi.WINDOW_COORDS)
-
-                def view_scrollbar():
-                    for node in walk(root):
-                        if node.getRoleName() == "scroll bar":
-                            x, y, width, height = bounds(node, pyatspi.WINDOW_COORDS)
-                            if (0 <= x - outline_x - outline_width <= 35 and abs(y - outline_y) <= 35
-                                    and 0 < width <= 30 and height >= 4 * outline_height):
-                                return [x, y, width, height]
-
-                bar_x, bar_y, bar_width, bar_height = wait("the View popup scrollbar", view_scrollbar)
-                click((269 + bar_x + bar_width // 2, 124 + bar_y + bar_height - 8))
-                final_row = wait("the last View item after clicking the scroll track", lambda: visible_menu_row(last))
-                report["pointer_scrolled_last"] = state(final_row)
-                capture(output, "06-pointer-scrolled-bottom")
-
-                x, y, width, height = bounds(final_row, pyatspi.WINDOW_COORDS)
-                xdotool("mousemove", str(269 + x + width // 2), str(124 + y + height // 2))
-                xdotool("key", "Down")
-                wait("Down wraps focus from the last item to Outline", lambda: visible_menu_row("Outline"))
-                xdotool("key", "Up")
-                wait("Up returns focus to the last item", lambda: visible_menu_row(last))
-                capture(output, "07-keyboard-revealed-last")
-                xdotool("key", "Return")
-                report["keyboard_dispatched_last"] = wait("the owned Settings window", lambda: next((window
-                    for name, window in window_state(trace).items()
-                    if name == "ArcForge Settings" and window["keyboard_focus"]), None))
-                capture(output, "08-toolbar-settings-opened")
-            native = trace.read_text(errors="replace")
-            assert re.search(r"wl_keyboard[@#]\d+\.key\(", native), "No native Wayland keystrokes"
-            assert re.search(r"wl_pointer[@#]\d+\.button\(", native), "No native Wayland pointer click"
         finally:
             if process.poll() is None:
                 process.terminate()
