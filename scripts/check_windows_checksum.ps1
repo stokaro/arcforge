@@ -1,9 +1,10 @@
 param([Parameter(Mandatory)][string]$Application, [Parameter(Mandatory)][string]$Output)
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Use an isolated Windows desktop.' }
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Drawing, System.Windows.Forms
 Add-Type -Namespace ArcForge -Name ChecksumPointer -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
 '@
 $start = [Diagnostics.ProcessStartInfo]::new($Application)
@@ -20,10 +21,10 @@ function Find-Control([string]$Name, [bool]$Enabled = $true) {
             $root = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
             foreach ($element in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
                 $controlName = $element.Current.Name
-                $named = $controlName -eq $Name -or (
-                    $Name -eq 'CRC32' -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
-                    $controlName.StartsWith('CRC32 ')
-                )
+                $named = if ($Name -eq 'CRC32') {
+                    $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+                        $controlName.StartsWith('CRC32')
+                } else { $controlName -eq $Name }
                 if ($named -and -not $element.Current.IsOffscreen -and
                     (-not $Enabled -or $element.Current.IsEnabled)) {
                     return $element
@@ -38,16 +39,37 @@ function Find-Control([string]$Name, [bool]$Enabled = $true) {
 function Click-Control([System.Windows.Automation.AutomationElement]$Element) {
     $rect = $Element.Current.BoundingRectangle
     if ($rect.IsEmpty) { throw "Missing control bounds: $($Element.Current.Name)" }
+    Write-Host "Clicking $($Element.Current.ControlType.ProgrammaticName) '$($Element.Current.Name)' at $rect"
     $moved = [ArcForge.ChecksumPointer]::SetCursorPos([int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
     if (-not $moved) { throw 'Could not position the native pointer.' }
+    Start-Sleep -Milliseconds 120
     [ArcForge.ChecksumPointer]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 120
     [ArcForge.ChecksumPointer]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 220
+}
+
+function Save-DiagnosticFrame([string]$Name) {
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $frame = [System.Drawing.Bitmap]::new($screen.Width, $screen.Height)
+    try {
+        $graphics = [System.Drawing.Graphics]::FromImage($frame)
+        try { $graphics.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size) }
+        finally { $graphics.Dispose() }
+        $frame.Save((Join-Path $Output "$Name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+    } finally { $frame.Dispose() }
 }
 
 try {
     Click-Control (Find-Control 'Checksum.txt')
     Click-Control (Find-Control 'Info')
-    Click-Control (Find-Control 'CRC32')
+    $picker = Find-Control 'CRC32'
+    if ([ArcForge.ChecksumPointer]::GetForegroundWindow() -ne $process.MainWindowHandle) {
+        throw 'ArcForge is not the foreground window before opening its checksum menu.'
+    }
+    Save-DiagnosticFrame 'before-picker'
+    Click-Control $picker
+    Save-DiagnosticFrame 'after-picker'
     $menu = & pwsh -NoProfile -File "$PSScriptRoot/capture_windows_menu.ps1" -AppProcessId $process.Id -Output (Join-Path $Output '00-checksum-menu.png') | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or -not $menu.ownership_verified) { throw 'No owned native checksum menu.' }
     $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$menu.window_id)
@@ -73,6 +95,9 @@ try {
     $process.Refresh()
     & "$PSScriptRoot/capture_windows_workspace.ps1" -AppProcessId $process.Id -Title $process.MainWindowTitle -Output (Join-Path $Output '01-inspector-sha256.png') -IntegratedTitleBar |
         Set-Content -Encoding utf8 -LiteralPath (Join-Path $Output 'capture.json')
+} catch {
+    Save-DiagnosticFrame 'failure-window'
+    throw
 } finally {
     if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
 }

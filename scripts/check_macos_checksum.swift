@@ -60,10 +60,14 @@ func recognized(_ url: URL) throws -> [VNRecognizedTextObservation] {
 }
 
 func click(_ point: CGPoint) {
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+            mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+    pause(0.10)
     for type in [CGEventType.leftMouseDown, .leftMouseUp] {
         let event = CGEvent(mouseEventSource: nil, mouseType: type,
                             mouseCursorPosition: point, mouseButton: .left)
         event?.post(tap: .cghidEventTap)
+        pause(0.12)
     }
 }
 
@@ -127,7 +131,17 @@ func captureWorkspace() throws {
     click(CGPoint(x: frame.maxX - 385 / 2, y: frame.minY + 75))
     let picker = try awaitLabel("CRC32", frame: frame, region: region, xRange: inspector)
     click(picker)
-    click(try awaitLabel("SHA-256", frame: frame, region: region, xRange: inspector))
+    let option = try awaitLabel("SHA-256", frame: frame, region: region, xRange: inspector)
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+            mouseCursorPosition: option, mouseButton: .left)?.post(tap: .cghidEventTap)
+    pause(0.25)
+    try capture(output.appendingPathComponent("00-checksum-menu.png"), region: region)
+    // The AppKit popup is tracking the hovered item. Commit it through its
+    // keyboard handler so the native nested loop receives a complete event.
+    for isDown in [true, false] {
+        CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: isDown)?.post(tap: .cghidEventTap)
+        pause(0.12)
+    }
     let compute = try awaitLabel("Compute", frame: frame, region: region, xRange: inspector)
     click(compute)
     let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
