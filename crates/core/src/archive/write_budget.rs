@@ -144,9 +144,16 @@ impl WriteBudget {
                     std::thread::park_timeout(POLL);
                 }
             });
-            let result = work(&stop);
-            done.store(true, Ordering::Release);
-            watch.thread().unpark();
+            let result = {
+                // Tells the watch the work is over also while a panic in it
+                // unwinds; the scope waits for the watch before it passes
+                // the panic on.
+                let _over = WorkOver {
+                    done: &done,
+                    watch: watch.thread(),
+                };
+                work(&stop)
+            };
             let _ = watch.join();
             match result {
                 // A limit stopped the work, not the caller: say which.
@@ -156,6 +163,20 @@ impl WriteBudget {
                 result => result,
             }
         })
+    }
+}
+
+/// Ends the watch of [`WriteBudget::run`] when dropped, however the work
+/// ended.
+struct WorkOver<'a> {
+    done: &'a AtomicBool,
+    watch: &'a std::thread::Thread,
+}
+
+impl Drop for WorkOver<'_> {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::Release);
+        self.watch.unpark();
     }
 }
 
@@ -256,6 +277,34 @@ mod tests {
             Err(ArchiveError::LimitExceeded(
                 "RAR save archive bytes read".into()
             ))
+        );
+    }
+
+    /// Work that panics under a read limit, with no deadline to end the
+    /// watch, passes the panic on at once: the watch learns that the work is
+    /// over while it unwinds, so the scope that waits for it ends.
+    #[test]
+    fn a_panic_in_limited_work_ends_the_watch_and_passes_on() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let budget =
+                WriteBudget::new("RAR save", &limits(|limits| limits.max_read_bytes = 100));
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                budget.run(&CancellationToken::new(), |_| -> Result<(), ArchiveError> {
+                    std::panic::resume_unwind(Box::new("the work failed"))
+                })
+            }));
+            let payload = outcome
+                .err()
+                .map(|payload| payload.downcast::<&str>().map(|text| *text));
+            let _ = sender.send(payload);
+        });
+        let payload = receiver
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the run still waits for its watch");
+        assert!(
+            matches!(payload, Some(Ok("the work failed"))),
+            "{payload:?}"
         );
     }
 
