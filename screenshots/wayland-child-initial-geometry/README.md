@@ -35,3 +35,29 @@ returns native focus to the workspace. The fixture remains byte-identical.
 | Light | [PNG Preview after opening](plasma/light/04-preview-open.png) | `c6500740f09679bad44cc13cbc288869c1d63f298fa867085644392b15e081da` |
 | Dark | [Settings after opening](plasma/dark/02-settings-open.png) | `ee9a1fbe827bc88eb78e7a97e1bc6d83c167f2bd77e3f0c43525a87a4cc2a7b6` |
 | Dark | [PNG Preview after opening](plasma/dark/04-preview-open.png) | `e041f52070e361fb4c64ad7ae9f278e337e6d8ac9cb42af655eadb9edb4ced42` |
+
+## Ubuntu 24.04.5 ARM64 with GNOME Wayland
+
+The [clean rerun](https://github.com/stokaro/arcforge/actions/runs/47372138320)
+used the same ARM64 executable SHA-256 and original fixture as the Plasma
+replay. GNOME Shell 46.0 and Mutter 46.2 ran on a 1440 × 900 output at 1×.
+The following frames preserve the 1600 × 1000 composed Xvfb desktop at
+2.4× app zoom with native captions. The archive is unchanged.
+
+Mutter configures Settings to 1200 × 833 and Preview to 1440 × 833 at
+creation, then reduces both client heights to 798 after activation. All
+committed destinations fit the work area. Each window produced a new frame
+after Tab and Escape returned keyboard focus to the archive. One oversampled
+buffer remains at the second configure in each scene, followed by matching
+buffers. The work-area fix preserves compositor placement and leaves that
+transient resize artifact visible in the evidence.
+
+[Light report](gnome/light/replay.json) · [Dark report](gnome/dark/replay.json)
+· [Original run artifact](https://github.com/stokaro/arcforge/actions/runs/47372138320/artifacts/15860003005)
+
+| Appearance | Frame | PNG SHA-256 |
+| --- | --- | --- |
+| Light | [Settings after Tab](gnome/light/03-settings-keyboard.png) | `8dd227cadcd2ecfa2b380ce2524f8ed8e1f60577a8b09fa57d71a6abf9643b28` |
+| Light | [PNG Preview after Tab](gnome/light/05-preview-keyboard.png) | `d338b896c11917c8d6120d7039cbd01f6575d23e32314f9edb2f665a7851de71` |
+| Dark | [Settings after Tab](gnome/dark/03-settings-keyboard.png) | `c93bf14f6d8a3990e2f8595aae102150d268d79ea18aed99d646c8e011ca1dfe` |
+| Dark | [PNG Preview after Tab](gnome/dark/05-preview-keyboard.png) | `ef1e06ee8dc3a35d3b7b007f7ca3446f7834ac79eba4c01570b23ab957044772` |
