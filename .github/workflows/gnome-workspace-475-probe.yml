@@ -1,15 +1,15 @@
-name: GNOME Shell compact commands probe
+name: GNOME Settings surface buffer probe
 
 on:
   push:
-    branches: [probe/gnome-compact-commands-475]
+    branches: [probe/gnome-settings-buffer]
 
 permissions:
   actions: read
   contents: read
 
 env:
-  SOURCE: 91e5cacf1c4e82c7eef5c6e3913b8a605b86f036
+  SOURCE: 102bc0e8379da62f3aa1b203e530a0a734474a9a
   FIXTURE_SHA256: eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e
 
 jobs:
@@ -38,7 +38,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: product
-      - name: Build and verify the exact ArcForge candidate
+      - name: Build the instrumented Glow diagnostic
         working-directory: product
         run: |
           set -euo pipefail
@@ -46,13 +46,16 @@ jobs:
           mkdir -p "$output"
           test "$(git rev-parse HEAD)" = "$SOURCE"
           test -z "$(git status --porcelain)"
+          python3 ../scripts/instrument_settings_buffer.py .
+          git diff --check
+          git diff > "$output/diagnostic.patch"
           cargo build --locked -p arcforge
           digest=$(sha256sum target/debug/arcforge | cut -d' ' -f1)
           jq -n --arg source "$SOURCE" --arg digest "$digest" \
-            '{source_commit:$source, source_dirty:false, profile:"debug", binary_sha256:$digest}' \
+            '{source_commit:$source, source_dirty:true, profile:"debug", binary_sha256:$digest}' \
             > "$output/build-info.json"
           printf 'WORKSPACE_APP=%s/target/debug/arcforge\n' "$PWD" >> "$GITHUB_ENV"
-      - name: Replay the compact command strip on GNOME Wayland
+      - name: Compare Settings buffer commits before and after the drawing-time resize
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -64,12 +67,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: compact-gnome-shell-commands
+          name: gnome-settings-surface-buffer
           path: |
             ${{ runner.temp }}/gnome-workspace/**/*.png
             ${{ runner.temp }}/gnome-workspace/**/replay.json
             ${{ runner.temp }}/gnome-workspace/**/*.log
             ${{ runner.temp }}/gnome-workspace/build-info.json
+            ${{ runner.temp }}/gnome-workspace/diagnostic.patch
             ${{ runner.temp }}/gnome-workspace/versions.txt
             ${{ runner.temp }}/gnome-workspace/wayland-info.txt
           retention-days: 7

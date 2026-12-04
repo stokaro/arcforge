@@ -60,7 +60,7 @@ for appearance in light dark; do
     scheme=default
     if [[ $appearance == dark ]]; then scheme=prefer-dark; fi
     gsettings set org.gnome.desktop.interface color-scheme "$scheme"
-    /usr/bin/python3 -B "$root/scripts/probe_gnome_compact_commands_475.py" \
+    /usr/bin/python3 -B "$root/scripts/probe_gnome_settings_buffer.py" \
         "$app" "$fixture" "$output/$appearance" "$source" "$appearance" || result=1
 done
 exit "$result"
