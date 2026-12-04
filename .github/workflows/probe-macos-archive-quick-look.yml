@@ -35,7 +35,21 @@ jobs:
           "$RUNNER_TEMP/arcforge-window-helper" --fit-desktop > "$out/display.json"
           swiftc scripts/probe_macos_archive_quick_look.swift -o "$RUNNER_TEMP/arcforge-quick-look-probe"
           python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/Quick-Look.zip" --file-types
+          control="$RUNNER_TEMP/reduce-motion"
+          swiftc scripts/set_hosted_macos_reduce_motion.swift -o "$control"
+          initial=$("$control" read)
+          printf 'initial=%s\n' "$initial" > "$out/preferences.txt"
+          restore() {
+            "$control" "$initial" >/dev/null
+            test "$("$control" read)" = "$initial"
+            printf 'restored=%s\n' "$initial" >> "$out/preferences.txt"
+          }
+          trap restore EXIT
+          "$control" false
+          test "$("$control" read)" = false
+          printf 'effective=false\n' >> "$out/preferences.txt"
           "$RUNNER_TEMP/arcforge-quick-look-probe" "$PWD/target/$TARGET/debug/arcforge" "$RUNNER_TEMP/Quick-Look.zip" "$out"
+          jq -e '.passed and (.reduce_motion == false) and (.transition_images >= 4)' "$out/replay.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
@@ -44,4 +58,5 @@ jobs:
             ${{ runner.temp }}/replay/*.png
             ${{ runner.temp }}/replay/*.json
             ${{ runner.temp }}/replay/app.log
+            ${{ runner.temp }}/replay/preferences.txt
           retention-days: 7
