@@ -87,6 +87,18 @@ pub fn recovery_root() -> io::Result<PathBuf> {
     Ok(temporary.join(name))
 }
 
+/// Whether `path` is inside this user's recovery root, under the root's
+/// resolved path or under the system temporary folder's own spelling of it,
+/// such as `/var/folders/…` for `/private/var/folders/…` on macOS. A file
+/// there is a temporary copy: ArcForge keeps it out of its recent archives.
+pub fn in_recovery_root(path: &Path) -> bool {
+    let Ok(root) = recovery_root() else {
+        return false;
+    };
+    let alias = root.file_name().map(|name| std::env::temp_dir().join(name));
+    path.starts_with(&root) || alias.is_some_and(|alias| path.starts_with(alias))
+}
+
 /// The private folder of this running process. Copies hold it through an
 /// `Arc`; when the last one is gone the folder is removed, unless a copy was
 /// retained for recovery.
@@ -222,12 +234,14 @@ impl Session {
             });
     }
 
+    /// A number no other folder of this session has.
+    pub(super) fn next_number(&self) -> u64 {
+        self.next_copy.fetch_add(1, Ordering::Relaxed)
+    }
+
     /// Reserve the name of a new copy folder.
     pub(super) fn next_copy_name(&self) -> String {
-        format!(
-            "{COPY_PREFIX}{}",
-            self.next_copy.fetch_add(1, Ordering::Relaxed)
-        )
+        format!("{COPY_PREFIX}{}", self.next_number())
     }
 
     /// Remember a copy folder that could not be removed, to try again

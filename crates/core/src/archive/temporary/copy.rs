@@ -542,6 +542,39 @@ impl TemporaryCopy {
         }
     }
 
+    /// Move the copy into `folder` under its own name, or a numbered one
+    /// such as `notes 2.txt` where that is taken. Nothing in `folder` is
+    /// replaced. Blocking.
+    pub fn keep_in(mut self, folder: &Path) -> Result<PathBuf, Unkept> {
+        let placed = self
+            .session
+            .dir()
+            .open_dir_nofollow(&self.directory)
+            .and_then(|copy_folder| {
+                let relative = self.details.relative.clone();
+                place_new(
+                    &copy_folder,
+                    &relative,
+                    &self.details.path,
+                    folder,
+                    Naming::Numbered,
+                )
+            });
+        match placed {
+            Ok(path) => {
+                if self.session.dir().remove_dir_all(&self.directory).is_err() {
+                    self.session.leave(self.directory.clone());
+                }
+                self.finish();
+                Ok(path)
+            }
+            Err(error) => Err(Unkept {
+                reason: RemoveFailure::of(&error),
+                copy: self,
+            }),
+        }
+    }
+
     /// Leave the copy on disk for the next session's recovery scan.
     pub fn retain(mut self) -> io::Result<()> {
         self.retain_files()
@@ -610,4 +643,88 @@ fn copy_into_place(source: &Path, destination: &Path) -> io::Result<()> {
     // its folder, or when the session ends.
     let _ = std::fs::remove_file(source);
     Ok(())
+}
+
+/// How [`place_new`] names a file whose name is taken.
+#[derive(Clone, Copy)]
+pub(super) enum Naming {
+    /// `notes (recovered).txt`, `notes (recovered 2).txt`.
+    Recovered,
+    /// `notes 2.txt`, `notes 3.txt`, as the platform file managers do.
+    Numbered,
+}
+
+/// Move the regular file `relative` of `folder_dir`, whose path is
+/// `source`, into `destination` without replacing anything there. A hard
+/// link never replaces a file; across volumes the bytes go into a file
+/// created only if its name is free. The source is removed once the file
+/// is in place.
+pub(super) fn place_new(
+    folder_dir: &Dir,
+    relative: &Path,
+    source: &Path,
+    destination: &Path,
+    naming: Naming,
+) -> io::Result<PathBuf> {
+    let name = relative
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "the file has no name"))?;
+    for attempt in 0..100 {
+        let target = destination.join(candidate_name(name, attempt, naming));
+        let placed = match std::fs::hard_link(source, &target) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => copy_exclusive(folder_dir, relative, &target),
+            Ok(()) => Ok(()),
+        };
+        match placed {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+            Ok(()) => {
+                // The file is in place. A source another app still holds
+                // goes with its folder, or when the session ends.
+                let _ = folder_dir.remove_file(relative);
+                return Ok(target);
+            }
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "every free name for the file is taken",
+    ))
+}
+
+fn copy_exclusive(folder: &Dir, relative: &Path, target: &Path) -> io::Result<()> {
+    let mut input = folder
+        .open_with(
+            relative,
+            OpenOptions::new().read(true).follow(FollowSymlinks::No),
+        )?
+        .into_std();
+    let mut output = std::fs::File::create_new(target)?;
+    let copied = io::copy(&mut input, &mut output).and_then(|_| crate::durable::sync_all(&output));
+    if let Err(error) = copied {
+        drop(output);
+        let _ = std::fs::remove_file(target);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn candidate_name(name: &std::ffi::OsStr, attempt: usize, naming: Naming) -> std::ffi::OsString {
+    if attempt == 0 {
+        return name.to_owned();
+    }
+    let path = Path::new(name);
+    let stem = path.file_stem().unwrap_or(name);
+    let mut renamed = stem.to_owned();
+    renamed.push(match (naming, attempt) {
+        (Naming::Recovered, 1) => " (recovered)".to_owned(),
+        (Naming::Recovered, _) => format!(" (recovered {attempt})"),
+        (Naming::Numbered, _) => format!(" {}", attempt + 1),
+    });
+    if let Some(extension) = path.extension() {
+        renamed.push(".");
+        renamed.push(extension);
+    }
+    renamed
 }

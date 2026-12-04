@@ -17,6 +17,9 @@
 //!     copy-<n>/                one per temporary copy
 //!       copy.json              recovery record, written after the payload
 //!       entry/<archive path>   the file the other application opens
+//!     work-<n>/                a private folder of another component,
+//!       work.json              such as a spool; its purpose and whether
+//!                              it may hold decrypted data
 //! ```
 //!
 //! A session is active while its lock is held. The system releases the lock
@@ -35,6 +38,7 @@
 //! private root and is never listed by name in a recovery prompt.
 
 mod copy;
+mod folder;
 mod private;
 mod scan;
 mod session;
@@ -44,8 +48,11 @@ mod tests;
 pub use copy::{
     CopyOrigin, CopyState, Released, RemoveFailure, Sensitivity, TemporaryCopy, Unkept, Unremoved,
 };
-pub use scan::{AbandonedSession, FoundCopy, FoundState, Recovered, RecoveryScan, ScanLimits};
-pub use session::{Session, SessionError, recovery_root};
+pub use folder::{PrivateFolder, process_session};
+pub use scan::{
+    AbandonedSession, FoundCopy, FoundState, Recovered, RecoveryScan, ScanLimits, StaleSpools,
+};
+pub use session::{Session, SessionError, in_recovery_root, recovery_root};
 
 /// The format of `session.json` and `copy.json`. A record of another format
 /// is never taken as one of this version's.

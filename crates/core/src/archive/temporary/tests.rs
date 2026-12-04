@@ -484,6 +484,48 @@ fn keep_moves_a_changed_copy_where_the_user_chose() {
 }
 
 #[test]
+fn keep_in_a_folder_never_replaces_a_file_there() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("docs/notes.txt", b"draft")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let folder = scratch.0.join("kept");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("notes.txt"), b"a file of the user").unwrap();
+    let first = copy_of(&session, &snapshot, 0);
+    fs::write(first.path(), b"first edit").unwrap();
+    let second = copy_of(&session, &snapshot, 0);
+    fs::write(second.path(), b"second edit").unwrap();
+    assert_eq!(first.keep_in(&folder).unwrap(), folder.join("notes 2.txt"));
+    assert_eq!(second.keep_in(&folder).unwrap(), folder.join("notes 3.txt"));
+    assert_eq!(
+        fs::read(folder.join("notes.txt")).unwrap(),
+        b"a file of the user"
+    );
+    assert_eq!(fs::read(folder.join("notes 2.txt")).unwrap(), b"first edit");
+    assert_eq!(
+        fs::read(folder.join("notes 3.txt")).unwrap(),
+        b"second edit"
+    );
+    assert!(copy_folders(session.path()).is_empty());
+    assert_eq!(session.held_bytes(), 0);
+}
+
+#[test]
+fn the_recovery_root_is_recognized_under_both_spellings_of_the_temporary_folder() {
+    let root = recovery_root().unwrap();
+    assert!(in_recovery_root(&root.join("session-x/copy-1/entry/a.zip")));
+    let alias = std::env::temp_dir().join(root.file_name().unwrap());
+    assert!(in_recovery_root(
+        &alias.join("session-x/copy-1/entry/a.zip")
+    ));
+    assert!(!in_recovery_root(
+        &std::env::temp_dir().join("elsewhere.zip")
+    ));
+}
+
+#[test]
 fn a_copy_dropped_without_a_decision_is_removed_only_when_unmodified() {
     let scratch = Scratch::new();
     let archive = scratch.0.join("report.zip");
@@ -936,4 +978,108 @@ fn reparse_points_in_the_root_are_never_followed() {
     assert_eq!(scan.links, 1, "{scan:?}");
     assert!(scan.sessions.is_empty());
     assert!(decoy.join("copy-1/entry/docs/notes.txt").exists());
+}
+
+#[test]
+fn a_private_folder_of_another_component_is_private_and_removed_with_its_files() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    let folder = session
+        .private_folder("spool", Sensitivity::Sensitive)
+        .unwrap();
+    assert!(folder.path().starts_with(session.path()));
+    fs::write(folder.path().join(SECRET_NAME), b"decrypted").unwrap();
+    #[cfg(unix)]
+    assert_eq!(mode(folder.path()), 0o700);
+    let record = fs::read(folder.path().join("work.json")).unwrap();
+    assert!(contains(&record, "spool"));
+    assert!(!contains(&record, SECRET_NAME));
+    assert!(
+        session
+            .private_folder("Not a word", Sensitivity::Ordinary)
+            .is_err()
+    );
+    let path = folder.path().to_path_buf();
+    drop(folder);
+    assert!(!path.exists());
+    let session_path = session.path().to_path_buf();
+    drop(session);
+    assert!(!session_path.exists());
+}
+
+#[test]
+fn the_process_session_is_shared_while_it_is_held() {
+    let first = process_session().unwrap();
+    let second = process_session().unwrap();
+    assert!(Arc::ptr_eq(&first, &second));
+    assert!(
+        first
+            .root()
+            .ends_with(recovery_root().unwrap().file_name().unwrap())
+    );
+}
+
+#[test]
+fn a_crashed_session_s_private_folders_are_offered_for_deletion_only() {
+    let scratch = Scratch::new();
+    let root = scratch.root();
+    let session = Session::start(&root).unwrap();
+    let (abandoned, _) = fake_session(&root, &"a".repeat(32), &user(), false);
+    fs::create_dir_all(abandoned.join("work-1")).unwrap();
+    fs::write(abandoned.join("work-1").join(SECRET_NAME), b"decrypted").unwrap();
+    let mut scan = session.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert_eq!(
+        scan.cleared, 0,
+        "a folder that may hold decrypted data is asked about"
+    );
+    let found = scan.sessions.pop().unwrap();
+    assert!(found.copies.is_empty());
+    assert_eq!(found.work_folders, 1);
+    assert!(!format!("{found:?}").contains(SECRET_NAME));
+    found.discard().unwrap();
+    assert!(!abandoned.exists());
+}
+
+#[test]
+fn stale_spool_folders_of_earlier_builds_are_found_and_deleted_safely() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    let spool = |id: &str| scratch.0.join(format!("arcforge-spool-{id}"));
+    // Stale: one file, as a spool holds.
+    fs::create_dir(spool(&"a".repeat(24))).unwrap();
+    fs::write(spool(&"a".repeat(24)).join(SECRET_NAME), b"decrypted").unwrap();
+    // Holds a folder: not a spool, left alone.
+    fs::create_dir_all(spool(&"b".repeat(24)).join("nested")).unwrap();
+    // Wrong name.
+    fs::create_dir(scratch.0.join("arcforge-spool-short")).unwrap();
+    // A file with a spool's name.
+    fs::write(spool(&"c".repeat(24)), b"file").unwrap();
+    let outside = scratch.0.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("keep.txt"), b"user data").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, spool(&"d".repeat(24))).unwrap();
+
+    // With the default age, a spool written just now may be in use.
+    let fresh = session.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert!(fresh.spools.is_none());
+    assert_eq!(fresh.active, 1);
+
+    let limits = ScanLimits {
+        spool_age: std::time::Duration::ZERO,
+        ..ScanLimits::default()
+    };
+    let mut scan = session.scan(&limits, &CancellationToken::new());
+    let spools = scan.spools.take().expect("the stale spool is found");
+    assert_eq!(spools.len(), 1);
+    assert_eq!(spools.bytes(), 9);
+    #[cfg(unix)]
+    assert_eq!(scan.links, 1);
+    assert!(!format!("{spools:?} {scan:?}").contains(SECRET_NAME));
+    assert!(spools.discard().is_empty());
+    assert!(!spool(&"a".repeat(24)).exists());
+    assert!(spool(&"b".repeat(24)).join("nested").is_dir());
+    assert!(scratch.0.join("arcforge-spool-short").is_dir());
+    assert!(spool(&"c".repeat(24)).is_file());
+    assert_eq!(fs::read(outside.join("keep.txt")).unwrap(), b"user data");
 }

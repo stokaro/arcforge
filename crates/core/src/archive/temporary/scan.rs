@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::fs::{Dir, OpenOptions};
 
-use super::copy::{CopyRecord, CopyState, PAYLOAD_DIR, RECORD_FILE, compare};
+use super::copy::{CopyRecord, CopyState, Naming, PAYLOAD_DIR, RECORD_FILE, compare, place_new};
+use super::folder::FOLDER_PREFIX;
 use super::session::{
     APPLICATION, COPY_PREFIX, LOCK_FILE, MARKER_FILE, Marker, SESSION_PREFIX, Session,
 };
@@ -32,6 +33,10 @@ pub struct ScanLimits {
     /// Bytes read to compare copies with their recorded SHA-256.
     pub hash_bytes: u64,
     pub time: Duration,
+    /// How long a spool folder of an earlier build must have been
+    /// unchanged before it counts as stale. Those folders have no lock, so
+    /// a running process cannot be told apart from one that ended.
+    pub spool_age: Duration,
 }
 
 impl Default for ScanLimits {
@@ -44,6 +49,7 @@ impl Default for ScanLimits {
             record_bytes: 64 * 1024,
             hash_bytes: 1024 * 1024 * 1024,
             time: Duration::from_secs(10),
+            spool_age: Duration::from_secs(24 * 60 * 60),
         }
     }
 }
@@ -64,6 +70,8 @@ pub struct RecoveryScan {
     pub unrelated: usize,
     /// Links, never followed.
     pub links: usize,
+    /// Spool folders an earlier build left beside the recovery root.
+    pub spools: Option<StaleSpools>,
     /// A limit stopped the scan; what it did not examine is untouched.
     pub incomplete: bool,
     /// Failures to remove what was not needed. They name no file of an
@@ -114,6 +122,9 @@ pub struct AbandonedSession {
     /// When it started, in milliseconds since the Unix epoch.
     pub started: u64,
     pub copies: Vec<FoundCopy>,
+    /// Private folders of other components, such as spools. They hold no
+    /// work of the user and are deleted, never recovered.
+    pub work_folders: usize,
 }
 
 /// The outcome of [`AbandonedSession::recover_into`].
@@ -207,7 +218,9 @@ impl Session {
                 break;
             }
             match examine(self, name, id, &user, limits, &mut hash_budget, &expired) {
-                Examined::Abandoned(session) if session.copies.is_empty() => {
+                Examined::Abandoned(session)
+                    if session.copies.is_empty() && session.work_folders == 0 =>
+                {
                     match session.discard() {
                         Ok(()) => scan.cleared += 1,
                         Err(problem) => scan.problems.push(problem),
@@ -219,6 +232,9 @@ impl Session {
                 Examined::Unrelated => scan.unrelated += 1,
                 Examined::Unexamined => scan.incomplete = true,
             }
+        }
+        if !scan.incomplete {
+            stale_spools(self.root(), limits, &expired, &mut scan);
         }
         scan
     }
@@ -305,6 +321,7 @@ fn examine(
         return Examined::Unexamined;
     };
     let mut copies = Vec::new();
+    let mut work_folders = 0;
     for (index, entry) in entries.enumerate() {
         if index >= limits.entries || copies.len() >= limits.copies || expired() {
             return Examined::Unexamined;
@@ -313,6 +330,19 @@ fn examine(
             return Examined::Unexamined;
         };
         let file_name = entry.file_name();
+        if let Some(name) = file_name
+            .to_str()
+            .filter(|name| name.starts_with(FOLDER_PREFIX))
+        {
+            match dir.symlink_metadata(name) {
+                Ok(metadata) if metadata.is_dir() && !private::is_link(&metadata) => {
+                    work_folders += 1;
+                }
+                Ok(_) => {}
+                Err(_) => return Examined::Unexamined,
+            }
+            continue;
+        }
         let Some(directory) = file_name
             .to_str()
             .filter(|name| name.starts_with(COPY_PREFIX))
@@ -343,6 +373,7 @@ fn examine(
         pid: marker.pid,
         started: marker.started,
         copies,
+        work_folders,
     })
 }
 
@@ -604,67 +635,191 @@ fn recover_one(
         ));
     }
     let source = session_path.join(&copy.directory).join(&copy.payload);
-    let name = copy
-        .payload
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "it has no name"))?;
-    for attempt in 0..100 {
-        let target = folder.join(recovered_name(name, attempt));
-        // A hard link never replaces a file; across volumes the bytes are
-        // copied into a file created only if the name is free.
-        let placed = match std::fs::hard_link(&source, &target) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(_) => copy_exclusive(&copy_folder, &copy.payload, &target),
-            Ok(()) => Ok(()),
-        };
-        match placed {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-            Ok(()) => {
-                copy_folder.remove_file(&copy.payload)?;
-                return Ok(target);
+    place_new(
+        &copy_folder,
+        &copy.payload,
+        &source,
+        folder,
+        Naming::Recovered,
+    )
+}
+
+const SPOOL_PREFIX: &str = "arcforge-spool-";
+
+/// Spool folders that builds before the session folder wrote beside the
+/// recovery root, `arcforge-spool-<24 hex digits>`, each with the private
+/// copy of an archive opened inside another archive. They may hold
+/// decrypted data and their file names may come from an encrypted
+/// archive, so they are counted and never named.
+#[derive(Debug)]
+pub struct StaleSpools {
+    parent: Dir,
+    folders: Vec<String>,
+    bytes: u64,
+}
+
+impl StaleSpools {
+    pub fn len(&self) -> usize {
+        self.folders.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.folders.is_empty()
+    }
+
+    /// The bytes their files take.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// Delete the folders. Each is opened again without following a link
+    /// and checked to belong to this user; only its regular files and then
+    /// the empty folder are removed. Returns what could not be removed.
+    pub fn discard(self) -> Vec<String> {
+        let mut failed = Vec::new();
+        for name in &self.folders {
+            if let Err(error) = discard_spool(&self.parent, name) {
+                failed.push(format!("a spool folder could not be removed: {error}"));
             }
         }
+        failed
     }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "every recovered name is taken",
-    ))
 }
 
-fn copy_exclusive(folder: &Dir, payload: &Path, target: &Path) -> io::Result<()> {
-    let mut input = folder
-        .open_with(
-            payload,
-            OpenOptions::new().read(true).follow(FollowSymlinks::No),
-        )?
-        .into_std();
-    let mut output = std::fs::File::create_new(target)?;
-    let copied = io::copy(&mut input, &mut output).and_then(|_| crate::durable::sync_all(&output));
-    if let Err(error) = copied {
-        drop(output);
-        let _ = std::fs::remove_file(target);
-        return Err(error);
+fn discard_spool(parent: &Dir, name: &str) -> io::Result<()> {
+    let folder = parent.open_dir_nofollow(name)?;
+    if !private::owned(&folder)? {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "it now belongs to another user",
+        ));
     }
-    Ok(())
+    for entry in folder.entries()? {
+        let entry = entry?;
+        let file_name = entry.file_name();
+        let metadata = folder.symlink_metadata(&file_name)?;
+        if private::is_link(&metadata) || !metadata.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "it now holds something other than files",
+            ));
+        }
+        folder.remove_file(&file_name)?;
+    }
+    drop(folder);
+    parent.remove_dir(name)
 }
 
-/// `notes.txt`, then `notes (recovered).txt`, `notes (recovered 2).txt`.
-fn recovered_name(name: &std::ffi::OsStr, attempt: usize) -> std::ffi::OsString {
-    if attempt == 0 {
-        return name.to_owned();
+fn spool_name(name: &str) -> bool {
+    name.strip_prefix(SPOOL_PREFIX).is_some_and(|id| {
+        id.len() == 24
+            && id
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+/// Find stale spool folders beside `root`: plain folders of this user, with
+/// only a few regular files and nothing else, unchanged for
+/// [`ScanLimits::spool_age`]. A link, another user's folder and anything
+/// else is left alone.
+fn stale_spools(
+    root: &Path,
+    limits: &ScanLimits,
+    expired: &dyn Fn() -> bool,
+    scan: &mut RecoveryScan,
+) {
+    const FILES: usize = 16;
+    let Some(parent_path) = root.parent() else {
+        return;
+    };
+    let Ok(parent) = Dir::open_ambient_dir(parent_path, cap_std::ambient_authority()) else {
+        return;
+    };
+    let Ok(entries) = parent.entries() else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    let mut folders = Vec::new();
+    let mut bytes = 0_u64;
+    for (index, entry) in entries.enumerate() {
+        if index >= limits.entries || expired() {
+            scan.incomplete = true;
+            break;
+        }
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let file_name = entry.file_name();
+        let Some(name) = file_name.to_str().filter(|name| spool_name(name)) else {
+            continue;
+        };
+        match parent.symlink_metadata(name) {
+            Ok(metadata) if private::is_link(&metadata) => {
+                scan.links += 1;
+                continue;
+            }
+            Ok(metadata) if metadata.is_dir() => {}
+            _ => {
+                scan.unrelated += 1;
+                continue;
+            }
+        }
+        let Ok(folder) = parent.open_dir_nofollow(name) else {
+            scan.unrelated += 1;
+            continue;
+        };
+        match private::owned(&folder) {
+            Ok(true) => {}
+            Ok(false) => {
+                scan.foreign += 1;
+                continue;
+            }
+            Err(_) => {
+                scan.unrelated += 1;
+                continue;
+            }
+        }
+        let Some((newest, size)) = spool_contents(&folder, FILES) else {
+            scan.unrelated += 1;
+            continue;
+        };
+        if now
+            .duration_since(newest)
+            .is_ok_and(|age| age >= limits.spool_age)
+        {
+            folders.push(name.to_owned());
+            bytes = bytes.saturating_add(size);
+        } else {
+            // Possibly in use by a running build without a session lock.
+            scan.active += 1;
+        }
     }
-    let path = Path::new(name);
-    let stem = path.file_stem().unwrap_or(name);
-    let mut renamed = stem.to_owned();
-    renamed.push(if attempt == 1 {
-        " (recovered)".to_owned()
-    } else {
-        format!(" (recovered {attempt})")
-    });
-    if let Some(extension) = path.extension() {
-        renamed.push(".");
-        renamed.push(extension);
+    if !folders.is_empty() {
+        scan.spools = Some(StaleSpools {
+            parent,
+            folders,
+            bytes,
+        });
     }
-    renamed
+}
+
+/// The newest modification time of a spool folder and its files, and their
+/// size; `None` when it holds anything but up to `limit` regular files.
+fn spool_contents(folder: &Dir, limit: usize) -> Option<(std::time::SystemTime, u64)> {
+    let mut newest = folder.dir_metadata().ok()?.modified().ok()?.into_std();
+    let mut size = 0_u64;
+    for (index, entry) in folder.entries().ok()?.enumerate() {
+        if index >= limit {
+            return None;
+        }
+        let entry = entry.ok()?;
+        let metadata = folder.symlink_metadata(entry.file_name()).ok()?;
+        if private::is_link(&metadata) || !metadata.is_file() {
+            return None;
+        }
+        newest = newest.max(metadata.modified().ok()?.into_std());
+        size = size.saturating_add(metadata.len());
+    }
+    Some((newest, size))
 }
