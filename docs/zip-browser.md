@@ -1017,7 +1017,7 @@ These limits remain:
 - The window or dictionary of a stream decoder, at most 256 MiB. A header asks for it before any data is read, so a few bytes could otherwise reserve gigabytes.
 - The memory of a 7z decoder: a payload dictionary of at most 128 MiB, and a header of at most 128 MiB when the user opens the archive and 2 MiB for background work.
 - Path depth (64 components) and length (4,096 bytes, 255 per component) for extraction and staged names. No supported file system takes longer paths.
-- Free space: extraction, a private copy and the stage of a ZIP, TAR or 7z write keep 256 MiB free, or a twentieth of a volume under 5 GiB.
+- Free space: extraction, a private copy, the stage of a ZIP, TAR or 7z write, every RAR write (a new archive, a volume set and the stage of an edit) and the parts of a split or the file a join writes keep 256 MiB free, or a twentieth of a volume under 5 GiB.
 - Cycle checks in the structures the work walks, such as the B-tree of a Finder `.DS_Store` in the cleanup review: a node seen twice ends the walk instead of repeating it forever.
 - Background work the user is not waiting for keeps its short budget: the automatic preview, folder scans in the sidebar and format detection. Nothing shows its progress or offers to stop it.
 - A ZIP create or save keeps a write profile the user chose. The default, No Limits, has no entry, size, read or time limit. Standard refuses more than 100,000 entries; Large Archives has no entry count and keeps its byte and time limits. `arcforge-cli` chooses one with `--zip-write-limits`, and a limit flag changes one value of it.
