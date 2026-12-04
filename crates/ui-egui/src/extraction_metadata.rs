@@ -73,11 +73,11 @@ impl Review {
                     None,
                     vec![
                         AlertAction {
-                            label: "Extract",
+                            label: "Extract".into(),
                             access_key: 'E',
                         },
                         AlertAction {
-                            label: "Review Metadata…",
+                            label: "Review Metadata…".into(),
                             access_key: 'M',
                         },
                     ],
@@ -171,7 +171,7 @@ impl Preview {
             let _ = write!(detail, "\n\n{}", policy.summary);
         }
         let mut actions = vec![AlertAction {
-            label: "Extract with Metadata",
+            label: "Extract with Metadata".into(),
             access_key: 'E',
         }];
         let pages = self.pages(scroll);
@@ -179,12 +179,12 @@ impl Preview {
             let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
             actions.push(if self.page + 1 == pages {
                 AlertAction {
-                    label: "First Page",
+                    label: "First Page".into(),
                     access_key: 'F',
                 }
             } else {
                 AlertAction {
-                    label: "Next Page",
+                    label: "Next Page".into(),
                     access_key: 'N',
                 }
             });

@@ -186,7 +186,7 @@ impl Review {
             }
         }
         let mut actions = vec![AlertAction {
-            label: action,
+            label: action.into(),
             access_key: action.chars().next().unwrap_or('S'),
         }];
         let pages = self.pages_with_path_rows(scroll, path_rows.len());
@@ -194,12 +194,12 @@ impl Review {
             let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
             actions.push(if self.page + 1 == pages {
                 AlertAction {
-                    label: "First Page",
+                    label: "First Page".into(),
                     access_key: 'F',
                 }
             } else {
                 AlertAction {
-                    label: "Next Page",
+                    label: "Next Page".into(),
                     access_key: 'N',
                 }
             });

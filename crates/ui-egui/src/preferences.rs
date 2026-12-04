@@ -204,7 +204,7 @@ fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
         detail: "This removes ArcForge’s saved appearance, panes, view preferences and custom Favorites. Archives and settings owned by newer versions are not removed.".into(),
         details: None,
         actions: vec![AlertAction {
-            label: "Reset Settings",
+            label: "Reset Settings".into(),
             access_key: 'R',
         }],
         close_requested: None,
@@ -249,14 +249,14 @@ pub(super) fn write_limits_alert(
         ZipWriteProfile::Standard => (
             ZipWriteProfile::LargeArchives,
             AlertAction {
-                label: "Use Large Archives",
+                label: "Use Large Archives".into(),
                 access_key: 'L',
             },
         ),
         ZipWriteProfile::LargeArchives => (
             ZipWriteProfile::Standard,
             AlertAction {
-                label: "Use Standard",
+                label: "Use Standard".into(),
                 access_key: 'S',
             },
         ),

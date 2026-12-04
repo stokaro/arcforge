@@ -106,8 +106,12 @@ fn failed_open_with(
     (fixture, workspace, alert)
 }
 
-fn labels(alert: &crate::NativeAlert) -> Vec<&'static str> {
-    alert.actions.iter().map(|action| action.label).collect()
+fn labels(alert: &crate::NativeAlert) -> Vec<String> {
+    alert
+        .actions
+        .iter()
+        .map(|action| action.label.to_string())
+        .collect()
 }
 
 /// The fixture ZIP cut off before its central directory.
@@ -417,7 +421,7 @@ fn show_in_the_file_manager_reveals_the_file() {
 
 /// An image with a ZIP appended is not opened by guessing: the alert
 /// offers the ZIP, which then opens read-only with where it came from in
-/// Info (#53).
+/// Info, and the image's application (#53).
 #[test]
 fn a_file_with_an_archive_inside_offers_open_as_and_opens_it_read_only() {
     let context = egui::Context::default();
@@ -429,16 +433,18 @@ fn a_file_with_an_archive_inside_offers_open_as_and_opens_it_read_only() {
     let alert = alert.expect("an alert");
     assert_eq!(alert.question, "“fixture.zip” has an archive inside it.");
     assert!(alert.detail.contains("(zip@700)"), "{}", alert.detail);
+    // The image's own application still opens it as the image it starts
+    // as.
     assert_eq!(
         labels(&alert),
-        ["Open as ZIP", FailureAction::Reveal.label()]
+        ["Open as ZIP", FailureAction::OpenInDefaultApp.label()]
     );
     assert!(workspace.document.is_none());
 
     let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
         panic!("Open As is offered");
     };
-    let action = failed.actions(true, true)[0];
+    let action = failed.actions(true, true).remove(0);
     workspace.answer_open_failure(&failed, Some(action), &context);
     finish_job(&mut workspace);
     let document = workspace.document.as_ref().expect("the ZIP opened");
@@ -465,7 +471,11 @@ fn a_file_with_an_archive_inside_offers_open_as_and_opens_it_read_only() {
     let valid = Fixture::new(b"entry.txt");
     workspace.open(valid.path.clone(), &context);
     finish_job(&mut workspace);
-    workspace.answer_open_failure(&failed, Some(failed.actions(false, false)[0]), &context);
+    workspace.answer_open_failure(
+        &failed,
+        Some(failed.actions(false, false).remove(0)),
+        &context,
+    );
     assert_eq!(
         workspace.status,
         "“fixture.zip” was not opened: another archive was opened."
@@ -474,4 +484,238 @@ fn a_file_with_an_archive_inside_offers_open_as_and_opens_it_read_only() {
         workspace.document.as_ref().unwrap().snapshot.path(),
         valid.path
     );
+}
+
+/// Each way to read a file has its own button, and two of one format say
+/// where each starts, so no two read alike (#53).
+#[test]
+fn every_interpretation_has_a_button_that_reads_unlike_the_others() {
+    use crate::open_failure::{needs_review_sheet, open_as_labels};
+    let places = [("ZIP", 100), ("RAR", 2_000), ("ZIP", 1_234_567), ("", 9)];
+    assert_eq!(
+        open_as_labels(&places, false),
+        [
+            "Open as ZIP at Byte 100",
+            "Open as RAR",
+            "Open as ZIP at Byte 1,234,567",
+            "Open as Archive"
+        ]
+    );
+    assert_eq!(
+        open_as_labels(&places, true),
+        [
+            "Open as ZIP at byte 100",
+            "Open as RAR",
+            "Open as ZIP at byte 1,234,567",
+            "Open as archive"
+        ]
+    );
+    // rfd's AppKit alert has room for two buttons beside Cancel; more go
+    // to the shell's NSAlert sheet. A shell presenter, as on Windows and
+    // Linux, shows any number itself.
+    assert!(!needs_review_sheet(false, true, 2));
+    assert!(needs_review_sheet(false, true, 3));
+    assert!(!needs_review_sheet(true, true, 3));
+    assert!(!needs_review_sheet(false, false, 3));
+}
+
+/// A program followed by a RAR and then a ZIP, and the ZIP's offset.
+fn program_with_rar_and_zip(fixture: &Fixture) -> (Vec<u8>, u64) {
+    use arcforge_core::archive::rar::{RarVersion, RarWriteOptions};
+    use arcforge_core::archive::{
+        CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive,
+        plan_new_archive_inputs,
+    };
+    let input = fixture.directory.join("in-rar.txt");
+    fs::write(&input, b"from the RAR").unwrap();
+    let rar = fixture.directory.join("inner.rar");
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(&[input], &InputLimits::default(), &cancel).unwrap();
+    create_archive(
+        &inputs,
+        &rar,
+        &CreateOptions {
+            format: CreateFormat::Rar(RarWriteOptions {
+                version: RarVersion::Rar5,
+                level: 1,
+                solid: false,
+            }),
+            ..CreateOptions::default()
+        },
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let mut bytes = b"MZ\x90\0".to_vec();
+    bytes.resize(4096, 0);
+    bytes.extend_from_slice(&fs::read(&rar).unwrap());
+    let zip = bytes.len() as u64;
+    bytes.extend_from_slice(&stored_zip_entries(&[(b"in-zip.txt", b"from the ZIP")]));
+    (bytes, zip)
+}
+
+fn current_interpretation(workspace: &ArchiveWorkspace) -> String {
+    let document = workspace.document.as_ref().expect("an open document");
+    let location = document.snapshot.location.as_ref().expect("a location");
+    location.current().unwrap().interpretation.id.clone()
+}
+
+/// Neither archive after a program opens by default; each has a button.
+/// The one that opened offers the other with File > Open As and in the
+/// Info card's context menu, and a choice made for an earlier document
+/// changes nothing (#53).
+#[test]
+fn open_as_offers_each_archive_and_reopens_the_file_as_another() {
+    let context = egui::Context::default();
+    let scratch = Fixture::new(b"entry.txt");
+    let (bytes, zip_offset) = program_with_rar_and_zip(&scratch);
+    let zip_id = format!("zip@{zip_offset}");
+    let (fixture, mut workspace, alert) =
+        failed_open(&bytes, Some(Arc::new(Shown::default())), &context);
+    let alert = alert.expect("an alert");
+    assert_eq!(labels(&alert), ["Open as RAR", "Open as ZIP"]);
+    let keys: Vec<_> = alert
+        .actions
+        .iter()
+        .map(|action| action.access_key)
+        .collect();
+    assert_eq!(keys, ['R', 'Z']);
+    assert!(!workspace.toolbar_state().can_open_as);
+
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    let open_zip = failed.actions(true, true).remove(1);
+    workspace.answer_open_failure(&failed, Some(open_zip), &context);
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), zip_id);
+    let rows = crate::location_rows(&workspace.document.as_ref().unwrap().snapshot);
+    assert!(
+        rows.contains(&("Can also open as", "RAR archive at byte 4,096".to_owned())),
+        "{rows:?}"
+    );
+    assert!(workspace.toolbar_state().can_open_as);
+    let menu = workspace.open_as_menu();
+    let [
+        crate::MenuEntry::Item {
+            title,
+            enabled: true,
+            command,
+            ..
+        },
+    ] = menu.as_slice()
+    else {
+        panic!("{menu:?}");
+    };
+    assert_eq!(title, "Open as RAR");
+    assert_eq!(
+        *command,
+        crate::MenuCommand::Workspace(WorkspaceCommand::OpenAsInterpretation("rar@4096".into()))
+    );
+
+    // File > Open As asks with the same buttons.
+    workspace.dispatch_command(WorkspaceCommand::OpenAs, &context);
+    let alert = workspace.open_failure_alert().expect("Open As asks");
+    assert_eq!(alert.question, "Open “fixture.zip” another way?");
+    assert!(
+        alert.detail.contains("RAR archive at byte 4,096"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(labels(&alert), ["Open as RAR"]);
+    let Some(Pending::Ask(offer)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    workspace.answer_open_failure(&offer, Some(offer.actions(true, true).remove(0)), &context);
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), "rar@4096");
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.entries.len(),
+        1
+    );
+
+    // The Info card's item opens the other one at once.
+    workspace.dispatch_command(
+        WorkspaceCommand::OpenAsInterpretation(zip_id.clone()),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), zip_id);
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+
+    // An answer after another archive opened leaves that archive alone.
+    workspace.dispatch_command(WorkspaceCommand::OpenAs, &context);
+    let Some(Pending::Ask(offer)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    let other = Fixture::new(b"entry.txt");
+    workspace.open(other.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.answer_open_failure(
+        &offer,
+        Some(offer.actions(false, false).remove(0)),
+        &context,
+    );
+    assert_eq!(
+        workspace.status,
+        "“fixture.zip” was not opened again: another archive was opened."
+    );
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.path
+    );
+    // A ZIP that starts its file has no other reading.
+    assert!(!workspace.toolbar_state().can_open_as);
+    assert!(workspace.open_as_menu().is_empty());
+}
+
+/// A secondary click on the Info card of a file that can be read another
+/// way shows Open As as a native context menu (#53).
+#[test]
+fn the_info_card_menu_offers_the_other_interpretations() {
+    let context = egui::Context::default();
+    let scratch = Fixture::new(b"entry.txt");
+    let (bytes, _) = program_with_rar_and_zip(&scratch);
+    let (_fixture, mut workspace, _) = failed_open(&bytes, None, &context);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    workspace.answer_open_failure(
+        &failed,
+        Some(failed.actions(false, false).remove(0)),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), "rar@4096");
+    // The Info tab, as Windows, GNOME and the macOS window with its
+    // toolbar show it.
+    workspace.native_toolbar_attached = true;
+    workspace.native_inspector_in_titlebar = false;
+    workspace.set_native_context_menus(true);
+    workspace.inspector_tab = 1;
+    let size = egui::vec2(1300.0, 900.0);
+    let mut output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    for frame_index in 1..4 {
+        output = native_workspace_frame(&context, &mut workspace, size, frame_index, vec![]);
+    }
+    let (row, _) = painted_text_rect(&output, "Can also open as").expect("the location row");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        row.center(),
+        egui::PointerButton::Secondary,
+        4,
+    );
+    let menu = workspace.take_context_menu().expect("a native menu");
+    let titles: Vec<_> = menu
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            crate::MenuEntry::Item { title, .. } => Some(title.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles, ["Open as ZIP"]);
 }

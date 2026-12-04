@@ -132,6 +132,11 @@ pub enum WorkspaceCommand {
     NewArchive,
     OpenArchive,
     OpenByPath,
+    /// File > Open As: ask which other interpretation of the open file to
+    /// open (#53).
+    OpenAs,
+    /// Open the open file again as this interpretation, by its ID.
+    OpenAsInterpretation(String),
     OpenSettings,
     OpenToolbarSettings,
     ShowCommandAvailability,
@@ -230,6 +235,9 @@ pub struct ToolbarState {
     pub can_save: bool,
     pub can_save_as: bool,
     pub can_reopen: bool,
+    /// The open file can be read another way, and the document can be
+    /// replaced: it has no staged changes and nothing is running.
+    pub can_open_as: bool,
     pub can_filename_encoding: bool,
     pub can_cleanup: bool,
     pub can_convert_filenames: bool,
@@ -1081,6 +1089,17 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::ReplaceArchive),
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
             can_reopen: has_archive && idle && (dirty || self.source_changed),
+            can_open_as: has_archive
+                && idle
+                && !dirty
+                && self.document.as_ref().is_some_and(|document| {
+                    document
+                        .snapshot
+                        .location
+                        .as_ref()
+                        .and_then(arcforge_core::archive::source::SourceLocation::current)
+                        .is_some_and(|layer| !layer.alternatives.is_empty())
+                }),
             can_filename_encoding: ready && supports(ArchiveCapability::ReinterpretNames),
             can_cleanup: ready
                 && supports(ArchiveCapability::Delete)
@@ -1659,6 +1678,16 @@ impl ArchiveWorkspace {
                 self.drawn_menu = None;
                 self.open_path_dialog.fallback = false;
                 self.show_open_path = true;
+            }
+            WorkspaceCommand::OpenAs => self.offer_open_as(),
+            WorkspaceCommand::OpenAsInterpretation(id) => {
+                if let Some(path) = self
+                    .document
+                    .as_ref()
+                    .map(|document| document.snapshot.path().to_owned())
+                {
+                    self.reopen_as(&path, self.generation, id, context);
+                }
             }
             WorkspaceCommand::ShowCommandAvailability => self.show_commands = true,
             WorkspaceCommand::OpenSettings | WorkspaceCommand::OpenToolbarSettings
@@ -5520,6 +5549,16 @@ impl ArchiveWorkspace {
         });
         if ui
             .add_enabled(
+                self.toolbar_state().can_open_as,
+                egui::Button::new("Open as…"),
+            )
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::OpenAs, ui.ctx());
+            ui.close();
+        }
+        if ui
+            .add_enabled(
                 self.toolbar_state().can_reopen,
                 egui::Button::new("Revert to Saved"),
             )
@@ -7637,7 +7676,10 @@ impl ArchiveWorkspace {
                                 };
                                 (detail.label, value)
                             }));
-                            macos_inspector_card(ui, &rows);
+                            let card = macos_inspector_card(ui, &rows);
+                            // Its context menu opens the file another way
+                            // when Info lists "Can also open as" (#53).
+                            self.info_card_context_menu(ui, card);
                             // The card truncates; why saving is off gets
                             // its own wrapped line below it.
                             if let Some(reason) =
@@ -10743,17 +10785,19 @@ fn file_preview_floor(ui: &egui::Ui) -> f32 {
     (summary + FILE_PREVIEW_FLOOR_LINES * line + bar).max(88.0)
 }
 
-fn macos_inspector_card<S: AsRef<str>>(ui: &mut egui::Ui, rows: &[(S, String)]) {
-    macos_inspector_card_with_height(ui, rows, MACOS_PROPERTY_ROW_HEIGHT);
+/// Paint `rows` as a grouped card and return where it is, or nothing for no
+/// rows.
+fn macos_inspector_card<S: AsRef<str>>(ui: &mut egui::Ui, rows: &[(S, String)]) -> egui::Rect {
+    macos_inspector_card_with_height(ui, rows, MACOS_PROPERTY_ROW_HEIGHT)
 }
 
 fn macos_inspector_card_with_height<S: AsRef<str>>(
     ui: &mut egui::Ui,
     rows: &[(S, String)],
     row_height: f32,
-) {
+) -> egui::Rect {
     if rows.is_empty() {
-        return;
+        return egui::Rect::NOTHING;
     }
     const HORIZONTAL_INSET: f32 = 16.0;
     let width = ui.available_width();
@@ -10818,6 +10862,7 @@ fn macos_inspector_card_with_height<S: AsRef<str>>(
             );
         }
     }
+    rect
 }
 
 fn inspector_property(ui: &mut egui::Ui, name: &str, value: &str) {

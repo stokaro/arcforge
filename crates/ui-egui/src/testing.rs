@@ -216,7 +216,7 @@ pub(super) fn finding(
                 .map(|entry| entry.entry_id)
                 .collect::<Vec<_>>(),
             Some(AlertAction {
-                label: label("Select Damaged Entries", "Select damaged entries"),
+                label: label("Select Damaged Entries", "Select damaged entries").into(),
                 access_key: 'S',
             }),
         ),
@@ -233,7 +233,7 @@ pub(super) fn finding(
                 .map(|entry| entry.entry_id)
                 .collect::<Vec<_>>(),
             Some(AlertAction {
-                label: label("Select Unchecked Entries", "Select unchecked entries"),
+                label: label("Select Unchecked Entries", "Select unchecked entries").into(),
                 access_key: 'S',
             }),
         ),

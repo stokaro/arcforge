@@ -557,20 +557,20 @@ pub struct ReadyInputAlert {
     /// "question", "warning" or "error": the icon the platform may show.
     pub kind: &'static str,
     /// The button Return chooses: Cancel when the choice loses data.
-    pub default_button: &'static str,
+    pub default_button: String,
 }
 
 impl From<super::NativeAlert> for ReadyInputAlert {
     fn from(alert: super::NativeAlert) -> Self {
         Self {
-            default_button: alert.default_label(),
+            default_button: alert.default_label().into_owned(),
             question: alert.question,
             detail: alert.detail,
             details: alert.details,
             actions: alert
                 .actions
                 .iter()
-                .map(|action| action.label.to_owned())
+                .map(|action| action.label.to_string())
                 .collect(),
             kind: alert_kind(alert.kind),
         }
@@ -1903,7 +1903,7 @@ impl ArchiveWorkspace {
             actions: alert
                 .actions
                 .iter()
-                .map(|action| action.label.to_owned())
+                .map(|action| action.label.to_string())
                 .collect(),
             details: alert.details.is_some(),
             status: self.status.clone(),
@@ -2002,7 +2002,8 @@ impl ArchiveWorkspace {
         };
         if alert.question != "ZIP Write Limits"
             || !alert.detail.contains("Active · Standard")
-            || alert.actions.first().map(|action| action.label) != Some("Use Large Archives")
+            || alert.actions.first().map(|action| action.label.as_ref())
+                != Some("Use Large Archives")
         {
             return Err("ZIP Write Limits capture has the wrong active profile or action".into());
         }
@@ -2316,7 +2317,7 @@ impl ArchiveWorkspace {
             actions: alert
                 .actions
                 .iter()
-                .map(|action| action.label.to_owned())
+                .map(|action| action.label.to_string())
                 .collect(),
             details: alert.details,
             kind: alert_kind(alert.kind),

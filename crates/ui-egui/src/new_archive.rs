@@ -708,7 +708,7 @@ impl NewArchive {
                 actions: actions
                     .iter()
                     .map(|(label, access_key, _)| AlertAction {
-                        label,
+                        label: (*label).into(),
                         access_key: *access_key,
                     })
                     .collect(),
@@ -1791,7 +1791,7 @@ mod tests {
             alert
                 .actions
                 .iter()
-                .map(|action| action.label)
+                .map(|action| action.label.to_string())
                 .collect::<Vec<_>>()
         };
         assert_eq!(
@@ -1832,7 +1832,11 @@ mod tests {
         // A stream stores no time or permissions, so the row shows neither,
         // and a stream has no per-input layout.
         assert_eq!(review.details.as_deref(), Some("notes.txt"));
-        assert!(!names(&workspace).contains(&"One ZIP per Input…"));
+        assert!(
+            !names(&workspace)
+                .iter()
+                .any(|name| name == "One ZIP per Input…")
+        );
         assert_eq!(
             creation.stream_destination(),
             Some((StreamFormat::Xz, "notes.txt.xz".into()))
@@ -1883,7 +1887,11 @@ mod tests {
         assert!(!creation.planned_unlimited);
         assert!(creation.step == Step::Review);
         choose(&mut workspace, &context, "Compression Options…");
-        assert!(!names(&workspace).contains(&"Single-File Formats…"));
+        assert!(
+            !names(&workspace)
+                .iter()
+                .any(|name| name == "Single-File Formats…")
+        );
     }
 
     #[test]
@@ -1941,7 +1949,7 @@ mod tests {
             alert
                 .actions
                 .iter()
-                .map(|action| action.label)
+                .map(|action| action.label.to_string())
                 .collect::<Vec<_>>()
         };
         workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
@@ -2018,7 +2026,11 @@ mod tests {
         );
         assert!(review.detail.contains(RAR_CREATE_POLICY.summary));
         assert!(matches!(review.kind, AlertKind::Warning));
-        assert!(!names(&workspace).contains(&"One ZIP per Input…"));
+        assert!(
+            !names(&workspace)
+                .iter()
+                .any(|name| name == "One ZIP per Input…")
+        );
         assert_eq!(
             creation.destination_panel(),
             (
@@ -2128,10 +2140,10 @@ mod tests {
             alert
                 .actions
                 .iter()
-                .map(|action| action.label)
+                .map(|action| action.label.to_string())
                 .collect::<Vec<_>>()
         };
-        assert!(!names(&workspace).contains(&"Password…"));
+        assert!(!names(&workspace).iter().any(|name| name == "Password…"));
         choose(&mut workspace, &context, "Compression Options…");
         choose(&mut workspace, &context, "RAR Archive…");
         choose(&mut workspace, &context, "RAR 5…");

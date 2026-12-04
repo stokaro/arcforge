@@ -413,6 +413,7 @@ enum Action {
     FoldersFirst,
     OpenSelectedFolder,
     GoToEnclosingFolder,
+    OpenAs,
 }
 
 impl Action {
@@ -495,6 +496,7 @@ impl Action {
             74 => Self::FoldersFirst,
             75 => Self::OpenSelectedFolder,
             76 => Self::GoToEnclosingFolder,
+            77 => Self::OpenAs,
             _ => return None,
         })
     }
@@ -526,6 +528,7 @@ impl Action {
             Self::Save => state.can_save || state.can_save_as,
             Self::SaveAs => state.can_save_as,
             Self::Reopen => state.can_reopen,
+            Self::OpenAs => state.can_open_as,
             Self::FilenameEncoding => state.can_filename_encoding,
             Self::PortableCleanup => state.can_cleanup,
             Self::ConvertFilenamesToUtf8 => state.can_convert_filenames,
@@ -606,6 +609,7 @@ impl Action {
             Self::Save => Command::Save,
             Self::SaveAs => Command::SaveAs,
             Self::Reopen => Command::ReopenArchive,
+            Self::OpenAs => Command::OpenAs,
             Self::FilenameEncoding => Command::FilenameEncoding,
             Self::ConvertFilenamesToUtf8 => Command::ConvertFilenamesToUtf8,
             Self::ExportArchiveCsv => Command::ExportArchiveCsv,
@@ -1613,6 +1617,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&file, "New Archive…", "n", Action::NewArchive);
     target.add_menu_item(&file, "Open…", "o", Action::Open);
     target.add_menu_item(&file, "Open by Path…", "", Action::OpenByPath);
+    // The other ways to read a file whose Info lists "Can also open as".
+    target.add_menu_item(&file, "Open As…", "", Action::OpenAs);
     target.add_menu_item(&file, "Close Archive", "w", Action::Close);
     file.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&file, "Extract All…", "r", Action::ExtractAll);

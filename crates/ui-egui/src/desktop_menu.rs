@@ -780,6 +780,7 @@ impl ArchiveWorkspace {
                 recent,
             ),
             action("Open by path…", state.can_open_by_path, Command::OpenByPath),
+            action("Open as…", state.can_open_as, Command::OpenAs),
             action("Close archive", state.can_close, Command::CloseArchive),
             action("Revert to saved", state.can_reopen, Command::ReopenArchive),
         ];

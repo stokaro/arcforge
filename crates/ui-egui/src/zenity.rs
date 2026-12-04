@@ -102,7 +102,7 @@ fn invocation(alert: &NativeAlert, modern: bool) -> Invocation {
             .iter()
             .enumerate()
             .rev()
-            .map(|(index, action)| (with_mnemonic(action.label, action.access_key), Some(index))),
+            .map(|(index, action)| (with_mnemonic(&action.label, action.access_key), Some(index))),
     );
     let text = if modern {
         alert.detail.to_owned()
@@ -487,7 +487,7 @@ mod tests {
             detail: "2 other entries are intact.".into(),
             details: None,
             actions: vec![crate::AlertAction {
-                label: "Select Damaged Entries",
+                label: "Select Damaged Entries".into(),
                 access_key: 'S',
             }],
             close_requested: None,

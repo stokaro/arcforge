@@ -51,7 +51,11 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
         use arcforge_ui_egui::{AlertKind, Dismiss, NativeAlertAnswer, answer_from_callback};
         answer_from_callback(|answer| {
             let window = parent.window.ok_or("the archive window is unavailable")?;
-            let actions: Vec<_> = alert.actions.iter().map(|action| action.label).collect();
+            let actions: Vec<_> = alert
+                .actions
+                .iter()
+                .map(|action| action.label.as_ref())
+                .collect();
             review_inputs(
                 window,
                 InputReview {
@@ -226,7 +230,7 @@ mod windows_alerts {
             buttons: alert
                 .actions
                 .iter()
-                .map(|action| with_access_key(action.label, action.access_key))
+                .map(|action| with_access_key(&action.label, action.access_key))
                 .collect(),
             cancel: alert.dismiss.label().into(),
             // Return must not lose data: Discard and Revert default to
@@ -584,8 +588,11 @@ impl NativeShell {
                         }
                         arcforge_platform_macos::Command::ResetWorkspaceSettings => {
                             if let Some(alert) = workspace.settings_reset_confirmation() {
-                                let actions: Vec<_> =
-                                    alert.actions.iter().map(|action| action.label).collect();
+                                let actions: Vec<_> = alert
+                                    .actions
+                                    .iter()
+                                    .map(|action| action.label.as_ref())
+                                    .collect();
                                 shell.confirm_settings_reset(
                                     arcforge_platform_macos::InputReview {
                                         heading: &alert.question,
@@ -1345,6 +1352,7 @@ fn workspace_command(
         Native::PortableCleanup => Workspace::PortableCleanup,
         Native::OpenArchive => Workspace::OpenArchive,
         Native::OpenByPath => Workspace::OpenByPath,
+        Native::OpenAs => Workspace::OpenAs,
         Native::OpenSettings => Workspace::OpenSettings,
         Native::ReviewSettingsFilenameFallback {
             generation,
@@ -1496,6 +1504,7 @@ fn native_state(
         can_save: state.can_save,
         can_save_as: state.can_save_as,
         can_reopen: state.can_reopen,
+        can_open_as: state.can_open_as,
         can_filename_encoding: state.can_filename_encoding,
         can_cleanup: state.can_cleanup,
         can_convert_filenames: state.can_convert_filenames,

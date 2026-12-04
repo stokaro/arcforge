@@ -8764,7 +8764,7 @@ fn a_native_alert_asks_the_save_question_and_dont_save_closes() {
         alert
             .actions
             .iter()
-            .map(|action| (action.label, action.access_key))
+            .map(|action| (action.label.as_ref(), action.access_key))
             .collect::<Vec<_>>(),
         [("Save", 'S'), ("Don't Save", 'n')]
     );

@@ -52,6 +52,10 @@ pub enum OpenFailure {
     /// such as an image with a ZIP appended (#53). Open As chooses one.
     InterpretationRequired {
         interpretations: Vec<Interpretation>,
+        /// What the file's start shows, such as "a PNG image", when the
+        /// archive is inside other content. The application for that
+        /// content can open the file as what it starts as.
+        content: Option<&'static str>,
     },
     /// A file the archive needs beside it, such as its next volume, is
     /// missing from the folders it may come from.
@@ -113,7 +117,9 @@ impl OpenFailure {
             Self::WrongPassword {
                 evidence: PasswordEvidence::Checksum,
             } => format!("“{name}” could not be decrypted with this password."),
-            Self::InterpretationRequired { interpretations } if interpretations.len() == 1 => {
+            Self::InterpretationRequired {
+                interpretations, ..
+            } if interpretations.len() == 1 => {
                 format!("“{name}” has an archive inside it.")
             }
             Self::InterpretationRequired { .. } => {
@@ -166,7 +172,9 @@ impl OpenFailure {
                 "Its list of entries cannot be used: {problem}. Entries may still be recovered by scanning the file."
             ),
             Self::Unreadable { reason } => format!("{reason}."),
-            Self::InterpretationRequired { interpretations } => format!(
+            Self::InterpretationRequired {
+                interpretations, ..
+            } => format!(
                 "It can be read as {}. ArcForge does not choose, because the file does not start with an archive it would open by default. Open it as the one you expect.",
                 interpretations
                     .iter()
@@ -229,6 +237,10 @@ impl OpenFailure {
         match self {
             Self::NotArchive {
                 content: Some(content),
+            }
+            | Self::InterpretationRequired {
+                content: Some(content),
+                ..
             } => match *content {
                 "a PDF document" => Some("document.pdf"),
                 "a PNG image" => Some("image.png"),
@@ -315,6 +327,10 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
             interpretations, ..
         } => OpenFailure::InterpretationRequired {
             interpretations: interpretations.clone(),
+            content: match sniff(path).map(|found| found.content) {
+                Ok(Content::Other(content)) => Some(content),
+                _ => None,
+            },
         },
         ArchiveError::MissingSidecar {
             kind,
@@ -827,7 +843,11 @@ mod tests {
                     route: Default::default(),
                 })
                 .collect(),
+            content: Some("a PNG image"),
         };
+        // The image's application can still open an image with a ZIP
+        // appended.
+        assert_eq!(choices(1).type_example(), Some("image.png"));
         assert_eq!(choices(1).exit_code(), 16);
         assert_eq!(
             choices(1).summary("a.png"),

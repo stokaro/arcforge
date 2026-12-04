@@ -477,11 +477,11 @@ impl Question {
             details: None,
             actions: vec![
                 AlertAction {
-                    label: "Keep…",
+                    label: "Keep…".into(),
                     access_key: 'K',
                 },
                 AlertAction {
-                    label: "Delete",
+                    label: "Delete".into(),
                     access_key: 'D',
                 },
             ],
@@ -558,11 +558,11 @@ fn blocked_alert(
         details: None,
         actions: vec![
             AlertAction {
-                label: "Try Again",
+                label: "Try Again".into(),
                 access_key: 'T',
             },
             AlertAction {
-                label: "Quit Anyway",
+                label: "Quit Anyway".into(),
                 access_key: 'Q',
             },
         ],
@@ -589,7 +589,7 @@ fn recovery_alert(
             detail: "They hold private copies of archives that were opened inside other archives, and may hold decrypted data. They hold no changes of yours.".into(),
             details: None,
             actions: vec![AlertAction {
-                label: "Delete",
+                label: "Delete".into(),
                 access_key: 'D',
             }],
             loses_data: false,
@@ -634,11 +634,11 @@ fn recovery_alert(
         details: None,
         actions: vec![
             AlertAction {
-                label: "Recover…",
+                label: "Recover…".into(),
                 access_key: 'R',
             },
             AlertAction {
-                label: "Discard",
+                label: "Discard".into(),
                 access_key: 'D',
             },
         ],

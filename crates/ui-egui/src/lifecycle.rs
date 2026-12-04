@@ -3,6 +3,7 @@
 //! alert. Save continues the transition only after the save succeeds; a
 //! failed or cancelled save, or a cancelled Save panel, keeps the document.
 
+use std::borrow::Cow;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -19,9 +20,11 @@ use super::{ArchiveWorkspace, PickerRepaint, archive_label};
 
 /// A button of a [`NativeAlert`] with the letter a platform may underline as
 /// its access key.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AlertAction {
-    pub label: &'static str,
+    /// Mostly a fixed label; owned where it names something, such as the
+    /// interpretation an Open As button opens.
+    pub label: Cow<'static, str>,
     pub access_key: char,
 }
 
@@ -426,20 +429,20 @@ impl Prompt {
         let actions = match self {
             Self::SaveChanges => vec![
                 AlertAction {
-                    label: SAVE,
+                    label: SAVE.into(),
                     access_key: 'S',
                 },
                 AlertAction {
-                    label: DONT_SAVE,
+                    label: DONT_SAVE.into(),
                     access_key: 'n',
                 },
             ],
             Self::Discard { .. } => vec![AlertAction {
-                label: DISCARD,
+                label: DISCARD.into(),
                 access_key: 'D',
             }],
             Self::Revert { .. } => vec![AlertAction {
-                label: REVERT,
+                label: REVERT.into(),
                 access_key: 'R',
             }],
         };
@@ -851,9 +854,11 @@ impl NativeAlert {
     /// The label of the button Return chooses, as the Windows task dialog
     /// and the GNOME and KDE alerts mark it: Cancel when the choice loses
     /// data, OK after a report, the first action otherwise.
-    pub fn default_label(&self) -> &'static str {
-        self.default_action()
-            .map_or_else(|| self.dismiss.label(), |index| self.actions[index].label)
+    pub fn default_label(&self) -> Cow<'static, str> {
+        self.default_action().map_or_else(
+            || self.dismiss.label().into(),
+            |index| self.actions[index].label.clone(),
+        )
     }
 }
 
@@ -866,7 +871,7 @@ pub(super) fn rfd_buttons(alert: &NativeAlert) -> Option<MessageButtons> {
     let labels: Vec<String> = alert
         .actions
         .iter()
-        .map(|action| action.label.to_owned())
+        .map(|action| action.label.to_string())
         .collect();
     match (alert.dismiss, labels.as_slice()) {
         (Dismiss::Cancel, []) => None,
@@ -890,7 +895,7 @@ pub(super) fn rfd_answer(alert: &NativeAlert, result: &MessageDialogResult) -> N
         MessageDialogResult::Custom(label) => alert
             .actions
             .iter()
-            .position(|action| action.label == label)
+            .position(|action| action.label.as_ref() == label.as_str())
             .map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action),
         MessageDialogResult::Ok | MessageDialogResult::Yes
             if alert.dismiss == Dismiss::Cancel && !alert.actions.is_empty() =>
@@ -951,7 +956,7 @@ mod tests {
             actions: labels
                 .iter()
                 .map(|label| AlertAction {
-                    label,
+                    label: (*label).into(),
                     access_key: 'x',
                 })
                 .collect(),

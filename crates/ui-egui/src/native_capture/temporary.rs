@@ -344,7 +344,7 @@ impl ArchiveWorkspace {
 fn labels(actions: &[crate::lifecycle::AlertAction]) -> Vec<String> {
     actions
         .iter()
-        .map(|action| action.label.to_owned())
+        .map(|action| action.label.clone().into_owned())
         .collect()
 }
 
