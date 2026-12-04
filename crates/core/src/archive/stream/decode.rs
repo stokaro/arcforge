@@ -122,6 +122,10 @@ pub(in crate::archive) struct GzipFields {
     /// The name and the comment were read whole: neither is longer than
     /// the 1024 bytes kept of each.
     pub complete: bool,
+    /// Only the fixed fields were read: the time, the extra flags, the
+    /// operating system and the flags. The header is longer than a facts
+    /// read takes, so its name, comment and extra field are unknown.
+    pub unread: bool,
 }
 
 /// The reader every codec reads from.
@@ -535,7 +539,23 @@ fn gzip_header(input: &mut Input<'_>) -> Result<GzipFields, StreamFailure> {
         text: flags & 0x01 != 0,
         header_crc: flags & 0x02 != 0,
         complete,
+        unread: false,
     })
+}
+
+/// The whole header of the gzip member that starts `file`, however long
+/// its name, comment and extra field are, under the read budget, the
+/// deadline and cancellation. For a stream already decoded, whose header
+/// is known to end; `read_facts` stops after about 70 KB of it.
+pub(in crate::archive) fn read_gzip_header(
+    file: &mut (impl Read + Seek),
+    budget: &DecodeBudget<'_>,
+) -> Result<GzipFields, StreamFailure> {
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| StreamFailure::Io {
+            detail: error.to_string(),
+        })?;
+    gzip_header(&mut Input::new(file, *budget))
 }
 
 fn gzip(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
@@ -1209,12 +1229,22 @@ pub fn read_facts(
                         (header.modified != 0).then_some(i64::from(header.modified));
                     facts.header.gzip = Some(header);
                 }
-                // RFC 1952 sets no length for the name, comment or extra
-                // field. A header longer than the facts read is shown without
-                // them; decoding reads and checks the whole header.
-                Err(StreamFailure::Truncated) if length > cap && head.len() >= 8 => {
+                // RFC 1952 sets no length for the name or the comment. A
+                // header longer than the facts read is shown without them,
+                // and marked unread; decoding reads and checks the whole
+                // header, and a TAR open reads it again once decoded.
+                Err(StreamFailure::Truncated) if length > cap && head.len() >= 10 => {
                     let modified = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
                     facts.stored_modified = (modified != 0).then_some(i64::from(modified));
+                    facts.header.gzip = Some(GzipFields {
+                        modified,
+                        xfl: head[8],
+                        os: head[9],
+                        text: head[3] & 0x01 != 0,
+                        header_crc: head[3] & 0x02 != 0,
+                        unread: true,
+                        ..GzipFields::default()
+                    });
                 }
                 Err(failure) => return Err(failure),
             }

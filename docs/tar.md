@@ -235,7 +235,13 @@ desktop's save alert and in the CLI's `--dry-run` (text and JSON
 or Zstandard frames written as one, XZ blocks written as one, Zstandard
 skippable frames, XZ filters other than LZMA2, a larger dictionary, a zlib window under 32 KiB, a
 Zstandard content size, and a Zstandard window other than the writer's
-128 KiB. XZ, lzip and Zstandard do not record their level, so the save uses
+128 KiB. A header the open could not read is a change too: the save cannot
+keep what it does not know. A gzip header whose name or comment runs past
+the first 70 KB the open reads is read whole once the open has decoded the
+stream, so the save keeps its extra field and time. A first XZ block header in a later stream (after
+an empty one), an XZ index over 1 MiB, and a first Zstandard frame after a
+skippable frame, as pzstd writes, are listed as unknown. XZ, lzip and
+Zstandard do not record their level, so the save uses
 the format's default (XZ and lzip 6 with the source's dictionary, Zstandard
 1). The stage is read back before
 it is published: every copied member's header must equal the source's, every

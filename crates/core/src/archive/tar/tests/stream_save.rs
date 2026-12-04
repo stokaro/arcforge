@@ -15,7 +15,8 @@ use super::super::super::{
     Publication, Renames, RewriteMetadataPreview, SaveTarget, StreamLimits, Utf8Conversions,
     preview_archive_rewrite, save_archive,
 };
-use super::super::recompress::written_header;
+use super::super::recompress::{StreamPlan, written_header};
+use super::super::session::Outer;
 use super::fixtures::{Folder, Magic, Raw, open};
 
 static NO_CONVERSIONS: Utf8Conversions = Utf8Conversions::new();
@@ -153,6 +154,7 @@ fn gzip_header() -> GzipFields {
         text: false,
         header_crc: false,
         complete: true,
+        unread: false,
     }
 }
 
@@ -252,8 +254,135 @@ fn a_gzip_save_keeps_the_whole_header_and_asks_nothing() {
     );
 }
 
-/// A gzip member with a header CRC-16 (FLG.FHCRC), which flate2 does not
-/// write.
+/// A gzip member whose header is longer than a facts read takes: a full
+/// 64 KiB extra field and a 4 KiB name and comment.
+fn gzip_with_long_header() -> Vec<u8> {
+    let mut encoder = flate2::GzBuilder::new()
+        .filename(vec![b'n'; 4096])
+        .comment(vec![b'c'; 4096])
+        .mtime(1_700_000_000)
+        .extra(
+            (0..65_535_u32)
+                .map(|i| (i % 251) as u8 + 1)
+                .collect::<Vec<_>>(),
+        )
+        .operating_system(3)
+        .write(Vec::new(), flate2::Compression::best());
+    encoder.write_all(&tar()).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[test]
+fn a_gzip_header_longer_than_the_facts_read_is_kept_or_reviewed() {
+    let source = gzip_with_long_header();
+    let extra: Vec<u8> = (0..65_535_u32).map(|i| (i % 251) as u8 + 1).collect();
+
+    // The facts read stops before the header ends and keeps what the
+    // fixed fields say.
+    let partial = facts(StreamFormat::Gzip, &source);
+    let unread = partial.header.gzip.clone().unwrap();
+    assert!(unread.unread);
+    assert_eq!(
+        (unread.modified, unread.os, unread.xfl),
+        (1_700_000_000, 3, 2)
+    );
+    assert_eq!((unread.name, unread.extra), (None, None));
+    assert_eq!(partial.stored_modified, Some(1_700_000_000));
+
+    // A save planned from those facts alone keeps the time and the
+    // operating system and asks first about the rest.
+    let plan = StreamPlan::new(&Outer {
+        format: StreamFormat::Gzip,
+        facts: partial,
+        decoded: None,
+        trailing: None,
+    });
+    assert_eq!(
+        plan.review
+            .changes
+            .iter()
+            .map(|change| change.property.as_str())
+            .collect::<Vec<_>>(),
+        ["gzip_header_unread"]
+    );
+    assert!(
+        plan.review
+            .kept
+            .iter()
+            .any(|kept| kept == "modification time")
+    );
+    assert!(!plan.review.kept.iter().any(|kept| kept == "file name"));
+    let written = written_header(StreamFormat::Gzip, plan.options.level, &plan.kept)
+        .gzip
+        .unwrap();
+    assert_eq!(
+        (written.modified, written.os, written.name),
+        (1_700_000_000, 3, None)
+    );
+
+    // A TAR open decodes the stream, then reads the header whole: the
+    // save keeps the extra field and the time, and cuts the name and the
+    // comment to the 1024 bytes kept of each, which the review asks about.
+    let (review, saved) = review_and_save("long.tar.gz", &source);
+    assert_eq!(changes(&review), ["gzip_header_text"]);
+    assert!(review.needs_confirmation());
+    let stream = review.stream.as_ref().unwrap();
+    for field in ["file name", "modification time", "comment", "extra field"] {
+        assert!(stream.kept.iter().any(|kept| kept == field), "{field}");
+    }
+    let saved = facts(StreamFormat::Gzip, &saved).header.gzip.unwrap();
+    assert_eq!(saved.extra, Some(extra));
+    assert_eq!(saved.name, Some(vec![b'n'; 1024]));
+    assert_eq!(saved.comment, Some(vec![b'c'; 1024]));
+    assert_eq!((saved.modified, saved.os, saved.xfl), (1_700_000_000, 3, 2));
+    assert!(saved.complete && !saved.unread);
+}
+
+#[test]
+fn xz_and_zstd_headers_the_open_could_not_read_are_reviewed() {
+    let tar = tar();
+    // An empty first stream: the first block header is in the second.
+    let mut source = compress(StreamFormat::Xz, 6, None, b"");
+    source.extend_from_slice(&compress(StreamFormat::Xz, 6, None, &tar));
+    assert_eq!(facts(StreamFormat::Xz, &source).header.xz_filters, None);
+    let (review, _) = review_and_save("empty-first.tar.xz", &source);
+    assert_eq!(changes(&review), ["xz_block_header_unread", "members"]);
+    assert_eq!(
+        review.stream.as_ref().unwrap().changes[0].detail,
+        "The first XZ block header could not be read before the save, so its filters and dictionary are not known. The save writes LZMA2 with a 8 MiB dictionary."
+    );
+
+    // An index larger than a facts read takes, as a stream of very many
+    // blocks has, leaves the blocks unknown.
+    let source = compress(StreamFormat::Xz, 6, None, &tar);
+    let mut unknown = facts(StreamFormat::Xz, &source);
+    unknown.header.xz_blocks = None;
+    let plan = StreamPlan::new(&Outer {
+        format: StreamFormat::Xz,
+        facts: unknown,
+        decoded: None,
+        trailing: None,
+    });
+    assert_eq!(
+        plan.review
+            .changes
+            .iter()
+            .map(|change| change.property.as_str())
+            .collect::<Vec<_>>(),
+        ["xz_index_unread"]
+    );
+
+    // pzstd puts a skippable frame before each frame.
+    let mut source = vec![0x50, 0x2a, 0x4d, 0x18, 4, 0, 0, 0, 1, 2, 3, 4];
+    source.extend_from_slice(&zstd_declaring_size(&tar, 0x48));
+    assert_eq!(facts(StreamFormat::Zstd, &source).header.zstd, None);
+    let (review, _) = review_and_save("pzstd.tar.zst", &source);
+    assert_eq!(
+        changes(&review),
+        ["zstd_header_unread", "zstd_skippable_frames"]
+    );
+}
+
 /// A gzip member whose header has the FTEXT flag and a CRC-16, neither of
 /// which flate2 writes.
 fn gzip_with_header_crc(data: &[u8]) -> Vec<u8> {

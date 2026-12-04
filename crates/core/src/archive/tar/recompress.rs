@@ -10,7 +10,9 @@
 //! cut short,
 //! several members, streams or frames written as one, Zstandard skippable
 //! frames, XZ blocks written as one, XZ filters, a larger dictionary, a
-//! zlib window, and a Zstandard window or content size.
+//! zlib window, and a Zstandard window or content size. A header the open
+//! could not read is a change too, since the save cannot keep what it does
+//! not know.
 
 use super::super::stream::{
     GzipFields, KeptHeader, MAX_KEPT_DICTIONARY, StreamFormat, StreamHeader, StreamWriteOptions,
@@ -37,6 +39,7 @@ impl StreamPlan {
         };
         let written = written_header(format, level, &kept);
         let mut review = Review::default();
+        unknown(format, source, &written, &mut review);
         compare(source, &written, outer.facts.window_bytes, &mut review);
         if let Some(decoded) = outer.decoded {
             if decoded.members > 1 {
@@ -176,6 +179,7 @@ pub(super) fn written_header(format: StreamFormat, level: u32, kept: &KeptHeader
                     text: false,
                     header_crc: false,
                     complete: true,
+                    unread: false,
                 }),
                 ..StreamHeader::default()
             }
@@ -261,6 +265,47 @@ fn zstd_window(descriptor: u8) -> u64 {
     base + (base / 8) * u64::from(descriptor & 7)
 }
 
+/// List as changes what the open could not read of the source's headers:
+/// a gzip header with no fields read, the first XZ block header or the XZ
+/// index, the first Zstandard frame header (after skippable frames, as
+/// pzstd writes them). The save writes its own instead.
+fn unknown(
+    format: StreamFormat,
+    source: &StreamHeader,
+    written: &StreamHeader,
+    review: &mut Review,
+) {
+    match format {
+        StreamFormat::Gzip if source.gzip.is_none() => review.change(
+            "gzip_header_unread",
+            "The gzip header could not be read before the save, so none of its fields are kept."
+                .into(),
+        ),
+        StreamFormat::Xz => {
+            if source.xz_filters.is_none() {
+                review.change(
+                    "xz_block_header_unread",
+                    format!(
+                        "The first XZ block header could not be read before the save, so its filters and dictionary are not known. The save writes LZMA2 with a {} dictionary.",
+                        size(written.dictionary.map_or(0, u64::from))
+                    ),
+                );
+            }
+            if source.xz_blocks.is_none() {
+                review.change(
+                    "xz_index_unread",
+                    "The XZ index could not be read before the save, so the blocks it records are not known. The save writes one block.".into(),
+                );
+            }
+        }
+        StreamFormat::Zstd if source.zstd.is_none() => review.change(
+            "zstd_header_unread",
+            "The first Zstandard frame header could not be read before the save, so its window, content size and checksum flag are not known.".into(),
+        ),
+        _ => {}
+    }
+}
+
 /// List what `written` keeps of `source` and what it changes.
 fn compare(
     source: &StreamHeader,
@@ -303,7 +348,12 @@ fn compare(
                 "The gzip header's CRC-16 is not written again.".into(),
             );
         }
-        if !source.complete {
+        if source.unread {
+            review.change(
+                "gzip_header_unread",
+                "The gzip header is too long to read before the save, so its file name, comment and extra field are not kept.".into(),
+            );
+        } else if !source.complete {
             review.change(
                 "gzip_header_text",
                 "The gzip file name or comment is longer than 1024 bytes and is cut to its first 1024 bytes.".into(),
