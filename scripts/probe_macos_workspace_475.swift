@@ -63,17 +63,17 @@ func waitForFrame(_ image: URL, frame: CGRect, condition: ([Label]) -> Bool) thr
     throw ProbeError(description: "Visible workspace did not settle. Read: \(seen.map(\.text))")
 }
 
-func press(_ virtualKey: CGKeyCode) {
+func press(_ virtualKey: CGKeyCode, flags: CGEventFlags = []) {
     for down in [true, false] {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: virtualKey, keyDown: down)
-        event?.flags = []
+        event?.flags = flags
         event?.post(tap: .cghidEventTap)
         pause(0.05)
     }
     pause(0.24)
 }
 
-func windowFrame(for application: Process, size: CGSize, display: CGRect) throws -> (CGRect, CGWindowID) {
+func windowFrame(for application: Process, size: CGSize, display: CGRect) throws -> (CGRect, CGWindowID, Bool) {
     let app = AXUIElementCreateApplication(application.processIdentifier)
     var value: CFTypeRef?
     let deadline = Date().addingTimeInterval(12)
@@ -86,15 +86,22 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
         throw ProbeError(description: "ArcForge's AppKit window did not appear")
     }
     let window = value as! AXUIElement
+    var before: CFTypeRef?
+    var initialSize = CGSize.zero
+    if AXUIElementCopyAttributeValue(window, "AXSize" as CFString, &before) == .success,
+       let before, CFGetTypeID(before) == AXValueGetTypeID() {
+        AXValueGetValue(before as! AXValue, .cgSize, &initialSize)
+    }
+    let restoredSize = abs(initialSize.width - size.width) <= 2 && abs(initialSize.height - size.height) <= 2
     var dimensions = size
     var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
-    for _ in 0..<2 {
+    if !restoredSize {
         try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, AXValueCreate(.cgSize, &dimensions)!) == .success,
                     "Could not set the AppKit window size")
-        try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success,
-                    "Could not center the AppKit window")
-        pause(0.7)
     }
+    try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success,
+                "Could not center the AppKit window")
+    pause(1.0)
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                             kCGNullWindowID) as? [[String: Any]] ?? []
     guard let info = windows.first(where: {
@@ -108,7 +115,7 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
     try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier &&
                 abs(width.doubleValue - size.width) <= 2 && abs(height.doubleValue - size.height) <= 2,
                 "The focused window did not take the requested size (\(width) × \(height))")
-    return (CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue), id)
+    return (CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue), id, restoredSize)
 }
 
 func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
@@ -130,14 +137,20 @@ func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
     ]) { _, current in current }
     try application.run()
     defer {
+        // Let AppKit save the actual frame for the next launch at this size.
+        if application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier {
+            press(12, flags: .maskCommand)
+            let deadline = Date().addingTimeInterval(3)
+            while application.isRunning && Date() < deadline { pause(0.1) }
+        }
         if application.isRunning { application.terminate() }
         application.waitUntilExit()
     }
-    let (frame, window) = try windowFrame(for: application, size: size, display: display)
+    let (frame, window, restoredSize) = try windowFrame(for: application, size: size, display: display)
     let outside = CGPoint(x: frame.midX, y: frame.maxY + 5)
     CGWarpMouseCursorPosition(outside)
     let readiness = output.appendingPathComponent("readiness.png")
-    var report: [String: Any] = ["points": [frame.width, frame.height]]
+    var report: [String: Any] = ["points": [frame.width, frame.height], "size_restored_without_resize": restoredSize]
     if fixture == nil {
         _ = try waitForFrame(output.appendingPathComponent("01-empty-workspace.png"), frame: frame) {
             let names = $0.map(\.normalized)
@@ -164,7 +177,7 @@ func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
         // Compare both capture paths while ArcForge remains on the same frame.
         try capture(output.appendingPathComponent("04-window-diagnostic.png"), frame: frame, window: window)
         try capture(output.appendingPathComponent("05-display-diagnostic.png"), frame: display)
-        throw error
+        throw ProbeError(description: "Restored without AX resize: \(restoredSize). \(error)")
     }
     report["metadata_disclosure_visible"] = selected.contains { $0.normalized.contains("filenameandarchivemetadata") }
     let headings = ["name", "modified", "size", "kind", "ratio"]
