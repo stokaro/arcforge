@@ -112,7 +112,7 @@ impl Parts {
         file: File,
     ) -> Result<Arc<PartFile>, ArchiveError> {
         let key = FileKey::of(&file)?;
-        let host = Arc::new(HostFile::from_open(path.to_owned(), file, None)?);
+        let host = Arc::new(HostFile::from_open(path.to_owned(), file, None, true)?);
         Ok(self.push(Origin::Selected, host, key))
     }
 

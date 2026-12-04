@@ -363,33 +363,59 @@ impl SidecarResolver {
             native: Box::new(request.reference.native()),
         };
         let name = request.reference.native();
-        if let Some((_, path)) = self
+        let chosen = self
             .policy
             .approved
             .iter()
             .find(|(approved, _)| approved == &name)
-        {
-            // The user chose this file; the choice is followed as made, but
-            // it must still be a regular file.
-            let file = open_chosen(path).map_err(|error| {
-                deny(
-                    format!("the chosen file could not be opened: {error}"),
-                    true,
-                )
-            })?;
-            return self.finish(request, path.clone(), file, budget, &deny);
+            .map(|(_, path)| path);
+        let beside = check_reference(&request.reference)
+            .map_err(|reason| deny(reason, false))
+            .and_then(|components| {
+                if request.kind.sibling(&self.policy) {
+                    self.find_beside(request, &components, budget, &deny)
+                } else {
+                    Err(deny(
+                        format!(
+                            "a {} is opened only after you choose it",
+                            request.kind.label()
+                        ),
+                        true,
+                    ))
+                }
+            });
+        match (beside, chosen) {
+            (Ok(found), _) => Ok(found),
+            // The user chose a file for a name that was missing or
+            // refused. A file now beside the archive under the name is
+            // used instead, so a wrong choice does not outlast the fix.
+            (
+                Err(ArchiveError::MissingSidecar { .. } | ArchiveError::SidecarDenied { .. }),
+                Some(path),
+            ) => {
+                // The choice is followed as made, but it must still be a
+                // regular file.
+                let file = open_chosen(path).map_err(|error| {
+                    deny(
+                        format!("the chosen file could not be opened: {error}"),
+                        true,
+                    )
+                })?;
+                self.finish(request, (path.clone(), true), file, budget, &deny)
+            }
+            (Err(error), _) => Err(error),
         }
-        let components =
-            check_reference(&request.reference).map_err(|reason| deny(reason, false))?;
-        if !request.kind.sibling(&self.policy) {
-            return Err(deny(
-                format!(
-                    "a {} is opened only after you choose it",
-                    request.kind.label()
-                ),
-                true,
-            ));
-        }
+    }
+
+    /// Find the file `components` names in the policy's folders.
+    fn find_beside(
+        &self,
+        request: &SidecarRequest<'_>,
+        components: &[OsString],
+        budget: &TraversalBudget,
+        deny: &dyn Fn(String, bool) -> ArchiveError,
+    ) -> Result<ResolvedSidecar, ArchiveError> {
+        let display = request.reference.display();
         let mut searched = Vec::new();
         let mut unreadable = Vec::new();
         for (root, dir) in &self.roots {
@@ -403,24 +429,24 @@ impl SidecarResolver {
                     continue;
                 }
             };
-            match open_no_follow(dir, &components) {
+            match open_no_follow(dir, components) {
                 Ok(Some(file)) => {
                     let path = components
                         .iter()
                         .fold(root.clone(), |path, part| path.join(part));
-                    return self.finish(request, path, file.into_std(), budget, &deny);
+                    return self.finish(request, (path, false), file.into_std(), budget, &deny);
                 }
                 Ok(None) => {}
                 Err(Refusal::Link) => {
                     return Err(deny(
-                        "it is a link, and ArcForge does not follow links to the files an archive needs; choose the file itself".into(),
+                        "it is a link, and ArcForge does not follow links to the files an archive needs".into(),
                         true,
                     ));
                 }
                 Err(Refusal::HardLink(links)) => {
                     return Err(deny(
                         format!(
-                            "the file has {links} names, so it may be a file from another folder; choose the file itself"
+                            "the file has {links} names, so it may be a file from another folder"
                         ),
                         true,
                     ));
@@ -436,7 +462,7 @@ impl SidecarResolver {
         if !unreadable.is_empty() {
             return Err(deny(
                 format!(
-                    "ArcForge may not read the folder {}; allow access to it, or choose the file",
+                    "ArcForge may not read the folder {}; allow access to it",
                     unreadable
                         .iter()
                         .map(|root| format!("“{root}”"))
@@ -454,10 +480,13 @@ impl SidecarResolver {
         })
     }
 
+    /// Check the file opened from `path` and make its source; `follow`
+    /// says whether the user chose the path, so a link at its end is
+    /// followed when it is opened again.
     fn finish(
         &self,
         request: &SidecarRequest<'_>,
-        path: PathBuf,
+        (path, follow): (PathBuf, bool),
         file: std::fs::File,
         budget: &TraversalBudget,
         deny: &dyn Fn(String, bool) -> ArchiveError,
@@ -484,7 +513,7 @@ impl SidecarResolver {
             return Err(ArchiveError::SourceChanged);
         }
         let slot = budget.take_file_handle(self.policy.max_open_handles)?;
-        let source = HostFile::from_open(path.clone(), file, Some(slot))?;
+        let source = HostFile::from_open(path.clone(), file, Some(slot), follow)?;
         Ok(ResolvedSidecar {
             path,
             key,
@@ -511,7 +540,7 @@ fn nonblocking() -> i32 {
 
 /// Make reads of a regular file opened with [`nonblocking`] blocking again.
 #[cfg(unix)]
-fn clear_nonblocking(file: &impl std::os::fd::AsFd) -> io::Result<()> {
+pub(super) fn clear_nonblocking(file: &impl std::os::fd::AsFd) -> io::Result<()> {
     let flags = rustix::fs::fcntl_getfl(file)?;
     rustix::fs::fcntl_setfl(file, flags - rustix::fs::OFlags::NONBLOCK)?;
     Ok(())
@@ -520,16 +549,10 @@ fn clear_nonblocking(file: &impl std::os::fd::AsFd) -> io::Result<()> {
 /// Open a file the user chose, without waiting on a FIFO or a device, and
 /// refuse anything but a regular file.
 fn open_chosen(path: &Path) -> io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, nonblocking());
-    let file = options.open(path)?;
+    let file = super::open_for_reading(path, true)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("it is not a regular file"));
     }
-    #[cfg(unix)]
-    clear_nonblocking(&file)?;
     Ok(file)
 }
 

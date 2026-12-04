@@ -1792,6 +1792,35 @@ fn sidecar_links_are_not_followed_and_need_an_explicit_choice() {
     ));
 }
 
+/// A file chosen for a missing name gives way to a file put beside the
+/// archive under that name later, so a wrong choice does not outlast the
+/// fix.
+#[test]
+fn a_file_beside_the_archive_wins_over_one_chosen_for_its_name() {
+    let folder = Folder::new();
+    let elsewhere = Folder::new();
+    let first = folder.write("set.part1.rar", b"first");
+    let wrong = elsewhere.write("wrong.bin", b"wrong file");
+    let mut policy = SidecarPolicy::siblings_of(&first);
+    policy.approve(
+        &SidecarReference::Derived("set.part2.rar".into()),
+        wrong.clone(),
+    );
+    let resolver = SidecarResolver::new(policy);
+    let budget = budget();
+    let volume = SidecarKind::Volume { index: 1 };
+    let chosen = resolver
+        .resolve(&request(volume, "set.part2.rar", &[]), &budget)
+        .unwrap();
+    assert_eq!(chosen.path, wrong);
+    folder.write("set.part2.rar", b"second");
+    let beside = resolver
+        .resolve(&request(volume, "set.part2.rar", &[]), &budget)
+        .unwrap();
+    assert_eq!(beside.path, folder.0.join("set.part2.rar"));
+    assert_eq!(beside.source().len(), 6);
+}
+
 #[test]
 fn backing_files_cycles_and_replaced_sidecars_are_refused() {
     let folder = Folder::new();
@@ -2014,6 +2043,56 @@ fn sidecar_fifos_are_refused_without_blocking_and_hard_links_need_a_choice() {
         )
         .unwrap();
     assert_eq!(chosen.source().len(), 6);
+}
+
+/// A file found beside an archive that is later named by a link, even to
+/// the same unchanged file, or replaced by a FIFO is changed: checking it
+/// neither follows the link nor waits for a writer. A FIFO selected as an
+/// archive is refused at once too.
+#[cfg(unix)]
+#[test]
+fn a_resolved_file_named_by_a_link_or_a_fifo_later_is_changed_without_blocking() {
+    let folder = Folder::new();
+    let root = folder.0.join("a");
+    fs::create_dir(&root).unwrap();
+    let first = root.join("set.part1.rar");
+    fs::write(&first, b"first").unwrap();
+    fs::write(root.join("set.part2.rar"), b"second").unwrap();
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    let budget = budget();
+    let resolved = resolver
+        .resolve(
+            &request(SidecarKind::Volume { index: 1 }, "set.part2.rar", &[]),
+            &budget,
+        )
+        .unwrap();
+    let source = resolved.source();
+    source.check_unchanged().unwrap();
+    // Moving the folder leaves the file as it was; the old path now holds
+    // a link to it.
+    fs::rename(&root, folder.0.join("b")).unwrap();
+    fs::create_dir(&root).unwrap();
+    std::os::unix::fs::symlink(folder.0.join("b/set.part2.rar"), root.join("set.part2.rar"))
+        .unwrap();
+    assert_eq!(source.check_unchanged(), Err(ArchiveError::SourceChanged));
+    assert!(matches!(
+        source.host_window(),
+        Some(Err(ArchiveError::SourceChanged))
+    ));
+
+    fs::remove_file(root.join("set.part2.rar")).unwrap();
+    let fifo = root.join("set.part2.rar");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let started = Instant::now();
+    assert_eq!(source.check_unchanged(), Err(ArchiveError::SourceChanged));
+    assert!(HostFile::open_selected(&fifo).is_err());
+    assert!(started.elapsed() < Duration::from_secs(5));
 }
 
 /// A folder the resolver may not read is a refusal the user can resolve by

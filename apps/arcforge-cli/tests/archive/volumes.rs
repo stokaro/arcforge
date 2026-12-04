@@ -143,6 +143,18 @@ fn a_volume_that_is_a_link_is_refused_with_exit_18() {
     std::os::unix::fs::symlink(&moved, &set[1]).unwrap();
     let value = failure(&cli("list", &set[0], &["--json"]), 18);
     assert_eq!(value["data"]["open_failure"]["kind"], "sidecar_denied");
+    // The text says once to choose the file, and how.
+    let text = cli("list", &set[0], &[]);
+    assert_eq!(text.status.code(), Some(18));
+    let stderr = String::from_utf8_lossy(&text.stderr);
+    assert_eq!(stderr.matches("hoose the file").count(), 1, "{stderr}");
+    assert!(
+        stderr.contains("give it with --sidecar multivol.part2.rar=PATH"),
+        "{stderr}"
+    );
+    // Given that way, the file the link points to is used.
+    let sidecar = format!("multivol.part2.rar={}", moved.display());
+    success(cli("list", &set[0], &["--sidecar", &sidecar, "--json"]));
 }
 
 #[test]

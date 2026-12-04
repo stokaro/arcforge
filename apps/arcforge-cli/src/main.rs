@@ -3451,13 +3451,24 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     if let Some(hint) = error_hint(&error) {
         text.push_str(hint);
     }
-    if let ArchiveError::MissingSidecar { reference, .. } = &error
-        && !reference.is_empty()
-    {
-        text.push_str(&format!(
-            "If it is elsewhere or named differently, give it with --sidecar {}=PATH.\n",
-            escape_display(reference)
-        ));
+    match &error {
+        ArchiveError::MissingSidecar { reference, .. } if !reference.is_empty() => {
+            text.push_str(&format!(
+                "If it is elsewhere or named differently, give it with --sidecar {}=PATH.\n",
+                escape_display(reference)
+            ));
+        }
+        ArchiveError::SidecarDenied {
+            reference,
+            selectable: true,
+            ..
+        } if !reference.is_empty() => {
+            text.push_str(&format!(
+                "To use the file itself, give it with --sidecar {}=PATH.\n",
+                escape_display(reference)
+            ));
+        }
+        _ => {}
     }
     if let ArchiveError::InterpretationRequired {
         interpretations, ..

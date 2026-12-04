@@ -405,6 +405,24 @@ impl ArchiveWorkspace {
             return;
         }
         let failure = &failed.diagnosis.failure;
+        // Files chosen for the archive's parts stay for the open that asks
+        // for the next one, a password or a way to read it. Any other
+        // failure may come from a wrong choice, so the next open starts
+        // without them and can ask again.
+        if !matches!(
+            failure,
+            OpenFailure::MissingSidecar { .. }
+                | OpenFailure::SidecarDenied { .. }
+                | OpenFailure::InterpretationRequired { .. }
+                | OpenFailure::PasswordRequired { .. }
+                | OpenFailure::WrongPassword { .. }
+        ) && self
+            .sidecar_files
+            .as_ref()
+            .is_some_and(|(path, _)| *path == failed.path)
+        {
+            self.sidecar_files = None;
+        }
         self.status = failure.summary(&failed.name());
         self.error = Some(format!(
             "{} Technical detail: {}",

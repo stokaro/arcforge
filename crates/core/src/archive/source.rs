@@ -268,6 +268,10 @@ pub struct HostFile {
     length: u64,
     identity: SourceIdentity,
     slot: Option<sidecar::HandleSlot>,
+    /// Whether opening the path again may follow a link at its end: the
+    /// user selected or chose the path, link or not. A file the resolver
+    /// found beside an archive was not a link, so one there now is not it.
+    follow: bool,
 }
 
 impl fmt::Debug for HostFile {
@@ -281,17 +285,21 @@ impl fmt::Debug for HostFile {
 
 impl HostFile {
     /// Open the regular file the user selected. A relative path is taken
-    /// from the current folder; a link is followed, as the user's choice.
+    /// from the current folder; a link is followed, as the user's choice. A
+    /// FIFO or a device is refused without waiting on it.
     pub fn open_selected(path: &Path) -> Result<Self, ArchiveError> {
         let path = absolute(path)?;
-        let file = File::open(&path)?;
-        Self::from_open(path, file, None)
+        let file = open_for_reading(&path, true)?;
+        Self::from_open(path, file, None, true)
     }
 
+    /// The source for `file`, opened from `path`; `follow` says whether
+    /// opening the path again may follow a link at its end.
     pub(in crate::archive) fn from_open(
         path: PathBuf,
         file: File,
         slot: Option<sidecar::HandleSlot>,
+        follow: bool,
     ) -> Result<Self, ArchiveError> {
         let metadata = file.metadata()?;
         if !metadata.is_file() {
@@ -310,6 +318,7 @@ impl HostFile {
             stamp,
             length,
             slot,
+            follow,
         })
     }
 
@@ -318,16 +327,48 @@ impl HostFile {
     }
 
     /// Open the path again and check that it names the same, unchanged
-    /// file; the new handle has a cursor of its own.
+    /// file; the new handle has a cursor of its own. A FIFO or a device put
+    /// in its place is not waited on, and a link is not followed unless the
+    /// user chose the path.
     fn reopen(&self) -> Result<File, ArchiveError> {
-        let file = File::open(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
-        if Handle::from_file(file.try_clone()?)? != self.handle
+        let file =
+            open_for_reading(&self.path, self.follow).map_err(|_| ArchiveError::SourceChanged)?;
+        if !file.metadata()?.is_file()
+            || Handle::from_file(file.try_clone()?)? != self.handle
             || SourceStamp::of(&file)? != self.stamp
         {
             return Err(ArchiveError::SourceChanged);
         }
         Ok(file)
     }
+}
+
+/// Open `path` for reading without waiting on a FIFO or a device and,
+/// unless `follow`, without following a link at its end. A regular file
+/// reads as usual; the caller refuses anything else.
+pub(in crate::archive) fn open_for_reading(path: &Path, follow: bool) -> std::io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        let mut flags = rustix::fs::OFlags::NONBLOCK;
+        if !follow {
+            flags |= rustix::fs::OFlags::NOFOLLOW;
+        }
+        std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, flags.bits() as i32);
+    }
+    // FILE_FLAG_OPEN_REPARSE_POINT opens a link itself, which is then not
+    // the file it was.
+    #[cfg(windows)]
+    if !follow {
+        std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0020_0000);
+    }
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    if file.metadata()?.is_file() {
+        sidecar::clear_nonblocking(&file)?;
+    }
+    Ok(file)
 }
 
 impl ReadSource for HostFile {
@@ -348,12 +389,10 @@ impl ReadSource for HostFile {
         if current != self.stamp {
             return Err(ArchiveError::SourceChanged);
         }
-        let named = Handle::from_path(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
-        let named_stamp = SourceStamp::of_path(&self.path).ok();
-        if named != self.handle || named_stamp.as_ref() != Some(&self.stamp) {
-            return Err(ArchiveError::SourceChanged);
-        }
-        Ok(())
+        // The path must still name the same, unchanged file.
+        self.reopen()
+            .map(drop)
+            .map_err(|_| ArchiveError::SourceChanged)
     }
 
     fn host_window(&self) -> Option<Result<HostWindow, ArchiveError>> {

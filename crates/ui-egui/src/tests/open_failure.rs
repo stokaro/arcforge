@@ -721,6 +721,44 @@ fn the_info_card_menu_offers_the_other_interpretations() {
     assert_eq!(titles, ["Open as ZIP"]);
 }
 
+/// A wrong file chosen for a missing volume fails the open and is
+/// forgotten, so the next open asks for the volume again (#84).
+#[test]
+fn a_wrong_file_chosen_for_a_volume_is_forgotten_after_the_failure() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("set");
+    fs::create_dir(&folder).unwrap();
+    let vendored = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars/rar50");
+    for part in [1, 3] {
+        let name = format!("multivol.part{part}.rar");
+        fs::copy(vendored.join(&name), folder.join(&name)).unwrap();
+    }
+    let first = folder.join("multivol.part1.rar");
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.open(first.clone(), &context);
+    finish_job(&mut workspace);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("the missing volume is asked for");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::ChooseFile), &context);
+    workspace.native_picker_request = None;
+    // The third volume is not the second.
+    workspace.sidecar_chosen(Some(folder.join("multivol.part3.rar")), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_none());
+    assert!(workspace.sidecar_files.is_none());
+    workspace.open_failure = None;
+    workspace.open(first, &context);
+    finish_job(&mut workspace);
+    let alert = workspace.open_failure_alert().expect("an alert");
+    assert_eq!(
+        alert.question,
+        "“multivol.part1.rar” needs its volume 2, which is missing."
+    );
+}
+
 /// A volume set whose second volume is elsewhere asks for it by name; Choose
 /// File… opens the platform's open panel, and the file chosen there opens
 /// the set (#84).
