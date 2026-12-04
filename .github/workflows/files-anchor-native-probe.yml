@@ -1,0 +1,179 @@
+name: Files labels native before and after
+
+on:
+  push:
+    branches: [probe/files-pane-anchor-native]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  CONTROL: 58435a5c90d203fab01c7485d9974903fa48c0af
+  CANDIDATE: 0a70160bd96d77d7c1e2910b148a996aeb855f8e
+  CONTROL_RUN: '47225752670'
+  CANDIDATE_RUN: '47230861662'
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Replay original captures on both packaged revisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          target=aarch64-apple-darwin
+          root="$RUNNER_TEMP/files-labels"
+          mkdir -p "$root"
+          swiftc -parse-as-library scripts/check_macos_files_motion.swift -o "$RUNNER_TEMP/check-files-motion"
+          for variant in control candidate; do
+            if [ "$variant" = control ]; then run="$CONTROL_RUN"; head="$CONTROL"; else run="$CANDIDATE_RUN"; head="$CANDIDATE"; fi
+            test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$head"
+            stage="$RUNNER_TEMP/pkg-$variant"
+            mkdir "$stage"
+            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              if gh run download "$run" -R "$GITHUB_REPOSITORY" -n "arcforge-$target" -D "$stage"; then break; fi
+              printf 'Waiting for the package, attempt %s\n' "$attempt"
+              sleep 15
+            done
+            bundle="arcforge-0.1.0-dev-$target"
+            (cd "$stage" && shasum -c "$bundle.tar.gz.sha256")
+            tar -xf "$stage/$bundle.tar.gz" -C "$stage"
+            info="$stage/$bundle/BUILD-INFO.json"
+            source=$(jq -er --arg target "$target" 'select(.target == $target and .source_dirty == false).source_commit' "$info")
+            test -n "$source"
+            if ! git cat-file -e "$source^{commit}" 2>/dev/null; then git fetch --no-tags origin "$source"; fi
+            git diff --exit-code "$head" "$source" -- Cargo.toml Cargo.lock apps crates vendor xtask
+            out="$root/$variant"
+            mkdir -p "$out/settings"
+            cp "$info" "$out/build-info.json"
+            python3 - "$out" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          folder = out / 'Sample folder'
+          folder.mkdir()
+          places = [{'label': 'Sample location for archive drafts',
+                     'path': {'encoding': 'unix-bytes-hex', 'value': os.fsencode(folder).hex()}}]
+          (out / 'settings/settings.json').write_text(json.dumps({
+              'appearance': 'light', 'pane_sizes': {'favorites': 215, 'inspector': 300},
+              'favorite_places': places,
+          }) + '\n')
+          PY
+            "$RUNNER_TEMP/check-files-motion" "$stage/$bundle/ArcForge.app/Contents/MacOS/arcforge" "$out" "$source"
+          done
+      - name: Upload native macOS evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-files-labels
+          path: |
+            ${{ runner.temp }}/files-labels/*/*.png
+            ${{ runner.temp }}/files-labels/*/*.json
+          retention-days: 7
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Verify the two packages against their source trees
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          foreach ($variant in @('control', 'candidate')) {
+            if ($variant -eq 'control') { $run = $env:CONTROL_RUN; $expected = $env:CONTROL }
+            else { $run = $env:CANDIDATE_RUN; $expected = $env:CANDIDATE }
+            $head = gh run view $run -R $env:GITHUB_REPOSITORY --json headSha --jq .headSha
+            if ($LASTEXITCODE -ne 0 -or $head -ne $expected) { throw 'Unexpected run head.' }
+            $stage = Join-Path $env:RUNNER_TEMP "pkg-$variant"
+            $null = New-Item -ItemType Directory -Path $stage
+            for ($attempt = 0; $attempt -lt 12; $attempt++) {
+              gh run download $run -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $stage
+              if ($LASTEXITCODE -eq 0) { break }
+              Start-Sleep -Seconds 15
+            }
+            $zip = Join-Path $stage "$bundle.zip"
+            $expectedHash = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split '\s+')[0]
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Bundle hash mismatch.' }
+            Expand-Archive -LiteralPath $zip -DestinationPath $stage
+            $info = Get-Content -Raw -LiteralPath (Join-Path $stage "$bundle/BUILD-INFO.json") | ConvertFrom-Json
+            if ($info.source_dirty -or $info.target -ne $env:TARGET -or $info.source_commit -notmatch '^[0-9a-f]{40}$') {
+              throw 'Wrong package target or source.'
+            }
+            git cat-file -e "$($info.source_commit)^{commit}"
+            if ($LASTEXITCODE -ne 0) {
+              git fetch --no-tags origin $info.source_commit
+              if ($LASTEXITCODE -ne 0) { throw 'Source commit unavailable.' }
+            }
+            git diff --exit-code $expected $info.source_commit -- Cargo.toml Cargo.lock apps crates vendor xtask
+            if ($LASTEXITCODE -ne 0) { throw 'Package source differs from the requested tree.' }
+          }
+          $driverPath = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET/debug"
+          $null = New-Item -ItemType Directory -Force -Path $driverPath
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP "pkg-control/$bundle/arcforge.exe") -Destination $driverPath
+      - name: Prepare the known software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the moving Files label on a temporary Win32 desktop
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($variant in @('control', 'candidate')) {
+            $package = Join-Path $env:RUNNER_TEMP "pkg-$variant/arcforge-0.1.0-dev-$env:TARGET"
+            $source = Join-Path $package 'BUILD-INFO.json'
+            $env:ARCFORGE_PACKAGE_SOURCE = (Get-Content -Raw -LiteralPath $source | ConvertFrom-Json).source_commit
+            Copy-Item -LiteralPath $env:ARCFORGE_CAPTURE_GL_LIBRARY_PATH -Destination $package
+            $out = Join-Path $env:RUNNER_TEMP "win-files-labels/$variant"
+            & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_marquee_desktop.ps1 `
+              -Application (Join-Path $package 'arcforge.exe') -Output $out
+            $code = $LASTEXITCODE
+            Copy-Item -LiteralPath $source -Destination (Join-Path $out 'build-info.json')
+            if ($code -ne 0) {
+              Get-Content -LiteralPath (Join-Path $out 'desktop-probe.log')
+              throw "The $variant desktop probe failed."
+            }
+            $log = Get-Content -Raw -LiteralPath (Join-Path $out 'desktop-probe.log')
+            $report = Get-Content -Raw -LiteralPath (Join-Path $out 'capture/marquee.json') | ConvertFrom-Json
+            if ($log -notmatch 'Original desktop restored' -or
+                $report.status -ne 'captured' -or
+                $report.pane_motion.Transitions.Count -ne 12 -or
+                $report.pane_motion.OriginalEnabled -ne $report.pane_motion.RestoredEnabled -or
+                -not (Test-Path -LiteralPath (Join-Path $out 'capture/enabled-files-close-intermediate.png'))) {
+              throw 'The replay did not verify both rendered pane transitions and restore its input settings.'
+            }
+          }
+      - name: Upload native Windows evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-files-labels-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/win-files-labels/*/*.log
+            ${{ runner.temp }}/win-files-labels/*/*.json
+            ${{ runner.temp }}/win-files-labels/*/capture/*.png
+            ${{ runner.temp }}/win-files-labels/*/capture/marquee.json
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup

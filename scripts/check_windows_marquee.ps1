@@ -20,7 +20,21 @@ if (-not [IO.File]::Exists($Application) -or [IO.Path]::GetFileName($Application
 $null = New-Item -ItemType Directory -Path $Output
 $PortableHome = Join-Path $Output 'settings'
 $null = New-Item -ItemType Directory -Path $PortableHome
-[IO.File]::WriteAllText((Join-Path $PortableHome 'settings.json'), '{"appearance":"light","window":{"width":880,"height":540}}')
+$Folder = Join-Path $PortableHome 'Sample folder'
+$null = New-Item -ItemType Directory -Path $Folder
+$Settings = @{
+    appearance = 'light'
+    window = @{ width = 880; height = 540 }
+    pane_sizes = @{ favorites = 215; inspector = 290 }
+    favorite_places = @(@{
+        label = 'Sample location for archive drafts'
+        path = @{
+            encoding = 'windows-wide-le-hex'
+            value = [Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes($Folder)).ToLowerInvariant()
+        }
+    })
+}
+[IO.File]::WriteAllText((Join-Path $PortableHome 'settings.json'), ($Settings | ConvertTo-Json -Depth 6))
 
 Add-Type -AssemblyName System.Drawing.Common
 Add-Type -AssemblyName UIAutomationClient
@@ -233,23 +247,25 @@ public sealed class ArcForgeMarquee
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not deliver the left button through SendInput.");
     }
 
-    bool Capture(string name, int openInspectorWidth = 0)
+    bool Capture(string name, int openPaneWidth = 0, int pane = 1)
     {
         VerifyFrame();
         for (int x = frame.Left + 16; x < frame.Right; x += frame.Width / 3)
             for (int y = frame.Top + 16; y < frame.Bottom; y += frame.Height / 3)
                 if (!Hit(new Point(x, y))) throw new InvalidOperationException("Another window covers ArcForge.");
-        if (openInspectorWidth == 0 && DwmFlush() != 0)
+        if (openPaneWidth == 0 && DwmFlush() != 0)
             throw new InvalidOperationException("Could not flush the Windows desktop compositor.");
         using (var bitmap = new Bitmap(frame.Width, frame.Height, PixelFormat.Format24bppRgb))
         using (var graphics = Graphics.FromImage(bitmap))
         {
             graphics.CopyFromScreen(frame.Location, Point.Empty, frame.Size, CopyPixelOperation.SourceCopy);
             VerifyFrame();
-            if (openInspectorWidth > 0)
+            if (openPaneWidth > 0)
             {
-                int width = ReadPaneWidths(bitmap, MotionSampleRow)[1];
-                if (width <= 0 || width >= openInspectorWidth) return false;
+                int width = ReadPaneWidths(bitmap, MotionSampleRow)[pane];
+                if (width <= 0 || width >= openPaneWidth ||
+                    (pane == 0 && (width < openPaneWidth * 0.35 || width > openPaneWidth * 0.8)))
+                    return false;
             }
             bitmap.Save(Path.Combine(output, name + ".png"), ImageFormat.Png);
             return true;
@@ -389,6 +405,8 @@ public sealed class ArcForgeMarquee
         var initial = PaneWidths(strip, graphics);
         if (initial[pane] != start || initial[1 - pane] != other)
             throw new InvalidOperationException($"Unexpected pane widths before {label}: {string.Join(", ", initial)}.");
+        bool needsIntermediateFrame = enabled && closing, savedIntermediate = false;
+        if (needsIntermediateFrame && pane == 0) Capture(label + "-open");
         Move(toggle, true);
         // Let the window process mouse enter/move after the marquee finished
         // outside its frame. Send the down and up as separate input frames.
@@ -400,7 +418,6 @@ public sealed class ArcForgeMarquee
         Button(LeftUp);
         transition.Samples.Add(new[] { 0, start });
         int previous = start, previousTime = 0, maxGap = 0, intermediate = 0, endpoint = -1;
-        bool needsIntermediateFrame = enabled && closing && pane == 1, savedIntermediate = false;
         while (clock.ElapsedMilliseconds < 550)
         {
             var widths = PaneWidths(strip, graphics);
@@ -421,8 +438,8 @@ public sealed class ArcForgeMarquee
                 else if (width != start && width != end)
                 {
                     intermediate++;
-                    if (needsIntermediateFrame && !savedIntermediate && intermediate >= 2)
-                        savedIntermediate = Capture(label + "-intermediate", open);
+                    if (needsIntermediateFrame && !savedIntermediate && intermediate >= (pane == 0 ? 1 : 2))
+                        savedIntermediate = Capture(label + "-intermediate", open, pane);
                 }
             }
             Thread.Sleep(4);
@@ -570,7 +587,8 @@ try {
     [ordered]@{
         status = $Report.Status
         reason = $Report.Reason
-        source_commit = $env:GITHUB_SHA
+        source_commit = $env:ARCFORGE_PACKAGE_SOURCE
+        probe_commit = $env:GITHUB_SHA
         os_version = [Environment]::OSVersion.Version.ToString()
         fixture_sha256 = $FixtureHash
         fixture_rows = $FixtureRows
@@ -592,7 +610,8 @@ try {
         status = 'failed'
         reason = $_.Exception.Message
         exception = $_.Exception.GetBaseException().GetType().FullName
-        source_commit = $env:GITHUB_SHA
+        source_commit = $env:ARCFORGE_PACKAGE_SOURCE
+        probe_commit = $env:GITHUB_SHA
         fixture_sha256 = $FixtureHash
         fixture_rows = $FixtureRows
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
