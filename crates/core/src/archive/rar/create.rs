@@ -1010,6 +1010,14 @@ fn create_volumes(
         .map(|(volume, name)| (name.clone(), volume.identity))
         .collect();
     staging.publish_all(&linked)?;
+    #[cfg(test)]
+    if CANCEL_AFTER_PUBLICATION.with(std::cell::Cell::take) {
+        cancel.cancel();
+    }
+    // The set is published, so Cancel can no longer undo anything: the
+    // reopening below runs to its end rather than report a published set
+    // as a failure.
+    let published = CancellationToken::new();
     let mut warnings: Vec<String> = target
         .sync_parent()
         .err()
@@ -1025,7 +1033,7 @@ fn create_volumes(
         .iter()
         .map(|name| target.parent_path.join(name))
         .collect();
-    let snapshot = open_published(&paths[0], &linked[0].1, password, cancel).map_err(
+    let snapshot = open_published(&paths[0], &linked[0].1, password, &published).map_err(
         |error| {
             ArchiveError::Io(format!(
                 "the volume set was published as “{}” and the {} volumes after it, but opening it again failed: {error}",
@@ -1056,6 +1064,14 @@ fn create_volumes(
         metadata_policy: RAR_CREATE_POLICY,
         snapshot: snapshot.0,
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Cancel the next volume set's creation just after it is published,
+    /// as a user can while the set is opened again.
+    pub(super) static CANCEL_AFTER_PUBLICATION: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 /// The file names of a `total`-volume set named from `destination`, as rars

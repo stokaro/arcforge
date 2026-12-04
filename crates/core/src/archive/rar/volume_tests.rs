@@ -1179,6 +1179,34 @@ fn a_canceled_volume_set_leaves_no_volume_and_no_stage() {
     }
 }
 
+/// Cancel after the set is published comes too late to undo it: the set
+/// is reported as written and opened, and every volume stays.
+#[test]
+fn cancel_after_publication_still_reports_the_published_set() {
+    let scratch = Scratch::new();
+    let destination = scratch.0.join("Backup.rar");
+    let cancel = CancellationToken::new();
+    super::create::CANCEL_AFTER_PUBLICATION.with(|flag| flag.set(true));
+    let (created, _) = create_set(
+        &destination,
+        super::RarVersion::Rar5,
+        4 * 1024,
+        None,
+        &cancel,
+        &mut |_| {},
+    );
+    assert!(cancel.is_cancelled());
+    let created = created.expect("the published set");
+    let names = folder_names(&scratch.0);
+    assert!(names.len() > 2, "{names:?}");
+    assert_eq!(created.report.volumes.len(), names.len());
+    assert!(
+        names.iter().all(|name| name.starts_with("Backup.part")),
+        "{names:?}"
+    );
+    assert!(!created.snapshot.entries.is_empty());
+}
+
 #[test]
 fn a_volume_size_needs_entries_and_a_byte() {
     let scratch = Scratch::new();
