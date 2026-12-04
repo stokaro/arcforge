@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/pdfcraft-renderer/*", "vendor/rars"]
+exclude = ["vendor/eframe", "vendor/pdfcraft-renderer/*", "vendor/rars"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -69,8 +69,10 @@ todo = "deny"
 lto = "thin"
 codegen-units = 1
 
-# PdfCraft's bounded renderer, without its editor, user interface, or JavaScript.
 [patch.crates-io]
+# Install an AccessKit adapter for each native Glow viewport.
+eframe = { path = "vendor/eframe" }
+# PdfCraft's bounded renderer, without its editor, user interface, or JavaScript.
 hayro = { path = "vendor/pdfcraft-renderer/hayro" }
 hayro-interpret = { path = "vendor/pdfcraft-renderer/hayro-interpret" }
 hayro-syntax = { path = "vendor/pdfcraft-renderer/hayro-syntax" }

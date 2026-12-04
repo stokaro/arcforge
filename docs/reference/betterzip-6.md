@@ -729,6 +729,14 @@ folder disclosures have named Expand and Collapse actions. The GNOME
 and KDE Plasma replays verified these through AT-SPI alongside pointer
 selection and the Inspector preview. [Linux archive accessibility evidence](../../screenshots/gnome-archive-accessibility/README.md)
 
+#### Secondary Settings accessibility
+
+Settings has its own AccessKit adapter. Native actions can open Toolbar,
+change its labels and restore defaults. Closing the window returns keyboard
+focus to the workspace. Replays exercised UI Automation on Windows and
+AT-SPI on Openbox X11, GNOME Shell Wayland and Plasma Wayland.
+[Native Settings replays](../../screenshots/secondary-window-accessibility/README.md)
+
 ### Light and dark appearance — 2026-11-29
 
 **ArcForge decision (#173, #182):** ArcForge follows the system appearance by

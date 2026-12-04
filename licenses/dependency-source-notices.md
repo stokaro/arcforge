@@ -2334,6 +2334,12 @@ Upstream: <https://github.com/emilk/egui/tree/main/crates/eframe>.
 
 Manifest authors (not a substituted copyright notice): Emil Ernerfeldt <emil.ernerfeldt@gmail.com>.
 
+### Packaged source: LICENSE-MIT
+
+SHA-256: `aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8`.
+
+[Full notice](#notice-aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8).
+
 ### Pinned upstream notice
 
 Source: <https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/LICENSE-MIT>.

@@ -1,0 +1,35 @@
+{
+  "source": "9d3fe5f1ebd298bff4606f4ba4dcc5ae72ce8306",
+  "architecture": "aarch64",
+  "desktop": "KDE",
+  "wayland_display": "arcforge-atspi-kwin",
+  "status": "passed",
+  "settings_toplevels": [
+    {
+      "toplevel": "45",
+      "surface": "46"
+    },
+    {
+      "toplevel": "46",
+      "surface": "62"
+    }
+  ],
+  "toolbar_actions": [
+    "click"
+  ],
+  "settings_roles": {
+    "Text only": "radio button",
+    "Show Files": "check box",
+    "Restore defaults": "button"
+  },
+  "label_actions": [
+    "click"
+  ],
+  "reopened_toolbar_actions": [
+    "click"
+  ],
+  "restore_actions": [
+    "click"
+  ],
+  "workspace_regained_keyboard_focus": true
+}
