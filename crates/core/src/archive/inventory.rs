@@ -50,6 +50,16 @@ struct PathRecord {
     native_path: NativePath,
 }
 
+/// Serialize a file name as the file system has it, `{encoding, hex}`,
+/// the shape of the inventory's `native_path`, so a script can pass back a
+/// name that is not UTF-8.
+pub(super) fn native_name<S: Serializer>(
+    name: &std::ffi::OsStr,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    NativePath::new(Path::new(name)).serialize(serializer)
+}
+
 /// Serialize paths as `{display_path, native_path}` records.
 pub(super) fn native_paths<S: Serializer>(
     paths: &[std::path::PathBuf],

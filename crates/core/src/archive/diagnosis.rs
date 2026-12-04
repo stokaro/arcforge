@@ -64,8 +64,12 @@ pub enum OpenFailure {
         reference: String,
         searched: Vec<String>,
         /// The name as the file system has it; see
-        /// [`ArchiveError::MissingSidecar`].
-        #[serde(skip)]
+        /// [`ArchiveError::MissingSidecar`]. JSON gives its bytes as
+        /// `native_reference`, `{encoding, hex}`.
+        #[serde(
+            rename = "native_reference",
+            serialize_with = "super::inventory::native_name"
+        )]
         native: std::ffi::OsString,
     },
     /// A file the archive refers to was refused: a path outside its folder,
@@ -77,7 +81,11 @@ pub enum OpenFailure {
         reference: String,
         reason: String,
         selectable: bool,
-        #[serde(skip)]
+        /// See [`OpenFailure::MissingSidecar`].
+        #[serde(
+            rename = "native_reference",
+            serialize_with = "super::inventory::native_name"
+        )]
         native: std::ffi::OsString,
     },
     /// Anything else, such as a limit, with the reason as given.

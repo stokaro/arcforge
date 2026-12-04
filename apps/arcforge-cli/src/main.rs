@@ -3452,20 +3452,23 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
         text.push_str(hint);
     }
     match &error {
-        ArchiveError::MissingSidecar { reference, .. } if !reference.is_empty() => {
+        ArchiveError::MissingSidecar {
+            reference, native, ..
+        } if !reference.is_empty() => {
             text.push_str(&format!(
                 "If it is elsewhere or named differently, give it with --sidecar {}=PATH.\n",
-                escape_display(reference)
+                sidecar_name_argument(native, reference)
             ));
         }
         ArchiveError::SidecarDenied {
             reference,
+            native,
             selectable: true,
             ..
         } if !reference.is_empty() => {
             text.push_str(&format!(
                 "To use the file itself, give it with --sidecar {}=PATH.\n",
-                escape_display(reference)
+                sidecar_name_argument(native, reference)
             ));
         }
         _ => {}
@@ -3659,6 +3662,52 @@ fn command_error(error: CommandError, json: bool) -> Output {
     Output { code, text }
 }
 
+/// The name a `--sidecar` hint shows, so that it can be pasted into a
+/// POSIX shell and gives the name's own bytes: as it is when it holds only
+/// characters a shell takes as they are, otherwise quoted as `$'…'`, with
+/// a byte that is not UTF-8 or not printable as `\xNN`. On Windows the
+/// name is shown as text.
+fn sidecar_name_argument(native: &OsStr, reference: &str) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        let bytes = native.as_bytes();
+        if bytes.is_empty() {
+            return escape_display(reference);
+        }
+        let plain = |byte: &u8| byte.is_ascii_alphanumeric() || b"._+-,@%:/".contains(byte);
+        if bytes.iter().all(plain) {
+            return String::from_utf8_lossy(bytes).into_owned();
+        }
+        let mut quoted = String::from("$'");
+        for chunk in bytes.utf8_chunks() {
+            for character in chunk.valid().chars() {
+                match character {
+                    '\'' => quoted.push_str("\\'"),
+                    '\\' => quoted.push_str("\\\\"),
+                    character if character.is_control() => {
+                        let mut buffer = [0; 4];
+                        for byte in character.encode_utf8(&mut buffer).bytes() {
+                            quoted.push_str(&format!("\\x{byte:02x}"));
+                        }
+                    }
+                    character => quoted.push(character),
+                }
+            }
+            for byte in chunk.invalid() {
+                quoted.push_str(&format!("\\x{byte:02x}"));
+            }
+        }
+        quoted.push('\'');
+        quoted
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = native;
+        escape_display(reference)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3684,6 +3733,23 @@ mod tests {
             assert_eq!(name.as_bytes(), b"set-\xff.part2.rar");
             assert_eq!(path, PathBuf::from("moved"));
         }
+    }
+
+    /// A `--sidecar` hint gives a name a POSIX shell takes back as the
+    /// same bytes: plain names as they are, others as `$'…'` (#84 review).
+    #[cfg(unix)]
+    #[test]
+    fn a_sidecar_hint_quotes_a_name_for_the_shell() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let argument = |bytes: &[u8]| sidecar_name_argument(OsStr::from_bytes(bytes), "shown");
+        assert_eq!(argument(b"set.part2.rar"), "set.part2.rar");
+        assert_eq!(argument(b"my set.part2.rar"), "$'my set.part2.rar'");
+        assert_eq!(argument(b"set-\xff.rar.002"), "$'set-\\xff.rar.002'");
+        assert_eq!(argument(b"it's\\a\n.r00"), "$'it\\'s\\\\a\\x0a.r00'");
+        assert_eq!(
+            argument("caf\u{e9}.part2.rar".as_bytes()),
+            "$'caf\u{e9}.part2.rar'"
+        );
     }
 
     #[test]

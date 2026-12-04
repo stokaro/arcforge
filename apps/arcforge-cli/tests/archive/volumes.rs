@@ -502,3 +502,65 @@ fn an_interrupted_split_leaves_no_stage_and_no_part() {
     assert_eq!(left, ["large.bin"], "a stage or a part was left behind");
 }
 
+/// A missing part's name comes back as its bytes: JSON gives
+/// `native_reference` (`encoding`, `hex`), and the text a `--sidecar` name
+/// quoted for the shell. Linux also has a byte that is not UTF-8 in it
+/// (#84 review).
+#[cfg(unix)]
+#[test]
+fn a_missing_part_s_name_is_given_back_as_its_bytes() {
+    use std::ffi::{OsStr, OsString};
+    use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+
+    let fixture = Fixture::new();
+    let base: &[u8] = if cfg!(target_os = "linux") {
+        b"My Notes-\xff.rar"
+    } else {
+        b"My Notes.rar"
+    };
+    let input = fixture.0.join(OsStr::from_bytes(base));
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/rars/rar50/m3_default.rar"),
+        &input,
+    )
+    .unwrap();
+    let split = success(run(&[
+        "split".as_ref(),
+        input.as_os_str(),
+        "--part-size".as_ref(),
+        "4000".as_ref(),
+        "--json".as_ref(),
+    ]));
+    let parts = native_paths(&split["data"]["report"]["written"]);
+    let second = parts[1].file_name().unwrap().to_owned();
+    let moved = fixture.0.join("moved.bin");
+    fs::rename(&parts[1], &moved).unwrap();
+    let missing = failure(
+        &run(&["list".as_ref(), parts[0].as_os_str(), "--json".as_ref()]),
+        17,
+    );
+    let native = &missing["data"]["open_failure"]["native_reference"];
+    assert_eq!(native["encoding"], "unix-bytes", "{missing}");
+    assert_eq!(super::decode_inventory_path(native), second);
+    let text = run(&["list".as_ref(), parts[0].as_os_str()]);
+    let stderr = String::from_utf8_lossy(&text.stderr);
+    let quoted = if cfg!(target_os = "linux") {
+        "--sidecar $'My Notes-\\xff.rar.002'=PATH"
+    } else {
+        "--sidecar $'My Notes.rar.002'=PATH"
+    };
+    assert!(stderr.contains(quoted), "{stderr}");
+    // The name passed back as its bytes names the part.
+    let mut sidecar = second.into_vec();
+    sidecar.push(b'=');
+    sidecar.extend_from_slice(moved.as_os_str().as_bytes());
+    let sidecar = OsString::from_vec(sidecar);
+    success(run(&[
+        "list".as_ref(),
+        parts[0].as_os_str(),
+        "--sidecar".as_ref(),
+        &sidecar,
+        "--json".as_ref(),
+    ]));
+}
