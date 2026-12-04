@@ -16,7 +16,7 @@
     "crates/platform-fs/Cargo.toml": "6af040f4d0bf82f8a2a96b4ed74bf549ff9c8a290bfbb20b3561347b74f23050",
     "crates/platform-linux/Cargo.toml": "2f1523318a39405b145b6e780aa24eb641d55e49ab91075129589c44838e0971",
     "crates/platform-macos/Cargo.toml": "64f1dbfafeeba4ec8915adb288dd6a9bbda676cbeb81a31d6acb75575d7cb597",
-    "crates/platform-windows/Cargo.toml": "e4adc7a388edf8d8f4d25c184e9095eb7f392ccc28aee22d0c5bb81d8291fc26",
+    "crates/platform-windows/Cargo.toml": "406292f47c7afe643d5d1381e1c6d995cd60f2e4d782488641ca8340552337d7",
     "crates/ui-egui/Cargo.toml": "4fdf8724b28efa9508adfb3d4e64e75a45c12198d36205ddfc1eb9be6f0ad090",
     "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",
     "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf": "aa3b0ef53db12e3d45094030cac0e69d384e44cc5978643dd4390041cad546e2",

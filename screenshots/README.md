@@ -43,6 +43,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [ZIP filename evidence](zip-name-evidence/README.md) | Verified conflict and explicit local-name selection across seven OS/architecture variants; representative macOS 26 native windows and Windows/Linux client scenes, with artifact/source/fixture provenance and the full verification matrix |
 | [ZIP filename decisions and UTF-8 copies](zip-filename-workflow/README.md) | 30 committed original PNGs from PR #131 covering ten reviewed scenes on macOS 26, Windows and Linux, including actual native Save As panels; all seven native variants have source-bound manifests and scene metadata |
 | [Open by Path on macOS](macos-open-by-path/README.md) | AppKit sheet with a long path, Escape preserving the draft, and Return opening a second archive |
+| [Open by Path on Windows](windows-open-by-path/README.md) | Owned native dialog, Unicode entry, Escape and retained draft, and Return on Windows 11 ARM64 and Server 2025 x64 |
 | [Native filename review on macOS](macos-filename-review/README.md) | AppKit encoding and UTF-8 conversion sheets, a blocked path conflict, and a focused archive outline |
 | [System file icons on macOS](macos-finder-icons/README.md) | System artwork for files and folders, including the folder icon for a directory with subfolders |
 | [ZIP Save in place](zip-save-transaction/README.md) | Save replacing the opened archive and the source-changed conflict with Reopen on macOS 26, Windows and Linux |

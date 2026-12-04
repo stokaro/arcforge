@@ -255,12 +255,24 @@ settings reset use sheets owned by the Settings panel. Cancel dismisses the
 reset sheet and returns to Settings. The archive window keeps its own toolbar
 and document commands.
 
-### Open by Path on macOS — 2026-12-03
+### Open by Path
 
 `File → Open by Path…` presents an AppKit sheet attached to the archive
 window. The focused field scrolls horizontally for long paths. Return opens
 the entered path, and Escape preserves the current archive and the draft.
 [Native path sheet captures and keyboard verification](../../screenshots/macos-open-by-path/README.md)
+
+Windows presents an owned Win32 dialog with a labeled Unicode edit control,
+Open and Cancel. It uses a focused, single-line field so a pasted path can
+be submitted without navigating a file picker. The desktop stores the draft
+as a native path string across cancellation. The archive uses its ordinary
+open transition after confirmation, including the unsaved-changes decision.
+The [Windows dialog guidance](https://learn.microsoft.com/en-us/windows/win32/dlgbox/using-dialog-boxes)
+describes the system's modal behavior. The [native replay](../../scripts/check_windows_marquee.ps1)
+checks the owner, field focus, Unicode text, Escape, and Return.
+Linux still uses the shared path entry inside the workspace. Its separate
+GNOME and Plasma input presenters remain part of [#166](https://github.com/stokaro/arcforge/issues/166).
+
 
 ### macOS filename review — 2026-12-01
 

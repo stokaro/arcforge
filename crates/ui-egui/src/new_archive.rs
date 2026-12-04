@@ -1491,7 +1491,7 @@ impl ArchiveWorkspace {
                 self.reset_document_view();
                 self.comment_draft = None;
                 self.forget_open_failure();
-                self.path_input = path.to_str().unwrap_or_default().to_owned();
+                self.path_input = path.as_os_str().to_owned();
                 self.install_document(document, rows, String::new(), mode);
                 self.error = (!report.post_commit_warnings.is_empty())
                     .then(|| super::sentences(&report.post_commit_warnings));
