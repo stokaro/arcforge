@@ -35,6 +35,12 @@ const INCOMPLETE_FIXTURE: &str = "Download.zip";
 /// A PNG signature and padding followed by the demo archive, which the
 /// harness writes for the Open As alert (#53).
 const OPEN_AS_FIXTURE: &str = "Cover.png";
+/// The first volume of a two-of-three RAR volume set whose second volume
+/// is missing, which the harness writes for the missing-volume alert (#84).
+const MISSING_VOLUME_FIXTURE: &str = "Holiday.part1.rar";
+/// The folder of the capture folder the harness writes the volume sets of
+/// scenes 85 and 86 into, so that Files in scene 79 shows one row for them.
+pub(super) const VOLUME_FOLDER: &str = "Volume sets";
 /// The demo archive with one byte of Documents/Guide.txt changed, which the
 /// harness writes for the test alert.
 const DAMAGED_FIXTURE: &str = "Damaged.zip";
@@ -107,6 +113,10 @@ pub enum Scene {
     /// alert that offers Open as ZIP, since the archive does not start the
     /// file (#53).
     OpenAsAlert,
+    /// Opening the first volume of a RAR volume set whose second volume is
+    /// not beside it asks the native alert that names the missing volume
+    /// and offers Choose File… (#84).
+    MissingVolumeAlert,
     /// Opening a cut-off copy of the demo archive asks the native alert
     /// that says it is incomplete and offers Scan for Entries.
     OpenFailure,
@@ -182,6 +192,10 @@ pub enum Scene {
     /// A session that ended without cleaning up left a changed copy, and
     /// the startup scan offers it; the observer cancels.
     RecoveryAlert,
+    /// A six-volume solid RAR set opened from its last volume, in the Info
+    /// tab: it lists the volumes, their sizes and the one that was opened
+    /// (#84).
+    VolumeSetInfo,
     /// A gzip-compressed TAR, opened in one step in place of scene 80's
     /// archive, with one file selected and its TAR facts in the File tab.
     TarEntry,
@@ -243,6 +257,7 @@ impl Scene {
         Self::DarkRowMenu,
         Self::Empty,
         Self::OpenAsAlert,
+        Self::MissingVolumeAlert,
         Self::OpenFailure,
         Self::ScannedInfo,
         Self::TestFailure,
@@ -284,6 +299,7 @@ impl Scene {
         Self::SfxArchiveInfo,
         Self::ChangedCopyQuestion,
         Self::RecoveryAlert,
+        Self::VolumeSetInfo,
         Self::TarEntry,
         Self::TarInfo,
         #[cfg(target_os = "macos")]
@@ -342,6 +358,7 @@ impl Scene {
             Self::DarkRowMenu => "43-dark-row-menu",
             Self::Empty => "03-empty-window",
             Self::OpenAsAlert => "82-open-as-alert",
+            Self::MissingVolumeAlert => "86-missing-volume-alert",
             Self::OpenFailure => "45-open-failure-alert",
             Self::ScannedInfo => "65-scanned-archive-info",
             Self::TestFailure => "46-test-damaged-alert",
@@ -378,6 +395,7 @@ impl Scene {
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
+            Self::VolumeSetInfo => "85-volume-set-info",
             Self::TarEntry => "87-compressed-tar-entry",
             Self::TarInfo => "88-compressed-tar-info",
             #[cfg(target_os = "macos")]
@@ -415,6 +433,7 @@ impl Scene {
             Self::DiscardPrompt
                 | Self::DarkDiscardPrompt
                 | Self::OpenAsAlert
+                | Self::MissingVolumeAlert
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::WriteLimits
@@ -1598,6 +1617,14 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name(OPEN_AS_FIXTURE),
                 );
             }
+            Scene::MissingVolumeAlert => {
+                return self.prepare_open_failure_capture(
+                    context,
+                    &saved_copy
+                        .with_file_name(VOLUME_FOLDER)
+                        .join(MISSING_VOLUME_FIXTURE),
+                );
+            }
             Scene::ScannedInfo => {
                 return self.prepare_scanned_info_capture(
                     context,
@@ -1637,6 +1664,7 @@ impl ArchiveWorkspace {
             Scene::RarEntry
             | Scene::RarInfo
             | Scene::SfxArchiveInfo
+            | Scene::VolumeSetInfo
             | Scene::TarEntry
             | Scene::TarInfo => {
                 return self.prepare_rar_capture(scene, context, saved_copy);
@@ -1877,10 +1905,11 @@ impl ArchiveWorkspace {
         })))
     }
 
-    /// Scenes 82 and 45 start from the empty window and open the harness's
-    /// image with the demo archive appended, or its cut-off copy of the demo
-    /// archive. The scene is ready once the shell presents the alert; the
-    /// controller observes it and answers Cancel.
+    /// Scenes 82, 86 and 45 start from the empty window and open the
+    /// harness's image with the demo archive appended, the first volume of
+    /// a set whose second volume is missing, or its cut-off copy of the
+    /// demo archive. The scene is ready once the shell presents the alert;
+    /// the controller observes it and answers Cancel.
     fn prepare_open_failure_capture(
         &mut self,
         context: &egui::Context,

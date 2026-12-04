@@ -330,6 +330,10 @@ enum NativePickerPurpose {
     /// Rename…, or a move whose folder has a file of the same name: a new
     /// path for the archive file. The panel asks before replacing a file.
     MoveAs,
+    /// Choose File… in the alert about a missing or refused part of an
+    /// archive, such as a volume of a set (#84); what it is for waits in
+    /// `open_failure::SidecarChoice`.
+    Sidecar,
 }
 
 #[derive(Default)]
@@ -616,6 +620,11 @@ pub struct ArchiveWorkspace {
     native_input_review: Option<lifecycle::NativeAlertPresenter>,
     /// The alert about a file that did not open (#150).
     open_failure: Option<open_failure::Pending>,
+    /// The part of an archive an open panel is choosing a file for.
+    sidecar_choice: Option<open_failure::SidecarChoice>,
+    /// The files chosen so far for the parts of the archive at the path,
+    /// kept for its next open, such as after a password prompt.
+    sidecar_files: Option<(PathBuf, Vec<(String, PathBuf)>)>,
     /// The platform's password prompt, installed by the desktop shell.
     native_passwords: Option<password_prompt::PasswordPresenter>,
     password_prompt: Option<password_prompt::Pending>,
@@ -684,6 +693,9 @@ pub struct ArchiveWorkspace {
     /// Scene 80 has opened the self-extracting RAR.
     #[cfg(feature = "native-capture")]
     capture_sfx_open_requested: bool,
+    /// Scene 85 has opened the volume set.
+    #[cfg(feature = "native-capture")]
+    capture_volume_set_open_requested: bool,
     /// Scene 87 has opened the compressed TAR.
     #[cfg(feature = "native-capture")]
     capture_tar_open_requested: bool,
@@ -923,6 +935,8 @@ impl ArchiveWorkspace {
             new_archive: None,
             native_input_review: None,
             open_failure: None,
+            sidecar_choice: None,
+            sidecar_files: None,
             native_passwords: None,
             password_prompt: None,
             unlocking: None,
@@ -966,6 +980,8 @@ impl ArchiveWorkspace {
             capture_favorites_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_sfx_open_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_volume_set_open_requested: false,
             #[cfg(feature = "native-capture")]
             capture_tar_open_requested: false,
             #[cfg(feature = "native-capture")]
@@ -2100,6 +2116,10 @@ impl ArchiveWorkspace {
                     format!("Move “{archive_name}” To")
                 }
                 NativePickerPurpose::MoveAs => format!("Rename “{archive_name}”"),
+                NativePickerPurpose::Sidecar => self.sidecar_choice.as_ref().map_or_else(
+                    || "Choose File".to_owned(),
+                    open_failure::SidecarChoice::panel_title,
+                ),
             };
             let archive_directory = self
                 .document
@@ -2115,12 +2135,18 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::MoveAs => {
                     self.move_panel_folder.as_deref().or(archive_directory)
                 }
+                NativePickerPurpose::Sidecar => self
+                    .sidecar_choice
+                    .as_ref()
+                    .and_then(|choice| choice.path.parent()),
                 _ => archive_directory,
             };
             use FilePickerMode::{Files, Folders, Save};
             let mut filter = None;
             let mode = match &purpose {
-                NativePickerPurpose::OpenArchive => Files { multiple: false },
+                NativePickerPurpose::OpenArchive | NativePickerPurpose::Sidecar => {
+                    Files { multiple: false }
+                }
                 NativePickerPurpose::Favorite
                 | NativePickerPurpose::ExtractionParent { .. }
                 | NativePickerPurpose::MoveFolder
@@ -2294,6 +2320,7 @@ impl ArchiveWorkspace {
                     }
                     (NativePickerPurpose::MoveFolder, Some(path)) => self.move_into(path, context),
                     (NativePickerPurpose::MoveAs, Some(path)) => self.move_as(path, context),
+                    (NativePickerPurpose::Sidecar, chosen) => self.sidecar_chosen(chosen, context),
                     (_, None)
                     | (
                         NativePickerPurpose::Add(_) | NativePickerPurpose::CreateSources { .. },
@@ -3410,6 +3437,14 @@ impl ArchiveWorkspace {
         self.rows.clear();
         self.reset_document_view();
         self.path_input = path.as_os_str().to_owned();
+        // Files chosen for another archive's parts do not carry over.
+        let sidecars = match &self.sidecar_files {
+            Some((chosen_for, files)) if *chosen_for == path => files.clone(),
+            _ => {
+                self.sidecar_files = None;
+                Vec::new()
+            }
+        };
         self.submit(
             Task::Open {
                 path,
@@ -3419,6 +3454,7 @@ impl ArchiveWorkspace {
                 mode: self.view_mode,
                 password,
                 open_as,
+                sidecars,
             },
             true,
             "Reading archive metadata…",

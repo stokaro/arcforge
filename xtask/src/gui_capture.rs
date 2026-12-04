@@ -70,8 +70,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("42-dark-discard-prompt", None),
     ("43-dark-row-menu", None),
     ("03-empty-window", None),
-    // Scene 82 starts from the empty window and leaves it empty for 45.
+    // Scenes 82 and 86 start from the empty window and leave it empty for
+    // the next.
     ("82-open-as-alert", None),
+    ("86-missing-volume-alert", None),
     ("45-open-failure-alert", None),
     ("65-scanned-archive-info", None),
     ("46-test-damaged-alert", None),
@@ -113,6 +115,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("80-sfx-archive-info", None),
     ("83-changed-copy-question", None),
     ("84-recovery-alert", None),
+    ("85-volume-set-info", None),
     ("87-compressed-tar-entry", None),
     ("88-compressed-tar-info", None),
     #[cfg(target_os = "macos")]
@@ -132,6 +135,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "46-test-damaged-alert"
             | "64-write-limits"
             | "82-open-as-alert"
+            | "86-missing-volume-alert"
             | "48-add-review"
             | "50-save-review"
             | "53-add-picked-review"
@@ -277,6 +281,21 @@ const SFX_FIXTURE: &str = "Field Notes SFX.exe";
 const SFX_STUB_BYTES: usize = 4_096;
 /// The Info row for that start, with the digits grouped as Info shows them.
 const SFX_ARCHIVE_START: &str = "Archive starts at: byte 4,096";
+/// The folder of the capture folder that holds the volume sets of scenes
+/// 85 and 86, so that Files in scene 79 shows one row for them.
+const VOLUME_FOLDER: &str = "Volume sets";
+/// Scene 85's set: the six volumes RAR 7 wrote as rars's
+/// `rar50/solid_multivol.part01.rar` to `part06`, renamed `Survey.partNN.rar`,
+/// opened from the last.
+const VOLUME_SET_SOURCE: &str = "tests/fixtures/rars/rar50/solid_multivol";
+const VOLUME_SET_STEM: &str = "Survey";
+const VOLUME_SET_PARTS: usize = 6;
+const VOLUME_SET_FIXTURE: &str = "Survey.part06.rar";
+/// Scene 86's set: rars's `rar50/multivol.part1.rar` and `part3`, renamed
+/// `Holiday.partN.rar`, without the second volume.
+const MISSING_VOLUME_SOURCE: &str = "tests/fixtures/rars/rar50/multivol";
+const MISSING_VOLUME_FIXTURE: &str = "Holiday.part1.rar";
+const MISSING_VOLUME_NAME: &str = "Holiday.part2.rar";
 /// Scenes 87 and 88's TAR, which `tar_fixture` writes with the `tar` and
 /// `flate2` crates, not with ArcForge. Files lists it in scene 79 too.
 const TAR_FIXTURE: &str = "Field Notes.tar.gz";
@@ -617,6 +636,20 @@ fn capture(
         "archive": RAR_FIXTURE,
         "archive_sha256": RAR_FIXTURE_SHA256,
         "sha256": sfx_hash,
+    });
+    let volume_hashes = write_volume_fixtures(root, directory)?;
+    evidence["volume_set_fixture"] = json!({
+        "folder": VOLUME_FOLDER,
+        "opened": VOLUME_SET_FIXTURE,
+        "copied_from": format!("{VOLUME_SET_SOURCE}.part01.rar to .part06.rar"),
+        "made_by": "RAR 7, rar a -ma5 -s -v2k (see tests/fixtures/rars/README.md)",
+        "sha256": volume_hashes,
+    });
+    evidence["missing_volume_fixture"] = json!({
+        "folder": VOLUME_FOLDER,
+        "opened": MISSING_VOLUME_FIXTURE,
+        "copied_from": format!("{MISSING_VOLUME_SOURCE}.part1.rar and .part3.rar"),
+        "missing": MISSING_VOLUME_NAME,
     });
     let tar_fixture_path = directory.join(TAR_FIXTURE);
     fs::write(&tar_fixture_path, tar_fixture()?)?;
@@ -1271,6 +1304,11 @@ fn capture(
                 reject_save_staging(directory)?;
                 recorded["staging_removed"] = json!(true);
             }
+            if matches!(*scene, "85-volume-set-info" | "86-missing-volume-alert") {
+                // Opening a set reads its volumes and writes nothing.
+                verify_volume_fixtures(directory, &volume_hashes)?;
+                recorded["volume_fixtures_unchanged_and_staging_removed"] = json!(true);
+            }
             if *scene == "80-sfx-archive-info" {
                 // The self-extracting RAR replaced scene 79's saved copy.
                 // Opening and reading it change no file and leave no stage.
@@ -1284,10 +1322,10 @@ fn capture(
                 recorded["rar_source_and_review_target_unchanged"] = json!(true);
             }
             if matches!(*scene, "87-compressed-tar-entry" | "88-compressed-tar-info") {
-                // Scene 87 opened the TAR in place of scene 80's archive,
-                // and scene 88 keeps it. Reading it changes no file.
+                // Scene 87 opened the TAR in place of scene 85's volume
+                // set, and scene 88 keeps it. Reading it changes no file.
                 let (previous, same) = if *scene == "87-compressed-tar-entry" {
-                    ("80-sfx-archive-info", false)
+                    ("85-volume-set-info", false)
                 } else {
                     ("87-compressed-tar-entry", true)
                 };
@@ -1365,6 +1403,8 @@ fn capture(
     evidence["rar_save_review_target"]["unchanged_after_capture"] = json!(true);
     verify_sfx_fixture(directory, &sfx_hash)?;
     evidence["sfx_rar_fixture"]["unchanged_after_capture"] = json!(true);
+    verify_volume_fixtures(directory, &volume_hashes)?;
+    evidence["volume_set_fixture"]["unchanged_after_capture"] = json!(true);
     if file_sha256(&directory.join(TAR_FIXTURE))? != tar_hash {
         return Err(format!("the capture changed {TAR_FIXTURE}").into());
     }
@@ -2099,6 +2139,8 @@ fn validate_scene(
         validate_files_sidebar_state(value)?;
     } else if scene == "80-sfx-archive-info" {
         validate_sfx_info_state(value)?;
+    } else if scene == "85-volume-set-info" {
+        validate_volume_set_info_state(value)?;
     } else if matches!(scene, "87-compressed-tar-entry" | "88-compressed-tar-info") {
         validate_tar_state(value, scene)?;
     } else if scene != "03-empty-window"
@@ -2690,6 +2732,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "82-open-as-alert" {
         return validate_open_as_state(value);
+    }
+    if scene == "86-missing-volume-alert" {
+        return validate_missing_volume_state(value);
     }
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
@@ -3505,6 +3550,137 @@ fn validate_open_as_state(value: &Value) -> Result<()> {
     } else {
         Err("the Open As alert does not offer the appended ZIP".into())
     }
+}
+
+/// Scene 86 opens the first volume of a set whose second volume is not
+/// beside it, from the empty window: the alert names the missing volume and
+/// offers Choose File… first, which opens the platform's open panel; nothing
+/// opens until the volume is there.
+fn validate_missing_volume_state(value: &Value) -> Result<()> {
+    let failure = &value["open_failure"];
+    let actions = failure["actions"].as_array();
+    let choose = if value["os"] == "windows" {
+        "Choose file…"
+    } else {
+        "Choose File…"
+    };
+    if value["archive_open"] == false
+        && value["archive_name"] == MISSING_VOLUME_FIXTURE
+        && failure["question"]
+            == format!("“{MISSING_VOLUME_FIXTURE}” needs its volume 2, which is missing.").as_str()
+        && failure["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains(&format!("“{MISSING_VOLUME_NAME}”")))
+        && failure["details"] == true
+        && actions.is_some_and(|actions| {
+            actions.first().is_some_and(|first| first == choose)
+                && !actions.iter().any(|action| action == "Cancel")
+        })
+        && value["workspace_status"] == failure["question"]
+    {
+        Ok(())
+    } else {
+        Err("the missing-volume alert does not name the volume or offer Choose File…".into())
+    }
+}
+
+/// Scene 85: the six-volume solid set, opened from its last volume in place
+/// of scene 80's archive. With nothing selected, the Info tab lists every
+/// volume with its size, the one that was opened, and that the set is
+/// solid; saving is unavailable because the set is read only.
+fn validate_volume_set_info_state(value: &Value) -> Result<()> {
+    let files: Vec<String> = (1..=VOLUME_SET_PARTS)
+        .map(|part| format!("{part}. {VOLUME_SET_STEM}.part{part:02}.rar ("))
+        .collect();
+    let rows = value["format_details"].as_array();
+    let row = |label: &str| {
+        rows.and_then(|rows| {
+            rows.iter()
+                .filter_map(Value::as_str)
+                .find_map(|row| row.strip_prefix(label))
+        })
+    };
+    let valid = value["archive_open"] == true
+        && value["archive_name"] == VOLUME_SET_FIXTURE
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["provider"] == "rars"
+        && value["format"] == "rar"
+        && value["entry_count"] == 2
+        && value["selection_count"] == 0
+        && value["selected_entry_name"].is_null()
+        && value["entry_format_details"] == json!([])
+        && value["inspector_visible"] == true
+        && value["inspector_tab"] == 1
+        && value["document_dirty"] == false
+        && value["workspace_error"].is_null()
+        && row("Version: ") == Some("RAR 5")
+        && row("Volume files: ").is_some_and(|listed| {
+            listed.split("; ").count() == VOLUME_SET_PARTS
+                && listed
+                    .split("; ")
+                    .zip(&files)
+                    .all(|(listed, expected)| listed.starts_with(expected.as_str()))
+        })
+        && row("Opened from: ")
+            == Some(format!("volume {VOLUME_SET_PARTS} ({VOLUME_SET_FIXTURE})").as_str())
+        && row("Solid: ") == Some("Yes")
+        && value["implementation"] == "Native Rust, bundled"
+        // A volume set is read only, so saving is unavailable.
+        && value["unavailable_reasons"]
+            .as_array()
+            .is_some_and(|reasons| !reasons.is_empty());
+    if valid {
+        Ok(())
+    } else {
+        Err(
+            format!("85-volume-set-info lacks the volume set's rows in the Info tab: {value}")
+                .into(),
+        )
+    }
+}
+
+/// Copy scene 85's six volumes and scene 86's two into `VOLUME_FOLDER`,
+/// renamed, and return each file's name and SHA-256.
+fn write_volume_fixtures(root: &Path, directory: &Path) -> Result<Value> {
+    let folder = directory.join(VOLUME_FOLDER);
+    fs::create_dir(&folder)?;
+    let mut copies = Vec::new();
+    for part in 1..=VOLUME_SET_PARTS {
+        copies.push((
+            format!("{VOLUME_SET_SOURCE}.part{part:02}.rar"),
+            format!("{VOLUME_SET_STEM}.part{part:02}.rar"),
+        ));
+    }
+    for part in [1, 3] {
+        copies.push((
+            format!("{MISSING_VOLUME_SOURCE}.part{part}.rar"),
+            format!("Holiday.part{part}.rar"),
+        ));
+    }
+    let mut hashes = serde_json::Map::new();
+    for (source, name) in copies {
+        let copy = folder.join(&name);
+        fs::copy(root.join(source), &copy)?;
+        hashes.insert(name, json!(file_sha256(&copy)?));
+    }
+    Ok(Value::Object(hashes))
+}
+
+/// The volume fixtures keep their bytes, the missing volume stays missing
+/// and no stage is left beside them.
+fn verify_volume_fixtures(directory: &Path, hashes: &Value) -> Result<()> {
+    let folder = directory.join(VOLUME_FOLDER);
+    for (name, hash) in hashes.as_object().into_iter().flatten() {
+        if file_sha256(&folder.join(name))? != hash.as_str().unwrap_or_default() {
+            return Err(format!("the capture changed {VOLUME_FOLDER}/{name}").into());
+        }
+    }
+    if folder.join(MISSING_VOLUME_NAME).try_exists()? {
+        return Err(format!("{MISSING_VOLUME_NAME} appeared during the capture").into());
+    }
+    reject_save_staging(&folder)
 }
 
 /// Scene 74 opens rars's RAR whose headers are encrypted in place of the
@@ -4474,6 +4650,7 @@ fn capture_mac_window(
                 | "42-dark-discard-prompt"
                 | "45-open-failure-alert"
                 | "82-open-as-alert"
+                | "86-missing-volume-alert"
                 | "46-test-damaged-alert"
                 | "74-encrypted-open-alert"
                 | "81-wrong-password-retry"
@@ -7121,6 +7298,109 @@ mod tests {
             assert!(
                 validate_alert_state(&invalid, "82-open-as-alert").is_err(),
                 "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_missing_volume_alert_must_name_the_volume_and_offer_choose_file() {
+        let mut asked = scene();
+        asked["scene"] = json!("86-missing-volume-alert");
+        asked["archive_open"] = json!(false);
+        asked["archive_name"] = json!(MISSING_VOLUME_FIXTURE);
+        let choose = if asked["os"] == "windows" {
+            "Choose file…"
+        } else {
+            "Choose File…"
+        };
+        asked["open_failure"] = json!({
+            "question": "“Holiday.part1.rar” needs its volume 2, which is missing.",
+            "detail": "“Holiday.part2.rar” is not in “/capture/Volume sets”. Put it beside the archive, or choose it. The archive was not changed.",
+            "actions": [choose, "Show in Finder"],
+            "details": true,
+        });
+        asked["workspace_status"] =
+            json!("“Holiday.part1.rar” needs its volume 2, which is missing.");
+        assert!(alert_scene("86-missing-volume-alert"));
+        assert_eq!(expected_theme("86-missing-volume-alert"), "light");
+        assert!(validate_alert_state(&asked, "86-missing-volume-alert").is_ok());
+        for (pointer, value) in [
+            ("/archive_open", json!(true)),
+            ("/open_failure/detail", json!("A volume is missing.")),
+            ("/open_failure/actions", json!(["Show in Finder", choose])),
+            ("/open_failure/actions", json!([choose, "Cancel"])),
+            ("/workspace_status", json!("Reading archive metadata…")),
+        ] {
+            let mut invalid = asked.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_alert_state(&invalid, "86-missing-volume-alert").is_err(),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_volume_set_scene_requires_every_volume_in_the_info_tab() {
+        let mut info = scene();
+        info["scene"] = json!("85-volume-set-info");
+        info["archive_name"] = json!(VOLUME_SET_FIXTURE);
+        info["snapshot_id"] = json!("volumes");
+        info["provider"] = json!("rars");
+        info["format"] = json!("rar");
+        info["entry_count"] = json!(2);
+        info["selection_count"] = json!(0);
+        for key in [
+            "selected_entry_name",
+            "entry_codec",
+            "entry_crc32",
+            "preview_bytes",
+        ] {
+            info[key] = json!(null);
+        }
+        info["preview_crc32_verified"] = json!(false);
+        info["entry_format_details"] = json!([]);
+        info["inspector_tab"] = json!(1);
+        info["inspector_visible"] = json!(true);
+        info["format_details"] = json!([
+            "Version: RAR 5",
+            "Volume names: part names (name.part1.rar, name.part2.rar, …)",
+            "Volume files: 1. Survey.part01.rar (2 KiB); 2. Survey.part02.rar (2 KiB); 3. Survey.part03.rar (2 KiB); 4. Survey.part04.rar (2 KiB); 5. Survey.part05.rar (2 KiB); 6. Survey.part06.rar (910 bytes)",
+            "Size of all volumes: 11150 bytes",
+            "Opened from: volume 6 (Survey.part06.rar)",
+            "Solid: Yes",
+            "Recovery record: No",
+            "Content encryption: No",
+            "Header encryption: No",
+            "Dictionary: 1 MiB"
+        ]);
+        info["implementation"] = json!("Native Rust, bundled");
+        info["unavailable_reasons"] =
+            json!(["ArcForge cannot save this RAR archive, so editing is turned off for it."]);
+        info["document_dirty"] = json!(false);
+        info["workspace_status"] = json!("Opened Survey.part06.rar");
+        info["workspace_error"] = json!(null);
+        assert!(!alert_scene("85-volume-set-info"));
+        assert_eq!(expected_theme("85-volume-set-info"), "light");
+        assert!(validate_scene(&info, "85-volume-set-info", None, [1280, 800]).is_ok());
+        for (key, value) in [
+            ("archive_name", json!("Survey.part01.rar")),
+            ("entry_count", json!(1)),
+            (
+                "format_details",
+                json!([
+                    "Version: RAR 5",
+                    "Opened from: volume 6 (Survey.part06.rar)"
+                ]),
+            ),
+            ("unavailable_reasons", json!([])),
+            ("inspector_tab", json!(0)),
+        ] {
+            let mut invalid = info.clone();
+            invalid[key] = value.clone();
+            assert!(
+                validate_scene(&invalid, "85-volume-set-info", None, [1280, 800]).is_err(),
+                "{key}: {value}"
             );
         }
     }

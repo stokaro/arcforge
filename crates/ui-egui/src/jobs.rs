@@ -1145,6 +1145,9 @@ pub(super) enum Task {
         /// The interpretation the user chose in the alert about a file
         /// that can be read in more than one way (#53), by its ID.
         open_as: Option<String>,
+        /// Files the user chose in an open panel for names the archive
+        /// needs beside it, such as a volume of a set (#84).
+        sidecars: Vec<(String, PathBuf)>,
     },
     /// Give the document's session a password. Checking it derives a key,
     /// which takes a noticeable moment, so it runs here.
@@ -1724,6 +1727,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             mode,
             password,
             open_as,
+            sidecars,
         } => {
             // The user chose the file and can stop the open, so it has no
             // entry, metadata, read or time limit; it reports its progress.
@@ -1737,24 +1741,33 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                     &request.cancel,
                     &open_progress,
                 )
-            } else if let Some(choice) = open_as {
+            } else if open_as.is_some() || !sidecars.is_empty() {
                 // Detection and the chosen provider share one budget. An
                 // open the user started has no traversal limits, only the
-                // memory cap, so a later attempt, after a password or
-                // another choice, is a job of its own with its own budget
-                // and its own Cancel, and resets no limit.
+                // memory cap, so a later attempt, after a password, another
+                // choice or a chosen file, is a job of its own with its own
+                // budget and its own Cancel, and resets no limit.
                 let budget = arcforge_core::archive::source::TraversalBudget::new(
                     arcforge_core::archive::source::TraversalLimits::default(),
                     &request.cancel,
                 );
+                // Plain names beside the file, and the files the user chose.
+                let mut chosen = arcforge_core::archive::source::SidecarPolicy::siblings_of(path);
+                for (name, file) in sidecars {
+                    chosen.approve(
+                        &arcforge_core::archive::source::SidecarReference::Derived(name.into()),
+                        file.clone(),
+                    );
+                }
                 let mut open = arcforge_core::archive::source::OpenRequest::new(
                     policy,
                     &user_started,
                     &budget,
                 );
-                open.open_as = Some(choice);
+                open.open_as = open_as.as_deref();
                 open.password = password.as_ref();
                 open.progress = open_progress.clone();
+                open.sidecars = Some(&chosen);
                 arcforge_core::archive::builtin_registry().open_request(path, &open)
             } else {
                 arcforge_core::archive::open_archive_with_progress(
@@ -2357,6 +2370,7 @@ mod tests {
                 mode: ViewMode::Outline,
                 password: None,
                 open_as: None,
+                sidecars: Vec::new(),
             },
         }
     }

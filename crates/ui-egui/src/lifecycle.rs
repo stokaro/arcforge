@@ -721,8 +721,9 @@ impl ArchiveWorkspace {
                 // Revert opens the same file, so it needs no prompt.
                 password: document.snapshot.password_for_reopen(),
                 // Only an archive that can be saved has changes to revert,
-                // and such an archive opens by default.
+                // and such an archive opens by default, from one file.
                 open_as: None,
+                sidecars: Vec::new(),
             },
             true,
             "Reverting to the version on disk…",

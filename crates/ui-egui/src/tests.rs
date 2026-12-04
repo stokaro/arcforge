@@ -4351,6 +4351,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
             mode: crate::jobs::ViewMode::Outline,
             password: None,
             open_as: None,
+            sidecars: Vec::new(),
         },
     };
     worker

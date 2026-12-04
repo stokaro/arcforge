@@ -719,3 +719,101 @@ fn the_info_card_menu_offers_the_other_interpretations() {
         .collect();
     assert_eq!(titles, ["Open as ZIP"]);
 }
+
+/// A volume set whose second volume is elsewhere asks for it by name; Choose
+/// File… opens the platform's open panel, and the file chosen there opens
+/// the set (#84).
+#[test]
+fn a_missing_volume_is_chosen_in_the_open_panel_and_the_set_opens() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("set");
+    let elsewhere = fixture.directory.join("elsewhere");
+    fs::create_dir(&folder).unwrap();
+    fs::create_dir(&elsewhere).unwrap();
+    let vendored =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars/rar50");
+    for part in [1, 3] {
+        let name = format!("multivol.part{part}.rar");
+        fs::copy(vendored.join(&name), folder.join(&name)).unwrap();
+    }
+    let moved = elsewhere.join("second.bin");
+    fs::copy(vendored.join("multivol.part2.rar"), &moved).unwrap();
+    let first = folder.join("multivol.part1.rar");
+
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.open(first.clone(), &context);
+    finish_job(&mut workspace);
+    let alert = workspace.open_failure_alert().expect("an alert");
+    assert_eq!(
+        alert.question,
+        "“multivol.part1.rar” needs its volume 2, which is missing."
+    );
+    assert!(
+        alert.detail.contains("“multivol.part2.rar”"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(
+        labels(&alert),
+        [
+            FailureAction::ChooseFile.label(),
+            FailureAction::Reveal.label()
+        ]
+    );
+
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Choose File… is offered");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::ChooseFile), &context);
+    assert_eq!(
+        workspace.native_picker_request,
+        Some(crate::NativePickerPurpose::Sidecar)
+    );
+    let choice = workspace
+        .sidecar_choice
+        .clone()
+        .expect("what the panel is for");
+    assert_eq!(
+        choice.panel_title(),
+        "Choose “multivol.part2.rar”, volume 2 of “multivol.part1.rar”"
+    );
+    assert_eq!(choice.path.parent(), Some(folder.as_path()));
+
+    // Cancelling the panel leaves the window empty.
+    workspace.native_picker_request = None;
+    workspace.sidecar_chosen(None, &context);
+    assert!(workspace.document.is_none() && workspace.current.is_none());
+    assert_eq!(
+        workspace.status,
+        "“multivol.part1.rar” was not opened: no file was chosen."
+    );
+
+    // Choosing the file opens the set with it.
+    workspace.sidecar_choice = Some(choice);
+    workspace.sidecar_chosen(Some(moved.clone()), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().expect("the set opened");
+    assert_eq!(document.snapshot.entries.len(), 1);
+    let properties = arcforge_core::archive::archive_properties(
+        &document.snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(properties.volume_count, Some(3));
+    assert!(
+        document
+            .snapshot
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("it is a volume set")),
+        "{:?}",
+        document.snapshot.warnings
+    );
+    let state = workspace.toolbar_state();
+    assert!(state.can_extract_all);
+    assert!(!state.can_delete && !state.can_rename && !state.can_save_as);
+}

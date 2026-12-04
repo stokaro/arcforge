@@ -5,6 +5,9 @@
 //! with an archive that does not start it, or with more than one, is opened
 //! as the one the user chooses (#53), with one button per interpretation;
 //! the same alert offers the other interpretations of a file that opened.
+//! A missing or refused part of an archive, such as a volume of a set, is
+//! chosen in the platform's open panel and the archive opened again with
+//! it (#84).
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -87,6 +90,9 @@ impl OpenFailed {
     pub(super) fn actions(&self, can_reveal: bool, can_list: bool) -> Vec<FailureAction> {
         let failure = &self.diagnosis.failure;
         let mut actions = Vec::new();
+        if self.sidecar().is_some() {
+            actions.push(FailureAction::ChooseFile);
+        }
         // One button per way to read the file, in detection order. The
         // Windows task dialog, the GTK helper, zenity and the macOS NSAlert
         // sheet show any number of buttons.
@@ -122,6 +128,23 @@ impl OpenFailed {
             actions.push(FailureAction::Reveal);
         }
         actions
+    }
+
+    /// The name of the part a Choose File… button chooses a file for: a
+    /// missing one, or one refused in a way that choosing it answers.
+    fn sidecar(&self) -> Option<(&str, &str)> {
+        match &self.diagnosis.failure {
+            OpenFailure::MissingSidecar {
+                kind, reference, ..
+            }
+            | OpenFailure::SidecarDenied {
+                kind,
+                reference,
+                selectable: true,
+                ..
+            } if !reference.is_empty() => Some((kind, reference)),
+            _ => None,
+        }
     }
 
     /// The interpretation an Open As button stands for.
@@ -244,6 +267,9 @@ pub(super) enum FailureAction {
     OpenInDefaultApp,
     /// Show the file in Finder, Explorer or the file manager.
     Reveal,
+    /// Choose the missing or refused part, such as a volume of a set, in
+    /// an open panel and open the archive again with it.
+    ChooseFile,
 }
 
 impl FailureAction {
@@ -261,6 +287,8 @@ impl FailureAction {
             Self::Reveal if cfg!(target_os = "macos") => "Show in Finder",
             Self::Reveal if windows => "Open file location",
             Self::Reveal => "Show in Folder",
+            Self::ChooseFile if windows => "Choose file…",
+            Self::ChooseFile => "Choose File…",
         }
     }
 
@@ -273,6 +301,7 @@ impl FailureAction {
                 Self::OpenInDefaultApp => 'O',
                 Self::Reveal if cfg!(target_os = "windows") => 'l',
                 Self::Reveal => 'F',
+                Self::ChooseFile => 'C',
             },
         }
     }
@@ -298,6 +327,32 @@ pub(super) fn open_by_content(
         .or_else(|| listed.first())
         .ok_or("no application on this computer opens this kind of file")?;
     applications.open(path, example, chosen)
+}
+
+/// The part of an archive the open panel chooses a file for, and how to
+/// open the archive again once it is chosen.
+#[derive(Clone, Debug)]
+pub(super) struct SidecarChoice {
+    /// The archive that did not open.
+    pub path: PathBuf,
+    /// What the part is to the archive, such as "volume 2".
+    pub kind: String,
+    /// The name the archive needs it under.
+    pub reference: String,
+    pub generation: u64,
+    pub open_as: Option<String>,
+}
+
+impl SidecarChoice {
+    /// The open panel's title: what is chosen and for which archive.
+    pub(super) fn panel_title(&self) -> String {
+        format!(
+            "Choose “{}”, {} of “{}”",
+            self.reference,
+            self.kind,
+            archive_label(&self.path)
+        )
+    }
 }
 
 type Answer = Pin<Box<dyn Future<Output = Option<FailureAction>> + Send>>;
@@ -462,6 +517,7 @@ impl ArchiveWorkspace {
                 mode: self.view_mode,
                 password: None,
                 open_as: None,
+                sidecars: Vec::new(),
             },
             true,
             &format!("Scanning “{name}” for entries…"),
@@ -535,6 +591,28 @@ impl ArchiveWorkspace {
                         .map_err(|error| format!("“{name}” could not be opened: {error}"))
                 });
             }
+            Some(FailureAction::ChooseFile) => {
+                let Some((kind, reference)) = failed.sidecar() else {
+                    return;
+                };
+                if failed.generation != self.generation || self.document.is_some() {
+                    self.status = format!("“{name}” was not opened: another archive was opened.");
+                    return;
+                }
+                if !self.workspace_idle() {
+                    self.status =
+                        format!("“{name}” was not opened: wait for the current task to finish.");
+                    return;
+                }
+                self.sidecar_choice = Some(SidecarChoice {
+                    path: failed.path.clone(),
+                    kind: kind.to_owned(),
+                    reference: reference.to_owned(),
+                    generation: failed.generation,
+                    open_as: failed.open_as.clone(),
+                });
+                self.native_picker_request = Some(super::NativePickerPurpose::Sidecar);
+            }
             Some(FailureAction::Reveal) => {
                 let Some(desktop) = self.help.desktop.clone() else {
                     return;
@@ -547,6 +625,33 @@ impl ArchiveWorkspace {
                 });
             }
         }
+    }
+
+    /// The open panel of Choose File… closed. A chosen file is used for the
+    /// part's name, with any chosen before for the same archive, and the
+    /// archive opens again on the worker.
+    pub(super) fn sidecar_chosen(&mut self, chosen: Option<PathBuf>, context: &egui::Context) {
+        let Some(choice) = self.sidecar_choice.take() else {
+            return;
+        };
+        let name = archive_label(&choice.path);
+        let Some(file) = chosen else {
+            self.status = format!("“{name}” was not opened: no file was chosen.");
+            return;
+        };
+        if choice.generation != self.generation || self.document.is_some() {
+            self.status = format!("“{name}” was not opened: another archive was opened.");
+            return;
+        }
+        let files = match &mut self.sidecar_files {
+            Some((path, files)) if *path == choice.path => files,
+            slot => &mut slot.insert((choice.path.clone(), Vec::new())).1,
+        };
+        files.retain(|(reference, _)| *reference != choice.reference);
+        files.push((choice.reference, file));
+        // An archive whose list of entries is encrypted asks for its
+        // password again: the failed open's is not kept.
+        self.open_document_with(choice.path, None, choice.open_as, context);
     }
 
     fn failure_actions(&self, failed: &OpenFailed) -> Vec<FailureAction> {

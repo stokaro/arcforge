@@ -1,7 +1,7 @@
-//! Scenes 70, 71 and 80: an archive the official RAR made, its file and
-//! archive facts in the inspector, and the same archive after a program,
-//! as a self-extracting RAR. Scenes 87 and 88 show a gzip-compressed TAR
-//! the same way.
+//! Scenes 70, 71, 80 and 85: an archive the official RAR made, its file
+//! and archive facts in the inspector, the same archive after a program,
+//! as a self-extracting RAR, and a volume set RAR made, opened from its
+//! last volume. Scenes 87 and 88 show a gzip-compressed TAR the same way.
 
 use std::path::Path;
 
@@ -20,6 +20,9 @@ const SFX_FIXTURE: &str = "Field Notes SFX.exe";
 /// gzip, opened in one step.
 pub(super) const TAR_FIXTURE: &str = "Field Notes.tar.gz";
 const TAR_ENTRY: &str = "Field Notes/Data/readings.csv";
+/// The last of six volumes the harness copies from rars's
+/// `rar50/solid_multivol.part01.rar` to `part06`, renamed `Survey.partNN.rar`.
+const VOLUME_SET_FIXTURE: &str = "Survey.part06.rar";
 
 impl ArchiveWorkspace {
     pub(crate) fn prepare_rar_capture(
@@ -36,14 +39,20 @@ impl ArchiveWorkspace {
         }
         let sfx = scene == Scene::SfxArchiveInfo;
         let tar = matches!(scene, Scene::TarEntry | Scene::TarInfo);
-        let name = match (sfx, tar) {
-            (true, _) => SFX_FIXTURE,
-            (_, true) => TAR_FIXTURE,
+        let volumes = scene == Scene::VolumeSetInfo;
+        let name = match (sfx, tar, volumes) {
+            (true, _, _) => SFX_FIXTURE,
+            (_, true, _) => TAR_FIXTURE,
+            (_, _, true) => VOLUME_SET_FIXTURE,
             _ => RAR_FIXTURE,
         };
         let entry_name = if tar { TAR_ENTRY } else { RAR_ENTRY };
         let entry_scene = matches!(scene, Scene::RarEntry | Scene::TarEntry);
-        let fixture = saved_copy.with_file_name(name);
+        let fixture = if volumes {
+            saved_copy.with_file_name(super::VOLUME_FOLDER).join(name)
+        } else {
+            saved_copy.with_file_name(name)
+        };
         let Some(document) = self
             .document
             .clone()
@@ -52,13 +61,15 @@ impl ArchiveWorkspace {
             // Scene 70 opens the archive in place of scene 69's clean
             // stream, and scene 71 continues with it. Scene 80 opens the
             // self-extracting archive in place of scene 79's saved copy,
-            // and scene 87 the TAR in place of scene 80's archive.
-            let requested = match (sfx, tar) {
-                (true, _) => &mut self.capture_sfx_open_requested,
-                (_, true) => &mut self.capture_tar_open_requested,
+            // scene 85 the volume set in place of the archive open then,
+            // and scene 87 the TAR in place of scene 85's set.
+            let requested = match (sfx, tar, volumes) {
+                (true, _, _) => &mut self.capture_sfx_open_requested,
+                (_, true, _) => &mut self.capture_tar_open_requested,
+                (_, _, true) => &mut self.capture_volume_set_open_requested,
                 _ => &mut self.capture_rar_open_requested,
             };
-            let opens = entry_scene || sfx;
+            let opens = entry_scene || sfx || volumes;
             if !opens || *requested {
                 return Err(format!(
                     "{name} is not open: {}",
