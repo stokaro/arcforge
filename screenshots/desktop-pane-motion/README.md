@@ -28,12 +28,36 @@ The composed frames include the ArcForge title band and Windows caption buttons.
 
 The [divider trace](windows-x64/divider-trace.json) records eight disabled transitions with only the start and end widths, reaching the first changed frame in 46–124 ms. The four enabled transitions showed three to six intermediate widths and ended in 270–316 ms. The opposite divider stayed fixed throughout.
 
-Windows ARM64 motion remains unverified. In the [ARM64 diagnostic run](https://github.com/stokaro/arcforge/actions/runs/46874244248), build 26200 reported a 902 × 572 ArcForge frame. `SetForegroundWindow` declined activation, and the ArcForge title band did not pass the hit test for an activation click.
+The [initial ARM64 diagnostic run](https://github.com/stokaro/arcforge/actions/runs/46874244248) could not activate the window. The isolated desktop replay below verifies motion on ARM64.
 
 | Composed frame | Visible state | PNG SHA-256 |
 | --- | --- | --- |
 | [Files hidden](windows-x64/01-files-hidden-with-motion-disabled.png) | Inspector remains fully visible and the outline fills the available width. | `49faf0cfa6a9ae1ea5a60ddbd20d9b8847c19e3e53ae8ec86400eb5926e81be2` |
 | [Inspector in motion](windows-x64/02-inspector-during-enabled-motion.png) | The divider has moved toward the right side of the window and clips the closing Inspector. Files stays open at its original width. | `d0848a5ee73dfe2dde2e7f5c9c4d95fb111fff76862d048008a297b254caf0ef` |
+
+## Windows 11 ARM64
+
+The [marquee and pane replay](../desktop-marquee/README.md#windows-11-arm64)
+used the packaged main application on Windows 11 build 26200, in light
+appearance at 96 DPI. Native pointer clicks closed and reopened Files and
+Inspector with an archive open and a 47-entry selection. The observer changed
+the Windows client-area animation setting while ArcForge was running and
+restored it and the original input desktop afterward.
+
+All 12 [transitions](../desktop-marquee/windows-11-arm64/marquee.json)
+reached their expected endpoints. Eight disabled transitions reached the end
+width on the first observed changed frame, at 49 ms. Four enabled transitions
+each showed seven intermediate widths and reached their endpoints in
+270–336 ms. The opposite pane's edge stayed fixed in all recorded frames.
+
+| Composed frame | Visible state |
+| --- | --- |
+| [Files hidden with animation disabled](windows-11-arm64/01-files-hidden-with-motion-disabled.png) | The archive view uses the recovered width. The Inspector and the selection are visible. |
+| [Inspector closing with animation enabled](windows-11-arm64/02-inspector-during-enabled-motion.png) | The Inspector is clipped at the moving divider. Files stays at its original width. |
+
+This replay covers toggling from the toolbar with a loaded document.
+The divider-drag gesture and nondefault scale on this target still need native
+evidence.
 
 ## Files row labels during closure on GNOME Wayland
 

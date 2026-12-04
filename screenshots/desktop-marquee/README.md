@@ -65,7 +65,7 @@ The [native CI run](https://github.com/stokaro/arcforge/actions/runs/46801590670
 
 The command strip and inspector remain legible at this width. With both panes open, the Name column clips the distinguishing digits from these short file names. The selected rows cannot be identified by name in these frames. Compact table sizing needs a separate correction.
 
-The hosted Windows ARM64 window did not gain a usable foreground frame. Consumer Windows 11 x64, Windows ARM64, full Plasma Shell, and Wayland gesture captures remain open.
+The first hosted Windows ARM64 run could not foreground ArcForge. The isolated desktop replay below establishes the ARM64 result.
 
 ### Release while scrolling is still possible
 
@@ -95,6 +95,39 @@ That attempt failed the separate motion check after a sample reported a
 [Measurements](windows-x64-scroll-room/marquee.json) ·
 [Bundle manifest](windows-x64-scroll-room/application-build-info.json) ·
 [Full artifact](https://github.com/stokaro/arcforge/actions/runs/47144467005/artifacts/15745778489)
+
+## Windows 11 ARM64
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47193558813)
+ran the checksum-verified [Windows development bundle](https://github.com/stokaro/arcforge/actions/runs/47187818424/artifacts/15767856889)
+from clean main `5a3b6b365af8184ee7182e9a671bf16663bcc7b6` (tree
+`5d5971afb17c86c3b9f1786945fd79561e308e96`). The ZIP package SHA-256 is
+`014956a4fe3234bd0ad0516797217ab864f42916778dafc2f118abd022a1f5c8`.
+Windows 11 build 26200 used the light appearance, 96 DPI, and a 902 × 572
+composed ArcForge window with native chrome. The Glow backend used the pinned
+Mesa software driver for the runner.
+
+The [probe source](https://github.com/stokaro/arcforge/tree/52df9720f320c758b172c41b2dec7aa82288e3f4)
+ran the [existing Win32 input observer](../../scripts/check_windows_marquee.ps1)
+on an isolated input desktop and restored the original desktop. The observer
+generated `marquee-demo.zip` with
+`python scripts/generate_ui_fixture.py marquee-demo.zip --long-outline 320`.
+Eighteen Outline rows fit in the viewport. The fixture remained byte-identical.
+
+| Drag direction | Selected in list | Selected while held outside | After release and settling |
+| --- | ---: | ---: | --- |
+| Down, below the window | 8 | 94 | [100 selected, first visible row 84](windows-11-arm64/down-03-released.png) |
+| Up, above the window | 6 | 41 | [47 selected, first visible row 50](windows-11-arm64/up-03-released.png) |
+
+Both counts and first visible row indices stayed stable for 800 ms with
+additional rows available to scroll. The file names, menu labels, selection
+counts, and inspector properties are readable. The right edge clips trailing
+metadata when both panes are open at this width.
+
+[Measurements](windows-11-arm64/marquee.json) ·
+[Bundle manifest](windows-11-arm64/application-build-info.json) ·
+[Pane motion](../desktop-pane-motion/README.md#windows-11-arm64) ·
+[Full artifact](https://github.com/stokaro/arcforge/actions/runs/47193558813/artifacts/15769640366)
 
 ## macOS 26 ARM64
 
