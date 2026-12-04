@@ -348,6 +348,50 @@ fn ctrl_c_stops_an_export_and_leaves_no_stage_copy_or_session() {
     assert_eq!(session_folders(&temporary), Vec::<PathBuf>::new());
 }
 
+/// A command started with SIGINT ignored, as a shell without job control
+/// starts one in the background with `&`, keeps ignoring it; SIGTERM
+/// still stops it (#458). Only Linux can tell, from /proc.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_command_started_with_sigint_ignored_keeps_ignoring_it() {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let fixture = Fixture::new();
+    let output_path = fixture.0.join("blocked.rar");
+    let mut child = Command::new("sh")
+        .args(["-c", "trap '' INT; exec \"$0\" \"$@\""])
+        .arg(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("create")
+        .arg(fixture.path())
+        .arg("--output")
+        .arg(&output_path)
+        .args(["--format", "rar", "--password-stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Held open, so the command waits for the password.
+    let input = child.stdin.take();
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(child.try_wait().unwrap().is_none());
+    let pid = rustix::process::Pid::from_child(&child);
+    rustix::process::kill_process(pid, rustix::process::Signal::INT).unwrap();
+    // Past the two seconds a handled SIGINT allows.
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the ignored SIGINT stopped the command"
+    );
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    let output = child.wait_with_output().unwrap();
+    drop(input);
+    assert_eq!(output.status.signal(), Some(15), "{}", output.status);
+    assert!(!output_path.exists());
+}
+
 /// An operation that does not stop by itself, here one waiting for a
 /// password on standard input, ends two seconds after the first Ctrl+C,
 /// and at once after a second one; either way by the signal, without a

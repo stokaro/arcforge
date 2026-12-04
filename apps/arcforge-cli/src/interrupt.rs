@@ -210,7 +210,13 @@ pub fn install() {
         return;
     }
     let mut registered = Vec::new();
-    for signal in [SIGINT, SIGTERM] {
+    // A signal ignored at startup stays ignored, as for a command that a
+    // shell without job control starts in the background with `&`, which
+    // the terminal's Ctrl+C is not meant to stop.
+    for signal in [SIGINT, SIGTERM]
+        .into_iter()
+        .filter(|&signal| !ignored_at_start(signal))
+    {
         // Actions run in the order they are registered: record which
         // signal came and set the flag before waking the thread.
         let actions = [
@@ -235,6 +241,33 @@ pub fn install() {
             return;
         }
     }
+}
+
+/// Whether `signal` was ignored when the process started. Linux lists the
+/// ignored signals in `/proc/self/status`. macOS has no way to ask without
+/// unsafe code, which the command line does not use, so there the handler
+/// takes the signal even when it was ignored, a known limitation.
+#[cfg(target_os = "linux")]
+fn ignored_at_start(signal: i32) -> bool {
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return false;
+    };
+    let Some(bit) = signal
+        .checked_sub(1)
+        .and_then(|bit| u32::try_from(bit).ok())
+    else {
+        return false;
+    };
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigIgn:"))
+        .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+        .is_some_and(|mask| mask.checked_shr(bit).is_some_and(|mask| mask & 1 == 1))
+}
+
+#[cfg(target_os = "macos")]
+fn ignored_at_start(_signal: i32) -> bool {
+    false
 }
 
 #[cfg(windows)]
