@@ -2114,11 +2114,16 @@ mod open_failures;
 #[path = "archive/integrity.rs"]
 mod integrity;
 
+#[path = "archive/sevenz.rs"]
+mod sevenz;
 #[path = "archive/streams.rs"]
 mod streams;
 
 #[path = "archive/rar.rs"]
 mod rar;
+
+#[path = "archive/passwords.rs"]
+mod passwords;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "archive/midnight_commander.rs"]

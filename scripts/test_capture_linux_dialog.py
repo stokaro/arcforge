@@ -153,6 +153,25 @@ class ZenityCancellationTests(unittest.TestCase):
                     press.assert_not_called()
                     wait.assert_not_called()
 
+    def test_password_prompt_requires_the_gtk_alert_with_one_password_field(self):
+        for executable, command, valid in (
+            ("/build/arcforge-alert-gtk",
+             "--heading=Enter the password for “locked.rar”.\0--body=x\0--field=Password\0", True),
+            ("/build/arcforge-alert-gtk",
+             "--heading=Enter a password\0--field=Password\0--confirm=Confirm Password\0", False),
+            ("/build/arcforge-alert-gtk", "--heading=Save?\0--body=--field=Password\0", False),
+            ("/usr/bin/zenity", "--forms\0--add-password=Password\0", False),
+        ):
+            self.session.backend["executable"] = executable
+            with self.subTest(command=command), patch.object(
+                Path, "open", return_value=io.BytesIO(command.encode())
+            ):
+                if valid:
+                    self.session.verify_password_prompt()
+                else:
+                    with self.assertRaises(capture.CaptureError):
+                        self.session.verify_password_prompt()
+
     def test_expiry_observation_closes_without_sending_input(self):
         self.window.get_attributes.return_value = SimpleNamespace(map_state=0)
         result = self.session.wait_for_close(self.window, 22, "observed application dismissal")

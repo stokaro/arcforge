@@ -685,6 +685,11 @@ fn saved_status(name: &str, report: &EditReport) -> String {
             status.push_str(&format!(" · {count} {label}"));
         }
     }
+    if report.retained_unverified != 0 {
+        let count = report.retained_unverified;
+        let files = if count == 1 { "file" } else { "files" };
+        status.push_str(&format!(" · {count} kept {files} copied unchecked"));
+    }
     if report.archive_comment_changed {
         status.push_str(" · archive comment changed");
     }
@@ -984,7 +989,9 @@ impl ArchiveWorkspace {
             self.ask_transition(Transition::CloseWindow);
             return true;
         }
-        false
+        // Copies for other apps are released first; a changed one is
+        // asked about before ArcForge quits.
+        self.hold_exit()
     }
 
     pub(super) fn apply_save(

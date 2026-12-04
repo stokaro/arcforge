@@ -143,11 +143,13 @@ impl ArchiveWorkspace {
         let response = ui.place(
             rect,
             egui::TextEdit::singleline(&mut rename.text)
+                .text_color_opt(super::appearance::editor_color(ui))
                 .id(id)
                 .desired_width(rect.width())
                 .char_limit(255)
                 .return_key(None),
         );
+        super::appearance::editor_outline(ui, &response);
         if submit {
             self.finish_inline_rename(ui.ctx(), true);
         } else if response.lost_focus() {

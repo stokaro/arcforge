@@ -28,8 +28,8 @@ use rars::{ArchiveReadOptions, ExtractionDecision, ExtractionErrorAction, ReadCa
 
 use super::super::registry::EntryStream;
 use super::super::{
-    ArchiveError, CancellationToken, DownloadMark, EntryId, StreamLimits, StreamProgress,
-    StreamTotals, StreamedEntry,
+    ArchiveError, ArchivePassword, CancellationToken, DownloadMark, EntryId, StreamLimits,
+    StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::{DICTIONARY_LIMIT, MemberKind, RarSession, has_data, map_error, member_kind};
 
@@ -105,6 +105,9 @@ impl Producer {
     ) -> Result<Self, ArchiveError> {
         let archive = session.archive.clone();
         let members = session.members.clone();
+        // The thread holds its own handle to the session's password; the
+        // bytes are not copied.
+        let password = session.password();
         let last = wanted.last().copied().unwrap_or(0);
         let own = ReadCancellation::from_flag(cancel.shared_flag()).child();
         let token = own.clone();
@@ -135,13 +138,14 @@ impl Producer {
                 // The handler in the read options, unlike a handler passed
                 // with the selector, lets rars go on past a damaged member of
                 // a solid archive with the solid state it has, as UnRAR does.
-                let options = ArchiveReadOptions::new()
+                let mut options = ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     // Skipping a solid member means decoding it; the user
                     // started this work and can cancel it.
                     .with_solid_skip_budget(u64::MAX)
                     .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT)
                     .with_member_error_handler(&on_error);
+                options.password = password.as_ref().map(ArchivePassword::expose);
                 let mut next = 0usize;
                 let current = std::cell::Cell::new(0usize);
                 let result = archive.extract_with_control(options, |member| {
@@ -384,9 +388,9 @@ impl<'a> RarEntries<'a> {
             Verdict::EntryFailed(error) => {
                 self.pending.remove(&index);
                 self.resumable = true;
-                Err(error)
+                Err(self.session.password_failure(error))
             }
-            Verdict::Fatal(error) => Err(error),
+            Verdict::Fatal(error) => Err(self.session.password_failure(error)),
         }
     }
 }

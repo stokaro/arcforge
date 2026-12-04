@@ -67,24 +67,69 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
             )
         })
     }));
+    // An AppKit sheet with secure text fields, attached to the window.
+    #[cfg(target_os = "macos")]
+    workspace.set_native_password_prompt(Box::new(|request, parent| {
+        use arcforge_platform_macos::{PasswordPrompt, PasswordReply, ask_password};
+        use arcforge_ui_egui::{PasswordAnswer, Zeroizing, password_from_callback};
+        password_from_callback(|answer| {
+            let window = parent.window.ok_or("the archive window is unavailable")?;
+            ask_password(
+                window,
+                PasswordPrompt {
+                    heading: &request.heading,
+                    detail: &request.detail,
+                    field: request.field,
+                    confirm: request.confirm,
+                    accept: request.accept,
+                    cancel: request.cancel,
+                    retry: request.retry,
+                    close_requested: request.close_requested.clone(),
+                },
+                move |reply| {
+                    answer(match reply {
+                        PasswordReply::Typed {
+                            password,
+                            confirmation,
+                        } => PasswordAnswer::Typed {
+                            password: Zeroizing::new(password),
+                            confirmation: confirmation.map(Zeroizing::new),
+                        },
+                        PasswordReply::Cancel => PasswordAnswer::Cancel,
+                    })
+                },
+            )
+        })
+    }));
     #[cfg(windows)]
     {
         workspace.set_native_alerts(Box::new(windows_alerts::present));
+        workspace.set_native_password_prompt(Box::new(windows_alerts::ask_password));
         // Context menus are Win32 popup menus, shown in `after_frame`.
         workspace.set_native_context_menus(true);
     }
     // The GNOME alert of ArcForge's GTK helper, transient for this window;
     // zenity where the helper is not installed or cannot start.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    workspace.set_native_alerts(arcforge_ui_egui::gtk_alert::presenter(|parent| {
-        let export =
-            arcforge_platform_linux::export_window(&parent.window?, parent.display.as_ref())?;
-        Some(arcforge_ui_egui::gtk_alert::Parent {
-            identifier: export.identifier(),
-            // The Wayland handle is valid while the export lives.
-            keep: Some(Box::new(export)),
-        })
-    }));
+    {
+        fn linux_parent(
+            parent: arcforge_ui_egui::AlertParent,
+        ) -> Option<arcforge_ui_egui::gtk_alert::Parent> {
+            let export =
+                arcforge_platform_linux::export_window(&parent.window?, parent.display.as_ref())?;
+            Some(arcforge_ui_egui::gtk_alert::Parent {
+                identifier: export.identifier(),
+                // The Wayland handle is valid while the export lives.
+                keep: Some(Box::new(export)),
+            })
+        }
+        workspace.set_native_alerts(arcforge_ui_egui::gtk_alert::presenter(linux_parent));
+        // The KDE companion's password dialog on Plasma, the GTK helper's
+        // alert with a password entry elsewhere, then kdialog or zenity.
+        workspace.set_native_password_prompt(arcforge_ui_egui::gtk_alert::password_presenter(
+            linux_parent,
+        ));
+    }
     #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
     let _ = workspace;
 }
@@ -178,6 +223,43 @@ mod windows_alerts {
         })
     }
 
+    /// A Win32 dialog with password edit controls, modal to the window.
+    pub(super) fn ask_password(
+        request: arcforge_ui_egui::PasswordRequest,
+        parent: AlertParent,
+    ) -> arcforge_ui_egui::PasswordFuture {
+        use arcforge_platform_windows::{PasswordPrompt, PasswordReply};
+        use arcforge_ui_egui::{PasswordAnswer, Zeroizing, password_on_thread};
+        let owner = match parent.window {
+            Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
+            _ => None,
+        };
+        // The dialog adds each label's colon and access key itself.
+        password_on_thread(move || {
+            let prompt = PasswordPrompt {
+                title: "ArcForge",
+                heading: &request.heading,
+                detail: &request.detail,
+                field: request.field,
+                confirm: request.confirm,
+                accept: request.accept,
+                cancel: request.cancel,
+                close_requested: request.close_requested.clone(),
+            };
+            match arcforge_platform_windows::ask_password(owner, &prompt) {
+                PasswordReply::Typed {
+                    password,
+                    confirmation,
+                } => PasswordAnswer::Typed {
+                    password: Zeroizing::new(password),
+                    confirmation: confirmation.map(Zeroizing::new),
+                },
+                PasswordReply::Cancel => PasswordAnswer::Cancel,
+                PasswordReply::Unavailable(reason) => PasswordAnswer::Unavailable(reason),
+            }
+        })
+    }
+
     #[cfg(test)]
     mod tests {
         use super::with_access_key;
@@ -225,9 +307,9 @@ pub(crate) struct NativeShell {
     /// The choice in the last Win32 context menu, once it closed.
     #[cfg(windows)]
     menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
-    /// Whether Win32 popup menus were last made dark.
+    /// The last appearance applied to Win32 popup menus.
     #[cfg(windows)]
-    menus_dark: Option<bool>,
+    menu_appearance: Option<arcforge_platform_windows::MenuAppearance>,
     #[cfg(windows)]
     open_path_dialog: Option<
         std::sync::mpsc::Receiver<Result<arcforge_platform_windows::OpenPathAnswer, String>>,
@@ -366,9 +448,44 @@ impl NativeShell {
         }
         #[cfg(windows)]
         {
+            use arcforge_platform_windows::MenuAppearance;
+            use eframe::egui::{Color32, Theme};
+
             self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
             workspace.set_native_open_path_attached(true);
             self.finish_windows_open_path(workspace, context);
+            let contrast = arcforge_platform_windows::system_contrast_colors();
+            workspace.set_system_contrast(contrast.map(|colors| {
+                let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
+                arcforge_ui_egui::SystemContrast {
+                    window: rgb(colors.window),
+                    window_text: rgb(colors.window_text),
+                    control: rgb(colors.control),
+                    control_text: rgb(colors.control_text),
+                    selection: rgb(colors.selection),
+                    selected_text: rgb(colors.selected_text),
+                    disabled_text: rgb(colors.disabled_text),
+                    hyperlink: rgb(colors.hyperlink),
+                    caption_text: rgb(colors.caption_text),
+                    inactive_caption_text: rgb(colors.inactive_caption_text),
+                }
+            }));
+            let menu = if contrast.is_some() {
+                MenuAppearance::System
+            } else if context.theme() == Theme::Dark {
+                MenuAppearance::Dark
+            } else {
+                MenuAppearance::Light
+            };
+            if self.menu_appearance != Some(menu) {
+                let first = self.menu_appearance.is_none();
+                self.menu_appearance = Some(menu);
+                if !arcforge_platform_windows::set_menu_appearance(menu) && first {
+                    eprintln!(
+                        "arcforge: this Windows build cannot choose the context menus' appearance"
+                    );
+                }
+            }
             self.service_windows_menu(workspace, context, frame);
         }
         #[cfg(target_os = "macos")]
@@ -487,27 +604,6 @@ impl NativeShell {
         if let Some(choice) = self.menu_answer.take() {
             workspace.answer_context_menu(choice, context);
         }
-        // egui resolves System to the theme Windows reports, and follows it
-        // when it changes, so menus follow the window under every choice.
-        #[cfg(windows)]
-        {
-            let dark = context.theme() == eframe::egui::Theme::Dark;
-            if self.menus_dark != Some(dark) {
-                use arcforge_platform_windows::MenuAppearance;
-                let first = self.menus_dark.is_none();
-                self.menus_dark = Some(dark);
-                let applied = arcforge_platform_windows::set_menu_appearance(if dark {
-                    MenuAppearance::Dark
-                } else {
-                    MenuAppearance::Light
-                });
-                if !applied && first {
-                    eprintln!(
-                        "arcforge: context menus stay light: this Windows build cannot choose their appearance"
-                    );
-                }
-            }
-        }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             use arcforge_platform_linux::AppearanceChange;
@@ -582,7 +678,8 @@ impl NativeShell {
         if !std::mem::replace(&mut self.desktop_menu_attempted, true)
             && let Some(owner) = owner_window()
         {
-            self.title_bar = TitleBar::attach(owner);
+            let repaint = context.clone();
+            self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
             attach_standard_menu = self.title_bar.is_none();
         }
         if let Some(band) = &self.title_bar {
@@ -906,6 +1003,7 @@ impl NativeShell {
             Some(AlertSheetInfo {
                 window_id: alert.window_id,
                 parent_window_id: alert.parent_window_id,
+                default_button: alert.default_button,
             })
         }
         #[cfg(not(target_os = "macos"))]
@@ -924,6 +1022,22 @@ impl NativeShell {
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (expected_window_id, index);
+            false
+        }
+    }
+
+    /// Press Escape in the alert sheet during a capture.
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn escape_alert_sheet(&self, expected_window_id: u32) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.escape_alert_sheet(expected_window_id))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = expected_window_id;
             false
         }
     }
@@ -967,10 +1081,12 @@ pub(crate) struct FilePanelInfo {
 }
 
 #[cfg(feature = "native-capture")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct AlertSheetInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
+    /// The title of the button AppKit draws as the default.
+    pub default_button: Option<String>,
 }
 
 /// The context menu as AppKit items.

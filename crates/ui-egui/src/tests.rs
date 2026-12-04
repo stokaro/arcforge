@@ -863,7 +863,7 @@ fn opened_rar(fixture: &Fixture, context: &egui::Context) -> (ArchiveWorkspace, 
     fs::copy(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../vendor/rars/tests/fixtures/rar50/multifile.rar"
+            "/../../tests/fixtures/rars/rar50/multifile.rar"
         ),
         &path,
     )
@@ -926,7 +926,12 @@ fn a_rar_entry_is_deleted_and_saved_in_place() {
     assert!(workspace.native_picker_request.is_none());
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
-    assert_eq!(workspace.status, "Saved fixture.rar · 1 removed");
+    // The fixture has no recovery record, so nothing checked the two files
+    // the save copied without decoding.
+    assert_eq!(
+        workspace.status,
+        "Saved fixture.rar · 1 removed · 2 kept files copied unchecked"
+    );
     let document = workspace.document.as_ref().unwrap();
     assert_eq!(document.snapshot.path(), path);
     assert_eq!(document.snapshot.capabilities().format.id, "rar");
@@ -998,7 +1003,7 @@ fn a_self_extracting_rar_opens_and_info_shows_where_the_archive_starts() {
     bytes.extend_from_slice(
         &fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../vendor/rars/tests/fixtures/rar50/multifile.rar"
+            "/../../tests/fixtures/rars/rar50/multifile.rar"
         ))
         .unwrap(),
     );
@@ -1136,6 +1141,7 @@ fn canceling_the_native_save_as_review_keeps_the_file_that_appeared_after_the_ch
         assert_eq!(alert.question, "Replace this file?");
         assert!(alert.detail.contains("chosen.zip"));
         assert_eq!(alert.default_action(), None);
+        assert_eq!(alert.default_label(), "Cancel");
         Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
     }));
     workspace.service_save_review(&NoNativeParent, &context);
@@ -4286,6 +4292,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
             preferences: None,
             how: crate::jobs::OpenAs::Document,
             mode: crate::jobs::ViewMode::Outline,
+            password: None,
         },
     };
     worker
@@ -5163,10 +5170,17 @@ fn a_temporary_open_copy_of_a_downloaded_archive_keeps_the_download_mark() {
         return;
     }
     let document = fixture.document();
-    let copy = open_file::OpenCopy::prepare(&document.snapshot, 0, &CancellationToken::new())
-        .expect("open a copy of a marked archive's file");
-    assert_eq!(download_mark::get(&copy.path).as_deref(), Some(MARK));
-    assert_eq!(fs::read(&copy.path).unwrap(), b"report");
+    let session = ArchiveWorkspace::default().temporary.session().unwrap();
+    let copy = open_file::prepare(
+        &session,
+        &document.snapshot,
+        0,
+        Default::default(),
+        &CancellationToken::new(),
+    )
+    .expect("open a copy of a marked archive's file");
+    assert_eq!(download_mark::get(copy.path()).as_deref(), Some(MARK));
+    assert_eq!(fs::read(copy.path()).unwrap(), b"report");
 }
 
 #[test]
@@ -5180,27 +5194,35 @@ fn temporary_open_copies_one_exact_file_and_keeps_its_bytes_for_the_session() {
     ]);
     fs::write(&fixture.path, &original).unwrap();
     let document = fixture.document();
-    let copy = open_file::OpenCopy::prepare(&document.snapshot, 1, &CancellationToken::new())
-        .expect("stream a file larger than the preview limit");
-    assert!(copy.path.is_absolute());
-    assert!(copy.path.ends_with("nested/-draft & notes.txt"));
-    assert_eq!(fs::read(&copy.path).unwrap(), payload);
-    assert!(!copy.path.with_file_name("other.txt").exists());
+    let mut workspace = ArchiveWorkspace::default();
+    let session = workspace.temporary.session().unwrap();
+    let copy = open_file::prepare(
+        &session,
+        &document.snapshot,
+        1,
+        Default::default(),
+        &CancellationToken::new(),
+    )
+    .expect("stream a file larger than the preview limit");
+    assert!(copy.path().is_absolute());
+    assert!(copy.path().ends_with("nested/-draft & notes.txt"));
+    assert!(copy.path().starts_with(session.path()));
+    assert_eq!(fs::read(copy.path()).unwrap(), payload);
+    assert!(!copy.path().with_file_name("other.txt").exists());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
-            fs::metadata(&copy.path).unwrap().permissions().mode() & 0o777,
+            fs::metadata(copy.path()).unwrap().permissions().mode() & 0o777,
             0o600
         );
     }
-    let path = copy.path.clone();
-    let mut workspace = ArchiveWorkspace {
-        document: Some(document),
-        opened_files: vec![copy],
-        ..Default::default()
-    };
+    let path = copy.path().to_path_buf();
+    workspace.document = Some(document);
+    workspace.temporary.adopt(copy);
+    // An ordinary copy outlives its document, as before.
     workspace.close(&egui::Context::default());
+    workspace.finish_temporary_work();
     assert!(workspace.document.is_none());
     assert_eq!(fs::read(&path).unwrap(), payload);
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
@@ -5225,7 +5247,16 @@ fn temporary_open_rejects_unsafe_names_cancelled_work_and_corrupt_payloads() {
     fs::write(&fixture.path, &bytes).unwrap();
     let document = fixture.document();
     let cancel = CancellationToken::new();
-    let prepare = |id| open_file::OpenCopy::prepare(&document.snapshot, id, &cancel);
+    let session = ArchiveWorkspace::default().temporary.session().unwrap();
+    let prepare = |id| {
+        open_file::prepare(
+            &session,
+            &document.snapshot,
+            id,
+            Default::default(),
+            &cancel,
+        )
+    };
     assert!(matches!(
         prepare(0),
         Err(ArchiveError::UnsafeEntryPath { .. })
@@ -8289,15 +8320,17 @@ mod native_paths;
 mod open_failure;
 mod open_with;
 mod palette;
+mod passwords;
 #[cfg(feature = "native-capture")]
 mod rar_capture;
 mod relocation;
 mod staged_changes;
 mod support;
+mod temporary_copies;
 mod testing;
 
 /// A parent without native handles, as in a headless test.
-struct NoNativeParent;
+pub(crate) struct NoNativeParent;
 
 impl HasWindowHandle for NoNativeParent {
     fn window_handle(
@@ -9054,6 +9087,170 @@ fn preview_select_all_and_copy_use_the_payload_without_changing_archive_selectio
         assert_eq!(workspace.selected_entries, [0].into_iter().collect());
         assert_eq!(workspace.preview_window, Some((workspace.generation, 0)));
     }
+}
+
+#[test]
+fn the_file_tab_shrinks_property_rows_before_the_preview_and_keeps_its_floor() {
+    const RESERVE: f32 = 65.0;
+    let fits = |split: FileTabSplit, available: f32, rows: usize| {
+        split.preview + split.row * rows as f32 + RESERVE <= available + 0.01
+    };
+    // The 960 × 671 Windows window of #435: 433 points under the heading
+    // for 11 rows. 28-point rows left the preview its 88-point floor, which
+    // pushed the metadata header out of view; 22-point rows leave it 126.
+    let old = split_file_tab(433.0, RESERVE, 11, 28.0, 88.0);
+    assert_eq!(old.preview, 88.0);
+    assert!(!fits(old, 433.0, 11));
+    let windows = split_file_tab(433.0, RESERVE, 11, 22.0, 109.0);
+    assert_eq!(
+        windows,
+        FileTabSplit {
+            preview: 126.0,
+            row: 22.0
+        }
+    );
+    assert!(fits(windows, 433.0, 11));
+    // With room, the preview takes half and the rows grow to their
+    // regular height.
+    let tall = split_file_tab(1000.0, RESERVE, 11, 22.0, 109.0);
+    assert_eq!(
+        tall,
+        FileTabSplit {
+            preview: 500.0,
+            row: MACOS_PROPERTY_ROW_HEIGHT
+        }
+    );
+    let between = split_file_tab(800.0, RESERVE, 11, 28.0, 109.0);
+    assert_eq!(between.preview, 400.0);
+    assert!((28.0..36.0).contains(&between.row));
+    assert!(fits(between, 800.0, 11));
+    // Without room the preview keeps its floor and the tab scrolls.
+    let short = split_file_tab(200.0, RESERVE, 11, 22.0, 109.0);
+    assert_eq!(
+        short,
+        FileTabSplit {
+            preview: 109.0,
+            row: 22.0
+        }
+    );
+    let empty = split_file_tab(0.0, RESERVE, 0, 22.0, 109.0);
+    assert_eq!(
+        empty,
+        FileTabSplit {
+            preview: 109.0,
+            row: 22.0
+        }
+    );
+    for rows in 1..20 {
+        for available in (0..1200).step_by(13).map(|points| points as f32) {
+            for compact in [22.0, MACOS_COMPACT_PROPERTY_ROW_HEIGHT] {
+                let split = split_file_tab(available, RESERVE, rows, compact, 109.0);
+                assert!((compact..=MACOS_PROPERTY_ROW_HEIGHT).contains(&split.row));
+                assert!(split.preview >= 109.0);
+                // Above its floor the preview never takes more than half,
+                // and the card and the closed header fit under it.
+                if split.preview > 109.0 {
+                    assert!(split.preview <= available * 0.5, "{available} {rows}");
+                    assert!(fits(split, available, rows), "{available} {rows} {split:?}");
+                }
+            }
+        }
+    }
+}
+
+/// The File tab with the RAR capture's readings.csv selected, as the
+/// platform draws it with tabs.
+#[cfg(feature = "native-capture")]
+fn rar_file_tab(context: &egui::Context, fixture: &Fixture) -> ArchiveWorkspace {
+    configure_style(context);
+    let path = fixture.directory.join("Field Notes.rar");
+    let hex: String = include_str!("../../../tests/fixtures/rar-field-notes.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    fs::write(&path, bytes).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, context);
+    finish_job(&mut workspace);
+    // macOS has the tabs with the inspector below the native toolbar;
+    // Windows and Linux always have them.
+    if cfg!(target_os = "macos") {
+        workspace.set_native_toolbar_attached(true);
+        workspace.set_native_inspector_in_titlebar(false);
+    }
+    for folder in ["Field Notes/", "Field Notes/Data/"] {
+        workspace.expanded_folders.insert(folder.to_owned());
+    }
+    workspace.filter(context);
+    finish_job(&mut workspace);
+    select_entry(&mut workspace, "Field Notes/Data/readings.csv");
+    workspace.preview_selected(context);
+    finish_job(&mut workspace);
+    assert!(workspace.uses_inspector_tabs());
+    workspace
+}
+
+/// The File tab's layout after a few frames at `size`.
+#[cfg(feature = "native-capture")]
+fn file_tab_layout(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    size: egui::Vec2,
+) -> crate::native_capture::InspectorLayout {
+    for frame in 0..3 {
+        native_workspace_frame(context, workspace, size, frame, vec![]);
+    }
+    workspace.capture_file_tab.expect("the File tab's layout")
+}
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn the_file_tab_keeps_the_metadata_header_in_view_whenever_the_preview_is_above_its_floor() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = rar_file_tab(&context, &fixture);
+    let mut floored = false;
+    for height in (480..=1000).rev().step_by(9) {
+        let layout = file_tab_layout(&context, &mut workspace, egui::vec2(1280.0, height as f32));
+        assert!(layout.property_rows >= 8, "{layout:?}");
+        assert!(
+            (COMPACT_PROPERTY_ROW_HEIGHT.round() as u32..=MACOS_PROPERTY_ROW_HEIGHT as u32)
+                .contains(&layout.property_row_height),
+            "{height}: {layout:?}"
+        );
+        assert!(layout.preview_height + 1 >= layout.preview_floor);
+        if layout.preview_height > layout.preview_floor + 1 {
+            assert!(layout.disclosure_in_view, "{height}: {layout:?}");
+        } else {
+            floored = true;
+        }
+    }
+    assert!(
+        floored,
+        "the smallest window keeps the preview at its floor"
+    );
+}
+
+/// #435: in the 960 × 671 Windows capture the File tab had 433 points under
+/// the heading. The preview keeps at least 100 points, four lines of text,
+/// and the closed metadata header stays in view.
+#[cfg(all(feature = "native-capture", windows))]
+#[test]
+fn the_windows_capture_window_shows_several_preview_lines_and_the_metadata_header() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = rar_file_tab(&context, &fixture);
+    let mut size = egui::vec2(960.0, 671.0);
+    let first = file_tab_layout(&context, &mut workspace, size);
+    size.y += 433.0 - first.available_height as f32;
+    let layout = file_tab_layout(&context, &mut workspace, size);
+    assert!(layout.available_height.abs_diff(433) <= 1, "{layout:?}");
+    assert_eq!(layout.property_row_height, 22, "{layout:?}");
+    assert!(layout.preview_height >= 100, "{layout:?}");
+    assert!(layout.disclosure_in_view, "{layout:?}");
 }
 
 #[cfg(target_os = "macos")]

@@ -490,9 +490,9 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
     let doctor = json!({"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":3,
+        "archive_provider_count":4,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
-            "brotli","lzip","compress","rar"],
+            "brotli","lzip","compress","rar","7z"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","test","add_files","hash"],
@@ -508,7 +508,12 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
             "operations":["list","info","preview","reinterpret_names","create","extract","delete",
                 "rename","edit_comment","test","hash"],
             "write":true,
-            "encrypted_content":false,
+            "encrypted_content":true,
+        }, {
+            "name":"sevenz-rust2",
+            "operations":["list","info","preview","extract","test","hash"],
+            "extraction_compression":["stored","lzma","lzma2"],
+            "write":false,
         }],
     }});
     validate_smoke_output(2, &serde_json::to_vec(&doctor)?)?;
@@ -533,8 +538,8 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
         .unwrap()
         .push(json!("delete"));
     assert!(validate_smoke_output(2, &serde_json::to_vec(&editable)?).is_err());
-    // A build without the RAR provider, or one that claims to decrypt RAR
-    // content, fails.
+    // A build without the RAR provider, or one whose RAR provider cannot
+    // decrypt content, fails.
     let mut without_rar = doctor.clone();
     without_rar["data"]["archive_provider_count"] = json!(2);
     without_rar["data"]["providers"]
@@ -542,9 +547,9 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
         .unwrap()
         .truncate(2);
     assert!(validate_smoke_output(2, &serde_json::to_vec(&without_rar)?).is_err());
-    let mut decrypting = doctor.clone();
-    decrypting["data"]["providers"][2]["encrypted_content"] = json!(true);
-    assert!(validate_smoke_output(2, &serde_json::to_vec(&decrypting)?).is_err());
+    let mut not_decrypting = doctor.clone();
+    not_decrypting["data"]["providers"][2]["encrypted_content"] = json!(false);
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&not_decrypting)?).is_err());
     let mut zip_only = doctor.clone();
     zip_only["data"]["archive_provider_count"] = json!(1);
     zip_only["data"]["supported_archive_formats"] = json!(["zip", "zip64"]);

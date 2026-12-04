@@ -123,19 +123,18 @@ impl AlertParent {
 /// Shows a [`NativeAlert`] attached to the window, if the handle is given.
 pub type NativeAlertPresenter = Box<dyn FnMut(NativeAlert, AlertParent) -> NativeAlertFuture>;
 
-#[derive(Default)]
-struct AnswerSlot {
-    answer: Option<NativeAlertAnswer>,
+struct AnswerSlot<T> {
+    answer: Option<T>,
     waker: Option<Waker>,
 }
 
 /// Resolves when the dialog thread answers.
-struct AnswerReply(Arc<Mutex<AnswerSlot>>);
+struct AnswerReply<T>(Arc<Mutex<AnswerSlot<T>>>);
 
-impl Future for AnswerReply {
-    type Output = NativeAlertAnswer;
+impl<T> Future for AnswerReply<T> {
+    type Output = T;
 
-    fn poll(self: Pin<&mut Self>, context: &mut TaskContext<'_>) -> Poll<NativeAlertAnswer> {
+    fn poll(self: Pin<&mut Self>, context: &mut TaskContext<'_>) -> Poll<T> {
         let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         match slot.answer.take() {
             Some(answer) => Poll::Ready(answer),
@@ -149,27 +148,71 @@ impl Future for AnswerReply {
 
 /// Delivers the answer when dropped, so a dialog thread that panics reports
 /// "unavailable" instead of leaving the document waiting.
-struct Answering {
-    slot: Arc<Mutex<AnswerSlot>>,
-    answer: NativeAlertAnswer,
+struct Answering<T> {
+    slot: Arc<Mutex<AnswerSlot<T>>>,
+    answer: Option<T>,
 }
 
-impl Answering {
-    fn finish(mut self, answer: NativeAlertAnswer) {
-        self.answer = answer;
+impl<T> Answering<T> {
+    fn finish(mut self, answer: T) {
+        self.answer = Some(answer);
     }
 }
 
-impl Drop for Answering {
+impl<T> Drop for Answering<T> {
     fn drop(&mut self) {
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.answer = Some(std::mem::replace(
-            &mut self.answer,
-            NativeAlertAnswer::Cancel,
-        ));
+        slot.answer = self.answer.take();
         if let Some(waker) = slot.waker.take() {
             waker.wake();
         }
+    }
+}
+
+/// Run `ask` on its own thread and resolve with its answer, or with
+/// `stopped` if the thread ends without one.
+fn on_thread<T: Send + 'static>(
+    ask: impl FnOnce() -> T + Send + 'static,
+    stopped: T,
+    failed: impl FnOnce(String) -> T,
+) -> Pin<Box<dyn Future<Output = T> + Send>> {
+    let slot = Arc::new(Mutex::new(AnswerSlot {
+        answer: None,
+        waker: None,
+    }));
+    let answering = Answering {
+        slot: slot.clone(),
+        answer: Some(stopped),
+    };
+    let spawned = std::thread::Builder::new()
+        .name("arcforge-alert".into())
+        .spawn(move || answering.finish(ask()));
+    match spawned {
+        Ok(_) => Box::pin(AnswerReply(slot)),
+        Err(error) => Box::pin(std::future::ready(failed(format!(
+            "could not start the dialog thread: {error}"
+        )))),
+    }
+}
+
+/// Adapt a main-thread dialog's completion callback, resolving with
+/// `ended` if the callback is dropped without an answer.
+fn from_callback<T: Send + 'static>(
+    show: impl FnOnce(Box<dyn FnOnce(T)>) -> Result<(), String>,
+    ended: T,
+    failed: impl FnOnce(String) -> T,
+) -> Pin<Box<dyn Future<Output = T> + Send>> {
+    let slot = Arc::new(Mutex::new(AnswerSlot {
+        answer: None,
+        waker: None,
+    }));
+    let answering = Answering {
+        slot: slot.clone(),
+        answer: Some(ended),
+    };
+    match show(Box::new(move |answer| answering.finish(answer))) {
+        Ok(()) => Box::pin(AnswerReply(slot)),
+        Err(reason) => Box::pin(std::future::ready(failed(reason))),
     }
 }
 
@@ -178,35 +221,46 @@ impl Drop for Answering {
 pub fn answer_on_thread(
     ask: impl FnOnce() -> NativeAlertAnswer + Send + 'static,
 ) -> NativeAlertFuture {
-    let slot = Arc::new(Mutex::new(AnswerSlot::default()));
-    let answering = Answering {
-        slot: slot.clone(),
-        answer: NativeAlertAnswer::Unavailable("the dialog thread stopped".into()),
-    };
-    let spawned = std::thread::Builder::new()
-        .name("arcforge-alert".into())
-        .spawn(move || answering.finish(ask()));
-    match spawned {
-        Ok(_) => Box::pin(AnswerReply(slot)),
-        Err(error) => Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(format!(
-            "could not start the dialog thread: {error}"
-        )))),
-    }
+    on_thread(
+        ask,
+        NativeAlertAnswer::Unavailable("the dialog thread stopped".into()),
+        NativeAlertAnswer::Unavailable,
+    )
 }
 
 /// Adapt a main-thread system dialog's completion callback to the workspace.
 pub fn answer_from_callback(
     show: impl FnOnce(Box<dyn FnOnce(NativeAlertAnswer)>) -> Result<(), String>,
 ) -> NativeAlertFuture {
-    let slot = Arc::new(Mutex::new(AnswerSlot::default()));
-    let answering = Answering {
-        slot: slot.clone(),
-        answer: NativeAlertAnswer::Unavailable("the dialog ended without an answer".into()),
-    };
-    match show(Box::new(move |answer| answering.finish(answer))) {
-        Ok(()) => Box::pin(AnswerReply(slot)),
-        Err(reason) => Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(reason))),
-    }
+    from_callback(
+        show,
+        NativeAlertAnswer::Unavailable("the dialog ended without an answer".into()),
+        NativeAlertAnswer::Unavailable,
+    )
+}
+
+/// Run a blocking password dialog on its own thread.
+pub fn password_on_thread(
+    ask: impl FnOnce() -> super::password_prompt::PasswordAnswer + Send + 'static,
+) -> super::password_prompt::PasswordFuture {
+    use super::password_prompt::PasswordAnswer;
+    on_thread(
+        ask,
+        PasswordAnswer::Unavailable("the dialog thread stopped".into()),
+        PasswordAnswer::Unavailable,
+    )
+}
+
+/// Adapt a main-thread password sheet's completion callback.
+pub fn password_from_callback(
+    show: impl FnOnce(Box<dyn FnOnce(super::password_prompt::PasswordAnswer)>) -> Result<(), String>,
+) -> super::password_prompt::PasswordFuture {
+    use super::password_prompt::PasswordAnswer;
+    from_callback(
+        show,
+        PasswordAnswer::Unavailable("the dialog ended without an answer".into()),
+        PasswordAnswer::Unavailable,
+    )
 }
 
 /// What the user asked to do with the current document.
@@ -660,6 +714,8 @@ impl ArchiveWorkspace {
                 preferences: self.filename_preferences_path.clone(),
                 how: super::jobs::OpenAs::Revert,
                 mode: self.preferred_view,
+                // Revert opens the same file, so it needs no prompt.
+                password: document.snapshot.password_for_reopen(),
             },
             true,
             "Reverting to the version on disk…",
@@ -785,6 +841,14 @@ impl NativeAlert {
     pub fn default_action(&self) -> Option<usize> {
         (!self.loses_data && self.dismiss == Dismiss::Cancel && !self.actions.is_empty())
             .then_some(0)
+    }
+
+    /// The label of the button Return chooses, as the Windows task dialog
+    /// and the GNOME and KDE alerts mark it: Cancel when the choice loses
+    /// data, OK after a report, the first action otherwise.
+    pub fn default_label(&self) -> &'static str {
+        self.default_action()
+            .map_or_else(|| self.dismiss.label(), |index| self.actions[index].label)
     }
 }
 
@@ -943,6 +1007,16 @@ mod tests {
             rfd_buttons(&alert(&[], Dismiss::Ok)),
             Some(MessageButtons::OkCustom(ok)) if ok == "OK"
         ));
+        assert_eq!(question.default_label(), "Scan for Entries");
+        assert_eq!(report.default_label(), "OK");
+        // Replace File loses the existing file, so Return keeps it (#434).
+        let replace = NativeAlert {
+            loses_data: true,
+            destructive: Some(0),
+            ..alert(&["Replace File"], Dismiss::Cancel)
+        };
+        assert_eq!(replace.default_action(), None);
+        assert_eq!(replace.default_label(), CANCEL);
     }
 
     #[test]

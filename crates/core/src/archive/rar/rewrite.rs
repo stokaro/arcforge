@@ -4,18 +4,27 @@
 //! member with its name, times, attributes, comment and link, and the source's
 //! format, solid mode, checksum type, recovery record and quick-open setting.
 //! ArcForge applies the staged edits to that builder by member index, which is
-//! also the entry ID. The retained files are decoded from the source in one
-//! pass, each checked against its stored checksum, and packed again at the
-//! highest level the source used, with RAR's settings for that level.
+//! also the entry ID.
+//!
+//! A file of a non-solid archive keeps its packed data: rars copies it behind
+//! a header written again, as RAR does, so a save reads and writes about the
+//! archive's size once and decodes nothing it keeps (#448). The files of a
+//! solid archive, whose data depends on the files before them, are decoded
+//! from the source in one pass, each checked against its stored checksum,
+//! and packed again at the highest level the source used, with RAR's
+//! settings for that level.
 //!
 //! The output goes into the same private stage beside the destination as a
 //! ZIP save. Before publication the stage is read with rars: it must list
 //! every retained member in order with its planned name, kind, size,
 //! attributes, host system, modification time and checksums, keep the
 //! archive's version, solid mode and recovery record and hold the planned
-//! comment, and every file must decode to the
-//! size and CRC32 the source recorded, or carry the source's BLAKE2sp, which
-//! rars checks while decoding. The stage is then published as a ZIP save is:
+//! comment. A copied file must list the source's packed size, method and
+//! dictionary as well. Every file packed again must decode to the size and
+//! CRC32 the source recorded, or carry the source's BLAKE2sp, which rars
+//! checks while decoding. A copied file is not decoded: its data is the
+//! source's, and Test checks it as it checked the source. The stage is then
+//! published as a ZIP save is:
 //! an exclusive hard link for a new file, one atomic rename over a file being
 //! replaced, which keeps that file's permissions, group, extended attributes
 //! and download mark.
@@ -31,7 +40,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, PoisonError};
@@ -39,9 +48,9 @@ use std::sync::{Arc, PoisonError};
 use crc32fast::Hasher;
 use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
-    ArchiveReadOptions, Builder, CompressionTuning, ExtractionDecision, ExtractionErrorAction,
-    ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp, WriteProgress,
-    WriteProgressEvent, WriterResources,
+    ArchiveMemberRef, ArchiveReadOptions, Builder, CompressionTuning, ExtractionDecision,
+    ExtractionErrorAction, ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp,
+    WriteProgress, WriteProgressEvent, WriterResources,
 };
 use same_file::Handle;
 
@@ -62,8 +71,8 @@ use super::super::{
 };
 use super::{
     ArchiveFacts, COMMENT_DICTIONARY_LIMIT, COMMENT_LIMIT, CommentRead, DICTIONARY_LIMIT,
-    MemberKind, RAR_DEFAULT_LEVEL, RarProvider, RarSession, codec_id, map_error, member_crc32,
-    member_kind, method_level, parse_at, size_text,
+    MemberKind, RAR_DEFAULT_LEVEL, RarProvider, RarSession, codec_id, dictionary_bytes, map_error,
+    member_crc32, member_kind, method_level, parse_at, size_text,
 };
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -91,7 +100,7 @@ const REWRITE_RULES: &[MetadataRule] = &[
 
 pub(super) const RAR_REWRITE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Rewrite,
-    "Save keeps each retained entry's times, attributes, comments and links, and the archive's format, solid mode, checksum type, recovery record and quick-open data. Files are packed again at the highest level the archive used, so a stored file may be compressed.",
+    "Save keeps each retained entry's times, attributes, comments and links, and the archive's format, solid mode, checksum type, recovery record and quick-open data. The files of a non-solid archive keep their packed data. The files of a solid archive are packed again at the highest level it used, so a stored file may be compressed.",
     &[MetadataRuleGroup {
         scope: MetadataScope::RetainedEntries,
         rules: REWRITE_RULES,
@@ -111,7 +120,7 @@ pub(super) fn editing_blocker(
 ) -> Option<String> {
     if facts.encrypted_members > 0 || facts.headers_encrypted || comment == CommentRead::Encrypted {
         return Some(
-            "the archive is encrypted, and saving it needs the password, which ArcForge cannot ask for yet (#49)"
+            "the archive is encrypted, and ArcForge does not write encrypted RAR archives again yet (#49)"
                 .into(),
         );
     }
@@ -124,10 +133,20 @@ pub(super) fn editing_blocker(
     if facts.locked {
         return Some("the archive is locked, and RAR does not change a locked archive".into());
     }
-    if members.iter().any(|member| codec_id(member) == "rar7") {
-        return Some(
-            "files packed with RAR 7 compression cannot be packed again yet: ArcForge has not verified the RAR writer's RAR 7 output".into(),
-        );
+    if let Some(member) = members
+        .iter()
+        .find(|member| rar5_algorithm(member).is_some_and(|version| version > 1))
+    {
+        return Some(format!(
+            "{} is packed with a compression method ArcForge does not know",
+            String::from_utf8_lossy(&member.meta.name)
+        ));
+    }
+    // The files of a solid archive are decoded and packed again; those of a
+    // non-solid one keep their packed data, so RAR 7 files are copied as
+    // they are. Plan::new refuses a RAR 7 file the writer would pack again.
+    if facts.solid && members.iter().any(|member| codec_id(member) == "rar7") {
+        return Some(RAR7_REPACK.into());
     }
     if let Some(member) = members.iter().find(|member| {
         member_kind(member) == MemberKind::File
@@ -158,6 +177,19 @@ pub(super) fn editing_blocker(
         ));
     }
     None
+}
+
+const RAR7_REPACK: &str = "files packed with RAR 7 compression would have to be packed again, and ArcForge has not verified the RAR writer's RAR 7 output";
+
+/// The compression algorithm version of a RAR 5 file: 0 for RAR 5, 1 for
+/// RAR 7, `None` for a stored file, a folder or an older format.
+fn rar5_algorithm(member: &ArchiveMember) -> Option<u64> {
+    match &member.detail {
+        ArchiveMemberDetail::Rar50Plus {
+            compression_info, ..
+        } if !member.meta.is_stored && !member.meta.is_directory => Some(compression_info & 0x3f),
+        _ => None,
+    }
 }
 
 fn member_blake2(member: &ArchiveMember) -> Option<[u8; 32]> {
@@ -282,6 +314,71 @@ struct Expected {
     crc32: Option<u32>,
     blake2: Option<[u8; 32]>,
     renamed: bool,
+    /// How the file is packed, when the writer copies its packed data from
+    /// the source rather than packing it again.
+    copied: Option<Packing>,
+}
+
+/// What a copied file's header says about its packed data.
+#[derive(Debug, PartialEq, Eq)]
+struct Packing {
+    size: u64,
+    codec: &'static str,
+    level: Option<u8>,
+    dictionary: Option<u64>,
+}
+
+impl Packing {
+    fn of(member: &ArchiveMember) -> Self {
+        Self {
+            size: member.meta.packed_size,
+            codec: codec_id(member),
+            level: method_level(member),
+            dictionary: dictionary_bytes(member),
+        }
+    }
+}
+
+/// How a file's header says its packed data is coded, beyond [`Packing`]:
+/// RAR 5's whole compression information, solid flag included, or RAR 1.5
+/// to 4's version, method and the flags that choose the dictionary and
+/// solid mode. A copied file must keep it, or its data decodes differently.
+#[derive(Debug, PartialEq, Eq)]
+enum Coding {
+    Rar5(u64),
+    Legacy { version: u8, method: u8, flags: u16 },
+    Other,
+}
+
+/// `LHD_SOLID` and the dictionary bits of a RAR 1.5 to 4 file header.
+const LEGACY_CODING_FLAGS: u16 = 0x10 | 0xe0;
+
+impl Coding {
+    fn of(member: ArchiveMemberRef<'_>) -> Self {
+        match member {
+            ArchiveMemberRef::Rar50Plus(file) => Self::Rar5(file.compression_info),
+            ArchiveMemberRef::Rar15To40(file) => Self::Legacy {
+                version: file.unp_ver,
+                method: file.method,
+                flags: file.block.flags & LEGACY_CODING_FLAGS,
+            },
+            _ => Self::Other,
+        }
+    }
+}
+
+/// How the files a save copies without decoding were checked before it
+/// wrote them (#448).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CopyCheck {
+    /// Nothing checked them: no file is copied, or the source has no
+    /// recovery record to check them against.
+    Unchecked,
+    /// The source's recovery record found the archive undamaged.
+    RecoveryRecord,
+    /// The recovery record found damage elsewhere, and every copied file
+    /// decoded to its checksum.
+    Decoded,
 }
 
 /// A checked save that has written nothing yet.
@@ -378,16 +475,17 @@ impl Plan {
                 )),
                 _ => rewrite_error(&error),
             })?;
+        // The files of a non-solid archive keep their packed data and have
+        // no payload; the others are decoded and packed again.
         let (builder, mut payloads) = session
             .archive
-            .rewrite_builder(
-                &[],
+            .rewrite_builder_copying(
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
-                true,
             )
             .map_err(|error| rewrite_error(&error))?;
+        let packed_again: HashSet<usize> = payloads.iter().map(|payload| payload.index).collect();
         cancel.check()?;
         // A fresh rewrite builder numbers the members in archive order, so a
         // builder ID is a member index and an entry ID.
@@ -427,7 +525,17 @@ impl Plan {
                 .remove_by_id(id as usize)
                 .map_err(|error| rewrite_error(&error))?;
         }
-        payloads.retain(|payload| !removed.contains(&(payload.id as EntryId)));
+        payloads.retain(|payload| !removed.contains(&(payload.index as EntryId)));
+        if let Some(member) = payloads
+            .iter()
+            .filter_map(|payload| members.get(payload.index))
+            .find(|member| codec_id(member) == "rar7")
+        {
+            return Err(ArchiveError::Unsupported(format!(
+                "this RAR archive cannot be saved: {}: {RAR7_REPACK}",
+                String::from_utf8_lossy(&member.meta.name)
+            )));
+        }
         rename(&mut builder, members, &names)?;
 
         let new_names: BTreeMap<usize, &[u8]> = names
@@ -464,6 +572,8 @@ impl Plan {
                 crc32: member_crc32(member).filter(|_| !member.meta.is_directory),
                 blake2: member_blake2(member),
                 renamed: new_names.contains_key(&index),
+                copied: (member_kind(member) == MemberKind::File && !packed_again.contains(&index))
+                    .then(|| Packing::of(member)),
             });
         }
         let comment = match archive_comment {
@@ -622,7 +732,7 @@ fn rewrite_error(error: &rars::Error) -> ArchiveError {
             String::from_utf8_lossy(name)
         )),
         rars::Error::NeedPassword => ArchiveError::Unsupported(
-            "saving this RAR archive needs its password, which ArcForge cannot ask for yet (#49)"
+            "this RAR archive is encrypted, and ArcForge does not write encrypted RAR archives again yet (#49)"
                 .into(),
         ),
         _ => match map_error(error, None) {
@@ -688,6 +798,9 @@ pub(super) fn save(
         Some(existing) if existing.is_source() => Publication::ReplaceSource,
         _ => publication,
     };
+    // A copied file is not decoded, and the output gets a recovery record
+    // of its own, so damage in the source must not pass into it unseen.
+    let copy_check = check_copies(session, &expected, cancel)?;
 
     let mut staging = StagingZip::new(&target)?;
     let (file, written_identity) = staging.create_file()?;
@@ -701,6 +814,10 @@ pub(super) fn save(
         .ok_or_else(|| ArchiveError::Io("the private save folder has no path".into()))?;
     write(session, &mut writer, &payloads, &file, &directory, cancel)?;
     drop(writer);
+    #[cfg(test)]
+    if let Some(hook) = AFTER_WRITE.with(|slot| slot.borrow_mut().take()) {
+        hook(&mut file.try_clone()?.into_std());
+    }
     let mut warnings = carry_file_metadata(
         &file,
         &staged_path,
@@ -742,7 +859,14 @@ pub(super) fn save(
     if Handle::from_file(staged.try_clone()?)? != identity {
         return Err(ArchiveError::DestinationChanged);
     }
-    let all_crc32 = verify(&staged, &expected, comment.as_deref(), session, cancel)?;
+    let all_crc32 = verify(
+        &staged,
+        &expected,
+        comment.as_deref(),
+        session,
+        copy_check,
+        cancel,
+    )?;
     let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
 
     // Open the verified stage under its new name before publishing, so
@@ -779,6 +903,7 @@ pub(super) fn save(
             },
             cancel,
             Some(session.start),
+            None,
         )
         .map_err(|error| match error {
             ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
@@ -836,6 +961,10 @@ pub(super) fn save(
     }));
     drop(staging);
     let renamed = expected.iter().filter(|retained| retained.renamed).count();
+    let copied = expected
+        .iter()
+        .filter(|retained| retained.copied.is_some())
+        .count();
     Ok(WrittenArchive {
         report: EditReport {
             destination: target.path.to_string_lossy().into_owned(),
@@ -853,6 +982,16 @@ pub(super) fn save(
             entries_retained: expected.len(),
             bytes_written,
             retained_crc32_verified: all_crc32,
+            retained_copied: if copy_check == CopyCheck::Decoded {
+                0
+            } else {
+                copied
+            },
+            retained_unverified: if copy_check == CopyCheck::Unchecked {
+                copied
+            } else {
+                0
+            },
             source_revalidated: false,
             post_commit_warnings: warnings,
         },
@@ -864,9 +1003,21 @@ pub(super) fn save(
     })
 }
 
+/// A test's look at the stage a save wrote, given the open stage file.
+#[cfg(test)]
+type StageHook = Box<dyn FnOnce(&mut File)>;
+
 #[cfg(test)]
 thread_local! {
     static BEFORE_PUBLISH: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+    static AFTER_WRITE: RefCell<Option<StageHook>> = const { RefCell::new(None) };
+}
+
+/// Run `hook` on this thread with the stage the next save wrote, before
+/// it reads the stage back.
+#[cfg(test)]
+pub(super) fn after_next_write(hook: impl FnOnce(&mut File) + 'static) {
+    AFTER_WRITE.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
 /// Run `hook` on this thread just before the next save checks the source
@@ -874,6 +1025,136 @@ thread_local! {
 #[cfg(test)]
 pub(super) fn before_next_publish(hook: impl FnOnce() + 'static) {
     BEFORE_PUBLISH.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+}
+
+/// Check the files a save copies without decoding. When the source has a
+/// recovery record, it is checked against the record first, in one
+/// sequential read. Should the record find damage, every copied file is
+/// decoded from the source and must match its checksum: one that does not
+/// refuses the save, and the record can repair it first.
+fn check_copies(
+    session: &RarSession,
+    expected: &[Expected],
+    cancel: &CancellationToken,
+) -> Result<CopyCheck, ArchiveError> {
+    if !session.facts.recovery_record || expected.iter().all(|planned| planned.copied.is_none()) {
+        return Ok(CopyCheck::Unchecked);
+    }
+    if recovery_record_finds_no_damage(session, cancel)? {
+        return Ok(CopyCheck::RecoveryRecord);
+    }
+    decode_copies(session, expected, cancel)?;
+    Ok(CopyCheck::Decoded)
+}
+
+/// Whether the source's recovery record finds its data undamaged. The
+/// repair runs into a sink; damage it cannot repair, or a record it cannot
+/// read, counts as damage.
+fn recovery_record_finds_no_damage(
+    session: &RarSession,
+    cancel: &CancellationToken,
+) -> Result<bool, ArchiveError> {
+    cancel.check()?;
+    session.check_unchanged()?;
+    let token = ReadCancellation::from_flag(cancel.shared_flag());
+    let options = ArchiveReadOptions::new().with_cancellation(&token);
+    let mut sink = io::sink();
+    let report = match &session.archive {
+        Archive::Rar50Plus(archive) => archive.repair_recovery_to_with_options(&mut sink, options),
+        Archive::Rar15To40(archive) => {
+            archive.repair_protect_head_to_with_options(&mut sink, options)
+        }
+        _ => return Ok(false),
+    };
+    cancel.check()?;
+    session.check_unchanged()?;
+    match report {
+        Ok(report) => Ok(!report.data_repaired),
+        Err(error) if error.kind() == rars::ErrorKind::Cancelled => Err(ArchiveError::Cancelled),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Decode every file the save copies from the source, each checked against
+/// its stored checksum, and refuse the save when one is damaged.
+fn decode_copies(
+    session: &RarSession,
+    expected: &[Expected],
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    let copied: HashSet<usize> = expected
+        .iter()
+        .filter(|planned| planned.copied.is_some())
+        .map(|planned| planned.source)
+        .collect();
+    let token = ReadCancellation::from_flag(cancel.shared_flag());
+    let mut next = 0;
+    let mut damaged: Option<Vec<u8>> = None;
+    let result = session.archive.extract_with_control_and_errors(
+        ArchiveReadOptions::new()
+            .with_cancellation(&token)
+            .with_solid_skip_budget(u64::MAX)
+            .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+        |_member| {
+            let index = next;
+            next += 1;
+            Ok(if copied.contains(&index) {
+                ExtractionDecision::Extract(Box::new(io::sink()))
+            } else {
+                ExtractionDecision::Skip
+            })
+        },
+        |member, _error| {
+            damaged = Some(member.meta.name.clone());
+            Ok(ExtractionErrorAction::Abort)
+        },
+    );
+    cancel.check()?;
+    if let Err(error) = result {
+        if session.check_unchanged().is_err() || session.reopen().is_err() {
+            return Err(ArchiveError::SourceChanged);
+        }
+        let name = damaged
+            .as_deref()
+            .map_or_else(|| "a file the save keeps".into(), String::from_utf8_lossy);
+        return Err(match error.kind() {
+            rars::ErrorKind::Cancelled => ArchiveError::Cancelled,
+            rars::ErrorKind::Io => map_error(&error, None),
+            rars::ErrorKind::ResourceLimit => ArchiveError::Unsupported(format!(
+                "the recovery record finds damage in the source archive, and {name} cannot be decoded to check it; repair the archive with its recovery record first, then save: {error}"
+            )),
+            _ => ArchiveError::InvalidArchive(format!(
+                "{name} is damaged in the source archive, and a save would copy the damage and protect it with a new recovery record; repair the archive with its recovery record first, then save: {error}"
+            )),
+        });
+    }
+    session.check_unchanged()?;
+    Ok(())
+}
+
+/// Compare `length` bytes at `from` in `source` with those at `to` in
+/// `stage`, in chunks.
+fn same_bytes(
+    (source, from): (&mut File, u64),
+    (stage, to): (&mut File, u64),
+    length: u64,
+    cancel: &CancellationToken,
+) -> Result<bool, ArchiveError> {
+    const CHUNK: usize = 64 << 10;
+    source.seek(SeekFrom::Start(from))?;
+    stage.seek(SeekFrom::Start(to))?;
+    let (mut expected, mut found) = (vec![0; CHUNK], vec![0; CHUNK]);
+    let mut remaining = length;
+    while remaining > 0 {
+        cancel.check()?;
+        let count = usize::try_from(remaining).map_or(CHUNK, |left| left.min(CHUNK));
+        source.read_exact(&mut expected[..count])?;
+        if stage.read_exact(&mut found[..count]).is_err() || expected[..count] != found[..count] {
+            return Ok(false);
+        }
+        remaining -= count as u64;
+    }
+    Ok(true)
 }
 
 /// Copy the program in front of a self-extracting archive into the stage,
@@ -1009,13 +1290,18 @@ impl Write for DecodedWriter {
 }
 
 /// Read the stage with rars and compare it with the plan. Returns whether
-/// every retained file was checked by its CRC32; a file with only a BLAKE2sp
-/// is checked by that hash, which rars verifies while decoding.
+/// every retained file was decoded and checked by its CRC32; a file with
+/// only a BLAKE2sp is checked by that hash, which rars verifies while
+/// decoding. A copied file is not decoded again: its header must say what
+/// the source's said, its coding must be the source's and its packed bytes
+/// must equal the source's, byte for byte; it counts as checked by its
+/// CRC32 when `copy_check` decoded it from the source.
 fn verify(
     staged: &File,
     expected: &[Expected],
     comment: Option<&[u8]>,
     session: &RarSession,
+    copy_check: CopyCheck,
     cancel: &CancellationToken,
 ) -> Result<bool, ArchiveError> {
     let source = &session.facts;
@@ -1042,7 +1328,7 @@ fn verify(
             expected.len()
         )));
     }
-    let facts = ArchiveFacts::of(&archive, &members);
+    let facts = ArchiveFacts::of(&archive, &members, CommentRead::Read);
     if facts.version != source.version
         || facts.solid != source.solid
         || facts.recovery_record != source.recovery_record
@@ -1067,8 +1353,18 @@ fn verify(
     if written_comment.as_deref() != comment {
         return Err(mismatch("does not hold the planned comment".into()));
     }
+    let source_refs: Vec<ArchiveMemberRef<'_>> = session.archive.member_refs().collect();
+    let written_refs: Vec<ArchiveMemberRef<'_>> = archive.member_refs().collect();
+    if source_refs.len() != session.members.len() || written_refs.len() != members.len() {
+        return Err(mismatch(
+            "lists its entries differently than rars reads them".into(),
+        ));
+    }
+    // The packed bytes of each copied file, as ranges of the source and the
+    // stage, compared once rars has finished reading the stage.
+    let mut copies = Vec::new();
     let mut all_crc32 = true;
-    for (member, planned) in members.iter().zip(expected) {
+    for ((member, planned), written) in members.iter().zip(expected).zip(&written_refs) {
         cancel.check()?;
         let name = String::from_utf8_lossy(&planned.name);
         let kind = member_kind(member);
@@ -1094,13 +1390,25 @@ fn verify(
             }
             return Err(mismatch(format!("does not keep the CRC32 of {name}")));
         }
-        if kind == MemberKind::File && planned.crc32.is_none() {
+        if let Some(packing) = &planned.copied {
+            let source = source_refs[planned.source];
+            if Packing::of(member) != *packing || Coding::of(*written) != Coding::of(source) {
+                return Err(mismatch(format!(
+                    "does not keep how {name} is packed as it was"
+                )));
+            }
+            copies.push((&planned.name, source.packed_range(), written.packed_range()));
+        }
+        let copy_unchecked = planned.copied.is_some() && copy_check != CopyCheck::Decoded;
+        if kind == MemberKind::File && (planned.crc32.is_none() || copy_unchecked) {
             all_crc32 = false;
         }
     }
 
-    // Decode every file. rars checks each against the checksum the stage
-    // records; the size and CRC32 are compared with the source's here.
+    // Decode every file packed again. rars checks each against the checksum
+    // the stage records; the size and CRC32 are compared with the source's
+    // here. A copied file is skipped, which in a non-solid archive reads
+    // nothing of it.
     let finish = |index: usize, decoded: Decoded| -> Result<(), ArchiveError> {
         let planned = &expected[index];
         if decoded.size != planned.size
@@ -1134,7 +1442,7 @@ fn verify(
             }
             let index = next;
             next += 1;
-            if member_kind(member) != MemberKind::File {
+            if member_kind(member) != MemberKind::File || expected[index].copied.is_some() {
                 return Ok(ExtractionDecision::Skip);
             }
             decoding = Some(index);
@@ -1156,6 +1464,30 @@ fn verify(
     }
     if next != expected.len() {
         return Err(mismatch("ends before its last entry".into()));
+    }
+    // Both archives start after the program of a self-extracting archive.
+    let (mut source_file, mut stage_file) = (session.reopen()?, staged.try_clone()?);
+    let at = |offset: u64| {
+        session
+            .start
+            .checked_add(offset)
+            .ok_or_else(|| ArchiveError::LimitExceeded("a RAR offset is too large".into()))
+    };
+    for (name, from, to) in copies {
+        let length = from.end.saturating_sub(from.start);
+        if to.end.saturating_sub(to.start) != length
+            || !same_bytes(
+                (&mut source_file, at(from.start)?),
+                (&mut stage_file, at(to.start)?),
+                length,
+                cancel,
+            )?
+        {
+            return Err(mismatch(format!(
+                "does not keep the packed data of {} as it was",
+                String::from_utf8_lossy(name)
+            )));
+        }
     }
     Ok(all_crc32)
 }

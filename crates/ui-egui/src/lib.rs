@@ -28,6 +28,7 @@ mod new_folder;
 mod open_failure;
 mod open_file;
 mod open_with;
+mod password_prompt;
 mod portable_cleanup;
 mod preferences;
 mod preview_image;
@@ -38,6 +39,7 @@ mod rename;
 mod row_menu;
 mod save_review;
 mod side_pane;
+mod temporary_copies;
 mod testing;
 pub mod typography;
 pub mod zenity;
@@ -45,6 +47,8 @@ pub mod zenity;
 mod desktop_menu;
 mod desktop_toolbar;
 
+use appearance::ContrastScroll as _;
+pub use appearance::SystemContrast;
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 use arcforge_core::settings::{DesktopToolbar, ToolbarItem};
 pub use columns::Column;
@@ -61,7 +65,10 @@ pub use row_menu::{ContextMenu, FilesAction, MenuCommand, MenuEntry};
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
     NativeAlertFuture, NativeAlertPresenter, answer_from_callback, answer_on_thread,
+    password_from_callback, password_on_thread,
 };
+pub use password_prompt::{PasswordAnswer, PasswordFuture, PasswordPresenter, PasswordRequest};
+pub use zeroize::Zeroizing;
 
 #[cfg(feature = "native-capture")]
 pub mod native_capture;
@@ -497,6 +504,9 @@ pub struct ArchiveWorkspace {
     capture_filename_control: Option<(egui::Rect, egui::Rect)>,
     #[cfg(feature = "native-capture")]
     capture_filename_disclosure: Option<(egui::Rect, egui::Rect)>,
+    /// The File tab's preview, property rows and metadata header this frame.
+    #[cfg(feature = "native-capture")]
+    capture_file_tab: Option<native_capture::InspectorLayout>,
     #[cfg(feature = "native-capture")]
     capture_filename_workflow: native_capture::WorkflowState,
     #[cfg(feature = "native-capture")]
@@ -569,6 +579,7 @@ pub struct ArchiveWorkspace {
     native_startup_controls: [Option<(egui::Rect, bool)>; 2],
     native_filename_review_attached: bool,
     native_workspace_colors: Option<NativeWorkspaceColors>,
+    system_contrast: Option<SystemContrast>,
     native_text_editing: bool,
     native_files_scrollbar_always_visible: bool,
     native_disclosure_icons: Option<[egui::TextureHandle; 2]>,
@@ -590,6 +601,14 @@ pub struct ArchiveWorkspace {
     native_input_review: Option<lifecycle::NativeAlertPresenter>,
     /// The alert about a file that did not open (#150).
     open_failure: Option<open_failure::Pending>,
+    /// The platform's password prompt, installed by the desktop shell.
+    native_passwords: Option<password_prompt::PasswordPresenter>,
+    password_prompt: Option<password_prompt::Pending>,
+    /// The unlock the worker is running.
+    unlocking: Option<password_prompt::Unlocking>,
+    /// The action to repeat on the next frame, now that the session has
+    /// the password, with the document it is for.
+    resume_after_unlock: Option<(Arc<PreparedDocument>, password_prompt::Resume)>,
     /// File > Test Archive: the running test and the last result.
     testing: testing::TestState,
     /// Scene 45 has opened its cut-off fixture.
@@ -604,9 +623,22 @@ pub struct ArchiveWorkspace {
     /// Scene 70 has opened the RAR fixture.
     #[cfg(feature = "native-capture")]
     capture_rar_open_requested: bool,
-    /// Scene 74 has opened the RAR whose headers are encrypted.
+    /// Scene 74 or 81 has opened the RAR whose headers are encrypted, and
+    /// the password prompt it presented. The next scene starts once the
+    /// prompt is canceled.
     #[cfg(feature = "native-capture")]
-    capture_encrypted_open_requested: bool,
+    capture_password_scene: Option<native_capture::Scene>,
+    #[cfg(feature = "native-capture")]
+    capture_password_request: Option<password_prompt::PasswordRequest>,
+    /// Scene 83 or 84 has asked its alert about temporary copies; the next
+    /// scene starts once it is canceled and the capture has undone scene
+    /// 83's edit or deleted scene 84's ended session.
+    #[cfg(feature = "native-capture")]
+    capture_temporary_scene: Option<native_capture::Scene>,
+    #[cfg(feature = "native-capture")]
+    capture_copy_edit: Option<native_capture::CopyEdit>,
+    #[cfg(feature = "native-capture")]
+    capture_crashed_session: Option<String>,
     /// Scene 75 has opened the RAR it edits.
     #[cfg(feature = "native-capture")]
     capture_rar_edit_open_requested: bool,
@@ -658,7 +690,11 @@ pub struct ArchiveWorkspace {
     /// file manager.
     show_hidden_files: bool,
     opening_file: Option<bool>,
-    opened_files: Vec<open_file::OpenCopy>,
+    /// Copies handed to other apps, in this window's private session folder.
+    temporary: temporary_copies::TemporaryWork,
+    /// Changes when another document opens or the document closes, so a
+    /// decrypted copy is released with the document it came from.
+    document_token: u64,
     /// The platform's applications for Open With, when the shell supplies
     /// them.
     open_with: Option<open_with::OpenWith>,
@@ -781,6 +817,8 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_filename_disclosure: None,
             #[cfg(feature = "native-capture")]
+            capture_file_tab: None,
+            #[cfg(feature = "native-capture")]
             capture_filename_workflow: native_capture::WorkflowState::default(),
             #[cfg(feature = "native-capture")]
             capture_pane_fractions: None,
@@ -847,6 +885,7 @@ impl ArchiveWorkspace {
             native_startup_controls: [None; 2],
             native_filename_review_attached: false,
             native_workspace_colors: None,
+            system_contrast: None,
             native_text_editing: false,
             native_files_scrollbar_always_visible: false,
             native_disclosure_icons: None,
@@ -864,6 +903,10 @@ impl ArchiveWorkspace {
             new_archive: None,
             native_input_review: None,
             open_failure: None,
+            native_passwords: None,
+            password_prompt: None,
+            unlocking: None,
+            resume_after_unlock: None,
             testing: testing::TestState::default(),
             #[cfg(feature = "native-capture")]
             capture_open_failure_requested: false,
@@ -874,7 +917,15 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_rar_open_requested: false,
             #[cfg(feature = "native-capture")]
-            capture_encrypted_open_requested: false,
+            capture_password_scene: None,
+            #[cfg(feature = "native-capture")]
+            capture_password_request: None,
+            #[cfg(feature = "native-capture")]
+            capture_temporary_scene: None,
+            #[cfg(feature = "native-capture")]
+            capture_copy_edit: None,
+            #[cfg(feature = "native-capture")]
+            capture_crashed_session: None,
             #[cfg(feature = "native-capture")]
             capture_rar_edit_open_requested: false,
             #[cfg(feature = "native-capture")]
@@ -913,7 +964,8 @@ impl ArchiveWorkspace {
             settings_saver: None,
             show_hidden_files: false,
             opening_file: None,
-            opened_files: Vec::new(),
+            temporary: temporary_copies::TemporaryWork::default(),
+            document_token: 0,
             open_with: None,
             open_with_chooser: None,
             open_with_context: None,
@@ -1352,6 +1404,13 @@ impl ArchiveWorkspace {
     /// Windows task dialog, instead of rfd's.
     pub fn set_native_alerts(&mut self, presenter: lifecycle::NativeAlertPresenter) {
         self.native_alerts = Some(presenter);
+    }
+
+    /// Install the platform's password prompt (#49). Without one, an
+    /// encrypted archive's window says it needs a password the desktop
+    /// cannot ask for.
+    pub fn set_native_password_prompt(&mut self, presenter: password_prompt::PasswordPresenter) {
+        self.native_passwords = Some(presenter);
     }
 
     /// Resolve file artwork from a suffix, or folder artwork for `None`.
@@ -1875,6 +1934,7 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
+        self.service_password_prompt(parent, context);
         self.service_test_alert(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
@@ -1882,6 +1942,7 @@ impl ArchiveWorkspace {
         self.service_write_limits(parent, context);
         self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
+        self.service_temporary_work(parent, context);
         self.present_native_picker(parent, context);
         self.service_open_with_chooser(AlertParent::of(parent), context);
         if self.trash_request.is_some() {
@@ -2206,6 +2267,7 @@ impl ArchiveWorkspace {
             }
             Some(_) => {}
         }
+        appearance::synchronize_contrast(ui, self.system_contrast);
         if let Some(colors) = &self.native_workspace_colors {
             let width = side_pane::hairline_width(ui.ctx().pixels_per_point());
             let titlebar_surface = if ui.visuals().dark_mode {
@@ -2781,7 +2843,14 @@ impl ArchiveWorkspace {
             self.cancel_extraction_review();
             return;
         }
-        match reply.result {
+        let mut result = Some(reply.result);
+        if self.apply_password_reply(reply.ticket, &mut result) {
+            return;
+        }
+        let Some(result) = result else {
+            return;
+        };
+        match result {
             Ok(Completed::CreationPlanned(inputs, summary)) => {
                 self.creation_plan_ready(inputs, summary)
             }
@@ -2836,6 +2905,8 @@ impl ArchiveWorkspace {
                 }
             },
             Ok(Completed::OpenFailed(failed)) => self.report_open_failure(*failed),
+            // An unlock replaced by a later request: its answer is not used.
+            Ok(Completed::Unlocked) => {}
             Ok(Completed::Edited {
                 document,
                 rows,
@@ -2926,7 +2997,7 @@ impl ArchiveWorkspace {
                 }
             }
             Ok(Completed::OpenedFile(copy, application)) => {
-                let label = archive_label(&copy.path);
+                let label = archive_label(copy.path());
                 self.error = None;
                 self.status = match application {
                     open_file::OpenedIn::Named(name) => {
@@ -2943,7 +3014,7 @@ impl ArchiveWorkspace {
                         format!("Could not confirm opening {label} · Temporary copy kept")
                     }
                 };
-                self.opened_files.push(copy);
+                self.temporary.adopt(copy);
             }
             Ok(Completed::Extraction(report)) => {
                 if matches!(report.error, Some(ArchiveError::SourceChanged)) {
@@ -3119,9 +3190,13 @@ impl ArchiveWorkspace {
         self.selected_staged.clear();
         self.selected_folder = None;
         let path = document.snapshot.path().to_path_buf();
-        self.recent_archives.retain(|recent| recent != &path);
-        self.recent_archives.insert(0, path);
-        self.recent_archives.truncate(12);
+        // An archive opened from a temporary copy is not a place to return
+        // to, and its name may come from an encrypted archive.
+        if !arcforge_core::archive::temporary::in_recovery_root(&path) {
+            self.recent_archives.retain(|recent| recent != &path);
+            self.recent_archives.insert(0, path);
+            self.recent_archives.truncate(12);
+        }
         self.status = view_status(
             rows.len(),
             document.totals.entries as usize,
@@ -3243,10 +3318,23 @@ impl ArchiveWorkspace {
     }
 
     fn open_document(&mut self, path: PathBuf, context: &egui::Context) {
+        self.open_document_with(path, None, context);
+    }
+
+    /// Open `path`, with the password for a file whose list of entries is
+    /// encrypted when one was asked for.
+    fn open_document_with(
+        &mut self,
+        path: PathBuf,
+        password: Option<arcforge_core::archive::ArchivePassword>,
+        context: &egui::Context,
+    ) {
         if !self.next_generation() {
             return;
         }
+        self.end_document();
         self.forget_open_failure();
+        self.forget_password_prompt();
         self.native_picker_request = None;
         self.document = None;
         self.rows.clear();
@@ -3259,6 +3347,7 @@ impl ArchiveWorkspace {
                 preferences: self.filename_preferences_path.clone(),
                 how: jobs::OpenAs::Document,
                 mode: self.view_mode,
+                password,
             },
             true,
             "Reading archive metadata…",
@@ -3308,7 +3397,9 @@ impl ArchiveWorkspace {
         if !self.next_generation() {
             return;
         }
+        self.end_document();
         self.native_picker_request = None;
+        self.forget_password_prompt();
         self.document = None;
         self.rows.clear();
         self.selected = None;
@@ -3339,6 +3430,14 @@ impl ArchiveWorkspace {
         self.status = "Archive closed.".into();
     }
 
+    /// The current document is going away: a new number for the next one,
+    /// and its decrypted copies are released.
+    fn end_document(&mut self) {
+        let closed = self.document_token;
+        self.document_token = closed.wrapping_add(1);
+        self.release_sensitive_copies(closed, temporary_copies::Why::Closed);
+    }
+
     fn cancel_worker(&mut self) {
         if self.file_job_active() {
             self.cancel();
@@ -3355,6 +3454,7 @@ impl ArchiveWorkspace {
             }
         }
         self.current = None;
+        self.unlock_canceled();
         self.edit_pending = false;
         // A cancelled rename stages nothing, so nothing waits for it.
         self.rename_in_flight = None;
@@ -3600,6 +3700,8 @@ impl ArchiveWorkspace {
         if document
             .entry(entry)
             .is_none_or(|entry| !load.permits(entry))
+            // An encrypted entry waits for Enter Password in the preview.
+            || password_prompt::needed_for(&document, entry)
             || ((self.uses_inspector_tabs() || matches!(load, jobs::PreviewLoad::OnDemand))
                 && document
                     .snapshot
@@ -3724,7 +3826,7 @@ impl ArchiveWorkspace {
                     .snapshot
                     .check_entry(EntryAccess::Preview, entry_id)
                 {
-                    ui.weak(native_path::archive_error(&error));
+                    self.preview_unavailable(ui, &error, entry_id);
                 } else if self
                     .preview
                     .as_ref()
@@ -3960,11 +4062,41 @@ impl ArchiveWorkspace {
         status: &str,
         context: &egui::Context,
     ) {
+        if password_prompt::needed_for(&document, entry) {
+            self.ask_password(
+                password_prompt::Purpose::Unlock {
+                    document,
+                    entry: Some(entry),
+                    resume: password_prompt::Resume::OpenFile {
+                        entry,
+                        handoff,
+                        status: status.to_owned(),
+                    },
+                },
+                None,
+            );
+            return;
+        }
+        let session = match self.temporary.session() {
+            Ok(session) => session,
+            Err(error) => {
+                self.error = Some(escape_display(&format!(
+                    "Could not open the file in another app. {error}"
+                )));
+                return;
+            }
+        };
+        let origin = arcforge_core::archive::temporary::CopyOrigin {
+            document: self.document_token,
+            generation: self.generation,
+        };
         self.submit(
             Task::OpenFile {
                 document,
                 entry,
                 handoff,
+                session,
+                origin,
             },
             true,
             status,
@@ -4001,7 +4133,10 @@ impl ArchiveWorkspace {
 
     /// Some compositors still route input to the workspace behind a native alert.
     fn modal_archive_alert_pending(&self) -> bool {
-        self.alert_pending() || self.open_failure_on_screen() || self.test_alert_on_screen()
+        self.alert_pending()
+            || self.open_failure_on_screen()
+            || self.test_alert_on_screen()
+            || self.temporary.on_screen()
     }
 
     fn workspace_idle(&self) -> bool {
@@ -4249,6 +4384,34 @@ impl ArchiveWorkspace {
                 return;
             }
         };
+        // A selected folder holds entries the selection does not list, so
+        // any encrypted entry then asks, as extracting everything does.
+        let encrypted = match &selection {
+            ExtractionSelection::Entries(ids)
+                if self.selected_folders.is_empty()
+                    && ids
+                        .iter()
+                        .all(|id| document.entry(*id).is_some_and(|entry| !entry.is_directory)) =>
+            {
+                password_prompt::needed(&document, ids.iter().filter_map(|id| document.entry(*id)))
+            }
+            _ => password_prompt::needed(&document, document.snapshot.entries.iter()),
+        };
+        if encrypted {
+            let entry = match &selection {
+                ExtractionSelection::Entries(ids) => ids.first().copied(),
+                _ => None,
+            };
+            self.ask_password(
+                password_prompt::Purpose::Unlock {
+                    document,
+                    entry,
+                    resume: password_prompt::Resume::Extract,
+                },
+                None,
+            );
+            return;
+        }
         self.error = None;
         let options = self.extraction_defaults.options(self.extraction.placement);
         let policy = options.metadata_policy(&document.snapshot);
@@ -4793,7 +4956,7 @@ impl ArchiveWorkspace {
             let (target, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
             let highlight = ui.input(|input| !input.raw.hovered_files.is_empty());
             let color = if highlight {
-                selection_color()
+                workspace_selection_color(ui)
             } else {
                 quiet_color(ui)
             };
@@ -4951,7 +5114,7 @@ impl ArchiveWorkspace {
                         ),
                         false,
                     );
-                    let color = ui.visuals().strong_text_color();
+                    let color = appearance::strong_color(ui);
                     let mut job = egui::text::LayoutJob::simple_singleline(
                         title.clone(),
                         typography::semibold(METRICS.section),
@@ -5136,17 +5299,17 @@ impl ArchiveWorkspace {
     }
 
     fn archive_search_field(&mut self, ui: &mut egui::Ui, idle: bool, width: f32) {
-        if ui
-            .add_enabled(
-                self.document.is_some() && idle && !self.source_changed,
-                egui::TextEdit::singleline(&mut self.query)
-                    .id(egui::Id::unique("archive_search"))
-                    .font(typography::regular(METRICS.body))
-                    .hint_text("Search archive")
-                    .desired_width(width),
-            )
-            .changed()
-        {
+        let edit = ui.add_enabled(
+            self.document.is_some() && idle && !self.source_changed,
+            egui::TextEdit::singleline(&mut self.query)
+                .text_color_opt(appearance::editor_color(ui))
+                .id(egui::Id::unique("archive_search"))
+                .font(typography::regular(METRICS.body))
+                .hint_text("Search archive")
+                .desired_width(width),
+        );
+        appearance::editor_outline(ui, &edit);
+        if edit.changed() {
             self.filter(ui.ctx());
         }
     }
@@ -5184,8 +5347,11 @@ impl ArchiveWorkspace {
             ui.close();
         }
         ui.separator();
-        ui.checkbox(&mut self.show_sidebar, "Files");
-        ui.checkbox(&mut self.show_inspector, "Info and Preview");
+        ui.checkbox(&mut self.show_sidebar, appearance::window_text(ui, "Files"));
+        ui.checkbox(
+            &mut self.show_inspector,
+            appearance::window_text(ui, "Info and Preview"),
+        );
         // Explorer's View > Show > Hidden items; GNOME Files' Show Hidden
         // Files with Ctrl+H.
         let mut hidden = self.show_hidden_files;
@@ -5691,9 +5857,11 @@ impl ArchiveWorkspace {
                         ui.label("Location name");
                         let edit = ui.add(
                             egui::TextEdit::singleline(label)
+                                .text_color_opt(appearance::editor_color(ui))
                                 .font(typography::regular(METRICS.body))
                                 .desired_width(ui.available_width()),
                         );
+                        appearance::editor_outline(ui, &edit);
                         if edit.lost_focus()
                             && ui.input(|input| input.key_pressed(egui::Key::Enter))
                         {
@@ -5718,16 +5886,17 @@ impl ArchiveWorkspace {
                     } else {
                         let controls = |ui: &mut egui::Ui| {
                             let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
-                            if ui
+                            let edit = ui
                                 .add(
                                     egui::TextEdit::singleline(&mut self.favorites_query)
+                                        .text_color_opt(appearance::editor_color(ui))
                                         .hint_text("Search Files")
                                         .font(typography::regular(METRICS.body))
                                         .desired_width(available),
                                 )
-                                .on_hover_text("Search Files")
-                                .changed()
-                            {
+                                .on_hover_text("Search Files");
+                            appearance::editor_outline(ui, &edit);
+                            if edit.changed() {
                                 self.rebuild_favorites_rows();
                             }
                             if icon_button(
@@ -5876,7 +6045,7 @@ impl ArchiveWorkspace {
                     None => scroll,
                 };
                 let layout_right = ui.max_rect().right();
-                scroll.auto_shrink([false, false]).show_rows(
+                scroll.auto_shrink([false, false]).show_rows_contrasted(
                     ui,
                     METRICS.sidebar_row,
                     self.favorites_rows.len(),
@@ -5949,8 +6118,16 @@ impl ArchiveWorkspace {
                             let mut label_right = row_right;
                             let enabled = !self.native_picker_pending()
                                 && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
-                            let color = if matches!(row.kind, FavoritesRowKind::Notice) || !enabled
-                            {
+                            let contrast = appearance::system_contrast(ui.ctx());
+                            let color = if let Some(colors) = contrast {
+                                if selected {
+                                    colors.selected_text
+                                } else if !enabled {
+                                    colors.disabled_text
+                                } else {
+                                    colors.window_text
+                                }
+                            } else if matches!(row.kind, FavoritesRowKind::Notice) || !enabled {
                                 quiet_color(ui)
                             } else {
                                 ui.visuals().text_color()
@@ -6007,25 +6184,37 @@ impl ArchiveWorkspace {
                                         ui.painter().rect_filled(
                                             badge,
                                             badge_size.y / 2.0,
-                                            egui::Color32::from_rgb(166, 184, 210),
+                                            contrast.map_or(
+                                                egui::Color32::from_rgb(166, 184, 210),
+                                                |colors| colors.control,
+                                            ),
                                         );
                                         ui.painter().text(
                                             badge.center(),
                                             egui::Align2::CENTER_CENTER,
                                             count.to_string(),
                                             typography::semibold(METRICS.small),
-                                            egui::Color32::WHITE,
+                                            contrast.map_or(egui::Color32::WHITE, |colors| {
+                                                colors.control_text
+                                            }),
                                         );
                                         label_right = badge.left() - 3.0;
                                     }
                                     if !prioritize_names && let Some(status) = &row.status {
                                         let status = bounded_display(status);
+                                        // Font shaping holds the context lock. Look up the
+                                        // desktop palette before entering its callback.
+                                        let status_color = if contrast.is_some() {
+                                            color
+                                        } else {
+                                            quiet_color(ui)
+                                        };
                                         let status_width = ui.fonts_mut(|fonts| {
                                             fonts
                                                 .layout_no_wrap(
                                                     status.to_string(),
                                                     typography::regular(METRICS.small),
-                                                    quiet_color(ui),
+                                                    status_color,
                                                 )
                                                 .size()
                                                 .x
@@ -6036,7 +6225,7 @@ impl ArchiveWorkspace {
                                             egui::pos2(status_left, rect.top()),
                                             egui::pos2(row_right, rect.bottom()),
                                         );
-                                        paint_clipped_cell(ui, rect, &status, quiet_color(ui));
+                                        paint_clipped_cell(ui, rect, &status, status_color);
                                         label_right = status_left - 5.0;
                                     }
                                 }
@@ -6488,7 +6677,7 @@ impl ArchiveWorkspace {
             .stick_to_right(true)
             .animated(false)
             .auto_shrink([false, true])
-            .show(ui, |ui| {
+            .show_contrasted(ui, |ui| {
                 ui.horizontal(|ui| {
                     let root = button(ui, &name);
                     let mut tail = root.rect;
@@ -6657,7 +6846,7 @@ impl ArchiveWorkspace {
             let mut clicked_empty = false;
             // Trackpad momentum ends at the outline's last row (or column).
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
-            egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
+            egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show_contrasted(ui, |ui| {
                 #[cfg(target_os = "linux")]
                 let table_id = ui.unique_id();
                 #[cfg(target_os = "linux")]
@@ -6739,7 +6928,7 @@ impl ArchiveWorkspace {
                     {
                         scrolling = scrolling.vertical_scroll_offset(index.saturating_sub(3) as f32 * row_height);
                     }
-                    let scrolling = scrolling.show_rows(ui, row_height, self.rows.len(), |ui, range| {
+                    let scrolling = scrolling.show_rows_contrasted(ui, row_height, self.rows.len(), |ui, range| {
                             self.visible_rows = range.clone();
                             content_origin_y = ui.max_rect().top() - range.start as f32 * row_height;
                             self.track_marquee_lane(ui, marquee::Lane::new(
@@ -6801,7 +6990,7 @@ impl ArchiveWorkspace {
                                 });
                                 let native_colors = self.native_workspace_colors.as_ref();
                                 let fill = if selected {
-                                    native_colors.map_or_else(selection_color, |colors| colors.selected_background)
+                                    native_colors.map_or_else(|| workspace_selection_color(ui), |colors| colors.selected_background)
                                 } else if index % 2 == 1 {
                                     stripe_color(ui)
                                 } else {
@@ -6820,10 +7009,12 @@ impl ArchiveWorkspace {
                                 // selecting it, ringed as NSTableView rings its
                                 // clicked row.
                                 if self.menu_target() == Some(&key) {
-                                    ui.painter().rect_stroke(rect.shrink(1.0), 4, egui::Stroke::new(2.0, selection_color()), egui::StrokeKind::Inside);
+                                    ui.painter().rect_stroke(rect.shrink(1.0), 4, egui::Stroke::new(2.0, workspace_selection_color(ui)), egui::StrokeKind::Inside);
                                 }
                                 let color = if selected {
-                                    native_colors.map_or(egui::Color32::WHITE, |colors| colors.selected_text)
+                                    let foreground = appearance::system_contrast(ui.ctx())
+                                        .map_or(egui::Color32::WHITE, |colors| colors.selected_text);
+                                    native_colors.map_or(foreground, |colors| colors.selected_text)
                                 } else {
                                     ui.visuals().text_color()
                                 };
@@ -6897,7 +7088,7 @@ impl ArchiveWorkspace {
                                     // On a selected row the list's own background rings the
                                     // marker, so it stands apart from the selection.
                                     let ring = if selected { content_color(ui) } else { fill };
-                                    paint_mark(ui.painter(), icon_rect, ring, ui.visuals().dark_mode, mark.kind);
+                                    paint_mark(ui.painter(), icon_rect, ring, palette(ui), mark.kind);
                                 }
                                 let name_rect = egui::Rect::from_min_max(egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
                                 let editing_name = self.rename_cell(ui, &key, name_rect);
@@ -7041,7 +7232,7 @@ impl ArchiveWorkspace {
                             row_paths.iter().filter(|(_, path)| path.starts_with(&key)).map(|(rect, _)| *rect).reduce(|a, b| a.union(b))
                         };
                         let outline = group.map_or(list, |rect| rect.intersect(list));
-                        ui.painter().rect_stroke(outline.shrink(1.0), 4, egui::Stroke::new(2.0, selection_color()), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(outline.shrink(1.0), 4, egui::Stroke::new(2.0, workspace_selection_color(ui)), egui::StrokeKind::Inside);
                         #[cfg(feature = "native-capture")]
                         {
                             self.capture_drop_group = row_paths.iter().filter(|(rect, _)| outline.contains(rect.center())).map(|(_, path)| path.clone()).collect();
@@ -7108,6 +7299,7 @@ impl ArchiveWorkspace {
         {
             self.capture_filename_control = None;
             self.capture_filename_disclosure = None;
+            self.capture_file_tab = None;
         }
         let document = self.document.clone();
         let (width, visibility) = side_pane::SidePane::Inspector.show(
@@ -7169,7 +7361,7 @@ impl ArchiveWorkspace {
                             kinetic: ui.spacing().scroll.kinetic,
                             ..egui::style::ScrollStyle::solid()
                         };
-                        egui::ScrollArea::vertical().id_salt("information_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                        egui::ScrollArea::vertical().id_salt("information_scroll").auto_shrink([false, false]).show_contrasted(ui, |ui| {
                             self.inspector_info(ui, &document);
                         });
                     });
@@ -7178,7 +7370,7 @@ impl ArchiveWorkspace {
                     .frame(egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(10, 5)))
                     .show(ui, |ui| {
                         if compact {
-                            egui::ScrollArea::vertical().id_salt("checksum_controls").show(ui, |ui| {
+                            egui::ScrollArea::vertical().id_salt("checksum_controls").show_contrasted(ui, |ui| {
                                 self.checksum_bar(ui, &document, compact);
                             });
                         } else {
@@ -7285,7 +7477,7 @@ impl ArchiveWorkspace {
         egui::ScrollArea::vertical()
             .id_salt(("inspector_tab", self.inspector_tab))
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_contrasted(ui, |ui| {
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(12, 16))
                     .show(ui, |ui| match self.inspector_tab {
@@ -7335,13 +7527,29 @@ impl ArchiveWorkspace {
                                 ]);
                             // Facts only this format has, such as a gzip
                             // header's stored name or an XZ stream's check.
-                            rows.extend(
-                                document
-                                    .properties
-                                    .format_details
-                                    .iter()
-                                    .map(|detail| (detail.label, bounded_display(&detail.value))),
-                            );
+                            // A format's own line replaces the general one
+                            // of the same name, and the password line says
+                            // what the session knows now, after an unlock.
+                            let details = &document.properties.format_details;
+                            rows.retain(|(label, _)| {
+                                details.iter().all(|detail| detail.label != *label)
+                            });
+                            let headers_encrypted =
+                                document.properties.header_encrypted == Some(true);
+                            rows.extend(details.iter().map(|detail| {
+                                let value = match detail.label {
+                                    "Password" => document
+                                        .snapshot
+                                        .password_status()
+                                        .summary(headers_encrypted)
+                                        .map_or_else(
+                                            || bounded_display(&detail.value),
+                                            str::to_owned,
+                                        ),
+                                    _ => bounded_display(&detail.value),
+                                };
+                                (detail.label, value)
+                            }));
                             macos_inspector_card(ui, &rows);
                             ui.add_space(12.0);
                             if self.selected_preview_entry(document).is_some() {
@@ -7430,7 +7638,7 @@ impl ArchiveWorkspace {
             .snapshot
             .check_entry(EntryAccess::Preview, entry.id)
         {
-            ui.weak(native_path::archive_error(&error));
+            self.preview_unavailable(ui, &error, entry.id);
         } else if preview_exceeds_limit(entry) {
             self.large_preview_controls(ui, entry);
         } else if ui
@@ -7586,6 +7794,10 @@ impl ArchiveWorkspace {
             }
             let tabbed_overview = self.uses_inspector_tabs();
             let mut property_height = MACOS_PROPERTY_ROW_HEIGHT;
+            // The space, preview height and floor of a prepared File tab
+            // preview.
+            #[cfg(feature = "native-capture")]
+            let mut capture_file_tab = None;
             if tabbed_overview && self.selected_preview_entry(document).is_some() {
                 ui.add_space(12.0);
                 let prepared = self
@@ -7596,17 +7808,27 @@ impl ArchiveWorkspace {
                     self.inspector_file_preview(ui, document, PreviewDisplay::ImageOrText);
                 };
                 if prepared {
-                    let available = ui.available_height();
                     // Leave room for the card, its margins and the closed
                     // metadata header. Expanded details can extend the scroll area.
-                    let gaps = 22.0 + 10.0 + 3.0 * ui.spacing().item_spacing.y;
-                    let card_budget = (available - gaps - ui.spacing().interact_size.y).max(0.0);
-                    let half = available * 0.5;
-                    property_height = ((card_budget - half) / rows.len() as f32)
-                        .clamp(MACOS_COMPACT_PROPERTY_ROW_HEIGHT, MACOS_PROPERTY_ROW_HEIGHT);
-                    let height = half
-                        .min(card_budget - property_height * rows.len() as f32)
-                        .max(88.0);
+                    let reserve = 22.0
+                        + 10.0
+                        + 3.0 * ui.spacing().item_spacing.y
+                        + ui.spacing().interact_size.y;
+                    let floor = file_preview_floor(ui);
+                    let available = ui.available_height();
+                    let split = split_file_tab(
+                        available,
+                        reserve,
+                        rows.len(),
+                        COMPACT_PROPERTY_ROW_HEIGHT,
+                        floor,
+                    );
+                    property_height = split.row;
+                    let height = split.preview;
+                    #[cfg(feature = "native-capture")]
+                    {
+                        capture_file_tab = Some((available, height, floor));
+                    }
                     ui.allocate_ui_with_layout(
                         egui::vec2(ui.available_width(), height),
                         egui::Layout::top_down(egui::Align::Min),
@@ -7634,10 +7856,10 @@ impl ArchiveWorkspace {
                 let mut selected_candidate = None;
                 ui.add_enabled_ui(!self.source_changed && !self.blocks_selection && self.workspace_idle(), |ui| {
                     if !entry.name.candidates.is_empty() {
-                        ui.strong("Names recorded in the archive");
+                        ui.label(appearance::strong(ui, "Names recorded in the archive"));
                         for candidate in &entry.name.candidates {
                             let label = format!("{}: {}", name_candidate_origin(candidate.id), bounded_display(&candidate.display));
-                            let response = ui.radio(choice.representation == Some(candidate.id), label);
+                            let response = ui.radio(choice.representation == Some(candidate.id), appearance::window_text(ui, label));
                             #[cfg(feature = "native-capture")]
                             if candidate.id == NameCandidateId::LocalUnicode(0) {
                                 self.capture_filename_control = Some((response.rect, ui.clip_rect()));
@@ -7652,7 +7874,7 @@ impl ArchiveWorkspace {
                         ui.small("Choose a recorded name, or use a codec below to read the original bytes.");
                         ui.add_space(6.0);
                     }
-                    changed |= ui.checkbox(&mut overridden, "Override this entry's filename interpretation").changed();
+                    changed |= ui.checkbox(&mut overridden, appearance::window_text(ui, "Override this entry's filename interpretation")).changed();
                     if overridden {
                         changed |= encoding_picker(ui, ("entry_encoding", entry.id), &mut choice);
                     }
@@ -7698,6 +7920,18 @@ impl ArchiveWorkspace {
             {
                 self.capture_filename_disclosure =
                     Some((_metadata.header_response.rect, ui.clip_rect()));
+            }
+            #[cfg(feature = "native-capture")]
+            if let Some((available, preview, floor)) = capture_file_tab {
+                self.capture_file_tab = Some(native_capture::InspectorLayout::new(
+                    available,
+                    preview,
+                    floor,
+                    property_height,
+                    rows.len(),
+                    _metadata.header_response.rect,
+                    ui.clip_rect(),
+                ));
             }
         } else if let Some((path, copy)) = self.selected_staged_item(document) {
             centered_heading(ui, &display_basename(copy));
@@ -7939,6 +8173,40 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Why an entry has no preview. An encrypted entry offers Enter
+    /// Password, which asks with the platform's prompt and then loads the
+    /// preview with the password the session keeps.
+    fn preview_unavailable(&mut self, ui: &mut egui::Ui, error: &ArchiveError, entry: EntryId) {
+        // Without a native prompt there is nothing to offer here.
+        if !matches!(error, ArchiveError::PasswordRequired { entry_id: Some(_) })
+            || self.native_passwords.is_none()
+        {
+            ui.weak(native_path::archive_error(error));
+            return;
+        }
+        ui.label("This file is encrypted.");
+        ui.weak("Enter the archive's password to preview, open, or extract it.");
+        let label = if cfg!(target_os = "windows") {
+            "Enter password…"
+        } else {
+            "Enter Password…"
+        };
+        if ui
+            .add_enabled(!self.password_pending(), egui::Button::new(label))
+            .clicked()
+            && let Some(document) = self.document.clone()
+        {
+            self.ask_password(
+                password_prompt::Purpose::Unlock {
+                    document,
+                    entry: Some(entry),
+                    resume: password_prompt::Resume::Preview(entry),
+                },
+                None,
+            );
+        }
+    }
+
     fn large_preview_controls(&mut self, ui: &mut egui::Ui, entry: &ArchiveEntry) {
         if self.preview_is_loading(entry.id) {
             ui.horizontal(|ui| {
@@ -7953,7 +8221,7 @@ impl ArchiveWorkspace {
                 .check_entry(EntryAccess::Preview, entry.id)
                 .err()
         }) {
-            ui.weak(native_path::archive_error(&error));
+            self.preview_unavailable(ui, &error, entry.id);
             return;
         }
         let can_load = jobs::PreviewLoad::OnDemand.permits(entry);
@@ -8168,7 +8436,7 @@ impl ArchiveWorkspace {
             .id_salt(("preview", preview.preview.entry_id, show_hex, page.start))
             .auto_shrink([false, true])
             .max_height(height)
-            .show_rows(
+            .show_rows_contrasted(
                 ui,
                 ui.text_style_height(&egui::TextStyle::Monospace),
                 page.len(),
@@ -8193,7 +8461,9 @@ impl ArchiveWorkspace {
                                 section.format.color = ui.visuals().selection.stroke.color;
                             }
                             egui::Label::new(job)
-                        } else if let Some(spans) = spans {
+                        } else if let Some(spans) =
+                            spans.filter(|_| appearance::system_contrast(ui.ctx()).is_none())
+                        {
                             egui::Label::new(preview_syntax::layout(ui, row, spans))
                         } else {
                             egui::Label::new(egui::RichText::new(row).monospace())
@@ -8259,8 +8529,11 @@ impl ArchiveWorkspace {
                 ui.label("Archive path:");
                 let mut display_path = self.path_input.to_string_lossy().into_owned();
                 let field = ui.add(
-                    egui::TextEdit::singleline(&mut display_path).desired_width(f32::INFINITY),
+                    egui::TextEdit::singleline(&mut display_path)
+                        .text_color_opt(appearance::editor_color(ui))
+                        .desired_width(f32::INFINITY),
                 );
+                appearance::editor_outline(ui, &field);
                 if field.changed() {
                     self.path_input = display_path.into();
                 }
@@ -8333,9 +8606,9 @@ impl ArchiveWorkspace {
                     ui.horizontal(|ui| {
                         ui.label("Scope");
                         ui.add_enabled_ui(selected > 0, |ui| {
-                            ui.radio_value(&mut self.extraction.scope, ExtractionScope::Selected, format!("Selected ({selected})"));
+                            ui.radio_value(&mut self.extraction.scope, ExtractionScope::Selected, appearance::window_text(ui, format!("Selected ({selected})")));
                         });
-                        ui.radio_value(&mut self.extraction.scope, ExtractionScope::All, format!("All entries ({total})"));
+                        ui.radio_value(&mut self.extraction.scope, ExtractionScope::All, appearance::window_text(ui, format!("All entries ({total})")));
                     });
                     ui.small("Selected folders include their descendants. Paths inside the archive are preserved.");
                     if !self.selected_staged.is_empty() {
@@ -8361,14 +8634,15 @@ impl ArchiveWorkspace {
                     });
                     ui.add_space(6.0);
                     let parent_name = extract_into::folder_name(&parent);
-                    self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::ExistingDirectory, format!("Directly in “{parent_name}”")).clicked();
+                    self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::ExistingDirectory, appearance::window_text(ui, format!("Directly in “{parent_name}”"))).clicked();
                     let field = ui.horizontal(|ui| {
-                        self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::NewDirectory, "In a new folder").clicked();
+                        self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::NewDirectory, appearance::window_text(ui, "In a new folder")).clicked();
                         let new_folder = self.extraction.placement == Placement::NewDirectory;
-                        ui.add_enabled(new_folder, egui::TextEdit::singleline(&mut self.extraction.name_input)
+                        ui.add_enabled(new_folder, egui::TextEdit::singleline(&mut self.extraction.name_input).text_color_opt(appearance::editor_color(ui))
                             .desired_width(f32::INFINITY)
                             .hint_text("Folder name"))
                     }).inner;
+                    appearance::editor_outline(ui, &field);
                     let new_folder = self.extraction.placement == Placement::NewDirectory;
                     let name_valid = valid_new_folder_name(&self.extraction.name_input);
                     if field.changed() && name_valid {
@@ -8411,7 +8685,7 @@ impl ArchiveWorkspace {
                         });
                     }
                     ui.add_space(6.0);
-                    ui.checkbox(&mut self.extraction_defaults.flatten, "Leave out the archive's folders");
+                    ui.checkbox(&mut self.extraction_defaults.flatten, appearance::window_text(ui, "Leave out the archive's folders"));
                     if new_folder && self.extraction_defaults.flatten {
                         // Nothing exists in a new folder, so only files of the
                         // same name can meet; there is no list to ask with.
@@ -8427,7 +8701,7 @@ impl ArchiveWorkspace {
                         });
                     }
                     ui.add_enabled_ui(!self.extraction_defaults.flatten, |ui| {
-                        ui.checkbox(&mut self.extraction_defaults.skip_empty_folders, "Leave out empty folders");
+                        ui.checkbox(&mut self.extraction_defaults.skip_empty_folders, appearance::window_text(ui, "Leave out empty folders"));
                     });
                     ui.add_space(8.0);
                     ui.small(if new_folder {
@@ -8668,7 +8942,7 @@ impl ArchiveWorkspace {
                 return;
             }
         }
-        ui.strong("Archive filename fallback");
+        ui.label(appearance::strong(ui, "Archive filename fallback"));
         ui.small("Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata.");
         let mut policy = self.policy.clone();
         let mut changed = false;
@@ -9015,10 +9289,35 @@ impl Palette {
     fn of(dark: bool) -> &'static Self {
         if dark { &Self::DARK } else { &Self::LIGHT }
     }
+
+    fn for_contrast(colors: SystemContrast) -> Self {
+        Self {
+            text: colors.window_text,
+            control_text: colors.control_text,
+            quiet: colors.window_text,
+            chrome: colors.window,
+            sidebar: colors.window,
+            inactive_sidebar: colors.window,
+            content: colors.window,
+            stripe: colors.window,
+            sidebar_selection: colors.selection,
+            panel: colors.window,
+            window: colors.window,
+            toolbar_group: colors.control,
+            toolbar_group_stroke: colors.control_text,
+            added: colors.selection,
+            moved: colors.selection,
+            contains: colors.window_text,
+            mark_glyph: colors.selected_text,
+        }
+    }
 }
 
-fn palette(ui: &egui::Ui) -> &'static Palette {
-    Palette::of(ui.visuals().dark_mode)
+fn palette(ui: &egui::Ui) -> Palette {
+    appearance::system_contrast(ui.ctx()).map_or_else(
+        || *Palette::of(ui.visuals().dark_mode),
+        Palette::for_contrast,
+    )
 }
 
 fn chrome_color(ui: &egui::Ui) -> egui::Color32 {
@@ -9065,6 +9364,10 @@ fn stripe_color(ui: &egui::Ui) -> egui::Color32 {
 /// White row text on it meets WCAG AA in both appearances.
 fn selection_color() -> egui::Color32 {
     egui::Color32::from_rgb(24, 112, 232)
+}
+
+fn workspace_selection_color(ui: &egui::Ui) -> egui::Color32 {
+    appearance::system_contrast(ui.ctx()).map_or_else(selection_color, |colors| colors.selection)
 }
 
 fn quiet_color(ui: &egui::Ui) -> egui::Color32 {
@@ -9143,19 +9446,25 @@ fn toolbar_icon(
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, enabled && ui.is_enabled(), label)
     });
+    let contrast = appearance::system_contrast(ui.ctx());
     if selected {
         ui.painter().rect_filled(
             response.rect.shrink(2.0),
             9,
-            selection_color().gamma_multiply(0.10),
+            contrast.map_or_else(
+                || selection_color().gamma_multiply(0.10),
+                |colors| colors.selection,
+            ),
         );
     }
-    let color = if !enabled || !ui.is_enabled() {
+    let color = if let Some(colors) = contrast {
+        contrast_icon_foreground(colors, enabled && ui.is_enabled(), selected)
+    } else if !enabled || !ui.is_enabled() {
         quiet_color(ui).gamma_multiply(0.5)
     } else if selected {
         selection_color()
     } else {
-        ui.visuals().strong_text_color()
+        appearance::strong_color(ui)
     };
     paint_icon(
         ui.painter(),
@@ -9182,7 +9491,7 @@ fn toolbar_menu(
             )
             .ui(ui, contents);
             let color = if ui.is_enabled() {
-                ui.visuals().strong_text_color()
+                appearance::strong_color(ui)
             } else {
                 quiet_color(ui).gamma_multiply(0.5)
             };
@@ -9278,14 +9587,23 @@ fn draw_icon_button(
             .min_size(egui::vec2(29.0, 27.0))
             .frame(false),
     );
+    let contrast = appearance::system_contrast(ui.ctx());
     if selected {
-        ui.painter()
-            .rect_filled(response.rect, 5, selection_color().gamma_multiply(0.12));
+        ui.painter().rect_filled(
+            response.rect,
+            5,
+            contrast.map_or_else(
+                || selection_color().gamma_multiply(0.12),
+                |colors| colors.selection,
+            ),
+        );
     }
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, enabled && ui.is_enabled(), label)
     });
-    let color = if !enabled || !ui.is_enabled() {
+    let color = if let Some(colors) = contrast {
+        contrast_icon_foreground(colors, enabled && ui.is_enabled(), selected)
+    } else if !enabled || !ui.is_enabled() {
         ui.visuals().weak_text_color().gamma_multiply(0.45)
     } else if selected {
         selection_color()
@@ -9299,6 +9617,20 @@ fn draw_icon_button(
         color,
     );
     response
+}
+
+fn contrast_icon_foreground(
+    colors: SystemContrast,
+    enabled: bool,
+    selected: bool,
+) -> egui::Color32 {
+    if selected {
+        colors.selected_text
+    } else if enabled {
+        colors.window_text
+    } else {
+        colors.disabled_text
+    }
 }
 
 // Original geometric line icons. No platform symbol artwork or reference assets.
@@ -10121,7 +10453,7 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Opti
                 center - egui::vec2(0.0, y),
                 center + egui::vec2(3.0, y),
             ],
-            egui::Stroke::new(1.0, ui.visuals().strong_text_color()),
+            egui::Stroke::new(1.0, appearance::strong_color(ui)),
         );
         rect.max.x -= 13.0;
     }
@@ -10145,7 +10477,7 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Opti
             },
             column.title(),
             font,
-            ui.visuals().strong_text_color(),
+            appearance::strong_color(ui),
         );
 }
 
@@ -10160,6 +10492,59 @@ fn centered_heading(ui: &mut egui::Ui, text: &str) {
 
 const MACOS_PROPERTY_ROW_HEIGHT: f32 = 36.0;
 const MACOS_COMPACT_PROPERTY_ROW_HEIGHT: f32 = 28.0;
+/// The shortest property row of the File tab, where the rows give up
+/// height so the preview keeps some. Windows lists properties more densely
+/// than macOS and GNOME: the Details tab of a file's Properties dialog is a
+/// report-mode list view whose rows are one line of 9 pt Segoe UI with
+/// little padding. 22 px keeps a 12 px label and value clear of the
+/// dividers and leaves the 960 × 671 window room for a preview of several
+/// lines.
+const COMPACT_PROPERTY_ROW_HEIGHT: f32 = if cfg!(windows) {
+    22.0
+} else {
+    MACOS_COMPACT_PROPERTY_ROW_HEIGHT
+};
+/// The text lines the File tab preview keeps before the metadata header
+/// scrolls out of view instead.
+const FILE_PREVIEW_FLOOR_LINES: f32 = 4.0;
+
+/// How the File tab divides its height between the preview and the
+/// property card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FileTabSplit {
+    preview: f32,
+    row: f32,
+}
+
+/// Split `available` points between the preview and `rows` property rows,
+/// keeping `reserve` for the gaps and the closed metadata header. The
+/// preview takes up to half. The rows shrink from the regular height to
+/// `compact` before the preview gets less than half, and the preview never
+/// gets less than `floor`; below that the tab scrolls.
+fn split_file_tab(
+    available: f32,
+    reserve: f32,
+    rows: usize,
+    compact: f32,
+    floor: f32,
+) -> FileTabSplit {
+    let count = rows.max(1) as f32;
+    let card_budget = (available - reserve).max(0.0);
+    let half = available * 0.5;
+    let row = ((card_budget - half) / count).clamp(compact, MACOS_PROPERTY_ROW_HEIGHT);
+    let preview = half.min(card_budget - row * count).max(floor);
+    FileTabSplit { preview, row }
+}
+
+/// The least height of the File tab preview: its summary line, four text
+/// lines and a horizontal scroll bar.
+fn file_preview_floor(ui: &egui::Ui) -> f32 {
+    let spacing = ui.spacing().item_spacing.y;
+    let summary = ui.text_style_height(&egui::TextStyle::Small) + spacing;
+    let line = ui.text_style_height(&egui::TextStyle::Monospace) + spacing;
+    let bar = egui::style::ScrollStyle::solid().allocated_width();
+    (summary + FILE_PREVIEW_FLOOR_LINES * line + bar).max(88.0)
+}
 
 fn macos_inspector_card<S: AsRef<str>>(ui: &mut egui::Ui, rows: &[(S, String)]) {
     macos_inspector_card_with_height(ui, rows, MACOS_PROPERTY_ROW_HEIGHT);
@@ -10208,7 +10593,7 @@ fn macos_inspector_card_with_height<S: AsRef<str>>(
             egui::Label::new(
                 egui::RichText::new(name.as_ref())
                     .font(typography::regular(METRICS.body))
-                    .color(ui.visuals().strong_text_color()),
+                    .color(appearance::strong_color(ui)),
             )
             .truncate(),
         );
@@ -10573,13 +10958,12 @@ fn paint_mark(
     painter: &egui::Painter,
     icon: egui::Rect,
     ring: egui::Color32,
-    dark: bool,
+    palette: Palette,
     kind: MarkKind,
 ) {
     let s = icon_scale(icon);
     let radius = added_mark_radius(icon);
     let center = icon.right_bottom() - egui::vec2(3.0 * s, 3.5 * s);
-    let palette = Palette::of(dark);
     let color = match kind {
         MarkKind::Added => palette.added,
         MarkKind::Renamed | MarkKind::Moved => palette.moved,
@@ -10805,7 +11189,7 @@ fn encoding_picker(
     if choice.encoding.is_none() {
         choice.recovery = false;
     }
-    ui.add_enabled(choice.encoding.is_some(), egui::Checkbox::new(&mut choice.recovery, "Recovery: ignore filename metadata"))
+    ui.add_enabled(choice.encoding.is_some(), egui::Checkbox::new(&mut choice.recovery, appearance::window_text(ui, "Recovery: ignore filename metadata")))
         .on_hover_text("Explicit recovery overrides conflicting or invalid filename metadata; original bytes are preserved.");
     *choice != previous
 }
@@ -10999,7 +11383,7 @@ fn show_hex(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, text:
     egui::ScrollArea::both()
         .id_salt(id)
         .max_height(110.0)
-        .show_rows(
+        .show_rows_contrasted(
             ui,
             ui.text_style_height(&egui::TextStyle::Monospace),
             count,

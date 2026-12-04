@@ -1,17 +1,16 @@
-//! Scenes 70, 71, 74 and 80: an archive the official RAR made, its file
-//! and archive facts in the inspector, a RAR whose headers are encrypted,
-//! and the same archive after a program, as a self-extracting RAR.
+//! Scenes 70, 71 and 80: an archive the official RAR made, its file and
+//! archive facts in the inspector, and the same archive after a program,
+//! as a self-extracting RAR.
 
 use std::path::Path;
 
-use super::{
-    ArchiveWorkspace, ReadyOpenFailure, ReadyRar, ReadyScene, Scene, ViewMode, WorkspaceCommand,
-};
+use super::{ArchiveWorkspace, ReadyRar, ReadyScene, Scene, ViewMode, WorkspaceCommand};
 
 /// `tests/fixtures/rar-field-notes.hex`, which the harness decodes.
 pub(super) const RAR_FIXTURE: &str = "Field Notes.rar";
 const RAR_ENTRY: &str = "Field Notes/Data/readings.csv";
-/// A copy of rars's `rar50/header_encrypted.rar`.
+/// A copy of rars's `rar50/header_encrypted.rar`, which scenes 74 and 81
+/// open.
 pub(super) const LOCKED_FIXTURE: &str = "locked.rar";
 /// The harness writes it: a synthetic Windows program with the bytes of
 /// `RAR_FIXTURE` after it.
@@ -24,12 +23,6 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        if scene == Scene::EncryptedOpenFailure {
-            return self.prepare_encrypted_open_capture(
-                context,
-                &saved_copy.with_file_name(LOCKED_FIXTURE),
-            );
-        }
         if self.current.is_some() {
             return Ok(None);
         }
@@ -133,7 +126,9 @@ impl ArchiveWorkspace {
                     "{RAR_ENTRY} did not produce a CRC-checked text preview"
                 ));
             }
-            if self.capture_row_center(RAR_ENTRY).is_none() {
+            if self.capture_row_center(RAR_ENTRY).is_none()
+                || (self.uses_inspector_tabs() && self.capture_file_tab.is_none())
+            {
                 return Ok(None);
             }
             preview_bytes = Some(preview.preview.bytes.len());
@@ -161,6 +156,7 @@ impl ArchiveWorkspace {
             selection_count: self.selection_count(),
             inspector_tab: self.inspector_tab,
             inspector_visible: self.show_inspector,
+            inspector_layout: self.capture_file_tab,
             entry_details: entry.map_or_else(Vec::new, |entry| {
                 rows(
                     &arcforge_core::archive::entry_properties(&document.snapshot, entry)
@@ -171,53 +167,6 @@ impl ArchiveWorkspace {
             implementation: super::super::implementation_row(&document).map(|(_, text)| text),
             reasons: super::super::unavailable_reasons(capabilities),
             dirty: document.edits.is_dirty(),
-            status: self.status.clone(),
-            error: self.error.clone(),
-        })))
-    }
-
-    /// Scene 74 follows scene 73, whose review the observer canceled, and
-    /// opens a RAR whose headers are encrypted in place of the clean RAR.
-    /// The scene is ready once the shell presents the alert; the observer
-    /// answers Cancel.
-    fn prepare_encrypted_open_capture(
-        &mut self,
-        context: &egui::Context,
-        fixture: &Path,
-    ) -> Result<Option<ReadyScene>, String> {
-        if self.current.is_some() || self.new_archive.is_some() {
-            return Ok(None);
-        }
-        if self.open_failure.is_none() {
-            if self.capture_encrypted_open_requested {
-                return Err(format!(
-                    "opening {LOCKED_FIXTURE} asked no alert: {}",
-                    self.error.as_deref().unwrap_or(&self.status)
-                ));
-            }
-            if self.has_unsaved_changes() {
-                return Err("the encrypted RAR must replace a clean document".into());
-            }
-            self.capture_encrypted_open_requested = true;
-            self.open(fixture.to_path_buf(), context);
-            return Ok(None);
-        }
-        if !self.open_failure_on_screen() {
-            return Ok(None);
-        }
-        let alert = self
-            .open_failure_alert()
-            .ok_or("the encrypted RAR's alert has no question")?;
-        Ok(Some(ReadyScene::OpenFailure(ReadyOpenFailure {
-            file_name: super::super::archive_label(fixture),
-            question: alert.question,
-            detail: alert.detail,
-            actions: alert
-                .actions
-                .iter()
-                .map(|action| action.label.to_owned())
-                .collect(),
-            details: alert.details.is_some(),
             status: self.status.clone(),
             error: self.error.clone(),
         })))

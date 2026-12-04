@@ -124,9 +124,23 @@ Right-clicking the empty part of the list clears the selection and opens a menu 
 
 The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Items use the same command state as the toolbar and menu bar. Add commands are available for an editable document. Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
 
-ArcForge extracts just the clicked entry into a fresh temporary directory, preserving its name and extension. The copy keeps the archive's downloaded-from-the-internet mark (see [Extraction](#downloaded-from-the-internet-mark)). It checks paths, source identity, free space and CRC32 before sending the file to the desktop. This uses the extraction defaults, which have no size limit, so files larger than the built-in preview limit open too. The action supports regular, unencrypted Stored or Deflate entries with resolved names. Common executable, script and shortcut formats require explicit extraction for external use.
+ArcForge extracts just the clicked entry into a new folder of its private session folder (see [Temporary copies and recovery](#temporary-copies-and-recovery)), preserving its name and extension. The copy keeps the archive's downloaded-from-the-internet mark (see [Extraction](#downloaded-from-the-internet-mark)). It checks paths, source identity, free space and CRC32 before sending the file to the desktop. This uses the extraction defaults, which have no size limit, so files larger than the built-in preview limit open too. The action supports regular, unencrypted Stored or Deflate entries with resolved names. Common executable, script and shortcut formats require explicit extraction for external use.
 
-Each open gets its own copy. Edits made in the external app are local to that copy. Copies stay available when you close or switch archives, and ArcForge attempts to remove them when the application exits. Use the external app's Save As to keep a permanent copy. **Stop** cancels preparation before the system handoff. A successful handoff leaves the copy available even if cancellation arrives during dispatch. On Linux the feature uses `gio open` and the desktop's registered file association.
+Each open gets its own copy. Edits made in the external app are local to that copy. A copy of an ordinary entry stays available when you close or switch archives and is released when ArcForge quits. A decrypted copy is released when its archive closes or another archive opens in the window, and when ArcForge forgets the archive's password. Releasing removes a copy that is as it was written; a copy that was changed, or whose archive is no longer on disk, is asked about first (see below). **Stop** cancels preparation before the system handoff. A successful handoff leaves the copy available even if cancellation arrives during dispatch. On Linux the feature uses `gio open` and the desktop's registered file association.
+
+### Temporary copies and recovery
+
+Every file ArcForge hands to another app lives in one recovery root per user in the system's temporary folder: `arcforge-<uid>` on macOS and Linux, `arcforge-sessions` on Windows. Each running ArcForge has a session folder there, `session-<32 hex digits>`, and each copy a folder of its own inside it. The root and the session folders are private to the user: mode 0700 on macOS and Linux, with inherited ACL entries cleared on macOS, and on Windows a protected access list that grants only the current user, inherited by everything created inside. A root that is a link, a reparse point or a folder of another user is refused, and Open in Default App then reports the folder instead of writing elsewhere.
+
+A session holds an exclusive lock on `session.lock` for as long as its process runs, then writes `session.json` with its process ID, start time, user and random ID. The system releases the lock when the process ends, however it ends, so a later session tells a session that ended from a running one without trusting a process ID that may have been reused. Each copy has a `copy.json` record with the archive's path, the entry ID, the document generation and revision, and the size, modification time, file identity and, up to 512 MiB, the SHA-256 of what was written. A copy is **sensitive** when its entry is encrypted, or when the archive's names are encrypted. Its record never holds the entry's name, and no record holds a password.
+
+Releasing compares the copy with its record. An unchanged copy whose archive still exists is removed. Otherwise a native alert asks **Do you want to keep the changes made to “notes.txt”?**, or, for a decrypted copy, **… made to a decrypted file from “locked.rar”?**, since an alert's text can reach a helper process's command line. **Keep…** opens the native Save panel in the archive's folder with the file's name, or a folder panel for several copies, and moves the copy there; a name that is taken in a chosen folder gets a number, as the platform file managers do. **Delete** removes it. **Cancel** keeps the copy until ArcForge quits; when quitting, it cancels quitting. A copy that another app holds open on Windows cannot be removed: the window says so and ArcForge tries again when it quits, where an alert offers **Try Again** or **Quit Anyway**. Quit Anyway leaves the copy in the private folder for the next start.
+
+At startup ArcForge looks for sessions of the same user that ended without cleaning up, within fixed bounds: 64 sessions, 4096 entries per folder, 256 copies per session, 1 GiB hashed and 10 seconds. It never touches a running session (its lock is held), a folder or marker of another user, a name that is not an ArcForge session, or a link or reparse point, and it deletes only through folder handles opened inside the recovery root. Copies that are unchanged and still in their archive are removed without asking. Changed copies, and the only copy of an archive that is gone, are offered: **Do you want to recover 2 files from a session that ended unexpectedly?** lists each archive with its ordinary files by name and its decrypted files by count. **Recover…** moves them to a folder you choose without replacing anything there; **Discard** deletes them; **Cancel** asks again at the next start. Private folders other parts of ArcForge keep in a session, such as the spool copies of archives opened inside other archives, are only offered for deletion, and so are spool folders that earlier builds left beside the recovery root once they have been unchanged for a day. A failure to remove something is reported with the folder where it stays.
+
+A save stages its new archive beside the target, not in the recovery root (see [Staged editing](#staged-editing-save-and-save-as)), so no scan can remove the only good copy of an archive.
+
+ArcForge keeps archives inside the recovery root out of its recent archives, and it keeps no thumbnails on disk. The system and the other app may still record a decrypted copy: macOS Quick Look and the Recent Items list, the app's own recent documents, Windows Recent Items and jump lists, and Linux `recently-used.xbel`. The copy keeps its entry's name inside the private folder so the app can recognize its type. On Linux `/tmp` may be a tmpfs that a restart clears, and recovery then finds nothing. On Windows an elevated ArcForge creates folders owned by the Administrators group; the owner check accepts the user or the process's default owner, so an unelevated session leaves those folders alone. Another process of the same user can still race the path-based steps, as with extraction.
 
 Open, indexing, search, reinterpretation, and preview use one worker with bounded request/result channels and at most one latest pending request. Each result carries a document generation and request identity; the UI applies it only if both are current. Superseded/cancelled work cannot replace a newer view or preview. Preview and filename/search preparation run off the UI thread. Extract All/Selected uses the same worker, progress, and core validation as the CLI. Extraction and Save As keep their operation ticket through the terminal result.
 
@@ -174,6 +188,75 @@ and can be canceled. An archive further into the file is not found.
 Show in Finder is **Open file location** on Windows and **Show in Folder** on Linux; Windows writes the other buttons in sentence case. Every alert ends with Cancel. When nothing but Cancel would be left, for example in a build without a file manager hand-off, there is no alert, and the window says the same. The status bar repeats the question, and the error bar keeps the technical reason for a bug report; on Windows it is also under the task dialog's **See details**. A helper for more formats (#144) is not offered yet.
 
 **Scan for Entries** reads the entries from the local header in front of each one, starting at the beginning of the file. It stops at the central directory, at the first byte that is not a header, or at a limit, and the window says where. It never writes to the file. The listing is read-only: it can be browsed, previewed, tested and extracted, but not edited or saved. Every entry carries the warning that it was recovered from its local header and that the archive's directory does not confirm it. Stored and Deflate entries that are not encrypted are read, and each is checked against its size and CRC as it is read; an entry cut off by the end of the file is listed but cannot be read. Names, sizes and dates come from the local headers, sizes stored after the data come from the entry's data descriptor (with its signature, or without one when the next ZIP record or the end of the file follows and the data matches the descriptor's size and CRC; an encrypted entry or one in a method ArcForge does not read cannot be decoded for that comparison, so its descriptor is taken as written and the entry stays unreadable), and links and Unix permissions, which only the directory records, are not restored. The scan uses the same entry and metadata limits as opening an archive. Finding an entry whose sizes are written after its data means reading that data, as Finder and many other writers record every entry, so the scan may read the whole file: its read limit is the usual one plus twice the file's length, and its time limit the usual 15 seconds plus one second for every 32 MiB. The search for each entry's end starts with a 512-byte read and doubles, so small entries cost small reads. The scan can be cancelled, and the reads stop if the file changes.
+
+### Encrypted RAR archives
+
+RAR archives can encrypt their files' contents, and also their headers, so
+that even the list of entries needs the password. ArcForge reads both in
+RAR 5 (AES-256) and RAR 2.9 to 4 (AES-128), and files encrypted with the
+older RAR 1.3, 1.5 and 2.0 ciphers. Info shows the two kinds separately: **Content encryption**
+counts the encrypted entries and names the cipher, **Header encryption** says
+whether the list is encrypted, and **Password** says whether one was given and
+whether the archive's check value accepted it.
+
+The desktop asks with the platform's own prompt: an AppKit sheet with a
+secure text field on macOS, a Win32 dialog with a password edit control on
+Windows, and on Linux the GTK helper's alert with a password entry, the KDE
+companion's password dialog, or `kdialog --password` and `zenity --password`
+where those are missing. The prompt names the archive and offers OK and
+Cancel. Opening a file with encrypted headers asks before anything is listed.
+An archive whose headers are not encrypted opens and lists at once; the
+preview of an encrypted entry offers **Enter Password…**, and Open, Test
+Archive and Extract ask before they read an encrypted entry. Checking the
+password runs on the archive worker and waits for the job before it, so the
+prompt never cancels another job; while the prompt is open the window keeps
+running.
+
+The password is kept for the open document only. It is used for every
+encrypted entry of the same archive, tried once per entry, and nothing else
+is tried. ArcForge never stores it, writes it to a log, a report, a preset
+or job history, or passes it on a command line; Revert to Saved reopens the
+file with it. Closing the document drops it, and the buffers that held it are
+cleared.
+
+Open in Default App and Open With hand another app a decrypted copy. That
+copy is removed when the document closes, when another archive opens in the
+window, and when the password is forgotten after a refused read, and a copy
+the other app changed is asked about first ([Temporary copies and
+recovery](#temporary-copies-and-recovery)). Its record names the archive and
+the entry ID, never the entry's name or the password.
+
+A wrong password, a missing password, unsupported encryption and damage are
+told apart. A RAR 5 archive records a check value for the password, so a
+wrong one is refused at once and the prompt asks again, saying the password
+is not correct. RAR 4 records none, so a wrong password shows only when the
+decrypted data fails its checksum: the message then says the password may be
+wrong or the archive damaged, the password is forgotten, and the next read
+asks again. A RAR 5 entry whose data fails its checksum with a password its
+check value accepts is reported as damaged.
+
+New Archive asks, for a RAR archive, whether to set a password after the
+level and solid choices: **No Password**, **Encrypt Files…** or **Encrypt
+Files and Names…**. The last one also encrypts the headers. The password is
+typed twice in the platform's prompt, and the read-back that verifies every
+new RAR archive decrypts it with that password. ZIP encryption is not
+written ([#77](https://github.com/stokaro/arcforge/issues/77)). Editing and
+saving an encrypted archive stay off, with the reason in Info.
+
+The CLI reads a password only when asked to: `--ask-password` prompts on
+the terminal without echo, up to three times after a wrong password, and
+`--password-stdin` reads one line from standard input, which must not be a
+terminal. Neither reads a password from the command line or the
+environment. `create --format rar|rar4` takes the same options and asks
+twice on the terminal; `--encrypt-names` also encrypts the headers. Without
+a password option an encrypted archive gives exit code 15, and a refused
+password exit code 14.
+
+```sh
+arcforge-cli list locked.rar --ask-password
+printf '%s\n' "$PASSWORD" | arcforge-cli extract locked.rar --output out --password-stdin
+arcforge-cli create --output private.rar --format rar --ask-password --encrypt-names -- project
+```
 
 ### Test an archive
 
@@ -389,10 +472,10 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
-| 14 | Reserved: the provider rejected the password. No shipped provider takes a password yet. |
-| 15 | The archive's headers are encrypted, so even its list of entries needs a password (#49). |
+| 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
+| 15 | A password is needed and none was given: the archive's headers are encrypted, or the operation reads an encrypted entry. |
 
-Codes 5 to 9 and 13 to 15 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
+Codes 5 to 9 and 13 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Codes 14 and 15 are also given when `preview`, `extract` or `export-entry` stops at an encrypted entry; `test` and `hash` report a wrong password per entry and keep 11. Before these codes, every failure to open gave 4.
 
 ### Metadata policy
 
@@ -512,8 +595,9 @@ Each entry keeps its modification time and Unix permission bits, and the
 archive records Unix as the system that made it. RAR 5 keeps the time to the
 nanosecond; RAR 4 keeps local time in 2-second steps from 1980 to 2107 and
 leaves out a time outside that range. Ownership, other times and extended
-attributes are not stored. Encryption (#49), volumes (#84) and recovery
-records are not offered yet.
+attributes are not stored. Volumes (#84) and recovery records are not
+offered yet. A password is offered for RAR only; see
+[encrypted RAR archives](#encrypted-rar-archives).
 
 Names are stored in Unicode in both formats. RAR 4 gives a name outside ASCII
 the format's Unicode name field, with its UTF-8 bytes as the older name, as
@@ -860,21 +944,23 @@ arcforge-cli rename project.rar --folder Journal --name Diary --in-place
 arcforge-cli comment project.rar --text "Second edition" --in-place
 ```
 
-The rars writer writes the whole archive again. Each retained file is decoded
-from the source and checked against its stored CRC32 or BLAKE2sp, then packed
-again at the level the source used, with RAR's settings for that level: the
-highest level among the source's compressed files, or stored when every file
-is stored, so a stored file in a mixed archive is compressed. The new archive
-keeps the format (RAR 5, or the RAR 1.5 to 4 version), solid mode, checksum
-type, a RAR 5 recovery record and quick-open data, and each entry's times,
-attributes, host system, file comment and link. A RAR 1.5 to 4 archive with a
-recovery record is not edited, because the writer cannot write one again. It
-keeps the archive
-comment unless the edit changes it. Packing again takes about as long as
-creating the archive, a solid archive is decoded once from its start, and the
-packed size can differ from the original's. Copying the packed data of
-untouched files as it is would be faster for a non-solid archive; ArcForge
-does not do that yet.
+The rars writer writes the whole archive again. A file of a non-solid archive
+keeps its packed data: rars copies it behind a header written again, as RAR
+does, so a save reads and writes about the archive's size once and decodes
+nothing it keeps ([#448](https://github.com/stokaro/arcforge/issues/448)). The
+files of a solid archive depend on the files before them, so they are decoded
+from the source in one pass, each checked against its stored CRC32 or
+BLAKE2sp, and packed again at the level the source used, with RAR's settings
+for that level: the highest level among the source's compressed files, or
+stored when every file is stored, so a stored file in a mixed solid archive is
+compressed. Packing a solid archive again takes about as long as creating it,
+and its packed size can differ from the original's. The new archive keeps the
+format (RAR 5, or the RAR 1.5 to 4 version), solid mode, checksum type,
+recovery record (RAR 5, RAR 2.9 to 4, or a RAR 2.0 protect header) and
+quick-open data, and each entry's times, attributes, host system, file comment
+and link. A recovery record the writer cannot write again, such as one in a
+RAR 1.5 archive, turns editing off. The archive comment is kept unless the
+edit changes it.
 
 A RAR 5 name, and a RAR 1.5 to 4 name with a Unicode field, can become any
 valid name. A RAR 1.5 to 4 name without a Unicode field is in the code page of
@@ -888,10 +974,23 @@ link stays is refused, because the link takes its data from it.
 Before publication ArcForge reads the stage with rars. It must list every
 retained entry in order with the planned name, kind, size, attributes, host
 system, modification time and checksums, keep the archive's version, solid
-mode and recovery record, and hold the planned comment. Every file is then
-decoded and
-must give the source's size and CRC32, or match the source's BLAKE2sp, which
-rars checks while decoding. The stage is published as a ZIP save is, with the
+mode and recovery record, and hold the planned comment. Every file packed
+again is then decoded and must give the source's size and CRC32, or match the
+source's BLAKE2sp, which rars checks while decoding. A copied file must list
+the source's packed size, method and dictionary as well, keep how its data
+is coded (RAR 5's compression information, including its solid flag and
+algorithm version, or RAR 1.5 to 4's version, method, dictionary and solid
+flags), and hold the source's packed bytes, byte for byte; it is not
+decoded.
+
+Before writing, a save that copies files checks the source against its
+recovery record, if it has one, since the new archive gets a record of its
+own that would otherwise protect damaged bytes. When the record finds
+damage, every file to be copied is decoded from the source and checked; a
+damaged one refuses the save and asks for a repair with the recovery record
+first. Without a recovery record the copied files are not checked, as `rar d`
+does not check them; the save says how many kept files it copied unchecked,
+and Test checks them as it checked the source. The stage is published as a ZIP save is, with the
 same replacement guarantees below: an exclusive hard link for a new file, and
 one atomic rename over a replaced file, which keeps its permissions, extended
 attributes and download mark. The save review and the CLI's `--dry-run` and
@@ -918,13 +1017,15 @@ themselves after a Delete or a Rename in place, and ones made with
 WinRAR 6.24's module passed `unrar t` (they were not run on Windows).
 
 Editing is turned off, with the reason in Info, for an encrypted archive or
-one with an encrypted comment ([#49](https://github.com/stokaro/arcforge/issues/49),
+one with an encrypted comment, because ArcForge does not write an encrypted
+RAR archive again yet ([#49](https://github.com/stokaro/arcforge/issues/49),
 and [#402](https://github.com/stokaro/arcforge/issues/402) for encrypted
 headers with quick-open data), an archive whose comment is damaged or larger
 than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a
-RAR 1.3 archive, which records no CRC32 to check the output against, an
-archive with files packed by
-RAR 7 compression, and an archive holding something rars cannot write again,
+RAR 1.3 archive, which records no CRC32 to check the output against, a
+solid archive with files packed with RAR 7 compression, which a save would
+pack again, an archive with a file packed with a method ArcForge does not
+know, and an archive holding something rars cannot write again,
 such as an unknown RAR 5 service header or a link whose target is missing.
 Volume sets do not open yet
 ([#84](https://github.com/stokaro/arcforge/issues/84)).

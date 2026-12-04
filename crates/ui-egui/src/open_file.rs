@@ -1,10 +1,11 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::Arc;
 
 use super::open_with::ChooserOutcome;
 
+use arcforge_core::archive::temporary::{CopyOrigin, Session, TemporaryCopy};
 use arcforge_core::archive::{
-    ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMarkOutcome, EntryId, EntryKind,
-    ExtractionLimits, ExtractionSelection, ExtractionStatus, extract_archive, plan_extraction,
+    ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMarkOutcome, EntryId,
 };
 
 /// Where a temporary copy goes.
@@ -56,70 +57,36 @@ impl Handoff {
     }
 }
 
-pub(super) struct OpenCopy {
-    _directory: tempfile::TempDir,
-    pub path: PathBuf,
-}
-
-impl OpenCopy {
-    pub fn prepare(
-        snapshot: &ArchiveSnapshot,
-        entry: EntryId,
-        cancel: &CancellationToken,
-    ) -> Result<Self, ArchiveError> {
-        let selection = ExtractionSelection::ExactEntries(vec![entry]);
-        let limits = ExtractionLimits::default();
-        let plan = plan_extraction(snapshot, &selection, &limits, cancel)?;
-        let [planned] = plan.entries.as_slice() else {
-            return Err(ArchiveError::EntryNotFound(entry));
-        };
-        if planned.kind != EntryKind::File {
-            return Err(ArchiveError::Unsupported(
-                "only regular files can be opened in another app".into(),
-            ));
-        }
-        let relative_path = Path::new(&planned.path);
-        if opens_as_program(relative_path) {
-            return Err(ArchiveError::Unsupported(
+/// Write the regular file `entry` into the session's private folder for
+/// another app. A file type that can run as a program is refused before
+/// anything is written, and so is a copy that cannot keep the download
+/// mark of a downloaded archive.
+pub(super) fn prepare(
+    session: &Arc<Session>,
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    origin: CopyOrigin,
+    cancel: &CancellationToken,
+) -> Result<TemporaryCopy, ArchiveError> {
+    let (copy, mark) = session.copy_entry(snapshot, entry, origin, cancel, |path| {
+        if opens_as_program(path) {
+            Err(ArchiveError::Unsupported(
                 "this file type can run as a program or shortcut. Use the preview or extract the file explicitly".into(),
-            ));
+            ))
+        } else {
+            Ok(())
         }
-
-        let mut temporary = tempfile::Builder::new();
-        temporary.prefix("arcforge-open-");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            temporary.permissions(std::fs::Permissions::from_mode(0o700));
-        }
-        let directory = temporary.tempdir()?;
-        let destination = std::path::absolute(directory.path())?.join("entry");
-        let report = extract_archive(
-            snapshot,
-            &selection,
-            &destination,
-            &limits,
-            cancel,
-            &mut |_| {},
-        )?;
-        match report.status {
-            // Another app must not receive a file from a downloaded archive
-            // without the mark that makes the system check it.
-            ExtractionStatus::Completed if report.download_mark == DownloadMarkOutcome::NotStored => {
-                Err(ArchiveError::Unsupported(
-                    "the temporary copy cannot keep the downloaded-from-the-internet mark. Extract the file instead".into(),
-                ))
-            }
-            ExtractionStatus::Completed => Ok(Self {
-                path: destination.join(relative_path),
-                _directory: directory,
-            }),
-            ExtractionStatus::Cancelled => Err(ArchiveError::Cancelled),
-            ExtractionStatus::Failed => Err(report
-                .error
-                .unwrap_or_else(|| ArchiveError::Io("temporary extraction failed".into()))),
-        }
+    })?;
+    // Another app must not receive a file from a downloaded archive without
+    // the mark that makes the system check it.
+    if mark == DownloadMarkOutcome::NotStored {
+        // A copy that cannot be removed now goes when the session ends.
+        let _ = copy.remove();
+        return Err(ArchiveError::Unsupported(
+            "the temporary copy cannot keep the downloaded-from-the-internet mark. Extract the file instead".into(),
+        ));
     }
+    Ok(copy)
 }
 
 fn opens_as_program(path: &Path) -> bool {
