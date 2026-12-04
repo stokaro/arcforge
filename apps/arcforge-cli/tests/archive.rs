@@ -2131,6 +2131,9 @@ mod tar;
 #[path = "archive/volumes.rs"]
 mod volumes;
 
+#[path = "archive/layouts.rs"]
+mod layouts;
+
 #[path = "archive/passwords.rs"]
 mod passwords;
 
