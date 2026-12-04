@@ -29,7 +29,7 @@ use arcforge_core::archive::temporary::end_process_session;
 
 /// The exit status of a command that Ctrl+C stopped, as a shell reports a
 /// process that SIGINT ended.
-pub(crate) const INTERRUPTED_EXIT: u8 = 130;
+const INTERRUPTED_EXIT: u8 = 130;
 
 /// How long the running operation has, after the first signal, to stop by
 /// itself before the handler ends the process.
@@ -88,6 +88,20 @@ pub fn finish() {
         shared.finishing.store(true, Ordering::Release);
     }
     drop(remove_session());
+}
+
+/// The exit status a cancelled command reports, which is the status the
+/// shell sees when the process then ends by the signal: 128 plus its
+/// number, so 130 for Ctrl+C and 143 for SIGTERM on Unix, and 130 on
+/// Windows. 130 when no signal came.
+pub(crate) fn cancelled_exit() -> u8 {
+    let signal = INTERRUPT
+        .get()
+        .map_or(0, |shared| shared.signal.load(Ordering::Acquire));
+    match u8::try_from(signal) {
+        Ok(number @ 1..=127) => 128 + number,
+        _ => INTERRUPTED_EXIT,
+    }
 }
 
 /// After the command has written its output, end the process the way the

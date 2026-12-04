@@ -236,7 +236,10 @@ an --inner entry has no size, time or depth limit, apart from the free-space
 reserve and an entry that repeats an archive it is inside.
 
 Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
-4 archive operation failed or cancelled. A file that does not open exits with
+4 archive operation failed, 130 stopped by Ctrl+C and 143 by SIGTERM (on Unix the
+process ends by the signal, which a shell reports as that status; on Windows Ctrl+C,
+Ctrl+Break and closing the console exit with 130; JSON exit_code is the same).
+A file that does not open exits with
 5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
 (--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13
 (provider not available on this computer) is reserved for providers that can
@@ -2602,13 +2605,19 @@ fn extraction_report_output(
             }
         };
     }
+    // A cancelled extraction reports the status the process ends with.
+    let code = if report.status == ExtractionStatus::Cancelled {
+        interrupt::cancelled_exit()
+    } else {
+        4
+    };
     if json {
         return Output {
-            code: 4,
+            code,
             text: format!(
                 "{}\n",
                 serde_json::json!({"kind":"error","data":{
-                    "exit_code":4,
+                    "exit_code":code,
                     "error":report.error,
                     "snapshot_id":snapshot_id,
                     "metadata_revision":metadata_revision,
@@ -2660,7 +2669,7 @@ fn extraction_report_output(
     }
     text.push_str(&warning_lines(&report.warnings));
     text.push_str("Created files remain in the destination; extraction did not complete.\n");
-    Output { code: 4, text }
+    Output { code, text }
 }
 
 /// Lines for merged folders, replaced, renamed and skipped outputs, when
@@ -3300,7 +3309,11 @@ fn interpretation_hint(
 /// for each case (#150).
 fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     let diagnosis = diagnose_open(path, &error);
-    let code = diagnosis.failure.exit_code();
+    let code = if error == ArchiveError::Cancelled {
+        interrupt::cancelled_exit()
+    } else {
+        diagnosis.failure.exit_code()
+    };
     if json {
         return Output {
             code,
@@ -3364,8 +3377,8 @@ fn error_hint(error: &ArchiveError) -> Option<&'static str> {
 /// The exit code for a failed archive operation: 14 for a wrong password,
 /// 15 for a password that was needed and not given, 16 for a file that
 /// needs --open-as or --inner ID=, 17 for a missing file the archive needs
-/// beside it, 18 for one that was refused, 130 when Ctrl+C stopped it,
-/// else 4.
+/// beside it, 18 for one that was refused, the status the shell sees when
+/// a signal stopped it (130 for Ctrl+C, 143 for SIGTERM), else 4.
 fn operation_exit_code(error: &ArchiveError) -> u8 {
     match error {
         ArchiveError::WrongPassword { .. } => 14,
@@ -3373,7 +3386,7 @@ fn operation_exit_code(error: &ArchiveError) -> u8 {
         ArchiveError::InterpretationRequired { .. } => 16,
         ArchiveError::MissingSidecar { .. } => 17,
         ArchiveError::SidecarDenied { .. } => 18,
-        ArchiveError::Cancelled => interrupt::INTERRUPTED_EXIT,
+        ArchiveError::Cancelled => interrupt::cancelled_exit(),
         _ => 4,
     }
 }
@@ -3593,10 +3606,17 @@ mod tests {
             };
             let expected = serde_json::to_value(&report).unwrap();
             let output = extraction_report_output("snapshot", "revision", report, true);
-            assert_eq!(output.code, 4);
+            // Without a signal, a cancelled extraction reports 130, as
+            // after Ctrl+C.
+            let code = if status == ExtractionStatus::Cancelled {
+                130
+            } else {
+                4
+            };
+            assert_eq!(output.code, code);
             let value: serde_json::Value = serde_json::from_str(&output.text).unwrap();
             assert_eq!(value["kind"], "error");
-            assert_eq!(value["data"]["exit_code"], 4);
+            assert_eq!(value["data"]["exit_code"], code);
             assert_eq!(value["data"]["extraction"], expected);
             assert_eq!(value["data"]["error"], expected["error"]);
             assert_eq!(value["data"]["snapshot_id"], "snapshot");

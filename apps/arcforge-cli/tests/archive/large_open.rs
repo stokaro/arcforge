@@ -343,6 +343,7 @@ fn ctrl_c_stops_an_export_and_leaves_no_stage_copy_or_session() {
     // have to end the process.
     let error: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(error["data"]["error"]["kind"], "cancelled");
+    assert_eq!(error["data"]["exit_code"], 130);
     assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
     assert_eq!(session_folders(&temporary), Vec::<PathBuf>::new());
 }
