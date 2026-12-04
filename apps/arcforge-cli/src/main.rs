@@ -3023,7 +3023,11 @@ fn open_inner(
         request.open_as = layer.open_as.as_deref();
         request.password = password;
         request.spool_limit = options.max_spool_bytes;
-        snapshot = match builtin_registry().open_nested(&snapshot, layer.entry, &request) {
+        let progress = open_progress::TerminalProgress::new();
+        request.progress = progress.sink().clone();
+        let opened = builtin_registry().open_nested(&snapshot, layer.entry, &request);
+        progress.clear();
+        snapshot = match opened {
             Ok(child) => child,
             Err(error) => return Err(inner_failure(&snapshot, index, layer, error, options.json)),
         };

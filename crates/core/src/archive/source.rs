@@ -51,7 +51,7 @@ use serde::Serialize;
 
 use super::provider::SourceStamp;
 use super::temporary::{PrivateFolder, Sensitivity};
-use super::{ArchiveError, EntryId};
+use super::{ArchiveError, EntryId, OpenPhase, OpenProgress, OpenProgressSink};
 
 /// The bytes a source reads at most at a time, between budget and
 /// cancellation checks.
@@ -473,6 +473,7 @@ pub struct SpoolWriter {
     /// Bytes written since the free space of the spool's volume was last
     /// asked.
     unchecked: u64,
+    progress: OpenProgressSink,
     /// `None` once the spool took it over; after `file`, see [`Spool`].
     folder: Option<PrivateFolder>,
 }
@@ -522,6 +523,7 @@ impl SpoolWriter {
             held,
             crc: crc32fast::Hasher::new(),
             unchecked: 0,
+            progress: OpenProgressSink::default(),
             folder: Some(folder),
         };
         // A copy the recorded size already shows would not fit is refused
@@ -563,6 +565,13 @@ impl SpoolWriter {
 
     pub fn written(&self) -> u64 {
         self.written
+    }
+
+    /// Report how far the copy has come to `progress`, as
+    /// [`OpenPhase::Copying`] of the declared length, when there is one.
+    pub fn with_progress(mut self, progress: &OpenProgressSink) -> Self {
+        self.progress = progress.clone();
+        self
     }
 
     #[cfg(test)]
@@ -686,6 +695,11 @@ impl Write for SpoolWriter {
         self.crc.update(buffer);
         self.written = total;
         self.unchecked = self.unchecked.saturating_add(count);
+        self.progress.report(OpenProgress::bytes(
+            OpenPhase::Copying,
+            total,
+            self.expected,
+        ));
         Ok(buffer.len())
     }
 

@@ -17,6 +17,7 @@ fn reports_open_progress(status: &str) -> bool {
         "Checking entry headers… ",
         "Verifying entry headers… ",
         "Reading names… ",
+        "Copying the archive to a private file… ",
         "Preparing the list of ",
     ]
     .iter()
@@ -200,4 +201,19 @@ fn a_large_directory_waits_for_load_preview_and_an_asked_preview_loads_at_once()
     finish_job_with_timeout(&mut workspace, Duration::from_secs(600));
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 0);
+}
+
+/// An archive that has to be copied before it opens, such as one inside
+/// other content that its provider reads only as a whole file, shows how
+/// far the copy has come.
+#[test]
+fn a_private_copy_shows_how_far_it_has_come() {
+    let sample = arcforge_core::archive::OpenProgress::bytes(
+        arcforge_core::archive::OpenPhase::Copying,
+        1024 * 1024,
+        Some(4 * 1024 * 1024),
+    );
+    let status = open_progress_status(&sample);
+    assert!(reports_open_progress(&status), "{status}");
+    assert!(status.contains(" of "), "{status}");
 }

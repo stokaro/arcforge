@@ -23,6 +23,9 @@ pub enum OpenPhase {
     Verifying,
     /// Reading the names and building the listing.
     Listing,
+    /// Copying an archive into a private file before it is opened, such
+    /// as an entry opened as an archive of its own: bytes of the copy.
+    Copying,
 }
 
 /// One progress report of an open. Counts start again at each phase.

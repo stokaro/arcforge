@@ -477,7 +477,8 @@ fn spool_window(
         chosen.offset,
         chosen.length,
     )?);
-    let mut writer = SpoolWriter::create(budget, name, Some(chosen.length), request.spool_limit())?;
+    let mut writer = SpoolWriter::create(budget, name, Some(chosen.length), request.spool_limit())?
+        .with_progress(&request.progress);
     let mut cursor = SourceCursor::new(Arc::clone(&slice), budget);
     let _memory = budget.reserve_memory(super::READ_CHUNK as u64)?;
     std::io::copy(&mut cursor, &mut writer)?;
@@ -532,7 +533,8 @@ pub fn open_nested(
     };
     let limit = request.spool_limit();
     let expected = record.container.size;
-    let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
+    let mut writer =
+        SpoolWriter::create(budget, &name, expected, limit)?.with_progress(&request.progress);
     let limits = budget.stream_limits(limit);
     let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
     let warning = keep_download_mark(stream.as_ref(), &writer);

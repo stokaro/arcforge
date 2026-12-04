@@ -103,6 +103,7 @@ fn status(sample: &OpenProgress) -> String {
         OpenPhase::Checking => format!("Checking entry headers… {entries}"),
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
+        OpenPhase::Copying => format!("Copying the archive to a private file… {bytes}"),
     }
 }
 
@@ -152,5 +153,20 @@ mod tests {
             }),
             "Reading archive metadata… 3 entries · 0.0 MiB of 1.0 MiB"
         );
+        let copying = status(&OpenProgress::bytes(
+            OpenPhase::Copying,
+            2 * 1024 * 1024,
+            Some(8 * 1024 * 1024),
+        ));
+        assert_eq!(
+            copying,
+            "Copying the archive to a private file… 2.0 MiB of 8.0 MiB"
+        );
+        // The copy's line is rewritten like the others: the inner archive's
+        // shorter listing line that follows pads over it, without escapes.
+        let (line, width) = rewrite(0, &copying);
+        let (next, _) = rewrite(width, "Reading names… 1");
+        assert!(!line.contains('\x1b') && !next.contains('\x1b'));
+        assert_eq!(next.chars().count(), 1 + width);
     }
 }

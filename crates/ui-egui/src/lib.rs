@@ -11333,6 +11333,7 @@ fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String
         OpenPhase::Checking => format!("Checking entry headers… {entries}"),
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
+        OpenPhase::Copying => format!("Copying the archive to a private file… {}", bytes()),
     }
 }
 

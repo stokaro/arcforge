@@ -1153,6 +1153,70 @@ fn spool_exhaustion_fails_the_nested_open_and_frees_the_disk() {
     ));
 }
 
+/// The one open path reports progress: a selected file through
+/// `open_with_progress` and an `OpenRequest`, and a nested open with the
+/// copy of its entry first and then the inner archive's own phases.
+#[test]
+fn every_open_reports_its_progress_to_the_request_s_sink() {
+    use crate::archive::{OpenPhase, OpenProgress, OpenProgressSink};
+    use std::sync::Mutex;
+    let folder = Folder::new();
+    let inner = zip(&[("payload.bin", &[7; 4096])]);
+    let outer = zip(&[("inner.zip", &inner)]);
+    let path = folder.write("outer.zip", &outer);
+    let seen: Arc<Mutex<Vec<OpenProgress>>> = Arc::default();
+    let sink = {
+        let seen = Arc::clone(&seen);
+        OpenProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+    };
+    let phases = |seen: &Mutex<Vec<OpenProgress>>| {
+        let mut phases: Vec<OpenPhase> = Vec::new();
+        for sample in seen.lock().unwrap().drain(..) {
+            if phases.last() != Some(&sample.phase) {
+                phases.push(sample.phase);
+            }
+        }
+        phases
+    };
+
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let parent = builtin_registry()
+        .open_with_progress(
+            &path,
+            &policy,
+            &limits,
+            &CancellationToken::new(),
+            None,
+            &sink,
+        )
+        .unwrap();
+    let opened = phases(&seen);
+    assert!(opened.contains(&OpenPhase::Listing), "{opened:?}");
+    assert!(!opened.contains(&OpenPhase::Copying), "{opened:?}");
+
+    let budget = budget();
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.progress = sink.clone();
+    let child = builtin_registry()
+        .open_nested(&parent, 0, &request)
+        .unwrap();
+    assert_eq!(child.entries.len(), 1);
+    let samples = seen.lock().unwrap().clone();
+    let copied = samples
+        .iter()
+        .filter(|sample| sample.phase == OpenPhase::Copying)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        copied.first().map(|sample| sample.total_bytes),
+        Some(Some(inner.len() as u64)),
+        "{samples:?}"
+    );
+    let nested = phases(&seen);
+    assert_eq!(nested.first(), Some(&OpenPhase::Copying), "{nested:?}");
+    assert!(nested.contains(&OpenPhase::Listing), "{nested:?}");
+}
+
 #[test]
 fn changing_the_enclosing_file_invalidates_nested_snapshots() {
     let folder = Folder::new();
