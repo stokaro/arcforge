@@ -1,3 +1,5 @@
+use super::appearance::ContrastScroll as _;
+
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -176,7 +178,7 @@ impl PdfPreview {
                 .id_salt(id)
                 .auto_shrink([false, false])
                 .max_height(height)
-                .show_rows(ui, page_height, count, |ui, range| {
+                .show_rows_contrasted(ui, page_height, count, |ui, range| {
                     let font = egui::TextStyle::Body.resolve(ui.style());
                     for index in range {
                         let (row, _) = ui.allocate_exact_size(
