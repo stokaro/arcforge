@@ -478,7 +478,7 @@ arcforge-cli extract Download.zip --scan-entries --output recovered
 
 ### Archives inside files
 
-A file is read by the signature at its start, and nothing found further in replaces it. A program with exactly one ZIP or RAR archive after it, whose structure checks out, opens that archive (see [interpretations](architecture.md#sources-detection-and-nesting)). A file with an archive inside other content, such as an image with a ZIP appended, or with more than one, does not open by default: the error lists each interpretation with its ID and evidence, and exits with 16.
+A file is read by the signature at its start, and nothing found further in replaces it. A compressed stream whose first decoded block is a TAR header opens as the TAR, with the stream as the alternative (`--open-as gzip`). A program with exactly one ZIP or RAR archive after it, whose structure checks out, opens that archive (see [interpretations](architecture.md#sources-detection-and-nesting)). A file with an archive inside other content, such as an image with a ZIP appended, or with more than one, does not open by default: the error lists each interpretation with its ID and evidence, and exits with 16.
 
 `--open-as INTERPRETATION` chooses one, by the ID the error or `info` gives (`zip@4096`), or by a format, label or provider that names exactly one. A choice that names none, or more than one, exits with 16 and lists them again.
 

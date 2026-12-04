@@ -2,6 +2,7 @@
 //! headers assembled here byte by byte, archives from this module's own
 //! writer, and archives from the system's `tar` where one is installed.
 
+mod detection;
 mod fixtures;
 mod headers;
 mod interop;

@@ -306,3 +306,62 @@ fn a_read_limit_charges_a_tar_open_only_for_its_headers() {
     let error = archive_failure(limited);
     assert_eq!(error["data"]["error"]["kind"], "limit_exceeded");
 }
+
+/// A compressed TAR opens as a TAR, with its stream as the alternative
+/// `--open-as` names; inside another archive `--inner` opens it the same
+/// way, and `--inner ID=gzip` gives the stream.
+#[test]
+fn a_tar_gz_opens_as_a_tar_and_as_its_stream_on_request() {
+    let fixture = Fixture::new();
+    let source = sample(&fixture);
+    let archive = fixture.0.join("notes.tar.gz");
+    success(create(
+        &[&source],
+        &[
+            "--json",
+            "--format",
+            "tar.gz",
+            "--output",
+            archive.to_str().unwrap(),
+        ],
+    ));
+
+    let info = success(cli("info", &archive, &["--json"]));
+    let layer = &info["data"]["location"]["layers"][0];
+    assert_eq!(layer["interpretation"]["id"], "tar-pax@0", "{info}");
+    assert_eq!(layer["interpretation"]["confidence"], "payload");
+    assert_eq!(layer["alternatives"][0]["id"], "gzip@0", "{info}");
+    let text = cli("info", &archive, &[]);
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains("Can also open as: gzip"), "{text}");
+
+    let stream = success(cli("list", &archive, &["--json", "--open-as", "gzip"]));
+    let entries = stream["data"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{stream}");
+    assert_eq!(entries[0]["name"]["display"], "notes.tar");
+
+    let outer = fixture.0.join("outer.zip");
+    success(create(
+        &[&archive],
+        &[
+            "--json",
+            "--compression",
+            "stored",
+            "--output",
+            outer.to_str().unwrap(),
+        ],
+    ));
+    let inner = id(&outer, "notes.tar.gz");
+    let nested = success(cli("list", &outer, &["--json", "--inner", &inner]));
+    let names: Vec<_> = nested["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Field Notes/readings.csv"), "{names:?}");
+    let choice = format!("{inner}=gzip");
+    let stream = success(cli("list", &outer, &["--json", "--inner", &choice]));
+    assert_eq!(stream["data"]["entries"].as_array().unwrap().len(), 1);
+}

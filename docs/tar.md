@@ -37,6 +37,16 @@ bytes its stream decodes to are such a header: `.tar.gz`/`.tgz`,
 `.tar.lzma`, `.tar.br`, `.tar.zz` and `.tar.Z`. A `.gz` or other stream that
 holds anything else keeps opening as a stream with one file.
 
+Detection offers both readings of a compressed TAR
+([interpretations](architecture.md#sources-detection-and-nesting)): the TAR
+(`tar-pax@0`, for example, named after the variant its first header shows)
+opens by default, and the stream (`gzip@0`) is the alternative in Open As
+and for `--open-as gzip`. When the first block is a TAR header but the open
+finds no complete member, the file opens as the stream with a warning that
+says why. A TAR inside another archive, compressed or not, opens the same
+way through `--inner` or the desktop's Open, from a private copy of that
+one entry.
+
 Opening is work the user started, so it has no entry, metadata, read or
 time limit (`ArchiveLimits::user_started()`). It reports through the shared
 open progress, as ZIP and RAR do: while the headers are read, the members
@@ -78,7 +88,10 @@ What stays bounded:
 The open reports the bytes of the file it read (`bytes_read_opening`), which
 a command charges to its read budget: the headers of a raw TAR, and every
 compressed byte of a compressed TAR, with the start of the stream read again
-for its facts. Decoded bytes are not counted.
+for its facts. Decoded bytes are not counted. A snapshot opened through
+detection also counts detection, which decodes the stream's first block
+once more, and one inside another archive adds the enclosing opens and the
+copy of its entry.
 
 Background work keeps short budgets: automatic previews read within the
 preview's read and time limits, and detection reads at most 512 decoded
