@@ -1,8 +1,9 @@
 use std::mem::size_of;
 
 use windows_sys::Win32::Graphics::Gdi::{
-    COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT,
-    COLOR_HOTLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor, SYS_COLOR_INDEX,
+    COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_CAPTIONTEXT, COLOR_GRAYTEXT, COLOR_HIGHLIGHT,
+    COLOR_HIGHLIGHTTEXT, COLOR_HOTLIGHT, COLOR_INACTIVECAPTIONTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT,
+    GetSysColor, SYS_COLOR_INDEX,
 };
 use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW};
@@ -33,6 +34,8 @@ pub fn system_contrast_colors() -> Option<ContrastColors> {
         selected_text: color(COLOR_HIGHLIGHTTEXT),
         disabled_text: color(COLOR_GRAYTEXT),
         hyperlink: color(COLOR_HOTLIGHT),
+        caption_text: color(COLOR_CAPTIONTEXT),
+        inactive_caption_text: color(COLOR_INACTIVECAPTIONTEXT),
     })
 }
 

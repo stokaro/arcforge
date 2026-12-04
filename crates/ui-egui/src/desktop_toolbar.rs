@@ -114,7 +114,7 @@ impl ArchiveWorkspace {
                 (ToolbarLabels::IconsAndText, "Icons and text"),
                 (ToolbarLabels::Text, "Text only"),
             ] {
-                ui.radio_value(&mut layout.labels, mode, label);
+                ui.radio_value(&mut layout.labels, mode, appearance::window_text(ui, label));
             }
         });
         ui.add_space(12.0);

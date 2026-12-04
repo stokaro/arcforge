@@ -45,6 +45,7 @@ pub mod zenity;
 mod desktop_menu;
 mod desktop_toolbar;
 
+use appearance::ContrastScroll as _;
 pub use appearance::SystemContrast;
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 use arcforge_core::settings::{DesktopToolbar, ToolbarItem};
@@ -5140,6 +5141,7 @@ impl ArchiveWorkspace {
             .add_enabled(
                 self.document.is_some() && idle && !self.source_changed,
                 egui::TextEdit::singleline(&mut self.query)
+                    .text_color_opt(appearance::editor_color(ui))
                     .id(egui::Id::unique("archive_search"))
                     .font(typography::regular(METRICS.body))
                     .hint_text("Search archive")
@@ -5184,8 +5186,11 @@ impl ArchiveWorkspace {
             ui.close();
         }
         ui.separator();
-        ui.checkbox(&mut self.show_sidebar, "Files");
-        ui.checkbox(&mut self.show_inspector, "Info and Preview");
+        ui.checkbox(&mut self.show_sidebar, appearance::window_text(ui, "Files"));
+        ui.checkbox(
+            &mut self.show_inspector,
+            appearance::window_text(ui, "Info and Preview"),
+        );
         // Explorer's View > Show > Hidden items; GNOME Files' Show Hidden
         // Files with Ctrl+H.
         let mut hidden = self.show_hidden_files;
@@ -5691,6 +5696,7 @@ impl ArchiveWorkspace {
                         ui.label("Location name");
                         let edit = ui.add(
                             egui::TextEdit::singleline(label)
+                                .text_color_opt(appearance::editor_color(ui))
                                 .font(typography::regular(METRICS.body))
                                 .desired_width(ui.available_width()),
                         );
@@ -5721,6 +5727,7 @@ impl ArchiveWorkspace {
                             if ui
                                 .add(
                                     egui::TextEdit::singleline(&mut self.favorites_query)
+                                        .text_color_opt(appearance::editor_color(ui))
                                         .hint_text("Search Files")
                                         .font(typography::regular(METRICS.body))
                                         .desired_width(available),
@@ -5876,7 +5883,7 @@ impl ArchiveWorkspace {
                     None => scroll,
                 };
                 let layout_right = ui.max_rect().right();
-                scroll.auto_shrink([false, false]).show_rows(
+                scroll.auto_shrink([false, false]).show_rows_contrasted(
                     ui,
                     METRICS.sidebar_row,
                     self.favorites_rows.len(),
@@ -6508,7 +6515,7 @@ impl ArchiveWorkspace {
             .stick_to_right(true)
             .animated(false)
             .auto_shrink([false, true])
-            .show(ui, |ui| {
+            .show_contrasted(ui, |ui| {
                 ui.horizontal(|ui| {
                     let root = button(ui, &name);
                     let mut tail = root.rect;
@@ -6677,7 +6684,7 @@ impl ArchiveWorkspace {
             let mut clicked_empty = false;
             // Trackpad momentum ends at the outline's last row (or column).
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
-            egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
+            egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show_contrasted(ui, |ui| {
                 #[cfg(target_os = "linux")]
                 let table_id = ui.unique_id();
                 #[cfg(target_os = "linux")]
@@ -6759,7 +6766,7 @@ impl ArchiveWorkspace {
                     {
                         scrolling = scrolling.vertical_scroll_offset(index.saturating_sub(3) as f32 * row_height);
                     }
-                    let scrolling = scrolling.show_rows(ui, row_height, self.rows.len(), |ui, range| {
+                    let scrolling = scrolling.show_rows_contrasted(ui, row_height, self.rows.len(), |ui, range| {
                             self.visible_rows = range.clone();
                             content_origin_y = ui.max_rect().top() - range.start as f32 * row_height;
                             self.track_marquee_lane(ui, marquee::Lane::new(
@@ -7191,7 +7198,7 @@ impl ArchiveWorkspace {
                             kinetic: ui.spacing().scroll.kinetic,
                             ..egui::style::ScrollStyle::solid()
                         };
-                        egui::ScrollArea::vertical().id_salt("information_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                        egui::ScrollArea::vertical().id_salt("information_scroll").auto_shrink([false, false]).show_contrasted(ui, |ui| {
                             self.inspector_info(ui, &document);
                         });
                     });
@@ -7200,7 +7207,7 @@ impl ArchiveWorkspace {
                     .frame(egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(10, 5)))
                     .show(ui, |ui| {
                         if compact {
-                            egui::ScrollArea::vertical().id_salt("checksum_controls").show(ui, |ui| {
+                            egui::ScrollArea::vertical().id_salt("checksum_controls").show_contrasted(ui, |ui| {
                                 self.checksum_bar(ui, &document, compact);
                             });
                         } else {
@@ -7307,7 +7314,7 @@ impl ArchiveWorkspace {
         egui::ScrollArea::vertical()
             .id_salt(("inspector_tab", self.inspector_tab))
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_contrasted(ui, |ui| {
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(12, 16))
                     .show(ui, |ui| match self.inspector_tab {
@@ -7674,7 +7681,7 @@ impl ArchiveWorkspace {
                         ui.small("Choose a recorded name, or use a codec below to read the original bytes.");
                         ui.add_space(6.0);
                     }
-                    changed |= ui.checkbox(&mut overridden, "Override this entry's filename interpretation").changed();
+                    changed |= ui.checkbox(&mut overridden, appearance::window_text(ui, "Override this entry's filename interpretation")).changed();
                     if overridden {
                         changed |= encoding_picker(ui, ("entry_encoding", entry.id), &mut choice);
                     }
@@ -8190,7 +8197,7 @@ impl ArchiveWorkspace {
             .id_salt(("preview", preview.preview.entry_id, show_hex, page.start))
             .auto_shrink([false, true])
             .max_height(height)
-            .show_rows(
+            .show_rows_contrasted(
                 ui,
                 ui.text_style_height(&egui::TextStyle::Monospace),
                 page.len(),
@@ -8265,7 +8272,9 @@ impl ArchiveWorkspace {
                 ui.set_width(480.0);
                 ui.label("Archive path:");
                 let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.path_input).desired_width(f32::INFINITY),
+                    egui::TextEdit::singleline(&mut self.path_input)
+                        .text_color_opt(appearance::editor_color(ui))
+                        .desired_width(f32::INFINITY),
                 );
                 open = ui
                     .add_enabled(!self.path_input.is_empty(), egui::Button::new("Open"))
@@ -8336,9 +8345,9 @@ impl ArchiveWorkspace {
                     ui.horizontal(|ui| {
                         ui.label("Scope");
                         ui.add_enabled_ui(selected > 0, |ui| {
-                            ui.radio_value(&mut self.extraction.scope, ExtractionScope::Selected, format!("Selected ({selected})"));
+                            ui.radio_value(&mut self.extraction.scope, ExtractionScope::Selected, appearance::window_text(ui, format!("Selected ({selected})")));
                         });
-                        ui.radio_value(&mut self.extraction.scope, ExtractionScope::All, format!("All entries ({total})"));
+                        ui.radio_value(&mut self.extraction.scope, ExtractionScope::All, appearance::window_text(ui, format!("All entries ({total})")));
                     });
                     ui.small("Selected folders include their descendants. Paths inside the archive are preserved.");
                     if !self.selected_staged.is_empty() {
@@ -8364,11 +8373,11 @@ impl ArchiveWorkspace {
                     });
                     ui.add_space(6.0);
                     let parent_name = extract_into::folder_name(&parent);
-                    self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::ExistingDirectory, format!("Directly in “{parent_name}”")).clicked();
+                    self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::ExistingDirectory, appearance::window_text(ui, format!("Directly in “{parent_name}”"))).clicked();
                     let field = ui.horizontal(|ui| {
-                        self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::NewDirectory, "In a new folder").clicked();
+                        self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::NewDirectory, appearance::window_text(ui, "In a new folder")).clicked();
                         let new_folder = self.extraction.placement == Placement::NewDirectory;
-                        ui.add_enabled(new_folder, egui::TextEdit::singleline(&mut self.extraction.name_input)
+                        ui.add_enabled(new_folder, egui::TextEdit::singleline(&mut self.extraction.name_input).text_color_opt(appearance::editor_color(ui))
                             .desired_width(f32::INFINITY)
                             .hint_text("Folder name"))
                     }).inner;
@@ -8414,7 +8423,7 @@ impl ArchiveWorkspace {
                         });
                     }
                     ui.add_space(6.0);
-                    ui.checkbox(&mut self.extraction_defaults.flatten, "Leave out the archive's folders");
+                    ui.checkbox(&mut self.extraction_defaults.flatten, appearance::window_text(ui, "Leave out the archive's folders"));
                     if new_folder && self.extraction_defaults.flatten {
                         // Nothing exists in a new folder, so only files of the
                         // same name can meet; there is no list to ask with.
@@ -8430,7 +8439,7 @@ impl ArchiveWorkspace {
                         });
                     }
                     ui.add_enabled_ui(!self.extraction_defaults.flatten, |ui| {
-                        ui.checkbox(&mut self.extraction_defaults.skip_empty_folders, "Leave out empty folders");
+                        ui.checkbox(&mut self.extraction_defaults.skip_empty_folders, appearance::window_text(ui, "Leave out empty folders"));
                     });
                     ui.add_space(8.0);
                     ui.small(if new_folder {
@@ -11059,7 +11068,7 @@ fn show_hex(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, text:
     egui::ScrollArea::both()
         .id_salt(id)
         .max_height(110.0)
-        .show_rows(
+        .show_rows_contrasted(
             ui,
             ui.text_style_height(&egui::TextStyle::Monospace),
             count,

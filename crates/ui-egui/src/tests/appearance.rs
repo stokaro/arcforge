@@ -130,6 +130,8 @@ fn contrast_theme_recolors_the_workspace_and_restores_the_chosen_appearance() {
         selected_text: Color32::from_rgb(35, 29, 42),
         disabled_text: Color32::from_rgb(162, 162, 162),
         hyperlink: Color32::from_rgb(255, 215, 187),
+        caption_text: Color32::from_rgb(15, 20, 25),
+        inactive_caption_text: Color32::from_rgb(40, 35, 29),
     };
     workspace.set_system_contrast(Some(contrast));
     let contrasted = frame(&context, &mut workspace, Some(egui::Theme::Light));
@@ -155,6 +157,33 @@ fn contrast_theme_recolors_the_workspace_and_restores_the_chosen_appearance() {
         visuals.widgets.inactive.fg_stroke.color,
         contrast.control_text
     );
+
+    use crate::appearance::ContrastScroll as _;
+    let scrollbar = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(320.0, 240.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+            egui::ScrollArea::vertical()
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                .max_height(160.0)
+                .show_contrasted(ui, |ui| {
+                    assert_eq!(ui.visuals().widgets.inactive.bg_fill, contrast.control);
+                    ui.add_space(400.0);
+                });
+            assert_eq!(ui.visuals().widgets.inactive.bg_fill, contrast.control);
+        },
+    );
+    assert!(scrollbar.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        Shape::Rect(rect) if rect.fill == contrast.window_text
+            && rect.rect.width() < 24.0 && rect.rect.height() > 25.0
+    )));
 
     workspace.set_system_contrast(None);
     let restored = frame(&context, &mut workspace, Some(egui::Theme::Light));
