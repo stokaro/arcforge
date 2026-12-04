@@ -1,0 +1,70 @@
+name: macOS transactional pane toggle replay
+
+on:
+  push:
+    branches: [probe/macos-transactional-pane-toggle]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted macOS 26 native desktop session
+      PRODUCT_SOURCE: 14527d99fe2c55632cb3a35dddd829df1dff3761
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record and isolate the product source
+        run: |
+          git diff --exit-code "$PRODUCT_SOURCE" HEAD -- . \
+            ':(exclude).github/workflows/macos-reduce-motion-478.yml' \
+            ':(exclude)scripts/set_hosted_macos_reduce_motion.swift'
+          mkdir "$RUNNER_TEMP/pane-motion"
+          git rev-parse "$PRODUCT_SOURCE" > "$RUNNER_TEMP/pane-motion/source.txt"
+          swiftc scripts/set_hosted_macos_reduce_motion.swift -o "$RUNNER_TEMP/reduce-motion"
+          git switch --detach "$PRODUCT_SOURCE"
+          test -z "$(git status --porcelain)"
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: native-gui-macos-26
+          save-if: false
+      - name: Replay the AppKit toolbar and View menu with animation enabled
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/pane-motion"
+          control="$RUNNER_TEMP/reduce-motion"
+          original=$("$control" read)
+          printf 'initial=%s\n' "$original" > "$evidence/preferences.txt"
+          restore() {
+            "$control" "$original" >/dev/null
+            test "$("$control" read)" = "$original"
+            printf 'restored=%s\n' "$original" >> "$evidence/preferences.txt"
+          }
+          trap restore EXIT
+
+          "$control" false
+          test "$("$control" read)" = false
+          printf 'effective=false\n' >> "$evidence/preferences.txt"
+          capture="$evidence/reduce-motion-false"
+          cargo xtask gui-capture --target "$TARGET" --directory "$capture"
+          jq -e '.pane_motion.reduce_motion == false' "$capture/client/63-pane-motion.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-transactional-pane-toggle-traces
+          path: |
+            ${{ runner.temp }}/pane-motion/*.txt
+            ${{ runner.temp }}/pane-motion/**/capture-run.json
+            ${{ runner.temp }}/pane-motion/**/63-pane-motion.json
+            ${{ runner.temp }}/pane-motion/**/63-pane-motion-native-window.png
+          if-no-files-found: warn
+          retention-days: 14
