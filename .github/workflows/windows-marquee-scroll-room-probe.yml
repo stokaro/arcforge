@@ -18,14 +18,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify the exact main package
+      - name: Verify the package from the failing CI job
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $download = Join-Path $env:RUNNER_TEMP 'arcforge-main-package'
-          gh run download 47132577992 --repo $env:GITHUB_REPOSITORY --name "arcforge-$env:TARGET" --dir $download
+          gh run download 47325766842 --repo $env:GITHUB_REPOSITORY --name "arcforge-$env:TARGET" --dir $download
           if ($LASTEXITCODE -ne 0) { throw 'The verified product bundle could not be downloaded.' }
           $zip = Get-ChildItem -LiteralPath $download -Filter '*.zip'
           if (@($zip).Count -ne 1) { throw 'Expected one native ZIP bundle.' }
@@ -36,7 +36,7 @@ jobs:
           $info = Get-ChildItem -LiteralPath $unpacked -Filter BUILD-INFO.json -Recurse
           if (@($info).Count -ne 1) { throw 'Expected one build manifest.' }
           $manifest = Get-Content -Raw -LiteralPath $info.FullName | ConvertFrom-Json
-          if ($manifest.source_commit -ne 'e80b564f785adeda7e6120399c84976aa1360a75' -or $manifest.source_dirty -ne $false -or $manifest.target -ne $env:TARGET) {
+          if ($manifest.source_commit -ne '454d584f691901ef738948df6d191f3705b1599e' -or $manifest.source_dirty -ne $false -or $manifest.target -ne $env:TARGET) {
               throw 'Wrong product snapshot.'
           }
           $app = Get-ChildItem -LiteralPath $unpacked -Filter arcforge.exe -Recurse
