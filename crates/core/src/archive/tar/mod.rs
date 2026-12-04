@@ -22,15 +22,14 @@ use std::time::{Instant, SystemTime};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
-use super::registry::{
-    ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource,
-};
+use super::registry::{ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource};
 use super::stream::{DecodeBudget, StreamFailure, StreamFormat, read_facts};
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
     FormatCapabilities, MetadataAction, MetadataField, MetadataOperation, MetadataPolicy,
-    MetadataRule, MetadataRuleGroup, MetadataScope, ProviderDescriptor,
+    MetadataRule, MetadataRuleGroup, MetadataScope, OpenPhase, OpenProgress, OpenProgressSink,
+    ProviderDescriptor,
 };
 
 mod entries;
@@ -38,6 +37,7 @@ mod header;
 mod input;
 mod parse;
 mod pax;
+mod index;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -159,6 +159,7 @@ fn variant(variant: TarVariant) -> FormatCapabilities {
             ArchiveCapability::Extract,
             ArchiveCapability::Test,
             ArchiveCapability::Hash,
+            ArchiveCapability::ReinterpretNames,
         ],
         preview_compression: codecs.clone(),
         extraction_compression: codecs,
@@ -213,7 +214,19 @@ impl ArchiveProvider for TarProvider {
         // TAR has no encryption of its own.
         _password: Option<&super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
-        open(source, policy, limits, cancel)
+        open(source, policy, limits, cancel, &OpenProgressSink::default())
+    }
+
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        open(source, policy, limits, cancel, progress)
     }
 }
 
@@ -229,6 +242,7 @@ pub(super) fn open(
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    progress: &OpenProgressSink,
 ) -> Result<OpenedArchive, ArchiveError> {
     let ProviderSource { path, mut file } = source;
     let identity = Handle::from_file(file.try_clone()?)?;
@@ -253,6 +267,16 @@ pub(super) fn open(
         max_metadata: limits.max_metadata_bytes,
         max_members: limits.max_entries,
     };
+    // The headers are read in one pass: how far into the file it has come
+    // (compressed bytes for a compressed TAR) and the members found.
+    let reading = |bytes, entries| OpenProgress {
+        phase: OpenPhase::Reading,
+        entries,
+        total_entries: None,
+        bytes,
+        total_bytes: Some(stamp.length),
+    };
+    let mut report = |bytes, entries| progress.report(reading(bytes, entries));
     let (listing, outer, read) = match outer_format {
         None => {
             let mut input = FileInput::new(
@@ -266,7 +290,7 @@ pub(super) fn open(
                     cancel: cancel.clone(),
                 },
             )?;
-            let mut listing = parse::list(&mut input, walk)?;
+            let mut listing = parse::list(&mut input, walk, false, &mut report)?;
             // Record padding after the end marker is zeros, at most a few
             // KiB. Anything else is reported, never read as members.
             let after = input.position_in_file();
@@ -297,21 +321,19 @@ pub(super) fn open(
                 },
             )?;
             file.rewind()?;
-            // Listing a compressed TAR decodes all of it: work the user
-            // started by opening the file, which runs until it ends or is
-            // canceled. The metadata kept stays within its budget.
+            // Listing a compressed TAR decodes all of it.
             let mut input = PipeInput::spawn(
                 file.try_clone()?,
                 format,
                 &ReadBudget {
-                    max_read: limits.max_read_bytes.max(stamp.length),
+                    max_read: limits.max_read_bytes,
                     read_limit: "compressed TAR input bytes".into(),
-                    deadline: None,
+                    deadline: Instant::now().checked_add(limits.operation_timeout),
                     time_limit: "TAR listing time".into(),
                     cancel: cancel.clone(),
                 },
             )?;
-            let listing = parse::list_to_end(&mut input, walk)?;
+            let listing = parse::list(&mut input, walk, true, &mut report)?;
             let result = input.finish()?;
             let (decoded, trailing) = match result {
                 Ok(decoded) => (Some(decoded), None),
@@ -332,8 +354,18 @@ pub(super) fn open(
         }
     };
     cancel.check()?;
-    let _ = read;
-    finish_open(path, file, identity, stamp, head, listing, outer, policy, cancel)
+    progress.finish(reading(read, listing.members.len() as u64));
+    finish_open(
+        path,
+        file,
+        identity,
+        stamp,
+        head,
+        listing,
+        outer,
+        policy,
+        (cancel, progress),
+    )
 }
 
 /// How many bytes after the end marker of a raw TAR are read to tell
@@ -350,10 +382,16 @@ fn finish_open(
     listing: Listing,
     outer: Option<Outer>,
     policy: &FilenamePolicy,
-    cancel: &CancellationToken,
+    (cancel, progress): (&CancellationToken, &OpenProgressSink),
 ) -> Result<OpenedArchive, ArchiveError> {
     let variant = entries::variant_of(&listing);
-    let built = entries::build(&listing, policy, outer.as_ref().map(|outer| outer.format), cancel)?;
+    let built = entries::build(
+        &listing,
+        policy,
+        outer.as_ref().map(|outer| outer.format),
+        cancel,
+        progress,
+    )?;
     let mut warnings = built.warnings;
     match listing.end {
         End::Marker => {}
@@ -389,15 +427,30 @@ fn finish_open(
         revision.update(modified.as_nanos().to_le_bytes());
     }
     revision.update(&head);
-    for member in &listing.members {
+    listing.members.for_each(|index, member| {
+        if index % 4096 == 0 {
+            cancel.check()?;
+        }
         revision.update(member.header_offset.to_le_bytes());
         revision.update(member.header_crc.to_le_bytes());
-    }
+        Ok(())
+    })?;
     let uncompressed_size = built
         .entries
         .iter()
         .map(|entry| entry.size)
         .fold(0_u64, u64::saturating_add);
+    let session = TarSession {
+        path,
+        file: Mutex::new(file),
+        identity,
+        stamp,
+        outer,
+        variant,
+        listing,
+        members: built.members,
+        data: built.data,
+    };
     Ok(OpenedArchive {
         format: variant.id().into(),
         metadata_revision: hex(&revision.finalize()),
@@ -409,15 +462,6 @@ fn finish_open(
             warnings,
         },
         disabled: Vec::new(),
-        session: Arc::new(TarSession {
-            path,
-            file: Mutex::new(file),
-            identity,
-            stamp,
-            outer,
-            variant,
-            listing,
-            members: built.members,
-        }),
+        session: Arc::new(session),
     })
 }

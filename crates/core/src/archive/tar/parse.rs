@@ -7,11 +7,13 @@
 //! and name it keeps to the caller's metadata budget before allocating it.
 
 use crc32fast::Hasher;
+use serde::{Deserialize, Serialize};
 
 use super::super::ArchiveError;
 use super::header::{
     self, BLOCK, BLOCK_BYTES, Block, HeaderFormat, NumberError, bytes, field, padded, text,
 };
+use super::index::MemberIndex;
 use super::input::TarInput;
 use super::pax::{self, PaxRecord, Timestamp};
 
@@ -24,7 +26,7 @@ const MEMBER_OVERHEAD: u64 = 256;
 const SEGMENT_COST: u64 = 16;
 
 /// What a member is, from its type flag.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) enum MemberKind {
     File,
     Directory,
@@ -39,7 +41,7 @@ pub(super) enum MemberKind {
 }
 
 /// A member's place in the listing.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) enum Role {
     /// A listed entry.
     Entry,
@@ -53,7 +55,7 @@ pub(super) enum Role {
 
 /// Where a member's name was read from. A rename writes the name back in
 /// the same place.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) enum NameSource {
     /// The header's name field, with the USTAR prefix where there is one.
     Header,
@@ -65,7 +67,7 @@ pub(super) enum NameSource {
     SparseName,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) enum SparseFormat {
     /// Typeflag `S`, with the map in the header and extension blocks.
     OldGnu,
@@ -90,7 +92,7 @@ impl SparseFormat {
 
 /// The stored parts of a sparse file: data segments at logical offsets,
 /// holes between them that read as zeros.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) struct Sparse {
     pub format: SparseFormat,
     /// `(offset, length)` in logical order, not overlapping.
@@ -100,7 +102,7 @@ pub(super) struct Sparse {
 }
 
 /// One member: its header records and the place of its data.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Member {
     pub role: Role,
     /// The first header record, extension records included.
@@ -203,6 +205,19 @@ fn truncated(offset: u64) -> ArchiveError {
 
 fn metadata_limit() -> ArchiveError {
     ArchiveError::LimitExceeded("TAR metadata bytes".into())
+}
+
+/// One member's sparse map stays within the extension record limit, so a
+/// single member cannot fill memory even when the listing has no metadata
+/// limit.
+fn check_map_count(count: u64) -> Result<(), ArchiveError> {
+    if count.saturating_mul(SEGMENT_COST) > MAX_EXTENSION_BYTES {
+        return Err(ArchiveError::LimitExceeded(format!(
+            "a TAR sparse map of more than {} segments",
+            MAX_EXTENSION_BYTES / SEGMENT_COST
+        )));
+    }
+    Ok(())
 }
 
 /// The value of `key`: the member's own record, unless its value is empty,
@@ -768,6 +783,7 @@ impl Walker {
                     };
                     more = old_gnu_entries(&extension[..21 * 24], offset, &mut map)?
                         && extension[504] != 0;
+                    check_map_count(map.len() as u64)?;
                     if (map.len() as u64).saturating_mul(SEGMENT_COST) > self.metadata_left {
                         return Err(metadata_limit());
                     }
@@ -816,6 +832,7 @@ impl Walker {
                     })
                     .filter(|numbers| numbers.len() % 2 == 0)
                     .ok_or_else(|| invalid(offset, "has an unreadable GNU.sparse.map"))?;
+                check_map_count(numbers.len() as u64 / 2)?;
                 self.charge(numbers.len() as u64 / 2 * SEGMENT_COST)?;
                 sparse = Some(Sparse {
                     format: SparseFormat::Pax01,
@@ -957,6 +974,7 @@ impl Walker {
                     current.clear();
                     match wanted {
                         None => {
+                            check_map_count(value)?;
                             let cost = value
                                 .checked_mul(SEGMENT_COST)
                                 .ok_or_else(metadata_limit)?;
@@ -1102,51 +1120,50 @@ pub(super) fn copy_content(
 }
 
 /// Every member of an archive, read in one pass.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(super) struct Listing {
-    pub members: Vec<Member>,
+    pub members: MemberIndex,
     pub end: End,
     pub end_offset: u64,
     pub trailing_data: bool,
 }
 
-/// Read every member, skipping their data.
-pub(super) fn list(input: &mut dyn TarInput, budget: WalkBudget) -> Result<Listing, ArchiveError> {
-    let mut walker = Walker::new(budget);
-    let mut members = Vec::new();
-    while let Some(member) = walker.next(input)? {
-        let end = member.end_offset();
-        let left = end - input.position();
-        if input.skip(left)? != left {
-            return Err(truncated(member.header_offset));
-        }
-        members.push(member);
-    }
-    Ok(Listing {
-        members,
-        end: walker.end.unwrap_or(End::Missing),
-        end_offset: walker.end_offset,
-        trailing_data: walker.trailing_data,
-    })
-}
+/// How far a listing is: source bytes read and members found.
+pub(super) type ListProgress<'a> = &'a mut dyn FnMut(u64, u64);
 
-/// Read the rest of a listing's input, to find trailing data after the end
-/// marker, for inputs read forward anyway.
-pub(super) fn list_to_end(
+/// How often a listing reports, in source bytes.
+const REPORT_EVERY: u64 = 4 * 1024 * 1024;
+
+/// Read every member, skipping their data. `to_end` reads the rest of the
+/// input after the end marker too, to find trailing data, for inputs read
+/// forward anyway.
+pub(super) fn list(
     input: &mut dyn TarInput,
     budget: WalkBudget,
+    to_end: bool,
+    progress: ListProgress<'_>,
 ) -> Result<Listing, ArchiveError> {
     let mut walker = Walker::new(budget);
-    let mut members = Vec::new();
+    let mut members = MemberIndex::new();
+    let mut reported = 0_u64;
     while let Some(member) = walker.next(input)? {
         let end = member.end_offset();
         let left = end - input.position();
         if input.skip(left)? != left {
             return Err(truncated(member.header_offset));
         }
-        members.push(member);
+        members.push(member)?;
+        let at = input.source_position();
+        if at.saturating_sub(reported) >= REPORT_EVERY {
+            reported = at;
+            progress(at, members.len() as u64);
+        }
     }
-    walker.scan_trailing(input)?;
+    if to_end {
+        walker.scan_trailing(input)?;
+    }
+    members.seal()?;
+    progress(input.source_position(), members.len() as u64);
     Ok(Listing {
         members,
         end: walker.end.unwrap_or(End::Missing),

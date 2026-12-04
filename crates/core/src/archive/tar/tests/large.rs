@@ -1,0 +1,269 @@
+//! Opening is user-started: no entry, metadata, read or time limit,
+//! progress and Cancel, and a large member index in a temporary file.
+
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+
+use super::super::super::{
+    ArchiveError, ArchiveLimits, CancellationToken, ExtractionLimits, ExtractionSelection,
+    ExtractionStatus, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink, extract_archive,
+    open_archive, open_archive_with_progress, preview_entry,
+};
+use super::super::index::{MemberIndex, last_spill_folder_for_tests, spill_at_for_tests};
+use super::super::parse::{self, WalkBudget};
+use super::fixtures::{Folder, Magic, Raw, open};
+
+/// Spill every index this thread builds while the guard lives.
+struct Spilling;
+
+impl Spilling {
+    fn at(bytes: u64) -> Self {
+        spill_at_for_tests(Some(bytes));
+        Self
+    }
+}
+
+impl Drop for Spilling {
+    fn drop(&mut self) {
+        spill_at_for_tests(None);
+    }
+}
+
+fn many_files(count: usize) -> Vec<u8> {
+    let mut raw = Raw::default();
+    raw.directory(Magic::Ustar, "folder/");
+    for index in 0..count {
+        raw.file(
+            Magic::Ustar,
+            &format!("folder/file-{index:05}.txt"),
+            format!("content of file {index}\n").as_bytes(),
+        );
+    }
+    raw.end()
+}
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[test]
+fn a_user_started_open_has_no_entry_limit_and_a_script_can_set_one() {
+    let bytes = many_files(40);
+    let folder = Folder::new();
+    let path = folder.write("many.tar", &bytes);
+    let open = |limits: &ArchiveLimits| {
+        open_archive(
+            &path,
+            &FilenamePolicy::default(),
+            limits,
+            &CancellationToken::new(),
+        )
+    };
+    assert_eq!(open(&ArchiveLimits::user_started()).unwrap().entries.len(), 41);
+    // A stricter limit, as a script asks for, still applies.
+    let strict = ArchiveLimits {
+        max_entries: 10,
+        ..ArchiveLimits::user_started()
+    };
+    let error = open(&strict).unwrap_err();
+    assert!(matches!(error, ArchiveError::LimitExceeded(_)), "{error:?}");
+}
+
+#[test]
+fn a_member_index_reads_back_the_same_from_memory_and_from_a_file() {
+    let bytes = many_files(40);
+    let list = |spill: bool| {
+        let _guard = spill.then(|| Spilling::at(1024));
+        let folder = Folder::new();
+        let path = folder.write("many.tar", &bytes);
+        let file = std::fs::File::open(&path).unwrap();
+        let length = file.metadata().unwrap().len();
+        let mut input = super::super::input::FileInput::new(
+            file,
+            length,
+            super::super::input::ReadBudget {
+                max_read: u64::MAX,
+                read_limit: "test".into(),
+                deadline: None,
+                time_limit: "test".into(),
+                cancel: CancellationToken::new(),
+            },
+        )
+        .unwrap();
+        parse::list(
+            &mut input,
+            WalkBudget {
+                max_metadata: u64::MAX,
+                max_members: u64::MAX,
+            },
+            false,
+            &mut |_, _| {},
+        )
+        .unwrap()
+    };
+    let memory = list(false);
+    let spilled = list(true);
+    assert!(!memory.members.spilled());
+    assert!(spilled.members.spilled());
+    assert_eq!(memory.members.len(), 41);
+    assert_eq!(spilled.members.len(), 41);
+    let collect = |index: &MemberIndex| {
+        let mut found = Vec::new();
+        index
+            .for_each(|_, member| {
+                found.push((member.name.clone(), member.header_offset, member.header_crc));
+                Ok(())
+            })
+            .unwrap();
+        found
+    };
+    assert_eq!(collect(&memory.members), collect(&spilled.members));
+    let last = spilled.members.get(40).unwrap();
+    assert_eq!(last.name, b"folder/file-00039.txt");
+    assert!(spilled.members.get(41).is_err());
+}
+
+#[test]
+fn a_spilled_listing_previews_and_extracts_raw_and_compressed() {
+    let _guard = Spilling::at(2048);
+    let bytes = many_files(200);
+    let folder = Folder::new();
+    for (name, data) in [("many.tar", bytes.clone()), ("many.tar.gz", gzip(&bytes))] {
+        let path = folder.write(name, &data);
+        let snapshot = open(&path).unwrap();
+        assert_eq!(snapshot.entries.len(), 201, "{name}");
+        let last = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "folder/file-00199.txt")
+            .unwrap();
+        let preview = preview_entry(
+            &snapshot,
+            last.id,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(preview.bytes, b"content of file 199\n", "{name}");
+        let output = folder.path(&format!("{name}-out"));
+        let report = extract_archive(
+            &snapshot,
+            &ExtractionSelection::Entries(vec![last.id]),
+            &output,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed, "{name}");
+        assert_eq!(
+            std::fs::read(output.join("folder/file-00199.txt")).unwrap(),
+            b"content of file 199\n"
+        );
+    }
+}
+
+#[test]
+fn opening_reports_progress_and_stops_when_canceled() {
+    let bytes = gzip(&many_files(3000));
+    let folder = Folder::new();
+    let path = folder.write("many.tgz", &bytes);
+    let samples: Arc<Mutex<Vec<OpenProgress>>> = Arc::default();
+    let sink = {
+        let samples = Arc::clone(&samples);
+        OpenProgressSink::new(move |sample| samples.lock().unwrap().push(sample))
+    };
+    let snapshot = open_archive_with_progress(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    )
+    .unwrap();
+    assert_eq!(snapshot.entries.len(), 3001);
+    let samples = samples.lock().unwrap();
+    // The headers, by how far into the compressed file the reading is and
+    // the members found, then the names.
+    let reading: Vec<_> = samples
+        .iter()
+        .filter(|sample| sample.phase == OpenPhase::Reading)
+        .collect();
+    let last = reading.last().unwrap();
+    assert_eq!(last.total_bytes, Some(bytes.len() as u64));
+    assert_eq!(last.bytes, bytes.len() as u64);
+    assert_eq!(last.entries, 3001);
+    assert!(reading.windows(2).all(|pair| pair[0].bytes <= pair[1].bytes));
+    assert_eq!(
+        samples.last().copied(),
+        Some(OpenProgress::entries(OpenPhase::Listing, 3001, Some(3001)))
+    );
+    drop(samples);
+
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+    let error = open_archive_with_progress(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &cancel,
+        None,
+        &OpenProgressSink::new(move |_| stop.cancel()),
+    )
+    .unwrap_err();
+    assert!(matches!(error, ArchiveError::Cancelled), "{error:?}");
+}
+
+#[test]
+fn a_spilled_index_lives_in_a_session_folder_and_goes_with_the_document() {
+    let _guard = Spilling::at(2048);
+    let bytes = many_files(200);
+    let folder = Folder::new();
+    for (name, data) in [("many.tar", bytes.clone()), ("many.tar.gz", gzip(&bytes))] {
+        let path = folder.write(name, &data);
+        let snapshot = open(&path).unwrap();
+        let spill = last_spill_folder_for_tests().expect("the index moved to a file");
+        let session = super::super::super::temporary::process_session().unwrap();
+        assert!(spill.starts_with(session.path()), "{name}: {spill:?}");
+        drop(session);
+        let record = std::fs::read_to_string(spill.join("work.json")).unwrap();
+        assert!(record.contains("tar-index"), "{name}: {record}");
+        // Unix keeps the file only through its open handle; Windows deletes
+        // it when the handle closes.
+        assert_eq!(spill.join("index").exists(), cfg!(windows), "{name}");
+        drop(snapshot);
+        assert!(!spill.exists(), "{name}: the folder outlived the document");
+        let opened = spill;
+
+        // A canceled open removes it too.
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        let error = open_archive_with_progress(
+            &path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            &cancel,
+            None,
+            &OpenProgressSink::new(move |sample| {
+                // The headers are read, so the index is in its file.
+                if sample.entries >= 200 {
+                    stop.cancel();
+                }
+            }),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error, ArchiveError::Cancelled),
+            "{name}: {error:?}"
+        );
+        let spill = last_spill_folder_for_tests().expect("the index moved to a file");
+        assert_ne!(spill, opened, "{name}: the canceled open spilled too");
+        assert!(
+            !spill.exists(),
+            "{name}: the folder outlived a canceled open"
+        );
+    }
+}

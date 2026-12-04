@@ -629,7 +629,7 @@ macro_rules! tar {
                     O::List,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Every member in one pass, within the entry and metadata limits. A raw TAR is listed by its headers alone; a compressed TAR is decoded once, start to end, keeping only the member index, with nothing written to disk. Leading ./ is not part of a name; the archive's own ./ folder is not an entry.",
+                    "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled, and a large member index moves to a private folder of the session. A raw TAR is listed by its headers alone; a compressed TAR is decoded once, start to end, with no decoded copy on disk. Leading ./ is not part of a name; the archive's own ./ folder is not an entry.",
                 ),
                 offered(
                     O::Metadata,

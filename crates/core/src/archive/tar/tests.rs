@@ -4,4 +4,5 @@
 
 mod fixtures;
 mod interop;
+mod large;
 mod read;

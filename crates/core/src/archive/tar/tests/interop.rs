@@ -5,13 +5,13 @@
 
 use std::fs;
 use std::io::{Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use super::super::super::{
     CancellationToken, ExtractionLimits, ExtractionSelection, ExtractionStatus, extract_archive,
 };
-use super::fixtures::{Folder, open, system_tar};
+use super::fixtures::{Folder, open, system_tar, tree};
 
 /// A tree with what TAR variants differ on: long and non-ASCII names, a
 /// symbolic link, a hard link, an empty folder and a sparse file.
@@ -28,31 +28,6 @@ pub(super) fn source_tree(root: &Path) {
     sparse.seek(SeekFrom::Start(1 << 20)).unwrap();
     sparse.write_all(b"middle").unwrap();
     sparse.set_len(4 << 20).unwrap();
-}
-
-/// Every file under `root` with its bytes, and every link with its target.
-pub(super) fn tree(root: &Path) -> Vec<(String, Vec<u8>)> {
-    let mut found = Vec::new();
-    let mut stack = vec![PathBuf::new()];
-    while let Some(relative) = stack.pop() {
-        for item in fs::read_dir(root.join(&relative)).unwrap() {
-            let item = item.unwrap();
-            let path = relative.join(item.file_name());
-            let kind = item.file_type().unwrap();
-            let name = path.to_string_lossy().into_owned();
-            if kind.is_symlink() {
-                let target = fs::read_link(root.join(&path)).unwrap();
-                found.push((format!("{name} ->"), target.as_os_str().as_encoded_bytes().to_vec()));
-            } else if kind.is_dir() {
-                found.push((format!("{name}/"), Vec::new()));
-                stack.push(path);
-            } else {
-                found.push((name, fs::read(root.join(&path)).unwrap()));
-            }
-        }
-    }
-    found.sort();
-    found
 }
 
 fn run(command: &mut Command) -> bool {

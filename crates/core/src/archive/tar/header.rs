@@ -5,6 +5,8 @@
 //! numeric field is octal text, or a GNU base-256 number when its first
 //! byte has the high bit set; both are converted with checked arithmetic.
 
+use serde::{Deserialize, Serialize};
+
 /// The size of a header, an extension block and the unit data is padded to.
 pub(super) const BLOCK: u64 = 512;
 pub(super) const BLOCK_BYTES: usize = 512;
@@ -12,7 +14,7 @@ pub(super) const BLOCK_BYTES: usize = 512;
 pub(super) type Block = [u8; BLOCK_BYTES];
 
 /// The header layout a block uses, from its magic and version fields.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) enum HeaderFormat {
     /// No magic: the Seventh Edition layout, with no prefix, owner names or
     /// device numbers.

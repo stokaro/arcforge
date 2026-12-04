@@ -8,7 +8,7 @@ use super::super::stream::StreamFormat;
 use super::super::{
     ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, EntryKind, EntryLink,
     FilenameChoice, FilenameEncoding, FilenamePolicy, FormatDetail, ModifiedTime, NameProvenance,
-    NameResolution, NameState,
+    NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink,
 };
 use super::TarVariant;
 use super::header::HeaderFormat;
@@ -20,6 +20,9 @@ pub(super) struct Built {
     pub entries: Vec<ArchiveEntry>,
     /// The member index of each entry, by entry ID.
     pub members: Vec<usize>,
+    /// The member whose data each entry reads: a hard link without data
+    /// reads the file it links to.
+    pub data: Vec<usize>,
     pub warnings: Vec<String>,
 }
 
@@ -27,13 +30,9 @@ pub(super) struct Built {
 /// layout or extensions, PAX when any member has extended records, USTAR
 /// otherwise (Seventh Edition archives included).
 pub(super) fn variant_of(listing: &Listing) -> TarVariant {
-    if listing.members.iter().any(|member| member.gnu) {
+    if listing.members.any_gnu {
         TarVariant::Gnu
-    } else if listing
-        .members
-        .iter()
-        .any(|member| member.pax || matches!(member.role, Role::Global(_)))
-    {
+    } else if listing.members.any_pax {
         TarVariant::Pax
     } else {
         TarVariant::Ustar
@@ -42,11 +41,7 @@ pub(super) fn variant_of(listing: &Listing) -> TarVariant {
 
 /// Whether every header is a Seventh Edition header, without a magic.
 pub(super) fn is_v7(listing: &Listing) -> bool {
-    !listing.members.is_empty()
-        && listing
-            .members
-            .iter()
-            .all(|member| member.format == HeaderFormat::V7)
+    !listing.members.is_empty() && listing.members.all_v7
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -205,18 +200,26 @@ pub(super) fn build(
     policy: &FilenamePolicy,
     outer: Option<StreamFormat>,
     cancel: &CancellationToken,
+    progress: &OpenProgressSink,
 ) -> Result<Built, ArchiveError> {
+    let total = listing.members.len() as u64;
     let mut entries: Vec<ArchiveEntry> = Vec::new();
     let mut members = Vec::new();
+    let mut data = Vec::new();
     let mut warnings = Vec::new();
     // The latest entry with each stored name, for hard links.
     let mut by_name: HashMap<Vec<u8>, EntryId> = HashMap::new();
     let mut displays: HashMap<String, EntryId> = HashMap::new();
     let mut folded: HashMap<String, EntryId> = HashMap::new();
     let codec = outer.map_or("stored", StreamFormat::codec);
-    for (index, member) in listing.members.iter().enumerate() {
+    listing.members.for_each(|index, member| {
         if index % 1024 == 0 {
             cancel.check()?;
+            progress.report(OpenProgress::entries(
+                OpenPhase::Listing,
+                index as u64,
+                Some(total),
+            ));
         }
         match &member.role {
             Role::Entry => {}
@@ -225,9 +228,9 @@ pub(super) fn build(
                     "The archive has the volume label {}.",
                     String::from_utf8_lossy(&member.name)
                 ));
-                continue;
+                return Ok(());
             }
-            Role::Global(_) | Role::Root => continue,
+            Role::Global(_) | Role::Root => return Ok(()),
         }
         let id = entries.len() as EntryId;
         let choice = policy.choice_for(id);
@@ -303,6 +306,10 @@ pub(super) fn build(
                 folded.insert(key, id);
             }
         }
+        let data_member = match link {
+            Some(EntryLink::HardLink { source }) => members[source as usize],
+            _ => index,
+        };
         let mode = member.mode.unwrap_or(0);
         let seconds = member.mtime.map(|time| time.seconds);
         let entry = ArchiveEntry {
@@ -343,11 +350,15 @@ pub(super) fn build(
         };
         by_name.insert(stored.to_vec(), id);
         entries.push(entry);
+        data.push(data_member);
         members.push(index);
-    }
+        Ok(())
+    })?;
+    progress.finish(OpenProgress::entries(OpenPhase::Listing, total, Some(total)));
     Ok(Built {
         entries,
         members,
+        data,
         warnings,
     })
 }

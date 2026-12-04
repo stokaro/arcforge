@@ -5,10 +5,12 @@
 //! Records keep their order and repeats, because the GNU 0.0 sparse format
 //! repeats `GNU.sparse.offset` and `GNU.sparse.numbytes` in pairs.
 
+use serde::{Deserialize, Serialize};
+
 use super::super::ArchiveError;
 
 /// One record as the archive holds it.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) struct PaxRecord {
     pub key: String,
     pub value: Vec<u8>,
@@ -95,7 +97,7 @@ pub(super) fn encode(records: &[PaxRecord]) -> Vec<u8> {
 }
 
 /// A time with a fraction of a second.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub(super) struct Timestamp {
     pub seconds: i64,
     /// Always below one billion, so `seconds + nanos / 1e9` is the time.

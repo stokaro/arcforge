@@ -32,6 +32,10 @@ pub(super) trait TarInput {
     /// Bytes passed so far.
     fn position(&self) -> u64;
 
+    /// Bytes of the source file read so far, for progress: the compressed
+    /// bytes of a compressed TAR.
+    fn source_position(&self) -> u64;
+
     /// Fill `buffer`, or return how many bytes there were before the end.
     fn read_full(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
         let mut filled = 0;
@@ -158,6 +162,10 @@ impl TarInput for FileInput {
     }
 
     fn position(&self) -> u64 {
+        self.position
+    }
+
+    fn source_position(&self) -> u64 {
         self.position
     }
 }
@@ -399,6 +407,10 @@ impl TarInput for PipeInput {
 
     fn position(&self) -> u64 {
         self.position
+    }
+
+    fn source_position(&self) -> u64 {
+        self.bytes_read()
     }
 }
 

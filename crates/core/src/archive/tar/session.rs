@@ -6,6 +6,7 @@
 //! order are read in one pass, and a member before the current position
 //! starts the decode again.
 
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
@@ -18,14 +19,14 @@ use same_file::Handle;
 use super::super::registry::{ArchiveSession, EntryAccess};
 use super::super::stream::{Decoded, StreamFacts, StreamFailure, StreamFormat};
 use super::super::{
-    ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark, EntryId,
-    EntryStream, FilenamePolicy, FormatDetail, ProviderMetadataProperties, StreamLimits,
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
+    EntryId, EntryStream, FilenamePolicy, FormatDetail, ProviderMetadataProperties, StreamLimits,
     StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::TarVariant;
 use super::entries::{is_v7, member_details};
 use super::input::{FileInput, PipeInput, ReadBudget, TarInput};
-use super::parse::{self, End, Listing, Member, MemberKind, Role};
+use super::parse::{self, End, Listing, Member, MemberKind};
 
 /// The file as it was opened, to notice a change before reading it again.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,35 +74,31 @@ pub(super) struct TarSession {
     pub listing: Listing,
     /// The member index of each entry, by entry ID.
     pub members: Vec<usize>,
+    /// The member whose data each entry reads, by entry ID.
+    pub data: Vec<usize>,
 }
 
 impl TarSession {
-    pub(super) fn member(&self, id: EntryId) -> Result<&Member, ArchiveError> {
-        usize::try_from(id)
+    pub(super) fn member(&self, id: EntryId) -> Result<Cow<'_, Member>, ArchiveError> {
+        let index = usize::try_from(id)
             .ok()
             .and_then(|id| self.members.get(id))
-            .map(|&index| &self.listing.members[index])
-            .ok_or(ArchiveError::EntryNotFound(id))
+            .ok_or(ArchiveError::EntryNotFound(id))?;
+        self.listing.members.get(*index)
     }
 
     /// The member whose data an entry reads: a hard link without data reads
     /// the file it links to.
-    fn data_member(&self, id: EntryId) -> Result<&Member, ArchiveError> {
-        let member = self.member(id)?;
+    fn data_member(&self, id: EntryId) -> Result<Cow<'_, Member>, ArchiveError> {
+        let index = usize::try_from(id)
+            .ok()
+            .and_then(|id| self.data.get(id))
+            .ok_or(ArchiveError::EntryNotFound(id))?;
+        let member = self.listing.members.get(*index)?;
         if member.kind == MemberKind::HardLink && member.stored_size == 0 {
-            let target = super::entries::trim_current(&member.link);
-            let position = self.members[id as usize];
-            return self.listing.members[..position]
-                .iter()
-                .rev()
-                .find(|earlier| {
-                    earlier.role == Role::Entry
-                        && earlier.kind == MemberKind::File
-                        && super::entries::trim_current(&earlier.name) == target
-                })
-                .ok_or_else(|| {
-                    ArchiveError::Unsupported("the hard link's file is not in the archive".into())
-                });
+            return Err(ArchiveError::Unsupported(
+                "the hard link's file is not in the archive".into(),
+            ));
         }
         Ok(member)
     }
@@ -161,12 +158,7 @@ impl TarSession {
                 }
             }
         }
-        let globals = self
-            .listing
-            .members
-            .iter()
-            .filter(|member| matches!(member.role, Role::Global(_)))
-            .count();
+        let globals = self.listing.members.globals;
         if globals > 0 {
             push("PAX global headers", globals.to_string());
         }
@@ -268,6 +260,17 @@ impl Reader {
 }
 
 impl ArchiveSession for TarSession {
+    fn reinterpret(
+        &self,
+        policy: &FilenamePolicy,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+        policy.validate().map_err(ArchiveError::Unsupported)?;
+        let outer = self.outer.as_ref().map(|outer| outer.format);
+        let progress = super::super::OpenProgressSink::default();
+        Ok(super::entries::build(&self.listing, policy, outer, cancel, &progress)?.entries)
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         ProviderMetadataProperties {
             header_encrypted: entry.is_none().then_some(false),
@@ -276,7 +279,10 @@ impl ArchiveSession for TarSession {
             comment_encoding: None,
             format_details: match entry {
                 None => self.format_details(),
-                Some(id) => self.member(id).map(member_details).unwrap_or_default(),
+                Some(id) => self
+                    .member(id)
+                    .map(|member| member_details(&member))
+                    .unwrap_or_default(),
             },
         }
     }
@@ -320,9 +326,9 @@ impl ArchiveSession for TarSession {
             time_limit: "preview time".into(),
             cancel: cancel.clone(),
         })?;
-        let input = reader.seek_member(self, member)?;
+        let input = reader.seek_member(self, &member)?;
         let mut bytes = Vec::with_capacity(member.size as usize);
-        parse::copy_content(input, member, &mut |chunk| {
+        parse::copy_content(input, &member, &mut |chunk| {
             bytes.extend_from_slice(chunk);
             Ok(())
         })?;
@@ -454,11 +460,11 @@ impl TarEntries<'_> {
             limit_name: "per-entry streamed output bytes",
         };
         let result = (|| {
-            let input = self.reader.seek_member(session, member)?;
+            let input = self.reader.seek_member(session, &member)?;
             if !content {
                 return Ok(0);
             }
-            parse::copy_content(input, member, &mut |chunk| {
+            parse::copy_content(input, &member, &mut |chunk| {
                 counting.write(chunk)?;
                 progress(StreamProgress {
                     entry_id: entry,
