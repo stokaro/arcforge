@@ -30,3 +30,14 @@ record the exposed controls and actions.
 The [detached Preview replays](../../screenshots/wayland-detached-preview/README.md)
 verify that AT-SPI can activate its Text and Hex toggle buttons on GNOME and
 Plasma Wayland, with keyboard focus returning to the archive after Escape.
+
+## Wayland immediate viewport redraws
+
+An immediate child's UI runs in its parent's egui pass. A Wayland child that
+fully covers the parent can still receive input and compositor redraws while
+Wayland withholds the parent's frame callback. The patched Glow integration
+runs the parent pass directly when such a live Wayland child needs a frame.
+The child requests its own compositor frame callback when presenting, so
+continuous repaint requests keep the normal Wayland pacing. The same change
+applies to Settings and the detached preview without changing their window
+controls or visibility rules.
