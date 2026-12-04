@@ -37,6 +37,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The published package used a synthetic PR merge commit outside main's history.
+          git fetch --no-tags --depth=1 origin $env:SOURCE
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the published source commit.' }
           git diff --exit-code $env:SOURCE HEAD -- apps crates Cargo.toml Cargo.lock vendor
           if ($LASTEXITCODE -ne 0) { throw 'The replay changes product source.' }
           $dist = Join-Path $env:RUNNER_TEMP 'package'
