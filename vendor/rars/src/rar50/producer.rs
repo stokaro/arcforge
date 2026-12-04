@@ -1,9 +1,9 @@
 //! Advisory producer identification, separate from user comments and files.
 
-use super::{Archive, FileHeader, FHFL_CRC32, HEAD_SERVICE, HFL_DATA};
+use super::{Archive, FileHeader, FHFL_CRC32, HEAD_SERVICE, HFL_DATA, HFL_SKIP_IF_UNKNOWN};
 
 pub(crate) use crate::producer::{DATA, NAME};
-pub(crate) const FLAGS: u64 = HFL_DATA | 0x0004; // Discard unknown blocks on update.
+pub(crate) const FLAGS: u64 = HFL_DATA | HFL_SKIP_IF_UNKNOWN;
 
 /// Only a recognized, intact producer record may be replaced during a preserving
 /// rewrite. Unknown schemas and metadata still require an explicit lossy rewrite.

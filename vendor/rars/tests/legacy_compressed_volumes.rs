@@ -163,7 +163,7 @@ fn each_volume_is_finished_before_the_next_starts() {
             "start 1",
             "finish 1 4000",
             "start 2",
-            "finish 2 1610",
+            "finish 2 1637",
         ]
     );
 }

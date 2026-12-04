@@ -38,8 +38,9 @@ fn raw_link(target: &[u8], split: bool) -> Vec<Archive> {
         write_stored_volumes(
             entry,
             WriterOptions::new(ArchiveVersion::Rar40, rars::FeatureSet::store_only()),
-            // 128, plus the 13 bytes a RAR 3.93-style end block adds, keeps the same split.
-            141,
+            // 128, plus the 13 bytes a RAR 3.93-style end block adds and the 9 bytes
+            // the `+arcforge` version adds to the producer record, keeps the same split.
+            150,
         )
         .unwrap()
     } else {

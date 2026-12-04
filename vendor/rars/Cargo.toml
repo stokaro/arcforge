@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.89"
 name = "rars"
-version = "0.13.2"
+version = "0.13.2+arcforge"
 build = false
 exclude = ["tests/fixtures/rar13/SFXSRC.EXE"]
 autolib = false
