@@ -1,0 +1,21 @@
+{
+  "status": "verified",
+  "source_commit": "da280fe2ccc6f5dd23b3b82d97c478f7a43ff047",
+  "desktop": "GNOME",
+  "platform": "Linux aarch64",
+  "input": "XTEST to the nested compositor",
+  "path_check": "AT-SPI",
+  "alert_helper": "arcforge-alert-gtk",
+  "frames": [
+    "01-original",
+    "02-owned-prompt",
+    "03-cancelled",
+    "04-retained-draft",
+    "05-opened"
+  ],
+  "owner_blocked": true,
+  "escape_kept_archive": true,
+  "draft_retained": true,
+  "return_opened_archive": true,
+  "source_unchanged": true
+}

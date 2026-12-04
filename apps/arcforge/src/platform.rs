@@ -40,7 +40,10 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     crate::applications::install(workspace);
     crate::applications::install_desktop(workspace);
     #[cfg(target_os = "linux")]
-    workspace.set_native_file_picker(linux_file_picker);
+    {
+        workspace.set_native_file_picker(linux_file_picker);
+        workspace.set_open_path_presenter(linux_open_path);
+    }
 
     #[cfg(target_os = "macos")]
     workspace.set_native_input_review(Box::new(|alert, parent| {
@@ -165,6 +168,29 @@ fn linux_file_picker(
         };
         choose_files(request, export, helper).await
     }))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_open_path(
+    request: arcforge_ui_egui::OpenPathRequest,
+    parent: arcforge_ui_egui::AlertParent,
+) -> arcforge_ui_egui::OpenPathFuture {
+    use arcforge_platform_linux::export_window_async;
+    use arcforge_ui_egui::gtk_alert::{Parent, ask_open_path};
+
+    Box::pin(async move {
+        let Some(window) = parent.window else {
+            return Ok(None);
+        };
+        let Some(export) = export_window_async(&window, parent.display.as_ref()).await else {
+            return Ok(None);
+        };
+        let owner = Parent {
+            identifier: export.identifier(),
+            keep: Some(Box::new(export)),
+        };
+        ask_open_path(request, owner).await
+    })
 }
 
 #[cfg(windows)]

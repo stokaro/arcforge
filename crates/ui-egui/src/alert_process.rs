@@ -1,7 +1,7 @@
 //! Run a native alert helper that dismisses its dialog on standard-input EOF,
 //! and a password dialog whose answer is read into a zeroing buffer.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -12,6 +12,14 @@ pub(super) fn output(
     command: &mut Command,
     close_requested: &AtomicBool,
 ) -> io::Result<Option<Output>> {
+    output_with_input(command, close_requested, &[])
+}
+
+pub(super) fn output_with_input(
+    command: &mut Command,
+    close_requested: &AtomicBool,
+    request: &[u8],
+) -> io::Result<Option<Output>> {
     if close_requested.load(Ordering::Acquire) {
         return Ok(None);
     }
@@ -20,11 +28,16 @@ pub(super) fn output(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let input = child.stdin.take().expect("stdin was piped");
+    let mut input = child.stdin.take().expect("stdin was piped");
     let exited = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let exited = &exited;
         let sender = scope.spawn(move || {
+            // The helper reports invalid or incomplete input itself. An
+            // older helper can reject the mode before reading the draft.
+            if input.write_all(request).is_err() {
+                return;
+            }
             while !close_requested.load(Ordering::Acquire) && !exited.load(Ordering::Acquire) {
                 std::thread::park_timeout(Duration::from_millis(50));
             }

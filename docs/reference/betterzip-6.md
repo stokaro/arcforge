@@ -270,8 +270,15 @@ open transition after confirmation, including the unsaved-changes decision.
 The [Windows dialog guidance](https://learn.microsoft.com/en-us/windows/win32/dlgbox/using-dialog-boxes)
 describes the system's modal behavior. The [native replay](../../scripts/check_windows_marquee.ps1)
 checks the owner, field focus, Unicode text, Escape, and Return.
-Linux still uses the shared path entry inside the workspace. Its separate
-GNOME and Plasma input presenters remain part of [#166](https://github.com/stokaro/arcforge/issues/166).
+Linux provides an owned libadwaita path prompt under GNOME and an owned
+Qt/Breeze prompt when the Plasma companion is installed. Both focus the
+path field and use the same Open and Cancel behavior as the other platforms.
+Plasma can use the GTK helper when its Qt companion is unavailable. The
+workspace form remains available when the compositor cannot export an owner
+or a compatible helper is unavailable. The [Linux X11 and Wayland replays](../../screenshots/linux-open-by-path/README.md)
+cover the GTK and Qt/Breeze prompts, Escape, reopening the retained path,
+and submitting it with Return.
+See [#166](https://github.com/stokaro/arcforge/issues/166).
 
 
 ### macOS filename review — 2026-12-01
