@@ -17,7 +17,7 @@ use super::{Appearance, ArchiveWorkspace, PickerRepaint};
 
 pub(super) struct CleanupReview {
     generation: u64,
-    plan: PortableCleanupPlan,
+    pub(super) plan: PortableCleanupPlan,
     page: usize,
     alert: Option<(NativeAlertFuture, Waker)>,
 }

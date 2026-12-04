@@ -1,7 +1,8 @@
 //! Work the user starts on an opened archive has no entry, size or time
 //! limit in the desktop: the folder view shows every folder, and a listing
-//! export, a filename review and a save show their progress in the status
-//! bar, where Stop ends them without leaving a file behind (#458).
+//! export, a filename review, Convert Filenames to UTF-8, the portable
+//! cleanup review and a save show their progress in the status bar, where
+//! Stop ends them without leaving a file behind (#458).
 
 use std::time::{Duration, Instant};
 
@@ -9,9 +10,9 @@ use arcforge_core::archive::{ListingFormat, ListingScope};
 use arcforge_core::settings::ZipWriteProfile;
 
 use super::*;
-use crate::filename_review::{ReviewPurpose, ReviewScope};
+use crate::filename_review::{PreparedChange, ReviewPurpose, ReviewScope};
 
-use super::large_open::many_entries::{many_entries_name, write_many_entries, write_named_entries};
+use super::large_open::many_entries::{many_entries_name, write_named_entries};
 
 const COUNT: u32 = 100_001;
 const LONG: Duration = Duration::from_secs(900);
@@ -56,7 +57,16 @@ fn wait_for_status(workspace: &mut ArchiveWorkspace, start: &str) {
 }
 
 fn open_large(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
-    let directory = write_many_entries(&fixture.path, COUNT, 300).unwrap();
+    open_large_named(fixture, context, many_entries_name)
+}
+
+/// Open `COUNT` entries named `name(index)`, with a directory over 32 MiB.
+fn open_large_named(
+    fixture: &Fixture,
+    context: &egui::Context,
+    name: impl Fn(u32) -> String,
+) -> ArchiveWorkspace {
+    let directory = write_named_entries(&fixture.path, COUNT, 300, name).unwrap();
     assert!(directory > ArchiveLimits::default().max_metadata_bytes);
     let mut workspace = ArchiveWorkspace::default();
     workspace.open(fixture.path.clone(), context);
@@ -248,4 +258,96 @@ fn a_canceled_save_of_a_large_archive_keeps_the_source_and_leaves_no_file() {
     }
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
     assert_eq!(left_in(&fixture.directory), ["fixture.zip", "saved.zip"]);
+}
+
+#[test]
+fn convert_filenames_reviews_and_applies_every_entry_of_a_large_archive() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = open_large(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    let review = "Preparing filename changes for review… ";
+
+    // Stop ends the review and leaves the document as it was.
+    workspace.begin_filename_review(ReviewPurpose::Conversion, ReviewScope::Archive, &context);
+    wait_for_status(&mut workspace, review);
+    workspace.cancel_filename_review();
+    assert!(workspace.current.is_none());
+    assert!(workspace.filename_review.prepared.is_none());
+    assert!(!workspace.has_staged_edits());
+
+    // The review converts every entry and reports how far it is.
+    workspace.begin_filename_review(ReviewPurpose::Conversion, ReviewScope::Archive, &context);
+    let statuses = statuses_until_done(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(
+        statuses.iter().any(|status| status.starts_with(review)
+            && status.ends_with(&format!(" of {COUNT} entries"))),
+        "{statuses:?}"
+    );
+    let prepared = workspace.filename_review.prepared.clone().unwrap();
+    let PreparedChange::Conversion(plan) = &prepared.change else {
+        panic!("not a conversion");
+    };
+    assert_eq!(plan.conversions.len(), COUNT as usize);
+
+    // Apply checks every entry again and stages each conversion.
+    workspace.apply_filename_review(&context);
+    let statuses = statuses_until_done(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(
+        statuses.iter().any(|status| {
+            status.starts_with("Applying the reviewed filenames… ")
+                && status.ends_with(&format!(" of {COUNT} entries"))
+        }),
+        "{statuses:?}"
+    );
+    assert_eq!(
+        workspace.document.as_ref().unwrap().edits.converted_count(),
+        COUNT as usize
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(left_in(&fixture.directory), ["fixture.zip"]);
+}
+
+/// Every ten-thousandth entry is a macOS metadata file. Its one-byte
+/// payload is not one the cleanup can verify, so the review keeps it.
+fn with_metadata_files(index: u32) -> String {
+    match index % 10_000 {
+        0 => format!("__MACOSX/d{index:07}/._f.txt"),
+        1 => format!("d{index:07}/.DS_Store"),
+        _ => many_entries_name(index),
+    }
+}
+
+#[test]
+fn the_cleanup_review_checks_every_entry_of_a_large_archive_and_stop_ends_it() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = open_large_named(&fixture, &context, with_metadata_files);
+    let original = fs::read(&fixture.path).unwrap();
+    let checking = "Checking metadata artifacts… ";
+
+    workspace.request_cleanup(&context);
+    wait_for_status(&mut workspace, checking);
+    workspace.cancel_worker();
+    finish_job_with_timeout(&mut workspace, LONG);
+    assert!(workspace.cleanup_review.is_none());
+    assert!(!workspace.has_staged_edits());
+
+    workspace.request_cleanup(&context);
+    let statuses = statuses_until_done(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(
+        statuses.iter().any(|status| status.starts_with(checking)
+            && status.ends_with(&format!(" of {COUNT} entries"))),
+        "{statuses:?}"
+    );
+    let plan = &workspace.cleanup_review.as_ref().unwrap().plan;
+    let candidates = (0..COUNT).filter(|index| index % 10_000 < 2).count();
+    assert!(plan.removals.is_empty());
+    assert_eq!(plan.retained_candidates.len(), candidates);
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(left_in(&fixture.directory), ["fixture.zip"]);
 }

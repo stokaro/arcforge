@@ -313,6 +313,67 @@ fn renaming_the_top_folder_of_a_large_archive_saves_with_large_archives() {
 }
 
 #[test]
+fn a_new_zip_can_hold_more_than_32_mib_of_metadata() {
+    let file = TempArchive::new(b"");
+    // 23,000 files whose paths are about 760 bytes: each path is written in
+    // both headers, so the metadata passes 32 MiB with 23 KB of data. Each
+    // component stays under the 255 bytes a file system takes.
+    let inputs = file.directory.join("in");
+    let long = |prefix: String| format!("{prefix}{}", "n".repeat(250 - prefix.len()));
+    for folder in 0..23 {
+        let folder = inputs
+            .join(long(format!("a{folder:02}")))
+            .join(long(String::from("b")));
+        fs::create_dir_all(&folder).unwrap();
+        for index in 0..1000 {
+            fs::write(folder.join(long(format!("{index:04}"))), b"x").unwrap();
+        }
+    }
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(
+        &[inputs],
+        &InputLimits::from(&StreamLimits::default()),
+        &cancel,
+    )
+    .unwrap();
+    let output = file.directory.join("created.zip");
+    // The Standard profile's limits still apply, and none of them is on the
+    // headers' size.
+    create_archive(
+        &plan,
+        &output,
+        &CreateOptions {
+            compression: CreateCompression::Stored,
+            ..CreateOptions::default()
+        },
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let length = fs::metadata(&output).unwrap().len();
+    assert!(length > MIB32 + 23_000, "{length} bytes");
+    // Opening it is the user's and has no metadata limit; background work
+    // keeps its short budget.
+    let created = open_user_started(&output);
+    let files = created
+        .entries
+        .iter()
+        .filter(|entry| !entry.is_directory)
+        .count();
+    assert_eq!(files, 23_000);
+    assert!(matches!(
+        open_archive(
+            &output,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+        ),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+}
+
+#[test]
 fn canceling_user_started_work_leaves_the_source_the_destination_and_no_temporary_file() {
     let file = TempArchive::new(b"");
     let count = 20_000;
