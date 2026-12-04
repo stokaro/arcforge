@@ -534,3 +534,438 @@ fn a_command_leaves_no_session_folder_whether_it_ends_or_is_stopped() {
         );
     }
 }
+
+/// An entry that holds the very archive it is in opens once, as an entry
+/// of a file may hold anything, but the same bytes inside that copy are
+/// refused as a cycle: no chain of `--inner` opens goes round without end.
+/// The private copies are removed either way.
+#[test]
+fn an_entry_that_holds_its_own_archive_is_refused_as_a_cycle() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("itself.zip");
+    let bytes = self_containing_zip();
+    fs::write(&path, &bytes).unwrap();
+    // The entry decodes, CRC-32 checked, to the archive itself.
+    let tested = success(cli("test", &path, &["--json"]));
+    assert_eq!(tested["data"]["report"]["damaged"], 0, "{tested}");
+    let out = fixture.0.join("out");
+    success(extract(&path, &out, &[]));
+    assert_eq!(fs::read(out.join("itself.zip")).unwrap(), bytes);
+
+    let temporary = fixture.0.join("tmp");
+    fs::create_dir(&temporary).unwrap();
+    let inner = |layers: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .arg("list")
+            .arg("--json")
+            .args(layers)
+            .arg("--")
+            .arg(&path)
+            .env("TMPDIR", &temporary)
+            .env("TMP", &temporary)
+            .env("TEMP", &temporary)
+            .output()
+            .unwrap()
+    };
+    let once = success(inner(&["--inner", "0"]));
+    assert_eq!(entry_id(&once, "itself.zip"), 0);
+    let twice = archive_failure(inner(&["--inner", "0", "--inner", "0"]));
+    assert_eq!(twice["data"]["error"]["kind"], "invalid_archive", "{twice}");
+    assert!(
+        twice["data"]["error"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("holds the same bytes as an archive it is inside"),
+        "{twice}"
+    );
+    assert_eq!(twice["data"]["inner"]["index"], 1, "{twice}");
+    assert_eq!(
+        twice["data"]["inner"]["inside"], "itself.zip › itself.zip",
+        "{twice}"
+    );
+    assert_eq!(session_folders(&temporary), Vec::<PathBuf>::new());
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+/// A revision from `list --inner` binds the whole chain: once the
+/// enclosing file changes, even in an entry beside the inner archive, a
+/// command given that revision stops with `source_changed` and writes
+/// nothing.
+#[test]
+fn an_inner_revision_is_stale_once_the_enclosing_file_changes() {
+    let fixture = Fixture::new();
+    let outer = nested_fixture(&fixture);
+    let listing = success(cli("list", &outer, &["--json"]));
+    let inner = entry_id(&listing, "inner.zip").to_string();
+    let nested = success(cli("list", &outer, &["--json", "--inner", &inner]));
+    let revision = nested["data"]["metadata_revision"].as_str().unwrap();
+    let destination = fixture.0.join("out");
+    success(extract(
+        &outer,
+        &destination,
+        &["--inner", &inner, "--metadata-revision", revision],
+    ));
+    fs::remove_dir_all(&destination).unwrap();
+
+    // The same inner archive, beside other notes.
+    let changed = create_zip(
+        &fixture.0,
+        "changed.zip",
+        &[
+            ("notes.txt", b"other notes\n"),
+            ("inner.zip", &fs::read(fixture.0.join("inner.zip")).unwrap()),
+        ],
+    );
+    fs::rename(&changed, &outer).unwrap();
+    assert_eq!(
+        entry_id(&success(cli("list", &outer, &["--json"])), "inner.zip").to_string(),
+        inner
+    );
+    for (command, args) in [
+        ("list", &["--json"][..]),
+        ("info", &["--json"][..]),
+        ("preview", &["--json", "--entry", "0"][..]),
+    ] {
+        let stale = archive_failure(cli(
+            command,
+            &outer,
+            &[args, &["--inner", &inner, "--metadata-revision", revision]].concat(),
+        ));
+        assert_eq!(
+            stale["data"]["error"]["kind"], "source_changed",
+            "{command}"
+        );
+    }
+    let stale = archive_failure(extract(
+        &outer,
+        &destination,
+        &["--inner", &inner, "--metadata-revision", revision],
+    ));
+    assert_eq!(stale["data"]["error"]["kind"], "source_changed");
+    assert!(!destination.exists());
+}
+
+/// `export-entry` reads an inner archive from a private copy made by the
+/// command itself. A view revision taken before the enclosing file
+/// changed no longer names that archive's view, so the export stops with
+/// `source_changed`, writes nothing and leaves no copy behind.
+#[test]
+fn a_stale_view_of_an_inner_archive_exports_nothing() {
+    let fixture = Fixture::new();
+    let outer = nested_fixture(&fixture);
+    let listing = success(cli("list", &outer, &["--json"]));
+    let inner = entry_id(&listing, "inner.zip").to_string();
+    let inventory = success(cli("inventory", &outer, &["--inner", &inner]));
+    let view = inventory["view_revision"].as_str().unwrap().to_owned();
+    let temporary = fixture.0.join("tmp");
+    fs::create_dir(&temporary).unwrap();
+    let export = |output: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(["export-entry", "--inner", &inner, "--entry", "0"])
+            .args(["--view-revision", &view, "--output"])
+            .arg(output)
+            .arg("--")
+            .arg(&outer)
+            .env("TMPDIR", &temporary)
+            .env("TMP", &temporary)
+            .env("TEMP", &temporary)
+            .output()
+            .unwrap()
+    };
+    let current = fixture.0.join("current.txt");
+    let exported = success(export(&current));
+    assert_eq!(exported["data"]["bytes_written"], 10);
+    assert_eq!(fs::read(&current).unwrap(), b"deep data\n");
+
+    let changed = create_zip(
+        &fixture.0,
+        "changed.zip",
+        &[
+            ("notes.txt", b"other notes\n"),
+            ("inner.zip", &fs::read(fixture.0.join("inner.zip")).unwrap()),
+        ],
+    );
+    fs::rename(&changed, &outer).unwrap();
+    let stale_output = fixture.0.join("stale.txt");
+    let stale = archive_failure(export(&stale_output));
+    assert_eq!(stale["data"]["error"]["kind"], "source_changed", "{stale}");
+    assert!(!stale_output.exists());
+    assert_eq!(session_folders(&temporary), Vec::<PathBuf>::new());
+}
+
+/// The bytes of one unit of the Deflate program below: every operation is
+/// exactly this long, so an operation's bytes can be printed as literal
+/// data by another and copied by a third.
+const UNIT: usize = 10;
+
+/// A ZIP whose one entry, `itself.zip`, decodes to the ZIP itself. It is
+/// Russ Cox's Lempel-Ziv quine ("Zip Files All The Way Down", 2010) in
+/// Deflate: a literal prints the bytes after it, a repeat copies the last
+/// bytes printed, and the program prints the local header in front of it,
+/// itself and the central directory after it. The CRC-32 the headers give
+/// is the file's own, reached through four bytes of the archive comment.
+fn self_containing_zip() -> Vec<u8> {
+    const CRC: u32 = 0x0a7c_f0e5;
+    let base = zip_around_its_program(CRC, [0; 4]);
+    let base_crc = crc32(&base);
+    // CRC-32 is linear in the bits it reads: find which bits of the four
+    // free bytes turn the file's CRC-32 into the one its headers give.
+    let mut basis: [Option<(u32, u32)>; 32] = [None; 32];
+    for bit in 0..32 {
+        let mut value =
+            crc32(&zip_around_its_program(CRC, (1_u32 << bit).to_le_bytes())) ^ base_crc;
+        let mut mask = 1_u32 << bit;
+        for top in (0..32).rev() {
+            if value >> top & 1 == 0 {
+                continue;
+            }
+            match basis[top] {
+                Some((known, known_mask)) => {
+                    value ^= known;
+                    mask ^= known_mask;
+                }
+                None => {
+                    basis[top] = Some((value, mask));
+                    break;
+                }
+            }
+        }
+    }
+    let (mut wanted, mut free) = (base_crc ^ CRC, 0_u32);
+    for top in (0..32).rev() {
+        if wanted >> top & 1 == 1 {
+            let (known, known_mask) = basis[top].expect("the free bytes reach every CRC-32");
+            wanted ^= known;
+            free ^= known_mask;
+        }
+    }
+    let bytes = zip_around_its_program(CRC, free.to_le_bytes());
+    assert_eq!(crc32(&bytes), CRC);
+    bytes
+}
+
+/// The ZIP whose headers give `crc`, with `free` as the last four bytes of
+/// its comment.
+fn zip_around_its_program(crc: u32, free: [u8; 4]) -> Vec<u8> {
+    const NAME: &[u8] = b"itself.zip";
+    // Both lengths are whole units: 40 and 90 bytes.
+    const COMMENT: usize = 12;
+    let prefix_units = (30 + NAME.len()) / UNIT;
+    let suffix_units = (46 + NAME.len() + 22 + COMMENT) / UNIT;
+    assert_eq!((30 + NAME.len()) % UNIT, 0);
+    assert_eq!((46 + NAME.len() + 22 + COMMENT) % UNIT, 0);
+    let program_length =
+        quine_program(&vec![0; prefix_units * UNIT], &vec![0; suffix_units * UNIT]).len();
+    let total = (prefix_units + suffix_units) * UNIT + program_length;
+    let (program, total) = (
+        u32::try_from(program_length).unwrap(),
+        u32::try_from(total).unwrap(),
+    );
+    let mut local = 0x0403_4b50_u32.to_le_bytes().to_vec();
+    for field in [20_u16, 0, 8, 0, 0x21] {
+        local.extend(field.to_le_bytes());
+    }
+    for field in [crc, program, total] {
+        local.extend(field.to_le_bytes());
+    }
+    for field in [NAME.len() as u16, 0] {
+        local.extend(field.to_le_bytes());
+    }
+    local.extend(NAME);
+    let mut suffix = Vec::new();
+    suffix.extend(0x0201_4b50_u32.to_le_bytes());
+    for field in [20_u16, 20, 0, 8, 0, 0x21] {
+        suffix.extend(field.to_le_bytes());
+    }
+    for field in [crc, program, total] {
+        suffix.extend(field.to_le_bytes());
+    }
+    for field in [NAME.len() as u16, 0, 0, 0, 0] {
+        suffix.extend(field.to_le_bytes());
+    }
+    for field in [0_u32, 0] {
+        suffix.extend(field.to_le_bytes());
+    }
+    suffix.extend(NAME);
+    let directory = suffix.len() as u32;
+    suffix.extend(0x0605_4b50_u32.to_le_bytes());
+    for field in [0_u16, 0, 1, 1] {
+        suffix.extend(field.to_le_bytes());
+    }
+    suffix.extend(directory.to_le_bytes());
+    suffix.extend((local.len() as u32 + program).to_le_bytes());
+    suffix.extend((COMMENT as u16).to_le_bytes());
+    suffix.extend(b"ArcForge");
+    suffix.extend(free);
+    let mut zip = local.clone();
+    zip.extend(quine_program(&local, &suffix));
+    zip.extend(&suffix);
+    assert_eq!(zip.len() as u32, total);
+    zip
+}
+
+/// The Deflate program that prints `prefix`, itself and `suffix`, each a
+/// whole number of units. `L(n)` prints the `n` units after it and `R(n)`
+/// copies the last `n` units printed.
+fn quine_program(prefix: &[u8], suffix: &[u8]) -> Vec<u8> {
+    let (p, s) = (prefix.len() / UNIT, suffix.len() / UNIT);
+    let literal = |units: usize| deflate_literal(units);
+    let repeat = |units: usize| deflate_repeat(units, units == s + 1);
+    let mut program = Vec::new();
+    let mut put = |parts: &[&[u8]]| parts.iter().for_each(|part| program.extend(*part));
+    put(&[&literal(p + 1), prefix, &literal(p + 1)]);
+    put(&[&repeat(p + 1)]);
+    put(&[&literal(1), &repeat(p + 1)]);
+    put(&[&literal(1), &literal(1)]);
+    put(&[
+        &literal(4),
+        &repeat(p + 1),
+        &literal(1),
+        &literal(1),
+        &literal(4),
+    ]);
+    put(&[&repeat(4)]);
+    put(&[
+        &literal(4),
+        &repeat(4),
+        &literal(4),
+        &repeat(4),
+        &literal(4),
+    ]);
+    put(&[&repeat(4)]);
+    put(&[
+        &literal(4),
+        &repeat(4),
+        &literal(0),
+        &literal(0),
+        &literal(s + 1),
+    ]);
+    put(&[&repeat(4)]);
+    put(&[&literal(0), &literal(0)]);
+    put(&[&literal(s + 1), &repeat(s + 1), suffix]);
+    put(&[&repeat(s + 1)]);
+    program
+}
+
+/// `L(units)`: four empty blocks of fixed codes, which only fill the
+/// unit, then the header of a stored block of `units` units.
+fn deflate_literal(units: usize) -> Vec<u8> {
+    let mut bits = Bits::default();
+    for _ in 0..4 {
+        bits.empty_fixed_block();
+    }
+    bits.stored_header(u16::try_from(units * UNIT).unwrap(), false);
+    let bytes = bits.bytes();
+    assert_eq!(bytes.len(), UNIT);
+    bytes
+}
+
+/// `R(units)`: a block of fixed codes that copies `units` units from as
+/// far back, empty blocks to fill the unit, and an empty stored block that
+/// ends it on a byte; the last one ends the stream.
+fn deflate_repeat(units: usize, last: bool) -> Vec<u8> {
+    let length = u32::try_from(units * UNIT).unwrap();
+    (0..4)
+        .map(|fill| {
+            let mut bits = Bits::default();
+            bits.number(0, 1);
+            bits.number(1, 2);
+            bits.copy(length, length);
+            bits.code(0, 7);
+            for _ in 0..fill {
+                bits.empty_fixed_block();
+            }
+            bits.stored_header(0, last);
+            bits.bytes()
+        })
+        .find(|bytes| bytes.len() == UNIT)
+        .expect("a repeat fits one unit")
+}
+
+/// Deflate bits, packed from the low bit of each byte.
+#[derive(Default)]
+struct Bits(Vec<bool>);
+
+impl Bits {
+    /// `count` bits of `value`, low bit first, as Deflate stores numbers.
+    fn number(&mut self, value: u32, count: u32) {
+        self.0.extend((0..count).map(|bit| value >> bit & 1 == 1));
+    }
+
+    /// A Huffman code of `count` bits, high bit first.
+    fn code(&mut self, value: u32, count: u32) {
+        self.0
+            .extend((0..count).rev().map(|bit| value >> bit & 1 == 1));
+    }
+
+    fn empty_fixed_block(&mut self) {
+        self.number(0, 1);
+        self.number(1, 2);
+        self.code(0, 7);
+    }
+
+    fn stored_header(&mut self, length: u16, last: bool) {
+        self.number(u32::from(last), 1);
+        self.number(0, 2);
+        while !self.0.len().is_multiple_of(8) {
+            self.0.push(false);
+        }
+        self.number(length.into(), 16);
+        self.number((!length).into(), 16);
+    }
+
+    /// A copy of `length` bytes from `distance` back, in fixed codes.
+    fn copy(&mut self, length: u32, distance: u32) {
+        const LENGTHS: [u32; 28] = [
+            3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99,
+            115, 131, 163, 195, 227,
+        ];
+        const LENGTH_EXTRA: [u32; 28] = [
+            0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5,
+        ];
+        const DISTANCES: [u32; 16] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193];
+        const DISTANCE_EXTRA: [u32; 16] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6];
+        assert!((3..258).contains(&length) && (1..257).contains(&distance));
+        let index = LENGTHS.iter().rposition(|&base| base <= length).unwrap();
+        let symbol = 257 + index as u32;
+        if symbol < 280 {
+            self.code(symbol - 256, 7);
+        } else {
+            self.code(0xc0 + symbol - 280, 8);
+        }
+        self.number(length - LENGTHS[index], LENGTH_EXTRA[index]);
+        let index = DISTANCES
+            .iter()
+            .rposition(|&base| base <= distance)
+            .unwrap();
+        self.code(index as u32, 5);
+        self.number(distance - DISTANCES[index], DISTANCE_EXTRA[index]);
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        assert_eq!(self.0.len() % 8, 0);
+        self.0
+            .chunks(8)
+            .map(|byte| {
+                byte.iter()
+                    .enumerate()
+                    .fold(0, |value, (bit, &set)| value | u8::from(set) << bit)
+            })
+            .collect()
+    }
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0_u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                crc >> 1 ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
