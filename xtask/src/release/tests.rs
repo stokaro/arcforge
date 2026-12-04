@@ -496,9 +496,9 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
     let doctor = json!({"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":4,
+        "archive_provider_count":5,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
-            "brotli","lzip","compress","rar","7z"],
+            "brotli","lzip","compress","rar","7z","tar-ustar","tar-pax","tar-gnu"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","test","add_files","hash"],
@@ -520,6 +520,12 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
             "operations":["list","info","preview","create","extract","test","hash"],
             "extraction_compression":["stored","lzma","lzma2"],
             "write":true,
+        }, {
+            "name":"tar-rs",
+            "operations":["list","info","preview","reinterpret_names","create","extract","delete",
+                "rename","test","hash"],
+            "write":true,
+            "encrypted_content":false,
         }],
     }});
     validate_smoke_output(2, &serde_json::to_vec(&doctor)?)?;
@@ -556,6 +562,14 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
     let mut not_decrypting = doctor.clone();
     not_decrypting["data"]["providers"][2]["encrypted_content"] = json!(false);
     assert!(validate_smoke_output(2, &serde_json::to_vec(&not_decrypting)?).is_err());
+    // A build without the TAR provider fails.
+    let mut without_tar = doctor.clone();
+    without_tar["data"]["archive_provider_count"] = json!(4);
+    without_tar["data"]["providers"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(4);
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&without_tar)?).is_err());
     let mut zip_only = doctor.clone();
     zip_only["data"]["archive_provider_count"] = json!(1);
     zip_only["data"]["supported_archive_formats"] = json!(["zip", "zip64"]);

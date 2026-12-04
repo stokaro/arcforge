@@ -2860,6 +2860,7 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
                         "Store",
                         "RAR Archive…",
                         "7z Archive…",
+                        "TAR Archive…",
                         "Single-File Formats…"
                     ])
         }
