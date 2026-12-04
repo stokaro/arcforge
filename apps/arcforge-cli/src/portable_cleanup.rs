@@ -40,6 +40,8 @@ struct Request {
     action: Action,
     expected_rewrite: Option<String>,
     json: bool,
+    /// No limit unless a script sets one with the open limit options.
+    open_limits: ArchiveLimits,
 }
 
 pub(super) fn run(args: &[OsString]) -> Output {
@@ -49,11 +51,10 @@ pub(super) fn run(args: &[OsString]) -> Output {
     };
     let cancel = CancellationToken::new();
     let limits = StreamLimits::default();
-    // The user ran the command, so opening has no limit.
     let snapshot = match open_archive(
         &request.path,
         &FilenamePolicy::default(),
-        &ArchiveLimits::user_started(),
+        &request.open_limits,
         &cancel,
     ) {
         Ok(snapshot) => snapshot,
@@ -196,6 +197,9 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut in_place = false;
     let mut preview = false;
     let mut json = false;
+    // The user ran the command, so opening has no limit unless a script
+    // sets one.
+    let mut open_limits = ArchiveLimits::user_started();
     let mut seen = BTreeSet::new();
     while let Some(argument) = args.next() {
         if argument == "--" {
@@ -245,6 +249,18 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                         .ok_or("--expect-rewrite requires a review ID")?,
                 )?);
             }
+            "--max-entries" | "--max-read-bytes" | "--time-limit-seconds" => {
+                let number = value()?
+                    .to_str()
+                    .and_then(|text| text.parse::<u64>().ok())
+                    .filter(|&number| number > 0)
+                    .ok_or_else(|| format!("{flag} must be a positive integer"))?;
+                match flag {
+                    "--max-entries" => open_limits.max_entries = number,
+                    "--max-read-bytes" => open_limits.max_read_bytes = number,
+                    _ => open_limits.operation_timeout = std::time::Duration::from_secs(number),
+                }
+            }
             _ => return Err(format!("unknown portable-cleanup option {flag:?}")),
         }
     }
@@ -273,5 +289,6 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         action,
         expected_rewrite,
         json,
+        open_limits,
     })
 }

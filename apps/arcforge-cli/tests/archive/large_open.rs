@@ -48,3 +48,64 @@ fn list_opens_an_archive_over_the_background_budget_unless_a_script_sets_a_limit
     let refused = cli("list", &path, &["--max-entry-bytes", "1"]);
     assert_eq!(refused.status.code(), Some(2));
 }
+
+#[test]
+fn every_command_that_opens_an_archive_accepts_the_open_limits() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("two.zip");
+    write_many_entries(&path, 2, 0).unwrap();
+    let listing = fixture.0.join("listing.csv");
+    let listing = listing.to_str().unwrap();
+    let commands: [(&str, &[&str]); 8] = [
+        ("test", &["--json"]),
+        ("hash", &["--json"]),
+        ("preview", &["--json", "--entry", "0"]),
+        ("inventory", &[]),
+        ("filename-preview", &["--json"]),
+        (
+            "export-listing",
+            &["--json", "--format", "csv", "--output", listing],
+        ),
+        ("list", &["--json"]),
+        ("portable-cleanup", &["--json", "--dry-run"]),
+    ];
+    for (command, args) in commands {
+        // A limit the archive is over refuses the open, not the option.
+        let limited = cli(command, &path, &[args, &["--max-entries", "1"]].concat());
+        assert_eq!(
+            limited.status.code(),
+            Some(4),
+            "{command}: {}",
+            String::from_utf8_lossy(&limited.stderr)
+        );
+        let error: Value = serde_json::from_slice(&limited.stderr).unwrap();
+        assert_eq!(
+            error["data"]["error"]["kind"], "limit_exceeded",
+            "{command}"
+        );
+        let _ = fs::remove_file(listing);
+        // Generous limits let it run.
+        let bounded = cli(
+            command,
+            &path,
+            &[
+                args,
+                &[
+                    "--max-entries",
+                    "10",
+                    "--max-read-bytes",
+                    "100000000",
+                    "--time-limit-seconds",
+                    "600",
+                ],
+            ]
+            .concat(),
+        );
+        assert!(
+            bounded.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&bounded.stderr)
+        );
+        let _ = fs::remove_file(listing);
+    }
+}

@@ -114,7 +114,8 @@ Options:
                              sync makes FOLDER match one disk folder, deleting what it lacks
   --skip-problems            Create or update using the inputs without problems
   --size classic|auto        create: require classic ZIP or allow ZIP64 (default: auto)
-  --max-entries N            Maximum entries processed (create, edit, extract, export-entry)
+  --max-entries N            Maximum entries opened, and processed by create, edit,
+                             extract and export-entry
   --max-entry-bytes N        Maximum uncompressed bytes per entry (create, edit, extract,
                              export-entry; extract and export-entry have no limit by default)
   --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, extract, export-entry)
@@ -122,9 +123,9 @@ Options:
   --time-limit-seconds N     Cooperative deadline (create, edit, extract, export-entry)
                              A RAR edit has no limit, and the five options above do
                              not apply to it. Opening an archive has no entry, size,
-                             read or time limit; --max-entries, --max-read-bytes and
-                             --time-limit-seconds also bound the open, and list and
-                             info accept them for that
+                             read or time limit unless one of these sets it; every
+                             command that opens an archive accepts --max-entries,
+                             --max-read-bytes and --time-limit-seconds
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment); a RAR 1.5
                              to 4 comment takes ASCII only
@@ -388,8 +389,8 @@ const STREAM_LIMIT_OPTIONS: [&str; 5] = [
     "--time-limit-seconds",
 ];
 
-/// The limit options that also bound opening the archive, and that `list`
-/// and `info` accept for that alone.
+/// The limit options that bound opening the archive, which every command
+/// that opens one accepts.
 const OPEN_LIMIT_OPTIONS: [&str; 3] = ["--max-entries", "--max-read-bytes", "--time-limit-seconds"];
 
 fn set_stream_limit(limits: &mut StreamLimits, flag: &str, value: &OsStr) -> Result<(), String> {
@@ -843,12 +844,11 @@ fn archive_options(
             | ArchiveOperation::ConvertFilenames
             | ArchiveOperation::Update
     );
-    let lists = matches!(operation, ArchiveOperation::List | ArchiveOperation::Info);
     if !saves
         && !user_started
-        && let Some(option) = STREAM_LIMIT_OPTIONS.iter().find(|option| {
-            seen.contains(**option) && !(lists && OPEN_LIMIT_OPTIONS.contains(option))
-        })
+        && let Some(option) = STREAM_LIMIT_OPTIONS
+            .iter()
+            .find(|option| seen.contains(**option) && !OPEN_LIMIT_OPTIONS.contains(option))
     {
         return Err(format!(
             "{option} is an archive creation, editing, extraction or entry export option"
