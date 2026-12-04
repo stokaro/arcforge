@@ -498,7 +498,7 @@ impl ArchiveWorkspace {
         }
         *requested = true;
         self.status = if self.testing.hash_entry.is_some() {
-            "Cancellation requested; waiting for SHA-256 to stop…"
+            "Cancellation requested. Waiting for SHA-256 to stop…"
         } else {
             "Cancellation requested; waiting for the test to stop…"
         }
