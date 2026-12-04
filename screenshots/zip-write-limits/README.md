@@ -1,5 +1,10 @@
 # ZIP write limits
 
+Scenes 01–05 predate PR #488, when Standard was the default profile. Since
+that PR a ZIP write has no limits until the user picks a profile;
+[scenes 08 and 09](#no-limits-by-default) show that default on macOS 26,
+Windows and Linux.
+
 Scenes 01–04 use application source commit `428c34927d8dc93005c5cc8bf411a69caceb412b`,
 Rust 1.100.1 and the locked dependencies. Scene 05 uses `0f6227cbf7defe095e1ddc70e902ba54d81e1d20`.
 Linux x86-64 ran Debian 12 with
@@ -107,3 +112,80 @@ checksum and preview inactive. The light and dark clipping checks passed at
 in the outline. The Linux write-limit scenes above have separate coverage.
 
 [#245](https://github.com/stokaro/arcforge/issues/245)
+
+## No Limits by default
+
+Since PR #488 a ZIP save and a ZIP create run with no entry, size, read or
+time limit unless the user picks Standard or Large Archives in ZIP Write
+Limits or passes `--zip-write-limits`; an explicit earlier choice is kept.
+The disk keeps its free-space reserve, and Stop ends the write. The
+[contract](../../docs/zip-browser.md#zip-write-limits) lists the budgets.
+Scenes 64 and 48 of the native capture sequence show the default with the
+capture's fresh settings.
+
+Scene 64: with the original `workspace-demo.zip` outline open, ZIP Write
+Limits… presents the system dialog. Its readiness record holds the text and
+the two actions, Use Standard and Use Large Archives, and the harness answers
+Cancel. Scene 48: the harness passes a synthetic `Agenda.txt` to the
+production drop handler, waits for the disk scan and captures the owned Add
+and Replace review, which still reports No Limits after the canceled dialog.
+The harness cancels it, and scene 49 checks that the outline and the staged
+changes are unchanged. The driver verifies the ZIP bytes throughout.
+`workspace-demo.zip` comes from `scripts/generate_ui_fixture.py --images`
+(SHA-256 `eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e`).
+
+All three platforms come from one CI run, 47432192990, on PR merge snapshot
+`88a279419088650331df1a1ff7c5f8e48a6a61bc` at head `85169a5`, with no local
+changes, built with the pinned Rust 1.100.1 toolchain, locked dependencies and
+the `native-capture` debug build. That head differs from the PR #488 head
+`32a3831` only in a Windows CI script and in the text of the alert for private
+folders that a crashed session left, which no scene here shows. Both scenes
+are in the light appearance at 1×. The PNGs are the unaltered artifact files.
+
+macOS 26.7.2 (25G332) on Apple Silicon, GitHub image macos-26-arm64
+20261130.0538.1, with the runner desktop set to 1600 × 1200. Both PNGs are
+the visible screen region of the AppKit sheet, which CoreGraphics identified
+with its owner window.
+[macOS 26 capture manifest and original frames](https://github.com/stokaro/arcforge/actions/runs/47432192990/artifacts/15894986203)
+
+| Scene | What to verify |
+| --- | --- |
+| [08 No Limits](aarch64-apple-darwin/08-no-limits.png) | The 260 × 420 sheet is titled ZIP Write Limits. It reads Active · No Limits · no entry, size, read or time limit. The disk keeps its free-space reserve, and Stop ends the write., then Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100,000 entries., Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries. and Applies to New Archive, Add and Replace, and Save. Use Standard is the default with the accent fill, followed by Use Large Archives and Cancel. All text fits. |
+| [09 Add review](aarch64-apple-darwin/09-add-review.png) | The 492 × 338 sheet is titled Add and Replace and reads Archive folder · Archive root, 1 added, 0 replaced, 0 kept, 0 removed, 0 skipped., ZIP write limits · No Limits and Save writes the staged changes to the archive., then the metadata note. The read-only list shows Add · Agenda.txt · Modification time 1970-01-01 00:16:40 UTC only · Disk mode 1644 · ZIP mode 0644. Stage Changes is the default, followed by Cancel. |
+
+Windows Server 2025 build 26100.33828, GitHub image win25-vs2026
+20261129.326.1, 96 DPI at 1× scale, with Mesa 26.3.1 llvmpipe software
+OpenGL. Both PNGs are desktop copies (`CopyFromScreen`) of the foreground
+TaskDialog with its native frame; UI Automation read each button's label and
+ID, and the observer pressed the verified Cancel button.
+[Windows x86-64 capture manifest and original frames](https://github.com/stokaro/arcforge/actions/runs/47432192990/artifacts/15895578754)
+
+| Scene | What to verify |
+| --- | --- |
+| [08 No Limits](x86_64-pc-windows-msvc/08-no-limits.png) | The 368 × 284 TaskDialog has no icon, the main instruction ZIP Write Limits and the same text. Use Standard (default), Use Large Archives and Cancel share one row. |
+| [09 Add review](x86_64-pc-windows-msvc/09-add-review.png) | The 385 × 284 TaskDialog shows the same summary with ZIP write limits · No Limits. The entry line ends Disk read-only flag is set · ZIP mode 0444, as Windows reports the harness's input. Stage Changes (default) and Cancel follow. |
+
+Ubuntu 24.04 x86-64, GitHub image ubuntu24 20261129.29.1, with Xvfb, Openbox
+3.6.1, an isolated D-Bus, Mesa software OpenGL and the libadwaita 1.5 dialogs
+of `arcforge-alert-gtk`. Both PNGs are X11 captures of the dialog window
+without an Openbox frame, since libadwaita draws its own decorations. The
+observer checked that each dialog was transient for the ArcForge window and
+closed it with `WM_DELETE_WINDOW`, which ArcForge reads as Cancel.
+[Linux x86-64 capture manifest and original frames](https://github.com/stokaro/arcforge/actions/runs/47432192990/artifacts/15895190646)
+
+| Scene | What to verify |
+| --- | --- |
+| [08 No Limits](x86_64-unknown-linux-gnu/08-no-limits.png) | The 528 × 306 dialog has the heading ZIP Write Limits over the centered text. Cancel, Use Large Archives and Use Standard read from left to right, the last in the suggested style. |
+| [09 Add review](x86_64-unknown-linux-gnu/09-add-review.png) | The 382 × 357 dialog has the heading Add and Replace over the centered summary, the metadata note and the entry line, which wraps over three lines. Cancel and Stage Changes (suggested) follow. |
+
+The Windows 11 ARM64 dialogs were not in the foreground and were rendered with
+`PrintWindow`; the Linux ARM64 dialogs are pixel-identical to x64. Neither is
+committed.
+
+Review: each platform uses its own dialog and button order, and every text
+fits at 1×. The review names the active profile, so the user can see that the
+write has no limits before staging. The default button of the ZIP Write
+Limits dialog is Use Standard, so Return adds limits; Cancel keeps No Limits.
+The entry count is grouped, 100,000, like the other numbers ArcForge shows.
+Known gaps: the AppKit sheets show no icon. Windows covers Windows Server 2025
+at 96 DPI only, and Linux covers Openbox on X11 only.
