@@ -76,9 +76,14 @@ the individual crates, modifications, and embedded asset licenses.
 [`vendor/sevenz-rust2`](vendor/sevenz-rust2/) contains the published
 [`sevenz-rust2` 0.27.0](https://crates.io/crates/sevenz-rust2/0.27.0) source
 from [upstream commit `f4f532c`](https://github.com/hasenbanck/sevenz-rust2/tree/f4f532cc68d720235f2399a70af17e6ff704a682).
-The only source change is a read-only accessor for a coder's input stream
-count in [`src/block.rs`](vendor/sevenz-rust2/src/block.rs). ArcForge uses
-it to validate a linear decoder chain before dispatch. The
+ArcForge adds a read-only accessor for a coder's input stream count in
+[`src/block.rs`](vendor/sevenz-rust2/src/block.rs) to validate a linear
+decoder chain before dispatch. The optional AES code in
+[`src/encryption/aes.rs`](vendor/sevenz-rust2/src/encryption/aes.rs) borrows
+the salt directly from coder properties, constructs a zero-padded IV from
+the stored bytes, and generates a temporary password in codec tests.
+ArcForge builds this dependency with the `compress` feature and leaves the
+AES feature disabled. The
 [upstream Apache-2.0 license](vendor/sevenz-rust2/LICENSE) is unchanged and
 the [dependency source notices](licenses/dependency-source-notices.md)
 include its full text for binary distribution.

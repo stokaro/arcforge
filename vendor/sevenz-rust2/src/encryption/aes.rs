@@ -151,10 +151,9 @@ fn get_aes_key(properties: &[u8], password: &[u8]) -> Result<([u8; 32], [u8; 16]
     if 2 + salt_size + iv_size > properties.len() {
         return Err(crate::Error::other("Salt size + IV size too long"));
     }
-    let mut salt = vec![0u8; salt_size];
-    salt.copy_from_slice(&properties[2..(2 + salt_size)]);
-    let mut iv = [0u8; 16];
-    iv[0..iv_size].copy_from_slice(&properties[(2 + salt_size)..(2 + salt_size + iv_size)]);
+    let (salt, iv_bytes) = properties[2..2 + salt_size + iv_size].split_at(salt_size);
+    // 7z stores only the prefix of a short IV in the coder properties.
+    let iv = std::array::from_fn(|index| iv_bytes.get(index).copied().unwrap_or_default());
     if password.is_empty() {
         return Err(crate::Error::PasswordRequired);
     }
@@ -163,7 +162,7 @@ fn get_aes_key(properties: &[u8], password: &[u8]) -> Result<([u8; 32], [u8; 16]
         // truncated to fit). `salt_size` is at most 16, so copy only that prefix.
         // `aes_key.copy_from_slice(&salt)` would panic on the 32-vs-<=16 length mismatch.
         let mut aes_key = [0u8; 32];
-        aes_key[..salt_size].copy_from_slice(&salt[..salt_size]);
+        aes_key[..salt_size].copy_from_slice(salt);
         let n = password.len().min(aes_key.len() - salt_size);
         aes_key[salt_size..n + salt_size].copy_from_slice(&password[0..n]);
         aes_key
@@ -176,7 +175,7 @@ fn get_aes_key(properties: &[u8], password: &[u8]) -> Result<([u8; 32], [u8; 16]
                 "AES num_cycles_power exceeds the supported maximum",
             ));
         }
-        derive_key_cached(num_cycles_power, &salt, password)
+        derive_key_cached(num_cycles_power, salt, password)
     };
     Ok((aes_key, iv))
 }
@@ -454,10 +453,26 @@ mod tests {
         }
     }
 
+    fn test_password() -> Password {
+        let random = getrandom::u64().expect("generate a test passphrase");
+        Password::from(format!("{random:016x}").as_str())
+    }
+
+    #[test]
+    fn short_archive_iv_retains_its_prefix_and_zero_padding() {
+        let password = test_password();
+        let properties = [0x3f, 0x12, 0x29, 0x48, 0x61];
+        let (key, iv) = get_aes_key(&properties, password.as_slice()).unwrap();
+
+        assert_eq!(key[0], properties[2]);
+        assert_eq!(&iv[..2], &properties[3..]);
+        assert!(iv[2..].iter().all(|&byte| byte == 0));
+    }
+
     fn encode(original: &[u8]) -> (Vec<u8>, AesEncoderOptions, Password) {
         let mut encoded = vec![];
         let writer = Cursor::new(&mut encoded);
-        let password: Password = "1234".into();
+        let password = test_password();
         let options = AesEncoderOptions::new(password.clone());
         let mut enc = Aes256Sha256Encoder::new(writer, &options).unwrap();
         enc.write_all(original).expect("encode data");
