@@ -27,7 +27,13 @@ def commits(trace, target):
             continue
         kind, ident, request, args = event.groups()
         objects = dict(OBJECT.findall(args))
-        if request == "get_viewport" and "wp_viewport" in objects:
+        if request == "create_surface" and objects.get("wl_surface") == target:
+            # Wayland can reuse an object ID after destroying its surface.
+            # Keep only the commits from the current lifetime of this ID.
+            destination = buffer = None
+            attached = False
+            commits.clear()
+        elif request == "get_viewport" and "wp_viewport" in objects:
             viewports[objects["wp_viewport"]] = objects["wl_surface"]
         elif request == "create_buffer" and "wl_buffer" in objects:
             buffers[objects["wl_buffer"]] = [int(value) for value in args.split(", ")[2:4]]
