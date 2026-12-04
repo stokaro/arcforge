@@ -61,6 +61,13 @@ public static class ArcForgeOpenScroll
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out NativeRect bounds);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, ref Input input, int size);
@@ -193,6 +200,58 @@ public static class ArcForgeOpenScroll
         Move(window, new Point(frame.Left + frame.Width / 2, frame.Top + 8));
     }
 
+    static bool IsOwnedPicker(IntPtr window, IntPtr owner, uint pid)
+    {
+        if (window == IntPtr.Zero || !IsWindowVisible(window) || Title(window) != "Open archive" ||
+            GetWindowThreadProcessId(window, out uint windowPid) == 0 || windowPid != pid ||
+            GetWindow(window, 4) != owner)
+            return false;
+        var name = new StringBuilder(32);
+        return GetClassName(window, name, name.Capacity) != 0 && name.ToString() == "#32770";
+    }
+
+    public static void ClickNativeCancel(IntPtr owner, string output)
+    {
+        GetWindowThreadProcessId(owner, out uint pid);
+        var wait = Stopwatch.StartNew();
+        while (wait.ElapsedMilliseconds < 10000)
+        {
+            var dialog = GetForegroundWindow();
+            if (IsOwnedPicker(dialog, owner, pid))
+            {
+                var cancel = GetDlgItem(dialog, 2);
+                if (cancel != IntPtr.Zero && IsWindowVisible(cancel) && IsWindowEnabled(cancel) &&
+                    GetWindowRect(cancel, out NativeRect box))
+                {
+                    var point = new Point((box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2);
+                    // Wait for the dialog to occupy its final composed bounds and
+                    // later verify the Cancel control is under the pointer.
+                    var frame = Frame(dialog);
+                    Thread.Sleep(350);
+                    if (GetForegroundWindow() != dialog || !IsOwnedPicker(dialog, owner, pid) ||
+                        Frame(dialog) != frame || WindowFromPoint(point) != cancel ||
+                        DwmFlush() != 0)
+                        throw new InvalidOperationException("The verified native Cancel target moved or lost foreground.");
+                    using (var bitmap = new Bitmap(frame.Width, frame.Height, PixelFormat.Format24bppRgb))
+                    using (var graphics = Graphics.FromImage(bitmap))
+                    {
+                        graphics.CopyFromScreen(frame.Location, Point.Empty, frame.Size, CopyPixelOperation.SourceCopy);
+                        bitmap.Save(output, ImageFormat.Png);
+                    }
+                    if (!SetCursorPos(point.X, point.Y) || !GetCursorPos(out Point actual) || actual != point ||
+                        WindowFromPoint(point) != cancel || GetForegroundWindow() != dialog)
+                        throw new InvalidOperationException("The pointer did not land on the verified native Cancel button.");
+                    Mouse(0x0002);
+                    try { Thread.Sleep(60); }
+                    finally { Mouse(0x0004); }
+                    return;
+                }
+            }
+            Thread.Sleep(65);
+        }
+        throw new TimeoutException("The foreground owned picker never exposed its native Cancel button.");
+    }
+
     public static void OpenPicker(IntPtr window)
     {
         var condition = new AndCondition(
@@ -215,8 +274,12 @@ public static class ArcForgeOpenScroll
                         var frame = Frame(window);
                         Move(window, new Point(frame.Left + frame.Width / 2, frame.Top + 8));
                         Thread.Sleep(65);
-                        Move(window, new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2)));
+                        var point = new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
+                        Move(window, point);
                         Thread.Sleep(65);
+                        if (!GetCursorPos(out Point actual) || actual != point || GetForegroundWindow() != window ||
+                            GetAncestor(WindowFromPoint(point), 2) != window)
+                            throw new InvalidOperationException("The Open toolbar click did not target the foreground owner.");
                         Mouse(0x0002);
                         try { Thread.Sleep(60); }
                         finally { Mouse(0x0004); }
@@ -251,17 +314,17 @@ public static class ArcForgeOpenScroll
 }
 '@
 
-function Invoke-VerifiedPicker($Action, $Capture) {
+function Invoke-VerifiedPickerOpen($Capture) {
     $Helper = Join-Path $PSScriptRoot 'capture_windows_dialog.ps1'
     $CapturePath = Join-Path $Output $Capture
     $Receipt = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File $Helper -AppProcessId $App.Id `
-        -Title 'Open archive' -Kind open-panel -ArchiveAction $Action -Output $CapturePath
-    if ($LASTEXITCODE -ne 0) { throw "The native Open picker failed during $Action." }
+        -Title 'Open archive' -Kind open-panel -ArchiveAction Open -Output $CapturePath
+    if ($LASTEXITCODE -ne 0) { throw 'The native picker could not confirm the replacement archive.' }
     $Native = $Receipt | ConvertFrom-Json
     if (-not $Native.ownership_verified -or -not $Native.dialog_was_foreground -or
         $Native.parent_window_id -ne $Window.ToInt64() -or -not $Native.cancellation.window_closed -or
-        ($Action -eq 'Open' -and $Native.selected_fixture -ne 'Second.zip')) {
-        throw "The native Open picker receipt did not establish $Action under the verified owner."
+        $Native.selected_fixture -ne 'Second.zip') {
+        throw 'The native picker receipt did not establish Open under the verified owner.'
     }
     $Receipt | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($CapturePath, '.json')) -Encoding utf8
 }
@@ -284,7 +347,7 @@ $Report = [ordered]@{
     status = 'failed'
     source_commit = $env:GITHUB_SHA
     os_version = [Environment]::OSVersion.Version.ToString()
-    input = 'SendInput wheel and toolbar click, verified native picker commands'
+    input = 'SendInput wheel, toolbar clicks and native Cancel click, verified native picker Open command'
     observation = 'Windows UI Automation and DWM workspace captures'
 }
 try {
@@ -305,7 +368,7 @@ try {
     $Report.row_y_before_cancel = $Scrolled.FirstY
     [ArcForgeOpenScroll]::Capture($Window, (Join-Path $Output '01-scrolled-original.png'))
     [ArcForgeOpenScroll]::OpenPicker($Window)
-    Invoke-VerifiedPicker Cancel '02-open-picker-before-cancel.png'
+    [ArcForgeOpenScroll]::ClickNativeCancel($Window, (Join-Path $Output '02-open-picker-before-cancel.png'))
     $Canceled = [ArcForgeOpenScroll]::WaitForRows($Window, 'Original.zip - ArcForge', $Scrolled.First)
     if ($Canceled.FirstY -ne $Scrolled.FirstY) { throw 'Cancel shifted the first visible row.' }
     $Report.row_after_cancel = $Canceled.First
@@ -313,7 +376,7 @@ try {
     [ArcForgeOpenScroll]::Capture($Window, (Join-Path $Output '03-cancel-keeps-position.png'))
 
     [ArcForgeOpenScroll]::OpenPicker($Window)
-    Invoke-VerifiedPicker Open '04-open-picker-before-open.png'
+    Invoke-VerifiedPickerOpen '04-open-picker-before-open.png'
     $Opened = [ArcForgeOpenScroll]::WaitForRows($Window, 'Second.zip - ArcForge', 0)
     if ($Opened.FirstY -ne $Initial.FirstY) { throw 'The first row of the new archive did not start at the top.' }
     $Report.row_after_open = $Opened.First

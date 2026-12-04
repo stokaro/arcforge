@@ -31,8 +31,42 @@ xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -nolisten tcp' \
     ' sh /path/to/arcforge /path/to/new-output 58e68524a35418985972eff9d7ad2db32aa6b23c
 ```
 
-## Windows replay
+## Windows Server 2025 x64
 
-The [Windows replay](../../scripts/check_windows_archive_open_scroll.ps1) runs on the hosted Windows desktop in CI. It uses a real wheel gesture and clicks the Open toolbar button. The owned system picker receives Cancel or an Open command with the synthetic filename set through UI Automation. The replay compares the first visible row and its screen position after Cancel and requires the new archive to start at row zero in the same window. It records workspace and picker captures under `archive-open-scroll` in the `native-marquee` artifact.
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47314995276)
+ran on Windows Server 2025 x64 (build 26100), at 96 DPI, in light
+appearance. It used the verified native package from
+[PR CI](https://github.com/stokaro/arcforge/actions/runs/47309375347),
+whose clean build commit was `36affc7cb078b0c0bbf37e2cdc17169a99440b6c`
+and tree `17c6efcbbf3d8ff6b02ce1ba81e04d7735353471`.
 
-This evidence gallery covers Outline on Linux X11. Verified output from the Windows replay and the native replacement sequence on GNOME Wayland, Plasma Wayland, and macOS are pending.
+Win32 input scrolled the Outline and clicked Open, Cancel in the owned
+picker, then Open again in the same window. Row 25 stayed at the same
+screen-relative offset after Cancel. After choosing `Second.zip`, row
+zero returned to the top at its original offset. The fixtures kept their
+original bytes.
+
+| Original capture | Scene |
+| --- | --- |
+| [Owned native picker](windows-server-2025-x64/02-open-picker-before-cancel.png) | The visible native Cancel button receives the pointer click. |
+| [Original archive after Cancel](windows-server-2025-x64/03-cancel-keeps-position.png) | The original caption and scrolled entries remain visible. |
+| [Replacement archive](windows-server-2025-x64/05-replacement-starts-at-first-entry.png) | The caption and path bar display the replacement archive and the Outline starts at entry zero. |
+
+[Input trace](windows-server-2025-x64/replay.json) ·
+[Original artifact](https://github.com/stokaro/arcforge/actions/runs/47314995276/artifacts/15831360363)
+
+The composed workspace shows the native caption, command strip, and
+Inspector. At this compact width the trailing column is partially visible,
+and the far right of the workspace is clipped by the runner's desktop.
+
+On the same packaged build, the direct IDCANCEL message closed the first
+picker and kept the scroll position, but the next toolbar click did not
+produce a visible picker. The pointer variant closed and reopened the picker
+in the same scene. The [CI replay](../../scripts/check_windows_archive_open_scroll.ps1)
+now clicks the verified native Cancel button. The diagnostic
+[workflow](https://github.com/stokaro/arcforge/blob/21a16b81838da12cdf420b034d488c8ae39cd55a/.github/workflows/windows-open-scroll-reentry-probe.yml)
+runs both variants on temporary interactive desktops and restores the
+original desktop.
+
+Native replacement captures on GNOME Wayland, Plasma Wayland, macOS, and
+Windows ARM64 remain open.
