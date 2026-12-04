@@ -2,7 +2,7 @@
 
 use std::io::{self, IsTerminal, Write};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{OpenPhase, OpenProgress, OpenProgressSink};
@@ -14,12 +14,13 @@ const QUIET_START: Duration = Duration::from_millis(300);
 /// Without a terminal on stderr, as in a script or a pipe, nothing is shown.
 pub(crate) struct TerminalProgress {
     sink: OpenProgressSink,
-    shown: Arc<AtomicBool>,
+    /// How many characters the line shown has, 0 when none is.
+    shown: Arc<AtomicUsize>,
 }
 
 impl TerminalProgress {
     pub(crate) fn new() -> Self {
-        let shown = Arc::new(AtomicBool::new(false));
+        let shown = Arc::new(AtomicUsize::new(0));
         if !io::stderr().is_terminal() {
             return Self {
                 sink: OpenProgressSink::default(),
@@ -33,11 +34,11 @@ impl TerminalProgress {
                 if started.elapsed() < QUIET_START {
                     return;
                 }
+                let (line, width) = rewrite(shown.load(Ordering::Relaxed), &status(&sample));
                 let mut stderr = io::stderr().lock();
-                // Return to the start of the line and erase it.
-                let _ = write!(stderr, "\r\x1b[2K{}", status(&sample));
+                let _ = stderr.write_all(line.as_bytes());
                 let _ = stderr.flush();
-                shown.store(true, Ordering::Relaxed);
+                shown.store(width, Ordering::Relaxed);
             })
         };
         Self { sink, shown }
@@ -50,12 +51,29 @@ impl TerminalProgress {
     /// Erase the progress line, if one is shown, so that what follows
     /// starts on a clean line.
     pub(crate) fn clear(&self) {
-        if self.shown.swap(false, Ordering::Relaxed) {
+        let width = self.shown.swap(0, Ordering::Relaxed);
+        if width != 0 {
             let mut stderr = io::stderr().lock();
-            let _ = write!(stderr, "\r\x1b[2K");
+            let _ = stderr.write_all(erase(width).as_bytes());
             let _ = stderr.flush();
         }
     }
+}
+
+/// What rewrites a line of `previous` characters with `text`, and the new
+/// line's width. Only a carriage return and spaces: a Windows console
+/// that does not process escape sequences prints them as text, and turning
+/// that processing on would take a Win32 call in a crate without unsafe
+/// code.
+fn rewrite(previous: usize, text: &str) -> (String, usize) {
+    let width = text.chars().count();
+    let padding = previous.saturating_sub(width);
+    (format!("\r{text}{:padding$}", ""), width)
+}
+
+/// What blanks a line of `width` characters and returns to its start.
+fn erase(width: usize) -> String {
+    format!("\r{:width$}\r", "")
 }
 
 impl Drop for TerminalProgress {
@@ -91,6 +109,19 @@ fn status(sample: &OpenProgress) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_line_is_rewritten_without_escape_sequences() {
+        let (first, width) = rewrite(0, "Reading names… 10 of 20 entries");
+        assert_eq!(first, "\rReading names… 10 of 20 entries");
+        assert_eq!(width, 31);
+        // A shorter line pads over what is left of the longer one.
+        let (second, width) = rewrite(width, "Reading names… 9");
+        assert_eq!(second, format!("\rReading names… 9{}", " ".repeat(15)));
+        assert_eq!(width, 16);
+        assert_eq!(erase(width), format!("\r{}\r", " ".repeat(16)));
+        assert!(!first.contains('\x1b') && !second.contains('\x1b') && !erase(3).contains('\x1b'));
+    }
 
     #[test]
     fn status_names_the_phase_and_how_far_it_is() {
