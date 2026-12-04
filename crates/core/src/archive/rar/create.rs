@@ -1141,7 +1141,7 @@ fn create_volumes(
         .collect();
     // Opened while the publication still holds the first volume, so the
     // name cannot give another file that took its freed identity.
-    let first = File::open(&paths[0])
+    let first = super::super::source::open_regular(&paths[0])
         .map_err(ArchiveError::from)
         .and_then(|file| {
             if FileKey::of(&file)? == published[0].key {

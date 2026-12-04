@@ -371,6 +371,26 @@ pub(in crate::archive) fn open_for_reading(path: &Path, follow: bool) -> std::io
     Ok(file)
 }
 
+/// Open `path`, a file the user selected or one ArcForge opened before,
+/// as [`open_for_reading`] does, and refuse anything but a regular file: a
+/// FIFO, a device or a folder put at the path is not waited on or read.
+pub(in crate::archive) fn open_regular(path: &Path) -> std::io::Result<File> {
+    let file = open_for_reading(path, true)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "it is not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+/// The identity of the file at `path`, opened without waiting on a FIFO
+/// or a device put there.
+pub(in crate::archive) fn identity_at(path: &Path) -> std::io::Result<Handle> {
+    Handle::from_file(open_for_reading(path, true)?)
+}
+
 impl ReadSource for HostFile {
     fn len(&self) -> u64 {
         self.length
@@ -840,7 +860,7 @@ impl ReadSource for Spool {
 
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
         let current = SourceStamp::of(&self.file).map_err(|_| ArchiveError::SourceChanged)?;
-        let named = Handle::from_path(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+        let named = identity_at(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
         if current != self.stamp || named != self.handle {
             return Err(ArchiveError::SourceChanged);
         }
@@ -852,7 +872,7 @@ impl ReadSource for Spool {
 
     fn host_window(&self) -> Option<Result<HostWindow, ArchiveError>> {
         let reopen = || -> Result<HostWindow, ArchiveError> {
-            let file = File::open(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+            let file = open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
             if Handle::from_file(file.try_clone()?)? != self.handle
                 || SourceStamp::of(&file)? != self.stamp
             {

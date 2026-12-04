@@ -1,7 +1,6 @@
 //! Why a file could not be opened (#150), found from its content rather
 //! than its extension, in words a user can act on.
 
-use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -436,7 +435,8 @@ enum Content {
 }
 
 fn sniff(path: &Path) -> io::Result<Found> {
-    let mut file = File::open(path)?;
+    // A FIFO or a device chosen as the archive is not waited on.
+    let mut file = super::source::open_regular(path)?;
     let length = file.metadata()?.len();
     let mut head = Vec::with_capacity(HEAD);
     (&mut file).take(HEAD as u64).read_to_end(&mut head)?;

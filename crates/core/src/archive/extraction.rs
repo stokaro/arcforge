@@ -1419,7 +1419,7 @@ impl ExistingRoot {
 /// The opened archive's identity. Replace and Keep Newer never take the name
 /// of the archive being read, which an Extract Here next to it could reach.
 fn source_identity(snapshot: &ArchiveSnapshot) -> Result<Handle, ArchiveError> {
-    Handle::from_path(snapshot.path()).map_err(|_| ArchiveError::SourceChanged)
+    super::source::identity_at(snapshot.path()).map_err(|_| ArchiveError::SourceChanged)
 }
 
 /// Turn a replacement of the source archive, or of another name for it,

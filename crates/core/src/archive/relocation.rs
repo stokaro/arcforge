@@ -233,7 +233,8 @@ fn set_modified(path: &Path, modified: SystemTime) {
 }
 
 fn digest(path: &Path, cancel: &CancellationToken) -> Result<[u8; 32], ArchiveError> {
-    let mut file = fs::File::open(path).map_err(|error| io_error("the archive", &error))?;
+    let mut file =
+        super::source::open_regular(path).map_err(|error| io_error("the archive", &error))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; CHUNK];
     loop {

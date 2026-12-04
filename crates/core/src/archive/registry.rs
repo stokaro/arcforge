@@ -54,7 +54,7 @@ impl ProviderSource {
             std::env::current_dir()?.join(path)
         };
         require_file(fs::metadata(&path)?)?;
-        let file = File::open(&path)?;
+        let file = super::source::open_for_reading(&path, true)?;
         require_file(file.metadata()?)?;
         Ok(Self::new(path, file))
     }

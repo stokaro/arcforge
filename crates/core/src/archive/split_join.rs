@@ -142,7 +142,8 @@ pub fn split_file(
             "a part must hold at least one byte".into(),
         ));
     }
-    let mut source = File::open(input)?;
+    // A FIFO or a device is refused without waiting on it.
+    let mut source = super::source::open_regular(input)?;
     let metadata = source.metadata()?;
     if !metadata.is_file() {
         return Err(ArchiveError::Unsupported("only a file can be split".into()));
@@ -211,7 +212,7 @@ pub fn split_file(
     if source.read(&mut buffer[..1])? != 0
         || SourceStamp::of(&source)? != input_stamp
         || SourceStamp::of_path(input).ok().as_ref() != Some(&input_stamp)
-        || FileKey::of(&File::open(input)?)? != input_key
+        || FileKey::of(&super::source::open_regular(input)?)? != input_key
     {
         return Err(ArchiveError::SourceChanged);
     }

@@ -1765,7 +1765,8 @@ impl RarSession {
     /// opened, unchanged file. The new handle has a file offset of its own.
     /// For a volume set every volume is checked the same way.
     fn reopen(&self) -> Result<File, ArchiveError> {
-        let file = File::open(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+        let file =
+            super::source::open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
         if Handle::from_file(file.try_clone()?)? != self.identity || Stamp::of(&file)? != self.stamp
         {
             return Err(ArchiveError::SourceChanged);

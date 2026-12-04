@@ -132,7 +132,8 @@ impl TarSession {
 
     /// A new handle on the source, checked to be the file that was opened.
     pub(super) fn reopen(&self) -> Result<File, ArchiveError> {
-        let file = File::open(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+        let file = super::super::source::open_regular(&self.path)
+            .map_err(|_| ArchiveError::SourceChanged)?;
         self.check_unchanged(&file)?;
         Ok(file)
     }

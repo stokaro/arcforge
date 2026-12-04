@@ -426,7 +426,7 @@ impl SourceStamp {
 
     /// The stamp of the file at `path`, read from a handle opened for it.
     pub(in crate::archive) fn of_path(path: &Path) -> Result<Self, ArchiveError> {
-        Self::of(&File::open(path)?)
+        Self::of(&super::source::open_regular(path)?)
     }
 
     pub(in crate::archive) fn modified(&self) -> Option<SystemTime> {
@@ -1375,7 +1375,8 @@ fn open_source_reader(
         fs::metadata(&source.path).map_err(|_| ArchiveError::SourceChanged)?,
     )
     .map_err(|_| ArchiveError::SourceChanged)?;
-    let file = File::open(&source.path).map_err(|_| ArchiveError::SourceChanged)?;
+    let file =
+        super::source::open_regular(&source.path).map_err(|_| ArchiveError::SourceChanged)?;
     let current_identity = Handle::from_file(file.try_clone()?)?;
     if current_identity != source.identity {
         return Err(ArchiveError::SourceChanged);
@@ -1409,7 +1410,8 @@ fn check_source_identity(
     if &current != stamp || path_stamp.as_ref() != Some(stamp) {
         return Err(ArchiveError::SourceChanged);
     }
-    let path_identity = Handle::from_path(path).map_err(|_| ArchiveError::SourceChanged)?;
+    let path_identity =
+        super::source::identity_at(path).map_err(|_| ArchiveError::SourceChanged)?;
     if &path_identity != identity {
         return Err(ArchiveError::SourceChanged);
     }

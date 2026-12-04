@@ -148,8 +148,13 @@ enum Binding<'a> {
 impl Binding<'_> {
     fn open(self) -> Result<File, ArchiveError> {
         match self {
-            Self::Archive(path) => File::open(path).map_err(|error| {
-                if error.kind() == io::ErrorKind::NotFound {
+            // Never waits on a FIFO or a device put at the path: anything
+            // but a regular file there is a changed source.
+            Self::Archive(path) => super::source::open_regular(path).map_err(|error| {
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::InvalidInput
+                ) {
                     ArchiveError::SourceChanged
                 } else {
                     error.into()

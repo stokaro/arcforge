@@ -513,3 +513,38 @@ fn a_7z_split_into_numbered_parts_opens_from_any_part() {
         assert_eq!(preview(&joined, 1).bytes, b"split 7z\n");
     }
 }
+
+/// A 7z session reopens its archive for a preview without waiting on a
+/// FIFO put at its path: the preview is refused as a changed source at
+/// once (#84).
+#[cfg(unix)]
+#[test]
+fn a_fifo_put_at_the_archive_path_is_never_waited_on() {
+    let file = solid_fixture();
+    let snapshot = file.open();
+    std::fs::remove_file(&file.path).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&file.path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let preview = preview_entry_payload(
+            &snapshot,
+            3,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        );
+        let _ = sender.send(preview.map(|_| ()));
+    });
+    let preview = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the preview waited on the FIFO");
+    assert!(
+        matches!(preview, Err(ArchiveError::SourceChanged)),
+        "{preview:?}"
+    );
+}

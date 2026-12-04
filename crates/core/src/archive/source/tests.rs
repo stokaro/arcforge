@@ -2482,3 +2482,70 @@ fn decoding_the_members_before_an_entry_reports_progress_and_can_be_canceled() {
         budget.usage()
     );
 }
+
+/// Run `work` on a thread and fail if it has not returned within ten
+/// seconds, as an open that waits on a FIFO for a writer never does.
+#[cfg(unix)]
+fn within_seconds<T: Send + 'static>(what: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(work());
+    });
+    receiver
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap_or_else(|_| panic!("{what} waited on the FIFO"))
+}
+
+/// A FIFO chosen as the archive, or as a file to split, is refused at
+/// once: opening it, saying why it failed, splitting it and checking a
+/// stamp do not wait for a writer (#84).
+#[cfg(unix)]
+#[test]
+fn a_fifo_chosen_as_the_archive_is_never_waited_on() {
+    let folder = Folder::new();
+    let fifo = folder.0.join("archive.zip");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let path = fifo.clone();
+    let opened = within_seconds("opening", move || {
+        open_archive(
+            &path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+    });
+    let error = opened.unwrap_err();
+    let path = fifo.clone();
+    let diagnosis = within_seconds("the diagnosis", move || {
+        crate::archive::diagnose_open(&path, &error)
+    });
+    assert!(!diagnosis.technical.is_empty());
+    let path = fifo.clone();
+    let base = folder.0.join("parts");
+    let split = within_seconds("splitting", move || {
+        crate::archive::split_file(
+            &path,
+            &base,
+            1024,
+            &CancellationToken::new(),
+            &crate::archive::WorkProgressSink::default(),
+        )
+    });
+    assert!(split.is_err());
+    let path = fifo.clone();
+    let stamp = within_seconds("the stamp", move || {
+        crate::archive::provider::SourceStamp::of_path(&path)
+    });
+    assert!(stamp.is_err());
+    let path = fifo.clone();
+    let identity = within_seconds("the identity", move || super::identity_at(&path));
+    // Opened without waiting; never the identity of an opened archive.
+    assert!(identity.is_ok());
+    assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
+}
