@@ -156,7 +156,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             Dependency {
                 name: SEVENZ_PROVIDER,
                 version: SEVENZ_VERSION,
-                features: &[],
+                features: &["compress"],
             },
             Dependency {
                 name: "lzma-rust2",
@@ -567,11 +567,11 @@ macro_rules! stream {
     };
 }
 
-const fn sevenz_codec(id: &'static str) -> CodecRecord {
+const fn sevenz_codec(id: &'static str, encode: S) -> CodecRecord {
     CodecRecord {
         id,
         decode: S::Partial,
-        encode: S::Planned,
+        encode,
         evidence: None,
         pending: &[78],
         note: "Single-coder blocks with a bounded dictionary. Filter chains need separate coverage.",
@@ -796,11 +796,11 @@ pub const RECORDS: &[FormatRecord] = &[
                 SEVENZ_PROVIDER,
                 "Checks entry sizes, recorded CRCs, and completed compression blocks.",
             ),
-            not_offered(
+            offered(
                 O::Create,
-                S::Planned,
-                &[78],
-                "Creation requires independent round-trip validation.",
+                S::Partial,
+                SEVENZ_PROVIDER,
+                "Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication.",
             ),
             not_offered(
                 O::Rewrite,
@@ -849,9 +849,9 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         codecs: &[
-            sevenz_codec("stored"),
-            sevenz_codec("lzma"),
-            sevenz_codec("lzma2"),
+            sevenz_codec("stored", S::Partial),
+            sevenz_codec("lzma", S::Planned),
+            sevenz_codec("lzma2", S::Partial),
         ],
         pending: &[78],
         boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for reproduction and limits.",
