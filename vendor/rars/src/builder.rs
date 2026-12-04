@@ -1598,6 +1598,20 @@ impl Builder {
         self.write_single(SingleOutput::Stream(output), resources, progress)
     }
 
+    /// Write the archive into `output`, an empty file the caller created and
+    /// will publish itself. As in [`write_to_path`](Self::write_to_path), the
+    /// writer can seek back to fill in headers, so stored members are read
+    /// once and large legacy members are coded straight into the file.
+    /// On failure, `output` may contain a partial archive.
+    pub fn write_to_file(
+        &self,
+        output: &mut fs::File,
+        resources: &WriterResources,
+        progress: Option<&dyn WriteProgress>,
+    ) -> Result<()> {
+        self.write_single(SingleOutput::File(output), resources, progress)
+    }
+
     fn write_single(
         &self,
         output: SingleOutput<'_>,
