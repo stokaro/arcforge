@@ -24,8 +24,9 @@ use super::super::{
 };
 use super::detect::{Confidence, Route};
 use super::{
-    Detection, HostFile, Interpretation, ReadMeter, ReadSource, SourceCursor, SourceLayer,
-    SourceSlice, SpoolWriter, TraversalBudget, detect,
+    Detection, FileKey, HostFile, Interpretation, ReadMeter, ReadSource, SidecarAccess,
+    SidecarPolicy, SidecarResolver, SourceCursor, SourceLayer, SourceSlice, SpoolWriter,
+    TraversalBudget, detect,
 };
 
 /// What to open and under which budget.
@@ -48,6 +49,11 @@ pub struct OpenRequest<'a> {
     /// Where the provider reports how far the open of the chosen
     /// interpretation has come.
     pub progress: OpenProgressSink,
+    /// What the files the selected archive needs beside it, such as its
+    /// other volumes, may be resolved from: plain names in the selected
+    /// file's folder, and the files the user chose for a name (#84). The
+    /// selected file's folder alone when `None`.
+    pub sidecars: Option<&'a SidecarPolicy>,
 }
 
 impl<'a> OpenRequest<'a> {
@@ -64,6 +70,7 @@ impl<'a> OpenRequest<'a> {
             password: None,
             spool_limit: None,
             progress: OpenProgressSink::default(),
+            sidecars: None,
         }
     }
 
@@ -288,11 +295,17 @@ fn open_interpretation(
         Route::AfterProgram => {
             let host = source.host_window().ok_or_else(unrecognized)??;
             held = host.slot;
+            let sidecars = match &parent {
+                None => Some(sidecar_access(&host.file, selected, request)?),
+                Some(_) => None,
+            };
             let granted = budget.provider_limits(request.limits)?;
             let source_file = ProviderSource::new(host.path, host.file);
             let meter = source_file.meter.clone();
-            let attempt = provider.adapter.open_after_program_with_progress(
+            let attempt = provider.adapter.open_with_sidecars(
                 source_file,
+                true,
+                sidecars.as_ref(),
                 request.policy,
                 &granted,
                 budget.cancellation(),
@@ -327,14 +340,28 @@ fn open_interpretation(
                 {
                     let whole_length = host.window.len();
                     held = host.slot;
-                    open_whole(provider, host.path, host.file, whole_length, request)?
+                    let sidecars = match &parent {
+                        None => Some(sidecar_access(&host.file, selected, request)?),
+                        Some(_) => None,
+                    };
+                    open_whole(
+                        provider,
+                        (host.path, host.file, whole_length),
+                        sidecars.as_ref(),
+                        request,
+                    )?
                 }
                 _ => {
                     // The provider reads only whole files: copy the bytes
                     // it needs into a private file first.
                     let spool = spool_window(source, chosen, name, request)?;
                     let host = spool.host_window().ok_or_else(unrecognized)??;
-                    let opened = open_whole(provider, host.path, host.file, spool.len(), request)?;
+                    let opened = open_whole(
+                        provider,
+                        (host.path, host.file, spool.len()),
+                        None,
+                        request,
+                    )?;
                     origin = Some(spool);
                     opened
                 }
@@ -424,6 +451,25 @@ fn open_interpretation(
     ))
 }
 
+/// The resolver for the files the selected file needs beside it, under
+/// the request's policy and budget, with the selected file's identity
+/// starting every chain.
+fn sidecar_access(
+    file: &File,
+    selected: &Path,
+    request: &OpenRequest<'_>,
+) -> Result<SidecarAccess, ArchiveError> {
+    let policy = request
+        .sidecars
+        .cloned()
+        .unwrap_or_else(|| SidecarPolicy::siblings_of(selected));
+    Ok(SidecarAccess {
+        resolver: Arc::new(SidecarResolver::new(policy)),
+        budget: request.budget.clone(),
+        selected: FileKey::of(file)?,
+    })
+}
+
 /// Open `window` of a file with a provider that reads windows, metering
 /// its reads.
 fn open_window(
@@ -457,26 +503,31 @@ fn open_window(
 }
 
 /// Open all of a file of `length` bytes with a provider, charging what the
-/// attempt read whether it opens or fails.
+/// attempt read whether it opens or fails. `sidecars` gives a file opened
+/// on its own the files it needs beside it, such as a set's volumes.
 fn open_whole(
     provider: &RegisteredProvider,
-    path: std::path::PathBuf,
-    file: File,
-    length: u64,
+    (path, file, length): (std::path::PathBuf, File, u64),
+    sidecars: Option<&SidecarAccess>,
     request: &OpenRequest<'_>,
 ) -> Result<OpenedArchive, ArchiveError> {
     let budget = request.budget;
     let granted = budget.provider_limits(request.limits)?;
     let source = ProviderSource::new(path, file);
     let meter = source.meter.clone();
-    let attempt = provider.adapter.open_with_progress(
-        source,
-        request.policy,
-        &granted,
-        budget.cancellation(),
-        request.password,
-        &request.progress,
-    );
+    let attempt = provider
+        .adapter
+        .open_with_sidecars(
+            source,
+            false,
+            sidecars,
+            request.policy,
+            &granted,
+            budget.cancellation(),
+            request.password,
+            &request.progress,
+        )
+        .and_then(|opened| opened.ok_or_else(unrecognized));
     charge_attempt(
         budget,
         &granted,

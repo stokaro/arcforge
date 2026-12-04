@@ -31,7 +31,7 @@ use super::super::{
     ArchiveError, ArchivePassword, CancellationToken, DownloadMark, EntryId, StreamLimits,
     StreamProgress, StreamTotals, StreamedEntry,
 };
-use super::{DICTIONARY_LIMIT, MemberKind, RarSession, has_data, map_error, member_kind};
+use super::{DICTIONARY_LIMIT, MemberKind, RarSession, has_data, map_error, member_kind, volumes};
 
 /// Bytes a member's writer collects before it sends them on.
 const CHUNK_BYTES: usize = 256 * 1024;
@@ -112,6 +112,7 @@ impl Producer {
     ) -> Result<Self, ArchiveError> {
         let solid = session.facts.solid;
         let archive = session.archive.clone();
+        let volume_set = session.volumes.clone();
         let members = session.members.clone();
         // The thread holds its own handle to the session's password; the
         // bytes are not copied.
@@ -154,6 +155,40 @@ impl Producer {
                     .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT)
                     .with_member_error_handler(&on_error);
                 options.password = password.as_ref().map(ArchivePassword::expose);
+                if let Some(volume_set) = volume_set {
+                    let wanted: BTreeSet<usize> = set
+                        .iter()
+                        .copied()
+                        .filter(|&index| members.get(index).is_some_and(has_data))
+                        .collect();
+                    let current = std::cell::Cell::new(0usize);
+                    let writer = |index: usize| ChannelWriter {
+                        index,
+                        buffer: Vec::new(),
+                        sender: sender.clone(),
+                    };
+                    let result = volumes::walk_set(
+                        &volume_set,
+                        &members,
+                        &wanted,
+                        options,
+                        &mut |index| {
+                            current.set(index);
+                            Ok(Box::new(writer(index)))
+                        },
+                        &mut |index, target| {
+                            current.set(index);
+                            let mut out = writer(index);
+                            out.write_all(target)?;
+                            out.flush()?;
+                            Ok(())
+                        },
+                    );
+                    let at = current.get();
+                    let result = result.map_err(|error| map_error(&error, Some(at as EntryId)));
+                    let _ = errors.send(Message::End(result));
+                    return;
+                }
                 let mut next = 0usize;
                 let current = std::cell::Cell::new(0usize);
                 let result = archive.extract_with_control(options, |member| {

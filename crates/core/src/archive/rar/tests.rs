@@ -417,17 +417,18 @@ fn encrypted_headers_need_a_password_to_open() {
 }
 
 #[test]
-fn a_volume_is_refused_with_the_volume_issue() {
-    let path = fixture("rar50/multivol.part1.rar");
-    let error = open(&path).unwrap_err();
-    assert!(
-        matches!(&error, ArchiveError::Unsupported(reason) if reason.contains("#84")),
-        "{error:?}"
+fn a_volume_set_opens_as_one_archive() {
+    // The fixture folder holds the whole set; the volume sets themselves
+    // are tested in `volume_tests`.
+    let snapshot = open(&fixture("rar50/multivol.part2.rar")).unwrap();
+    assert_eq!(
+        snapshot.entries.len(),
+        open(&fixture("rar50/multivol.part1.rar"))
+            .unwrap()
+            .entries
+            .len()
     );
-    assert!(matches!(
-        diagnose_open(&path, &error).failure,
-        OpenFailure::Other { .. }
-    ));
+    assert!(snapshot.capabilities().format.multi_disk);
 }
 
 #[test]

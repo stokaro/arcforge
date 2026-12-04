@@ -25,6 +25,7 @@
 mod budget;
 mod detect;
 mod nested;
+mod parts;
 mod sidecar;
 #[cfg(test)]
 mod tests;
@@ -33,6 +34,7 @@ pub use budget::{BudgetUsage, Reservation, TraversalBudget, TraversalLimits};
 pub use detect::{Confidence, Detection, Interpretation, detect};
 pub(in crate::archive) use nested::open_host;
 pub use nested::{LayerEntry, OpenRequest, SourceLayerInfo, SourceLocation, open_nested};
+pub use parts::{JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, Parts, SidecarAccess};
 pub(in crate::archive) use sidecar::HandleSlot as HeldHandle;
 pub use sidecar::{
     FileKey, ResolvedSidecar, SidecarKind, SidecarPolicy, SidecarReference, SidecarRequest,

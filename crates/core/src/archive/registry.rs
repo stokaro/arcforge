@@ -235,6 +235,35 @@ pub trait ArchiveProvider: Send + Sync {
         self.open_after_program(source, policy, limits, cancel, password)
     }
 
+    /// Open the archive in the file the user selected, which may need
+    /// files beside it, such as the other volumes of a set (#84).
+    /// `sidecars` resolves them under the open's policy and budget; it is
+    /// `None` for a layer that has no files beside it, such as an entry of
+    /// another archive. `after_program` says the archive follows a program,
+    /// as [`Self::open_after_program`] reads it. A provider without
+    /// multi-file archives keeps the default, which ignores `sidecars`.
+    #[allow(clippy::too_many_arguments)]
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        after_program: bool,
+        _sidecars: Option<&super::source::SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        if after_program {
+            self.open_after_program_with_progress(
+                source, policy, limits, cancel, password, progress,
+            )
+        } else {
+            self.open_with_progress(source, policy, limits, cancel, password, progress)
+                .map(Some)
+        }
+    }
+
     /// Open the archive. `password` is the one the user gave for it, if
     /// any: a provider that reads encrypted archives keeps it in its
     /// session for this document; one that does not ignores it. A password
