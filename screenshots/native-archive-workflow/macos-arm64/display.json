@@ -1,0 +1,174 @@
+{
+  "after" : {
+    "height" : 1200,
+    "mode_id" : 9,
+    "pixel_height" : 1200,
+    "pixel_width" : 1600,
+    "refresh_hz" : 60,
+    "usable_for_desktop" : true,
+    "width" : 1600
+  },
+  "after_bounds" : [
+    0,
+    0,
+    1600,
+    1200
+  ],
+  "api" : "CGDisplayCopyAllDisplayModes + CGConfigureDisplayWithDisplayMode + CGCompleteDisplayConfiguration",
+  "applied_configuration_scope" : "current-login-session",
+  "available_modes" : [
+    {
+      "height" : 600,
+      "mode_id" : 0,
+      "pixel_height" : 600,
+      "pixel_width" : 800,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 800
+    },
+    {
+      "height" : 540,
+      "mode_id" : 1,
+      "pixel_height" : 540,
+      "pixel_width" : 960,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 960
+    },
+    {
+      "height" : 576,
+      "mode_id" : 2,
+      "pixel_height" : 576,
+      "pixel_width" : 1024,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 1024
+    },
+    {
+      "height" : 768,
+      "mode_id" : 3,
+      "pixel_height" : 768,
+      "pixel_width" : 1024,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 1024
+    },
+    {
+      "height" : 720,
+      "mode_id" : 4,
+      "pixel_height" : 720,
+      "pixel_width" : 1280,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 1280
+    },
+    {
+      "height" : 960,
+      "mode_id" : 5,
+      "pixel_height" : 960,
+      "pixel_width" : 1280,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 1280
+    },
+    {
+      "height" : 756,
+      "mode_id" : 6,
+      "pixel_height" : 756,
+      "pixel_width" : 1344,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 1344
+    },
+    {
+      "height" : 1008,
+      "mode_id" : 7,
+      "pixel_height" : 1008,
+      "pixel_width" : 1344,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 1344
+    },
+    {
+      "height" : 900,
+      "mode_id" : 8,
+      "pixel_height" : 900,
+      "pixel_width" : 1600,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 1600
+    },
+    {
+      "height" : 1200,
+      "mode_id" : 9,
+      "pixel_height" : 1200,
+      "pixel_width" : 1600,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 1600
+    },
+    {
+      "height" : 1080,
+      "mode_id" : 10,
+      "pixel_height" : 1080,
+      "pixel_width" : 1920,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : true,
+      "width" : 1920
+    },
+    {
+      "height" : 480,
+      "mode_id" : 11,
+      "pixel_height" : 480,
+      "pixel_width" : 640,
+      "refresh_hz" : 60,
+      "usable_for_desktop" : false,
+      "width" : 640
+    }
+  ],
+  "available_modes_truncated" : false,
+  "before" : {
+    "height" : 768,
+    "mode_id" : 3,
+    "pixel_height" : 768,
+    "pixel_width" : 1024,
+    "refresh_hz" : 60,
+    "usable_for_desktop" : true,
+    "width" : 1024
+  },
+  "before_bounds" : [
+    0,
+    0,
+    1024,
+    768
+  ],
+  "begin_configuration_result" : 0,
+  "configure_mode_result" : 0,
+  "coregraphics_result" : 0,
+  "display_id" : 1,
+  "minimum_desktop_mode" : [
+    1440,
+    900
+  ],
+  "permanent_configuration_changed" : false,
+  "preferred_desktop_mode" : [
+    1600,
+    1000
+  ],
+  "process_id" : 1393,
+  "requested_configuration_scope" : "current-login-session",
+  "requested_scene_points" : [
+    1280,
+    800
+  ],
+  "selected" : {
+    "height" : 1200,
+    "mode_id" : 9,
+    "pixel_height" : 1200,
+    "pixel_width" : 1600,
+    "refresh_hz" : 60,
+    "usable_for_desktop" : true,
+    "width" : 1600
+  },
+  "status" : "changed"
+}

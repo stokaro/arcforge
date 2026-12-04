@@ -7,6 +7,8 @@ The [native rectangle selection captures](../desktop-marquee/README.md) exercise
 The [GNOME and Plasma Wayland layout replay](wayland-layout.md) records empty startup, the image inspector, and compact column coverage.
 The [Windows 11 ARM64 layout replay](windows-11-layout.md) records the same states in both appearances with the native window frame.
 
+The [compact GNOME footer replay](compact-footer.md) records the Files controls and status strip at default and 2.4× app zoom.
+
 ## Reproduction
 
 Run `cargo xtask gui-capture --directory target/native-gui/desktop-workspace` in the native desktop session. On Linux, run the [Openbox and GTK portal wrapper](../../docs/native-captures.md) for the corresponding X11 evidence. The harness generates the original `workspace-demo.zip` fixture with `scripts/generate_ui_fixture.py --images`, then drives the application through the ordinary selection, rendering, and drag paths.
@@ -25,16 +27,15 @@ native window frame.
 
 | Original capture | Environment and source |
 | --- | --- |
-| [macOS](macos-26-gallery/01-image-preview.png) | macOS 26.7.2 ARM64 build 25G332 at 1×. The 1280 × 800 PNG shows the AppKit toolbar and sidebar materials with Reduce Transparency off. [Original capture](https://github.com/stokaro/arcforge/actions/runs/47326744803/artifacts/15836104023) · [Capture report](macos-26-gallery/capture.json) |
+| [macOS](macos-26-layout/light-1280-archive/02-image-inspector.png) | macOS 26.7.2 ARM64 build 25G332 at 1×. The 1280 × 780 PNG shows the AppKit toolbar and image inspector from the verified release-profile package linked with SDK 26.2. [Original captures and replay](macos-26-layout/README.md) |
 | [Windows](windows-server-2025-gallery/01-image-preview.png) | Windows Server 2025 x64 build 26100.33828 at 96 DPI, with an integrated caption. The 1282 × 821 PNG contains the full native window and all five columns. [Original capture](https://github.com/stokaro/arcforge/actions/runs/47329206312/artifacts/15839416912) · [Capture report](windows-server-2025-gallery/capture.json) |
 | [Linux](plasma-wayland-gallery/01-image-preview.png) | Debian 13.8 ARM64, Plasma and KWin 6.3.6 with Breeze, nested Wayland at 1×. The 1282 × 808 PNG shows the 1280 × 780 client and native window decoration. [Verified development bundle](https://github.com/stokaro/arcforge/actions/runs/47309180129/artifacts/15827449616) · [Capture report](plasma-wayland-gallery/capture.json) |
 
-The macOS probe verifies the development bundle from
-[`4e741c1c`](https://github.com/stokaro/arcforge/actions/runs/47309180129/artifacts/15829431688).
-It sets a neutral AppKit window behind ArcForge on the isolated 1600 × 1200
-desktop. `screencapture -x -R` samples the resulting display pixels, including
-the native window corners and sidebar materials. In the earlier capture,
-those four corner pixels were opaque black from the runner's desktop.
+The macOS probe places a neutral AppKit window behind ArcForge on an isolated
+1600 × 1200 desktop. `screencapture -x -R` samples the composed display pixels,
+including the rounded window corners and sidebar materials. The [earlier
+development capture](macos-26-gallery/01-image-preview.png) has its own
+[provenance](macos-26-gallery/capture.json).
 
 The Windows probe uses the Glow desktop build from
 [`2370450e`](https://github.com/stokaro/arcforge/tree/2370450e635fd494c794d3b49779a12cde08dd1c).
