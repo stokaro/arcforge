@@ -569,6 +569,170 @@ fn macos_omits_the_idle_status_strip_but_keeps_actionable_state() {
     assert!(workspace.status_bar_visible());
 }
 
+#[test]
+fn compact_status_stays_visible_beside_the_version_with_a_selection() {
+    let context = egui::Context::default();
+    let message = "Previewed 7782 bytes · CRC32 verified · A longer status message must fit.";
+    let mut workspace = ArchiveWorkspace {
+        status: message.into(),
+        selected_folders: BTreeSet::from(["Photos/".into()]),
+        ..Default::default()
+    };
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(375.0, 275.0));
+    let mut render = || {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| workspace.status_bar(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render();
+    let output = render();
+    let (version, version_clip) =
+        painted_text_rect(&output, &format!("ArcForge {VERSION}")).expect("version label");
+    let (selection, selection_clip) = painted_text_rect(&output, "1 selected").expect("selection");
+    let (status, status_clip) = painted_text_rect(&output, message).expect("status message");
+    for (rect, clip) in [
+        (version, version_clip),
+        (selection, selection_clip),
+        (status, status_clip),
+    ] {
+        assert!(
+            screen.intersect(clip).contains_rect(rect),
+            "status strip text must be visible: {rect:?} {clip:?}"
+        );
+    }
+    assert!(status.right() < version.left(), "{status:?} {version:?}");
+    assert!(
+        (status.center().y - version.center().y).abs() <= 2.0,
+        "status and version must share a row: {status:?} {version:?}"
+    );
+    assert!(version.bottom() >= screen.bottom() - 15.0, "{version:?}");
+}
+
+#[test]
+fn compact_files_keeps_rows_above_search_and_puts_actions_in_the_menu() {
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace {
+        show_sidebar: true,
+        show_inspector: true,
+        sidebar_width: 220.0,
+        favorites_rows: vec![FavoritesRow {
+            path: PathBuf::from("Desk"),
+            label: "Desk".into(),
+            depth: 0,
+            kind: FavoritesRowKind::Directory {
+                expanded: false,
+                count: None,
+            },
+            status: None,
+        }],
+        ..Default::default()
+    };
+    let size = egui::vec2(375.0, 275.0);
+    for frame in 0..2 {
+        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+    }
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let tree = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .expect("accessibility tree");
+    let bounds = |label| {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .and_then(|(_, node)| node.bounds())
+            .unwrap_or_else(|| panic!("missing {label}"))
+    };
+    let (row, clip) = painted_text_rect(&output, "Desk").expect("first Files row");
+    let search = bounds("Search Files");
+    assert!(
+        clip.bottom() <= search.y0 as f32,
+        "{row:?} {clip:?} {search:?}"
+    );
+    assert!(
+        clip.y_range().contains(row.top()) && clip.y_range().contains(row.bottom()),
+        "a file row must fit above the controls: {row:?} {clip:?}"
+    );
+    let actions = bounds("Files actions");
+    let divider = side_pane::SidePane::Favorites.width(size.x, workspace.sidebar_width);
+    assert!(actions.x1 <= f64::from(divider) && actions.y0 >= search.y1);
+
+    workspace.set_native_context_menus(true);
+    let button = egui::pos2(
+        ((actions.x0 + actions.x1) / 2.0) as f32,
+        ((actions.y0 + actions.y1) / 2.0) as f32,
+    );
+    for (frame, pressed) in [(3, true), (4, false)] {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame,
+            vec![
+                egui::Event::PointerMoved(button),
+                egui::Event::PointerButton {
+                    pos: button,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    let menu = workspace.take_context_menu().expect("compact Files menu");
+    let actions = menu
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            MenuEntry::Item { title, enabled, .. } => Some((title.as_str(), *enabled)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actions,
+        [
+            ("Refresh Folder", false),
+            ("Pin Folder to Sidebar", true),
+            ("Unpin Folder", false),
+            ("Rename Pinned Folder", false),
+            ("Move Location Up", false),
+            ("Move Location Down", false),
+        ]
+    );
+    workspace.answer_context_menu(Some(1), &context);
+    assert!(matches!(
+        workspace.native_picker_request,
+        Some(NativePickerPurpose::Favorite)
+    ));
+
+    workspace.selected_place = Some(PathBuf::from("Desk"));
+    workspace.open_compact_files_menu(button);
+    let busy_menu = workspace
+        .take_context_menu()
+        .expect("compact Files menu while busy");
+    assert!(matches!(
+        busy_menu.entry(0),
+        Some(MenuEntry::Item {
+            enabled: true,
+            command: MenuCommand::Files(FilesAction::RefreshSelectedFolder),
+            ..
+        })
+    ));
+    assert!(
+        busy_menu.entries[1..]
+            .iter()
+            .all(|entry| matches!(entry, MenuEntry::Item { enabled: false, .. }))
+    );
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_side_panes_use_appkit_motion_timing() {

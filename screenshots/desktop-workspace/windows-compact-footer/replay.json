@@ -1,0 +1,558 @@
+{
+  "source": "2f263f889376bf879ce88ad8469ac9d92a25f218",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "requested_app_zoom": 2.4,
+  "capture": "Composed ArcForge window via DWM frame and Desktop CopyFromScreen",
+  "cases": {
+    "light-900-empty": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ],
+      "bounds": {
+        "status": {
+          "name": "Open an archive or drop one file into the workspace.",
+          "key": "openanarchiveordroponefileintotheworkspace",
+          "x": 0.36564472497745715,
+          "y": 0.9430844553243574,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Text",
+          "left": 31.0,
+          "top": 749.0,
+          "right": 780.0,
+          "bottom": 792.0,
+          "width": 749.0,
+          "height": 43.0
+        },
+        "location": {
+          "name": "Desktop",
+          "key": "desktop",
+          "x": 0.12218214607754734,
+          "y": 0.41982864137086906,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.ListItem",
+          "left": 7.0,
+          "top": 301.0,
+          "right": 264.0,
+          "bottom": 385.0,
+          "width": 257.0,
+          "height": 84.0
+        },
+        "search": {
+          "name": "Search Files",
+          "key": "searchfiles",
+          "x": 0.06311992786293959,
+          "y": 0.6682986536107711,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Edit",
+          "left": 7.0,
+          "top": 510.0,
+          "right": 133.0,
+          "bottom": 582.0,
+          "width": 126.0,
+          "height": 72.0
+        },
+        "version": {
+          "name": "ArcForge 0.1.0-dev",
+          "key": "arcforge010dev",
+          "x": 0.8476104598737602,
+          "y": 0.9430844553243574,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Text",
+          "left": 803.0,
+          "top": 749.0,
+          "right": 1077.0,
+          "bottom": 792.0,
+          "width": 274.0,
+          "height": 43.0
+        },
+        "actions": {
+          "name": "Files actions",
+          "key": "filesactions",
+          "x": 0.045536519386834985,
+          "y": 0.7802937576499388,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Button",
+          "left": 7.0,
+          "top": 597.0,
+          "right": 94.0,
+          "bottom": 678.0,
+          "width": 87.0,
+          "height": 81.0
+        }
+      },
+      "default_refresh_enabled": true,
+      "search_height_ratio": 2.4,
+      "files_actions_click": [
+        70,
+        650
+      ],
+      "native_menu": {
+        "status": "captured",
+        "os": "windows",
+        "capture_kind": "native-window",
+        "capture_mode": "desktop-copy",
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "bounds_api": "GetWindowRect",
+        "occlusion_check": "verified-nine-points",
+        "window_role": "context-menu",
+        "window_class": "#32768",
+        "menu_backend": "TrackPopupMenuEx",
+        "menu_items": [
+          "Refresh Folder",
+          "Pin Folder to Sidebar",
+          "Unpin Folder",
+          "Rename Pinned Folder",
+          "Move Location Up",
+          "Move Location Down"
+        ],
+        "menu_items_enabled": [
+          true,
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
+        "window_id": 66360,
+        "process_id": 3204,
+        "app_process_id": 3204,
+        "ownership_verified": true,
+        "pixel_dimensions": [
+          262,
+          162
+        ],
+        "bounds": {
+          "x": 27,
+          "y": 690,
+          "width": 262,
+          "height": 162
+        },
+        "dpi_awareness": "per-monitor-v2",
+        "dpi": 120,
+        "dismissal": "the application closes the menu with EndMenu after the scene is acknowledged"
+      }
+    },
+    "light-900-archive": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ],
+      "bounds": {
+        "status": {
+          "name": "Previewed 7782 bytes · CRC32 verified",
+          "key": "previewed7782bytescrc32verified",
+          "x": 0.457619477006312,
+          "y": 0.9430844553243574,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Text",
+          "left": 237.0,
+          "top": 749.0,
+          "right": 778.0,
+          "bottom": 792.0,
+          "width": 541.0,
+          "height": 43.0
+        },
+        "location": {
+          "name": "Desktop",
+          "key": "desktop",
+          "x": 0.12218214607754734,
+          "y": 0.41982864137086906,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.ListItem",
+          "left": 7.0,
+          "top": 301.0,
+          "right": 264.0,
+          "bottom": 385.0,
+          "width": 257.0,
+          "height": 84.0
+        },
+        "search": {
+          "name": "Search Files",
+          "key": "searchfiles",
+          "x": 0.06311992786293959,
+          "y": 0.6682986536107711,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Edit",
+          "left": 7.0,
+          "top": 510.0,
+          "right": 133.0,
+          "bottom": 582.0,
+          "width": 126.0,
+          "height": 72.0
+        },
+        "version": {
+          "name": "ArcForge 0.1.0-dev",
+          "key": "arcforge010dev",
+          "x": 0.8476104598737602,
+          "y": 0.9430844553243574,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Text",
+          "left": 803.0,
+          "top": 749.0,
+          "right": 1077.0,
+          "bottom": 792.0,
+          "width": 274.0,
+          "height": 43.0
+        },
+        "actions": {
+          "name": "Files actions",
+          "key": "filesactions",
+          "x": 0.045536519386834985,
+          "y": 0.7802937576499388,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Button",
+          "left": 7.0,
+          "top": 597.0,
+          "right": 94.0,
+          "bottom": 678.0,
+          "width": 87.0,
+          "height": 81.0
+        }
+      },
+      "default_refresh_enabled": true,
+      "search_height_ratio": 2.4,
+      "files_actions_click": [
+        70,
+        650
+      ],
+      "native_menu": {
+        "status": "captured",
+        "os": "windows",
+        "capture_kind": "native-window",
+        "capture_mode": "desktop-copy",
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "bounds_api": "GetWindowRect",
+        "occlusion_check": "verified-nine-points",
+        "window_role": "context-menu",
+        "window_class": "#32768",
+        "menu_backend": "TrackPopupMenuEx",
+        "menu_items": [
+          "Refresh Folder",
+          "Pin Folder to Sidebar",
+          "Unpin Folder",
+          "Rename Pinned Folder",
+          "Move Location Up",
+          "Move Location Down"
+        ],
+        "menu_items_enabled": [
+          true,
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
+        "window_id": 197404,
+        "process_id": 9472,
+        "app_process_id": 9472,
+        "ownership_verified": true,
+        "pixel_dimensions": [
+          262,
+          162
+        ],
+        "bounds": {
+          "x": 27,
+          "y": 690,
+          "width": 262,
+          "height": 162
+        },
+        "dpi_awareness": "per-monitor-v2",
+        "dpi": 120,
+        "dismissal": "the application closes the menu with EndMenu after the scene is acknowledged"
+      }
+    },
+    "dark-900-empty": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ],
+      "bounds": {
+        "status": {
+          "name": "Open an archive or drop one file into the workspace.",
+          "key": "openanarchiveordroponefileintotheworkspace",
+          "x": 0.36564472497745715,
+          "y": 0.9430844553243574,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Text",
+          "left": 31.0,
+          "top": 749.0,
+          "right": 780.0,
+          "bottom": 792.0,
+          "width": 749.0,
+          "height": 43.0
+        },
+        "location": {
+          "name": "Desktop",
+          "key": "desktop",
+          "x": 0.12218214607754734,
+          "y": 0.41982864137086906,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.ListItem",
+          "left": 7.0,
+          "top": 301.0,
+          "right": 264.0,
+          "bottom": 385.0,
+          "width": 257.0,
+          "height": 84.0
+        },
+        "search": {
+          "name": "Search Files",
+          "key": "searchfiles",
+          "x": 0.06311992786293959,
+          "y": 0.6682986536107711,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Edit",
+          "left": 7.0,
+          "top": 510.0,
+          "right": 133.0,
+          "bottom": 582.0,
+          "width": 126.0,
+          "height": 72.0
+        },
+        "version": {
+          "name": "ArcForge 0.1.0-dev",
+          "key": "arcforge010dev",
+          "x": 0.8476104598737602,
+          "y": 0.9430844553243574,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Text",
+          "left": 803.0,
+          "top": 749.0,
+          "right": 1077.0,
+          "bottom": 792.0,
+          "width": 274.0,
+          "height": 43.0
+        },
+        "actions": {
+          "name": "Files actions",
+          "key": "filesactions",
+          "x": 0.045536519386834985,
+          "y": 0.7802937576499388,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Button",
+          "left": 7.0,
+          "top": 597.0,
+          "right": 94.0,
+          "bottom": 678.0,
+          "width": 87.0,
+          "height": 81.0
+        }
+      },
+      "default_refresh_enabled": true,
+      "search_height_ratio": 2.4,
+      "files_actions_click": [
+        70,
+        650
+      ],
+      "native_menu": {
+        "status": "captured",
+        "os": "windows",
+        "capture_kind": "native-window",
+        "capture_mode": "desktop-copy",
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "bounds_api": "GetWindowRect",
+        "occlusion_check": "verified-nine-points",
+        "window_role": "context-menu",
+        "window_class": "#32768",
+        "menu_backend": "TrackPopupMenuEx",
+        "menu_items": [
+          "Refresh Folder",
+          "Pin Folder to Sidebar",
+          "Unpin Folder",
+          "Rename Pinned Folder",
+          "Move Location Up",
+          "Move Location Down"
+        ],
+        "menu_items_enabled": [
+          true,
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
+        "window_id": 197072,
+        "process_id": 7296,
+        "app_process_id": 7296,
+        "ownership_verified": true,
+        "pixel_dimensions": [
+          262,
+          162
+        ],
+        "bounds": {
+          "x": 27,
+          "y": 690,
+          "width": 262,
+          "height": 162
+        },
+        "dpi_awareness": "per-monitor-v2",
+        "dpi": 120,
+        "dismissal": "the application closes the menu with EndMenu after the scene is acknowledged"
+      }
+    },
+    "dark-900-archive": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ],
+      "bounds": {
+        "status": {
+          "name": "Previewed 7782 bytes · CRC32 verified",
+          "key": "previewed7782bytescrc32verified",
+          "x": 0.457619477006312,
+          "y": 0.9430844553243574,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Text",
+          "left": 237.0,
+          "top": 749.0,
+          "right": 778.0,
+          "bottom": 792.0,
+          "width": 541.0,
+          "height": 43.0
+        },
+        "location": {
+          "name": "Desktop",
+          "key": "desktop",
+          "x": 0.12218214607754734,
+          "y": 0.41982864137086906,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.ListItem",
+          "left": 7.0,
+          "top": 301.0,
+          "right": 264.0,
+          "bottom": 385.0,
+          "width": 257.0,
+          "height": 84.0
+        },
+        "search": {
+          "name": "Search Files",
+          "key": "searchfiles",
+          "x": 0.06311992786293959,
+          "y": 0.6682986536107711,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Edit",
+          "left": 7.0,
+          "top": 510.0,
+          "right": 133.0,
+          "bottom": 582.0,
+          "width": 126.0,
+          "height": 72.0
+        },
+        "version": {
+          "name": "ArcForge 0.1.0-dev",
+          "key": "arcforge010dev",
+          "x": 0.8476104598737602,
+          "y": 0.9430844553243574,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Text",
+          "left": 803.0,
+          "top": 749.0,
+          "right": 1077.0,
+          "bottom": 792.0,
+          "width": 274.0,
+          "height": 43.0
+        },
+        "actions": {
+          "name": "Files actions",
+          "key": "filesactions",
+          "x": 0.045536519386834985,
+          "y": 0.7802937576499388,
+          "row": false,
+          "enabled": true,
+          "role": "ControlType.Button",
+          "left": 7.0,
+          "top": 597.0,
+          "right": 94.0,
+          "bottom": 678.0,
+          "width": 87.0,
+          "height": 81.0
+        }
+      },
+      "default_refresh_enabled": true,
+      "search_height_ratio": 2.4,
+      "files_actions_click": [
+        70,
+        650
+      ],
+      "native_menu": {
+        "status": "captured",
+        "os": "windows",
+        "capture_kind": "native-window",
+        "capture_mode": "desktop-copy",
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "bounds_api": "GetWindowRect",
+        "occlusion_check": "verified-nine-points",
+        "window_role": "context-menu",
+        "window_class": "#32768",
+        "menu_backend": "TrackPopupMenuEx",
+        "menu_items": [
+          "Refresh Folder",
+          "Pin Folder to Sidebar",
+          "Unpin Folder",
+          "Rename Pinned Folder",
+          "Move Location Up",
+          "Move Location Down"
+        ],
+        "menu_items_enabled": [
+          true,
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
+        "window_id": 459324,
+        "process_id": 2884,
+        "app_process_id": 2884,
+        "ownership_verified": true,
+        "pixel_dimensions": [
+          262,
+          162
+        ],
+        "bounds": {
+          "x": 27,
+          "y": 690,
+          "width": 262,
+          "height": 162
+        },
+        "dpi_awareness": "per-monitor-v2",
+        "dpi": 120,
+        "dismissal": "the application closes the menu with EndMenu after the scene is acknowledged"
+      }
+    }
+  },
+  "archive_unchanged": true
+}
