@@ -183,7 +183,27 @@ pub(super) fn create_private(parent: &Dir, parent_path: &Path, name: &str) -> io
 
 #[cfg(unix)]
 fn make_private(directory: &Dir) -> io::Result<()> {
-    rustix::fs::fchmod(directory, rustix::fs::Mode::from_raw_mode(0o700)).map_err(io::Error::from)
+    let mode = rustix::fs::Mode::from_raw_mode(0o700);
+    // cap-std holds Linux directories as O_PATH handles, which fchmod
+    // rejects with EBADF. "." opened through the handle is the same
+    // folder, without a path lookup another process could redirect.
+    #[cfg(target_os = "linux")]
+    let changed = match directory.open(".") {
+        Ok(readable) => rustix::fs::fchmod(&readable, mode),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            use std::os::fd::{AsFd as _, AsRawFd as _};
+            // A folder its owner cannot read: change the mode through the
+            // kernel's link to the held descriptor.
+            let entry = directory.as_fd().as_raw_fd().to_string();
+            rustix_linux_procfs::proc_self_fd().and_then(|links| {
+                rustix::fs::chmodat(links, entry.as_str(), mode, rustix::fs::AtFlags::empty())
+            })
+        }
+        Err(error) => return Err(error),
+    };
+    #[cfg(not(target_os = "linux"))]
+    let changed = rustix::fs::fchmod(directory, mode);
+    Ok(changed?)
 }
 
 /// Refuse when two handles opened by path name different folders, which
