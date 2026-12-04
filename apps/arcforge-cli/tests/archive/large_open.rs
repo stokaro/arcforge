@@ -406,6 +406,11 @@ fn ctrl_c_ends_a_blocked_command_after_a_grace_period_or_a_second_ctrl_c() {
         assert!(!output_path.exists(), "{signals}");
         if signals == 1 {
             assert!(waited >= Duration::from_millis(1900), "{waited:?}");
+        } else {
+            // The second signal ends it at once: well before the two
+            // seconds the first one allows, which a handler that ignored
+            // the second signal would wait out.
+            assert!(waited < Duration::from_millis(1500), "{waited:?}");
         }
     }
 }
