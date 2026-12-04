@@ -2954,12 +2954,18 @@ fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
 /// about three, the last one clipped (#435).
 const WINDOWS_MIN_PREVIEW_HEIGHT: u64 = 100;
 
+/// The compact property row on Windows, in points: one line of Segoe UI, as
+/// in the Details tab of a file's Properties dialog.
+const WINDOWS_COMPACT_ROW_HEIGHT: u64 = 22;
+
 /// The File tab's layout under a selected file's preview. Windows and Linux
 /// always draw the inspector's tabs, so scenes 70, 75 and 78, which wait
 /// for the layout, must record it there; macOS has the tabs only with the
 /// inspector below the toolbar. On Windows the preview keeps at least
 /// [`WINDOWS_MIN_PREVIEW_HEIGHT`] and the closed Filename and archive
-/// metadata header stays in view.
+/// metadata header stays in view, unless the preview is at its floor, the
+/// rows are compact and they still do not fit, as with the sixteen rows of a
+/// TAR member in scene 87.
 fn validate_inspector_layout(value: &Value, scene: &str) -> Result<()> {
     let layout = &value["inspector_layout"];
     if layout.is_null() {
@@ -2994,7 +3000,16 @@ fn validate_inspector_layout(value: &Value, scene: &str) -> Result<()> {
         )
         .into());
     }
-    if value["os"] == "windows" && !in_view {
+    // The header may sit below the tab only where the layout has nothing
+    // left to give, as the design reference describes for #435: the preview
+    // at its floor, the rows at the compact Windows height, and still more
+    // than the tab holds. The tab then scrolls.
+    let exhausted = preview <= floor + 1
+        && row <= WINDOWS_COMPACT_ROW_HEIGHT
+        && layout["available_height"]
+            .as_u64()
+            .is_some_and(|available| preview + row * rows > available);
+    if value["os"] == "windows" && !in_view && !exhausted {
         return Err(
             format!("{scene} puts the Filename and archive metadata header out of view").into(),
         );
@@ -6280,6 +6295,34 @@ mod tests {
         hidden["disclosure_in_view"] = json!(false);
         assert!(
             validate_inspector_layout(&state("windows", &hidden), "78-rar-saved-copy").is_err()
+        );
+        // A TAR member's sixteen compact rows under a preview at its floor
+        // do not fit the 960 × 640 window, so the tab scrolls to the header.
+        let overflowing = json!({
+            "available_height": 403,
+            "preview_height": 111,
+            "preview_floor": 111,
+            "property_row_height": 22,
+            "property_rows": 16,
+            "disclosure_in_view": false,
+        });
+        assert!(
+            validate_inspector_layout(&state("windows", &overflowing), "87-compressed-tar-entry")
+                .is_ok()
+        );
+        // The same rows that would fit leave no excuse for a hidden header,
+        // and neither does a preview above its floor.
+        let mut fitting = overflowing.clone();
+        fitting["property_rows"] = json!(11);
+        assert!(
+            validate_inspector_layout(&state("windows", &fitting), "87-compressed-tar-entry")
+                .is_err()
+        );
+        let mut tall_preview = overflowing.clone();
+        tall_preview["preview_height"] = json!(160);
+        assert!(
+            validate_inspector_layout(&state("windows", &tall_preview), "87-compressed-tar-entry")
+                .is_err()
         );
         // Other platforms keep their reviewed layout and record it as is.
         for os in ["linux", "macos"] {
