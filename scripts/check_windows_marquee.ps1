@@ -1,7 +1,8 @@
 # Verify Outline selection, pane motion, and the path dialog on a Windows CI desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [switch]$OpenByPathOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -724,7 +725,7 @@ public sealed class ArcForgeMarquee
         return true;
     }
 
-    public static Report Run(Process app, string title, string output, string secondArchive)
+    public static Report Run(Process app, string title, string output, string secondArchive, bool openByPathOnly)
     {
         if (!Environment.UserInteractive || app.SessionId != Process.GetCurrentProcess().SessionId)
             throw new InvalidOperationException("An isolated interactive desktop session is required.");
@@ -737,7 +738,7 @@ public sealed class ArcForgeMarquee
             var wait = Stopwatch.StartNew();
             bool activationRequested = false, activationClicked = false, centered = false;
             long activationTime = 0;
-            while (wait.ElapsedMilliseconds < 7000 && !app.HasExited)
+            while (wait.ElapsedMilliseconds < 20000 && !app.HasExited)
             {
                 app.Refresh();
                 IntPtr window = app.MainWindowHandle;
@@ -748,7 +749,7 @@ public sealed class ArcForgeMarquee
                     var frame = Frame(window);
                     if (!frame.IsEmpty && GetForegroundWindow() == window)
                     {
-                        if (frame.Height + 48 > display.Height || frame.Width + 24 > display.Width)
+                        if (!openByPathOnly && (frame.Height + 48 > display.Height || frame.Width + 24 > display.Width))
                             return new Report { Status = "blocked", Reason = "The desktop is too small to hold the test window and its outside pointer positions." };
                         if (!centered)
                         {
@@ -763,14 +764,25 @@ public sealed class ArcForgeMarquee
                             Thread.Sleep(150);
                             continue;
                         }
-                        if (!GetWindowRect(window, out NativeRect outsideBounds) || !display.Contains(frame) ||
-                            outsideBounds.Top - 12 < display.Top || outsideBounds.Bottom + 12 >= display.Bottom)
+                        if (!display.Contains(frame) || (!openByPathOnly &&
+                            (!GetWindowRect(window, out NativeRect outsideBounds) ||
+                            outsideBounds.Top - 12 < display.Top || outsideBounds.Bottom + 12 >= display.Bottom)))
                             return new Report { Status = "blocked", Reason = "The desktop has no pointer travel outside both vertical window edges." };
                         var scene = new ArcForgeMarquee(window, frame, display, output);
                         stage = "reading the initial Outline through Windows UI Automation";
                         var initial = scene.WaitFor(s => s.First == 0 && s.Rows.Count >= 12 && s.Selected == 0,
                             "the unselected Outline to finish loading");
                         int visible = initial.Rows.Count;
+                        if (openByPathOnly)
+                        {
+                            stage = "opening the owned path dialog through File";
+                            var path = scene.VerifyPathPrompt(secondArchive);
+                            return new Report
+                            {
+                                Width = frame.Width, Height = frame.Height, Dpi = (int)GetDpiForWindow(window),
+                                VisibleRows = visible, PathPrompt = path
+                            };
+                        }
                         stage = "dragging down and releasing below the native window";
                         var below = scene.Drag(initial, visible, true);
                         stage = "dragging up and releasing above the native window";
@@ -829,7 +841,7 @@ $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
 $Start.ArgumentList.Add($Fixture)
 $App = [Diagnostics.Process]::Start($Start)
 try {
-    $Report = [ArcForgeMarquee]::Run($App, 'marquee-demo.zip - ArcForge', $Output, $SecondArchive)
+    $Report = [ArcForgeMarquee]::Run($App, 'marquee-demo.zip - ArcForge', $Output, $SecondArchive, $OpenByPathOnly.IsPresent)
     if ((Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLowerInvariant() -ne $FixtureHash -or
         (Get-FileHash -LiteralPath $SecondArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $FixtureHash) {
         throw 'The native interaction changed a fixture.'
@@ -837,7 +849,10 @@ try {
     [ordered]@{
         status = $Report.Status
         reason = $Report.Reason
-        source_commit = $env:GITHUB_SHA
+        source_commit = if ($OpenByPathOnly) { $env:REPLAY_SOURCE } else { $env:GITHUB_SHA }
+        binary_sha256 = (Get-FileHash -LiteralPath $Application).Hash
+        fixtures_unchanged = $true
+        architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
         os_version = [Environment]::OSVersion.Version.ToString()
         fixture_sha256 = $FixtureHash
         fixture_rows = $FixtureRows

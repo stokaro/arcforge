@@ -1,0 +1,94 @@
+name: Windows ARM64 native Open by Path probe
+
+on:
+  push:
+    branches: [probe/windows-open-path-arm64]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: windows-open-path-arm64-probe
+  cancel-in-progress: true
+
+env:
+  REPLAY_SOURCE: e7335175692bd4e9cc4c814e764c5984934af1d5
+  TARGET: aarch64-pc-windows-msvc
+
+jobs:
+  replay:
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and verify the published ARM64 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags --depth=1 origin $env:REPLAY_SOURCE
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the published source commit.' }
+          git diff --exit-code $env:REPLAY_SOURCE HEAD -- apps crates Cargo.toml Cargo.lock vendor
+          if ($LASTEXITCODE -ne 0) { throw 'The replay changes product source.' }
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download 47304540218 -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the build.' }
+          $zip = Join-Path $dist "$bundle.zip"
+          $evidencePath = Join-Path $dist "$bundle.evidence.json"
+          $evidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
+              $evidence.build.source_commit -ne $env:REPLAY_SOURCE -or $evidence.build.source_dirty -or
+              $evidence.build.target -ne $env:TARGET) {
+            throw 'The downloaded package does not match the clean pinned build.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $package = Join-Path $dist $bundle
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $captureDirectory = Join-Path $target 'debug'
+          Move-Item -LiteralPath $package -Destination $captureDirectory
+          "ARCFORGE_OPEN_PATH_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Open, cancel, and confirm the owned dialog on the isolated desktop
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'open-path-arm64'
+          New-Item -ItemType Directory -Path $output | Out-Null
+          if (Test-Path -LiteralPath 'R:\') { throw 'The disposable fixture drive letter is already in use.' }
+          subst R: $output
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the disposable fixture drive.' }
+          try {
+            & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_open_path_desktop.ps1 `
+              -Application $env:ARCFORGE_OPEN_PATH_APP -Output 'R:\ArcForge'
+            $result = $LASTEXITCODE
+            $desktopLog = Get-Content -LiteralPath 'R:\ArcForge\desktop-probe.log' -Raw
+            if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
+              Write-Output $desktopLog
+              throw 'The Windows Open by Path probe failed.'
+            }
+            $report = Get-Content -LiteralPath 'R:\ArcForge\capture\marquee.json' -Raw | ConvertFrom-Json
+            if ($report.open_by_path_status -ne 'verified' -or $report.source_commit -ne $env:REPLAY_SOURCE -or
+                $report.architecture -ne 'Arm64' -or -not $report.fixtures_unchanged) {
+              throw "The replay did not verify Open by Path. Status: $($report.open_by_path_status). Reason: $($report.reason)."
+            }
+          } finally {
+            subst R: /d
+            if ($LASTEXITCODE -ne 0) { throw 'Could not remove the disposable fixture drive.' }
+          }
+      - name: Upload the original native frames and observation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-open-path-aarch64
+          path: ${{ runner.temp }}/open-path-arm64/
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
