@@ -1,4 +1,4 @@
-name: macOS transactional pane toggle replay
+name: macOS release transactional pane toggle replay
 
 on:
   push:
@@ -21,21 +21,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Record and isolate the product source
+      - name: Verify the product tree and record the scoped release driver
         run: |
           git diff --exit-code "$PRODUCT_SOURCE" HEAD -- . \
             ':(exclude).github/workflows/macos-reduce-motion-478.yml' \
-            ':(exclude)scripts/set_hosted_macos_reduce_motion.swift'
+            ':(exclude)scripts/set_hosted_macos_reduce_motion.swift' \
+            ':(exclude)xtask/src/gui_capture.rs'
           mkdir "$RUNNER_TEMP/pane-motion"
           git rev-parse "$PRODUCT_SOURCE" > "$RUNNER_TEMP/pane-motion/source.txt"
           swiftc scripts/set_hosted_macos_reduce_motion.swift -o "$RUNNER_TEMP/reduce-motion"
-          git switch --detach "$PRODUCT_SOURCE"
+          git rev-parse HEAD > "$RUNNER_TEMP/pane-motion/driver.txt"
           test -z "$(git status --porcelain)"
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          key: native-gui-macos-26
+          key: native-pane-toggle-release-macos-26
           save-if: false
       - name: Replay the AppKit toolbar and View menu with animation enabled
         shell: bash
