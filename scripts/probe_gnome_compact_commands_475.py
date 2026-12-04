@@ -15,7 +15,6 @@ from check_x11_archive_open_scroll import xdotool
 
 
 FILES_ACTIONS = {
-    "Refresh Folder": True,
     "Pin Folder to Sidebar": True,
     "Unpin Folder": False,
     "Rename Pinned Folder": False,
@@ -71,14 +70,18 @@ def run(app, fixture, output, appearance, report):
             capture(output, "01-default-zoom")
             wide_pin = wait("the direct Pin Folder button", lambda: find(root, "Pin Folder to Sidebar", BUTTON_ROLES))
             report["default_pin"] = bounds(wide_pin)
+            refresh = wait("the direct Refresh folder button", lambda: find(root, "Refresh folder", BUTTON_ROLES))
+            commands = {"Refresh Folder": refresh.getState().contains(pyatspi.STATE_SENSITIVE), **FILES_ACTIONS}
             xdotool("key", "--clearmodifiers", "--repeat", "14", "--delay", "110", "ctrl+equal")
             capture(output, "02-compact-files-and-status")
 
             label_roles = {"text", "label", "static", "paragraph", "table row", "list item"}
             actions = wait("Files actions", lambda: find(root, "Files actions", BUTTON_ROLES))
             search = wait("Search Files", lambda: find(root, "Search Files", {"entry", "text"}))
-            downloads = wait("Downloads in the Files list", lambda: next((node for node in walk(root)
-                if node.name.split("\n", 1)[0].split("/")[-1] == "Downloads"
+            # The first location fits at 2.4×. Later rows can be partially visible
+            # or offscreen, but AccessKit still reports their unclipped extents.
+            desktop_row = wait("Desktop in the Files list", lambda: next((node for node in walk(root)
+                if node.name.split("\n", 1)[0].split("/")[-1] == "Desktop"
                 and node.getRoleName() in label_roles), None))
             status_prefix = "Previewed 7782 bytes" if fixture else "Open an archive or drop one file"
             status = wait("the status message", lambda: next((node for node in walk(root)
@@ -86,15 +89,18 @@ def run(app, fixture, output, appearance, report):
             version = wait("the version label", lambda: next((node for node in walk(root)
                 if node.name.startswith("ArcForge 0.1.0") and node.getRoleName() in label_roles), None))
             observed = {key: bounds(node) for key, node in (
-                ("downloads", downloads), ("search", search), ("actions", actions),
+                ("desktop", desktop_row), ("search", search), ("actions", actions),
                 ("status", status), ("version", version),
             )}
             report["bounds"] = observed
-            assert 0 < bottom(observed["downloads"]) <= observed["search"][1], observed
+            assert 0 < bottom(observed["desktop"]) <= observed["search"][1], observed
             assert bottom(observed["search"]) <= observed["actions"][1], observed
             assert right(observed["search"]) <= 116 and right(observed["actions"]) <= 116, observed
             assert right(observed["status"]) <= observed["version"][0], observed
             assert right(observed["version"]) <= 900, observed
+            assert abs(observed["status"][1] - observed["version"][1]) <= 3, observed
+            assert bottom(observed["actions"]) < observed["status"][1], observed
+            assert 0 < 660 - bottom(observed["status"]) <= 30, observed
             x, y, width, height = observed["actions"]
             point = [269 + x + width // 2, 124 + y + height // 2]
             report["files_actions_click"] = point
@@ -102,13 +108,13 @@ def run(app, fixture, output, appearance, report):
 
             def menu_state():
                 entries = {node.name: node.getState().contains(pyatspi.STATE_SENSITIVE)
-                           for node in walk(root) if node.getRoleName() in MENU_ROLES and node.name in FILES_ACTIONS}
-                return entries if len(entries) == len(FILES_ACTIONS) else None
+                           for node in walk(root) if node.getRoleName() in MENU_ROLES and node.name in commands}
+                return entries if len(entries) == len(commands) else None
 
             actions = wait("all six compact Files commands", menu_state)
             capture(output, "03-files-actions")
             report["files_actions"] = actions
-            assert actions == FILES_ACTIONS, actions
+            assert actions == commands, (actions, commands)
             xdotool("key", "Escape")
         finally:
             if process.poll() is None:
