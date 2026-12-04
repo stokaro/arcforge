@@ -1001,6 +1001,17 @@ impl WgpuWinitRunning<'_> {
         let mut shared = shared.borrow_mut();
 
         let viewport_id = shared.viewport_from_window.get(&window_id).copied();
+        if viewport_id.is_some_and(|id| {
+            shared
+                .viewports
+                .get(&id)
+                .and_then(|viewport| viewport.window.as_ref())
+                .map(|window| window.id())
+                != Some(window_id)
+        }) {
+            // A queued native event for an old window must not reach its replacement.
+            return EventResult::Wait;
+        }
 
         // On Windows, if a window is resized by the user, it should repaint synchronously, inside the
         // event handler. If this is not done, the compositor will assume that the window does not want
@@ -1201,11 +1212,21 @@ impl Viewport {
 
         let viewport_id = self.ids.this;
 
-        // Attach the accessibility adapter before the window can receive focus.
+        // Attach the adapter while hidden. On macOS, showing an existing
+        // window takes focus, so retain Winit's passive creation behavior.
         #[cfg(feature = "accesskit")]
-        let builder = self.builder.clone().with_visible(false);
+        let show = self.builder.visible.unwrap_or(true);
         #[cfg(feature = "accesskit")]
-        let builder = &builder;
+        let prepare_hidden =
+            !cfg!(target_os = "macos") || !show || self.builder.active.unwrap_or(true);
+        #[cfg(feature = "accesskit")]
+        let hidden = self.builder.clone().with_visible(false);
+        #[cfg(feature = "accesskit")]
+        let builder = if prepare_hidden {
+            &hidden
+        } else {
+            &self.builder
+        };
         #[cfg(not(feature = "accesskit"))]
         let builder = &self.builder;
         match egui_winit::create_window(egui_ctx, event_loop, builder) {
@@ -1230,11 +1251,13 @@ impl Viewport {
                 );
                 egui_winit.set_clipboard_shortcuts(clipboard_shortcuts);
                 #[cfg(feature = "accesskit")]
-                egui_winit.init_accesskit(event_loop, &window, accesskit_proxy.clone());
+                if prepare_hidden {
+                    egui_winit.init_accesskit(event_loop, &window, accesskit_proxy.clone());
+                }
                 self.egui_winit = Some(egui_winit);
 
                 #[cfg(feature = "accesskit")]
-                if self.builder.visible.unwrap_or(true) {
+                if prepare_hidden && show {
                     window.set_visible(true);
                 }
                 egui_winit::update_viewport_info(&mut self.info, egui_ctx, &window, true);

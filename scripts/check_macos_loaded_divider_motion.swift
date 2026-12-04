@@ -431,11 +431,31 @@ func exerciseAuxiliaryWindows(app: Process, mainWindow: CGWindowID, output: URL)
         tool.waitUntilExit()
         try require(tool.terminationStatus == 0, "Could not capture \(name)")
     }
-    func textDescendants(_ element: AXUIElement, depth: Int) -> [String] {
+    func subtree(_ element: AXUIElement, depth: Int) -> [AXUIElement] {
         guard depth > 0 else { return [] }
-        let words = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(element, $0) as? String }
         let children = attribute(element, "AXChildren") as? [AXUIElement] ?? []
-        return words + children.prefix(100).flatMap { textDescendants($0, depth: depth - 1) }
+        return [element] + children.prefix(100).flatMap { subtree($0, depth: depth - 1) }
+    }
+    func words(_ element: AXUIElement) -> [String] {
+        ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(element, $0) as? String }
+    }
+    func selected(_ element: AXUIElement) -> Bool {
+        ["AXValue", "AXSelected"].contains { name in
+            (attribute(element, name) as? NSNumber)?.boolValue == true
+        }
+    }
+    func waitForControls(_ titles: [String], in title: String) async throws -> [AXUIElement] {
+        var labels: [String] = []
+        for _ in 0..<45 {
+            if let focused = attribute(target, "AXFocusedWindow"),
+               CFGetTypeID(focused) == AXUIElementGetTypeID(), focusedTitle() == title {
+                let tree = subtree(focused as! AXUIElement, depth: 14)
+                labels = tree.flatMap(words)
+                if titles.allSatisfy(labels.contains) { return tree }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw ProbeFailure(description: "Missing accessible controls \(titles) in \(title). AX labels: \(labels.prefix(18))")
     }
 
     try await key(43, modifiers: .maskCommand)  // Cmd+comma
@@ -450,27 +470,45 @@ func exerciseAuxiliaryWindows(app: Process, mainWindow: CGWindowID, output: URL)
     try await Task.sleep(for: .milliseconds(240))
     try capture(preview.0, into: "detached-preview.png")
     let previewFocus = focusedTitle() == preview.1
-    var attributes: [String] = []
-    var previewExposesTabs = false
-    for _ in 0..<30 {
-        if let focused = attribute(target, "AXFocusedWindow"), CFGetTypeID(focused) == AXUIElementGetTypeID() {
-            attributes = textDescendants(focused as! AXUIElement, depth: 8)
-            previewExposesTabs = attributes.contains("Text (UTF-8)") && attributes.contains("Hex")
-            if previewExposesTabs { break }
-        }
-        try await Task.sleep(for: .milliseconds(100))
+    let tabs = ["Text (UTF-8)", "Hex"]
+    let textTree = try await waitForControls(tabs, in: preview.1)
+    guard let hex = textTree.first(where: { words($0).contains("Hex") }) else {
+        throw ProbeFailure(description: "The Hex control is missing from the Preview tree")
     }
+    try require(!selected(hex), "Preview did not start in text view")
+    try require(AXUIElementPerformAction(hex, kAXPressAction as CFString) == .success,
+                "The Hex accessibility action was rejected")
+    var hexActivated = false
+    for _ in 0..<40 {
+        if selected(hex) {
+            hexActivated = true
+            break
+        }
+        try await Task.sleep(for: .milliseconds(75))
+    }
+    try require(hexActivated, "AXPress did not activate Hex")
+    try capture(preview.0, into: "detached-preview-hex.png")
+    try await key(53)
+    try await waitForArchive()
+    guard let archiveTitle = focusedTitle() else {
+        throw ProbeFailure(description: "The archive title is missing after closing Preview")
+    }
+    _ = try await waitForControls(["README.txt"], in: archiveTitle)
+    try await key(49)
+    let reopened = try await waitForWindow { $0 == preview.1 }
+    _ = try await waitForControls(tabs, in: reopened.1)
     try await key(53)
     try await waitForArchive()
     let report: [String: Any] = [
         "settingsFocused": settingsFocus,
         "previewFocused": previewFocus,
-        "previewAccessibility": attributes,
-        "previewExposesTabs": previewExposesTabs,
+        "previewExposesTabs": true,
+        "previewHexActivated": hexActivated,
+        "archiveControlsRetained": true,
+        "reopenedPreviewExposesTabs": true,
         "archiveFocusRestored": true,
     ]
     let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
     try data.write(to: output.appendingPathComponent("auxiliary-windows.json"))
     try require(settingsFocus && previewFocus, "The child window did not take keyboard focus")
-    try require(previewExposesTabs, "Preview did not expose both Text and Hex through AX")
 }
