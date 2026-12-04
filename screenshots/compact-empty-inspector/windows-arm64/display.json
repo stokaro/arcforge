@@ -1,0 +1,28 @@
+{
+  "source_commit": "45301203f74961f16138fb9200b9a60bcc57e06b",
+  "original_size": [
+    1024,
+    768
+  ],
+  "observed_size": [
+    1920,
+    1080
+  ],
+  "attempts": [
+    {
+      "size": [
+        1920,
+        1080
+      ],
+      "test": 0,
+      "apply": 0
+    }
+  ],
+  "status": "captured-native-workspace",
+  "available_sizes": [
+    "1920x1080",
+    "1680x1050",
+    "1600x1200"
+  ],
+  "restore_result": 0
+}
