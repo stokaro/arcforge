@@ -1,5 +1,6 @@
 use egui::{Key, Modifiers, PointerButton, Rect, Sense, Ui, pos2, vec2};
 
+use super::appearance::ContrastScroll as _;
 use super::{
     ArchiveWorkspace, METRICS, RowKey, WorkspaceCommand, appearance, jobs, moving,
     paint_file_type_icon, paint_mark, paint_name_cell, palette, row_display_name, row_full_path,
@@ -92,7 +93,7 @@ impl ArchiveWorkspace {
             scroll
         };
         let row_height = METRICS.list_row;
-        let output = scroll.show(ui, |ui| {
+        let output = scroll.show_contrasted(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.horizontal_top(|ui| {
                 for (column, path) in lanes.iter().enumerate() {
@@ -129,8 +130,11 @@ impl ArchiveWorkspace {
                                 };
                                 let front = ui.next_widget_position().y;
                                 let mut content_bottom = front;
-                                let lane =
-                                    scroll.show_rows(ui, row_height, end - start, |ui, range| {
+                                let lane = scroll.show_rows_contrasted(
+                                    ui,
+                                    row_height,
+                                    end - start,
+                                    |ui, range| {
                                         self.track_marquee_lane(
                                             ui,
                                             super::marquee::Lane::new(
@@ -163,7 +167,8 @@ impl ArchiveWorkspace {
                                                 false,
                                             );
                                         }
-                                    });
+                                    },
+                                );
                                 self.set_marquee_lane_viewport(
                                     lane.inner_rect.intersect(ui.clip_rect()),
                                 );
@@ -223,7 +228,7 @@ impl ArchiveWorkspace {
         };
         let mut content_bottom = ui.next_widget_position().y;
         let marquee_id = ui.scope_id().with("archive_icons_marquee");
-        let output = scroll.show_rows(ui, ICON_CELL_HEIGHT, rows, |ui, range| {
+        let output = scroll.show_rows_contrasted(ui, ICON_CELL_HEIGHT, rows, |ui, range| {
             let width = ui.available_width();
             let cell_width = width / columns as f32;
             self.track_marquee_lane(

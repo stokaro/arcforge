@@ -102,7 +102,7 @@ impl ArchiveWorkspace {
             .comment_draft
             .as_ref()
             .map_or_else(|| effective.to_owned(), |draft| draft.text.clone());
-        ui.add_enabled(
+        let editor = ui.add_enabled(
             enabled,
             egui::TextEdit::multiline(&mut text)
                 .text_color_opt(appearance::editor_color(ui))
@@ -111,6 +111,7 @@ impl ArchiveWorkspace {
                 .desired_width(f32::INFINITY)
                 .hint_text("No comment"),
         );
+        appearance::editor_outline(ui, &editor);
         let revealed_at = self
             .comment_draft
             .as_ref()

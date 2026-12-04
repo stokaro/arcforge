@@ -66,6 +66,21 @@ pub(super) fn editor_color(ui: &Ui) -> Option<Color32> {
     system_contrast(ui.ctx()).map(|colors| colors.window_text)
 }
 
+pub(super) fn editor_outline(ui: &Ui, response: &egui::Response) {
+    if let Some(colors) = system_contrast(ui.ctx())
+        && response.enabled()
+        && (response.has_focus() || response.hovered())
+    {
+        let width = if response.has_focus() { 2.0 } else { 1.0 };
+        ui.painter().rect_stroke(
+            response.rect,
+            ui.visuals().widgets.inactive.corner_radius,
+            Stroke::new(width, colors.window_text),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
 /// Give the scrollbar a visible thumb on the window background. The
 /// scrollbar paints after its children, so widget colors can stay paired
 /// with their own backgrounds inside the scrolling content.
