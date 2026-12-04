@@ -697,6 +697,12 @@ persistent style, the 11 pt gutter keeps the rows clear of the scrollbar. Use
 neutral contrast appropriate to the active appearance and preserve the Files
 rows' text and selection colors. See [the composed scrollbar captures](../../screenshots/sidebar-resize/README.md#fixed-width-files-scrollbar).
 
+When Files becomes too narrow for its full button row, the search field stays
+above one Files actions button. Its menu includes Refresh and the pin, rename,
+and reorder commands. The list ends above these controls. The workspace status
+strip reserves space for the version and operation controls before laying out
+long messages.
+
 On macOS, the native titlebar backing and AppKit split view use the pane
 widths measured after the workspace lays out both panes in the current
 frame. The Files divider is aligned to the closest backing pixel, including

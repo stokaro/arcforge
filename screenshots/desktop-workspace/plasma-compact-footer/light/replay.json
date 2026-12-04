@@ -1,0 +1,166 @@
+{
+  "source": "2f263f889376bf879ce88ad8469ac9d92a25f218",
+  "appearance": "light",
+  "requested_client_size": [
+    900,
+    660
+  ],
+  "requested_ui_zoom": 2.4,
+  "scenes": {
+    "empty": {
+      "passed": true,
+      "window": {
+        "surface": "28",
+        "keyboard_focus": true,
+        "decoration_mode": 2
+      },
+      "direct_accessibility": [
+        [
+          "Refresh folder",
+          "button"
+        ],
+        [
+          "Pin Folder to Sidebar",
+          "button"
+        ],
+        [
+          "Rename Pinned Folder",
+          "button"
+        ]
+      ],
+      "default_pin": [
+        9,
+        587,
+        29,
+        27
+      ],
+      "first_location": "Home",
+      "bounds": {
+        "desktop": [
+          5,
+          273,
+          246,
+          76
+        ],
+        "search": [
+          4,
+          405,
+          102,
+          67
+        ],
+        "actions": [
+          4,
+          484,
+          69,
+          64
+        ],
+        "status": [
+          24,
+          604,
+          574,
+          39
+        ],
+        "version": [
+          628,
+          604,
+          247,
+          39
+        ]
+      },
+      "client_origin": [
+        373,
+        183
+      ],
+      "files_actions_click": [
+        411,
+        699
+      ],
+      "files_actions": {
+        "Refresh Folder": true,
+        "Pin Folder to Sidebar": true,
+        "Unpin Folder": false,
+        "Rename Pinned Folder": false,
+        "Move Location Up": false,
+        "Move Location Down": false
+      }
+    },
+    "archive": {
+      "passed": true,
+      "window": {
+        "surface": "28",
+        "keyboard_focus": true,
+        "decoration_mode": 2
+      },
+      "direct_accessibility": [
+        [
+          "Refresh folder",
+          "button"
+        ],
+        [
+          "Pin Folder to Sidebar",
+          "button"
+        ],
+        [
+          "Rename Pinned Folder",
+          "button"
+        ]
+      ],
+      "default_pin": [
+        9,
+        587,
+        29,
+        27
+      ],
+      "first_location": "Home",
+      "bounds": {
+        "desktop": [
+          5,
+          273,
+          246,
+          76
+        ],
+        "search": [
+          4,
+          405,
+          102,
+          67
+        ],
+        "actions": [
+          4,
+          484,
+          69,
+          64
+        ],
+        "status": [
+          207,
+          604,
+          405,
+          39
+        ],
+        "version": [
+          628,
+          604,
+          247,
+          39
+        ]
+      },
+      "client_origin": [
+        373,
+        163
+      ],
+      "files_actions_click": [
+        411,
+        679
+      ],
+      "files_actions": {
+        "Refresh Folder": true,
+        "Pin Folder to Sidebar": true,
+        "Unpin Folder": false,
+        "Rename Pinned Folder": false,
+        "Move Location Up": false,
+        "Move Location Down": false
+      }
+    }
+  },
+  "archive_unchanged": true
+}

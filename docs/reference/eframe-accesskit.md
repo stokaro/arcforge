@@ -30,3 +30,20 @@ record the exposed controls and actions.
 The [detached Preview replays](../../screenshots/wayland-detached-preview/README.md)
 verify that AT-SPI can activate its Text and Hex toggle buttons on GNOME and
 Plasma Wayland, with keyboard focus returning to the archive after Escape.
+
+## Wayland immediate viewport redraws
+
+An immediate child's UI runs in its parent's egui pass. A Wayland child that
+fully covers the parent can still receive input and compositor redraws while
+Wayland withholds the parent's frame callback. The patched Glow integration
+runs the parent pass directly when such a live Wayland child needs a frame.
+The child requests its own compositor frame callback when presenting, so
+continuous repaint requests keep the normal Wayland pacing. The
+[Wayland child window replay](../../screenshots/wayland-child-redraw/README.md)
+records Settings and the detached preview in both appearances.
+
+The Glow backend keeps the initial size configured by the Wayland compositor.
+The viewport builder gives Winit an initial logical size that already includes
+application zoom. Reapplying that requested size after the first configuration
+would undo the compositor's work-area bounds. Separate size limits and later
+resize commands use the existing paths.
