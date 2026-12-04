@@ -120,6 +120,7 @@ case for the buttons, Windows sentence case and Linux the GNOME labels.
   in `apps/arcforge/src/platform.rs` does not pass the alert's details to
   `show_alert`. Since the error bar no longer repeats the alert, the
   interpretation ID `zip@1024` and the technical reason are not visible
-  anywhere on macOS.
+  anywhere on macOS. The ID matters for `arcforge-cli --open-as`; the
+  buttons name each choice. Showing details in an accessory view is #504.
 - Windows covers Windows Server 2025 at 96 DPI only, and Linux covers Openbox
   on X11 only.

@@ -417,7 +417,7 @@ platform's own save prompt rather than one shared layout.
   button has one key equivalent. In a sheet with two buttons, macOS 26
   still lays Cancel out at the leading edge, left of Replace File, although
   it was added first; ArcForge keeps the layout AppKit draws rather than
-  moving the system's buttons (run 47407204713, scene 76). Capture scene 76
+  moving the system's buttons (run 47432192990, scene 76). Capture scene 76
   presses Escape in the sheet and scene 77 checks that the save was
   canceled. The [macOS 26 capture of scene 76](../../screenshots/rar-support/README.md#macos-26)
   shows the sheet.
