@@ -419,7 +419,8 @@ platform's own save prompt rather than one shared layout.
   it was added first; ArcForge keeps the layout AppKit draws rather than
   moving the system's buttons (run 47407204713, scene 76). Capture scene 76
   presses Escape in the sheet and scene 77 checks that the save was
-  canceled.
+  canceled. The [macOS 26 capture of scene 76](../../screenshots/rar-support/README.md#macos-26)
+  shows the sheet.
 
 ### Context menus — 2026-11-29
 

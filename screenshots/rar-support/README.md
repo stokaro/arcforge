@@ -38,6 +38,9 @@ All three platforms come from one CI run, 47199277315, on PR merge snapshot
 `ef36b2b166ba01aa987cadf85009ffa14c026540` at head `52d4a9a`, with no local
 changes, built with the pinned Rust 1.100.1 toolchain, locked dependencies and
 the `native-capture` debug build. Every scene is in the light appearance at 1×.
+Scene 73 (`04-new-rar-review.png`) on every platform and scene 76
+(`07-save-review.png`) on macOS were captured again for PR #488; see
+[Recapture for PR #488](#recapture-for-pr-488).
 
 | Scene | Capture | File |
 | --- | --- | --- |
@@ -67,10 +70,10 @@ with its sheet.
 | [01 Entry details](aarch64-apple-darwin/01-entry-details.png) | The title reads Field Notes.rar. Field Notes and Data are expanded, readings.csv has the full-row selection, Journal stays collapsed and README.txt follows. The File tab shows 1629 bytes · CRC32 verified over a colored CSV preview, then Path Field Notes/Data, Size 1.6 KiB (1,629 bytes), Compressed 576 bytes, Attributes -rw-r--r--, Ratio 35% and the RAR rows Method Normal, Dictionary 1 MiB, Solid No and Host OS Unix. Add, New Folder and Save are dimmed in the toolbar; Delete is available. The path bar ends at readings.csv. |
 | [02 Archive info](aarch64-apple-darwin/02-archive-info.png) | Nothing is selected and the Info tab is chosen. Archive metadata lists Provider rars 0.13.2+arcforge, Volumes 1, Encrypted entries 0, Header encryption No, Save copy Supported, Version RAR 5, Solid Yes, Recovery record Yes and Dictionary 1 MiB, then Implementation Native Rust, bundled, and the note that payload integrity has not been verified for the entire archive. No operation is listed as unavailable. View and Delete are dimmed. |
 | [03 Solid warning](aarch64-apple-darwin/03-new-rar-solid.png) | The 260 × 388 sheet is titled Solid Compression. It explains that extracting one file decodes the files before it, and that programs built on libarchive, such as tar on Windows, cannot open solid RAR 4 archives (libarchive pull request 3936). Not Solid is the default button, followed by Solid and Cancel. All text fits. The observer chooses Solid. |
-| [04 Review](aarch64-apple-darwin/04-new-rar-review.png) | The 492 × 483 sheet is titled Review New RAR Archive and reads 3 entries · 64 B · RAR 4 · Normal · Solid · RAR archive, Encryption is unavailable, and No time or size limit · progress is shown and Stop cancels. The metadata note and the same libarchive warning follow. The read-only list shows Station Log/, Station Log/notes.txt and Station Log/readings.csv. The buttons are Choose Destination… (default), Compression Options…, Add More Inputs… and Cancel, with no One ZIP per Input. The observer cancels, so no RAR is written. |
+| [04 Review](aarch64-apple-darwin/04-new-rar-review.png) | Recaptured for PR #488. The 492 × 551 sheet is titled Review New RAR Archive and reads 3 entries · 64 B · RAR 4 · Normal · Solid · RAR archive, No password., and No time or size limit · progress is shown and Stop cancels. The metadata note and the same libarchive warning follow. The read-only list shows Station Log/, Station Log/notes.txt and Station Log/readings.csv. Six buttons are stacked: Choose Destination… (default, with the accent fill), Compression Options…, Password…, Volumes…, Add More Inputs… and Cancel, with no One ZIP per Input. All labels fit. The observer cancels, so no RAR is written. |
 | [05 Encrypted](aarch64-apple-darwin/05-encrypted-open.png) | The 1280 × 800 window has no document open and is titled Untitled. It holds the 260 × 254 sheet “locked.rar” is encrypted. Its text says even the list of entries is encrypted, ArcForge cannot ask for archive passwords yet (#49), and another application may open it. Open in Default App is the default, then Show in Finder and Cancel. Behind the dimmed window the red error bar repeats the text with the technical detail, the archive's headers are encrypted and need a password, and the status bar repeats the question. The harness answers Cancel. |
 | [06 Staged edit](aarch64-apple-darwin/06-staged-edit.png) | The title shows Edited under Field Notes.rar and the close button has the unsaved dot. Every folder is expanded; 2026-11-28.txt is gone from Journal, and About.txt replaces README.txt with the rename badge on its icon and the selection. Field Notes totals 2.1 KiB and Journal 153 B. The File tab shows 368 bytes · CRC32 verified, the text preview, Compressed 212 bytes, Dictionary 1 MiB and Solid Yes. The status bar reads 1 pending rename or move, 1 pending deletion, 1 selected and Previewed 368 bytes · CRC32 verified. Save is enabled. |
-| [07 Save review](aarch64-apple-darwin/07-save-review.png) | The 260 × 256 sheet asks Replace this file?. Under Destination the runner path to Field Notes copy.rar wraps over five lines, followed by This save replaces the existing file at this location. Cancel is on the left and Replace File on the right. Neither has the accent fill, so the sheet shows no default button, as in the ZIP Save review. The sheet does not name RAR; the status line behind it reads Review the RAR metadata before saving. The capture answers with Cancel. |
+| [07 Save review](aarch64-apple-darwin/07-save-review.png) | Recaptured for PR #488. The 260 × 256 sheet asks Replace this file?. Under Destination the runner path to Field Notes copy.rar wraps over five lines, followed by This save replaces the existing file at this location. Cancel is on the left with the accent fill, as the default button, and Replace File is on the right without it; AppKit lays out a two-button sheet this way, and ArcForge keeps it. The readiness record names Cancel as the AppKit sheet's default button. The sheet does not name RAR; the status line behind it reads Review the RAR metadata before saving. The capture presses Escape, which chose Cancel. |
 | [08 Canceled](aarch64-apple-darwin/08-save-canceled.png) | The sheet is gone and the status bar reads Save cancelled. Your changes are still staged. after the two pending-change counts. The title still shows Edited, and the outline, badge and inspector match scene 06. |
 | [09 Saved copy](aarch64-apple-darwin/09-saved-copy.png) | The title and path bar read Field Notes edited.rar, without Edited or the unsaved dot. The rows are the same without markers, About.txt is selected and Save is dimmed again. rars packed the retained files again, so the ratios differ from scene 06 (About.txt 64%, readings.csv 30%, Journal 80%) and About.txt shows Compressed 237 bytes and Dictionary 128 KiB; Solid stays Yes. The writer fits the dictionary to the data, as RAR does, and 2.1 KiB needs only RAR 5's smallest. There is no status bar. The status the save reported, Saved Field Notes edited.rar · 1 renamed or moved · 1 removed, is in the readiness record. |
 
@@ -93,7 +96,7 @@ chrome, so the caption buttons are not in them.
 | [01 Entry details](x86_64-pc-windows-msvc/01-entry-details.png) | The title band reads Field Notes.rar - ArcForge beside File, Edit, View, Go and Help. The outline and File tab show the same rows and RAR values as on macOS. Add files is dimmed. The preview is about three text lines tall: the header row is cut at the right edge, two data rows follow and only the top half of the third is visible. The Filename and archive metadata disclosure is below the visible inspector. The status bar reads 1 selected and Previewed 1629 bytes · CRC32 verified. |
 | [02 Archive info](x86_64-pc-windows-msvc/02-archive-info.png) | The Info tab lists the same archive rows as on macOS. Delete is dimmed. With nothing selected, the status bar still reads Previewed 1629 bytes · CRC32 verified from scene 01. |
 | [03 Solid warning](x86_64-pc-windows-msvc/03-new-rar-solid.png) | The 352 × 269 TaskDialog has the caption ArcForge, the warning icon, Solid Compression as the main instruction and the full explanation. Not Solid (default), Solid and Cancel share one row. The observer chooses Solid. |
-| [04 Review](x86_64-pc-windows-msvc/04-new-rar-review.png) | The 588 × 344 TaskDialog has the warning icon, the summary, metadata note and libarchive warning, and the three Station Log paths in the text. Choose Destination… (default), Compression Options…, Add More Inputs… and Cancel fit in one row. The observer presses Cancel (button 2). |
+| [04 Review](x86_64-pc-windows-msvc/04-new-rar-review.png) | Recaptured for PR #488. The 790 × 314 TaskDialog has the warning icon, the summary with No password., the metadata note and libarchive warning, and the three Station Log paths in the text. Choose Destination… (default), Compression Options…, Password…, Volumes…, Add More Inputs… and Cancel fit in one row. The observer presses Cancel (button 2). |
 | [05 Encrypted](x86_64-pc-windows-msvc/05-encrypted-open.png) | The 501 × 174 TaskDialog has the error icon, “locked.rar” is encrypted. and the explanation, the technical reason under a collapsed See details, and Open in default app (default), Open file location and Cancel. The harness presses Cancel. |
 | [06 Staged edit](x86_64-pc-windows-msvc/06-staged-edit.png) | Client area. The title band reads *Field Notes.rar - ArcForge. About.txt has the rename badge and the selection, 2026-11-28.txt is gone, and the status bar lists the pending rename and deletion. The Name column cuts 2026-11-29.txt to 2026-11-29.t with no ellipsis. The preview shows Field Notes, its underline and the top pixels of a later line. |
 | [07 Save review](x86_64-pc-windows-msvc/07-save-review.png) | The 360 × 254 TaskDialog has the warning icon and asks Replace this file?. The destination wraps at its separators and a hyphen over four lines; its mixed `\` and `/` come from the CI output directory. This save replaces the existing file at this location. and Archive file attributes could not be fully inventoried. follow; the second line appears only on Windows, as in the ZIP Save review. Replace File and Cancel follow, with Cancel as the default. The observer presses Cancel. |
@@ -118,7 +121,7 @@ window.
 | [01 Entry details](x86_64-unknown-linux-gnu/01-entry-details.png) | Client area. Files shows Home with actions-runner and work. The outline and File tab show the same rows and RAR values as on macOS; the preview shows the header and six data rows, and the Filename and archive metadata disclosure is visible. Add files is dimmed. The status bar reads 1 selected and Previewed 1629 bytes · CRC32 verified. |
 | [02 Archive info](x86_64-unknown-linux-gnu/02-archive-info.png) | Client area. The Info tab lists the same archive rows as on macOS. Delete is dimmed. As on Windows, the status bar still reads Previewed 1629 bytes · CRC32 verified with nothing selected. |
 | [03 Solid warning](x86_64-unknown-linux-gnu/03-new-rar-solid.png) | The 387 × 306 dialog has the heading Solid Compression and the centered explanation. Cancel, Solid and Not Solid read from left to right, with Not Solid in the suggested style at the trailing edge. The observer chooses Solid. |
-| [04 Review](x86_64-unknown-linux-gnu/04-new-rar-review.png) | The 310 × 663 dialog wraps the heading over two lines and sets the summary, metadata note, libarchive warning and the three Station Log paths in a narrow centered column. The four actions are stacked, Choose Destination… suggested first and Cancel last. The harness closes it with `WM_DELETE_WINDOW`, which ArcForge reads as Cancel. |
+| [04 Review](x86_64-unknown-linux-gnu/04-new-rar-review.png) | Recaptured for PR #488. The 310 × 749 dialog wraps the heading over two lines and sets the summary with No password., the metadata note, libarchive warning and the three Station Log paths in a narrow centered column. The six actions are stacked, Choose Destination… suggested first, then Compression Options…, Password…, Volumes…, Add More Inputs… and Cancel last. The harness closes it with `WM_DELETE_WINDOW`, which ArcForge reads as Cancel. |
 | [05 Encrypted](x86_64-unknown-linux-gnu/05-encrypted-open.png) | The 552 × 197 dialog has the heading “locked.rar” is encrypted., the explanation and a collapsed Details expander. Cancel, Show in Folder and Open in Default App read from left to right, the last in the suggested style. The harness closes it as Cancel. |
 | [06 Staged edit](x86_64-unknown-linux-gnu/06-staged-edit.png) | Client area. About.txt has the rename badge and the selection, and 2026-11-28.txt is gone. The window title, recorded as *Field Notes.rar — ArcForge, is in the Openbox frame outside the image. The preview shows the heading and four lines of text, three of them cut at the pane edge. The status bar lists the pending rename and deletion. |
 | [07 Save review](x86_64-unknown-linux-gnu/07-save-review.png) | The 381 × 255 dialog asks Replace this file?, wraps the destination over three lines and states that the save replaces the existing file. Cancel is on the left and Replace File on the right in the destructive red style; no action is suggested. The harness closes it as Cancel. |
@@ -165,7 +168,11 @@ right-aligned values, and the RAR rows follow the common ones.
 Dialogs: each platform uses its own controls and button order. Not Solid is
 the default or suggested action everywhere. For Replace, Cancel is the Windows
 default, Linux gives Replace File the destructive style and suggests nothing,
-and the macOS sheet shows no default.
+and since PR #488 the macOS sheet makes Cancel the default with the accent
+fill. AppKit puts that Cancel at the leading edge of the two-button sheet, and
+ArcForge keeps the system's layout, as the
+[design reference](../../docs/reference/betterzip-6.md#native-alert-layout-per-platform--2026-11-29)
+records.
 
 Changed state: the staged deletion removes the row, the rename keeps its
 badge until the save, and cancellation keeps both edits with an explicit status.
@@ -185,10 +192,10 @@ The saved copy opens clean.
 - On Windows and Linux, the status bar keeps Previewed 1629 bytes · CRC32
   verified after the selection is cleared in scene 71.
 - The AppKit sheets show no icon, so the warning kind of 03, 04 and 07 is not
-  visible on macOS, and the macOS Replace sheet shows no default button. Both
-  match the earlier macOS sheet captures.
-- The Linux New RAR review is 663 pixels tall at 310 pixels wide; the centered
-  paragraphs and path list are harder to scan than a left-aligned list.
+  visible on macOS.
+- The Linux New RAR review is 749 pixels tall at 310 pixels wide since
+  Password… and Volumes… were added (663 before); the centered paragraphs and
+  path list are harder to scan than a left-aligned list.
 - The File tab reports readings.csv as Solid No while Info reports the archive
   as Solid Yes. readings.csv is the first file, so it starts the solid stream
   and its own flag is clear; the screen does not explain that.
@@ -203,3 +210,30 @@ The saved copy opens clean.
   holds a RAR. #433 lists RAR and the compressed streams after this run.
 - Windows covers Windows Server 2025 at 96 DPI only, and Linux covers Openbox
   on X11 only.
+
+## Recapture for PR #488
+
+PR #488 adds Password… and Volumes… to the New RAR review (#84) and makes
+Cancel the default button in macOS alerts whose action loses data, such as
+Replace File. The four images above marked as recaptured come from CI run
+47432192990 on PR merge snapshot `88a279419088650331df1a1ff7c5f8e48a6a61bc` at
+head `85169a5`, with no local changes and the same toolchain and build. That
+head differs from the PR #488 head `32a3831` only in a Windows CI script and
+in the text of the alert for private folders that a crashed session left,
+which no scene here shows. They used macOS 26.7.2 (25G332) on GitHub image
+macos-26-arm64 20261130.0538.1, Windows Server 2025 build 26100.33828 on
+win25-vs2026 20261129.326.1, and Ubuntu 24.04 on ubuntu24 20261129.29.1 with
+libadwaita 1.5. The capture methods are those described above. The PNGs are
+the unaltered artifact files; their SHA-256 values match the run's
+`capture-run.json`. The earlier macOS 07 capture, from run 47199277315, showed
+the same sheet with no default button. The Windows and Linux Replace reviews
+(07) in that run look as in the earlier run and were not replaced. The other
+scenes keep their original snapshot.
+[macOS 26](https://github.com/stokaro/arcforge/actions/runs/47432192990/artifacts/15894986203) ·
+[Windows x86-64](https://github.com/stokaro/arcforge/actions/runs/47432192990/artifacts/15895578754) ·
+[Linux x86-64](https://github.com/stokaro/arcforge/actions/runs/47432192990/artifacts/15895190646)
+
+The same run's scene 50, the ZIP Replace review, shows Cancel as the default
+in the macOS sheet in the same way. The earlier
+[ZIP Save review capture](../zip-save-review/README.md#macos-26) still shows
+that sheet without a default button and has not been replaced.
