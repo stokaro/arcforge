@@ -1011,10 +1011,8 @@ pub(super) fn save(
         staging.replace(&identity)?;
         opened
     } else {
-        let published = staging.publish(&identity)?;
-        staging.reopen_copy(&published, opened, |file| {
-            open_written(file, &CancellationToken::new())
-        })?
+        staging.publish(&identity)?;
+        opened
     };
     warnings.extend(target.sync_parent().err().map(|error| {
         format!("the new archive is published, but flushing its folder entry failed: {error}")

@@ -6,11 +6,14 @@
 //! dropped. FAT and exFAT have no hard links. Linux and Windows still
 //! rename a file there without replacing one (`RENAME_NOREPLACE`, and a
 //! rename through the file's handle without `ReplaceIfExists`), which is
-//! as atomic. macOS has neither on FAT and exFAT, so the file is copied
-//! into a file created exclusively under its name, synced, read back and
-//! compared with the staged file before it counts, and a copy that fails
-//! is removed again. The copy needs the file's size free a second time;
-//! the staged file is removed as soon as its copy is confirmed.
+//! as atomic. macOS has neither on FAT and exFAT. There an empty
+//! placeholder is created exclusively under the name, and the staged file
+//! is renamed over it once the name is checked, through handles, to still
+//! be that placeholder. The name is always empty or complete, the rename
+//! takes no time and no second copy of the file is needed. Between that
+//! check and the rename another program could put its own file under the
+//! name, which the rename would replace; the window is one system call
+//! wide.
 //!
 //! A file's identity is compared only while the file is held: by the
 //! stage's own name for a hard link, by an open handle otherwise. A file
@@ -19,15 +22,14 @@
 //! it, and undoing the publication would remove another program's file.
 
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
-use cap_std::fs::OpenOptions;
-use sha2::{Digest, Sha256};
+use cap_std::fs::{Dir, OpenOptions};
 
 use super::super::super::ArchiveError;
-use super::super::super::free_space::{check_needed, volume_space};
+use super::super::super::destination::DestinationParent;
 use super::super::super::source::FileKey;
 use super::{StagingZip, open_regular_nofollow};
 
@@ -39,8 +41,9 @@ pub(in crate::archive) enum Placement {
     /// An exclusive rename of the staged file, where hard links are not
     /// supported.
     Renamed,
-    /// A verified copy in a file created exclusively, where neither is.
-    Copied,
+    /// A rename over an empty placeholder created exclusively under the
+    /// name, where neither is.
+    OverPlaceholder,
 }
 
 /// A file given its name: how, its identity under that name, and what
@@ -48,6 +51,10 @@ pub(in crate::archive) enum Placement {
 /// publication can still be undone.
 #[derive(Debug)]
 pub(in crate::archive) struct Published {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "tests check how each file was published")
+    )]
     pub(in crate::archive) placement: Placement,
     pub(in crate::archive) key: FileKey,
     pin: Pin,
@@ -58,7 +65,7 @@ enum Pin {
     /// The stage's own name for a linked file, which holds it until the
     /// stage is dropped.
     Staged(PathBuf),
-    /// An open handle to a file moved out of the stage, or to a copy.
+    /// An open handle to a file moved out of the stage.
     Open(File),
     /// Nothing holds the file, so it is never removed again.
     Released,
@@ -79,8 +86,6 @@ impl Published {
     }
 }
 
-const CHUNK: usize = 1 << 20;
-
 impl StagingZip<'_> {
     /// Give the staged file `name`, whose identity is `staged`, the name
     /// `leaf` in the destination folder, never replacing a file there.
@@ -91,7 +96,7 @@ impl StagingZip<'_> {
         staged: FileKey,
     ) -> Result<Published, ArchiveError> {
         // Held while the name is checked against it.
-        let mut source = open_regular_nofollow(&self.directory, name)?;
+        let source = open_regular_nofollow(&self.directory, name)?;
         if FileKey::of(&source)? != staged {
             return Err(ArchiveError::DestinationChanged);
         }
@@ -128,14 +133,14 @@ impl StagingZip<'_> {
             Err(RenameError::Archive(error)) => return Err(error),
             Err(RenameError::Io(_)) => {}
         }
-        let published = self.copy_exclusive(&mut source, leaf)?;
-        drop(source);
-        // The confirmed copy holds the bytes; the staged file only takes
-        // the space a next copy may need.
-        if self.directory.remove_file(name).is_ok() {
-            self.forget(name);
-        }
-        Ok(published)
+        let key =
+            rename_over_placeholder(&self.directory, name, &source, self.cleanup.target, leaf)?;
+        self.forget(name);
+        Ok(Published {
+            placement: Placement::OverPlaceholder,
+            key,
+            pin: Pin::Open(source),
+        })
     }
 
     /// Remove a file [`Self::publish_named`] published, while `leaf` still
@@ -159,10 +164,7 @@ impl StagingZip<'_> {
     /// Whether `leaf` in the destination folder names the file `held`,
     /// which is open, so its identity is still its own.
     fn names(&self, leaf: &Path, held: &File) -> bool {
-        open_regular_nofollow(&self.cleanup.target.parent, leaf)
-            .map_err(ArchiveError::from)
-            .and_then(|by_name| Ok(FileKey::of(&by_name)? == FileKey::of(held)?))
-            .unwrap_or(false)
+        names(&self.cleanup.target.parent, leaf, held)
     }
 
     fn link(&self, name: &Path, leaf: &Path) -> io::Result<()> {
@@ -272,7 +274,7 @@ impl StagingZip<'_> {
         let how = match placement {
             Placement::Linked => "an exclusive hard link",
             Placement::Renamed => "an exclusive rename",
-            Placement::Copied => "an exclusive copy",
+            Placement::OverPlaceholder => "a rename over a placeholder",
         };
         Err(ArchiveError::Io(format!(
             "could not publish “{}” using {how}: {error}",
@@ -280,96 +282,100 @@ impl StagingZip<'_> {
         )))
     }
 
-    /// Copy the staged file, open as `source`, into a file created
-    /// exclusively as `leaf`.
-    fn copy_exclusive(&self, source: &mut File, leaf: &Path) -> Result<Published, ArchiveError> {
-        let target = self.cleanup.target;
-        let length = source.metadata()?.len();
-        check_needed(volume_space(&*source), length)?;
-        let mut options = OpenOptions::new();
-        options
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .follow(FollowSymlinks::No);
-        #[cfg(unix)]
-        {
-            use cap_std::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let copy = match target.parent.open_with(leaf, &options) {
-            Ok(file) => file.into_std(),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                return Err(self.exists(leaf));
-            }
-            Err(error) => {
-                return Err(ArchiveError::Io(format!(
-                    "could not create “{}” for a copy of the new file: {error}",
-                    leaf.display()
-                )));
-            }
-        };
-        match self.fill_copy(source, &copy, leaf, length) {
-            Ok(key) => Ok(Published {
-                placement: Placement::Copied,
-                key,
-                pin: Pin::Open(copy),
-            }),
-            Err(error) => {
-                if self.names(leaf, &copy) {
-                    let _ = target.parent.remove_file(leaf);
-                }
-                Err(error)
-            }
-        }
+    fn exists(&self, leaf: &Path) -> ArchiveError {
+        exists(self.cleanup.target, leaf)
     }
+}
 
-    /// Copy `source` into `copy`, then read the copy back through its
-    /// name: its identity, length and SHA-256 must be what was written.
-    fn fill_copy(
-        &self,
-        source: &mut File,
-        copy: &File,
-        leaf: &Path,
-        length: u64,
-    ) -> Result<FileKey, ArchiveError> {
-        // A self-extracting archive stays a program its owner can run, and
-        // content from a downloaded archive keeps its mark.
-        #[cfg(unix)]
-        copy.set_permissions(source.metadata()?.permissions())?;
-        super::super::file_metadata::carry_to_copy(source, copy)?;
-        let mut buffer = vec![0_u8; CHUNK];
-        let mut writer = copy;
-        let (written, written_length) =
-            digest(source, &mut buffer, |bytes| writer.write_all(bytes))?;
-        crate::durable::sync_all(copy)?;
-        // Taken after writing: FAT on macOS numbers an empty file
-        // provisionally and gives it its own number with its first data.
-        let key = FileKey::of(copy)?;
-        let mut by_name = open_regular_nofollow(&self.cleanup.target.parent, leaf)?;
-        if FileKey::of(&by_name)? != key {
-            return Err(ArchiveError::DestinationChanged);
+/// Give the staged file `name` in `stage`, open as `source`, the name
+/// `leaf` in `target`'s folder, for a file system that can neither link
+/// nor rename without replacing: rename it over an empty placeholder
+/// created exclusively under the name, once the name is checked to still
+/// be that placeholder. A placeholder the rename did not replace is
+/// removed while the name still names it. Returns the file's identity
+/// under the name, taken after the rename, since FAT on macOS numbers an
+/// empty file anew when it is renamed.
+fn rename_over_placeholder(
+    stage: &Dir,
+    name: &Path,
+    source: &File,
+    target: &DestinationParent,
+    leaf: &Path,
+) -> Result<FileKey, ArchiveError> {
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .follow(FollowSymlinks::No);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let placeholder = match target.parent.open_with(leaf, &options) {
+        Ok(file) => file.into_std(),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(exists(target, leaf));
         }
-        let (read, read_length) = digest(&mut by_name, &mut buffer, |_| Ok(()))?;
-        if written_length != length || read_length != length || read != written {
+        Err(error) => {
             return Err(ArchiveError::Io(format!(
-                "the copy of the new file published as “{}” does not read back as it was written",
+                "could not create “{}” to publish the new file under: {error}",
                 leaf.display()
             )));
         }
-        Ok(key)
+    };
+    let names_placeholder = || {
+        names(&target.parent, leaf, &placeholder)
+            && placeholder.metadata().is_ok_and(|meta| meta.len() == 0)
+    };
+    let renamed = (|| {
+        #[cfg(test)]
+        if let Some(intrude) = INTRUDE_BEFORE_RENAME.with(std::cell::Cell::take) {
+            intrude(&target.parent_path.join(leaf));
+        }
+        if !names_placeholder() {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        stage.rename(name, &target.parent, leaf).map_err(|error| {
+            ArchiveError::Io(format!(
+                "could not rename the new file over its placeholder “{}”: {error}",
+                leaf.display()
+            ))
+        })
+    })();
+    if let Err(error) = renamed {
+        if names_placeholder() {
+            let _ = target.parent.remove_file(leaf);
+        }
+        return Err(error);
     }
+    if !names(&target.parent, leaf, source) {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    FileKey::of(source)
+}
 
-    fn exists(&self, leaf: &Path) -> ArchiveError {
-        ArchiveError::DestinationExists(
-            self.cleanup
-                .target
-                .parent_path
-                .join(leaf)
-                .to_string_lossy()
-                .into_owned(),
-        )
-    }
+/// Whether `leaf` in `folder` names the open file `held`. An open file
+/// keeps its identity, so no other file can have it meanwhile.
+fn names(folder: &Dir, leaf: &Path, held: &File) -> bool {
+    open_regular_nofollow(folder, leaf)
+        .map_err(ArchiveError::from)
+        .and_then(|by_name| Ok(FileKey::of(&by_name)? == FileKey::of(held)?))
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Run once on the next placeholder, before its name is checked and
+    /// renamed over, with the placeholder's path: a test puts another file
+    /// there.
+    pub(in crate::archive) static INTRUDE_BEFORE_RENAME: std::cell::Cell<Option<fn(&Path)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+fn exists(target: &DestinationParent, leaf: &Path) -> ArchiveError {
+    ArchiveError::DestinationExists(target.parent_path.join(leaf).to_string_lossy().into_owned())
 }
 
 enum RenameError {
@@ -382,27 +388,6 @@ enum RenameError {
         )
     )]
     Archive(ArchiveError),
-}
-
-/// Read `file` to its end, giving each chunk to `each`; its SHA-256 and
-/// length.
-fn digest(
-    file: &mut File,
-    buffer: &mut [u8],
-    mut each: impl FnMut(&[u8]) -> io::Result<()>,
-) -> Result<([u8; 32], u64), ArchiveError> {
-    let mut hash = Sha256::new();
-    let mut length = 0_u64;
-    loop {
-        let count = file.read(buffer)?;
-        if count == 0 {
-            break;
-        }
-        hash.update(&buffer[..count]);
-        each(&buffer[..count])?;
-        length += count as u64;
-    }
-    Ok((hash.finalize().into(), length))
 }
 
 /// The file system has no hard links: `ENOTSUP` on macOS's FAT and exFAT,

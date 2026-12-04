@@ -791,14 +791,7 @@ pub fn create_rar(
     sample.entries_done = planned.len() as u64;
     progress(sample);
     cancel.check()?;
-    let published = staging.publish(&identity)?;
-    let snapshot = staging.reopen_copy(&published, snapshot, |file| {
-        open_created(
-            ProviderSource::new(target.path.clone(), file),
-            password,
-            &CancellationToken::new(),
-        )
-    })?;
+    staging.publish(&identity)?;
     let warning = target.sync_parent().err().map(|error| {
         format!("the new archive is published, but flushing its folder entry failed: {error}")
     });

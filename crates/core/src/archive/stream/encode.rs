@@ -698,13 +698,7 @@ pub fn create_stream(
     sample.entries_done = 1;
     progress(sample);
     cancel.check()?;
-    let published = staging.publish(&identity)?;
-    let snapshot = staging.reopen_copy(&published, snapshot, |file| {
-        open_created(
-            ProviderSource::new(target.path.clone(), file),
-            &CancellationToken::new(),
-        )
-    })?;
+    staging.publish(&identity)?;
     let warning = target.sync_parent().err().map(|error| {
         format!("the new stream is published, but flushing its folder entry failed: {error}")
     });

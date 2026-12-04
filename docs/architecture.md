@@ -170,7 +170,7 @@ A staged edit uses original entry IDs and rebuilds the active view off-thread. A
 
 ### Save transaction
 
-`save_archive` takes a `SaveTarget`: a new file, the opened source, or an existing file that the user confirmed. Every target uses the same staged, verified archive. A new file is published with an exclusive hard link; on a file system without hard links, such as FAT and exFAT, with an exclusive rename (`RENAME_NOREPLACE`, or a rename through the handle without `ReplaceIfExists` on Windows), and where there is none either, as on macOS's FAT and exFAT, with a copy into a file created exclusively under the name, read back and compared with the stage, after which a document opened from the stage is opened again from the copy (`provider/rewrite/publish.rs`). No step ever replaces a file. A replacement is published with one rename over the target, after checks for file type, link count, writability, ownership and an unchanged identity and stamp. The provider declares replacement as the separate `replace_archive` capability, so a provider that can only write copies keeps Save As and answers Save with the Save panel.
+`save_archive` takes a `SaveTarget`: a new file, the opened source, or an existing file that the user confirmed. Every target uses the same staged, verified archive. A new file is published with an exclusive hard link; on a file system without hard links, such as FAT and exFAT, with an exclusive rename (`RENAME_NOREPLACE`, or a rename through the handle without `ReplaceIfExists` on Windows), and where there is none either, as on macOS's FAT and exFAT, with a rename over an empty placeholder created exclusively under the name, once the name is checked through handles to still be that placeholder (`provider/rewrite/publish.rs`). The name is empty or complete at every moment, and the published file is the staged one, so a document opened from the stage reads it. No step replaces a file other than ArcForge's own placeholder; another program that puts a file under the name in the moment between that check and the rename would lose it. A replacement is published with one rename over the target, after checks for file type, link count, writability, ownership and an unchanged identity and stamp. The provider declares replacement as the separate `replace_archive` capability, so a provider that can only write copies keeps Save As and answers Save with the Save panel.
 
 ```mermaid
 flowchart LR
@@ -183,7 +183,7 @@ flowchart LR
   R -- no --> D{Stage, source and target unchanged?}
   D -- no --> E[Refuse; remove staging]
   D -- yes --> F{Target}
-  F -- new file --> G[Exclusive hard link, rename or verified copy]
+  F -- new file --> G[Exclusive hard link, rename or rename over a placeholder]
   F -- replace --> H[Atomic rename over target]
   H -- fails --> I[Keep verified output; report its path]
   G --> J[Flush parent directory; warn on failure]

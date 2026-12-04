@@ -933,7 +933,7 @@ impl fmt::Display for ArchiveError {
                 reserve,
             } => write!(
                 f,
-                "the destination has {} free, and extracting {} would leave less than the {} ArcForge keeps free; nothing was written",
+                "the destination has {} free, and writing {} would leave less than the {} ArcForge keeps free; nothing was written",
                 free_space::size_label(*available),
                 free_space::size_label(*needed),
                 free_space::size_label(*reserve),

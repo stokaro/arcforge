@@ -157,8 +157,9 @@ checks source and directory/file identities, then publishes through an exclusive
 hard link. The publication is atomic and refuses an existing file, symlink or
 hardlink. On a file system without hard links, such as FAT and exFAT, it is an
 exclusive rename where the system has one (Linux and Windows), and otherwise
-(macOS) a copy into an exclusively created file that is read back and compared
-before it counts; there is no overwrite fallback. Failure/cancellation before publication
+(macOS) a rename over an empty placeholder created exclusively under the name,
+once the name is checked to still be that placeholder; no file of that name is
+ever replaced. Failure/cancellation before publication
 cleans owned staging work and leaves the requested destination absent. A competing
 writer's destination is preserved. The source archive is never modified.
 

@@ -20,7 +20,7 @@ pub(in crate::archive) use rewrite::{
     verify_reviewed_stage,
 };
 #[cfg(test)]
-pub(in crate::archive) use rewrite::{Placement, test_file_system};
+pub(in crate::archive) use rewrite::{INTRUDE_BEFORE_RENAME, Placement, test_file_system};
 mod stream;
 
 #[cfg(test)]

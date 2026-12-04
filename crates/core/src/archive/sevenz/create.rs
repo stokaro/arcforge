@@ -340,19 +340,7 @@ pub(in crate::archive) fn create_archive(
     }
     drop(staged_file);
     control()?;
-    let published = stage.publish(&identity)?;
-    // Without hard links or an exclusive rename the file is published as
-    // a verified copy, which is another file: the document reads the copy.
-    let copy = stage.reopen_copy(&published, None, |file| {
-        Ok(Some((
-            super::SourceStamp::read(&file)?,
-            Handle::from_file(file)?,
-        )))
-    })?;
-    if let Some((stamp, copy)) = copy {
-        session.stamp = stamp;
-        session.identity = copy;
-    }
+    stage.publish(&identity)?;
     #[cfg(windows)]
     if let Some(published) = stage.published_identity(&identity) {
         session.identity = published;

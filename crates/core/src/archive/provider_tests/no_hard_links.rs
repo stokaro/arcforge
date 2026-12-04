@@ -7,7 +7,7 @@
 use super::super::destination::DestinationParent;
 use super::super::free_space::{FREE_SPACE_RESERVE, test_space};
 use super::super::provider::test_file_system::{self, Lacks};
-use super::super::provider::{Placement, StagingZip};
+use super::super::provider::{INTRUDE_BEFORE_RENAME, Placement, StagingZip};
 use super::super::rar::{RarVersion, RarWriteOptions};
 use super::super::source::FileKey;
 use super::super::stream::StreamFormat;
@@ -240,7 +240,7 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
             match lacks {
                 Lacks::Nothing => Placement::Linked,
                 Lacks::HardLinks => Placement::Renamed,
-                Lacks::HardLinksAndExclusiveRename => Placement::Copied,
+                Lacks::HardLinksAndExclusiveRename => Placement::OverPlaceholder,
             }
         );
         assert_eq!(
@@ -302,26 +302,100 @@ fn a_failed_publication_of_several_removes_only_the_files_it_holds() {
     }
 }
 
+/// Where there is neither a hard link nor an exclusive rename, the staged
+/// file is renamed over an empty placeholder: the name holds nothing else
+/// until the rename and the whole file after it, and no second copy of the
+/// file needs room, so files that fill most of the free space publish
+/// (#84).
 #[test]
-fn a_copy_that_does_not_fit_leaves_nothing_and_removes_the_files_before_it() {
+fn a_placeholder_takes_the_name_and_the_files_need_no_room_twice() {
     let _lacking = test_file_system::lack(Lacks::HardLinksAndExclusiveRename);
     let file = TempArchive::new(b"");
     let target = DestinationParent::open_file(&file.directory.join("one.bin"), "test").unwrap();
     let staging = StagingZip::new(&target).unwrap();
     let first = staged(&staging, "one.bin", &[1; 1_000]);
     let second = staged(&staging, "two.bin", &[2; 100_000]);
-    // Room for the first copy beside the reserve, not for the second.
+    // Room beside the reserve for less than the second file.
     let _space = test_space::set(FREE_SPACE_RESERVE + 50_000);
-    let failed = staging.publish_all(&[
-        (PathBuf::from("one.bin"), first),
-        (PathBuf::from("two.bin"), second),
-    ]);
+    INTRUDE_BEFORE_RENAME.with(|hook| {
+        hook.set(Some(|path| {
+            assert_eq!(fs::metadata(path).unwrap().len(), 0, "{}", path.display());
+        }));
+    });
+    let published = staging
+        .publish_all(&[
+            (PathBuf::from("one.bin"), first),
+            (PathBuf::from("two.bin"), second),
+        ])
+        .unwrap();
+    assert!(INTRUDE_BEFORE_RENAME.with(std::cell::Cell::take).is_none());
     assert!(
-        matches!(failed, Err(ArchiveError::InsufficientSpace { .. })),
-        "{failed:?}"
+        published
+            .iter()
+            .all(|file| file.placement == Placement::OverPlaceholder),
+        "{published:?}"
     );
-    assert!(!file.directory.join("one.bin").exists());
-    assert!(!file.directory.join("two.bin").exists());
+    drop(staging);
+    assert_eq!(
+        fs::read(file.directory.join("one.bin")).unwrap(),
+        [1; 1_000]
+    );
+    assert_eq!(
+        fs::read(file.directory.join("two.bin")).unwrap(),
+        [2; 100_000]
+    );
+}
+
+/// Another program's file put under the name in place of the placeholder
+/// is never replaced, and the staged file stays to publish under another
+/// name; a rename that fails leaves no placeholder behind.
+#[test]
+fn a_file_put_in_place_of_the_placeholder_is_kept() {
+    let _lacking = test_file_system::lack(Lacks::HardLinksAndExclusiveRename);
+    let file = TempArchive::new(b"");
+    let target = DestinationParent::open_file(&file.directory.join("taken.bin"), "test").unwrap();
+    let staging = StagingZip::new(&target).unwrap();
+    let key = staged(&staging, "new.bin", b"new bytes");
+    INTRUDE_BEFORE_RENAME.with(|hook| {
+        hook.set(Some(|path| {
+            fs::remove_file(path).unwrap();
+            fs::write(path, b"someone else's file").unwrap();
+        }));
+    });
+    let refused = staging.publish_named(Path::new("new.bin"), Path::new("taken.bin"), key);
+    assert!(
+        matches!(refused, Err(ArchiveError::DestinationChanged)),
+        "{refused:?}"
+    );
+    assert_eq!(
+        fs::read(file.directory.join("taken.bin")).unwrap(),
+        b"someone else's file"
+    );
+    let published = staging
+        .publish_named(Path::new("new.bin"), Path::new("free.bin"), key)
+        .unwrap();
+    assert_eq!(published.placement, Placement::OverPlaceholder);
+    assert_eq!(
+        fs::read(file.directory.join("free.bin")).unwrap(),
+        b"new bytes"
+    );
+
+    // The staged file is gone when the rename comes: the rename fails and
+    // its placeholder is removed again.
+    let key = staged(&staging, "gone.bin", b"gone");
+    INTRUDE_BEFORE_RENAME.with(|hook| {
+        hook.set(Some(|path| {
+            for entry in fs::read_dir(path.parent().unwrap()).unwrap() {
+                let staged = entry.unwrap().path().join("gone.bin");
+                if staged.exists() {
+                    fs::remove_file(staged).unwrap();
+                }
+            }
+        }));
+    });
+    let failed = staging.publish_named(Path::new("gone.bin"), Path::new("gone.bin"), key);
+    assert!(failed.is_err(), "{failed:?}");
+    assert!(!file.directory.join("gone.bin").exists());
 }
 
 /// Run the operations on a real FAT or exFAT volume: set

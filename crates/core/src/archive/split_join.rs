@@ -6,7 +6,8 @@
 //! SHA-256 of the whole before any output file appears. Parts are then
 //! given their names in order, never replacing a file: with exclusive hard
 //! links, or where the file system has none, as on FAT and exFAT, with an
-//! exclusive rename or a verified copy. A failure removes the parts
+//! exclusive rename or a rename over an empty placeholder created
+//! exclusively under the name. A failure removes the parts
 //! already published. Neither operation has a size or time limit: both report
 //! progress, stop when cancelled, and stop while the destination volume
 //! still has its free-space reserve. Joining checks only the lengths a

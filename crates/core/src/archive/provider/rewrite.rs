@@ -1238,17 +1238,12 @@ fn rewrite_from_reader(
         existing.verify_unchanged(&target)?;
     }
     reader.check()?;
-    let published = if existing.is_some() {
+    if existing.is_some() {
         staging.replace(&identity)?;
-        None
     } else {
-        Some(staging.publish(&identity)?)
-    };
-    metadata_warnings.extend(staging.finish_publication(
-        &mut saved.source,
-        &identity,
-        published.as_ref(),
-    ));
+        staging.publish(&identity)?;
+    }
+    metadata_warnings.extend(staging.finish_publication(&mut saved.source, &identity));
     Ok(WrittenArchive {
         report: EditReport {
             destination: saved.source.path.to_string_lossy().into_owned(),
@@ -1976,14 +1971,14 @@ mod field_tests {
 }
 
 mod publish;
-#[cfg(test)]
-pub(in crate::archive) use publish::test_file_system;
-pub(in crate::archive) use publish::{Placement, Published};
+pub(in crate::archive) use publish::Published;
 
 /// Files moved out of a stage that one publication of several holds open
 /// until it can no longer be undone, as many as a volume set holds open
 /// for reading.
 const MAX_HELD_PUBLICATIONS: usize = super::super::source::MAX_OPEN_PARTS;
+#[cfg(test)]
+pub(in crate::archive) use publish::{INTRUDE_BEFORE_RENAME, Placement, test_file_system};
 
 pub(in crate::archive) struct StagingZip<'a> {
     directory: Dir,
@@ -2260,41 +2255,13 @@ impl<'a> StagingZip<'a> {
     }
 
     /// Point the document at the file published as the destination.
-    /// `published` is `None` after [`Self::replace`].
     pub(super) fn finish_publication(
         &self,
         source: &mut SourceState,
         identity: &Handle,
-        published: Option<&Published>,
     ) -> Vec<String> {
         let target = self.cleanup.target;
         source.path.clone_from(&target.path);
-        if let Some(copy) = published.filter(|file| file.placement == Placement::Copied) {
-            // The copy is another file than the one the document was read
-            // from; with the same bytes, the document reads it as well.
-            let mut warnings: Vec<String> = target
-                .sync_parent()
-                .err()
-                .map(|error| {
-                    format!(
-                        "the new archive is published, but flushing its folder entry failed: {error}"
-                    )
-                })
-                .into_iter()
-                .collect();
-            match self.open_published(copy) {
-                Ok(file) => match (SourceStamp::of(&file), Handle::from_file(file)) {
-                    (Ok(stamp), Ok(handle)) => {
-                        source.stamp = stamp;
-                        source.identity = handle;
-                    }
-                    (Err(error), _) => warnings.push(reopen_warning(&error)),
-                    (_, Err(error)) => warnings.push(reopen_warning(&error.into())),
-                },
-                Err(error) => warnings.push(reopen_warning(&error)),
-            }
-            return warnings;
-        }
         // Linking the file under its name, renaming it there and removing
         // the staging name each move its change time. Remove the staging
         // name now, which dropping the stage would do anyway, and stamp the
@@ -2312,51 +2279,6 @@ impl<'a> StagingZip<'a> {
             source.identity = published;
         }
         warning.into_iter().collect()
-    }
-
-    /// The file published as the destination, opened again through its
-    /// name and checked against `published`.
-    pub(in crate::archive) fn open_published(
-        &self,
-        published: &Published,
-    ) -> Result<std::fs::File, ArchiveError> {
-        let target = self.cleanup.target;
-        let file = open_regular_nofollow(&target.parent, &target.leaf)
-            .map_err(|_| ArchiveError::DestinationChanged)?;
-        if FileKey::of(&file)? != published.key {
-            return Err(ArchiveError::DestinationChanged);
-        }
-        Ok(file)
-    }
-
-    /// The document to return after [`Self::publish`]: `opened`, read from
-    /// the stage, unless the stage was published as a copy, which is
-    /// another file. Then the document is opened again from the copy with
-    /// `open`; when that fails, the copy is removed again and nothing is
-    /// published.
-    pub(in crate::archive) fn reopen_copy<T>(
-        &self,
-        published: &Published,
-        opened: T,
-        open: impl FnOnce(std::fs::File) -> Result<T, ArchiveError>,
-    ) -> Result<T, ArchiveError> {
-        if published.placement != Placement::Copied {
-            return Ok(opened);
-        }
-        drop(opened);
-        self.open_published(published)
-            .and_then(open)
-            .map_err(|error| {
-                let target = self.cleanup.target;
-                if self.unpublish_named(Path::new(&target.leaf), published) {
-                    error
-                } else {
-                    ArchiveError::Io(format!(
-                        "{error}; the copy published as “{}” could not be removed again",
-                        target.path.display()
-                    ))
-                }
-            })
     }
 
     pub(in crate::archive) fn published_identity(&self, identity: &Handle) -> Option<Handle> {
@@ -2382,9 +2304,8 @@ impl<'a> StagingZip<'a> {
     }
 
     /// Give the verified stage file the destination's name, never
-    /// replacing a file there: see [`publish`] for how. A copy is another
-    /// file than the stage, so a document opened from the stage is opened
-    /// again from it ([`Self::open_published`]).
+    /// replacing a file there: see [`publish`] for how. Every way keeps the
+    /// file itself, so a document opened from the stage reads it there.
     pub(in crate::archive) fn publish(&self, staged: &Handle) -> Result<Published, ArchiveError> {
         let target = self.cleanup.target;
         let key = FileKey::of(staged.as_file())?;
@@ -2433,12 +2354,6 @@ impl<'a> StagingZip<'a> {
             recovery_path: self.path().to_string_lossy().into_owned(),
         }
     }
-}
-
-fn reopen_warning(error: &ArchiveError) -> String {
-    format!(
-        "the new archive is published as a copy, but it could not be opened again ({error}); open it again to work with it"
-    )
 }
 
 /// A staged file's name is one plain component, never the main stage file.
