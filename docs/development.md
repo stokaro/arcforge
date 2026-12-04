@@ -64,6 +64,8 @@ cargo xtask gui-capture --directory target/native-gui/local-review
 cargo xtask type-capture --directory target/native-type/local-review
 ```
 
+`xtask` finds the Cargo workspace from the directory where you start it. A binary reused through a shared `CARGO_TARGET_DIR` checks the current checkout, including when you start it from a workspace subdirectory.
+
 `check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, Clippy, tests, and builds. `layers`, `notices`, and `skills` run their respective checks alone. `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `ci-matrix`, `verify-package`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
 
 ```sh

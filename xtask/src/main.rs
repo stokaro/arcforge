@@ -220,10 +220,25 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
 }
 
 fn workspace_root() -> Result<PathBuf> {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
+    let directory = std::env::current_dir()?;
+    let output = cargo(&directory)
+        .args(["locate-project", "--workspace", "--message-format", "json"])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "could not locate the Cargo workspace from {}: {}",
+            directory.display(),
+            String::from_utf8_lossy(&output.stderr).trim_end()
+        )
+        .into());
+    }
+    let project: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    project["root"]
+        .as_str()
+        .map(Path::new)
+        .and_then(Path::parent)
         .map(Path::to_path_buf)
-        .ok_or_else(|| "xtask must be a direct child of the workspace root".into())
+        .ok_or_else(|| "cargo locate-project did not report a workspace manifest path".into())
 }
 
 fn cargo(root: &Path) -> Command {
