@@ -140,6 +140,7 @@ fn create_writes_rar5_and_rar4_archives_that_reopen_and_extract() {
         ("rar", "3", false),
         ("rar4", "5", true),
         ("rar", "0", false),
+        ("rar", "smallest", true),
     ] {
         let output = fixture.0.join(format!("{format}-{level}-{solid}.rar"));
         let target = output.to_str().unwrap();
@@ -216,6 +217,18 @@ fn create_refuses_rar_options_it_cannot_honor_before_writing() {
         (
             vec!["--format", "rar", "--level", "6"],
             "RAR --level must be an integer from 0 to 5",
+        ),
+        (
+            vec!["--format", "rar4", "--level", "smallest"],
+            "--level smallest packs RAR 5 only",
+        ),
+        (
+            vec!["--level", "smallest"],
+            "--level smallest packs RAR 5 only",
+        ),
+        (
+            vec!["--format", "rar", "--level", "best"],
+            "--level must be an integer or smallest",
         ),
         (vec!["--solid"], "--solid applies to RAR only"),
         (

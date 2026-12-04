@@ -89,7 +89,15 @@ impl RarVersion {
 pub const RAR_LEVELS: RangeInclusive<u8> = 0..=5;
 /// The level RAR uses when none is given.
 pub const RAR_DEFAULT_LEVEL: u8 = 3;
-const LEVEL_NAMES: [&str; 6] = ["Store", "Fastest", "Fast", "Normal", "Good", "Best"];
+/// ArcForge's choice past RAR's Best, for RAR 5 only: rars's own search at
+/// level 5, which packs a little smaller than RAR's Best at several times
+/// its time. The archive records level 5, as RAR has no higher one.
+pub const RAR_SMALLEST_LEVEL: u8 = 6;
+/// The choice that offers [`RAR_SMALLEST_LEVEL`], saying what it costs.
+pub const RAR_SMALLEST_CHOICE: &str = "Smallest (slower than RAR)";
+const LEVEL_NAMES: [&str; 7] = [
+    "Store", "Fastest", "Fast", "Normal", "Good", "Best", "Smallest",
+];
 
 /// What a person who opens a solid RAR 4 archive with a program built on
 /// libarchive gets, kept in one place so the GUI and the CLI say the same
@@ -100,7 +108,8 @@ pub const SOLID_RAR4_WARNING: &str = "Programs built on libarchive, such as tar 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct RarWriteOptions {
     pub version: RarVersion,
-    /// 0 stores the files; 1 to 5 compress, from fastest to smallest.
+    /// 0 stores the files; 1 to 5 compress, from fastest to smallest, as
+    /// RAR's levels do. [`RAR_SMALLEST_LEVEL`] packs RAR 5 smaller still.
     pub level: u8,
     /// Compress the files as one stream, so similar files pack smaller and
     /// extracting one file decodes the files before it.
@@ -118,9 +127,30 @@ impl Default for RarWriteOptions {
 }
 
 impl RarWriteOptions {
-    /// RAR's name for a level: Store, Fastest, Fast, Normal, Good or Best.
+    /// RAR's name for a level: Store, Fastest, Fast, Normal, Good or Best,
+    /// or Smallest for [`RAR_SMALLEST_LEVEL`].
     pub fn level_name(level: u8) -> Option<&'static str> {
         LEVEL_NAMES.get(usize::from(level)).copied()
+    }
+
+    /// The levels a format offers: RAR's, and Smallest for RAR 5. RAR 4 has
+    /// only RAR's own search.
+    pub const fn levels(version: RarVersion) -> RangeInclusive<u8> {
+        match version {
+            RarVersion::Rar5 => *RAR_LEVELS.start()..=RAR_SMALLEST_LEVEL,
+            RarVersion::Rar4 => RAR_LEVELS,
+        }
+    }
+
+    /// The level rars packs at and the trade of size for time it makes
+    /// there: RAR's own at RAR's levels (#399, #403), rars's own ladder for
+    /// Smallest.
+    const fn packing(&self) -> (u8, CompressionTuning) {
+        if self.level == RAR_SMALLEST_LEVEL {
+            (5, CompressionTuning::Rars)
+        } else {
+            (self.level, CompressionTuning::RarLike)
+        }
     }
 
     /// Stored files are not compressed, so they have no stream to share.
@@ -220,12 +250,18 @@ fn planned<'a>(
     cancel: &CancellationToken,
 ) -> Result<Vec<Planned<'a>>, ArchiveError> {
     cancel.check()?;
-    if !RAR_LEVELS.contains(&options.level) {
-        return Err(ArchiveError::Unsupported(format!(
-            "RAR level must be {} through {}",
-            RAR_LEVELS.start(),
-            RAR_LEVELS.end()
-        )));
+    if !RarWriteOptions::levels(options.version).contains(&options.level) {
+        return Err(ArchiveError::Unsupported(
+            if options.level == RAR_SMALLEST_LEVEL {
+                "Smallest packs RAR 5 only; RAR 4 has RAR's levels 0 through 5".to_owned()
+            } else {
+                format!(
+                    "RAR level must be {} through {}, or {RAR_SMALLEST_LEVEL} (Smallest) for RAR 5",
+                    RAR_LEVELS.start(),
+                    RAR_LEVELS.end()
+                )
+            },
+        ));
     }
     if !skip_problems
         && let Some(problem) = inputs.preview().problems().next()
@@ -406,12 +442,12 @@ fn builder(
     encryption: Option<&NewArchiveEncryption>,
     shared: &Arc<Shared>,
 ) -> Result<Builder, ArchiveError> {
+    let (level, tuning) = options.packing();
     let mut builder = Builder::new(options.version.archive_version())
-        .compression_level(Some(options.level))
-        .store(options.level == 0)
+        .compression_level(Some(level))
+        .store(level == 0)
         .solid(options.solid_stream())
-        // RAR's own trade of size for time at each level (#399).
-        .compression_tuning(CompressionTuning::RarLike);
+        .compression_tuning(tuning);
     if let Some(encryption) = encryption {
         // rars keeps its own copy of the bytes while it writes; it drops
         // the builder, and that copy, when the write ends. RAR 5 encrypts

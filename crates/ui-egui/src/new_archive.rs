@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::rar::{
-    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RarVersion, RarWriteOptions,
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RarVersion,
+    RarWriteOptions,
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::{
@@ -570,33 +571,44 @@ impl NewArchive {
                     .collect(),
             ),
             Step::RarLevel(version, offset) => {
-                let count = RAR_LEVELS.end() - RAR_LEVELS.start() + 1;
+                // RAR's levels, then Smallest for RAR 5, three to a page.
+                let levels = RarWriteOptions::levels(version);
+                let count = levels.end() - levels.start() + 1;
                 let mut actions: Vec<_> = (offset..count.min(offset + 3))
                     .map(|index| {
-                        let level = RAR_LEVELS.start() + index;
-                        let label = RarWriteOptions::level_name(level).unwrap_or("Level");
-                        let key = match level {
-                            0 => 'S',
-                            1 => 'F',
-                            2 => 'a',
-                            3 => 'N',
-                            4 => 'G',
-                            _ => 'B',
+                        let level = levels.start() + index;
+                        let (label, key) = match level {
+                            RAR_SMALLEST_LEVEL => (RAR_SMALLEST_CHOICE, 'S'),
+                            _ => (
+                                RarWriteOptions::level_name(level).unwrap_or("Level"),
+                                match level {
+                                    0 => 'S',
+                                    1 => 'F',
+                                    2 => 'a',
+                                    3 => 'N',
+                                    4 => 'G',
+                                    _ => 'B',
+                                },
+                            ),
                         };
                         (label, key, Choice::RarLevel(version, level))
                     })
                     .collect();
                 let next = if offset + 3 >= count { 0 } else { offset + 3 };
                 actions.push(("Other Levels…", 'O', Choice::RarLevels(version, next)));
+                let mut detail = format!(
+                    "Store copies files at their original size. Fastest to Best trade speed for smaller archives; {}, RAR's default, suits most files.",
+                    RarWriteOptions::level_name(RAR_DEFAULT_LEVEL).unwrap_or("Normal")
+                );
+                if levels.contains(&RAR_SMALLEST_LEVEL) {
+                    detail.push_str(" Smallest packs a little smaller than Best and takes several times as long.");
+                }
                 (
                     match version {
                         RarVersion::Rar5 => "RAR 5 Level",
                         RarVersion::Rar4 => "RAR 4 Level",
                     },
-                    format!(
-                        "Store copies files at their original size. Fastest to Best trade speed for smaller archives; {}, RAR's default, suits most files.",
-                        RarWriteOptions::level_name(RAR_DEFAULT_LEVEL).unwrap_or("Normal")
-                    ),
+                    detail,
                     actions,
                 )
             }
@@ -1926,6 +1938,16 @@ mod tests {
         choose(&mut workspace, &context, "Compression Options…");
         choose(&mut workspace, &context, "RAR Archive…");
         choose(&mut workspace, &context, "RAR 5…");
+        // RAR 5 offers Smallest past RAR's Best, on a page of its own.
+        choose(&mut workspace, &context, "Other Levels…");
+        assert_eq!(names(&workspace), [RAR_SMALLEST_CHOICE, "Other Levels…"]);
+        let (level, _) = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .offer(workspace.appearance, true)
+            .unwrap();
+        assert!(level.detail.contains("Smallest packs"), "{}", level.detail);
         choose(&mut workspace, &context, "Other Levels…");
         choose(&mut workspace, &context, "Store");
         finish_job(&mut workspace);

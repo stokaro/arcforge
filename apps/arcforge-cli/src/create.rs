@@ -4,7 +4,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use arcforge_core::archive::rar::{
-    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RarVersion, RarWriteOptions,
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
+    RarVersion, RarWriteOptions,
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::{
@@ -331,6 +332,8 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut limit_flags = Vec::new();
     let mut stored = None;
     let mut level = None;
+    // `--level smallest`: ArcForge's level past RAR's Best, for RAR 5 only.
+    let mut smallest = false;
     let mut format = None;
     let mut size = false;
     let mut solid = false;
@@ -392,12 +395,16 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 });
             }
             "--level" => {
-                level = Some(
-                    value()?
-                        .to_str()
-                        .and_then(|text| text.parse::<u32>().ok())
-                        .ok_or_else(|| "--level must be an integer".to_owned())?,
-                );
+                let text = value()?.to_str();
+                smallest = text == Some("smallest");
+                level = if smallest {
+                    None
+                } else {
+                    Some(
+                        text.and_then(|text| text.parse::<u32>().ok())
+                            .ok_or_else(|| "--level must be an integer or smallest".to_owned())?,
+                    )
+                };
             }
             "--size" => {
                 size = true;
@@ -414,6 +421,11 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
 
     if solid && !matches!(format, Some(Requested::Rar(_))) {
         return Err("--solid applies to RAR only".into());
+    }
+    if smallest && !matches!(format, Some(Requested::Rar(RarVersion::Rar5))) {
+        return Err(format!(
+            "--level smallest packs RAR 5 only (--format rar): {RAR_SMALLEST_CHOICE}"
+        ));
     }
     if password != PasswordSource::None && !matches!(format, Some(Requested::Rar(_))) {
         return Err(
@@ -455,6 +467,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 return Err("--separate-into writes ZIPs only".into());
             }
             let level = match level {
+                None if smallest => RAR_SMALLEST_LEVEL,
                 None => RAR_DEFAULT_LEVEL,
                 Some(level) => u8::try_from(level)
                     .ok()

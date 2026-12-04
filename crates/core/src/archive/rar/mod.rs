@@ -35,8 +35,8 @@ mod tests;
 
 pub(in crate::archive) use create::new_rar_destination;
 pub use create::{
-    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RarVersion, RarWriteOptions,
-    SOLID_RAR4_WARNING, check_rar_creation, create_rar,
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
+    RarVersion, RarWriteOptions, SOLID_RAR4_WARNING, check_rar_creation, create_rar,
 };
 
 use std::fmt::Write as _;

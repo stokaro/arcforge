@@ -58,7 +58,7 @@ Usage: arcforge-cli <command> [arguments]
   create FILE --output FILE --format FORMAT [--level N]
                              Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
                              Brotli or lzip stream
-  create [PATH...] --output RAR --format rar|rar4 [--level N] [--solid]
+  create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
          [--ask-password | --password-stdin] [--encrypt-names]
                              Create a RAR 5 or RAR 4 archive, encrypted with a password
                              (AES-256 in RAR 5, AES-128 in RAR 4) when one is given
@@ -130,7 +130,9 @@ Options:
                              bzip2, xz, zstd, brotli or lzip
   --level N                  create: Deflate 1-9 (default 6); for a stream, the
                              format's range: gzip, zlib, bzip2 1-9; xz, lzip 0-6;
-                             zstd 1; brotli 0-11; RAR 0 (store) to 5 (default 3)
+                             zstd 1; brotli 0-11; RAR 0 (store) to 5 (default 3);
+                             RAR 5 also smallest, smaller than 5 and several
+                             times slower
   --solid                    create: compress RAR files as one stream
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
