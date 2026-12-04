@@ -714,6 +714,8 @@ pub fn create_tar(
         .map_err(|error| ArchiveError::from(error.into_error()))?
         .finish()?;
     crate::durable::sync_all(&file)?;
+    #[cfg(test)]
+    run_before_verify(&file);
     let bytes_written = file.metadata()?.len();
     // Taken after writing, through the handle written: see create_file.
     let written_identity = Handle::from_file(file.try_clone()?)?;
@@ -772,6 +774,29 @@ pub fn create_tar(
         metadata_policy: options.variant.create_policy(),
         snapshot,
     })
+}
+
+#[cfg(test)]
+type StageHook = Box<dyn FnOnce(&std::fs::File)>;
+
+#[cfg(test)]
+thread_local! {
+    static BEFORE_VERIFY: std::cell::RefCell<Option<StageHook>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `hook` on this thread on the next stage a create or a save writes,
+/// before it is measured and read back, so a test can damage it.
+#[cfg(test)]
+pub(super) fn before_next_verify(hook: impl FnOnce(&std::fs::File) + 'static) {
+    BEFORE_VERIFY.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+}
+
+#[cfg(test)]
+pub(super) fn run_before_verify(stage: &std::fs::File) {
+    if let Some(hook) = BEFORE_VERIFY.with(|slot| slot.borrow_mut().take()) {
+        hook(stage);
+    }
 }
 
 fn mismatch(what: impl std::fmt::Display) -> ArchiveError {

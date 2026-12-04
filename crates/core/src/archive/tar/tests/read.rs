@@ -452,7 +452,7 @@ fn a_compressed_tar_opens_in_one_step_and_a_plain_stream_stays_a_stream() {
 }
 
 /// Bytes that do not compress.
-fn noise(length: usize, seed: u64) -> Vec<u8> {
+pub(super) fn noise(length: usize, seed: u64) -> Vec<u8> {
     let mut state = seed | 1;
     (0..length)
         .map(|_| {

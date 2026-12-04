@@ -557,6 +557,8 @@ pub(super) fn save(
         (source.as_file(), &session.path),
     )?;
     crate::durable::sync_all(&file)?;
+    #[cfg(test)]
+    super::write::run_before_verify(&file.try_clone()?.into_std());
     let bytes_written = file.metadata()?.len();
     // Taken after writing, through the handle written: see create_file.
     let written_identity = Handle::from_file(file.try_clone()?.into_std())?;

@@ -677,6 +677,12 @@ fn a_full_disk_while_saving_leaves_the_source() {
             "{error:?}"
         );
         assert_eq!(fs::read(&path).unwrap(), bytes);
+        // No stage is left beside the source.
+        let names: Vec<_> = fs::read_dir(folder.path("."))
+            .unwrap()
+            .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["source.tar"], "compressed: {compressed}");
     }
 }
 

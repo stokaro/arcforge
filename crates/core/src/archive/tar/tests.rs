@@ -3,6 +3,7 @@
 //! writer, and archives from the system's `tar` where one is installed.
 
 mod detection;
+mod failures;
 mod fixtures;
 mod headers;
 mod interop;
