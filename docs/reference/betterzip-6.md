@@ -690,6 +690,9 @@ on Retina displays. During a divider drag or a window resize, estimating the
 width from the previous frame separates the AppKit material from the divider.
 The [KWin screenshot and timing traces](../../screenshots/kde-pane-motion/README.md)
 cover both panes and two changes made while ArcForge was open.
+The [Plasma Wayland startup replay](../../screenshots/kde-pane-motion/README.md#empty-startup-on-plasma-wayland)
+checks both panes with no archive open. It starts ArcForge with each KDE
+animation setting and verifies that the toolbar keeps following live changes.
 The [GNOME portal run](../../screenshots/desktop-pane-motion/README.md#gnome-46-on-x11-arm64)
 observes the same live transitions on GNOME 46 X11 through the public Settings
 portal. The [Windows x64 run](../../screenshots/desktop-pane-motion/README.md#windows-server-2025-x64)

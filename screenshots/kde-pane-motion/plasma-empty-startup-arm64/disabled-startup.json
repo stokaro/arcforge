@@ -1,0 +1,102 @@
+{
+  "status": "passed",
+  "source": "3744ed44ba6e87b4fab0075efe4c2fccf1ecaee1",
+  "binary_sha256": "62f5252eb22144af97ac57219146a12eabc6ab5e50073889e958c518fc677a64",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "initial_factor": 0,
+  "transitions": [
+    {
+      "transition": "startup-disabled-files-close",
+      "factor": 0,
+      "initial_px": 219,
+      "settled_px": 0,
+      "other_pane_px": 330,
+      "samples_ms_px": [
+        [
+          0.0,
+          219
+        ],
+        [
+          38.6,
+          0
+        ]
+      ]
+    },
+    {
+      "transition": "startup-disabled-files-open",
+      "factor": 0,
+      "initial_px": 0,
+      "settled_px": 219,
+      "other_pane_px": 330,
+      "samples_ms_px": [
+        [
+          0.0,
+          0
+        ],
+        [
+          35.8,
+          219
+        ]
+      ]
+    },
+    {
+      "transition": "startup-disabled-inspector-close",
+      "factor": 0,
+      "initial_px": 330,
+      "settled_px": 0,
+      "other_pane_px": 219,
+      "samples_ms_px": [
+        [
+          0.0,
+          330
+        ],
+        [
+          16.4,
+          0
+        ]
+      ]
+    },
+    {
+      "transition": "startup-disabled-inspector-open",
+      "factor": 0,
+      "initial_px": 0,
+      "settled_px": 330,
+      "other_pane_px": 219,
+      "samples_ms_px": [
+        [
+          0.0,
+          0
+        ],
+        [
+          18.0,
+          330
+        ]
+      ]
+    }
+  ],
+  "pid": 10504,
+  "toolbar": [
+    [
+      329,
+      220
+    ],
+    [
+      1319,
+      222
+    ]
+  ],
+  "initial_px": [
+    219,
+    330
+  ],
+  "sample_y": 610,
+  "surface_edges": [
+    273,
+    1373
+  ],
+  "wayland_toplevel": true,
+  "wayland_primary_button_events": 16
+}
