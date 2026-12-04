@@ -19,6 +19,7 @@ use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, Block, Coder, Encoder
 use sha2::{Digest, Sha256};
 
 use super::provider::{BudgetReader, StagingZip};
+use super::source::SourceWindow;
 use super::{
     ArchiveCapability, ArchiveContents, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProvider,
     CancellationToken, EntryChecksum, EntryFacts, EntryId, EntryKind, FilenamePolicy,
@@ -174,7 +175,13 @@ fn open_source(
     let ProviderSource { path, file } = source;
     let stamp = SourceStamp::read(&file)?;
     let identity = Handle::from_file(file.try_clone()?)?;
-    let mut reader = BudgetReader::new(file, stamp.size, limits, cancel);
+    let mut reader = BudgetReader::windowed(
+        file,
+        SourceWindow::new(0, stamp.size)?,
+        None,
+        limits,
+        cancel,
+    );
     let (archive, metadata) = read_header_with_progress(&mut reader, limits, progress)?;
     let entry_limit = limits.max_entries;
     if archive.files.len() as u64 > entry_limit {

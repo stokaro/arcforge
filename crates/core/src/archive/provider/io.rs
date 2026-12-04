@@ -6,6 +6,7 @@ use std::time::Instant;
 use cap_std::fs::OpenOptions;
 
 use super::super::free_space::{check_needed, volume_space};
+use super::super::source::{ReadMeter, SourceWindow};
 use super::super::temporary::{PrivateFolder, Sensitivity, process_session};
 use super::super::{ArchiveError, ArchiveLimits, CancellationToken};
 
@@ -145,9 +146,13 @@ impl FrozenBytes {
 }
 
 /// One operation owns one fresh file cursor. Cloned identity handles never read it.
+/// Positions count from `base`, where the archive starts in the file, and
+/// never reach past `base + len`.
 #[derive(Debug)]
 pub(in crate::archive) struct BudgetReader {
     pub file: File,
+    base: u64,
+    meter: Option<ReadMeter>,
     len: u64,
     position: u64,
     logical_len: u64,
@@ -161,9 +166,19 @@ pub(in crate::archive) struct BudgetReader {
 }
 
 impl BudgetReader {
-    pub fn new(file: File, len: u64, limits: &ArchiveLimits, cancel: &CancellationToken) -> Self {
+    /// A reader of `window` of `file`, counting its reads into `meter`.
+    pub fn windowed(
+        file: File,
+        window: SourceWindow,
+        meter: Option<ReadMeter>,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Self {
+        let len = window.len;
         Self {
             file,
+            base: window.start,
+            meter,
             len,
             position: 0,
             logical_len: len,
@@ -287,7 +302,8 @@ impl BudgetReader {
     pub fn resume_file_reads(&mut self) -> Result<(), ArchiveError> {
         self.frozen = None;
         self.full_view();
-        self.position = self.file.seek(SeekFrom::Start(self.position))?;
+        self.file
+            .seek(SeekFrom::Start(self.physical(self.position)?))?;
         self.check()
     }
 
@@ -303,6 +319,13 @@ impl BudgetReader {
     fn full_view(&mut self) {
         self.logical_len = self.len;
         self.comment_length_offset = None;
+    }
+
+    /// The file offset of archive offset `offset`.
+    fn physical(&self, offset: u64) -> Result<u64, ArchiveError> {
+        self.base
+            .checked_add(offset)
+            .ok_or_else(|| ArchiveError::InvalidArchive("archive offset overflows".into()))
     }
 
     pub fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), ArchiveError> {
@@ -347,6 +370,9 @@ impl Read for BudgetReader {
             let count = count.min(usize::try_from(remaining).unwrap_or(usize::MAX));
             let count = self.file.read(&mut buffer[..count])?;
             self.bytes_read += count as u64;
+            if let Some(meter) = &self.meter {
+                meter.add(count as u64);
+            }
             count
         };
         if let Some(comment) = self.comment_length_offset {
@@ -376,11 +402,13 @@ impl Seek for BudgetReader {
                 "seek is outside the source file".into(),
             ))
         })?;
-        self.position = if self.frozen.is_some() {
-            offset
-        } else {
-            self.file.seek(SeekFrom::Start(offset))?
-        };
+        if self.frozen.is_none() {
+            let physical = self.physical(offset).map_err(io::Error::other)?;
+            if self.file.seek(SeekFrom::Start(physical))? != physical {
+                return Err(io::Error::other(ArchiveError::SourceChanged));
+            }
+        }
+        self.position = offset;
         Ok(self.position)
     }
 }

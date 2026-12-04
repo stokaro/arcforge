@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::fs::{self, File};
-use std::io::{Read, Seek, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -18,7 +18,6 @@ use super::{
     StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
 };
 
-const PROBE_BYTES: usize = 512;
 static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// An authorized regular file and its absolute native path. The selected
@@ -110,6 +109,56 @@ pub trait ArchiveProvider: Send + Sync {
         false
     }
 
+    /// Where an archive this provider opens starts after a program, found
+    /// by the same search [`Self::open_after_program`] makes, within
+    /// `limits`. Detection calls it to list the archive as an
+    /// interpretation with its offset; it reads only headers.
+    fn locate_after_program(
+        &self,
+        _file: &File,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<ProgramSearch, ArchiveError> {
+        Ok(ProgramSearch::default())
+    }
+
+    /// The format ID of the variant a file named `name` that starts with
+    /// `prefix` holds, for detection reports. `None` leaves it to the
+    /// registry: the provider's only variant, or the provider ID when it
+    /// has several.
+    fn recognized_format(&self, _name: &str, _prefix: &[u8]) -> Option<String> {
+        None
+    }
+
+    /// Whether [`Self::open_window`] reads a part of a file, such as an
+    /// archive after a program or a stored entry. The registry gives a
+    /// window only to a provider that reads them, and copies the window
+    /// into a private file for the others.
+    fn reads_windows(&self) -> bool {
+        false
+    }
+
+    /// Open the archive in `window` of `source.file`; offsets inside it
+    /// count from `window.start`, and nothing outside it is read. Reads
+    /// are added to `meter`, so the traversal budget can charge them, and
+    /// the open reports to `progress` as [`Self::open_with_progress`] does.
+    #[allow(clippy::too_many_arguments)]
+    fn open_window(
+        &self,
+        _source: ProviderSource,
+        _window: super::source::SourceWindow,
+        _meter: &super::source::ReadMeter,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+        _password: Option<&ArchivePassword>,
+        _progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "provider does not read a part of a file".into(),
+        ))
+    }
+
     /// Open the archive that follows a program, or `None` when none does,
     /// so the file keeps its diagnosis as a program. Once an archive is
     /// found, its own failures are errors, as from [`Self::open`].
@@ -165,6 +214,27 @@ pub trait ArchiveProvider: Send + Sync {
     ) -> Result<OpenedArchive, ArchiveError> {
         self.open(source, policy, limits, cancel, password)
     }
+}
+
+/// What a provider's search after a program found.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProgramSearch {
+    /// Bytes the search read.
+    pub bytes_read: u64,
+    pub archive: ProgramArchive,
+}
+
+/// Whether an archive follows a program, and where.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ProgramArchive {
+    /// None follows.
+    #[default]
+    None,
+    /// One starts at this offset.
+    At(u64),
+    /// One follows whose headers are encrypted: where it starts shows only
+    /// once it is opened with its password.
+    Encrypted,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -469,9 +539,34 @@ pub trait EntryStream {
 
 pub type ArchiveStream<'a> = Box<dyn EntryStream + 'a>;
 
-struct RegisteredProvider {
-    descriptor: ProviderDescriptor,
-    adapter: Box<dyn ArchiveProvider>,
+pub(in crate::archive) struct RegisteredProvider {
+    pub(in crate::archive) descriptor: ProviderDescriptor,
+    pub(in crate::archive) adapter: Box<dyn ArchiveProvider>,
+}
+
+impl RegisteredProvider {
+    /// The format ID and label of what a file named `name` that starts
+    /// with `prefix` holds, for detection.
+    pub(in crate::archive) fn format_of(&self, name: &str, prefix: &[u8]) -> (String, String) {
+        let variants = &self.descriptor.variants;
+        let id =
+            self.adapter
+                .recognized_format(name, prefix)
+                .or_else(|| match variants.as_slice() {
+                    [only] => Some(only.id.clone()),
+                    _ => None,
+                });
+        match id {
+            Some(id) => {
+                let label = variants
+                    .iter()
+                    .find(|variant| variant.id == id)
+                    .map_or_else(|| id.to_uppercase(), |variant| variant.label.clone());
+                (id, label)
+            }
+            None => (self.descriptor.id.clone(), self.descriptor.id.clone()),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -535,6 +630,53 @@ impl ProviderRegistry {
         self.providers.iter().map(|item| &item.descriptor)
     }
 
+    pub(in crate::archive) fn providers(&self) -> impl Iterator<Item = &RegisteredProvider> {
+        self.providers.iter()
+    }
+
+    pub(in crate::archive) fn provider(&self, id: &str) -> Option<&RegisteredProvider> {
+        self.providers.iter().find(|item| item.descriptor.id == id)
+    }
+
+    /// Every valid interpretation of the file at `path`, read under
+    /// `budget`; see [`super::source::detect`]. Nothing is opened.
+    pub fn detect(
+        &self,
+        path: &Path,
+        budget: &super::source::TraversalBudget,
+        limits: &ArchiveLimits,
+    ) -> Result<super::source::Detection, ArchiveError> {
+        let host = super::source::HostFile::open_selected(path)?;
+        let name = host
+            .path()
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let source: Arc<dyn super::source::ReadSource> = Arc::new(host);
+        super::source::detect(self, &source, &name, budget, limits)
+    }
+
+    /// Open the file at `path` as `request` says: the interpretation it
+    /// names, or the default one, under its traversal budget.
+    pub fn open_request(
+        &self,
+        path: &Path,
+        request: &super::source::OpenRequest<'_>,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
+        super::source::open_host(self, path, request)
+    }
+
+    /// Open entry `entry` of `parent` as an archive; see
+    /// [`super::source::open_nested`].
+    pub fn open_nested(
+        &self,
+        parent: &ArchiveSnapshot,
+        entry: EntryId,
+        request: &super::source::OpenRequest<'_>,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
+        super::source::open_nested(self, parent, entry, request)
+    }
+
     pub fn open(
         &self,
         path: &Path,
@@ -576,137 +718,28 @@ impl ProviderRegistry {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<ArchiveSnapshot, ArchiveError> {
-        let started = Instant::now();
         cancel.check()?;
-        policy.validate().map_err(ArchiveError::Unsupported)?;
-        let mut source = ProviderSource::open(path)?;
-        let mut prefix = [0; PROBE_BYTES];
-        let length = source.file.metadata()?.len().min(PROBE_BYTES as u64);
-        let mut limits = limits.clone();
-        limits.max_read_bytes = limits
-            .max_read_bytes
-            .checked_sub(length)
-            .ok_or_else(|| ArchiveError::LimitExceeded("format detection input bytes".into()))?;
-        let prefix = &mut prefix[..length as usize];
-        source.file.read_exact(prefix)?;
-        source.file.rewind()?;
-        cancel.check()?;
-        let name = source
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let prefix: &[u8] = prefix;
-        let mut candidates: Vec<_> = self
-            .providers
-            .iter()
-            .filter(|item| item.adapter.recognizes(prefix))
-            .collect();
-        if candidates.is_empty() {
-            candidates = self
-                .providers
-                .iter()
-                .filter(|item| item.adapter.recognizes_name(&name, prefix))
-                .collect();
-        }
-        // A program may carry an archive after it: the last resort.
-        let after_program: Vec<_> = if candidates.is_empty() {
-            self.providers
-                .iter()
-                .filter(|item| item.adapter.recognizes_after_program(prefix))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let item = match candidates.as_slice() {
-            [item] => Some(*item),
-            [] if !after_program.is_empty() => None,
-            [] => return Err(unrecognized()),
-            _ => {
-                return Err(ArchiveError::Unsupported(
-                    "more than one provider recognized this archive".into(),
-                ));
-            }
-        };
-        limits.operation_timeout = limits
-            .operation_timeout
-            .checked_sub(started.elapsed())
-            .filter(|remaining| !remaining.is_zero())
-            .ok_or_else(|| ArchiveError::LimitExceeded("format detection time".into()))?;
-        let path = source.path.clone();
-        let (item, opened) = match item {
-            Some(item) => (
-                item,
-                item.adapter
-                    .open_with_progress(source, policy, &limits, cancel, password, progress)?,
-            ),
-            None => open_after_program(
-                &after_program,
-                &source,
-                policy,
-                (&limits, cancel, password),
-                progress,
-            )?,
-        };
-        let format = item
-            .descriptor
-            .variants
-            .iter()
-            .find(|variant| variant.id == opened.format)
-            .cloned()
-            .ok_or_else(|| {
-                ArchiveError::InvalidArchive(format!(
-                    "provider {} returned an undeclared format",
-                    item.descriptor.id
-                ))
-            })?;
-        let capabilities =
-            ArchiveCapabilities::new(&item.descriptor, format).with_disabled(&opened.disabled);
-        cancel.check()?;
-        validate_entry_ids(&opened.contents.entries)?;
-        Ok(ArchiveSnapshot::from_parts(
-            snapshot_id()?,
-            path,
-            opened.metadata_revision,
-            opened.contents,
-            policy.clone(),
-            capabilities,
-            opened.session,
-        ))
+        // One open is a traversal of its own: detection and the provider
+        // share the caller's read, metadata and time limits.
+        let budget = super::source::TraversalBudget::new(
+            super::source::TraversalLimits {
+                max_depth: 0,
+                max_read_bytes: limits.max_read_bytes,
+                max_metadata_bytes: limits.max_metadata_bytes,
+                time_limit: limits.operation_timeout,
+                ..super::source::TraversalLimits::default()
+            },
+            cancel,
+        );
+        let mut request = super::source::OpenRequest::new(policy, limits, &budget);
+        request.password = password;
+        request.progress = progress.clone();
+        super::source::open_host(self, path, &request)
     }
 }
 
-fn unrecognized() -> ArchiveError {
+pub(in crate::archive) fn unrecognized() -> ArchiveError {
     ArchiveError::Unsupported("no registered provider recognized this archive".into())
-}
-
-/// Open a file that starts with a program with the first provider that finds
-/// its archive after the program. A program after which none finds an
-/// archive is reported as unrecognized, so it keeps its own diagnosis; a
-/// failure after an archive is found, such as a volume set, is reported.
-fn open_after_program<'a>(
-    candidates: &[&'a RegisteredProvider],
-    source: &ProviderSource,
-    policy: &FilenamePolicy,
-    (limits, cancel, password): (&ArchiveLimits, &CancellationToken, Option<&ArchivePassword>),
-    progress: &OpenProgressSink,
-) -> Result<(&'a RegisteredProvider, OpenedArchive), ArchiveError> {
-    for item in candidates {
-        let mut file = source.file.try_clone()?;
-        file.rewind()?;
-        let attempt = ProviderSource {
-            path: source.path.clone(),
-            file,
-        };
-        if let Some(opened) = item
-            .adapter
-            .open_after_program_with_progress(attempt, policy, limits, cancel, password, progress)?
-        {
-            return Ok((item, opened));
-        }
-        cancel.check()?;
-    }
-    Err(unrecognized())
 }
 
 pub fn builtin_registry() -> &'static ProviderRegistry {
@@ -749,7 +782,7 @@ pub fn open_archive_with_password(
     builtin_registry().open_with_password(path, policy, limits, cancel, password)
 }
 
-pub(super) fn snapshot_id() -> Result<String, ArchiveError> {
+pub(in crate::archive) fn snapshot_id() -> Result<String, ArchiveError> {
     let sequence = SNAPSHOT_SEQUENCE
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
             value.checked_add(1)
@@ -765,7 +798,7 @@ pub(super) fn snapshot_id() -> Result<String, ArchiveError> {
     ))
 }
 
-fn validate_entry_ids(entries: &[ArchiveEntry]) -> Result<(), ArchiveError> {
+pub(in crate::archive) fn validate_entry_ids(entries: &[ArchiveEntry]) -> Result<(), ArchiveError> {
     if entries
         .iter()
         .enumerate()
@@ -785,6 +818,7 @@ pub fn reinterpret(
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     cancel.check()?;
     snapshot.require(ArchiveCapability::ReinterpretNames)?;
+    snapshot.check_backing()?;
     let entries = snapshot.session.reinterpret(policy, cancel)?;
     validate_entry_ids(&entries)?;
     if entries.len() != snapshot.entries.len() {
@@ -806,7 +840,8 @@ pub fn reinterpret(
         policy.clone(),
         snapshot.capabilities.clone(),
         Arc::clone(&snapshot.session),
-    ))
+    )
+    .with_origin_of(snapshot))
 }
 
 pub fn preview_entry(
@@ -865,6 +900,7 @@ pub fn begin_stream<'a>(
 ) -> Result<ArchiveStream<'a>, ArchiveError> {
     cancel.check()?;
     snapshot.require(ArchiveCapability::Extract)?;
+    snapshot.check_backing()?;
     snapshot
         .session
         .begin_stream(&snapshot.policy, limits, cancel)
@@ -1095,16 +1131,39 @@ pub fn revalidate_archive_with_progress(
     cancel: &CancellationToken,
     progress: &OpenProgressSink,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let current = match builtin_registry().open_with_progress(
-        snapshot.path(),
-        &snapshot.policy,
-        limits,
+    let layer = snapshot
+        .location
+        .as_ref()
+        .and_then(super::source::SourceLocation::current);
+    if snapshot
+        .location
+        .as_ref()
+        .is_some_and(super::source::SourceLocation::is_nested)
+    {
+        return Err(ArchiveError::Unsupported(
+            "an archive inside another archive is reopened from the enclosing archive".into(),
+        ));
+    }
+    let budget = super::source::TraversalBudget::new(
+        super::source::TraversalLimits {
+            max_depth: 0,
+            max_read_bytes: limits.max_read_bytes,
+            max_metadata_bytes: limits.max_metadata_bytes,
+            time_limit: limits.operation_timeout,
+            ..super::source::TraversalLimits::default()
+        },
         cancel,
-        None,
-        progress,
-    ) {
+    );
+    let mut request = super::source::OpenRequest::new(&snapshot.policy, limits, &budget);
+    request.open_as = layer.map(|layer| layer.interpretation.id.as_str());
+    request.progress = progress.clone();
+    let current = match builtin_registry().open_request(snapshot.path(), &request) {
         Ok(current) => current,
-        Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)) => {
+        Err(
+            ArchiveError::InvalidArchive(_)
+            | ArchiveError::Unsupported(_)
+            | ArchiveError::InterpretationRequired { .. },
+        ) => {
             return Err(ArchiveError::SourceChanged);
         }
         Err(_) if matches!(snapshot.path().try_exists(), Ok(false)) => {
@@ -1179,6 +1238,7 @@ impl ArchiveSnapshot {
     pub fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.require(access.capability())?;
         self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
+        self.check_backing()?;
         self.session.check_entry(access, id)
     }
 
@@ -1191,10 +1251,17 @@ impl ArchiveSnapshot {
         self.session.preview_within(id, limits)
     }
 
-    /// How many bytes of the archive file opening it read, or `None` when
-    /// its provider does not count them.
+    /// How many bytes of archive files opening it read, or `None` when its
+    /// provider does not count them. For an archive opened through
+    /// detection this is the whole open: detection, each provider attempt
+    /// and private copy, and for an archive inside another the opens of
+    /// every archive it is inside, so a caller can charge the whole chain
+    /// to a read limit it shares with what follows.
     pub fn bytes_read_opening(&self) -> Option<u64> {
-        self.session.bytes_read_opening()
+        self.origin
+            .as_ref()
+            .and_then(|origin| origin.opened_read)
+            .or_else(|| self.session.bytes_read_opening())
     }
 
     /// The limits a save of this archive honors when the caller asks for

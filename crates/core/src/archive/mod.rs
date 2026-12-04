@@ -32,6 +32,7 @@ mod registry;
 mod relocation;
 mod rewrite_metadata;
 pub mod sevenz;
+pub mod source;
 pub mod stream;
 pub mod support;
 pub mod temporary;
@@ -91,6 +92,9 @@ pub use registry::{
 };
 pub use relocation::{MovedFile, move_file};
 pub use rewrite_metadata::*;
+pub use source::{
+    Detection, Interpretation, OpenRequest, SourceLocation, TraversalBudget, TraversalLimits,
+};
 pub use utf8::*;
 pub use zip_metadata::{
     ZipInputMetadata, ZipInputPermissions, ZipInputTime, ZipReplacementMetadata,
@@ -206,10 +210,29 @@ pub struct ArchiveSnapshot {
     pub warnings: Vec<String>,
     pub policy: FilenamePolicy,
     capabilities: ArchiveCapabilities,
+    /// Where the archive was read from: the selected file and each layer
+    /// down to this archive, with how each was read (#53). `None` for the
+    /// copy a save wrote and for a recovered listing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<SourceLocation>,
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
     session: Arc<dyn ArchiveSession>,
+    /// The source the session reads, kept alive with the snapshot, and
+    /// whether operations check it first: they do for a private copy, which
+    /// the provider cannot relate to the file the user selected.
+    #[serde(skip)]
+    origin: Option<Origin>,
+}
+
+#[derive(Clone, Debug)]
+struct Origin {
+    source: Arc<dyn source::ReadSource>,
+    checked: bool,
+    /// Bytes of files the whole open read, with the opens of the archives
+    /// this one is inside.
+    opened_read: Option<u64>,
 }
 
 impl ArchiveSnapshot {
@@ -240,8 +263,63 @@ impl ArchiveSnapshot {
             warnings,
             policy,
             capabilities,
+            location: None,
             path,
             session,
+            origin: None,
+        }
+    }
+
+    /// This snapshot read from `origin` at `location`.
+    fn with_origin(
+        mut self,
+        location: SourceLocation,
+        origin: Arc<dyn source::ReadSource>,
+        checked: bool,
+    ) -> Self {
+        self.location = Some(location);
+        self.origin = Some(Origin {
+            source: origin,
+            checked,
+            opened_read: None,
+        });
+        self
+    }
+
+    /// Record that the whole open of this snapshot read `bytes`.
+    fn with_opened_read(mut self, bytes: u64) -> Self {
+        if let Some(origin) = &mut self.origin {
+            origin.opened_read = Some(bytes);
+        }
+        self
+    }
+
+    /// The same location and origin as `other`, for a new view of the same
+    /// document.
+    fn with_origin_of(mut self, other: &Self) -> Self {
+        self.location.clone_from(&other.location);
+        self.origin.clone_from(&other.origin);
+        self
+    }
+
+    /// Fail with `SourceChanged` when a private copy this snapshot reads,
+    /// or the file it was copied from, changed since it was opened.
+    pub fn check_backing(&self) -> Result<(), ArchiveError> {
+        match &self.origin {
+            Some(origin) if origin.checked => origin.source.check_unchanged(),
+            _ => Ok(()),
+        }
+    }
+
+    /// The selected file and each archive down to this one, joined by
+    /// `separator`; the file name alone for an archive opened directly.
+    pub fn nesting_path(&self, separator: &str) -> String {
+        match &self.location {
+            Some(location) => location.nesting_path(separator),
+            None => self.path.file_name().map_or_else(
+                || self.source.clone(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
         }
     }
 
@@ -257,6 +335,9 @@ impl ArchiveSnapshot {
     pub fn require(&self, capability: ArchiveCapability) -> Result<(), ArchiveError> {
         if self.capabilities.supports(capability) {
             return Ok(());
+        }
+        if let Some(reason) = self.capabilities.read_only_reason(capability) {
+            return Err(ArchiveError::Unsupported(reason.to_owned()));
         }
         if self.capabilities.declares(capability)
             && let Some(reason) = self.session.disabled_reason(capability)
@@ -634,6 +715,29 @@ pub enum ArchiveError {
         path: String,
         reason: String,
     },
+    /// The file can be read in more than one way and none is the default:
+    /// a program with more than one archive after it, or other content
+    /// with an archive inside. Choose one with Open As (#53).
+    InterpretationRequired {
+        interpretations: Vec<Interpretation>,
+    },
+    /// A file the archive needs beside it is not there, such as the next
+    /// volume of a set. `searched` names the folders looked in.
+    MissingSidecar {
+        kind: String,
+        reference: String,
+        searched: Vec<String>,
+    },
+    /// A file the archive refers to was refused: a name with a folder or
+    /// `..`, an absolute or device path, a link, a cycle, or a kind that
+    /// is opened only after the user chooses it. `selectable` says whether
+    /// choosing the file would do.
+    SidecarDenied {
+        kind: String,
+        reference: String,
+        reason: String,
+        selectable: bool,
+    },
 }
 
 impl fmt::Display for ArchiveError {
@@ -767,6 +871,34 @@ impl fmt::Display for ArchiveError {
             Self::InputUnavailable { path, reason } => {
                 write!(f, "{path:?} {reason}; nothing was saved")
             }
+            Self::InterpretationRequired { interpretations } => {
+                let ids = interpretations
+                    .iter()
+                    .map(|item| item.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                write!(
+                    f,
+                    "the file can be read in more than one way ({ids}); choose one with Open As"
+                )
+            }
+            Self::MissingSidecar {
+                kind,
+                reference,
+                searched,
+            } => {
+                write!(f, "the archive needs its {kind} {reference:?}, which is missing")?;
+                if !searched.is_empty() {
+                    write!(f, " from {}", searched.join(", "))?;
+                }
+                Ok(())
+            }
+            Self::SidecarDenied {
+                kind,
+                reference,
+                reason,
+                ..
+            } => write!(f, "the archive's {kind} {reference:?} was refused: {reason}"),
             Self::SaveNotPublished {
                 reason,
                 recovery_path,

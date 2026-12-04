@@ -77,6 +77,12 @@ impl ArchiveProvider for StreamProvider {
         StreamFormat::from_name(name, prefix).is_some()
     }
 
+    fn recognized_format(&self, name: &str, prefix: &[u8]) -> Option<String> {
+        StreamFormat::from_signature(prefix)
+            .or_else(|| StreamFormat::from_name(name, prefix))
+            .map(|format| format.id().to_owned())
+    }
+
     fn open(
         &self,
         source: ProviderSource,

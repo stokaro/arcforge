@@ -153,6 +153,39 @@ impl super::ArchiveProvider for ZipProvider {
         )
     }
 
+    fn recognized_format(&self, _name: &str, _prefix: &[u8]) -> Option<String> {
+        // ZIP64 shows in the end records, which opening reads.
+        Some("zip".into())
+    }
+
+    fn reads_windows(&self) -> bool {
+        true
+    }
+
+    fn open_window(
+        &self,
+        source: ProviderSource,
+        window: super::source::SourceWindow,
+        meter: &super::source::ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let opened = read_zip_window(
+            source,
+            Some((window, meter.clone())),
+            policy,
+            limits,
+            cancel,
+            progress,
+            #[cfg(test)]
+            None,
+        )?;
+        Ok(opened_archive(opened))
+    }
+
     fn open(
         &self,
         source: ProviderSource,
@@ -191,16 +224,20 @@ impl super::ArchiveProvider for ZipProvider {
             #[cfg(test)]
             None,
         )?;
-        let zip64 = opened.source.uses_zip64();
-        let variant = if zip64 { "zip64" } else { "zip" };
-        let disabled = opened.source.disabled_edits().to_vec();
-        Ok(OpenedArchive {
-            format: variant.into(),
-            metadata_revision: hex(&opened.source.metadata_revision),
-            contents: opened.contents,
-            disabled,
-            session: Arc::new(opened.source),
-        })
+        Ok(opened_archive(opened))
+    }
+}
+
+fn opened_archive(opened: OpenedZip) -> OpenedArchive {
+    let zip64 = opened.source.uses_zip64();
+    let variant = if zip64 { "zip64" } else { "zip" };
+    let disabled = opened.source.disabled_edits().to_vec();
+    OpenedArchive {
+        format: variant.into(),
+        metadata_revision: hex(&opened.source.metadata_revision),
+        contents: opened.contents,
+        disabled,
+        session: Arc::new(opened.source),
     }
 }
 
@@ -210,6 +247,9 @@ struct SourceState {
     // Keeping this original handle alive prevents filesystem identity reuse.
     identity: Handle,
     stamp: SourceStamp,
+    // Where the archive is in the file: all of it, or the part after a
+    // program or inside another file. Archive offsets count from its start.
+    window: super::source::SourceWindow,
     // Central-directory/footer digest, checked before reading local evidence.
     fingerprint: [u8; 32],
     metadata_revision: [u8; 32],
@@ -253,7 +293,11 @@ impl SourceState {
     fn disabled_edits(&self) -> &'static [ArchiveCapability] {
         // A ZIP64 extensible sector can describe an index or another feature
         // tied to the original directory. Its semantics aren't verified.
-        if self.footer.has_zip64_extension {
+        // A ZIP in part of a file would be saved without the rest of it.
+        if self.footer.has_zip64_extension
+            || self.window.start != 0
+            || self.window.len != self.stamp.len
+        {
             EDITING
         } else {
             &[]
@@ -397,13 +441,44 @@ fn read_zip(
     progress: &OpenProgressSink,
     #[cfg(test)] mutation_hook: Option<MetadataMutationHook<'_>>,
 ) -> Result<OpenedZip, ArchiveError> {
+    read_zip_window(
+        source,
+        None,
+        policy,
+        limits,
+        cancel,
+        progress,
+        #[cfg(test)]
+        mutation_hook,
+    )
+}
+
+/// Read the ZIP in a window of the source file, counting reads into the
+/// window's meter, or in all of the file when `window` is `None`.
+fn read_zip_window(
+    source: ProviderSource,
+    window: Option<(super::source::SourceWindow, super::source::ReadMeter)>,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+    #[cfg(test)] mutation_hook: Option<MetadataMutationHook<'_>>,
+) -> Result<OpenedZip, ArchiveError> {
     cancel.check()?;
     validate_policy(policy, None)?;
+    let (window, meter) = window.unzip();
     let ProviderSource { path, file } = source;
     let stamp = SourceStamp::from_metadata(file.metadata()?)?;
+    let window = window.unwrap_or(super::source::SourceWindow {
+        start: 0,
+        len: stamp.len,
+    });
+    if window.end() > stamp.len {
+        return invalid("the archive's window ends past the file");
+    }
     let identity = Handle::from_file(file.try_clone()?)?;
-    let mut reader = BudgetReader::new(file, stamp.len, limits, cancel);
-    let footer = preflight(&mut reader, stamp.len, limits)?;
+    let mut reader = BudgetReader::windowed(file, window, meter, limits, cancel);
+    let footer = preflight(&mut reader, window.len, limits)?;
     validate_policy(policy, Some(footer.count))?;
     #[cfg(test)]
     if let Some(hook) = mutation_hook {
@@ -420,7 +495,7 @@ fn read_zip(
     // Checking the live file once is insufficient: it may change between that
     // check and a dependency allocation. Validate exactly the immutable bytes
     // that the dependency will see, then reject any changed directory layout.
-    if preflight(&mut reader, stamp.len, limits)? != footer {
+    if preflight(&mut reader, window.len, limits)? != footer {
         return Err(ArchiveError::SourceChanged);
     }
     let fingerprint = metadata_fingerprint(&mut reader, &footer)?;
@@ -527,7 +602,7 @@ fn read_zip(
         verify_local_evidence(files.reader_mut(), record)?;
     }
     check_source_identity(files.reader_mut(), &path, &identity, &stamp)?;
-    let metadata_revision = evidence_revision(&fingerprint, &records);
+    let metadata_revision = evidence_revision(&fingerprint, &records, window, stamp.len);
     let name_timeout = files.reader_mut().remaining_time();
     let (entries, compressed_size, uncompressed_size) =
         build_entries(&records, policy, cancel, name_timeout, progress)?;
@@ -544,6 +619,7 @@ fn read_zip(
             path,
             identity,
             stamp,
+            window,
             fingerprint,
             metadata_revision,
             metadata_bytes,
@@ -1253,7 +1329,13 @@ fn open_source_reader(
     if current_identity != source.identity {
         return Err(ArchiveError::SourceChanged);
     }
-    Ok(BudgetReader::new(file, source.stamp.len, limits, cancel))
+    Ok(BudgetReader::windowed(
+        file,
+        source.window,
+        None,
+        limits,
+        cancel,
+    ))
 }
 
 fn pin_data_start(record: &ProviderRecord, data_start: u64) -> Result<(), ArchiveError> {
@@ -1297,10 +1379,22 @@ fn verify_source(reader: &mut BudgetReader, source: &SourceState) -> Result<(), 
     check_source_identity(reader, &source.path, &source.identity, &source.stamp)
 }
 
-fn evidence_revision(central: &[u8; 32], records: &[ProviderRecord]) -> [u8; 32] {
+fn evidence_revision(
+    central: &[u8; 32],
+    records: &[ProviderRecord],
+    window: super::source::SourceWindow,
+    file_len: u64,
+) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(b"arcforge-zip-name-evidence-v1\0");
     hash.update(central);
+    // A ZIP in part of a file is bound to where it is; a whole file keeps
+    // the revision it always had.
+    if window.start != 0 || window.len != file_len {
+        hash.update(b"window\0");
+        hash.update(window.start.to_le_bytes());
+        hash.update(window.len.to_le_bytes());
+    }
     for record in records {
         hash.update(record.raw.local_offset.to_le_bytes());
         hash.update(record.local.metadata_len().to_le_bytes());

@@ -58,7 +58,8 @@ use sha2::{Digest, Sha256};
 
 use super::metadata_policy::{MetadataOperation, MetadataPolicy};
 use super::registry::{
-    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProviderSource, WrittenArchive,
+    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProgramArchive, ProgramSearch,
+    ProviderSource, WrittenArchive,
 };
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED, EXTRACT_SHARED};
 use super::{
@@ -211,6 +212,40 @@ impl ArchiveProvider for RarProvider {
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
         self.open_found(source, policy, (limits, cancel), None, password, progress)
+    }
+
+    /// The same search [`Self::open_after_program`] makes, for detection
+    /// (#53): it reads the program's first 8 MiB and the candidate headers.
+    fn locate_after_program(
+        &self,
+        file: &File,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ProgramSearch, ArchiveError> {
+        let token = ReadCancellation::from_flag(cancel.shared_flag());
+        let options = ArchiveReadOptions::new()
+            .with_cancellation(&token)
+            .with_max_header_count(limits.max_entries.saturating_add(16))
+            .with_max_header_bytes(limits.max_metadata_bytes);
+        let read = Arc::new(AtomicU64::new(0));
+        let archive = match after_program(
+            file,
+            &read,
+            options,
+            (limits, cancel),
+            &OpenProgressSink::default(),
+        ) {
+            Ok(Some((_, start))) => ProgramArchive::At(start),
+            Ok(None) => ProgramArchive::None,
+            Err(ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. }) => {
+                ProgramArchive::Encrypted
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(ProgramSearch {
+            bytes_read: read.load(Ordering::Relaxed),
+            archive,
+        })
     }
 }
 

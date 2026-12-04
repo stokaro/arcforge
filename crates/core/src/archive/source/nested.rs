@@ -1,0 +1,640 @@
+//! Opening a source through detection, and an entry of an open archive as
+//! an archive of its own (#53).
+//!
+//! Every open runs under a [`TraversalBudget`] the caller owns. A nested
+//! open decodes the one selected entry into a [`Spool`] within that budget
+//! and opens the spool; it never unpacks the rest of the enclosing archive.
+//! A layer inside another archive, or after a program, is read-only:
+//! saving it back through the enclosing archive is #54.
+
+use std::fs::File;
+use std::path::Path;
+use std::sync::Arc;
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use super::super::registry::{
+    ArchiveContents, OpenedArchive, ProviderRegistry, ProviderSource, RegisteredProvider,
+    snapshot_id, unrecognized, validate_entry_ids,
+};
+use super::super::{
+    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, EntryId,
+    EntryKind, FilenamePolicy, OpenProgressSink,
+};
+use super::detect::{Confidence, Route};
+use super::{
+    Detection, HostFile, Interpretation, ReadMeter, ReadSource, SourceCursor, SourceIdentity,
+    SourceLayer, SourceSlice, SpoolWriter, TraversalBudget, detect,
+};
+
+/// What to open and under which budget.
+#[derive(Clone, Debug)]
+pub struct OpenRequest<'a> {
+    pub policy: &'a FilenamePolicy,
+    /// The limits of each provider call, narrowed to what the traversal
+    /// has left.
+    pub limits: &'a ArchiveLimits,
+    /// The traversal's budget, owned by the caller and shared by every
+    /// layer it opens.
+    pub budget: &'a TraversalBudget,
+    /// The interpretation to open, by ID (`zip@4096`), format, label or
+    /// provider; the default interpretation when `None`.
+    pub open_as: Option<&'a str>,
+    pub password: Option<&'a ArchivePassword>,
+    /// The most one private copy may hold; the traversal's remaining
+    /// temporary disk when `None`.
+    pub spool_limit: Option<u64>,
+    /// Where the provider reports how far the open of the chosen
+    /// interpretation has come.
+    pub progress: OpenProgressSink,
+}
+
+impl<'a> OpenRequest<'a> {
+    pub fn new(
+        policy: &'a FilenamePolicy,
+        limits: &'a ArchiveLimits,
+        budget: &'a TraversalBudget,
+    ) -> Self {
+        Self {
+            policy,
+            limits,
+            budget,
+            open_as: None,
+            password: None,
+            spool_limit: None,
+            progress: OpenProgressSink::default(),
+        }
+    }
+
+    fn spool_limit(&self) -> u64 {
+        self.spool_limit
+            .unwrap_or(u64::MAX)
+            .min(self.budget.remaining_temp())
+    }
+}
+
+/// Where an opened archive was read from: the file the user selected and
+/// each layer from it down to this archive.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct SourceLocation {
+    /// The selected file, for display.
+    pub file: String,
+    /// Outermost first; the last layer is this archive.
+    pub layers: Vec<SourceLayerInfo>,
+}
+
+/// One layer of a [`SourceLocation`].
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct SourceLayerInfo {
+    /// The entry of the layer before that holds this one; `None` for the
+    /// selected file.
+    pub entry: Option<LayerEntry>,
+    /// How the layer's bytes were read.
+    pub interpretation: Interpretation,
+    /// The format variant the provider opened, such as `zip64`.
+    pub format: String,
+    /// Why saving is turned off at this layer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<String>,
+    /// The other valid interpretations of the same bytes, for Open As.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<Interpretation>,
+}
+
+/// The entry a nested layer was opened from, with its parent's identity:
+/// two entries with the same display path keep their own IDs.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct LayerEntry {
+    pub entry_id: EntryId,
+    /// The entry's name as the parent displays it.
+    pub name: String,
+    pub parent_snapshot: String,
+    pub parent_revision: String,
+    pub parent_provider: String,
+}
+
+impl SourceLocation {
+    /// The number of layers inside the selected file.
+    pub fn depth(&self) -> usize {
+        self.layers.len().saturating_sub(1)
+    }
+
+    pub fn is_nested(&self) -> bool {
+        self.depth() > 0
+    }
+
+    pub fn current(&self) -> Option<&SourceLayerInfo> {
+        self.layers.last()
+    }
+
+    /// The selected file's name and each entry down to this archive,
+    /// joined by `separator`, as in "outer.zip › docs/inner.zip".
+    pub fn nesting_path(&self, separator: &str) -> String {
+        let file = Path::new(&self.file).file_name().map_or_else(
+            || self.file.clone(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let mut path = file;
+        for layer in &self.layers {
+            if let Some(entry) = &layer.entry {
+                path.push_str(separator);
+                path.push_str(&entry.name);
+            }
+        }
+        path
+    }
+
+    /// Why this archive cannot be saved, when it cannot.
+    pub fn read_only_reason(&self) -> Option<&str> {
+        self.current()?.read_only.as_deref()
+    }
+}
+
+/// Open the file the user selected, through detection, under the
+/// request's budget.
+pub(in crate::archive) fn open_host(
+    registry: &ProviderRegistry,
+    path: &Path,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    request.budget.check()?;
+    request
+        .policy
+        .validate()
+        .map_err(ArchiveError::Unsupported)?;
+    let metadata = std::fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(ArchiveError::Unsupported(
+            "source is not a regular file".into(),
+        ));
+    }
+    let host = HostFile::open_selected(path)?;
+    let path = host.path().to_owned();
+    let name = file_name(&path);
+    let source: Arc<dyn ReadSource> = Arc::new(host);
+    let before = request.budget.usage().read_bytes;
+    let snapshot = open_detected(registry, source, &name, &path, None, request)?;
+    let read = request.budget.usage().read_bytes.saturating_sub(before);
+    Ok(snapshot.with_opened_read(read))
+}
+
+/// The parent side of a nested open.
+pub(in crate::archive) struct Parent<'a> {
+    snapshot: &'a ArchiveSnapshot,
+    entry: LayerEntry,
+}
+
+/// Detect `source` and open the chosen interpretation.
+pub(in crate::archive) fn open_detected(
+    registry: &ProviderRegistry,
+    source: Arc<dyn ReadSource>,
+    name: &str,
+    selected: &Path,
+    parent: Option<Parent<'_>>,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let detection = detect(registry, &source, name, request.budget, request.limits)?;
+    let chosen = choose(&detection, request.open_as)?.clone();
+    open_interpretation(
+        registry, &source, name, selected, &detection, &chosen, parent, request,
+    )
+}
+
+fn choose<'a>(
+    detection: &'a Detection,
+    open_as: Option<&str>,
+) -> Result<&'a Interpretation, ArchiveError> {
+    if let Some(choice) = open_as {
+        return detection.find(choice);
+    }
+    match detection.default {
+        Some(index) => Ok(&detection.interpretations[index]),
+        None if detection.interpretations.is_empty() => Err(unrecognized()),
+        None => Err(ArchiveError::InterpretationRequired {
+            interpretations: detection.interpretations.clone(),
+        }),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_interpretation(
+    registry: &ProviderRegistry,
+    source: &Arc<dyn ReadSource>,
+    name: &str,
+    selected: &Path,
+    detection: &Detection,
+    chosen: &Interpretation,
+    parent: Option<Parent<'_>>,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let budget = request.budget;
+    let provider = registry.provider(&chosen.provider).ok_or_else(|| {
+        ArchiveError::Unsupported(format!("provider {} is not registered", chosen.provider))
+    })?;
+    let whole = chosen.is_whole(source.len());
+    // Saving writes the archive alone. That keeps the file only when the
+    // archive is all of it, or when the provider writes the program back
+    // in front of it, as the RAR provider does after a program.
+    let mut saveable = whole && chosen.confidence != Confidence::Structure;
+    // What the snapshot reads, when it is not the selected file itself.
+    let mut origin: Option<Arc<dyn ReadSource>> = None;
+    let opened = match chosen.route {
+        Route::AfterProgram => {
+            let host = source.host_window().ok_or_else(unrecognized)??;
+            let granted = budget.provider_limits(request.limits)?;
+            let attempt = provider.adapter.open_after_program_with_progress(
+                ProviderSource {
+                    path: host.path,
+                    file: host.file,
+                },
+                request.policy,
+                &granted,
+                budget.cancellation(),
+                request.password,
+                &request.progress,
+            );
+            charge_attempt(
+                budget,
+                &granted,
+                source.len(),
+                None,
+                attempt.as_ref().ok().and_then(Option::as_ref),
+            )?;
+            saveable = true;
+            attempt?.ok_or_else(unrecognized)?
+        }
+        Route::Window => {
+            let host = match source.host_window() {
+                Some(host) => Some(host?),
+                None => None,
+            };
+            match host {
+                Some(host) if provider.adapter.reads_windows() => {
+                    let window = host.window.narrow(chosen.offset, chosen.length)?;
+                    open_window(provider, host.path, host.file, window, request)?
+                }
+                Some(host)
+                    if host.window.start == 0
+                        && whole
+                        && host.window.len == host.file.metadata()?.len() =>
+                {
+                    let whole_length = host.window.len;
+                    let granted = budget.provider_limits(request.limits)?;
+                    let attempt = provider.adapter.open_with_progress(
+                        ProviderSource {
+                            path: host.path,
+                            file: host.file,
+                        },
+                        request.policy,
+                        &granted,
+                        budget.cancellation(),
+                        request.password,
+                        &request.progress,
+                    );
+                    charge_attempt(budget, &granted, whole_length, None, attempt.as_ref().ok())?;
+                    attempt?
+                }
+                _ => {
+                    // The provider reads only whole files: copy the bytes
+                    // it needs into a private file first.
+                    let spool = spool_window(source, chosen, name, request)?;
+                    let host = spool.host_window().ok_or_else(unrecognized)??;
+                    let granted = budget.provider_limits(request.limits)?;
+                    let attempt = provider.adapter.open_with_progress(
+                        ProviderSource {
+                            path: host.path,
+                            file: host.file,
+                        },
+                        request.policy,
+                        &granted,
+                        budget.cancellation(),
+                        request.password,
+                        &request.progress,
+                    );
+                    charge_attempt(budget, &granted, spool.len(), None, attempt.as_ref().ok())?;
+                    origin = Some(spool);
+                    attempt?
+                }
+            }
+        }
+    };
+    budget.check()?;
+    budget.charge_metadata(retained_metadata(&opened.contents))?;
+    let format = provider
+        .descriptor
+        .variants
+        .iter()
+        .find(|variant| variant.id == opened.format)
+        .cloned()
+        .ok_or_else(|| {
+            ArchiveError::InvalidArchive(format!(
+                "provider {} returned an undeclared format",
+                provider.descriptor.id
+            ))
+        })?;
+    let mut capabilities =
+        ArchiveCapabilities::new(&provider.descriptor, format).with_disabled(&opened.disabled);
+    let read_only = match &parent {
+        Some(parent) => Some(format!(
+            "This archive is inside “{}”. Saving changes back into the enclosing archive is not available yet.",
+            parent_name(parent)
+        )),
+        None if !saveable => Some(format!(
+            "This {} archive is part of a larger file, after {}. ArcForge opens it read-only, since saving it would leave out the rest of the file.",
+            chosen.label,
+            detection.program.unwrap_or("other content")
+        )),
+        None => None,
+    };
+    if let Some(reason) = &read_only {
+        capabilities = capabilities.read_only(reason.clone());
+    }
+    validate_entry_ids(&opened.contents.entries)?;
+    let mut layers = match &parent {
+        Some(parent) => parent
+            .snapshot
+            .location
+            .as_ref()
+            .map(|location| location.layers.clone())
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let metadata_revision = match &parent {
+        Some(parent) => chain_revision(parent, chosen, &opened.metadata_revision),
+        None => opened.metadata_revision.clone(),
+    };
+    let checks_origin = origin.is_some() || parent.is_some();
+    let (path, file) = match &parent {
+        Some(parent) => (
+            parent.snapshot.path().to_owned(),
+            parent.snapshot.location.as_ref().map_or_else(
+                || parent.snapshot.source.clone(),
+                |location| location.file.clone(),
+            ),
+        ),
+        None => (selected.to_owned(), selected.to_string_lossy().into_owned()),
+    };
+    layers.push(SourceLayerInfo {
+        entry: parent.map(|parent| parent.entry),
+        interpretation: chosen.clone(),
+        format: opened.format.clone(),
+        read_only,
+        alternatives: detection.alternatives(chosen),
+    });
+    let location = SourceLocation { file, layers };
+    let snapshot = ArchiveSnapshot::from_parts(
+        snapshot_id()?,
+        path,
+        metadata_revision,
+        opened.contents,
+        request.policy.clone(),
+        capabilities,
+        opened.session,
+    );
+    Ok(snapshot.with_origin(
+        location,
+        origin.unwrap_or_else(|| Arc::clone(source)),
+        checks_origin,
+    ))
+}
+
+/// Open `window` of a file with a provider that reads windows, metering
+/// its reads.
+fn open_window(
+    provider: &RegisteredProvider,
+    path: std::path::PathBuf,
+    file: File,
+    window: super::SourceWindow,
+    request: &OpenRequest<'_>,
+) -> Result<OpenedArchive, ArchiveError> {
+    let budget = request.budget;
+    let granted = budget.provider_limits(request.limits)?;
+    let meter = ReadMeter::default();
+    let attempt = provider.adapter.open_window(
+        ProviderSource { path, file },
+        window,
+        &meter,
+        request.policy,
+        &granted,
+        budget.cancellation(),
+        request.password,
+        &request.progress,
+    );
+    charge_attempt(
+        budget,
+        &granted,
+        window.len,
+        Some(&meter),
+        attempt.as_ref().ok(),
+    )?;
+    attempt
+}
+
+/// Charge what one provider attempt read: what it metered, or what its
+/// session reports. A provider that cannot say is charged the length of
+/// the file it opened, or, when it failed, everything it was allowed, so a
+/// failed attempt cannot hide what it read from the next one.
+fn charge_attempt(
+    budget: &TraversalBudget,
+    granted: &ArchiveLimits,
+    length: u64,
+    meter: Option<&ReadMeter>,
+    opened: Option<&OpenedArchive>,
+) -> Result<(), ArchiveError> {
+    let read = match (meter, opened) {
+        (Some(meter), _) => meter.total(),
+        (None, Some(opened)) => opened
+            .session
+            .bytes_read_opening()
+            .unwrap_or(length.min(granted.max_read_bytes)),
+        (None, None) => granted.max_read_bytes,
+    };
+    budget.charge_read(read)
+}
+
+/// Copy the interpretation's bytes out of `source` into a private file.
+fn spool_window(
+    source: &Arc<dyn ReadSource>,
+    chosen: &Interpretation,
+    name: &str,
+    request: &OpenRequest<'_>,
+) -> Result<Arc<dyn ReadSource>, ArchiveError> {
+    let budget = request.budget;
+    let slice: Arc<dyn ReadSource> = Arc::new(SourceSlice::new(
+        Arc::clone(source),
+        chosen.offset,
+        chosen.length,
+    )?);
+    let mut writer = SpoolWriter::create(budget, name, Some(chosen.length), request.spool_limit())?;
+    let mut cursor = SourceCursor::new(Arc::clone(&slice), budget);
+    let _memory = budget.reserve_memory(super::READ_CHUNK as u64)?;
+    std::io::copy(&mut cursor, &mut writer)?;
+    let spool = writer.finish(slice.identity().clone(), Some(Arc::clone(source)))?;
+    Ok(Arc::new(spool))
+}
+
+/// Open entry `entry` of `parent` as an archive: decode it into a private
+/// copy within the request's budget and open the copy. The child is
+/// read-only, keeps the entry's ID and its parent's identity in its
+/// location, and fails with `SourceChanged` once the enclosing file
+/// changes.
+pub fn open_nested(
+    registry: &ProviderRegistry,
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let budget = request.budget;
+    budget.check()?;
+    let before = budget.usage().read_bytes;
+    let depth = parent
+        .location
+        .as_ref()
+        .map_or(1, |location| location.layers.len());
+    if depth > budget.limits().max_depth as usize {
+        return Err(ArchiveError::LimitExceeded(format!(
+            "archives nested more than {} deep",
+            budget.limits().max_depth
+        )));
+    }
+    parent.check_backing()?;
+    let record = parent
+        .entry(entry)
+        .ok_or(ArchiveError::EntryNotFound(entry))?;
+    if record.kind != EntryKind::File {
+        return Err(ArchiveError::Unsupported(format!(
+            "entry {entry} is not a file, so it cannot be opened as an archive"
+        )));
+    }
+    parent.check_entry(super::super::EntryAccess::Extract, entry)?;
+    let name = record.name.display.clone();
+    let limit = request.spool_limit();
+    let expected = record.container.size;
+    let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
+    let limits = budget.stream_limits(limit);
+    let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
+    let warning = keep_download_mark(stream.as_ref(), &writer);
+    let copied = stream
+        .preflight_entries(&mut std::iter::once(entry))
+        .and_then(|()| stream.copy_entry(entry, &mut writer, &mut |_| {}));
+    if let Err(error) = copied {
+        budget.charge_read(stream.totals().bytes_read)?;
+        return Err(error);
+    }
+    let totals = stream.finish()?;
+    budget.charge_read(totals.bytes_read)?;
+    let backing = parent
+        .origin
+        .as_ref()
+        .map(|origin| Arc::clone(&origin.source));
+    let base = backing.as_ref().map_or_else(
+        || SourceIdentity {
+            layers: vec![SourceLayer::File {
+                path: parent.source.clone(),
+                length: 0,
+                native: parent.path().to_owned(),
+            }],
+        },
+        |backing| backing.identity().clone(),
+    );
+    let identity = base.with(SourceLayer::Entry {
+        snapshot: parent.id.clone(),
+        metadata_revision: parent.metadata_revision.clone(),
+        entry_id: entry,
+        name: name.clone(),
+        provider: parent.capabilities().provider.clone(),
+        format: parent.capabilities().format.id.clone(),
+    });
+    let spool: Arc<dyn ReadSource> = Arc::new(writer.finish(identity, backing)?);
+    let layer = LayerEntry {
+        entry_id: entry,
+        name: name.clone(),
+        parent_snapshot: parent.id.clone(),
+        parent_revision: parent.metadata_revision.clone(),
+        parent_provider: parent.capabilities().provider.clone(),
+    };
+    let mut child = open_detected(
+        registry,
+        spool,
+        &name,
+        parent.path(),
+        Some(Parent {
+            snapshot: parent,
+            entry: layer,
+        }),
+        request,
+    )?;
+    if let Some(warning) = warning {
+        child.warnings.push(warning);
+    }
+    // The child's open read the parent's open, the copy and its own open.
+    let read = budget.usage().read_bytes.saturating_sub(before);
+    Ok(child.with_opened_read(enclosing_read(parent).saturating_add(read)))
+}
+
+/// What opening `parent` read. A provider that does not count it is taken
+/// to have read its file once.
+fn enclosing_read(parent: &ArchiveSnapshot) -> u64 {
+    parent
+        .bytes_read_opening()
+        .unwrap_or_else(|| std::fs::metadata(parent.path()).map_or(0, |metadata| metadata.len()))
+}
+
+/// Give the private copy the enclosing file's "downloaded from the
+/// internet" mark, so files extracted from the child carry it too. A
+/// warning when it cannot be kept.
+fn keep_download_mark(
+    stream: &dyn super::super::EntryStream,
+    writer: &SpoolWriter,
+) -> Option<String> {
+    let mark = stream.download_mark().ok()??;
+    let kept = writer.mark(&mark).unwrap_or(false);
+    (!kept).then(|| {
+        "The download mark of the enclosing file could not be kept on the private copy; files extracted from this archive will not carry it.".to_owned()
+    })
+}
+
+fn parent_name(parent: &Parent<'_>) -> String {
+    parent
+        .snapshot
+        .location
+        .as_ref()
+        .map(|location| location.nesting_path(" › "))
+        .unwrap_or_else(|| file_name(parent.snapshot.path()))
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The revision of a nested layer binds its parent's revision, the entry
+/// and how it was read, so a change anywhere above makes it differ.
+fn chain_revision(parent: &Parent<'_>, chosen: &Interpretation, own: &str) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"arcforge-nested-revision-v1\0");
+    hash.update(parent.snapshot.metadata_revision.as_bytes());
+    hash.update(b"\0");
+    hash.update(parent.entry.entry_id.to_le_bytes());
+    for part in [&chosen.id, &chosen.provider, own] {
+        hash.update(part.as_bytes());
+        hash.update(b"\0");
+    }
+    super::hex(&hash.finalize())
+}
+
+/// The raw metadata a layer retains, from its hex-encoded fields.
+fn retained_metadata(contents: &ArchiveContents) -> u64 {
+    let mut total = contents.comment_hex.len() as u64 / 2;
+    for entry in &contents.entries {
+        let hex = entry.raw_name_hex.len()
+            + entry.raw_extra_hex.len()
+            + entry.raw_comment_hex.len()
+            + entry.raw_local_name_hex.len()
+            + entry.raw_local_extra_hex.len();
+        total = total.saturating_add(hex as u64 / 2);
+    }
+    total
+}

@@ -35,6 +35,23 @@ pub enum ArchiveCapability {
 }
 
 impl ArchiveCapability {
+    /// Whether the operation changes the opened archive, as staged edits
+    /// and saving do.
+    pub const fn changes_archive(self) -> bool {
+        matches!(
+            self,
+            Self::Delete
+                | Self::Rename
+                | Self::EditComment
+                | Self::NewFolder
+                | Self::AddFiles
+                | Self::CopyEntries
+                | Self::ConvertFilenames
+                | Self::SaveCopy
+                | Self::ReplaceArchive
+        )
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::List => "list",
@@ -116,6 +133,10 @@ pub struct ArchiveCapabilities {
     pub provider_version: String,
     #[serde(flatten)]
     pub format: FormatCapabilities,
+    /// Why this archive cannot be saved although its format can be: it is
+    /// inside another archive, or part of a larger file (#53).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<String>,
     #[serde(skip)]
     declared_operations: Arc<[ArchiveCapability]>,
     #[serde(skip)]
@@ -127,6 +148,7 @@ impl ArchiveCapabilities {
         Self {
             provider: provider.id.clone(),
             provider_version: provider.version.clone(),
+            read_only: None,
             declared_operations: Arc::from(format.operations.as_slice()),
             declared_metadata_policies: Arc::from(format.metadata_policies.as_slice()),
             format,
@@ -179,6 +201,27 @@ impl ArchiveCapabilities {
         self.format.supports(capability)
     }
 
+    /// Turn off every operation that changes the archive, for `reason`.
+    pub(super) fn read_only(mut self, reason: String) -> Self {
+        self.format
+            .operations
+            .retain(|capability| !capability.changes_archive());
+        let operations = self.format.operations.clone();
+        self.format
+            .metadata_policies
+            .retain(|policy| operations.contains(&policy.operation.capability()));
+        self.read_only = Some(reason);
+        self
+    }
+
+    /// Why `capability` is off because the archive is read-only, when it
+    /// is and the format declares it.
+    pub fn read_only_reason(&self, capability: ArchiveCapability) -> Option<&str> {
+        (capability.changes_archive() && self.declares(capability))
+            .then_some(self.read_only.as_deref())
+            .flatten()
+    }
+
     /// The same capabilities as if the provider never declared `capability`.
     #[cfg(test)]
     pub(super) fn without_declared(mut self, capability: ArchiveCapability) -> Self {
@@ -201,6 +244,9 @@ impl ArchiveCapabilities {
     /// Why `capability` is not offered for this archive, from the support
     /// records; `None` when it is offered.
     pub fn unavailable_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        if let Some(reason) = self.read_only_reason(capability) {
+            return Some(reason.to_owned());
+        }
         super::support::unavailable_reason(self, capability)
     }
 }

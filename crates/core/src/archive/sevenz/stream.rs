@@ -9,6 +9,7 @@ use lzma_rust2::filter::{bcj::BcjReader, delta::DeltaReader};
 use lzma_rust2::{Lzma2Reader, LzmaReader};
 use sevenz_rust2::ArchiveEntry as SevenZipEntry;
 
+use super::super::source::SourceWindow;
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, DownloadMark,
     EntryAccess, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail,
@@ -38,7 +39,13 @@ impl Session {
         {
             return Err(ArchiveError::SourceChanged);
         }
-        let mut reader = BudgetReader::new(file, self.stamp.size, limits, cancel);
+        let mut reader = BudgetReader::windowed(
+            file,
+            SourceWindow::new(0, self.stamp.size)?,
+            None,
+            limits,
+            cancel,
+        );
         self.verify(&mut reader, binding)?;
         Ok(reader)
     }
