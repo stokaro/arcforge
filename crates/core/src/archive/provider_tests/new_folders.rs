@@ -443,7 +443,9 @@ fn a_new_folder_promotes_the_count_to_zip64_within_the_operation_limit() {
         .collect();
     let fixture = zip_fixture(&entries, b"");
     let archive = TempArchive::new(&fixture.bytes);
-    let source = archive.open();
+    // The user opens the archive and saves it, so neither open has the
+    // background budget's 15 seconds, which a loaded machine can exceed.
+    let source = open_with_limits(&archive.path, &ArchiveLimits::user_started()).unwrap();
     let destination = archive.directory.join("count.zip");
     let staged = folders(&["Reports/"]);
     let error = save_archive(
@@ -467,7 +469,7 @@ fn a_new_folder_promotes_the_count_to_zip64_within_the_operation_limit() {
         &CancellationToken::new(),
     )
     .unwrap();
-    let reopened = open_with_limits(&destination, &ArchiveLimits::default()).unwrap();
+    let reopened = open_with_limits(&destination, &ArchiveLimits::user_started()).unwrap();
     assert_eq!(saved.snapshot.capabilities(), reopened.capabilities());
     assert_eq!(reopened.capabilities().format.id, "zip64");
     assert_eq!(reopened.entries.len(), 65_535);
