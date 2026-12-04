@@ -9,8 +9,13 @@ use std::path::Path;
 mod filename_workflow;
 mod files_sidebar;
 mod new_archive;
+mod passwords;
 mod rar;
 mod rar_edit;
+mod temporary;
+
+pub use passwords::ReadyPassword;
+pub use temporary::{CopyEdit, ReadyTemporaryAlert};
 
 use super::lifecycle::{Decision, Transition};
 use super::{
@@ -138,9 +143,12 @@ pub enum Scene {
     /// The review of that solid RAR 4 archive, with the same warning; the
     /// observer cancels it.
     NewRarReview,
-    /// Opening a RAR whose headers are encrypted asks the native alert that
-    /// says it is encrypted.
-    EncryptedOpenFailure,
+    /// Opening a RAR whose headers are encrypted asks for its password
+    /// with the platform's prompt; the observer cancels it.
+    EncryptedOpenPassword,
+    /// The same RAR opened with a wrong password: the prompt asks again
+    /// and says the password is not correct; the observer cancels it.
+    WrongPasswordRetry,
     /// The RAR of scene 70 again, with one file deleted and another renamed
     /// but not saved.
     RarStagedEdit,
@@ -161,6 +169,12 @@ pub enum Scene {
     /// the Info tab: it says the archive is self-extracting and where it
     /// starts.
     SfxArchiveInfo,
+    /// Quitting with one of scene 10's copies changed in another app asks
+    /// whether to keep it; the observer cancels, which cancels quitting.
+    ChangedCopyQuestion,
+    /// A session that ended without cleaning up left a changed copy, and
+    /// the startup scan offers it; the observer cancels.
+    RecoveryAlert,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -244,13 +258,18 @@ impl Scene {
         Self::RarInfo,
         Self::NewRarSolid,
         Self::NewRarReview,
-        Self::EncryptedOpenFailure,
+        Self::EncryptedOpenPassword,
+        // Scene 81 comes next so that scene 75 checks that its Cancel left
+        // the file closed, as scene 81 does for scene 74.
+        Self::WrongPasswordRetry,
         Self::RarStagedEdit,
         Self::RarSaveReview,
         Self::RarSaveCanceled,
         Self::RarSavedCopy,
         Self::FilesSidebarArchives,
         Self::SfxArchiveInfo,
+        Self::ChangedCopyQuestion,
+        Self::RecoveryAlert,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -332,13 +351,16 @@ impl Scene {
             Self::RarInfo => "71-rar-archive-info",
             Self::NewRarSolid => "72-new-rar-solid",
             Self::NewRarReview => "73-new-rar-review",
-            Self::EncryptedOpenFailure => "74-encrypted-open-alert",
+            Self::EncryptedOpenPassword => "74-encrypted-open-alert",
+            Self::WrongPasswordRetry => "81-wrong-password-retry",
             Self::RarStagedEdit => "75-rar-staged-edit",
             Self::RarSaveReview => "76-rar-save-review",
             Self::RarSaveCanceled => "77-rar-save-canceled",
             Self::RarSavedCopy => "78-rar-saved-copy",
             Self::FilesSidebarArchives => "79-files-sidebar-archives",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
+            Self::ChangedCopyQuestion => "83-changed-copy-question",
+            Self::RecoveryAlert => "84-recovery-alert",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -389,9 +411,18 @@ impl Scene {
                 | Self::NewStreamReview
                 | Self::NewRarSolid
                 | Self::NewRarReview
-                | Self::EncryptedOpenFailure
+                | Self::EncryptedOpenPassword
+                | Self::WrongPasswordRetry
                 | Self::RarSaveReview
+                | Self::ChangedCopyQuestion
+                | Self::RecoveryAlert
         )
+    }
+
+    /// A scene whose subject is the platform's password prompt, which
+    /// the shell captions "ArcForge" on Windows and Linux.
+    pub fn asks_password(self) -> bool {
+        matches!(self, Self::EncryptedOpenPassword | Self::WrongPasswordRetry)
     }
 
     /// The scene shows the dark appearance; every other scene is light.
@@ -443,6 +474,8 @@ pub enum ReadyScene {
     },
     Empty,
     OpenFailure(ReadyOpenFailure),
+    Password(ReadyPassword),
+    TemporaryAlert(ReadyTemporaryAlert),
     ScannedInfo(ReadyScannedInfo),
     TestFailure(ReadyTestFailure),
     WriteLimits(ReadyInputAlert),
@@ -513,11 +546,14 @@ pub struct ReadyInputAlert {
     pub actions: Vec<String>,
     /// "question", "warning" or "error": the icon the platform may show.
     pub kind: &'static str,
+    /// The button Return chooses: Cancel when the choice loses data.
+    pub default_button: &'static str,
 }
 
 impl From<super::NativeAlert> for ReadyInputAlert {
     fn from(alert: super::NativeAlert) -> Self {
         Self {
+            default_button: alert.default_label(),
             question: alert.question,
             detail: alert.detail,
             details: alert.details,
@@ -536,6 +572,46 @@ fn alert_kind(kind: super::AlertKind) -> &'static str {
         super::AlertKind::Question => "question",
         super::AlertKind::Warning => "warning",
         super::AlertKind::Error => "error",
+    }
+}
+
+/// How the File tab laid out a file's preview, its property rows and the
+/// closed Filename and archive metadata header, in points rounded to the
+/// nearest whole point.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InspectorLayout {
+    /// The height below the file's heading that the preview, the card and
+    /// the closed header share.
+    pub available_height: u32,
+    pub preview_height: u32,
+    /// The height the preview keeps before the tab scrolls instead.
+    pub preview_floor: u32,
+    pub property_row_height: u32,
+    pub property_rows: usize,
+    /// Whether the metadata header is entirely inside the tab's visible
+    /// area.
+    pub disclosure_in_view: bool,
+}
+
+impl InspectorLayout {
+    pub(super) fn new(
+        available: f32,
+        preview: f32,
+        floor: f32,
+        row: f32,
+        rows: usize,
+        header: egui::Rect,
+        visible: egui::Rect,
+    ) -> Self {
+        let points = |value: f32| value.round() as u32;
+        Self {
+            available_height: points(available),
+            preview_height: points(preview),
+            preview_floor: points(floor),
+            property_row_height: points(row),
+            property_rows: rows,
+            disclosure_in_view: visible.contains_rect(header),
+        }
     }
 }
 
@@ -559,6 +635,8 @@ pub struct ReadyRar {
     pub selection_count: usize,
     pub inspector_tab: u8,
     pub inspector_visible: bool,
+    /// The File tab's layout, where the inspector has tabs.
+    pub inspector_layout: Option<InspectorLayout>,
     /// The selected file's RAR rows in the File tab, as "Label: value".
     pub entry_details: Vec<String>,
     /// The archive's RAR rows in the Info tab, as "Label: value".
@@ -594,6 +672,8 @@ pub struct ReadyRarEdit {
     pub preview_bytes: Option<usize>,
     pub inspector_tab: u8,
     pub inspector_visible: bool,
+    /// The File tab's layout, where the inspector has tabs.
+    pub inspector_layout: Option<InspectorLayout>,
     /// The archive comment as the document has it.
     pub comment: Option<String>,
     /// The status the save reported, before the capture expanded folders.
@@ -987,6 +1067,11 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_creation_alert())
             .or_else(|| self.capture_write_limits_alert())
             .or_else(|| self.capture_reset_settings_alert())
+            .or_else(|| {
+                self.temporary
+                    .shown_alert(self.appearance)
+                    .map(|shown| shown.alert)
+            })
     }
 
     fn capture_add_alert(&self) -> Option<super::NativeAlert> {
@@ -1384,6 +1469,14 @@ impl ArchiveWorkspace {
             .flatten()
     }
 
+    /// After the last scene: wait for its alert to close and undo what the
+    /// capture did for it, as the start of another scene does. `Ok(false)`
+    /// waits; an error says what the alert left or what could not be
+    /// undone.
+    pub fn finish_native_capture(&mut self) -> Result<bool, String> {
+        self.capture_temporary_closed(None)
+    }
+
     /// Drive selection through the same commands used by the visible workspace.
     /// Call after `show`; `Some` means the requested state was actually drawn in
     /// that UI pass. The native harness separately waits for renderer callbacks.
@@ -1397,6 +1490,9 @@ impl ArchiveWorkspace {
             return Err(error.to_owned());
         }
         if !self.filesystem_favorites_ready() {
+            return Ok(None);
+        }
+        if !self.capture_password_closed(scene)? || !self.capture_temporary_closed(Some(scene))? {
             return Ok(None);
         }
         match scene {
@@ -1510,11 +1606,15 @@ impl ArchiveWorkspace {
             | Scene::NewStreamCreated => {
                 return self.prepare_new_stream_capture(scene, context, saved_copy);
             }
-            Scene::RarEntry
-            | Scene::RarInfo
-            | Scene::EncryptedOpenFailure
-            | Scene::SfxArchiveInfo => {
+            Scene::RarEntry | Scene::RarInfo | Scene::SfxArchiveInfo => {
                 return self.prepare_rar_capture(scene, context, saved_copy);
+            }
+            Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {
+                return self.prepare_password_capture(
+                    scene,
+                    context,
+                    &saved_copy.with_file_name(rar::LOCKED_FIXTURE),
+                );
             }
             Scene::NewRarSolid | Scene::NewRarReview => {
                 return self.prepare_new_rar_capture(scene, context, saved_copy);
@@ -1528,6 +1628,8 @@ impl ArchiveWorkspace {
             Scene::FilesSidebarArchives => {
                 return self.prepare_files_sidebar_capture(context, saved_copy);
             }
+            Scene::ChangedCopyQuestion => return self.prepare_changed_copy_capture(),
+            Scene::RecoveryAlert => return self.prepare_recovery_capture(context),
             _ => {}
         }
         // The open-failure alert closes before the next scene starts.
@@ -1709,17 +1811,17 @@ impl ArchiveWorkspace {
         let opened_copy_bytes = if scene == Scene::OpenFile {
             // Repeated opens must create independent copies that survive until
             // application exit. The capture parent observes both on disk.
-            if self.opened_files.len() < 2 {
+            if self.temporary.copies().len() < 2 {
                 self.open_file(entry.id, context);
                 return Ok(None);
             }
-            let copy = &self.opened_files[1];
-            if !copy.path.ends_with(scene.entry_name()) || !self.status.starts_with("Opened ") {
+            let copy = &self.temporary.copies()[1];
+            if !copy.path().ends_with(scene.entry_name()) || !self.status.starts_with("Opened ") {
                 return Err("file-open result does not match the selected fixture entry".into());
             }
             let expected = preview.preview.bytes.as_slice();
             let mut bytes = Vec::new();
-            std::fs::File::open(&copy.path)
+            std::fs::File::open(copy.path())
                 .and_then(|file| file.take(expected.len() as u64 + 1).read_to_end(&mut bytes))
                 .map_err(|error| format!("could not check the opened copy: {error}"))?;
             if bytes != expected {

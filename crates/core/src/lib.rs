@@ -309,6 +309,8 @@ pub struct ProviderCapabilities {
     pub preview_compression: Vec<String>,
     pub extraction_compression: Vec<String>,
     pub encrypted_content: bool,
+    /// Some variant opens archives whose headers are encrypted.
+    pub encrypted_headers: bool,
     pub multi_disk: bool,
     /// Whether the source archive can be created or modified.
     pub write: bool,
@@ -337,6 +339,7 @@ impl From<&ProviderDescriptor> for ProviderCapabilities {
             preview_compression: unique(variants.iter().flat_map(|v| &v.preview_compression)),
             extraction_compression: unique(variants.iter().flat_map(|v| &v.extraction_compression)),
             encrypted_content: variants.iter().any(|v| v.encrypted_content),
+            encrypted_headers: variants.iter().any(|v| v.encrypted_headers),
             multi_disk: variants.iter().any(|v| v.multi_disk),
             write: variants.iter().any(|v| v.write),
             variants: variants.clone(),

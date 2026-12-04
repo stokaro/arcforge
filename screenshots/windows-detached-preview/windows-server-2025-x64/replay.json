@@ -1,0 +1,60 @@
+{
+  "status": "passed",
+  "source": "93ed302cd232f68e414006620786c2ac5c036b4e",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "stages": [
+    {
+      "name": "01-guide-selected",
+      "pixels": [
+        922,
+        611
+      ],
+      "dpi": 96
+    },
+    {
+      "name": "02-detached-text",
+      "pixels": [
+        782,
+        572
+      ],
+      "dpi": 96
+    },
+    {
+      "name": "03-detached-hex",
+      "pixels": [
+        782,
+        572
+      ],
+      "dpi": 96
+    },
+    {
+      "name": "04-workspace-focus-restored",
+      "pixels": [
+        922,
+        611
+      ],
+      "dpi": 96
+    }
+  ],
+  "reason": null,
+  "preview_title": "Guide.txt — Preview",
+  "preview_client": [
+    780,
+    540
+  ],
+  "text_clipboard_bytes": 60,
+  "hex_control": {
+    "name": "Hex",
+    "role": "ControlType.Button",
+    "action": "Toggle"
+  },
+  "hex_clipboard_bytes": 60,
+  "text_control": {
+    "name": "Text (UTF-8)",
+    "role": "ControlType.Button",
+    "action": "Toggle"
+  },
+  "selected_after_down": "Notes.txt",
+  "archive_unchanged": true
+}

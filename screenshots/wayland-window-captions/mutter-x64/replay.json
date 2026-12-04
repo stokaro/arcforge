@@ -1,0 +1,28 @@
+{
+  "source": "93ed302cd232f68e414006620786c2ac5c036b4e",
+  "compositor": "standalone-mutter",
+  "status": "passed",
+  "window": {
+    "surface": "23",
+    "keyboard_focus": true,
+    "decoration_mode": null
+  },
+  "drag": {
+    "pointer_delta": [
+      80,
+      64
+    ],
+    "visible_caption_delta": [
+      80,
+      64
+    ]
+  },
+  "maximized_size": [
+    1440,
+    900
+  ],
+  "restored_size": [
+    1040,
+    735
+  ]
+}

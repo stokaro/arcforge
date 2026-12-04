@@ -73,21 +73,38 @@ the individual crates, modifications, and embedded asset licenses.
 
 ## rars source
 
-[`vendor/rars`](vendor/rars/) holds the `rars` 0.13.2 crate as published on
-crates.io (upstream [bitplane/rars](https://github.com/bitplane/rars),
-commit `c5fafb98ffe7655494f2e278dab0bb8ffba410ce`), with ArcForge's fixes. It
-retains its **Apache-2.0** license in [`vendor/rars/COPYING`](vendor/rars/COPYING)
-and its fixture licenses in
-[`vendor/rars/tests/fixtures/LICENSES.md`](vendor/rars/tests/fixtures/LICENSES.md).
-The [rars inventory](docs/reference/rars.md) records the modifications.
+ArcForge builds the `rars` crate from the
+[`arcforge` branch of stokaro/rars](https://github.com/stokaro/rars/tree/arcforge),
+a fork of [bitplane/rars](https://github.com/bitplane/rars) that carries
+ArcForge's modifications on top of upstream `master`. The root `Cargo.toml`
+pins a commit of that branch as a Git dependency, and the
+[rars inventory](docs/reference/rars.md) names the commit, its upstream base
+and the modifications. The crate is under the **Apache-2.0** license, in the
+branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING).
 ArcForge's RAR provider builds it into the product, so the dependency notices
 in [`licenses/dependencies.md`](licenses/dependencies.md) include `rars` and
 the crates it uses; the RAR provider evaluation in `research/rars-eval`
 builds it too.
 
+ArcForge's tests read copies of some rars test archives from
+[`tests/fixtures/rars`](tests/fixtures/rars/README.md), copied unchanged
+from the pinned commit. Most were made for rars and are under its
+Apache-2.0 license, whose full text is in
+[`tests/fixtures/rars/COPYING`](tests/fixtures/rars/COPYING); three come
+from libarchive (BSD-2-Clause) and two from rarfile (ISC), and the README
+there lists them with their full notices.
+
 The RAR sample `tests/fixtures/rar-field-notes.hex` was made by the official
 RAR 6.24 from text this project wrote; `scripts/generate_rar_fixture_inputs.py`
-records how.
+records how. The RAR 7 sample `tests/fixtures/rar-v70-dictionary.hex` was
+made by the official RAR 7.23 for Linux, downloaded at run time into a
+scratch container, from data this project wrote: a sparse 4400 MiB
+`big.bin`, `a.txt` (3000 lines of `alpha line`), `b.txt` (3000 lines of
+`beta line`) and `c.txt` (`gamma`), with
+`rar a -m1 -mt2 -md5g v70.rar big.bin a.txt b.txt c.txt`, after which
+`rar d v70.rar big.bin` removed the large file. Of the members left, RAR
+packed `a.txt` and `b.txt` with RAR 7 compression and stored `c.txt`, all
+with the 4480 MiB dictionary it chose for the large file. No RAR program is part of the repository.
 
 The evaluation downloads its third-party test archives at pinned commits
 instead of committing them: libarchive's RAR fixtures (BSD-2-Clause) and the

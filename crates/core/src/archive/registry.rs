@@ -11,10 +11,11 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
-    ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, DownloadMark, EditReport,
-    EntryId, EntryPreview, EntryPreviewPayload, FilenamePolicy, ProviderDescriptor, Publication,
-    Renames, ReviewRewrite, RewriteMetadataPreview, SavedArchive, StreamLimits, StreamProgress,
-    StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
+    ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CommentChoice,
+    DownloadMark, EditReport, EntryId, EntryPreview, EntryPreviewPayload, FilenamePolicy,
+    PasswordStatus, ProviderDescriptor, Publication, Renames, ReviewRewrite,
+    RewriteMetadataPreview, SavedArchive, StreamLimits, StreamProgress, StreamTotals,
+    StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
 };
 
 const PROBE_BYTES: usize = 512;
@@ -118,16 +119,22 @@ pub trait ArchiveProvider: Send + Sync {
         _policy: &FilenamePolicy,
         _limits: &ArchiveLimits,
         _cancel: &CancellationToken,
+        _password: Option<&ArchivePassword>,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
         Ok(None)
     }
 
+    /// Open the archive. `password` is the one the user gave for it, if
+    /// any: a provider that reads encrypted archives keeps it in its
+    /// session for this document; one that does not ignores it. A password
+    /// never reaches a provider any other way.
     fn open(
         &self,
         source: ProviderSource,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError>;
 }
 
@@ -168,6 +175,40 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
 
     fn check_entry(&self, access: EntryAccess, _id: EntryId) -> Result<(), ArchiveError> {
         Err(unavailable(access.capability()))
+    }
+
+    /// Give the session the password for its encrypted entries, for the
+    /// rest of this document's life. `entry` is the entry the user wanted
+    /// to read when asked, which the provider checks the password against
+    /// when its format can. A password the format's check rejects is not
+    /// kept and returns `WrongPassword`; one it cannot check is kept and
+    /// tried when an entry is read. The session tries only this password,
+    /// once per entry; it never guesses.
+    fn unlock(
+        &self,
+        _password: &ArchivePassword,
+        _entry: Option<EntryId>,
+        _cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "this archive format takes no password".into(),
+        ))
+    }
+
+    /// What the session knows about its password.
+    fn password_status(&self) -> PasswordStatus {
+        PasswordStatus::NotNeeded
+    }
+
+    /// Drop a password that reading an entry has shown to be wrong, so the
+    /// next read asks again. A password that opened encrypted headers is
+    /// right and stays.
+    fn forget_password(&self) {}
+
+    /// The session's password, to open the same file again for Revert or
+    /// Reopen without asking.
+    fn password_for_reopen(&self) -> Option<ArchivePassword> {
+        None
     }
 
     fn reinterpret(
@@ -457,6 +498,19 @@ impl ProviderRegistry {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<ArchiveSnapshot, ArchiveError> {
+        self.open_with_password(path, policy, limits, cancel, None)
+    }
+
+    /// Open `path` with the password the user gave for it. The snapshot's
+    /// session keeps the password for this document; nothing else does.
+    pub fn open_with_password(
+        &self,
+        path: &Path,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
         let started = Instant::now();
         cancel.check()?;
         policy.validate().map_err(ArchiveError::Unsupported)?;
@@ -516,8 +570,12 @@ impl ProviderRegistry {
             .ok_or_else(|| ArchiveError::LimitExceeded("format detection time".into()))?;
         let path = source.path.clone();
         let (item, opened) = match item {
-            Some(item) => (item, item.adapter.open(source, policy, &limits, cancel)?),
-            None => open_after_program(&after_program, &source, policy, &limits, cancel)?,
+            Some(item) => (
+                item,
+                item.adapter
+                    .open(source, policy, &limits, cancel, password)?,
+            ),
+            None => open_after_program(&after_program, &source, policy, &limits, cancel, password)?,
         };
         let format = item
             .descriptor
@@ -561,6 +619,7 @@ fn open_after_program<'a>(
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    password: Option<&ArchivePassword>,
 ) -> Result<(&'a RegisteredProvider, OpenedArchive), ArchiveError> {
     for item in candidates {
         let mut file = source.file.try_clone()?;
@@ -571,7 +630,7 @@ fn open_after_program<'a>(
         };
         if let Some(opened) = item
             .adapter
-            .open_after_program(attempt, policy, limits, cancel)?
+            .open_after_program(attempt, policy, limits, cancel, password)?
         {
             return Ok((item, opened));
         }
@@ -592,6 +651,18 @@ pub fn open_archive(
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     builtin_registry().open(path, policy, limits, cancel)
+}
+
+/// Open `path` with the password the user gave for it, as
+/// [`ProviderRegistry::open_with_password`] does.
+pub fn open_archive_with_password(
+    path: &Path,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    password: Option<&ArchivePassword>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    builtin_registry().open_with_password(path, policy, limits, cancel, password)
 }
 
 pub(super) fn snapshot_id() -> Result<String, ArchiveError> {
@@ -973,6 +1044,37 @@ pub fn save_without_entries(
 }
 
 impl ArchiveSnapshot {
+    /// Give this document's session the password the user typed for its
+    /// encrypted entries; see [`ArchiveSession::unlock`]. Every snapshot of
+    /// the document shares it until the document closes. Blocking: a
+    /// format's password check derives a key, so call it off the UI thread.
+    pub fn unlock(
+        &self,
+        password: &ArchivePassword,
+        entry: Option<EntryId>,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        cancel.check()?;
+        self.session.unlock(password, entry, cancel)
+    }
+
+    /// What the document's session knows about its password.
+    pub fn password_status(&self) -> PasswordStatus {
+        self.session.password_status()
+    }
+
+    /// Forget a password that an entry read has shown to be wrong; see
+    /// [`ArchiveSession::forget_password`].
+    pub fn forget_password(&self) {
+        self.session.forget_password();
+    }
+
+    /// The password to open this file again with, for Revert or Reopen.
+    /// It shares the session's buffer rather than copying it.
+    pub fn password_for_reopen(&self) -> Option<ArchivePassword> {
+        self.session.password_for_reopen()
+    }
+
     pub fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.require(access.capability())?;
         self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;

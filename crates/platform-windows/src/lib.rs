@@ -3,6 +3,8 @@
 //! Requests and answers cross the boundary as owned Rust values. See the
 //! crate README for the audited Win32 boundary.
 
+#[cfg(any(windows, test))]
+mod password_dialog;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod windows;
@@ -453,9 +455,136 @@ pub fn show_alert(
     }
 }
 
+/// A question for an archive password (#49), shown as a modal Win32
+/// dialog with password edit controls: the heading in the theme's main
+/// instruction style, the detail under it, each field under its label,
+/// and the two buttons at the bottom right.
+pub struct PasswordPrompt<'a> {
+    /// The window caption, such as "ArcForge".
+    pub title: &'a str,
+    /// The question, such as "Enter the password for “locked.rar”.".
+    pub heading: &'a str,
+    /// What the password is for, or why it is asked again. Empty for none.
+    pub detail: &'a str,
+    /// The password field's label. The dialog adds the colon and an access
+    /// key.
+    pub field: &'a str,
+    /// For a new password: the label of a second field that must match.
+    pub confirm: Option<&'a str>,
+    /// The default button, chosen by Enter.
+    pub accept: &'a str,
+    /// The button chosen by Escape and the close box.
+    pub cancel: &'a str,
+    /// Polled about every 100 ms while the dialog is open; once true, the
+    /// dialog closes as Cancel.
+    pub close_requested: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+/// What the user did with a [`PasswordPrompt`].
+///
+/// The typed text is plain `String`s, so that the caller can move each into
+/// its own zeroizing type without a copy; do that at once. Debug output
+/// never shows them.
+pub enum PasswordReply {
+    /// The text typed, and the second field's when the prompt confirms.
+    Typed {
+        password: String,
+        confirmation: Option<String>,
+    },
+    /// Cancel, Escape, the close box, or a dismissal request.
+    Cancel,
+    /// The dialog could not be shown; the reason is for the log.
+    Unavailable(String),
+}
+
+impl std::fmt::Debug for PasswordReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Typed { confirmation, .. } => f
+                .debug_struct("Typed")
+                .field("password", &"<redacted>")
+                .field("confirmation", &confirmation.as_ref().map(|_| "<redacted>"))
+                .finish(),
+            Self::Cancel => f.write_str("Cancel"),
+            Self::Unavailable(reason) => f.debug_tuple("Unavailable").field(reason).finish(),
+        }
+    }
+}
+
+/// Ask for a password in a dialog modal to `owner`, centered on it, and
+/// wait for the answer. The focus starts in the password field; Enter
+/// chooses `accept` and Escape `cancel`. Blocks the calling thread in the
+/// dialog's modal loop, so run it off the event loop, as [`show_alert`].
+pub fn ask_password(owner: Option<OwnerWindow>, prompt: &PasswordPrompt<'_>) -> PasswordReply {
+    if prompt.field.is_empty() || prompt.accept.is_empty() || prompt.cancel.is_empty() {
+        return PasswordReply::Unavailable(
+            "the password prompt needs a field label and both button labels".into(),
+        );
+    }
+    if prompt
+        .close_requested
+        .as_ref()
+        .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+    {
+        return PasswordReply::Cancel;
+    }
+    #[cfg(windows)]
+    {
+        windows::ask_password(owner, prompt)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = owner;
+        PasswordReply::Unavailable("the Win32 password dialog exists only on Windows".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn password_reply_debug_hides_the_typed_text() {
+        let reply = PasswordReply::Typed {
+            password: "sentinel-reply".into(),
+            confirmation: Some("sentinel-reply".into()),
+        };
+        let debug = format!("{reply:?}");
+        // No message: a failure must not print the text either.
+        assert!(!debug.contains("sentinel"));
+        assert!(debug.contains("<redacted>"));
+    }
+
+    #[test]
+    fn ask_password_refuses_missing_labels_and_honors_an_early_dismissal() {
+        let mut prompt = PasswordPrompt {
+            title: "ArcForge",
+            heading: "Enter the password for “locked.rar”.",
+            detail: "",
+            field: "",
+            confirm: None,
+            accept: "OK",
+            cancel: "Cancel",
+            close_requested: None,
+        };
+        assert!(matches!(
+            ask_password(None, &prompt),
+            PasswordReply::Unavailable(_)
+        ));
+        prompt.field = "Password";
+        prompt.close_requested = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+            true,
+        )));
+        assert!(matches!(ask_password(None, &prompt), PasswordReply::Cancel));
+        #[cfg(not(windows))]
+        {
+            prompt.close_requested = None;
+            assert!(matches!(
+                ask_password(None, &prompt),
+                PasswordReply::Unavailable(_)
+            ));
+        }
+    }
 
     fn item(title: &str) -> MenuItem {
         keyed(title, None)

@@ -2322,6 +2322,7 @@ impl ArchiveProvider for FixtureProvider {
                 write_compression: Vec::new(),
                 encrypted_content: false,
                 multi_disk: false,
+                encrypted_headers: false,
                 solid_streams: false,
                 metadata_policies: Vec::new(),
                 write: false,
@@ -2339,6 +2340,7 @@ impl ArchiveProvider for FixtureProvider {
         _policy: &FilenamePolicy,
         _limits: &ArchiveLimits,
         _cancel: &CancellationToken,
+        _password: Option<&crate::archive::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         use std::io::Read;
 

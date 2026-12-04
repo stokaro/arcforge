@@ -28,6 +28,7 @@ caseless.workspace = true
 unicode-normalization.workspace = true
 jiff.workspace = true
 rars.workspace = true
+zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process"] }

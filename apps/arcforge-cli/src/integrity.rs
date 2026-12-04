@@ -77,6 +77,7 @@ fn label(verdict: &EntryVerdict) -> &'static str {
         EntryVerdict::Verified { .. } => "OK",
         EntryVerdict::Damaged { .. } => "Damaged",
         EntryVerdict::Encrypted => "Encrypted",
+        EntryVerdict::WrongPassword { .. } => "Wrong password",
         EntryVerdict::Unsupported { .. } => "Unsupported",
         EntryVerdict::Skipped { .. } => "Skipped",
         EntryVerdict::Unreadable { .. } => "Unreadable",

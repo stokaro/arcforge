@@ -71,6 +71,10 @@ pub struct FormatCapabilities {
     /// Codecs the writer can produce, for creation and rewritten entries.
     pub write_compression: Vec<String>,
     pub encrypted_content: bool,
+    /// Opens archives whose headers, and so the names of their entries, are
+    /// encrypted, once the user gives the password.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub encrypted_headers: bool,
     pub multi_disk: bool,
     /// Reads archives whose entries share one compressed stream, where an
     /// entry's data depends on the entries before it.

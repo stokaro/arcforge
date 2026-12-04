@@ -18,6 +18,8 @@
 //! When the helper is not installed or cannot start (no GTK 4 or libadwaita
 //! on the system), the alert falls back to zenity, which asks the same
 //! question without the styles and without belonging to the window.
+//!
+//! The archive password prompt (#49) goes the same way; see [`password`].
 
 use std::any::Any;
 use std::path::{Path, PathBuf};
@@ -30,6 +32,10 @@ use super::lifecycle::{
     answer_on_thread,
 };
 use super::{kdialog, zenity};
+
+mod password;
+
+pub use password::password_presenter;
 
 /// The helper's file name, next to the ArcForge executable.
 pub const HELPER: &str = "arcforge-alert-gtk";
@@ -172,6 +178,15 @@ enum Toolkit {
     Kde,
 }
 
+/// The Qt platform plugin that can attach the KDE helper to `parent`.
+fn kde_platform(parent: Option<&str>) -> Result<&'static str, String> {
+    match backend(parent) {
+        Some("x11") => Ok("xcb"),
+        Some("wayland") => Ok("wayland"),
+        _ => Err("the KDE alert requires an X11 or Wayland parent".into()),
+    }
+}
+
 fn command(
     helper: &Path,
     alert: &NativeAlert,
@@ -188,11 +203,7 @@ fn command(
             }
         }
         Toolkit::Kde => {
-            let platform = match backend(parent) {
-                Some("x11") => "xcb",
-                Some("wayland") => "wayland",
-                _ => return Err("the KDE alert requires an X11 or Wayland parent".into()),
-            };
+            let platform = kde_platform(parent)?;
             let icon = match alert.kind {
                 AlertKind::Question => "--icon=question",
                 AlertKind::Warning => "--icon=warning",

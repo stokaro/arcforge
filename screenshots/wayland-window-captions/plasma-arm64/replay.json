@@ -1,0 +1,29 @@
+{
+  "source": "93ed302cd232f68e414006620786c2ac5c036b4e",
+  "compositor": "plasma",
+  "status": "passed",
+  "window": {
+    "surface": "28",
+    "keyboard_focus": true,
+    "decoration_mode": 2
+  },
+  "drag": {
+    "pointer_delta": [
+      80,
+      64
+    ],
+    "visible_caption_delta": [
+      80,
+      64
+    ]
+  },
+  "maximized_size": [
+    1440,
+    832
+  ],
+  "restored_size": [
+    1040,
+    700
+  ],
+  "closed_with_caption": true
+}

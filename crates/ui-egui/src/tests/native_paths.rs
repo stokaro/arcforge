@@ -81,6 +81,8 @@ fn saved_but_unavailable_view_reports_the_native_destination() {
         entries_retained: 0,
         bytes_written: 22,
         retained_crc32_verified: true,
+        retained_copied: 0,
+        retained_unverified: 0,
         source_revalidated: false,
         post_commit_warnings: Vec::new(),
     };

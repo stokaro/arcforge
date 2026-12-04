@@ -12,7 +12,10 @@ use serde::Serialize;
 use super::rar::RarWriteOptions;
 use super::sevenz::SevenZipWriteOptions;
 use super::stream::{StreamFormat, StreamWriteOptions};
-use super::{ArchiveError, ArchiveSnapshot, CancellationToken, NewArchiveInputs, StreamLimits};
+use super::{
+    ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, NewArchiveInputs,
+    StreamLimits,
+};
 
 /// The levels accepted by the configured ZIP Deflate backend.
 pub const ZIP_DEFLATE_LEVELS: RangeInclusive<u8> = 1..=9;
@@ -58,6 +61,11 @@ impl CreateFormat {
         }))
     }
 
+    /// Whether a new archive in this format can have a password.
+    pub const fn encrypts(self) -> bool {
+        matches!(self, Self::Rar(_))
+    }
+
     /// The suffix a new file in this format gets, without the dot.
     pub const fn extension(self) -> &'static str {
         match self {
@@ -88,6 +96,18 @@ impl Default for CreateOptions {
             skip_problems: false,
         }
     }
+}
+
+/// The password a new archive is encrypted with. It is passed to the
+/// creation on its own, never inside [`CreateOptions`], so it cannot be
+/// saved with a preset or written into a report.
+#[derive(Debug)]
+pub struct NewArchiveEncryption {
+    /// The password the user typed and confirmed.
+    pub password: ArchivePassword,
+    /// Encrypt the headers too, so the names of the entries cannot be read
+    /// without the password.
+    pub encrypt_names: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -180,6 +200,28 @@ pub fn create_archive(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
+    create_archive_encrypted(inputs, destination, options, None, limits, cancel, progress)
+}
+
+/// [`create_archive`], encrypting the new archive with `encryption` when it
+/// is given. Only RAR is written encrypted; ZIP encryption is #77. The new
+/// archive's snapshot keeps the password for the session, so it opens
+/// without asking again.
+pub fn create_archive_encrypted(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
+    if encryption.is_some() && !options.format.encrypts() {
+        return Err(ArchiveError::Unsupported(format!(
+            "ArcForge writes passwords only into RAR archives, not into .{} (#77)",
+            options.format.extension()
+        )));
+    }
     match &options.format {
         CreateFormat::Zip => {
             super::provider::create_zip(inputs, destination, options, limits, cancel, progress)
@@ -205,6 +247,7 @@ pub fn create_archive(
             inputs,
             destination,
             rar,
+            encryption,
             options.skip_problems,
             cancel,
             progress,
