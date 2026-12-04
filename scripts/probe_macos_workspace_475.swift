@@ -84,11 +84,13 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
     let window = value as! AXUIElement
     var dimensions = size
     var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
-    try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, AXValueCreate(.cgSize, &dimensions)!) == .success,
-                "Could not set the AppKit window size")
-    try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success,
-                "Could not center the AppKit window")
-    pause(0.7)
+    for _ in 0..<2 {
+        try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, AXValueCreate(.cgSize, &dimensions)!) == .success,
+                    "Could not set the AppKit window size")
+        try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success,
+                    "Could not center the AppKit window")
+        pause(0.7)
+    }
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                             kCGNullWindowID) as? [[String: Any]] ?? []
     guard let info = windows.first(where: {
@@ -149,7 +151,7 @@ func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
         let details = $0.filter { $0.box.midX > 0.63 }.map(\.normalized)
         return details.contains(where: { $0.contains("colorstudypng") }) &&
                details.contains(where: { $0.contains("pngimage") }) &&
-               $0.contains(where: { $0.normalized.contains("crc32verified") })
+               details.contains(where: { $0.contains("7782bytes") })
     }
     report["metadata_disclosure_visible"] = selected.contains { $0.normalized.contains("filenameandarchivemetadata") }
     let headings = ["name", "modified", "size", "kind", "ratio"]

@@ -2,15 +2,15 @@ name: Native workspace layout probe for issue 475
 
 on:
   push:
-    branches: [probe/workspace-acceptance-475-desktop]
+    branches: [probe/workspace-acceptance-475-desktop, probe/macos-glass-workspace-475]
 
 permissions:
   actions: read
   contents: read
 
 env:
-  SOURCE: 0adc1ee12e8ae55ed121ffc1012001b15a324184
-  PACKAGE_RUN: '47330331935'
+  SOURCE: ${{ github.ref_name == 'probe/macos-glass-workspace-475' && '64d6b7abd76e2bede9504b62287c1947d543bac6' || '0adc1ee12e8ae55ed121ffc1012001b15a324184' }}
+  PACKAGE_RUN: ${{ github.ref_name == 'probe/macos-glass-workspace-475' && '47339775637' || '47330331935' }}
   FIXTURE_SHA256: eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e
 
 jobs:
@@ -34,7 +34,7 @@ jobs:
   macos:
     needs: fixture
     runs-on: macos-26
-    timeout-minutes: 12
+    timeout-minutes: 48
     env:
       TARGET: aarch64-apple-darwin
     steps:
@@ -52,12 +52,21 @@ jobs:
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n workspace-fixture -D "$RUNNER_TEMP"
           printf '%s  %s\n' "$FIXTURE_SHA256" "$RUNNER_TEMP/workspace-demo.zip" | shasum -c
           test "$(gh run view "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$SOURCE"
-          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist"
+          for attempt in {1..120}; do
+            if gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist" > "$output/package-download.log" 2>&1; then break; fi
+            if (( attempt % 12 == 1 )); then echo "Waiting for the development bundle ($attempt/120)"; fi
+            sleep 15
+          done
           cd "$dist"
           bundle="arcforge-0.1.0-dev-$TARGET"
+          if [[ ! -s "$bundle.zip" ]]; then cat "$output/package-download.log"; exit 1; fi
           shasum -c "$bundle.zip.sha256"
           ditto -x -k "$bundle.zip" .
           test "$(jq -er --arg target "$TARGET" 'select(.target == $target and .source_dirty == false).source_commit' "$bundle/BUILD-INFO.json")" = "$SOURCE"
+          xcrun vtool -show-build "$bundle/ArcForge.app/Contents/MacOS/arcforge" > "$output/mach-o.txt"
+          if [[ "$GITHUB_REF_NAME" == probe/macos-glass-workspace-475 ]]; then
+            awk '$1 == "sdk" && int($2) >= 26 { found=1 } END { exit !found }' "$output/mach-o.txt"
+          fi
           cp "$bundle/BUILD-INFO.json" "$output/build-info.json"
           printf 'WORKSPACE_APP=%s/%s/ArcForge.app/Contents/MacOS/arcforge\n' "$dist" "$bundle" >> "$GITHUB_ENV"
       - name: Replay the four macOS workspace sizes and appearances
@@ -79,9 +88,11 @@ jobs:
             ${{ runner.temp }}/workspace-layout-macos/**/replay.json
             ${{ runner.temp }}/workspace-layout-macos/build-info.json
             ${{ runner.temp }}/workspace-layout-macos/display.json
+            ${{ runner.temp }}/workspace-layout-macos/mach-o.txt
           retention-days: 7
 
   windows:
+    if: github.ref_name == 'probe/workspace-acceptance-475-desktop'
     needs: fixture
     runs-on: windows-11-arm
     timeout-minutes: 15
