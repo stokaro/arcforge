@@ -32,8 +32,7 @@ a pinned folder selected. The other four commands depend on the selection.
 
 At this combination of width and app zoom, the table can show only part of its
 headers and the Inspector tabs wrap. These frames qualify the Files controls
-and status strip. Corresponding macOS, Windows, and Plasma captures at high
-app zoom remain open.
+and status strip. Corresponding Windows and Plasma captures at 2.4× app zoom remain open.
 
 ## Original frames
 
@@ -51,3 +50,20 @@ app zoom remain open.
 | Dark | PNG selected | [Default zoom](gnome-compact-footer/dark/archive/01-default-zoom.png) | `f23141ad8261fb50d8daf43395a816418eccfe6177c2b164e9f9d06a0045c7e3` |
 | Dark | PNG selected | [2.4× layout](gnome-compact-footer/dark/archive/02-compact-files-and-status.png) | `7eff7f15efafba46aa1e5622ec1863de49549bd39e1ab66156992633d42374bb` |
 | Dark | PNG selected | [Files actions](gnome-compact-footer/dark/archive/03-files-actions.png) | `8a4fdc7bc10726d5779444d6ab10f5607431be2f2f65c3045fe9eefdfa72907c` |
+
+## macOS 26.7.2 ARM64
+
+The [native GUI artifact](https://github.com/stokaro/arcforge/actions/runs/47362427033/artifacts/15855952608)
+records two composed 900 × 800 window frames at OS scale 1×. The clean CI merge
+commit `2f263f889376bf879ce88ad8469ac9d92a25f218` has the same tree
+`d2084b628a7ec8aaee6765f679ba5eee6148af82` as PR head `8252dbca`.
+The shared fixture opens in Outline with `Documents/Guide.txt` selected.
+The 1× frame shows all five direct Files buttons. At 2×, the AppKit search
+field and refresh button sit above the single Files actions button, clear of
+the list. The still frames show the footer layout. Opening the macOS actions
+menu in this scene and matching the GNOME 2.4× settings remain unverified.
+
+| App zoom | Original frame | PNG SHA-256 |
+| --- | --- | --- |
+| 1× | [Composed window](macos-compact-footer/61-compact-toolbar-native-window.png) | `3f7d2c0831f8dac52eeca9591cbc02439d3c9a83f10c14d0447522f65a25abce` |
+| 2× | [Composed window](macos-compact-footer/62-zoomed-workspace-native-window.png) | `904051212edffbd67d2589df8f1eaaac3c33dfa68ea6fa32d74313a3ca642f1e` |
