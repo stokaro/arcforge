@@ -131,6 +131,32 @@ After dependencies or features change, follow [license bundle regeneration](../l
 
 Tests use synthetic archives and isolated temporary directories for archive behavior. Test the same shared operation through core and CLI contracts, and add UI/native integration tests for behavior that the core cannot prove. The committed [classic ZIP fixture](../tests/fixtures/python-zipfile.hex) supplies independent Stored/Deflate input to tests and package smoke verification. The [ZIP64 fixture](../tests/fixtures/python-zip64.hex) exercises read access and transactional editing in the CLI and desktop controller. The optional [Python generator](../scripts/generate_zip_fixture.py) regenerates both. The [stream corpus](../tests/fixtures/stream-corpus.txt) holds gzip, zlib, bzip2, XZ, LZMA, Zstandard, Brotli, lzip and compress files from the reference tools; [docs/streams.md](streams.md#evidence) gives the pinned image that regenerates it. Normal tests, builds and package verification consume the committed bytes. CI's stream interoperability job runs `scripts/verify_stream_interop.py` with the reference tools installed.
 
+### Official UnRAR in CI
+
+The RAR tests in `arcforge-core` check every archive they save with official
+UnRAR when `ARCFORGE_UNRAR` names it; without it they still decode each
+archive with rars. CI's native job downloads UnRAR 7.23 from RARLAB at run
+time, checks its SHA-256, sets `ARCFORGE_UNRAR`, and runs
+`cargo test -p arcforge-core --lib archive::rar` again. Nothing from RARLAB
+is committed or bundled.
+
+| Target | Download | SHA-256 |
+| --- | --- | --- |
+| Linux x86_64 | <https://www.rarlab.com/rar/rarlinux-x64-723.tar.gz>, `rar/unrar` | `759b4b6aa0d9f77131882162951193f3a0e54bf60e1d8dc4255aa308accab588` |
+| macOS x86_64 | <https://www.rarlab.com/rar/rarmacos-x64-723.tar.gz>, `rar/unrar` | `da1fb3c3d7748136c9b369b683d574b372cb1ed049a634a81f85d93918346d8f` |
+| macOS arm64 | <https://www.rarlab.com/rar/rarmacos-arm-723.tar.gz>, `rar/unrar` | `68b393c000758d477fde43c955ff7542f12f76f3f5e87cdda923152fc791bd4d` |
+| Windows x86_64 and arm64 | <https://www.rarlab.com/rar/winrar-x64-723.exe>, `UnRAR.exe` taken out with 7-Zip | `8ff0daf3ed564cc743c0e23ff2e253997ffc74460f9673f0b6dd037b2db4ce7b` |
+
+RARLAB publishes no UnRAR 7.23 for Linux arm64 and no Windows arm64 build of
+it; the arm64 Windows runner runs the x64 `UnRAR.exe` under emulation, and
+the Linux arm64 leg runs the RAR tests without official UnRAR. The license
+in each package (`license.txt`, `License.txt` in WinRAR) lets the UnRAR
+components be used and passed on apart from the package; RAR and WinRAR
+themselves are trial software, and CI runs only UnRAR. The license forbids
+using RAR or UnRAR code to re-create the RAR compression algorithm; the
+tests only run UnRAR on finished archives. To run the same check locally,
+download the package for your system and set `ARCFORGE_UNRAR` to its UnRAR.
+
 For visual work, record the fixture, window size, scale, theme, OS, and reference version. Compare repeatable states rather than unrelated screenshots. Report the commands and platforms actually verified in the PR, along with any pending checks.
 
 `gui-capture` launches the actual native desktop with a developer-only feature,
