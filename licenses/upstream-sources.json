@@ -93,6 +93,18 @@
       "note": "Shared egui 0.37 release license, pinned to eframe's published source revision; the other crate metadata revision was not available from upstream."
     },
     {
+      "repo": "emilk/egui",
+      "ref": "841a328ba2dd8f6996beb7189ebb7fc00e668a2a",
+      "license": "MIT",
+      "packages": [
+        "egui-wgpu@0.37.0"
+      ],
+      "path": "LICENSE-MIT",
+      "file": "licenses/upstream/emilk-egui-841a328ba2dd-LICENSE-MIT",
+      "source_url": "https://github.com/emilk/egui/blob/841a328ba2dd8f6996beb7189ebb7fc00e668a2a/LICENSE-MIT",
+      "note": "The published crate identifies a packaging commit not available in the upstream repository. The notice is pinned to the official egui 0.37.0 release."
+    },
+    {
       "repo": "jni-rs/jni-rs",
       "ref": "33045a124105c939d1e2cbdcb5a39e5d868ffa03",
       "license": "MIT",
@@ -156,9 +168,11 @@
       "license": "MIT",
       "packages": [
         "objc2-app-kit@0.3.2",
-        "objc2-core-graphics@0.3.2",
         "objc2-core-foundation@0.3.2",
+        "objc2-core-graphics@0.3.2",
         "objc2-foundation@0.3.2",
+        "objc2-metal@0.3.2",
+        "objc2-quartz-core@0.3.2",
         "objc2-ui-kit@0.3.2",
         "objc2-uniform-type-identifiers@0.3.2"
       ],
