@@ -770,10 +770,10 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][2]["encrypted_content"] != false
                 || value["data"]["providers"][3]["name"] != "sevenz-rust2"
                 || value["data"]["providers"][3]["operations"]
-                    != json!(["list", "info", "preview", "extract", "test", "hash"])
+                    != json!(["list", "info", "preview", "extract", "test", "hash", "create"])
                 || value["data"]["providers"][3]["extraction_compression"]
                     != json!(["stored", "lzma", "lzma2"])
-                || value["data"]["providers"][3]["write"] != false)
+                || value["data"]["providers"][3]["write"] != true)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

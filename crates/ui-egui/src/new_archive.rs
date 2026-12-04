@@ -9,6 +9,9 @@ use std::task::{Context as TaskContext, Poll, Waker};
 use arcforge_core::archive::rar::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RarVersion, RarWriteOptions,
 };
+use arcforge_core::archive::sevenz::{
+    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SevenZipWriteOptions,
+};
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
@@ -46,6 +49,7 @@ enum Step {
     StreamLevel(StreamFormat, u32),
     /// RAR 5 or RAR 4.
     RarFormat,
+    SevenZipCompression,
     /// A RAR format's levels, three at a time from this offset.
     RarLevel(RarVersion, u8),
     /// Whether a compressed RAR archive is solid.
@@ -168,8 +172,8 @@ pub(super) struct NewArchive {
     alert: Option<(NativeAlertFuture, Waker, Vec<Choice>)>,
     batch_result: Option<BatchResult>,
     pub cancel_requested: bool,
-    /// The plan was made without the ZIP write limits, for a RAR archive or
-    /// a stream.
+    /// The plan was made without the ZIP write limits, for a different
+    /// container or a single-file stream.
     planned_unlimited: bool,
 }
 
@@ -222,8 +226,7 @@ impl NewArchive {
         self.write_profile
     }
 
-    /// The chosen output has no write limits: a RAR archive or a stream is
-    /// work the user started, with progress and Stop, as extraction is.
+    /// The format uses its own limits and does not inherit ZIP write limits.
     fn unlimited(&self) -> bool {
         !self.separate && self.options.format != CreateFormat::Zip
     }
@@ -244,14 +247,21 @@ impl NewArchive {
     fn stream(&self) -> Option<StreamWriteOptions> {
         match self.options.format {
             CreateFormat::Stream(stream) => Some(stream),
-            CreateFormat::Zip | CreateFormat::Rar(_) => None,
+            _ => None,
         }
     }
 
     fn rar(&self) -> Option<RarWriteOptions> {
         match self.options.format {
             CreateFormat::Rar(rar) => Some(rar),
-            CreateFormat::Zip | CreateFormat::Stream(_) => None,
+            _ => None,
+        }
+    }
+
+    fn sevenz(&self) -> Option<SevenZipWriteOptions> {
+        match self.options.format {
+            CreateFormat::SevenZip(sevenz) => Some(sevenz),
+            _ => None,
         }
     }
 
@@ -284,6 +294,14 @@ impl NewArchive {
                 "Untitled.rar".into(),
             );
         }
+        if self.sevenz().is_some() {
+            return (
+                "Create 7z Archive".into(),
+                "7z archive",
+                "7z",
+                "Untitled.7z".into(),
+            );
+        }
         (
             "Create ZIP Archive".into(),
             "ZIP archive",
@@ -298,6 +316,7 @@ impl NewArchive {
             CreateFormat::Zip => "ZIP",
             CreateFormat::Stream(stream) => stream.format.name(),
             CreateFormat::Rar(_) => "RAR archive",
+            CreateFormat::SevenZip(_) => "7z archive",
         }
     }
 
@@ -332,10 +351,13 @@ impl NewArchive {
         ];
         let (question, detail, actions) = match self.step {
             Step::Sources => {
+                let settings = self.sevenz().map_or_else(
+                    || format!("ZIP write limits · {}", write_profile_summary(self.write_profile)),
+                    |options| format!("7z · {}", options.summary()),
+                );
                 let mut detail = format!(
-                    "{} selected. Add files or folders, then review the archive contents.\nZIP write limits · {}",
+                    "{} selected. Add files or folders, then review the archive contents.\n{settings}",
                     super::counted(self.sources.len() as u64, "item", "items"),
-                    write_profile_summary(self.write_profile),
                 );
                 if let Some(problem) = &self.problem {
                     warning = true;
@@ -349,6 +371,7 @@ impl NewArchive {
                         ("Add Folders…", 'o', Choice::Pick(true)),
                         ("Review Contents…", 'R', Choice::Plan),
                         (ZIP_WRITE_LIMITS, 'L', Choice::Limits),
+                        ("7z Archive…", '7', Choice::SourceSevenZip),
                     ],
                 )
             }
@@ -358,17 +381,22 @@ impl NewArchive {
                 warning = summary.skipped > 0 || self.problem.is_some();
                 let stream = self.stream();
                 let rar = self.rar();
-                let compression = match (stream, rar, self.options.compression) {
-                    (Some(stream), _, _) => format!("{} level {}", stream.format.name(), stream.level),
-                    (None, Some(rar), _) => rar.summary(),
-                    (None, None, CreateCompression::Stored) => "Store".to_owned(),
-                    (None, None, CreateCompression::Deflate { level }) => format!("Deflate level {level}"),
-                };
-                let size = match (stream, rar, self.options.size_mode) {
-                    (Some(_), _, _) => "One file, without a ZIP",
-                    (None, Some(_), _) => "RAR archive",
-                    (None, None, ZipSizeMode::Classic) => "Classic ZIP",
-                    (None, None, ZipSizeMode::AllowZip64) => "ZIP64 when needed",
+                let sevenz = self.sevenz();
+                let (compression, size) = match self.options.format {
+                    CreateFormat::Stream(stream) => (format!("{} level {}", stream.format.name(), stream.level), "One file, without a ZIP"),
+                    CreateFormat::Rar(rar) => (rar.summary(), "RAR archive"),
+                    CreateFormat::SevenZip(sevenz) => (sevenz.summary(), "7z archive"),
+                    CreateFormat::Zip => {
+                        let compression = match self.options.compression {
+                            CreateCompression::Stored => "Store".to_owned(),
+                            CreateCompression::Deflate { level } => format!("Deflate level {level}"),
+                        };
+                        let size = match self.options.size_mode {
+                            ZipSizeMode::Classic => "Classic ZIP",
+                            ZipSizeMode::AllowZip64 => "ZIP64 when needed",
+                        };
+                        (compression, size)
+                    }
                 };
                 let mut detail = format!(
                     "{} · {} · {compression} · {size}\nEncryption is unavailable.\n{}",
@@ -391,6 +419,8 @@ impl NewArchive {
                         warning = true;
                         let _ = write!(detail, "\n\n{text}");
                     }
+                } else if sevenz.is_some() {
+                    let _ = write!(detail, "\n\n{}", SEVENZ_CREATE_POLICY.summary);
                 } else {
                     let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
                     if let Some(policy) = plan.metadata_policy() {
@@ -407,7 +437,7 @@ impl NewArchive {
                 if pages > 1 {
                     let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
                 }
-                let zip = stream.is_none() && rar.is_none();
+                let zip = self.options.format == CreateFormat::Zip;
                 let rows = plan.review_page(self.page * page_size, page_size, scroll, zip);
                 if scroll {
                     details = (!rows.is_empty()).then_some(rows);
@@ -425,8 +455,8 @@ impl NewArchive {
                         if summary.problems == 0 { 'D' } else { 'E' },
                         Choice::Destination,
                     ));
-                    actions.push(("Compression Options…", 'O', Choice::Options));
                 }
+                actions.push(("Compression Options…", 'O', Choice::Options));
                 // A stream holds one file and One ZIP per Input writes ZIPs;
                 // Compression Options leads back to a ZIP.
                 if !self.sources.is_empty() && zip {
@@ -442,11 +472,15 @@ impl NewArchive {
                     actions.push((label, key, Choice::Page((self.page + 1) % pages)));
                 }
                 actions.push(("Add More Inputs…", 'M', Choice::More));
-                let title = match (plan.separate(), stream.is_some(), rar.is_some()) {
-                    (true, _, _) => "Review New ZIP Archives",
-                    (false, true, _) => "Review New Compressed File",
-                    (false, false, true) => "Review New RAR Archive",
-                    (false, false, false) => "Review New ZIP Archive",
+                let title = if plan.separate() {
+                    "Review New ZIP Archives"
+                } else {
+                    match self.options.format {
+                        CreateFormat::Zip => "Review New ZIP Archive",
+                        CreateFormat::Stream(_) => "Review New Compressed File",
+                        CreateFormat::Rar(_) => "Review New RAR Archive",
+                        CreateFormat::SevenZip(_) => "Review New 7z Archive",
+                    }
                 };
                 (title, detail, actions)
             }
@@ -478,6 +512,7 @@ impl NewArchive {
                 if !self.separate {
                     detail.push_str(" A RAR archive usually compresses smaller and opens in RAR, 7-Zip and most archive managers.");
                     actions.push(("RAR Archive…", 'R', Choice::RarFormats));
+                    actions.push(("7z Archive…", '7', Choice::SevenZipCompression));
                 }
                 if self.single_file().is_some() {
                     detail.push_str(" One file can also be compressed on its own, without a ZIP, as gzip, XZ or another format.");
@@ -528,6 +563,14 @@ impl NewArchive {
                 };
                 (question, stream_level_detail(format), actions)
             }
+            Step::SevenZipCompression => (
+                "7z Compression",
+                "LZMA2 compresses each file separately. Store copies files at their original size.".into(),
+                vec![
+                    ("LZMA2", 'L', Choice::SevenZipLevel(SEVENZ_DEFAULT_LEVEL)),
+                    ("Store", 'S', Choice::SevenZipLevel(0)),
+                ],
+            ),
             Step::RarFormat => (
                 "RAR Format",
                 "RAR 5 compresses better and checks files with a stronger checksum. RAR 5 and later, 7-Zip and current archive managers read it. Choose RAR 4 for older readers.".into(),
@@ -653,6 +696,9 @@ enum Choice {
     StreamLevels(StreamFormat, u32),
     StreamLevel(StreamFormat, u32),
     RarFormats,
+    SevenZipCompression,
+    SourceSevenZip,
+    SevenZipLevel(u8),
     RarVersion(RarVersion),
     RarLevels(RarVersion, u8),
     RarLevel(RarVersion, u8),
@@ -834,6 +880,7 @@ impl ArchiveWorkspace {
                     | Step::Size(_)
                     | Step::Format(_)
                     | Step::StreamLevel(..)
+                    | Step::SevenZipCompression
                     | Step::RarFormat
                     | Step::RarLevel(..)
                     | Step::RarSolid(..)
@@ -846,7 +893,11 @@ impl ArchiveWorkspace {
                     )));
                 }
             } else if to_review && answer == NativeAlertAnswer::Cancel {
-                creation.step = Step::Review;
+                creation.step = if creation.inputs.is_some() {
+                    Step::Review
+                } else {
+                    Step::Sources
+                };
             } else {
                 self.cancel_new_archive();
                 if let NativeAlertAnswer::Unavailable(reason) = answer {
@@ -907,6 +958,21 @@ impl ArchiveWorkspace {
                 creation.problem = None;
                 creation.step = Step::Review;
             }
+            Choice::SevenZipCompression => creation.step = Step::SevenZipCompression,
+            Choice::SourceSevenZip => {
+                creation.inputs = None;
+                creation.separate = false;
+                creation.step = Step::SevenZipCompression;
+            }
+            Choice::SevenZipLevel(level) => {
+                creation.options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level });
+                creation.problem = None;
+                if creation.inputs.is_none() {
+                    self.start_creation_plan(false, context);
+                    return;
+                }
+                creation.step = Step::Review;
+            }
             Choice::RarFormats => creation.step = Step::RarFormat,
             // Normal comes first, as RAR's default.
             Choice::RarVersion(version) => {
@@ -948,10 +1014,10 @@ impl ArchiveWorkspace {
                 };
                 creation.step = Step::Checking;
                 let previous = self.current;
-                let message = if creation.rar().is_some() {
-                    "Checking RAR settings…"
-                } else {
-                    "Checking ZIP settings…"
+                let message = match creation.options.format {
+                    CreateFormat::SevenZip(_) => "Checking 7z settings…",
+                    CreateFormat::Rar(_) => "Checking RAR settings…",
+                    _ => "Checking ZIP settings…",
                 };
                 self.submit(task, true, message, context);
                 if self.current.is_none() || self.current == previous {
@@ -1039,7 +1105,11 @@ impl ArchiveWorkspace {
         if matches!(error, ArchiveError::LimitExceeded(_))
             && let Some(creation) = &mut self.new_archive
         {
-            let problem = write_limit_error(error);
+            let problem = if creation.sevenz().is_some() {
+                native_path::archive_error(error)
+            } else {
+                write_limit_error(error)
+            };
             creation.step = Step::Sources;
             creation.problem = Some(problem.clone());
             self.error = Some(problem);
@@ -1053,7 +1123,11 @@ impl ArchiveWorkspace {
 
     pub(super) fn review_creation_problem(&mut self, error: &ArchiveError) {
         if let Some(creation) = &mut self.new_archive {
-            let problem = write_limit_error(error);
+            let problem = if matches!(creation.options.format, CreateFormat::SevenZip(_)) {
+                native_path::archive_error(error)
+            } else {
+                write_limit_error(error)
+            };
             creation.step = Step::Review;
             creation.problem = Some(problem.clone());
             self.error = Some(problem);
@@ -1081,6 +1155,7 @@ impl ArchiveWorkspace {
         let message = match creation.options.format {
             CreateFormat::Stream(_) => "Compressing file…",
             CreateFormat::Rar(_) => "Creating RAR archive…",
+            CreateFormat::SevenZip(_) => "Creating 7z archive…",
             CreateFormat::Zip => "Creating ZIP archive…",
         };
         let previous = self.current;
@@ -1648,6 +1723,42 @@ mod tests {
     }
 
     #[test]
+    fn new_archive_can_plan_write_and_select_a_standalone_7z() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"Field notes.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source]));
+
+        // Choose 7z before the ZIP limits can exclude an input.
+        choose(&mut workspace, &context, "7z Archive…");
+        workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+        assert!(workspace.new_archive.as_ref().unwrap().step == Step::Sources);
+        choose(&mut workspace, &context, "7z Archive…");
+        choose(&mut workspace, &context, "LZMA2");
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(creation.planned_unlimited);
+        let (review, _) = creation.offer(workspace.appearance, true).unwrap();
+        assert_eq!(review.question, "Review New 7z Archive");
+        assert_eq!(creation.destination_panel().2, "7z");
+        assert!(review.detail.contains(SEVENZ_CREATE_POLICY.summary));
+
+        choose_destination(&mut workspace, &context);
+        let destination = folder.path().join("Field Notes.7z");
+        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), destination);
+        assert_eq!(snapshot.capabilities().format.id, "7z");
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
+    }
+
+    #[test]
     fn a_folder_can_become_a_rar_archive_and_solid_rar4_warns_about_libarchive() {
         let folder = tempfile::tempdir().unwrap();
         let source = folder.path().join("Field Notes");
@@ -1692,7 +1803,10 @@ mod tests {
         }
         choose(&mut workspace, &context, "Compression Options…");
         // Several inputs cannot become a stream, but they can become a RAR.
-        assert_eq!(names(&workspace), ["Deflate…", "Store", "RAR Archive…"]);
+        assert_eq!(
+            names(&workspace),
+            ["Deflate…", "Store", "RAR Archive…", "7z Archive…"]
+        );
         choose(&mut workspace, &context, "RAR Archive…");
         assert_eq!(names(&workspace), ["RAR 5…", "RAR 4…"]);
         choose(&mut workspace, &context, "RAR 4…");

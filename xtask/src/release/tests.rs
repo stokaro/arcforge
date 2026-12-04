@@ -511,9 +511,9 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
             "encrypted_content":false,
         }, {
             "name":"sevenz-rust2",
-            "operations":["list","info","preview","extract","test","hash"],
+            "operations":["list","info","preview","extract","test","hash","create"],
             "extraction_compression":["stored","lzma","lzma2"],
-            "write":false,
+            "write":true,
         }],
     }});
     validate_smoke_output(2, &serde_json::to_vec(&doctor)?)?;

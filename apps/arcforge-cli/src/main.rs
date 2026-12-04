@@ -56,6 +56,7 @@ Usage: arcforge-cli <command> [arguments]
   create FILE --output FILE --format FORMAT [--level N]
                              Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
                              Brotli or lzip stream
+  create [PATH...] --output 7Z --format 7z [--level N]
   create [PATH...] --output RAR --format rar|rar4 [--level N] [--solid]
                              Create a RAR 5 or RAR 4 archive
   portable-cleanup ZIP --dry-run [--output ZIP | --in-place]

@@ -1,12 +1,16 @@
 //! The in-process 7z reader. Metadata comes from sevenz-rust2; entry I/O
 //! uses one bounded decoder cursor so consecutive solid members cost one pass.
 
+mod create;
 mod stream;
+
+pub use create::{SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions};
+pub(super) use create::{check_creation, create_archive, new_destination};
 
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -14,7 +18,7 @@ use same_file::Handle;
 use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, Block, EncoderMethod, Password};
 use sha2::{Digest, Sha256};
 
-use super::provider::BudgetReader;
+use super::provider::{BudgetReader, StagingZip};
 use super::{
     ArchiveCapability, ArchiveContents, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProvider,
     CancellationToken, EntryChecksum, EntryFacts, EntryId, EntryKind, FilenamePolicy,
@@ -30,6 +34,10 @@ const HEADER_BYTES: u64 = 32;
 // The metadata parser allocates record arrays in proportion to the decoded
 // header. Keep its header allowance distinct from the larger payload dictionary.
 const HEADER_MEMORY_KIB: usize = 2 * 1024;
+// The pinned writer advertises the preset's 8 MiB LZMA dictionary even
+// for a tiny header. Only raise the decoder allowance after proving one
+// coder and bounding its declared output by the normal metadata allowance.
+const WRITER_HEADER_DECODER_KIB: usize = 9 * 1024;
 const DICTIONARY_BYTES: u32 = 128 * 1024 * 1024;
 
 const EXTRACT: MetadataPolicy = MetadataPolicy::new(
@@ -69,15 +77,16 @@ impl ArchiveProvider for SevenZipProvider {
                     ArchiveCapability::Extract,
                     ArchiveCapability::Test,
                     ArchiveCapability::Hash,
+                    ArchiveCapability::Create,
                 ],
                 preview_compression: codecs.clone(),
                 extraction_compression: codecs,
-                write_compression: Vec::new(),
+                write_compression: vec!["stored".into(), "lzma2".into()],
                 encrypted_content: false,
                 multi_disk: false,
                 solid_streams: true,
-                metadata_policies: vec![EXTRACT, EXTRACT_WITH_METADATA],
-                write: false,
+                metadata_policies: vec![EXTRACT, EXTRACT_WITH_METADATA, SEVENZ_CREATE_POLICY],
+                write: true,
             }],
         }
     }
@@ -93,51 +102,93 @@ impl ArchiveProvider for SevenZipProvider {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<OpenedArchive, ArchiveError> {
-        let ProviderSource { path, file } = source;
-        let stamp = SourceStamp::read(&file)?;
-        let identity = Handle::from_file(file.try_clone()?)?;
-        let mut reader = BudgetReader::new(file, stamp.size, limits, cancel);
-        let (archive, metadata) = read_header(&mut reader, limits)?;
-        let entry_limit = limits.max_entries;
-        if archive.files.len() as u64 > entry_limit {
-            return Err(ArchiveError::LimitExceeded("7z entry count".into()));
-        }
-        let blocks = layout(&archive, metadata.data_end)?;
-        let mut entries = Vec::with_capacity(archive.files.len());
-        let mut uncompressed_size = 0_u64;
-        for (index, record) in archive.files.iter().enumerate() {
-            reader.check()?;
-            uncompressed_size = uncompressed_size
-                .checked_add(record.size)
-                .ok_or_else(|| invalid("total entry size overflows"))?;
-            entries.push(entry_at(&archive, &blocks, index, record));
-        }
-        if SourceStamp::read(&reader.file)? != stamp || Handle::from_path(&path)? != identity {
-            return Err(ArchiveError::SourceChanged);
-        }
-        let compressed_size = blocks.iter().map(|block| block.packed_size).sum();
+        let (contents, session, _) = open_source(source, None, limits, cancel)?;
         Ok(OpenedArchive {
             format: "7z".into(),
-            metadata_revision: format!("{:x}", metadata.revision),
-            contents: ArchiveContents {
-                entries,
-                compressed_size,
-                uncompressed_size,
-                comment_hex: String::new(),
-                warnings: Vec::new(),
-            },
+            metadata_revision: format!("{:x}", session.metadata.revision),
+            contents,
             disabled: Vec::new(),
-            session: Arc::new(Session {
-                archive,
-                blocks,
-                path,
-                identity,
-                stamp,
-                limits: limits.clone(),
-                metadata,
-            }),
+            session: Arc::new(session),
         })
     }
+}
+
+#[derive(Clone, Copy)]
+enum Binding<'a> {
+    Archive(&'a Path),
+    Stage(&'a StagingZip<'a>),
+}
+
+impl Binding<'_> {
+    fn open(self) -> Result<File, ArchiveError> {
+        match self {
+            Self::Archive(path) => File::open(path).map_err(|error| {
+                if error.kind() == io::ErrorKind::NotFound {
+                    ArchiveError::SourceChanged
+                } else {
+                    error.into()
+                }
+            }),
+            Self::Stage(stage) => stage.open_file(),
+        }
+    }
+
+    fn matches(self, expected: &Handle) -> bool {
+        self.open()
+            .and_then(|file| Handle::from_file(file).map_err(Into::into))
+            .is_ok_and(|handle| &handle == expected)
+    }
+}
+
+fn open_source(
+    source: ProviderSource,
+    stage: Option<&StagingZip<'_>>,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<(ArchiveContents, Session, u64), ArchiveError> {
+    let ProviderSource { path, file } = source;
+    let stamp = SourceStamp::read(&file)?;
+    let identity = Handle::from_file(file.try_clone()?)?;
+    let mut reader = BudgetReader::new(file, stamp.size, limits, cancel);
+    let (archive, metadata) = read_header(&mut reader, limits)?;
+    let entry_limit = limits.max_entries;
+    if archive.files.len() as u64 > entry_limit {
+        return Err(ArchiveError::LimitExceeded("7z entry count".into()));
+    }
+    let blocks = layout(&archive, metadata.data_end)?;
+    let mut entries = Vec::with_capacity(archive.files.len());
+    let mut uncompressed_size = 0_u64;
+    for (index, record) in archive.files.iter().enumerate() {
+        reader.check()?;
+        uncompressed_size = uncompressed_size
+            .checked_add(record.size)
+            .ok_or_else(|| invalid("total entry size overflows"))?;
+        entries.push(entry_at(&archive, &blocks, index, record));
+    }
+    let binding = stage.map_or(Binding::Archive(&path), Binding::Stage);
+    if SourceStamp::read(&reader.file)? != stamp || !binding.matches(&identity) {
+        return Err(ArchiveError::SourceChanged);
+    }
+    let compressed_size = blocks.iter().map(|block| block.packed_size).sum();
+    Ok((
+        ArchiveContents {
+            entries,
+            compressed_size,
+            uncompressed_size,
+            comment_hex: String::new(),
+            warnings: Vec::new(),
+        },
+        Session {
+            archive,
+            blocks,
+            path,
+            identity,
+            stamp,
+            limits: limits.clone(),
+            metadata,
+        },
+        reader.bytes_read(),
+    ))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -167,11 +218,25 @@ struct Header {
 struct HeaderReader<'a> {
     input: &'a mut BudgetReader,
     digest: Sha256,
+    position: u64,
+    checked: [(u64, &'a [u8]); 2],
 }
 
 impl Read for HeaderReader<'_> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
         let n = self.input.read(output)?;
+        let end = self.position + n as u64;
+        for (start, expected) in self.checked {
+            let from = self.position.max(start);
+            let to = end.min(start + expected.len() as u64);
+            if from < to
+                && output[(from - self.position) as usize..(to - self.position) as usize]
+                    != expected[(from - start) as usize..(to - start) as usize]
+            {
+                return Err(io::Error::other(ArchiveError::SourceChanged));
+            }
+        }
+        self.position = end;
         self.digest.update(&output[..n]);
         Ok(n)
     }
@@ -180,6 +245,7 @@ impl Read for HeaderReader<'_> {
 impl Seek for HeaderReader<'_> {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
         let offset = self.input.seek(position)?;
+        self.position = offset;
         self.digest.update(offset.to_le_bytes());
         Ok(offset)
     }
@@ -218,9 +284,36 @@ fn read_header(
     if header_size > memory_kib as u64 * 1024 {
         return Err(ArchiveError::LimitExceeded("7z header bytes".into()));
     }
+    let mut descriptor = [0; 64];
+    let decoder_memory = if header_size > 0
+        && header_size <= descriptor.len() as u64
+        && memory_kib == HEADER_MEMORY_KIB
+    {
+        reader.seek(SeekFrom::Start(data_end))?;
+        let descriptor = &mut descriptor[..header_size as usize];
+        reader.read_exact(descriptor)?;
+        if writer_header_fits(descriptor, data_end) {
+            WRITER_HEADER_DECODER_KIB
+        } else {
+            memory_kib
+        }
+    } else {
+        memory_kib
+    };
+    let position = reader.seek(SeekFrom::Start(0))?;
+    let checked = if decoder_memory == WRITER_HEADER_DECODER_KIB {
+        [
+            (0, signature.as_slice()),
+            (data_end, &descriptor[..header_size as usize]),
+        ]
+    } else {
+        [(0, &[][..]); 2]
+    };
     let mut hashed = HeaderReader {
         input: reader,
         digest: Sha256::new(),
+        position,
+        checked,
     };
     hashed.digest.update(source_len.to_le_bytes());
     hashed.digest.update(signature);
@@ -231,7 +324,7 @@ fn read_header(
         }
         Archive::default()
     } else {
-        Archive::read_with_memory_limit(&mut hashed, &Password::empty(), memory_kib)
+        Archive::read_with_memory_limit(&mut hashed, &Password::empty(), decoder_memory)
             .map_err(header_error)?
     };
     hashed.input.check()?;
@@ -242,6 +335,44 @@ fn read_header(
             data_end,
         },
     ))
+}
+
+/// Recognize the encoded descriptor emitted by sevenz-rust2 0.27.0.
+/// Require one contiguous packed stream, one plain LZMA coder and a bounded
+/// decoded size. Other shapes keep the normal parser and decoder allowance.
+fn writer_header_fits(descriptor: &[u8], data_end: u64) -> bool {
+    fn parse(descriptor: &[u8], data_end: u64) -> Option<bool> {
+        // EncodedHeader, PackInfo, offset, one packed stream, Size, packed bytes.
+        let (offset, rest) = header_uint(descriptor.strip_prefix(&[0x17, 0x06])?)?;
+        let (packed, rest) = header_uint(rest.strip_prefix(&[1, 0x09])?)?;
+        // Packed CRC, end of PackInfo, UnpackInfo with one inline folder and
+        // one LZMA coder. Properties are the upstream writer's preset 6.
+        let rest = rest.strip_prefix(&[0x0a, 1])?.get(4..)?;
+        let rest = rest.strip_prefix(&[0, 0x07, 0x0b, 1, 0, 1])?;
+        let rest = rest.strip_prefix(&[0x23, 3, 1, 1, 5, 0x5d, 0, 0, 0x80, 0])?;
+        let (decoded, rest) = header_uint(rest.strip_prefix(&[0x0c])?)?;
+        // End of UnpackInfo, SubStreamsInfo and CRC for its single member.
+        let rest = rest.strip_prefix(&[0, 0x08, 0x0a, 1])?.get(4..)?;
+        Some(
+            rest == [0, 0]
+                && decoded <= HEADER_MEMORY_KIB as u64 * 1024
+                && offset.checked_add(packed)?.checked_add(HEADER_BYTES)? == data_end,
+        )
+    }
+
+    parse(descriptor, data_end).unwrap_or(false)
+}
+
+fn header_uint(input: &[u8]) -> Option<(u64, &[u8])> {
+    let (&first, tail) = input.split_first()?;
+    let extra = first.leading_ones() as usize;
+    let (low, rest) = tail.split_at_checked(extra)?;
+    let mut bytes = [0; 8];
+    bytes[..extra].copy_from_slice(low);
+    if extra < bytes.len() {
+        bytes[extra] = first & (0x7f >> extra);
+    }
+    Some((u64::from_le_bytes(bytes), rest))
 }
 
 fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
@@ -543,10 +674,9 @@ impl Session {
             .ok_or(ArchiveError::EntryNotFound(id))
     }
 
-    fn verify(&self, reader: &mut BudgetReader) -> Result<(), ArchiveError> {
+    fn verify(&self, reader: &mut BudgetReader, binding: Binding<'_>) -> Result<(), ArchiveError> {
         let unchanged = |file: &File| -> Result<bool, ArchiveError> {
-            Ok(SourceStamp::read(file)? == self.stamp
-                && Handle::from_path(&self.path).is_ok_and(|handle| handle == self.identity))
+            Ok(SourceStamp::read(file)? == self.stamp && binding.matches(&self.identity))
         };
         if !unchanged(&reader.file)? {
             return Err(ArchiveError::SourceChanged);

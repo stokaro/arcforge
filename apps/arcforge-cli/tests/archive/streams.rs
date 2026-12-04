@@ -196,8 +196,8 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
             "reads Unix compress (.Z) streams and does not write them",
         ),
         (
-            vec!["--format", "7z"],
-            "--format must be zip, rar, rar4, gzip",
+            vec!["--format", "unknown"],
+            "--format must be zip, 7z, rar, rar4, gzip",
         ),
         (
             vec!["--format", "gzip", "--compression", "stored"],
