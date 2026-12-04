@@ -195,7 +195,7 @@ pub fn check_creation(
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
         CreateFormat::Stream(_) => super::stream::new_stream_destination(destination).map(|_| ()),
-        CreateFormat::Rar(_) => super::rar::new_rar_destination(destination).map(|_| ()),
+        CreateFormat::Rar(rar) => super::rar::new_rar_destination(destination, &rar).map(|_| ()),
         CreateFormat::SevenZip(_) => super::sevenz::new_destination(destination).map(|_| ()),
         CreateFormat::Tar(_) => super::tar::new_tar_destination(destination).map(|_| ()),
     }

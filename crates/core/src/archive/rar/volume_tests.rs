@@ -1153,6 +1153,55 @@ fn an_existing_volume_name_refuses_the_set_and_keeps_that_file() {
     assert_eq!(folder_names(&scratch.0), ["Backup.part02.rar"]);
 }
 
+/// A file that a volume of the set could be named as refuses the set before
+/// anything is written; a file the set can never be named as stays, and
+/// the set is written beside it (#84).
+#[test]
+fn volume_names_are_checked_before_writing_and_other_files_stay() {
+    use super::RarVersion::{Rar4, Rar5};
+    for (version, existing, refused) in [
+        (Rar5, "Backup.rar", false),
+        (Rar5, "Backup.part1.rar", false),
+        (Rar5, "backup.PART07.RAR", true),
+        (Rar5, "Backup.part0100.rar", true),
+        (Rar4, "Backup.part01.rar", false),
+        (Rar4, "Backup.r05", true),
+        (Rar4, "BACKUP.RAR", true),
+    ] {
+        let case = format!("{version:?} beside {existing}");
+        let scratch = Scratch::new();
+        let destination = scratch.0.join("Backup.rar");
+        let other = scratch.0.join(existing);
+        fs::write(&other, b"another file").unwrap();
+        let mut phases = Vec::new();
+        let (created, _) = create_set(
+            &destination,
+            version,
+            4 * 1024,
+            None,
+            &CancellationToken::new(),
+            &mut |sample| phases.push(sample.phase),
+        );
+        assert_eq!(fs::read(&other).unwrap(), b"another file", "{case}");
+        if refused {
+            assert_eq!(
+                created.unwrap_err(),
+                ArchiveError::DestinationExists(other.to_string_lossy().into_owned()),
+                "{case}"
+            );
+            assert!(phases.is_empty(), "{case}: {phases:?}");
+            assert_eq!(folder_names(&scratch.0), [existing], "{case}");
+        } else {
+            let created = created.unwrap_or_else(|error| panic!("{case}: {error}"));
+            assert!(created.report.volumes.len() > 1, "{case}");
+            assert!(
+                folder_names(&scratch.0).contains(&existing.to_owned()),
+                "{case}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_canceled_volume_set_leaves_no_volume_and_no_stage() {
     for phase in [

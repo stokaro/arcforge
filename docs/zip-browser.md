@@ -692,9 +692,14 @@ that was checked.
 written into a private stage beside the destination, the set is opened from
 its first volume with the checks above and every file decoded and compared
 with what was read from disk, and only then is each volume given its name,
-as a new ZIP is (see below). A file that is already there is never
-replaced; if one volume cannot be published, the volumes already published
-are removed again, and cancelling leaves no volume.
+as a new ZIP is (see below). The number of volumes is known only once
+the set is written, so before writing, a file in the folder that any
+volume of the set could be named as, in any case, refuses the set
+(`name.partNN.rar` with two digits or more for RAR 5, `name.rar` and
+`name.r00` on for RAR 4); another file, such as `name.rar` beside a RAR 5
+set, stays. A file that is already there is never replaced; if one volume
+cannot be published, the volumes already published are removed again, and
+cancelling leaves no volume.
 RAR 4 sets are not written encrypted.
 
 A numbered byte split (`name.zip.001`, `name.7z.001`, `name.001`), as file

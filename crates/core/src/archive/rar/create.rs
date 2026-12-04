@@ -294,13 +294,73 @@ pub fn check_rar_creation(
 
 pub(in crate::archive) fn new_rar_destination(
     destination: &Path,
+    options: &RarWriteOptions,
 ) -> Result<DestinationParent, ArchiveError> {
     let target = DestinationParent::open_file(
         destination,
         "choose a RAR filename under an existing parent",
     )?;
-    check_zip_destination(&target)?;
+    if options.volume_size.is_some() {
+        check_volume_names(&target, options.version)?;
+    } else {
+        check_zip_destination(&target)?;
+    }
     Ok(target)
+}
+
+/// The old-style names after the first: `.r00` to `.z99`.
+const OLD_STYLE_NAMES: usize = 900;
+
+/// Refuse a set whose volumes could take the name of a file in the
+/// destination folder, before anything is written. The number of volumes
+/// is known only once the set is written, so every name the set can have
+/// counts: `name.partNN.rar` with two digits or more for RAR 5, and
+/// `name.rar`, `name.r00` on for RAR 4, in any case. A file with another
+/// name, such as `name.rar` beside a RAR 5 set, is left alone. Publication
+/// checks the actual names again, and never replaces a file.
+fn check_volume_names(target: &DestinationParent, version: RarVersion) -> Result<(), ArchiveError> {
+    let naming = VolumeNaming::of(version.archive_version());
+    let no_name = || ArchiveError::InvalidDestination("the set has no first volume name".into());
+    // Every old-style name: name.rar, then name.r00 to name.z99.
+    let old: Vec<std::ffi::OsString> = if naming == VolumeNaming::Old {
+        (0..=OLD_STYLE_NAMES)
+            .map_while(|index| volume_name::for_writing(&target.path, naming, index, 0))
+            .filter_map(|path| path.file_name().map(ToOwned::to_owned))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let first = volume_name::for_writing(&target.path, naming, 0, 10).ok_or_else(no_name)?;
+    let ours = volume_name::parse(&first);
+    if naming != VolumeNaming::Old && ours.is_none() {
+        return Err(no_name());
+    }
+    for entry in target.parent.entries()? {
+        let name = entry?.file_name();
+        let could_be_ours = if naming == VolumeNaming::Old {
+            old.iter().any(|old| old.eq_ignore_ascii_case(&name))
+        } else {
+            volume_name::parse(Path::new(&name))
+                .zip(ours)
+                .is_some_and(|(theirs, ours)| {
+                    theirs.naming == ours.naming
+                        && !theirs.self_extracting
+                        && theirs.base.eq_ignore_ascii_case(ours.base)
+                        && theirs.index.is_some()
+                        && theirs.width >= 2
+                })
+        };
+        if could_be_ours {
+            return Err(ArchiveError::DestinationExists(
+                target
+                    .parent_path
+                    .join(&name)
+                    .to_string_lossy()
+                    .into_owned(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// One planned entry: its name in the archive and its disk input.
@@ -604,7 +664,7 @@ pub fn create_rar(
     }
     let password = encryption.map(|encryption| &encryption.password);
     let planned = planned(inputs, options, encryption.is_some(), skip_problems, cancel)?;
-    let target = new_rar_destination(destination)?;
+    let target = new_rar_destination(destination, options)?;
     for entry in planned.iter().filter(|entry| entry.input.directory) {
         verify_directory(entry.input)?;
     }
@@ -900,7 +960,7 @@ fn create_volumes(
 ) -> Result<CreatedArchive, ArchiveError> {
     let password = encryption.map(|encryption| &encryption.password);
     let planned = planned(inputs, options, encryption.is_some(), skip_problems, cancel)?;
-    let target = new_rar_destination(destination)?;
+    let target = new_rar_destination(destination, options)?;
     for entry in planned.iter().filter(|entry| entry.input.directory) {
         verify_directory(entry.input)?;
     }
