@@ -643,6 +643,9 @@ The [GNOME portal run](../../screenshots/desktop-pane-motion/README.md#gnome-46-
 observes the same live transitions on GNOME 46 X11 through the public Settings
 portal. The [Windows x64 run](../../screenshots/desktop-pane-motion/README.md#windows-server-2025-x64)
 checks the same transitions with the client-area animation preference and native pointer input.
+The [Windows 11 ARM64 replay](../../screenshots/desktop-pane-motion/README.md#windows-11-arm64)
+checks both panes against the live system setting and verifies both directions
+of Outline selection with the pointer released outside the window.
 Drag a rectangle from blank archive space or the
 space in a row outside its icon and name. Shift-drag can start on the item
 and keeps previously selected items. Dragging the icon or filename still
