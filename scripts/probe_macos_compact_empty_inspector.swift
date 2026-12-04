@@ -138,41 +138,42 @@ var report: [String: Any] = [
 ]
 let size = CGSize(width: 900, height: 660)
 var failures: [String] = []
-for appearance in ["light", "dark"] {
-    do {
-        let preferences = output.appendingPathComponent(appearance, isDirectory: true)
-        try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
-        let settings: [String: Any] = [
-            "appearance": appearance,
-            "window": ["width": size.width, "height": size.height],
-            "pane_sizes": ["favorites": 220, "inspector": 360],
-        ]
-        try JSONSerialization.data(withJSONObject: settings).write(to: preferences.appendingPathComponent("settings.json"))
-        let application = Process()
-        application.executableURL = executable
-        application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, current in current }
-        try application.run()
-        defer {
-            if application.isRunning { application.terminate() }
-            application.waitUntilExit()
-        }
-        let (frame, _, _) = try windowFrame(for: application, size: size, display: display)
-        CGWarpMouseCursorPosition(CGPoint(x: frame.midX, y: frame.maxY + 5))
-        let wide = try waitForFrame(output.appendingPathComponent("\(appearance)-default.png"), frame: frame) {
-            $0.contains { $0.box.midX > 0.62 && $0.normalized.contains("previewsandfiledetailsappearhere") }
-        }
-        for _ in 0..<14 { press(24, flags: .maskCommand) }
-        let compact = try waitForFrame(output.appendingPathComponent("\(appearance)-compact.png"), frame: frame) {
-            $0.contains { $0.box.midX > 0.68 && $0.normalized == "noarchive" }
-        }
-        report[appearance] = [
-            "points": [frame.width, frame.height],
-            "before": wide.filter { $0.box.midX > 0.62 }.map(\.text),
-            "after": compact.filter { $0.box.midX > 0.68 }.map(\.text),
-        ]
-    } catch {
-        failures.append("\(appearance): \(error)")
+let appearance = environment["ARCFORGE_PROBE_APPEARANCE"] ?? "light"
+do {
+    let preferences = output.appendingPathComponent(appearance, isDirectory: true)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
+    let settings: [String: Any] = [
+        "appearance": appearance,
+        "window": ["width": size.width, "height": size.height],
+        "pane_sizes": ["favorites": 220, "inspector": 360],
+    ]
+    try JSONSerialization.data(withJSONObject: settings).write(to: preferences.appendingPathComponent("settings.json"))
+    let application = Process()
+    application.executableURL = executable
+    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, current in current }
+    try application.run()
+    defer {
+        if application.isRunning { application.terminate() }
+        application.waitUntilExit()
     }
+    let (frame, _, _) = try windowFrame(for: application, size: size, display: display)
+    CGWarpMouseCursorPosition(CGPoint(x: frame.midX, y: frame.maxY + 5))
+    let wide = try waitForFrame(output.appendingPathComponent("\(appearance)-default.png"), frame: frame) {
+        $0.contains { $0.box.midX > 0.62 && $0.normalized.contains("previewsandfiledetailsappearhere") }
+    }
+    for _ in 0..<14 { press(24, flags: .maskCommand) }
+    let compact = try waitForFrame(output.appendingPathComponent("\(appearance)-compact.png"), frame: frame) {
+        let hint = $0.filter { $0.box.midX > 0.78 && (0.25...0.68).contains($0.box.midY) }
+            .sorted { $0.box.midY > $1.box.midY }.map(\.normalized).joined()
+        return hint == "noarchive"
+    }
+    report[appearance] = [
+        "points": [frame.width, frame.height],
+        "before": wide.filter { $0.box.midX > 0.62 }.map(\.text),
+        "after": compact.filter { $0.box.midX > 0.68 }.map(\.text),
+    ]
+} catch {
+    failures.append("\(appearance): \(error)")
 }
 report["failures"] = failures
 try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
