@@ -136,9 +136,13 @@ Empty/unknown-field rules are the same as CSV.
 
 ## Publication and limits
 
-The default export limits are 100,000 source/output records, 128 MiB of serialized
-output and 30 seconds of cooperative elapsed work. Filter and location text each
-have a 64 KiB bound. Writes and source checks observe cancellation; an OS-blocked
+An export the user starts (the desktop's Export Listing and `arcforge-cli
+export-listing`) has no record, output, read or time limit: it reports how far
+it has come, and Stop or Ctrl+C ends it. `ListingLimits::default()` keeps
+100,000 source/output records, 128 MiB of serialized output, the default
+archive read limit for rechecking entry headers and 30 seconds for a caller
+that sets them. A script's `--max-entries`, `--max-read-bytes` and
+`--time-limit-seconds` bound `export-listing` with what the open left. Filter and location text each have a 64 KiB bound. Writes and source checks observe cancellation; an OS-blocked
 read/flush cannot be interrupted by cooperative checks.
 
 The provider validates the retained source metadata before and after streaming

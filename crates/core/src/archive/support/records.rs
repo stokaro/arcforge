@@ -940,13 +940,13 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Recognizes the signature of a standalone archive.",
+                "Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it.",
             ),
             offered(
                 O::List,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Plain and compressed headers with supported, unencrypted header codecs.",
+                "Plain and compressed headers with supported, unencrypted header codecs. An archive the user opens has no entry or header budget beyond the 128 MiB decoder cap, shows its progress and stops on Cancel; background reads keep a 2 MiB header allowance.",
             ),
             offered(
                 O::Metadata,
@@ -958,7 +958,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::ReadStream,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead.",
+                "Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview.",
             ),
             offered(
                 O::RawExtract,
@@ -977,7 +977,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Create,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication.",
+                "Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one.",
             ),
             not_offered(
                 O::Rewrite,
