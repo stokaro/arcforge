@@ -832,10 +832,19 @@ $FixtureHash = (Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLow
 $SecondArchive = Join-Path $Output 'Field Notes — Привет.zip'
 Copy-Item -LiteralPath $Fixture -Destination $SecondArchive
 
+# Earlier steps of the job run ArcForge's tests in the runner's own
+# temporary folder. A session one of them leaves there makes ArcForge ask
+# at startup whether to delete it, and that alert covers the window this
+# check drives. Give this run a temporary folder of its own; the
+# open-scroll check records what the shared folder held.
+$PrivateTemp = Join-Path ([IO.Path]::GetTempPath()) "arcforge-marquee-$PID"
+$null = New-Item -ItemType Directory -Force -Path $PrivateTemp
 $Start = [Diagnostics.ProcessStartInfo]::new($Application)
 $Start.UseShellExecute = $false
 $Start.WorkingDirectory = $Output
 $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
+$Start.Environment['TMP'] = $PrivateTemp
+$Start.Environment['TEMP'] = $PrivateTemp
 $Start.ArgumentList.Add($Fixture)
 $App = [Diagnostics.Process]::Start($Start)
 try {
@@ -880,11 +889,15 @@ try {
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
     throw
 } finally {
-    if (-not $App.HasExited -and (-not $App.CloseMainWindow() -or -not $App.WaitForExit(5000))) {
-        $App.Kill()
-        if (-not $App.WaitForExit(5000)) { throw 'The verification app did not exit.' }
+    try {
+        if (-not $App.HasExited -and (-not $App.CloseMainWindow() -or -not $App.WaitForExit(5000))) {
+            $App.Kill()
+            if (-not $App.WaitForExit(5000)) { throw 'The verification app did not exit.' }
+        }
+        $App.Dispose()
+    } finally {
+        Remove-Item -LiteralPath $PrivateTemp -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $App.Dispose()
 }
 if ($Report.MotionError) {
     throw "Windows pane motion check failed: $($Report.MotionError)"
