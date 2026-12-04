@@ -232,6 +232,7 @@ pub struct ToolbarState {
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
     pub can_open: bool,
+    pub can_open_by_path: bool,
     pub can_choose_write_limits: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
@@ -1083,6 +1084,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::Info)
                 && self.archive_selection_count() > 0,
             can_open: idle,
+            can_open_by_path: self.can_open_by_path(),
             can_choose_write_limits: self.can_choose_write_limits(),
             can_close: has_archive && idle,
             can_extract_all: can_extract
@@ -5604,7 +5606,7 @@ impl ArchiveWorkspace {
         }
         ui.menu_button("Advanced", |ui| {
             if ui
-                .add_enabled(self.can_open_by_path(), egui::Button::new("Open by path…"))
+                .add_enabled(state.can_open_by_path, egui::Button::new("Open by path…"))
                 .clicked()
             {
                 self.dispatch_command(WorkspaceCommand::OpenByPath, ui.ctx());
