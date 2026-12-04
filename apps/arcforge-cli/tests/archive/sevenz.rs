@@ -402,3 +402,32 @@ fn a_7z_opens_by_its_format_and_inside_a_tar() {
         assert_eq!(checked["data"]["report"]["outcome"], "verified", "{choice}");
     }
 }
+
+/// A 7z the user creates has no entry count or header allowance beyond
+/// what an open the user starts reads back: names whose header is over
+/// the 2 MiB a background open allows are written, verified and listed.
+#[test]
+fn a_7z_with_a_header_over_the_background_allowance_is_created_and_reopened() {
+    const FILES: usize = 6_000;
+    let fixture = Fixture::new();
+    let docs = fixture.0.join("a".repeat(100));
+    fs::create_dir(&docs).unwrap();
+    for index in 0..FILES {
+        fs::write(docs.join(format!("{index:05}-{}.txt", "b".repeat(120))), []).unwrap();
+    }
+    let path = fixture.0.join("names.7z");
+    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["create", "--format", "7z", "--json", "--output"])
+        .arg(&path)
+        .arg("--")
+        .arg(&docs)
+        .output()
+        .unwrap();
+    let report = success(output);
+    assert_eq!(report["data"]["report"]["files"], FILES);
+    let listed = success(cli("list", &path, &["--json"]));
+    assert_eq!(
+        listed["data"]["entries"].as_array().unwrap().len(),
+        FILES + 1
+    );
+}

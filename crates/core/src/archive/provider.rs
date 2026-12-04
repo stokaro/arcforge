@@ -864,7 +864,7 @@ impl ArchiveSession for SourceState {
     fn check_conversion_output(
         &self,
         edits: ArchiveEdits<'_>,
-        deadline: Instant,
+        deadline: Option<Instant>,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
         rewrite::check_conversion_output(self, edits, deadline, cancel)

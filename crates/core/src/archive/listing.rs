@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, EntryAccess, EntryId, EntryKind, NameState,
+    CancellationToken, EntryAccess, EntryId, EntryKind, NameState, WorkProgress, WorkProgressSink,
 };
 
 pub const LISTING_SCHEMA_VERSION: u32 = 1;
@@ -302,14 +302,35 @@ impl ListingRequest {
 pub struct ListingLimits {
     pub max_entries: usize,
     pub max_output_bytes: u64,
+    /// Bytes the export may read to recheck the entry headers.
+    pub max_read_bytes: u64,
     pub operation_timeout: Duration,
 }
 
+impl ListingLimits {
+    /// Limits for an export the user started, watches and can cancel, from
+    /// the desktop's Export Listing and `arcforge-cli export-listing`: no
+    /// entry, output size or time limit. The listing streams to its file,
+    /// so memory grows only with the opened listing.
+    pub fn user_started() -> Self {
+        Self {
+            max_entries: usize::MAX,
+            max_output_bytes: u64::MAX,
+            max_read_bytes: u64::MAX,
+            operation_timeout: Duration::MAX,
+        }
+    }
+}
+
+/// The short budget the export had before it became user-started work. No
+/// caller uses it for work the user starts; explicit limits remain for
+/// scripts and tests.
 impl Default for ListingLimits {
     fn default() -> Self {
         Self {
             max_entries: 100_000,
             max_output_bytes: 128 * 1024 * 1024,
+            max_read_bytes: ArchiveLimits::default().max_read_bytes,
             operation_timeout: Duration::from_secs(30),
         }
     }
@@ -366,6 +387,26 @@ pub fn write_listing(
     cancel: &CancellationToken,
     sink: &mut dyn Write,
 ) -> Result<ListingReport, ArchiveError> {
+    write_listing_with_progress(
+        snapshot,
+        request,
+        format,
+        limits,
+        cancel,
+        &WorkProgressSink::default(),
+        sink,
+    )
+}
+
+fn write_listing_with_progress(
+    snapshot: &ArchiveSnapshot,
+    request: &ListingRequest,
+    format: ListingFormat,
+    limits: &ListingLimits,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+    sink: &mut dyn Write,
+) -> Result<ListingReport, ArchiveError> {
     snapshot.require(ArchiveCapability::Info)?;
     let mut writer = ListingWriter {
         sink,
@@ -416,7 +457,7 @@ pub fn write_listing(
         .iter()
         .map(|entry| (entry.id, entry))
         .collect();
-    verify_metadata(snapshot, limits, cancel, writer.started)?;
+    verify_metadata(snapshot, limits, cancel, progress, writer.started)?;
     let mut hash = Sha256::new();
     for value in [
         &snapshot.metadata_revision,
@@ -460,8 +501,9 @@ pub fn write_listing(
         manifest[index] = value.into();
     }
     writer.row(&manifest.iter().map(String::as_str).collect::<Vec<_>>())?;
-    for id in &request.entry_ids {
+    for (index, id) in request.entry_ids.iter().enumerate() {
         writer.check()?;
+        progress.entry(index, request.entry_ids.len());
         let entry = entries[id];
         let props = entry_properties(snapshot, entry);
         let mut row = vec![String::new(); COLUMNS.len()];
@@ -494,7 +536,7 @@ pub fn write_listing(
         writer.row(&row.iter().map(String::as_str).collect::<Vec<_>>())?;
     }
     writer.check()?;
-    verify_metadata(snapshot, limits, cancel, writer.started)?;
+    verify_metadata(snapshot, limits, cancel, progress, writer.started)?;
     Ok(ListingReport {
         schema_version: LISTING_SCHEMA_VERSION,
         snapshot_id: snapshot.id.clone(),
@@ -594,6 +636,30 @@ pub fn export_listing(
     limits: &ListingLimits,
     cancel: &CancellationToken,
 ) -> Result<ListingReport, ArchiveError> {
+    export_listing_with_progress(
+        snapshot,
+        request,
+        format,
+        destination,
+        limits,
+        cancel,
+        &WorkProgressSink::default(),
+    )
+}
+
+/// [`export_listing`], reporting how far it has come: the checks that the
+/// source is unchanged, and the entries written. A failed or canceled
+/// export leaves no file: the private stage is removed and nothing is
+/// published.
+pub fn export_listing_with_progress(
+    snapshot: &ArchiveSnapshot,
+    request: &ListingRequest,
+    format: ListingFormat,
+    destination: &Path,
+    limits: &ListingLimits,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<ListingReport, ArchiveError> {
     export_listing_inner(
         snapshot,
         request,
@@ -601,10 +667,12 @@ pub fn export_listing(
         destination,
         limits,
         cancel,
+        progress,
         || {},
     )
 }
 
+#[allow(clippy::too_many_arguments)] // Tests add a hook for the publication boundary.
 pub(super) fn export_listing_inner(
     snapshot: &ArchiveSnapshot,
     request: &ListingRequest,
@@ -612,10 +680,11 @@ pub(super) fn export_listing_inner(
     destination: &Path,
     limits: &ListingLimits,
     cancel: &CancellationToken,
+    progress: &WorkProgressSink,
     before_publish: impl FnOnce(),
 ) -> Result<ListingReport, ArchiveError> {
     let started = Instant::now();
-    verify_metadata(snapshot, limits, cancel, started)?;
+    verify_metadata(snapshot, limits, cancel, progress, started)?;
     let target = DestinationParent::open_file(
         destination,
         "choose a new listing filename under an existing parent",
@@ -643,7 +712,7 @@ pub(super) fn export_listing_inner(
         .checked_sub(started.elapsed())
         .ok_or_else(|| ArchiveError::LimitExceeded("listing timeout".into()))?;
     let mut writer = BufWriter::with_capacity(64 * 1024, file);
-    let report = write_listing(
+    let report = write_listing_with_progress(
         snapshot,
         request,
         format,
@@ -652,6 +721,7 @@ pub(super) fn export_listing_inner(
             ..limits.clone()
         },
         cancel,
+        progress,
         &mut writer,
     )?;
     writer.flush()?;
@@ -659,7 +729,7 @@ pub(super) fn export_listing_inner(
     drop(writer);
     before_publish();
     // Recheck after flush, immediately before the one-way publication boundary.
-    verify_metadata(snapshot, limits, cancel, started)?;
+    verify_metadata(snapshot, limits, cancel, progress, started)?;
     stage.verify()?;
     let mut read_options = OpenOptions::new();
     read_options.read(true).follow(FollowSymlinks::No);
@@ -743,10 +813,13 @@ impl Drop for ListingLocation<'_> {
     }
 }
 
+/// Read the listing again to check that the source has not changed. This is
+/// part of the export, so only the export's own limits bound it.
 fn verify_metadata(
     snapshot: &ArchiveSnapshot,
     limits: &ListingLimits,
     cancel: &CancellationToken,
+    progress: &WorkProgressSink,
     started: Instant,
 ) -> Result<(), ArchiveError> {
     cancel.check()?;
@@ -754,10 +827,13 @@ fn verify_metadata(
         .operation_timeout
         .checked_sub(started.elapsed())
         .ok_or_else(|| ArchiveError::LimitExceeded("listing timeout".into()))?;
+    progress.report(WorkProgress::verifying());
     snapshot.session.verify_metadata(
         &ArchiveLimits {
+            max_entries: u64::try_from(limits.max_entries).unwrap_or(u64::MAX),
+            max_read_bytes: limits.max_read_bytes,
             operation_timeout: remaining,
-            ..ArchiveLimits::default()
+            ..ArchiveLimits::user_started()
         },
         cancel,
     )

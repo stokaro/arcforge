@@ -20,11 +20,23 @@ pub fn many_entries_name(index: u32) -> String {
 /// local bytes. A ZIP64 end record follows when the count needs one.
 /// Returns the size of the central directory.
 pub fn write_many_entries(path: &Path, count: u32, comment_len: u16) -> io::Result<u64> {
+    write_named_entries(path, count, comment_len, many_entries_name)
+}
+
+/// [`write_many_entries`] with entry `index` named `name(index)`, which
+/// must be ASCII and unique.
+#[allow(dead_code)] // Each test crate that includes this file uses a part.
+pub fn write_named_entries(
+    path: &Path,
+    count: u32,
+    comment_len: u16,
+    name: impl Fn(u32) -> String,
+) -> io::Result<u64> {
     let mut file = BufWriter::with_capacity(1 << 20, File::create(path)?);
     let mut offsets = Vec::with_capacity(count as usize);
     let mut offset = 0_u64;
     for index in 0..count {
-        let name = many_entries_name(index);
+        let name = name(index);
         offsets.push(offset);
         file.write_all(&0x0403_4b50_u32.to_le_bytes())?;
         file.write_all(&10_u16.to_le_bytes())?; // version needed
@@ -45,7 +57,7 @@ pub fn write_many_entries(path: &Path, count: u32, comment_len: u16) -> io::Resu
     let comment = vec![b'c'; usize::from(comment_len)];
     let mut directory_size = 0_u64;
     for (index, local_offset) in offsets.into_iter().enumerate() {
-        let name = many_entries_name(index as u32);
+        let name = name(index as u32);
         file.write_all(&0x0201_4b50_u32.to_le_bytes())?;
         file.write_all(&0x031e_u16.to_le_bytes())?; // made by Unix, 3.0
         file.write_all(&10_u16.to_le_bytes())?;

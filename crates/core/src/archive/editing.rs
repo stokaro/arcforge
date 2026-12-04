@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use super::extraction::{portable_collision_key, validate_portable_path};
 use super::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, EntryId, EntryKind, ExtractionLimits, FilenameEncoding, NameProvenance,
-    NameResolution, NameState, StagedFiles, StagedInput, Utf8Conversions,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
+    EntryKind, ExtractionLimits, FilenameEncoding, NameProvenance, NameResolution, NameState,
+    StagedFiles, StagedInput, Utf8Conversions,
 };
 
 pub type Renames = BTreeMap<EntryId, Arc<str>>;
@@ -619,7 +619,6 @@ pub fn plan_rename_with_edits(
     );
     let old_prefix = format!("{old_path}/");
     let mut renamed = Renames::new();
-    let mut bytes = 0_usize;
     for entry in &snapshot.entries {
         cancel.check()?;
         if removed.contains(&entry.id) {
@@ -646,7 +645,7 @@ pub fn plan_rename_with_edits(
             continue;
         };
         require_renamable(entry)?;
-        charge_names(&mut bytes, proposed.len())?;
+        check_staged_length(entry.id, &proposed)?;
         renamed.insert(entry.id, Arc::from(proposed));
     }
     // Staged files inside a renamed folder follow it.
@@ -817,7 +816,6 @@ pub fn plan_move(
     };
     let mut renamed = Renames::new();
     let mut found = BTreeMap::<&str, EntryId>::new();
-    let mut bytes = 0_usize;
     for entry in &snapshot.entries {
         cancel.check()?;
         if removed.contains(&entry.id) {
@@ -846,7 +844,7 @@ pub fn plan_move(
             continue;
         };
         require_renamable(entry)?;
-        charge_names(&mut bytes, proposed.len())?;
+        check_staged_length(entry.id, &proposed)?;
         renamed.insert(entry.id, Arc::from(proposed));
     }
     // A selected folder may exist only as a staged new folder or through
@@ -1053,7 +1051,6 @@ pub(super) fn validate_names(
             .map(|(&id, _)| id)
     };
     let mut new_nodes = BTreeMap::<String, NewNode<'_>>::new();
-    let mut names_bytes = 0_usize;
     let mut node_bytes = 0_usize;
     let mut node_count = 0_usize;
     for &id in edits.renamed.keys().chain(
@@ -1083,7 +1080,6 @@ pub(super) fn validate_names(
             snapshot.session.check_rename(id, name)?;
         }
         let path = checked_destination(entry, name, &limits)?;
-        charge_names(&mut names_bytes, name.len())?;
         let outside_plan = !reserved.is_empty() && !reserved_folders.planned.contains_key(&id);
         for (prefix, leaf) in prefixes(path) {
             cancel.check()?;
@@ -1288,7 +1284,6 @@ pub fn plan_copy(
     }
     let limits = ExtractionLimits::default();
     let mut plan = CopyPlan::default();
-    let mut bytes = 0_usize;
     // A copy of an entry with a staged replacement copies the replacement,
     // as the document shows it; any other copy is checked as the save
     // writes it.
@@ -1330,7 +1325,6 @@ pub fn plan_copy(
             copied_folders.insert(path, (new_prefix, false));
             continue;
         }
-        charge_names(&mut bytes, new.len())?;
         let new: Arc<str> = Arc::from(new);
         if let Some(id) = id.or_else(|| edits.files.copied.get(path).copied()) {
             stage(&mut plan, new.clone(), id)?;
@@ -1365,7 +1359,7 @@ pub fn plan_copy(
                 continue;
             };
             require_copyable(entry)?;
-            charge_names(&mut bytes, copy.len())?;
+            check_staged_length(entry.id, &copy)?;
             stage(&mut plan, Arc::from(copy), entry.id)?;
         }
         for folder in edits.new_folders {
@@ -1462,13 +1456,17 @@ fn checked_destination<'a>(
     Ok(path)
 }
 
-fn charge_names(bytes: &mut usize, added: usize) -> Result<(), ArchiveError> {
-    *bytes = bytes
-        .checked_add(added)
-        .filter(|total| *total as u64 <= ArchiveLimits::default().max_metadata_bytes)
-        .ok_or_else(|| {
-            ArchiveError::LimitExceeded("staged names exceed the metadata limit".into())
-        })?;
+/// Refuse a staged name longer than a portable path before it is kept, so
+/// the names one edit stages take at most a path's length for each entry
+/// of the opened listing, however many entries the edit renames. The path
+/// rules check the rest of the name with the other staged names.
+fn check_staged_length(id: EntryId, name: &str) -> Result<(), ArchiveError> {
+    if name.strip_suffix('/').unwrap_or(name).len() > ExtractionLimits::default().max_path_bytes {
+        return Err(ArchiveError::UnsafeEntryPath {
+            entry_id: id,
+            reason: "empty path or path exceeds the extraction length limit".into(),
+        });
+    }
     Ok(())
 }
 

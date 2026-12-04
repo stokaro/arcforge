@@ -314,7 +314,7 @@ pub(super) fn preview_rewrite(
         &ArchiveLimits {
             max_read_bytes: limits.max_read_bytes,
             operation_timeout: limits.operation_timeout,
-            ..ArchiveLimits::default()
+            ..ArchiveLimits::user_started()
         },
         cancel,
     )?;
@@ -341,7 +341,7 @@ fn rewrite_attempt(
     let read_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes,
         operation_timeout: limits.operation_timeout,
-        ..ArchiveLimits::default()
+        ..ArchiveLimits::user_started()
     };
     let mut reader = match cancel
         .check()
@@ -1527,12 +1527,12 @@ fn raw_verification_choice() -> FilenameChoice {
 pub(super) fn check_conversion_output(
     source: &SourceState,
     edits: ArchiveEdits<'_>,
-    deadline: Instant,
+    deadline: Option<Instant>,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     let check = || {
         cancel.check()?;
-        if Instant::now() >= deadline {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             return Err(ArchiveError::LimitExceeded(
                 "UTF-8 conversion preflight time".into(),
             ));

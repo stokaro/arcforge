@@ -38,6 +38,7 @@ pub mod support;
 pub mod tar;
 pub mod temporary;
 mod utf8;
+mod work_progress;
 mod zip_metadata;
 
 #[cfg(test)]
@@ -97,6 +98,7 @@ pub use source::{
     Detection, Interpretation, OpenRequest, SourceLocation, TraversalBudget, TraversalLimits,
 };
 pub use utf8::*;
+pub use work_progress::{WorkPhase, WorkProgress, WorkProgressSink};
 pub use zip_metadata::{
     ZipInputMetadata, ZipInputPermissions, ZipInputTime, ZipReplacementMetadata,
     ZipReplacementPermissions,

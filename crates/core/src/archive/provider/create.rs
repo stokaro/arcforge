@@ -483,16 +483,10 @@ pub(in crate::archive) fn check_zip_creation(
             "new ZIP entry count would require ZIP64".into(),
         ));
     }
-    // Both headers carry the name, a timestamp and at most three wide
-    // fields. Leave room for the end records as well.
-    let mut metadata = 98_u64;
-    let max_metadata = ArchiveLimits::default().max_metadata_bytes;
-    for (path, input) in inputs.staged() {
+    // The headers' size has no limit of its own: they hold the planned
+    // names, which the input plan and the write profile's entry limit bound.
+    for (_, input) in inputs.staged() {
         cancel.check()?;
-        metadata = metadata.saturating_add((path.len() as u64).saturating_mul(2) + 142);
-        if metadata > max_metadata {
-            return Err(ArchiveError::LimitExceeded("new ZIP metadata bytes".into()));
-        }
         if input.size > limits.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded("new ZIP entry size".into()));
         }

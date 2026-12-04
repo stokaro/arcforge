@@ -20,9 +20,9 @@ use super::super::{
 };
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, CancellationToken, FilenamePolicy,
-    HEADER_MEMORY_KIB, MetadataAction, MetadataField, MetadataOperation, MetadataPolicy,
-    MetadataRule, MetadataRuleGroup, MetadataScope, ProviderSource, SevenZipProvider, header_error,
-    open_source,
+    MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
+    MetadataRuleGroup, MetadataScope, ProviderSource, SevenZipProvider, USER_HEADER_MEMORY_KIB,
+    header_error, open_source,
 };
 
 pub const SEVENZ_LEVELS: RangeInclusive<u8> = 0..=9;
@@ -132,22 +132,23 @@ pub(in crate::archive) fn check_creation(
             "none of the selected inputs can be added; review the input plan".into(),
         ));
     }
-    let archive_limits = ArchiveLimits::default();
-    if summary.added as u64 > limits.max_entries.min(archive_limits.max_entries)
-        || summary.bytes > limits.max_total_bytes
-    {
+    // Only the write limits bound the entries and bytes: with
+    // `StreamLimits::user_started` a 7z takes any number of them.
+    if summary.added as u64 > limits.max_entries || summary.bytes > limits.max_total_bytes {
         return Err(ArchiveError::LimitExceeded(
             "7z creation entries or bytes".into(),
         ));
     }
 
-    // The writer collects its header in memory. Allow space for each name
-    // and conservatively account for its entry, block, dates and checksums.
+    // The writer collects its header in memory, and the archive must open
+    // again when the user opens it. Allow space for each name and
+    // conservatively account for its entry, block, dates and checksums,
+    // within the header allowance of an open the user starts.
     let mut header_bytes = 128_usize;
     for (name, input) in inputs.staged() {
         cancel.check()?;
         header_bytes = header_bytes.saturating_add(128 + name.encode_utf16().count() * 2);
-        if header_bytes > HEADER_MEMORY_KIB * 1024 || input.size > limits.max_entry_bytes {
+        if header_bytes > USER_HEADER_MEMORY_KIB * 1024 || input.size > limits.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded(
                 "7z creation metadata or entry size".into(),
             ));

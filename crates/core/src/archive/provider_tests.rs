@@ -33,6 +33,7 @@ mod replacement;
 mod rewrite_metadata;
 mod sevenz;
 mod user_started;
+mod user_started_work;
 #[cfg(windows)]
 mod windows_inputs;
 
@@ -2711,6 +2712,7 @@ fn listing_failures_never_publish_or_overwrite_a_destination() {
         &output,
         &ListingLimits::default(),
         &cancelled,
+        &WorkProgressSink::default(),
         || cancelled.cancel(),
     );
     assert_eq!(result.unwrap_err(), ArchiveError::Cancelled);
@@ -2723,6 +2725,7 @@ fn listing_failures_never_publish_or_overwrite_a_destination() {
         &output,
         &ListingLimits::default(),
         &cancel,
+        &WorkProgressSink::default(),
         || fs::write(&output, b"other writer").unwrap(),
     );
     assert!(matches!(result, Err(ArchiveError::DestinationExists(_))));
@@ -2736,6 +2739,7 @@ fn listing_failures_never_publish_or_overwrite_a_destination() {
         &output,
         &ListingLimits::default(),
         &cancel,
+        &WorkProgressSink::default(),
         || fs::write(&fixture.path, b"changed source").unwrap(),
     );
     assert!(matches!(result, Err(ArchiveError::SourceChanged)));
@@ -2760,6 +2764,7 @@ fn listing_rejects_replaced_staging_file_and_existing_links() {
         &output,
         &ListingLimits::default(),
         &CancellationToken::new(),
+        &WorkProgressSink::default(),
         || {
             let stage = fs::read_dir(&fixture.directory)
                 .unwrap()

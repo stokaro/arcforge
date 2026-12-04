@@ -466,7 +466,7 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     fn check_conversion_output(
         &self,
         _edits: ArchiveEdits<'_>,
-        _deadline: Instant,
+        _deadline: Option<Instant>,
         _cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
         Err(unavailable(ArchiveCapability::ConvertFilenames))

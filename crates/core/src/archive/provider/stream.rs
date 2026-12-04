@@ -47,7 +47,7 @@ pub(super) fn begin_zip_stream<'a>(
     let read_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes,
         operation_timeout: limits.operation_timeout,
-        ..ArchiveLimits::default()
+        ..ArchiveLimits::user_started()
     };
     let mut reader = open_source_reader(source, &read_limits, cancel)?;
     verify_source(&mut reader, source)?;
