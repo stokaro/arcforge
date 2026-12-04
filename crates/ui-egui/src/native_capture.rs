@@ -12,8 +12,10 @@ mod new_archive;
 mod passwords;
 mod rar;
 mod rar_edit;
+mod temporary;
 
 pub use passwords::ReadyPassword;
+pub use temporary::{CopyEdit, ReadyTemporaryAlert};
 
 use super::lifecycle::{Decision, Transition};
 use super::{
@@ -167,6 +169,12 @@ pub enum Scene {
     /// the Info tab: it says the archive is self-extracting and where it
     /// starts.
     SfxArchiveInfo,
+    /// Quitting with one of scene 10's copies changed in another app asks
+    /// whether to keep it; the observer cancels, which cancels quitting.
+    ChangedCopyQuestion,
+    /// A session that ended without cleaning up left a changed copy, and
+    /// the startup scan offers it; the observer cancels.
+    RecoveryAlert,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -260,6 +268,8 @@ impl Scene {
         Self::RarSavedCopy,
         Self::FilesSidebarArchives,
         Self::SfxArchiveInfo,
+        Self::ChangedCopyQuestion,
+        Self::RecoveryAlert,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -349,6 +359,8 @@ impl Scene {
             Self::RarSavedCopy => "78-rar-saved-copy",
             Self::FilesSidebarArchives => "79-files-sidebar-archives",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
+            Self::ChangedCopyQuestion => "83-changed-copy-question",
+            Self::RecoveryAlert => "84-recovery-alert",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -402,6 +414,8 @@ impl Scene {
                 | Self::EncryptedOpenPassword
                 | Self::WrongPasswordRetry
                 | Self::RarSaveReview
+                | Self::ChangedCopyQuestion
+                | Self::RecoveryAlert
         )
     }
 
@@ -461,6 +475,7 @@ pub enum ReadyScene {
     Empty,
     OpenFailure(ReadyOpenFailure),
     Password(ReadyPassword),
+    TemporaryAlert(ReadyTemporaryAlert),
     ScannedInfo(ReadyScannedInfo),
     TestFailure(ReadyTestFailure),
     WriteLimits(ReadyInputAlert),
@@ -1052,6 +1067,11 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_creation_alert())
             .or_else(|| self.capture_write_limits_alert())
             .or_else(|| self.capture_reset_settings_alert())
+            .or_else(|| {
+                self.temporary
+                    .shown_alert(self.appearance)
+                    .map(|shown| shown.alert)
+            })
     }
 
     fn capture_add_alert(&self) -> Option<super::NativeAlert> {
@@ -1464,7 +1484,7 @@ impl ArchiveWorkspace {
         if !self.filesystem_favorites_ready() {
             return Ok(None);
         }
-        if !self.capture_password_closed(scene)? {
+        if !self.capture_password_closed(scene)? || !self.capture_temporary_closed(scene)? {
             return Ok(None);
         }
         match scene {
@@ -1600,6 +1620,8 @@ impl ArchiveWorkspace {
             Scene::FilesSidebarArchives => {
                 return self.prepare_files_sidebar_capture(context, saved_copy);
             }
+            Scene::ChangedCopyQuestion => return self.prepare_changed_copy_capture(),
+            Scene::RecoveryAlert => return self.prepare_recovery_capture(context),
             _ => {}
         }
         // The open-failure alert closes before the next scene starts.

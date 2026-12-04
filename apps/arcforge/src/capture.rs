@@ -859,6 +859,9 @@ impl Session {
                     Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {
                         AlertAnswer::Button(1)
                     }
+                    // Keep…, Cancel, Delete and Recover…, Cancel, Discard:
+                    // Cancel keeps the copies.
+                    Scene::ChangedCopyQuestion | Scene::RecoveryAlert => AlertAnswer::Button(1),
                     _ => AlertAnswer::Button(1),
                 };
                 metadata["capture_api"] =
@@ -1609,6 +1612,26 @@ fn scene_metadata(
             });
             value["workspace_status"] = json!(failure.status);
             value["workspace_error"] = json!(failure.error);
+        }
+        ReadyScene::TemporaryAlert(alert) => {
+            value["archive_open"] = json!(true);
+            value["native_picker_pending"] = json!(false);
+            value["archive_name"] = json!(alert.archive_name);
+            value["temporary_alert"] = json!({
+                "file_name": alert.file_name,
+                "question": alert.question,
+                "detail": alert.detail,
+                "actions": alert.actions,
+                "kind": alert.kind,
+                "destructive": alert.destructive,
+                "copies": alert.copies,
+                "quitting": alert.quitting,
+                "held_copies": alert.held_copies,
+                "unchanged_copy_removed": alert.unchanged_copy_removed,
+                "abandoned_session": alert.abandoned_session,
+            });
+            value["workspace_status"] = json!(alert.status);
+            value["workspace_error"] = json!(alert.error);
         }
         ReadyScene::Password(prompt) => {
             value["archive_open"] = json!(false);

@@ -553,3 +553,184 @@ fn a_copy_another_app_holds_open_is_reported_and_asked_about_when_quitting() {
     assert_eq!(workspace.temporary.blocked(), 0);
     drop(held);
 }
+
+/// An alert that stays on screen until the test answers it.
+#[cfg(feature = "native-capture")]
+struct Held(Arc<Mutex<Option<NativeAlertAnswer>>>);
+
+#[cfg(feature = "native-capture")]
+impl std::future::Future for Held {
+    type Output = NativeAlertAnswer;
+
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<NativeAlertAnswer> {
+        self.0
+            .lock()
+            .unwrap()
+            .take()
+            .map_or(std::task::Poll::Pending, std::task::Poll::Ready)
+    }
+}
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn capture_scenes_83_and_84_ask_about_a_changed_copy_and_offer_an_ended_session() {
+    use crate::filesystem::FilesystemBrowser;
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Documents/Handbook.txt", b"Handbook\n"),
+            (b"Field Notes/Data/readings.csv", b"time,depth\n09:00,4.2\n"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    workspace.filesystem =
+        Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap());
+    workspace.filesystem_initialized = true;
+    // Scene 10 opened the same file twice.
+    let document = workspace.document.clone().unwrap();
+    let opener = Arc::new(Opener::default());
+    for _ in 0..2 {
+        workspace.submit_open_file(
+            document.clone(),
+            0,
+            open_file::Handoff::Application(opener.clone(), editor()),
+            "Opening…",
+            &context,
+        );
+        finish_job(&mut workspace);
+    }
+    let [first, second] = workspace.temporary.copies() else {
+        panic!("scene 10 leaves two copies: {:?}", workspace.error);
+    };
+    let (unchanged, changed) = (first.path().to_path_buf(), second.path().to_path_buf());
+    let original = fs::read(&changed).unwrap();
+
+    let answer = Arc::new(Mutex::new(None));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (slot, recorder) = (answer.clone(), asked.clone());
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorder.lock().unwrap().push(alert.question.clone());
+        Box::pin(Held(slot.clone()))
+    }));
+    let saved_copy = fixture.directory.join("unused.zip");
+    let mut frame = 0;
+    let mut ready = |workspace: &mut ArchiveWorkspace, scene: Scene| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            native_workspace_frame(
+                &context,
+                workspace,
+                egui::vec2(1280.0, 800.0),
+                frame,
+                Vec::new(),
+            );
+            frame += 1;
+            let prepared = workspace
+                .prepare_native_capture(scene, &context, &saved_copy)
+                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
+            if let Some(prepared) = prepared {
+                return prepared;
+            }
+            workspace.service_native_picker(&NoNativeParent, &context);
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{} did not become ready",
+                scene.name()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+
+    // Scene 83: quitting removes the unchanged copy and asks about the
+    // changed one.
+    let ReadyScene::TemporaryAlert(question) = ready(&mut workspace, Scene::ChangedCopyQuestion)
+    else {
+        panic!("scene 83 must report its alert");
+    };
+    assert_eq!(question.archive_name, "fixture.zip");
+    assert_eq!(question.file_name, "Handbook.txt");
+    assert_eq!(
+        question.question,
+        "Do you want to keep the changes made to “Handbook.txt”?"
+    );
+    assert!(
+        question.detail.starts_with(
+            "It was opened from “fixture.zip” and changed in another app. ArcForge deletes its temporary copies when it quits."
+        ),
+        "{}",
+        question.detail
+    );
+    assert_eq!(question.actions, ["Keep…", "Delete"]);
+    assert_eq!((question.kind, question.destructive), ("warning", Some(1)));
+    assert_eq!((question.copies, question.held_copies), (1, 0));
+    assert!(question.quitting && question.unchanged_copy_removed);
+    assert!(question.abandoned_session.is_none() && question.error.is_none());
+    assert!(!unchanged.exists());
+    assert!(
+        fs::read(&changed)
+            .unwrap()
+            .ends_with(b"Edited in another app.\n")
+    );
+    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+
+    // Scene 84 starts once Cancel kept the copy and the capture undid its
+    // edit; the scan finds the session the capture left.
+    let ReadyScene::TemporaryAlert(recovery) = ready(&mut workspace, Scene::RecoveryAlert) else {
+        panic!("scene 84 must report its alert");
+    };
+    assert_eq!(fs::read(&changed).unwrap(), original);
+    let [kept] = workspace.temporary.copies() else {
+        panic!("Cancel keeps the changed copy");
+    };
+    assert_eq!(
+        kept.state().unwrap(),
+        arcforge_core::archive::temporary::CopyState::Unmodified
+    );
+    assert_eq!(recovery.archive_name, "fixture.zip");
+    assert_eq!(recovery.file_name, "readings.csv");
+    assert_eq!(
+        recovery.question,
+        "Do you want to recover 1 file from a session that ended unexpectedly?"
+    );
+    assert!(
+        recovery
+            .detail
+            .contains("“readings.csv” from “fixture.zip”"),
+        "{}",
+        recovery.detail
+    );
+    assert_eq!(recovery.actions, ["Recover…", "Discard"]);
+    assert_eq!((recovery.kind, recovery.destructive), ("warning", Some(1)));
+    assert_eq!((recovery.copies, recovery.held_copies), (1, 1));
+    assert!(!recovery.quitting && recovery.error.is_none());
+    let ended = fixture
+        .directory
+        .join("sessions")
+        .join(recovery.abandoned_session.as_deref().unwrap());
+    assert!(ended.is_dir());
+    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+
+    // The next scene starts once the capture deleted that session.
+    let ReadyScene::Empty = ready(&mut workspace, Scene::Empty) else {
+        panic!("the empty window follows");
+    };
+    assert!(!ended.exists());
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [question.question.clone(), recovery.question.clone()]
+    );
+    // Quitting now removes the restored copy without a question.
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    assert!(workspace.temporary.exit_done());
+    assert!(!changed.exists());
+    assert_eq!(asked.lock().unwrap().len(), 2);
+}

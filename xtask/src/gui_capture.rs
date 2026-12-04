@@ -109,13 +109,16 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("78-rar-saved-copy", None),
     ("79-files-sidebar-archives", None),
     ("80-sfx-archive-info", None),
+    ("83-changed-copy-question", None),
+    ("84-recovery-alert", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
 const PROCESS_DEADLINE: Duration = Duration::from_secs(300);
 
 /// Scenes whose subject is a native alert: unsaved changes, a file that
-/// did not open, a test that found damage, or a password prompt.
+/// did not open, a test that found damage, a password prompt, or a
+/// question about temporary copies.
 pub(super) fn alert_scene(scene: &str) -> bool {
     matches!(
         scene,
@@ -140,7 +143,15 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "74-encrypted-open-alert"
             | "76-rar-save-review"
             | "81-wrong-password-retry"
+            | "83-changed-copy-question"
+            | "84-recovery-alert"
     )
+}
+
+/// Scenes whose subject is an alert about temporary copies (#39): the
+/// question before a changed copy is deleted, and the recovery offer.
+pub(super) fn temporary_scene(scene: &str) -> bool {
+    matches!(scene, "83-changed-copy-question" | "84-recovery-alert")
 }
 
 /// Scenes whose subject is the platform's password prompt for the RAR
@@ -166,6 +177,11 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
 const TEMPORARY_HANDBOOK: &str = "entry/Documents/Handbook.txt";
+/// What scene 83 appends to a copy of Handbook.txt, as another app saving
+/// it would.
+const COPY_EDIT: &[u8] = b"\nEdited in another app.\n";
+/// The copy in the session scene 84 leaves, as a crashed process would.
+const RECOVERED_COPY: &str = "entry/Field Notes/Data/readings.csv";
 const CP850_FIXTURE: &str = "workspace-cp850.zip";
 /// The demo archive cut off before its central directory, as an interrupted
 /// download leaves it, for the open-failure alert of scene 45.
@@ -698,6 +714,10 @@ fn capture(
                     return Err("the Save review did not have a private stage while open".into());
                 }
                 recorded["private_staging_observed"] = json!(true);
+            }
+            if temporary_scene(scene) {
+                recorded["temporary_copies"] =
+                    verify_temporary_scene(&temporary, &opened_copies, scene, &observed)?;
             }
             if alert_scene(scene) {
                 let mut alert = if cfg!(target_os = "macos") {
@@ -1308,18 +1328,91 @@ fn capture(
     Ok(())
 }
 
+/// The copy folders of every ArcForge session in the capture's temporary
+/// folder: `copy-*` in `session-*` in the recovery root, which is
+/// `arcforge-<uid>` on macOS and Linux and `arcforge-sessions` on Windows.
 fn temporary_open_copies(temporary: &Path) -> Result<Vec<PathBuf>> {
+    let folders = |parent: &Path, prefix: &[u8]| -> Result<Vec<PathBuf>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(parent)? {
+            let entry = entry?;
+            if entry.file_name().as_encoded_bytes().starts_with(prefix)
+                && entry.file_type()?.is_dir()
+            {
+                found.push(entry.path());
+            }
+        }
+        Ok(found)
+    };
     let mut copies = Vec::new();
-    for entry in fs::read_dir(temporary)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name != NEIGHBOR_TEMP_DIRECTORY && name.as_encoded_bytes().starts_with(b"arcforge-open-")
+    for root in folders(temporary, b"arcforge-")? {
+        let name = root.file_name().unwrap_or_default().as_encoded_bytes();
+        let user = name.strip_prefix(b"arcforge-").unwrap_or_default();
+        if name != b"arcforge-sessions" && (user.is_empty() || !user.iter().all(u8::is_ascii_digit))
         {
-            copies.push(entry.path());
+            continue;
+        }
+        for session in folders(&root, b"session-")? {
+            copies.extend(folders(&session, b"copy-")?);
         }
     }
     copies.sort_unstable();
     Ok(copies)
+}
+
+/// What scenes 83 and 84 leave on disk while their alert is open. Quitting
+/// in scene 83 removed scene 10's unchanged copy at once, and the changed
+/// one waits for the answer. In scene 84 the session the capture left holds
+/// its changed copy, next to scene 83's copy, which is unchanged again.
+fn verify_temporary_scene(
+    temporary: &Path,
+    opened: &[PathBuf],
+    scene: &str,
+    observed: &Value,
+) -> Result<Value> {
+    let copies = temporary_open_copies(temporary)?;
+    let edited = |file: &Path| -> Result<bool> { Ok(fs::read(file)?.ends_with(COPY_EDIT)) };
+    if scene == "83-changed-copy-question" {
+        match copies.as_slice() {
+            [changed] if opened.contains(changed) && edited(&changed.join(TEMPORARY_HANDBOOK))? => {
+                return Ok(json!({
+                    "unchanged_copy_removed_when_quitting": true,
+                    "changed_copy_kept_while_asking": true,
+                }));
+            }
+            _ => {
+                return Err(format!(
+                    "quitting should leave only scene 10's changed copy, found {copies:?}"
+                )
+                .into());
+            }
+        }
+    }
+    let session = observed["temporary_alert"]["abandoned_session"]
+        .as_str()
+        .ok_or("scene 84 names no ended session")?;
+    let (left, kept): (Vec<_>, Vec<_>) = copies.iter().partition(|copy| {
+        copy.parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == session)
+    });
+    match (left.as_slice(), kept.as_slice()) {
+        ([left], [kept])
+            if opened.contains(kept)
+                && !edited(&kept.join(TEMPORARY_HANDBOOK))?
+                && edited(&left.join(RECOVERED_COPY))? =>
+        {
+            Ok(json!({
+                "abandoned_session": session,
+                "abandoned_changed_copy_present": true,
+                "scene_83_copy_restored_and_kept": true,
+            }))
+        }
+        _ => Err(format!(
+            "scene 84 should find the ended session's changed copy and scene 83's copy, found {copies:?}"
+        )
+        .into()),
+    }
 }
 
 fn valid_source(value: &Value, scene: &str) -> bool {
@@ -2551,6 +2644,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if password_scene(scene) {
         return validate_password_state(value, scene);
     }
+    if temporary_scene(scene) {
+        return validate_temporary_alert_state(value, scene);
+    }
     if scene == "76-rar-save-review" {
         return validate_rar_edit_state(value, scene);
     }
@@ -3229,6 +3325,57 @@ fn validate_password_state(value: &Value, scene: &str) -> Result<()> {
         Ok(())
     } else {
         Err(format!("{scene} did not present the expected password prompt").into())
+    }
+}
+
+/// Scene 83 changes one of scene 10's copies of Handbook.txt, as another
+/// app would, and quits: the alert asks whether to keep the changes, and
+/// the unchanged copy is already gone. Scene 84 leaves a session folder
+/// with a changed copy of scene 80's readings.csv, and the startup scan
+/// offers it. Both alerts end with Cancel, which the observer chooses.
+fn validate_temporary_alert_state(value: &Value, scene: &str) -> Result<()> {
+    let alert = &value["temporary_alert"];
+    let detail = alert["detail"].as_str().unwrap_or_default();
+    let valid = if scene == "83-changed-copy-question" {
+        value["archive_name"] == "workspace-demo.zip"
+            && alert["file_name"] == "Handbook.txt"
+            && alert["question"] == "Do you want to keep the changes made to “Handbook.txt”?"
+            && detail.starts_with(
+                "It was opened from “workspace-demo.zip” and changed in another app. ArcForge deletes its temporary copies when it quits.",
+            )
+            && detail.ends_with("Keep moves the file to a place you choose; the archive is not changed.")
+            && alert["actions"] == json!(["Keep…", "Delete"])
+            && alert["quitting"] == true
+            && alert["held_copies"] == 0
+            && alert["unchanged_copy_removed"] == true
+            && alert["abandoned_session"].is_null()
+    } else {
+        value["archive_name"] == SFX_FIXTURE
+            && alert["file_name"] == "readings.csv"
+            && alert["question"]
+                == "Do you want to recover 1 file from a session that ended unexpectedly?"
+            && detail.contains(&format!("“readings.csv” from “{SFX_FIXTURE}”"))
+            && detail.ends_with("Recover moves them to a folder you choose. Discard deletes them.")
+            && alert["actions"] == json!(["Recover…", "Discard"])
+            && alert["quitting"] == false
+            // Scene 83's copy, unchanged again, which the window keeps.
+            && alert["held_copies"] == 1
+            && alert["abandoned_session"].as_str().is_some_and(|name| {
+                name.strip_prefix("session-").is_some_and(|id| {
+                    id.len() == 32 && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                })
+            })
+    };
+    if valid
+        && value["archive_open"] == true
+        && alert["kind"] == "warning"
+        && alert["destructive"] == 1
+        && alert["copies"] == 1
+        && value["workspace_error"].is_null()
+    {
+        Ok(())
+    } else {
+        Err(format!("{scene} did not present the expected alert about temporary copies").into())
     }
 }
 
@@ -4115,6 +4262,8 @@ fn capture_mac_window(
                 | "46-test-damaged-alert"
                 | "74-encrypted-open-alert"
                 | "81-wrong-password-retry"
+                | "83-changed-copy-question"
+                | "84-recovery-alert"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "19-filename-group-preview"
@@ -5494,6 +5643,161 @@ mod tests {
         let mut failure = asked.clone();
         failure["open_failure"] = json!({"question": "“locked.rar” is encrypted."});
         assert!(validate_alert_state(&failure, "74-encrypted-open-alert").is_err());
+    }
+
+    fn temporary_alert_scenes() -> [(&'static str, Value); 2] {
+        let mut question = scene();
+        question["scene"] = json!("83-changed-copy-question");
+        question["archive_name"] = json!("workspace-demo.zip");
+        question["temporary_alert"] = json!({
+            "file_name": "Handbook.txt",
+            "question": "Do you want to keep the changes made to “Handbook.txt”?",
+            "detail": "It was opened from “workspace-demo.zip” and changed in another app. ArcForge deletes its temporary copies when it quits. Keep moves the file to a place you choose; the archive is not changed.",
+            "actions": ["Keep…", "Delete"],
+            "kind": "warning",
+            "destructive": 1,
+            "copies": 1,
+            "quitting": true,
+            "held_copies": 0,
+            "unchanged_copy_removed": true,
+            "abandoned_session": null,
+        });
+        question["workspace_error"] = json!(null);
+        let mut recovery = scene();
+        recovery["scene"] = json!("84-recovery-alert");
+        recovery["archive_name"] = json!(SFX_FIXTURE);
+        recovery["temporary_alert"] = json!({
+            "file_name": "readings.csv",
+            "question": "Do you want to recover 1 file from a session that ended unexpectedly?",
+            "detail": format!("ArcForge ended before it could remove these temporary copies, which were changed in another app or are the only copy left:\n\n“readings.csv” from “{SFX_FIXTURE}”\n\nRecover moves them to a folder you choose. Discard deletes them."),
+            "actions": ["Recover…", "Discard"],
+            "kind": "warning",
+            "destructive": 1,
+            "copies": 1,
+            "quitting": false,
+            "held_copies": 1,
+            "unchanged_copy_removed": false,
+            "abandoned_session": format!("session-{}", "0123456789abcdef".repeat(2)),
+        });
+        recovery["workspace_error"] = json!(null);
+        [
+            ("83-changed-copy-question", question),
+            ("84-recovery-alert", recovery),
+        ]
+    }
+
+    #[test]
+    fn the_temporary_copy_scenes_ask_about_a_changed_copy_and_offer_an_ended_session() {
+        let scenes = temporary_alert_scenes();
+        for (scene, value) in &scenes {
+            assert!(alert_scene(scene) && temporary_scene(scene) && !password_scene(scene));
+            assert!(SCENES.iter().any(|(name, _)| name == scene));
+            assert_eq!(expected_theme(scene), "light");
+            assert!(validate_alert_state(value, scene).is_ok(), "{scene}");
+            for (pointer, invalid_value) in [
+                ("/archive_open", json!(false)),
+                ("/archive_name", json!("locked.rar")),
+                (
+                    "/temporary_alert/question",
+                    json!("Do you want to keep it?"),
+                ),
+                ("/temporary_alert/actions", json!(["Keep…"])),
+                ("/temporary_alert/kind", json!("question")),
+                ("/temporary_alert/destructive", json!(null)),
+                ("/temporary_alert/copies", json!(2)),
+                ("/temporary_alert/quitting", json!(scene.starts_with("84"))),
+                ("/temporary_alert/held_copies", json!(2)),
+                ("/workspace_error", json!("could not ask")),
+            ] {
+                let mut invalid = value.clone();
+                *invalid.pointer_mut(pointer).unwrap() = invalid_value;
+                assert!(
+                    validate_alert_state(&invalid, scene).is_err(),
+                    "{scene}: {pointer}"
+                );
+            }
+        }
+        let [(_, question), (_, recovery)] = scenes;
+        // Each scene's alert belongs to that scene only.
+        assert!(validate_alert_state(&recovery, "83-changed-copy-question").is_err());
+        assert!(validate_alert_state(&question, "84-recovery-alert").is_err());
+        let mut kept = question.clone();
+        kept["temporary_alert"]["unchanged_copy_removed"] = json!(false);
+        assert!(validate_alert_state(&kept, "83-changed-copy-question").is_err());
+        let mut unnamed = recovery.clone();
+        unnamed["temporary_alert"]["abandoned_session"] = json!("session-../../home");
+        assert!(validate_alert_state(&unnamed, "84-recovery-alert").is_err());
+    }
+
+    #[test]
+    fn the_copy_folders_are_found_in_every_session_of_the_recovery_root() {
+        let temporary =
+            std::env::temp_dir().join(format!("arcforge-copy-folders-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temporary);
+        let root = temporary.join(if cfg!(windows) {
+            "arcforge-sessions"
+        } else {
+            "arcforge-501"
+        });
+        let ours = root.join("session-aa");
+        let ended = root.join("session-bb");
+        let first = ours.join("copy-1");
+        let second = ours.join("copy-2");
+        for copy in [&first, &second] {
+            let file = copy.join(TEMPORARY_HANDBOOK);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"Handbook\n").unwrap();
+        }
+        // Not copies: the neighbor, an unrelated prefix, a session's
+        // records and private folders, and a spool beside the root.
+        fs::create_dir_all(
+            temporary
+                .join(NEIGHBOR_TEMP_DIRECTORY)
+                .join("session-cc/copy-1"),
+        )
+        .unwrap();
+        fs::create_dir_all(temporary.join("arcforge-other/session-dd/copy-1")).unwrap();
+        fs::create_dir_all(ours.join("work-1")).unwrap();
+        fs::write(ours.join("session.json"), b"{}").unwrap();
+        fs::create_dir_all(temporary.join("arcforge-spool-0123")).unwrap();
+        assert_eq!(
+            temporary_open_copies(&temporary).unwrap(),
+            [first.clone(), second.clone()]
+        );
+        let opened = [first.clone(), second.clone()];
+
+        // Scene 83: only the changed copy is left while the alert is open.
+        fs::remove_dir_all(&first).unwrap();
+        let handbook = second.join(TEMPORARY_HANDBOOK);
+        fs::write(&handbook, [&b"Handbook\n"[..], COPY_EDIT].concat()).unwrap();
+        let observed = json!({});
+        assert!(
+            verify_temporary_scene(&temporary, &opened, "83-changed-copy-question", &observed)
+                .is_ok()
+        );
+        fs::write(&handbook, b"Handbook\n").unwrap();
+        assert!(
+            verify_temporary_scene(&temporary, &opened, "83-changed-copy-question", &observed)
+                .is_err(),
+            "the copy asked about is changed"
+        );
+
+        // Scene 84: the ended session holds its changed copy.
+        let recovered = ended.join("copy-1").join(RECOVERED_COPY);
+        fs::create_dir_all(recovered.parent().unwrap()).unwrap();
+        fs::write(&recovered, [&b"time,depth\n"[..], COPY_EDIT].concat()).unwrap();
+        let observed = json!({"temporary_alert": {"abandoned_session": "session-bb"}});
+        assert!(
+            verify_temporary_scene(&temporary, &opened, "84-recovery-alert", &observed).is_ok()
+        );
+        let wrong = json!({"temporary_alert": {"abandoned_session": "session-aa"}});
+        assert!(verify_temporary_scene(&temporary, &opened, "84-recovery-alert", &wrong).is_err());
+        fs::write(&handbook, [&b"Handbook\n"[..], COPY_EDIT].concat()).unwrap();
+        assert!(
+            verify_temporary_scene(&temporary, &opened, "84-recovery-alert", &observed).is_err(),
+            "scene 83's edit was undone"
+        );
+        fs::remove_dir_all(&temporary).unwrap();
     }
 
     #[test]

@@ -257,8 +257,8 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
 
 /// The buttons the scene's alert shows, left to right: the password
 /// prompt's OK and Cancel, the open-failure alert's actions then Cancel,
-/// the test alert's actions then OK, or the unsaved-changes alert's
-/// choices.
+/// the test alert's actions then OK, an alert about temporary copies'
+/// actions then Cancel, or the unsaved-changes alert's choices.
 fn alert_buttons(observed: &Value) -> Vec<String> {
     let listed = |actions: &Vec<Value>, last: &'static str| {
         actions
@@ -290,6 +290,9 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["test_failure"]["actions"].as_array() {
         return listed(actions, "OK");
     }
+    if let Some(actions) = observed["temporary_alert"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     match observed["open_failure"]["actions"].as_array() {
         Some(actions) => listed(actions, "Cancel"),
         None => ["Save", "Don't Save", "Cancel"].map(str::to_owned).to_vec(),
@@ -309,7 +312,8 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["add_review"]["question"] == title
                 || value["save_review"]["question"] == title
                 || value["zip_write_limits"]["question"] == title
-                || value["new_archive_review"]["question"] == title))
+                || value["new_archive_review"]["question"] == title
+                || value["temporary_alert"]["question"] == title))
 }
 
 fn validate_report(
@@ -770,6 +774,24 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn an_alert_about_temporary_copies_ends_with_cancel_and_may_be_titled_by_its_question() {
+        let observed = json!({"temporary_alert": {
+            "question": "Do you want to keep the changes made to “Handbook.txt”?",
+            "actions": ["Keep…", "Delete"],
+        }});
+        assert_eq!(alert_buttons(&observed), ["Keep…", "Delete", "Cancel"]);
+        assert!(alert_title(&observed, "ArcForge"));
+        assert_eq!(
+            alert_title(
+                &observed,
+                "Do you want to keep the changes made to “Handbook.txt”?"
+            ),
+            cfg!(target_os = "linux")
+        );
+        assert!(!alert_title(&observed, "Do you want to keep it?"));
     }
 
     #[test]

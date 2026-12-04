@@ -627,6 +627,15 @@ pub struct ArchiveWorkspace {
     capture_password_scene: Option<native_capture::Scene>,
     #[cfg(feature = "native-capture")]
     capture_password_request: Option<password_prompt::PasswordRequest>,
+    /// Scene 83 or 84 has asked its alert about temporary copies; the next
+    /// scene starts once it is canceled and the capture has undone scene
+    /// 83's edit or deleted scene 84's ended session.
+    #[cfg(feature = "native-capture")]
+    capture_temporary_scene: Option<native_capture::Scene>,
+    #[cfg(feature = "native-capture")]
+    capture_copy_edit: Option<native_capture::CopyEdit>,
+    #[cfg(feature = "native-capture")]
+    capture_crashed_session: Option<String>,
     /// Scene 75 has opened the RAR it edits.
     #[cfg(feature = "native-capture")]
     capture_rar_edit_open_requested: bool,
@@ -906,6 +915,12 @@ impl ArchiveWorkspace {
             capture_password_scene: None,
             #[cfg(feature = "native-capture")]
             capture_password_request: None,
+            #[cfg(feature = "native-capture")]
+            capture_temporary_scene: None,
+            #[cfg(feature = "native-capture")]
+            capture_copy_edit: None,
+            #[cfg(feature = "native-capture")]
+            capture_crashed_session: None,
             #[cfg(feature = "native-capture")]
             capture_rar_edit_open_requested: false,
             #[cfg(feature = "native-capture")]

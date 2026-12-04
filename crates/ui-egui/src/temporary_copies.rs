@@ -1148,6 +1148,63 @@ impl ArchiveWorkspace {
     }
 }
 
+/// One of this module's alerts as it was presented, for the native
+/// capture.
+#[cfg(feature = "native-capture")]
+pub(super) struct ShownAlert {
+    pub(super) alert: NativeAlert,
+    /// The recovery alert, not a question about this window's copies.
+    pub(super) recovery: bool,
+    /// The copies it asks about or offers.
+    pub(super) copies: usize,
+}
+
+#[cfg(any(test, feature = "native-capture"))]
+impl TemporaryWork {
+    /// Nothing runs, waits for an answer or is on screen.
+    pub(super) fn settled(&self) -> bool {
+        self.running == 0
+            && self.on_screen.is_none()
+            && self.questions.is_empty()
+            && self.recovery.is_none()
+    }
+}
+
+#[cfg(feature = "native-capture")]
+impl TemporaryWork {
+    /// The alert on screen, rebuilt as it was presented.
+    pub(super) fn shown_alert(
+        &self,
+        appearance: arcforge_core::settings::Appearance,
+    ) -> Option<ShownAlert> {
+        let Some(OnScreen::Alert { prompt, .. }) = &self.on_screen else {
+            return None;
+        };
+        Some(match prompt {
+            Prompt::Question(question) => ShownAlert {
+                alert: question.alert(appearance),
+                recovery: false,
+                copies: question.copies.len(),
+            },
+            Prompt::Blocked => ShownAlert {
+                alert: blocked_alert(&self.blocked, appearance),
+                recovery: false,
+                copies: self.blocked.len(),
+            },
+            Prompt::Recovery(recovery) => ShownAlert {
+                alert: recovery_alert(recovery, appearance),
+                recovery: true,
+                copies: recovery.copies().count(),
+            },
+        })
+    }
+
+    /// Quitting has started and waits for the copies.
+    pub(super) fn quitting(&self) -> bool {
+        self.exit != Exit::Idle
+    }
+}
+
 #[cfg(test)]
 impl TemporaryWork {
     /// Use `root` instead of the shared test root.
@@ -1158,14 +1215,6 @@ impl TemporaryWork {
 
     pub(super) fn exit_done(&self) -> bool {
         self.exit == Exit::Done
-    }
-
-    /// Nothing runs, waits for an answer or is on screen.
-    pub(super) fn settled(&self) -> bool {
-        self.running == 0
-            && self.on_screen.is_none()
-            && self.questions.is_empty()
-            && self.recovery.is_none()
     }
 
     #[cfg(windows)]
