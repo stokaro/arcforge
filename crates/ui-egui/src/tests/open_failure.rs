@@ -875,3 +875,223 @@ fn a_missing_volume_is_chosen_in_the_open_panel_and_the_set_opens() {
     assert!(state.can_extract_all);
     assert!(!state.can_delete && !state.can_rename && !state.can_save_as);
 }
+
+/// Open `path` in a new workspace that can show files, and return the
+/// workspace and the alert it asks.
+fn open_failing(path: &Path, context: &egui::Context) -> (ArchiveWorkspace, crate::NativeAlert) {
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.set_applications(Arc::new(Apps::default()));
+    workspace.open(path.to_owned(), context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_none(), "{}", path.display());
+    let alert = workspace
+        .open_failure_alert()
+        .unwrap_or_else(|| panic!("an alert for {}", path.display()));
+    (workspace, alert)
+}
+
+fn file_names(folder: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Each file of a split ZIP says it is one, as the CLI's exit code 7
+/// does, and offers only Show in Finder: no Scan for Entries, which would
+/// read one file as a damaged ZIP, and no Open in Default App (#84).
+#[test]
+fn a_split_zip_says_what_it_is_and_offers_only_show() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("split");
+    fs::create_dir(&folder).unwrap();
+    let mut bytes = stored_zip_entries(&[(b"a.txt", b"first"), (b"b.txt", b"second")]);
+    let end = bytes
+        .windows(4)
+        .rposition(|window| window == b"PK\x05\x06")
+        .unwrap();
+    bytes[end + 4..end + 8].copy_from_slice(&[1, 0, 1, 0]);
+    let cut = bytes.len() / 2;
+    fs::write(
+        folder.join("Notes.z01"),
+        [b"PK\x07\x08".as_slice(), &bytes[..cut]].concat(),
+    )
+    .unwrap();
+    fs::write(folder.join("Notes.zip"), &bytes[cut..]).unwrap();
+    for name in ["Notes.z01", "Notes.zip"] {
+        let (_, alert) = open_failing(&folder.join(name), &context);
+        assert_eq!(
+            alert.question,
+            format!("“{name}” is part of a split ZIP archive, which ArcForge cannot open yet.")
+        );
+        assert!(alert.detail.contains("(#491)"), "{}", alert.detail);
+        assert_eq!(labels(&alert), [FailureAction::Reveal.label()], "{name}");
+        assert!(!alert.loses_data);
+    }
+    assert_eq!(file_names(&folder), ["Notes.z01", "Notes.zip"]);
+}
+
+/// The sets with recovery volumes that RAR 6.24 wrote, in `folder`.
+fn recovery_sets(folder: &Path) {
+    let text = include_str!("../../../../tests/fixtures/rar-recovery-volumes.hex");
+    let mut files: Vec<(String, String)> = Vec::new();
+    for line in text.lines() {
+        if line.contains('.') {
+            files.push((line.to_owned(), String::new()));
+        } else if let Some((_, hex)) = files.last_mut() {
+            hex.push_str(line.trim());
+        }
+    }
+    for (name, hex) in files {
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+            .collect();
+        fs::write(folder.join(name), bytes).unwrap();
+    }
+}
+
+/// A RAR recovery volume says it is one and offers only Show in Finder;
+/// a set missing a volume asks for it with Choose File… although recovery
+/// volumes sit beside it, as the CLI exits 7 and 17 (#84).
+#[test]
+fn a_recovery_volume_says_what_it_is_and_a_missing_volume_is_still_asked_for() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("set");
+    fs::create_dir(&folder).unwrap();
+    recovery_sets(&folder);
+    for name in ["rev3.part1.rev", "rev5.part2.rev"] {
+        let (_, alert) = open_failing(&folder.join(name), &context);
+        assert_eq!(
+            alert.question,
+            format!("“{name}” is a RAR recovery volume, not an archive.")
+        );
+        assert!(alert.detail.contains("(#83)"), "{}", alert.detail);
+        assert_eq!(labels(&alert), [FailureAction::Reveal.label()], "{name}");
+    }
+    fs::remove_file(folder.join("rev5.part2.rar")).unwrap();
+    let (_, alert) = open_failing(&folder.join("rev5.part1.rar"), &context);
+    assert_eq!(
+        alert.question,
+        "“rev5.part1.rar” needs its volume 2, which is missing."
+    );
+    assert!(
+        alert.detail.contains("“rev5.part2.rar”"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(
+        labels(&alert),
+        [
+            FailureAction::ChooseFile.label(),
+            FailureAction::Reveal.label()
+        ]
+    );
+    assert!(!folder.join("rev5.part2.rar").exists());
+}
+
+/// The alert for one volume of a RAR set read from inside another file,
+/// which the CLI reports for `--inner` with exit code 7. The desktop opens
+/// an entry as an archive only with the nested documents of #54, so the
+/// failure is given here as the worker would report it.
+#[test]
+fn a_volume_inside_another_file_says_a_set_opens_from_its_own_files() {
+    use arcforge_core::archive::{ArchiveError, UnsupportedLayout};
+    let path = Path::new("multivol.part1.rar");
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.set_applications(Arc::new(Apps::default()));
+    workspace.open_failure = Some(Pending::Ask(Box::new(
+        crate::open_failure::OpenFailed::new(
+            path,
+            &ArchiveError::UnsupportedLayout(UnsupportedLayout::EnclosedRarVolume),
+        ),
+    )));
+    let alert = workspace.open_failure_alert().expect("an alert");
+    assert_eq!(
+        alert.question,
+        "“multivol.part1.rar” holds one volume of a RAR volume set."
+    );
+    assert!(
+        alert.detail.contains("Extract the volumes into one folder"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(labels(&alert), [FailureAction::Reveal.label()]);
+}
+
+/// A numbered byte split missing a part asks for it by name, as the CLI
+/// exits 17; Choose File… opens the platform's open panel for that part,
+/// and the file chosen there opens the joined archive (#84).
+#[test]
+fn a_missing_part_of_a_byte_split_is_chosen_in_the_open_panel() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("split");
+    let elsewhere = fixture.directory.join("elsewhere");
+    fs::create_dir(&folder).unwrap();
+    fs::create_dir(&elsewhere).unwrap();
+    let mut state = 0x1234_5679_u32;
+    let noise: Vec<u8> = (0..30_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    let bytes = stored_zip_entries(&[(b"payload.bin", &noise), (b"note.txt", b"kept")]);
+    let parts: Vec<PathBuf> = bytes
+        .chunks(bytes.len().div_ceil(3))
+        .enumerate()
+        .map(|(index, chunk)| {
+            let path = folder.join(format!("Notes.zip.{:03}", index + 1));
+            fs::write(&path, chunk).unwrap();
+            path
+        })
+        .collect();
+    let moved = elsewhere.join("second.bin");
+    fs::rename(&parts[1], &moved).unwrap();
+
+    let (mut workspace, alert) = open_failing(&parts[0], &context);
+    assert_eq!(
+        alert.question,
+        "“Notes.zip.001” needs its volume 2, which is missing."
+    );
+    assert!(alert.detail.contains("“Notes.zip.002”"), "{}", alert.detail);
+    assert_eq!(
+        labels(&alert),
+        [
+            FailureAction::ChooseFile.label(),
+            FailureAction::Reveal.label()
+        ]
+    );
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Choose File… is offered");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::ChooseFile), &context);
+    assert_eq!(
+        workspace.native_picker_request,
+        Some(crate::NativePickerPurpose::Sidecar)
+    );
+    let choice = workspace.sidecar_choice.clone().expect("the panel's part");
+    assert_eq!(choice.native, "Notes.zip.002");
+    assert_eq!(choice.path.parent(), Some(folder.as_path()));
+    workspace.native_picker_request = None;
+    workspace.sidecar_chosen(Some(moved), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().expect("the split opened");
+    let names: Vec<_> = document
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["payload.bin", "note.txt"]);
+    assert_eq!(file_names(&folder), ["Notes.zip.001", "Notes.zip.003"]);
+}
