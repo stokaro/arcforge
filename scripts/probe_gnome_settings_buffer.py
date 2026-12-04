@@ -71,7 +71,17 @@ def run(app, fixture, output, appearance, mode, report):
             xdotool("key", "--clearmodifiers", "ctrl+comma")
             settings = wait("Settings focus", lambda: focused("ArcForge Settings"))
             report["settings"] = settings
+            def configured():
+                trace_text = trace.read_text(errors="replace")
+                return any(
+                    "ARC_SETTINGS resize event" in line and "height: 833" in line
+                    for line in trace_text.splitlines()
+                )
+
+            wait("the compositor's reduced Settings height", configured)
             capture(output, "02-settings-open")
+            xdotool("key", "Tab")
+            capture(output, "03-settings-with-keyboard-focus")
             events = trace.read_text(errors="replace")
             report["commits"] = commits(events, settings["surface"])
             report["diagnostics"] = [line for line in events.splitlines() if line.startswith("ARC_SETTINGS ")]
@@ -79,7 +89,7 @@ def run(app, fixture, output, appearance, mode, report):
             latest = report["commits"][-1]
             assert latest["destination"] and latest["buffer"], latest
             # This replay is deliberately 1× at the compositor, independently of app zoom.
-            report["buffer_matches_destination"] = latest["buffer"] == latest["destination"]
+            report["buffer_matches_destination"] = latest["buffer"] == latest["destination"] == [1200, 833]
             xdotool("key", "--clearmodifiers", "Escape")
             wait("workspace focus after closing Settings", lambda: focused(fixture.name))
             report["restored_workspace_focus"] = True
@@ -97,7 +107,7 @@ def main():
     output.mkdir()
     report = {"source": source, "appearance": appearance, "ui_zoom": 2.4, "scenes": {}}
     try:
-        for mode in ("observe", "resize-before-paint"):
+        for mode in ("observe", "paint-on-child-redraw"):
             scene = report["scenes"][mode] = {}
             try:
                 run(app, fixture, output / mode, appearance, mode, scene)
@@ -107,7 +117,8 @@ def main():
         report["archive_unchanged"] = original == fixture.read_bytes()
         (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
     assert report["archive_unchanged"]
-    assert all(scene.get("restored_workspace_focus") for scene in report["scenes"].values()), report
+    candidate = report["scenes"]["paint-on-child-redraw"]
+    assert candidate.get("buffer_matches_destination") and candidate.get("restored_workspace_focus"), report
 
 
 if __name__ == "__main__":

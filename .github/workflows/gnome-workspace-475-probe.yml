@@ -55,7 +55,7 @@ jobs:
             '{source_commit:$source, source_dirty:true, profile:"debug", binary_sha256:$digest}' \
             > "$output/build-info.json"
           printf 'WORKSPACE_APP=%s/target/debug/arcforge\n' "$PWD" >> "$GITHUB_ENV"
-      - name: Compare Settings buffer commits before and after the drawing-time resize
+      - name: Compare Settings buffer commits and focus with child-driven repaint
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted

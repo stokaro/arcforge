@@ -21,25 +21,38 @@ source = source[:index] + '''            if std::env::var_os("ARCFORGE_PROBE_SET
 ''' + source[index:]
 begin = source.index("fn render_immediate_viewport(")
 index = source.index("    egui_glow::painter::clear(", begin)
-source = source[:index] + '''    let probe_settings = viewport.builder.title.as_deref() == Some("ArcForge Settings")
-        && std::env::var_os("ARCFORGE_PROBE_SETTINGS_BUFFER").is_some();
-    if probe_settings {
+source = source[:index] + '''    if viewport.builder.title.as_deref() == Some("ArcForge Settings") {
         eprintln!(
             "ARC_SETTINGS paint {screen_size_in_pixels:?}, surface {:?}×{:?}",
             gl_surface.width(),
             gl_surface.height(),
         );
-        if std::env::var("ARCFORGE_PROBE_SETTINGS_BUFFER").as_deref() == Ok("resize-before-paint")
-            && let [Some(width), Some(height)] = screen_size_in_pixels.map(NonZeroU32::new)
-        {
-            gl_surface.resize(current_gl_context, width, height);
-            eprintln!(
-                "ARC_SETTINGS resize before paint {width}×{height}, surface {:?}×{:?}",
-                gl_surface.width(),
-                gl_surface.height(),
-            );
-        }
     }
 
 ''' + source[index:]
+begin = source.index("        let (raw_input, viewport_ui_cb, is_visible, show_ui)")
+start = source.rindex("        {\n            let glutin = self.glutin.borrow();", 0, begin)
+source = source[:start] + '''        let parent = {
+            let glutin = self.glutin.borrow();
+            let viewport = &glutin.viewports[&viewport_id];
+            if viewport.viewport_ui_cb.is_none() && viewport_id != ViewportId::ROOT {
+                let Some(window) = glutin.window_opt(viewport.ids.parent) else {
+                    return Ok(EventResult::Wait);
+                };
+                Some(window.id())
+            } else {
+                None
+            }
+        };
+        if let Some(parent) = parent {
+            if std::env::var("ARCFORGE_PROBE_SETTINGS_BUFFER").as_deref() == Ok("paint-on-child-redraw")
+                && mode == PassMode::Full
+            {
+                eprintln!("ARC_SETTINGS render parent on child redraw {window_id:?}");
+                return self.run_ui_and_paint(event_loop, parent, mode);
+            }
+            return Ok(EventResult::RepaintNext(parent));
+        }
+
+''' + source[begin:]
 path.write_text(source)
