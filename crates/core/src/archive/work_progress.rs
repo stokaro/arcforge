@@ -1,7 +1,7 @@
 //! How far work the user started over an opened archive has come: a
-//! filename review, a UTF-8 conversion check, a listing export or a cleanup
-//! review. The user waits for it and can cancel it, so it has no entry or
-//! time limit and reports its progress instead.
+//! filename review, a UTF-8 conversion check, a listing export, a cleanup
+//! review or a save. The user waits for it and can cancel it, so it has no
+//! entry or time limit of its own and reports its progress instead.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -21,6 +21,13 @@ pub enum WorkPhase {
     Verifying,
     /// Going through the entries.
     Entries,
+    /// A save checking the entries it keeps before it writes anything.
+    Checking,
+    /// A save writing its entries to a private stage beside the
+    /// destination.
+    Writing,
+    /// A save reading the stage it wrote back and checking each entry.
+    CheckingWritten,
 }
 
 /// One progress report. `done` starts again at each phase.
@@ -31,22 +38,29 @@ pub struct WorkProgress {
     pub done: u64,
     /// The entries this phase goes through; zero while verifying.
     pub total: u64,
+    /// Bytes written to the stage while writing, or the bytes of the
+    /// entries checked while checking it; zero in the other phases. A
+    /// writer that does not report its bytes as it goes, such as rars for a
+    /// RAR 5 archive, leaves them at zero until it has written the stage.
+    pub bytes: u64,
 }
 
 impl WorkProgress {
     pub fn verifying() -> Self {
-        Self {
-            phase: WorkPhase::Verifying,
-            done: 0,
-            total: 0,
-        }
+        Self::step(WorkPhase::Verifying, 0, 0, 0)
     }
 
     pub fn entries(done: u64, total: u64) -> Self {
+        Self::step(WorkPhase::Entries, done, total, 0)
+    }
+
+    /// A report of `phase` with `done` of `total` entries and `bytes`.
+    pub fn step(phase: WorkPhase, done: u64, total: u64, bytes: u64) -> Self {
         Self {
-            phase: WorkPhase::Entries,
+            phase,
             done,
             total,
+            bytes,
         }
     }
 }
@@ -95,6 +109,14 @@ impl WorkProgressSink {
     pub(super) fn entry(&self, index: usize, total: usize) {
         if self.0.is_some() {
             self.report(WorkProgress::entries(index as u64, total as u64));
+        }
+    }
+
+    /// Report a step of `phase`, without building the report when nothing
+    /// receives it.
+    pub(super) fn step(&self, phase: WorkPhase, done: u64, total: u64, bytes: u64) {
+        if self.0.is_some() {
+            self.report(WorkProgress::step(phase, done, total, bytes));
         }
     }
 }

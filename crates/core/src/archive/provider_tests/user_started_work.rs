@@ -254,7 +254,8 @@ fn renaming_the_top_folder_of_a_large_archive_saves_with_large_archives() {
     // The review the desktop shows before it publishes lists every entry,
     // more than the 32 MiB its rows were once limited to.
     let reviewed = std::cell::Cell::new(0);
-    let saved = save_archive_reviewed(
+    let (sink, seen) = recording();
+    let saved = save_archive_reviewed_with_progress(
         &snapshot,
         edits,
         SaveTarget::NewFile(&output),
@@ -264,9 +265,43 @@ fn renaming_the_top_folder_of_a_large_archive_saves_with_large_archives() {
             reviewed.set(preview.entries.len());
             Ok(RewriteReviewDecision::Proceed)
         },
+        &sink,
     )
     .unwrap();
     assert_eq!(reviewed.get(), COUNT as usize);
+    // The save reports its steps in order, each over every entry, and how
+    // many entries and bytes it has written and checked.
+    let seen = seen.lock().unwrap();
+    let phases: Vec<_> =
+        seen.iter()
+            .map(|sample| sample.phase)
+            .fold(Vec::new(), |mut phases, phase| {
+                if phases.last() != Some(&phase) {
+                    phases.push(phase);
+                }
+                phases
+            });
+    assert_eq!(
+        phases,
+        [
+            WorkPhase::Checking,
+            WorkPhase::Writing,
+            WorkPhase::CheckingWritten
+        ]
+    );
+    assert!(
+        seen.iter()
+            .all(|sample| sample.total == u64::from(COUNT) && sample.done <= sample.total)
+    );
+    assert!(
+        seen.iter().any(|sample| sample.phase == WorkPhase::Writing
+            && sample.done > 0
+            && sample.bytes > 0)
+    );
+    assert!(
+        seen.iter()
+            .any(|sample| sample.phase == WorkPhase::CheckingWritten && sample.done > 0)
+    );
     assert_eq!(saved.report.entries_renamed, COUNT as usize);
     assert_eq!(saved.snapshot.entries.len(), COUNT as usize);
     assert_eq!(
@@ -365,6 +400,29 @@ fn canceling_user_started_work_leaves_the_source_the_destination_and_no_temporar
         assert!(matches!(saved, Err(ArchiveError::Cancelled)), "{saved:?}");
         assert_eq!(fs::read(&file.path).unwrap(), original);
         assert_eq!(left_in(&file.directory), ["fixture.zip"]);
+        // Stop at each step the save reports: while it checks the entries
+        // it keeps, while it writes them and while it reads them back.
+        for phase in [
+            WorkPhase::Checking,
+            WorkPhase::Writing,
+            WorkPhase::CheckingWritten,
+        ] {
+            let cancel = CancellationToken::new();
+            let saved = save_archive_with_progress(
+                &snapshot,
+                edits,
+                target,
+                &large,
+                &cancel,
+                &cancel_at(phase, &cancel),
+            );
+            assert!(
+                matches!(saved, Err(ArchiveError::Cancelled)),
+                "{phase:?}: {saved:?}"
+            );
+            assert_eq!(fs::read(&file.path).unwrap(), original, "{phase:?}");
+            assert_eq!(left_in(&file.directory), ["fixture.zip"], "{phase:?}");
+        }
         for delay in [0, 2, 10, 50] {
             let cancel = CancellationToken::new();
             let canceler = {

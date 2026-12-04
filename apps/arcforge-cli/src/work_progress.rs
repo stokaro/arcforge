@@ -1,6 +1,6 @@
 //! Progress of user-started work over an opened archive (a filename
-//! review, a UTF-8 conversion check, a listing export or a cleanup review),
-//! on stderr when it is a terminal.
+//! review, a UTF-8 conversion check, a listing export, a cleanup review or
+//! a save), on stderr when it is a terminal.
 
 use std::io::{self, IsTerminal, Write};
 use std::sync::Arc;
@@ -73,9 +73,22 @@ impl Drop for WorkLine {
 }
 
 fn status(action: &str, sample: &WorkProgress) -> String {
+    let (done, total) = (sample.done, sample.total);
     match sample.phase {
         WorkPhase::Verifying => format!("{action}… verifying entry headers"),
-        WorkPhase::Entries => format!("{action}… {} of {} entries", sample.done, sample.total),
+        WorkPhase::Entries => format!("{action}… {done} of {total} entries"),
+        WorkPhase::Checking => format!("{action}… checking {done} of {total} entries"),
+        // A writer that reports its bytes only at the end shows none.
+        WorkPhase::Writing if sample.bytes == 0 => {
+            format!("{action}… writing {done} of {total} entries")
+        }
+        WorkPhase::Writing => format!(
+            "{action}… writing {done} of {total} entries, {:.1} MiB",
+            sample.bytes as f64 / (1024.0 * 1024.0)
+        ),
+        WorkPhase::CheckingWritten => {
+            format!("{action}… verifying {done} of {total} written entries")
+        }
     }
 }
 
@@ -92,6 +105,27 @@ mod tests {
         assert_eq!(
             status("Checking filenames", &WorkProgress::verifying()),
             "Checking filenames… verifying entry headers"
+        );
+        assert_eq!(
+            status(
+                "Saving the archive",
+                &WorkProgress::step(WorkPhase::Writing, 3, 10, 5 * 1024 * 1024 / 2)
+            ),
+            "Saving the archive… writing 3 of 10 entries, 2.5 MiB"
+        );
+        assert_eq!(
+            status(
+                "Saving the archive",
+                &WorkProgress::step(WorkPhase::Writing, 3, 10, 0)
+            ),
+            "Saving the archive… writing 3 of 10 entries"
+        );
+        assert_eq!(
+            status(
+                "Saving the archive",
+                &WorkProgress::step(WorkPhase::CheckingWritten, 9, 10, 0)
+            ),
+            "Saving the archive… verifying 9 of 10 written entries"
         );
     }
 }

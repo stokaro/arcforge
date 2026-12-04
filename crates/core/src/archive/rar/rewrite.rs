@@ -43,6 +43,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use crc32fast::Hasher;
@@ -50,7 +51,7 @@ use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
     ArchiveMemberRef, ArchiveReadOptions, Builder, CompressionTuning, ExtractionDecision,
     ExtractionErrorAction, ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp,
-    WriteProgress, WriteProgressEvent, WriterResources,
+    WriteOperation, WriteProgress, WriteProgressEvent, WriterResources,
 };
 use same_file::Handle;
 
@@ -67,7 +68,7 @@ use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
     EntryId, FilenameChoice, FilenamePolicy, MAX_ARCHIVE_COMMENT_BYTES, Publication, ReviewRewrite,
-    RewriteCommentChange, RewriteMetadataPreview,
+    RewriteCommentChange, RewriteMetadataPreview, WorkPhase, WorkProgressSink,
 };
 use super::{
     ArchiveFacts, COMMENT_DICTIONARY_LIMIT, COMMENT_LIMIT, CommentRead, DICTIONARY_LIMIT,
@@ -744,14 +745,60 @@ fn rewrite_error(error: &rars::Error) -> ArchiveError {
     }
 }
 
-/// Stops staging and writing when the caller cancels.
-struct Watch(CancellationToken);
+/// Stops staging and writing when the caller cancels, and passes on how
+/// many of the archive's `total` entries rars has packed and how many bytes
+/// it has written to the stage. rars reports the bytes as it writes a RAR
+/// 1.5 to 4 archive; a RAR 5 archive reports none until it is written.
+struct Watch {
+    cancel: CancellationToken,
+    progress: WorkProgressSink,
+    total: u64,
+    entries: AtomicU64,
+    bytes: AtomicU64,
+}
+
+impl Watch {
+    fn new(cancel: &CancellationToken, progress: &WorkProgressSink, total: usize) -> Self {
+        Self {
+            cancel: cancel.clone(),
+            progress: progress.clone(),
+            total: total as u64,
+            entries: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+        }
+    }
+}
 
 impl WriteProgress for Watch {
-    fn report(&self, _event: WriteProgressEvent<'_>) {}
+    fn report(&self, event: WriteProgressEvent<'_>) {
+        // rars may report from several threads; each count only grows.
+        match event {
+            WriteProgressEvent::EntryFinished {
+                operation: WriteOperation::Compression,
+                ..
+            } => {
+                self.entries.fetch_add(1, Ordering::Relaxed);
+            }
+            WriteProgressEvent::BytesWritten { completed_bytes }
+            | WriteProgressEvent::Advanced {
+                operation: WriteOperation::Emission,
+                completed_bytes,
+                ..
+            } => {
+                self.bytes.fetch_max(completed_bytes, Ordering::Relaxed);
+            }
+            _ => return,
+        }
+        self.progress.step(
+            WorkPhase::Writing,
+            self.entries.load(Ordering::Relaxed).min(self.total),
+            self.total,
+            self.bytes.load(Ordering::Relaxed),
+        );
+    }
 
     fn is_cancelled(&self) -> bool {
-        self.0.is_cancelled()
+        self.cancel.is_cancelled()
     }
 }
 
@@ -778,6 +825,7 @@ pub(super) fn save(
     publication: Publication,
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
+    progress: &WorkProgressSink,
 ) -> Result<WrittenArchive, ArchiveError> {
     let plan = Plan::new(session, edits, destination, publication, cancel)?;
     let mut reviewed = review
@@ -800,7 +848,7 @@ pub(super) fn save(
     };
     // A copied file is not decoded, and the output gets a recovery record
     // of its own, so damage in the source must not pass into it unseen.
-    let copy_check = check_copies(session, &expected, cancel)?;
+    let copy_check = check_copies(session, &expected, cancel, progress)?;
 
     let mut staging = StagingZip::new(&target)?;
     let (file, written_identity) = staging.create_file()?;
@@ -812,8 +860,16 @@ pub(super) fn save(
         .parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| ArchiveError::Io("the private save folder has no path".into()))?;
-    write(session, &mut writer, &payloads, &file, &directory, cancel)?;
+    progress.step(WorkPhase::Writing, 0, expected.len() as u64, 0);
+    let watch = Arc::new(Watch::new(cancel, progress, expected.len()));
+    write(session, &mut writer, &payloads, &file, &directory, &watch)?;
     drop(writer);
+    progress.step(
+        WorkPhase::Writing,
+        expected.len() as u64,
+        expected.len() as u64,
+        file.metadata()?.len(),
+    );
     #[cfg(test)]
     if let Some(hook) = AFTER_WRITE.with(|slot| slot.borrow_mut().take()) {
         hook(&mut file.try_clone()?.into_std());
@@ -866,6 +922,7 @@ pub(super) fn save(
         session,
         copy_check,
         cancel,
+        progress,
     )?;
     let stamp = SourceStamp::of(&staged)?;
 
@@ -1033,14 +1090,16 @@ fn check_copies(
     session: &RarSession,
     expected: &[Expected],
     cancel: &CancellationToken,
+    progress: &WorkProgressSink,
 ) -> Result<CopyCheck, ArchiveError> {
     if !session.facts.recovery_record || expected.iter().all(|planned| planned.copied.is_none()) {
         return Ok(CopyCheck::Unchecked);
     }
+    progress.step(WorkPhase::Checking, 0, session.members.len() as u64, 0);
     if recovery_record_finds_no_damage(session, cancel)? {
         return Ok(CopyCheck::RecoveryRecord);
     }
-    decode_copies(session, expected, cancel)?;
+    decode_copies(session, expected, cancel, progress)?;
     Ok(CopyCheck::Decoded)
 }
 
@@ -1078,7 +1137,9 @@ fn decode_copies(
     session: &RarSession,
     expected: &[Expected],
     cancel: &CancellationToken,
+    progress: &WorkProgressSink,
 ) -> Result<(), ArchiveError> {
+    let total = session.members.len() as u64;
     let copied: HashSet<usize> = expected
         .iter()
         .filter(|planned| planned.copied.is_some())
@@ -1095,6 +1156,7 @@ fn decode_copies(
         |_member| {
             let index = next;
             next += 1;
+            progress.step(WorkPhase::Checking, index as u64, total, 0);
             Ok(if copied.contains(&index) {
                 ExtractionDecision::Extract(Box::new(io::sink()))
             } else {
@@ -1214,8 +1276,9 @@ fn write(
     payloads: &[RewritePayload],
     file: &cap_std::fs::File,
     directory: &Path,
-    cancel: &CancellationToken,
+    watch: &Arc<Watch>,
 ) -> Result<(), ArchiveError> {
+    let cancel = &watch.cancel;
     let mut output = file.try_clone()?.into_std();
     copy_program(session, &mut output, cancel)?;
     let staging = RewriteStaging {
@@ -1226,7 +1289,6 @@ fn write(
     // A spool goes beside the output, never into a small temporary file
     // system.
     let resources = WriterResources::default().with_temp_dir(directory);
-    let watch = Arc::new(Watch(cancel.clone()));
     let token = ReadCancellation::from_flag(cancel.shared_flag());
     let read = ArchiveReadOptions::new()
         .with_cancellation(&token)
@@ -1237,9 +1299,9 @@ fn write(
         payloads,
         read,
         &staging,
-        Some(Arc::clone(&watch) as Arc<dyn WriteProgress>),
+        Some(Arc::clone(watch) as Arc<dyn WriteProgress>),
         builder,
-        |builder| builder.write_to_file(&mut output, &resources, Some(&*watch)),
+        |builder| builder.write_to_file(&mut output, &resources, Some(&**watch)),
     );
     cancel.check()?;
     written.map_err(|error| {
@@ -1300,7 +1362,10 @@ fn verify(
     session: &RarSession,
     copy_check: CopyCheck,
     cancel: &CancellationToken,
+    progress: &WorkProgressSink,
 ) -> Result<bool, ArchiveError> {
+    let total = expected.len() as u64;
+    progress.step(WorkPhase::CheckingWritten, 0, total, 0);
     let source = &session.facts;
     let mismatch =
         |what: String| ArchiveError::InvalidArchive(format!("the written RAR archive {what}"));
@@ -1425,6 +1490,7 @@ fn verify(
     // The file being decoded, finished when the next member starts.
     let mut decoding: Option<usize> = None;
     let mut next = 0;
+    let mut checked_bytes = 0_u64;
     let mut failure: Option<ArchiveError> = None;
     let result = archive.extract_with_control_and_errors(
         ArchiveReadOptions::new()
@@ -1440,6 +1506,13 @@ fn verify(
             }
             let index = next;
             next += 1;
+            progress.step(
+                WorkPhase::CheckingWritten,
+                index as u64,
+                total,
+                checked_bytes,
+            );
+            checked_bytes = checked_bytes.saturating_add(expected[index].size);
             if member_kind(member) != MemberKind::File || expected[index].copied.is_some() {
                 return Ok(ExtractionDecision::Skip);
             }
@@ -1463,6 +1536,7 @@ fn verify(
     if next != expected.len() {
         return Err(mismatch("ends before its last entry".into()));
     }
+    progress.step(WorkPhase::CheckingWritten, total, total, checked_bytes);
     // Both archives start after the program of a self-extracting archive.
     let (mut source_file, mut stage_file) = (session.reopen()?, staged.try_clone()?);
     let at = |offset: u64| {
@@ -1488,4 +1562,73 @@ fn verify(
         }
     }
     Ok(all_crc32)
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::archive::WorkProgress;
+
+    #[test]
+    fn watch_counts_packed_entries_and_written_bytes() {
+        let seen = Arc::new(Mutex::new(Vec::<WorkProgress>::new()));
+        let sink = {
+            let seen = Arc::clone(&seen);
+            // A slow receiver sees every report, since each comes later than
+            // the sink's interval after the last one.
+            WorkProgressSink::new(move |sample| {
+                seen.lock().unwrap().push(sample);
+                std::thread::sleep(std::time::Duration::from_millis(110));
+            })
+        };
+        let watch = Watch::new(&CancellationToken::new(), &sink, 2);
+        let finished = |index| WriteProgressEvent::EntryFinished {
+            operation: WriteOperation::Compression,
+            index,
+            total_entries: 2,
+            name: b"a",
+            input_bytes: 1,
+        };
+        watch.report(finished(1));
+        // Staging decodes a source payload; it is not an entry written.
+        watch.report(WriteProgressEvent::EntryFinished {
+            operation: WriteOperation::Staging,
+            index: 0,
+            total_entries: 2,
+            name: b"b",
+            input_bytes: 1,
+        });
+        watch.report(WriteProgressEvent::BytesWritten {
+            completed_bytes: 300,
+        });
+        watch.report(finished(0));
+        watch.report(WriteProgressEvent::Advanced {
+            operation: WriteOperation::Emission,
+            completed_bytes: 200,
+            total_bytes: 400,
+            pass: 1,
+        });
+        let seen = seen.lock().unwrap();
+        let steps: Vec<_> = seen
+            .iter()
+            .map(|sample| (sample.phase, sample.done, sample.total, sample.bytes))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                (WorkPhase::Writing, 1, 2, 0),
+                (WorkPhase::Writing, 1, 2, 300),
+                (WorkPhase::Writing, 2, 2, 300),
+                // Bytes never go back.
+                (WorkPhase::Writing, 2, 2, 300),
+            ]
+        );
+        let cancel = CancellationToken::new();
+        let watch = Watch::new(&cancel, &WorkProgressSink::default(), 1);
+        assert!(!watch.is_cancelled());
+        cancel.cancel();
+        assert!(watch.is_cancelled());
+    }
 }

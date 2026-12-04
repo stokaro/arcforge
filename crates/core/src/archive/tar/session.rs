@@ -22,7 +22,7 @@ use super::super::{
     ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
     CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy, FormatDetail,
     ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, SkipReason,
-    StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
+    StreamLimits, StreamProgress, StreamTotals, StreamedEntry, WorkProgressSink,
 };
 use super::TarVariant;
 use super::entries::{is_v7, member_details};
@@ -380,6 +380,7 @@ impl ArchiveSession for TarSession {
         _limits: &StreamLimits,
         cancel: &CancellationToken,
         review: Option<&ReviewRewrite<'_>>,
+        progress: &WorkProgressSink,
     ) -> Result<WrittenArchive, ArchiveError> {
         super::rewrite::save(
             self,
@@ -389,6 +390,7 @@ impl ArchiveSession for TarSession {
             publication,
             cancel,
             review,
+            progress,
         )
     }
 

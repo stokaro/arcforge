@@ -7,14 +7,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken,
     ChecksumAlgorithm, EntryKind, EntryLink, IntegrityMode, NO_STAGED_FILES, Publication,
-    RenameTarget, Renames, SaveTarget, SavedArchive, StreamLimits, Utf8Conversions,
-    archive_properties, create_archive, plan_rename, preview_archive_rewrite, save_archive,
-    save_archive_with_review_id, test_archive, validate_archive_comment,
+    RenameTarget, Renames, SaveTarget, SavedArchive, StreamLimits, Utf8Conversions, WorkPhase,
+    WorkProgressSink, archive_properties, create_archive, plan_rename, preview_archive_rewrite,
+    save_archive, save_archive_with_progress, save_archive_with_review_id, test_archive,
+    validate_archive_comment,
 };
 use super::tests::{
     Scratch, extract_all, fixture, names, open, plan, rar_options, sample_folder, sha256,
@@ -755,6 +756,81 @@ fn save_as_over_an_existing_file_replaces_only_that_file() {
     );
 }
 
+#[test]
+fn a_save_reports_the_entries_it_writes_and_checks_and_stops_at_each_step() {
+    for (version, solid) in [
+        (RarVersion::Rar5, false),
+        (RarVersion::Rar5, true),
+        (RarVersion::Rar4, false),
+    ] {
+        let case = format!("{version:?} solid {solid}");
+        let scratch = Scratch::new();
+        let (path, _) = created(&scratch, version, 3, solid);
+        let original = fs::read(&path).unwrap();
+        let before = file_names(&scratch.0);
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+        let output = scratch.0.join("edited.rar");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let seen = Arc::clone(&seen);
+            WorkProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+        };
+        let saved = save_archive_with_progress(
+            &source,
+            edits(&removed, &Renames::new(), None),
+            SaveTarget::NewFile(&output),
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &sink,
+        )
+        .unwrap_or_else(|error| panic!("{case}: {error}"));
+        let total = saved.snapshot.entries.len() as u64;
+        let seen = seen.lock().unwrap();
+        let mut phases = Vec::new();
+        for sample in seen.iter() {
+            assert_eq!(sample.total, total, "{case}: {sample:?}");
+            assert!(sample.done <= sample.total, "{case}: {sample:?}");
+            if phases.last() != Some(&sample.phase) {
+                phases.push(sample.phase);
+            }
+        }
+        assert_eq!(
+            phases,
+            [WorkPhase::Writing, WorkPhase::CheckingWritten],
+            "{case}"
+        );
+        drop(seen);
+        fs::remove_file(&output).unwrap();
+
+        // Stopped at either step, the save publishes nothing, leaves no
+        // stage and keeps the source.
+        for phase in [WorkPhase::Writing, WorkPhase::CheckingWritten] {
+            let cancel = CancellationToken::new();
+            let sink = {
+                let cancel = cancel.clone();
+                WorkProgressSink::new(move |sample| {
+                    if sample.phase == phase {
+                        cancel.cancel();
+                    }
+                })
+            };
+            let error = save_archive_with_progress(
+                &source,
+                edits(&removed, &Renames::new(), None),
+                SaveTarget::NewFile(&output),
+                &StreamLimits::default(),
+                &cancel,
+                &sink,
+            )
+            .unwrap_err();
+            assert_eq!(error, ArchiveError::Cancelled, "{case}: {phase:?}");
+            assert_eq!(fs::read(&path).unwrap(), original, "{case}: {phase:?}");
+            assert_eq!(file_names(&scratch.0), before, "{case}: {phase:?}");
+        }
+    }
+}
+
 /// The source's bytes, and the files beside it, after `hook` runs just
 /// before publication of an in-place save.
 fn interrupted(
@@ -865,6 +941,7 @@ fn a_dry_run_reviews_the_save_and_its_id_approves_it() {
         &StreamLimits::default(),
         &CancellationToken::new(),
         &review_id,
+        &WorkProgressSink::default(),
     )
     .unwrap_err();
     assert!(
@@ -879,6 +956,7 @@ fn a_dry_run_reviews_the_save_and_its_id_approves_it() {
         &StreamLimits::default(),
         &CancellationToken::new(),
         &review_id,
+        &WorkProgressSink::default(),
     )
     .unwrap();
     assert_eq!(comment(&open(&existing).unwrap()).as_deref(), Some("note"));

@@ -899,6 +899,7 @@ impl ArchiveSession for SourceState {
         limits: &StreamLimits,
         cancel: &CancellationToken,
         review: Option<&super::ReviewRewrite<'_>>,
+        progress: &super::WorkProgressSink,
     ) -> Result<WrittenArchive, ArchiveError> {
         #[cfg(test)]
         let started = Instant::now();
@@ -911,6 +912,7 @@ impl ArchiveSession for SourceState {
             limits,
             cancel,
             review,
+            progress,
             #[cfg(test)]
             || started.elapsed(),
             #[cfg(test)]

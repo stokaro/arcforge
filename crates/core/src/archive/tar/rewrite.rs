@@ -54,6 +54,7 @@ use super::super::stream::{GzipHeader, StreamFormat, StreamWriteOptions};
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
     EntryId, FilenameChoice, FilenamePolicy, Publication, ReviewRewrite, RewriteMetadataPreview,
+    WorkPhase, WorkProgressSink,
 };
 use super::entries::trim_current;
 use super::header::{self, BLOCK_BYTES, Block, HeaderFormat};
@@ -499,6 +500,7 @@ pub(super) fn before_next_publish(hook: impl FnOnce() + 'static) {
     BEFORE_PUBLISH.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
+#[allow(clippy::too_many_arguments)] // The session's save call, plus the session.
 pub(super) fn save(
     session: &TarSession,
     policy: &FilenamePolicy,
@@ -507,6 +509,7 @@ pub(super) fn save(
     publication: Publication,
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
+    progress: &WorkProgressSink,
 ) -> Result<WrittenArchive, ArchiveError> {
     let plan = Plan::new(session, edits, destination, publication, cancel)?;
     let mut reviewed = review
@@ -529,12 +532,19 @@ pub(super) fn save(
         existing.check_owner(&file.try_clone()?.into_std().metadata()?, &target)?;
     }
     let staged_path = staging.path();
+    // The source is checked against the listing as it is copied, so the
+    // save reports writing the entries and then reading them back.
+    let retained = Count {
+        progress,
+        total: (session.members.len() - removed_entries) as u64,
+    };
     let expected = write(
         session,
         &removed,
         &changes,
         file.try_clone()?.into_std(),
         cancel,
+        &retained,
     )?;
     let mut warnings = carry_file_metadata(
         &file,
@@ -563,7 +573,14 @@ pub(super) fn save(
     if Handle::from_file(staged.try_clone()?)? != identity {
         return Err(ArchiveError::DestinationChanged);
     }
-    verify(session, &staged, bytes_written, &expected, cancel)?;
+    verify(
+        session,
+        &staged,
+        bytes_written,
+        &expected,
+        cancel,
+        &retained,
+    )?;
     let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
 
     // Open the verified stage under its new name before publishing, so
@@ -692,6 +709,18 @@ pub(super) fn save(
     })
 }
 
+/// The entries a save keeps, for its progress reports.
+struct Count<'a> {
+    progress: &'a WorkProgressSink,
+    total: u64,
+}
+
+impl Count<'_> {
+    fn report(&self, phase: WorkPhase, done: u64, bytes: u64) {
+        self.progress.step(phase, done, self.total, bytes);
+    }
+}
+
 /// The source, read once from its start.
 enum Source {
     Raw(FileInput),
@@ -746,7 +775,9 @@ fn write(
     changes: &BTreeMap<usize, Change>,
     file: File,
     cancel: &CancellationToken,
+    retained: &Count<'_>,
 ) -> Result<Vec<Expected>, ArchiveError> {
+    retained.report(WorkPhase::Writing, 0, 0);
     let source_file = session.reopen()?;
     let mut source = match &session.outer {
         None => Source::Raw(FileInput::new(
@@ -775,6 +806,7 @@ fn write(
         entry_ids.insert(index, id as EntryId);
     }
     let mut buffer = vec![0_u8; 256 * 1024];
+    let mut written = 0_u64;
     session.listing.members.for_each(|index, member| {
         cancel.check()?;
         let input = source.input();
@@ -839,9 +871,14 @@ fn write(
             hasher.update(&buffer[(from - at) as usize..(to - at) as usize]);
             at += read as u64;
         }
+        let entry = entry_ids.get(&index).copied();
+        if entry.is_some() {
+            written += 1;
+            retained.report(WorkPhase::Writing, written, output.written());
+        }
         expected.push(Expected {
             source: Some(index),
-            entry: entry_ids.get(&index).copied(),
+            entry,
             header_crc: change.is_none().then_some(member.header_crc),
             name: change
                 .and_then(|change| change.name.clone())
@@ -867,11 +904,13 @@ fn write(
     }
     let file = session.reopen()?;
     drop(file);
+    let tar_bytes = output.written();
     let writer = output.finish()?;
     writer
         .into_inner()
         .map_err(|error| ArchiveError::from(error.into_error()))?
         .finish()?;
+    retained.report(WorkPhase::Writing, written, tar_bytes);
     Ok(expected)
 }
 
@@ -1353,7 +1392,10 @@ fn verify(
     bytes_written: u64,
     expected: &[Expected],
     cancel: &CancellationToken,
+    retained: &Count<'_>,
 ) -> Result<(), ArchiveError> {
+    retained.report(WorkPhase::CheckingWritten, 0, 0);
+    let mut checked = 0_u64;
     let mismatch =
         |what: String| ArchiveError::InvalidArchive(format!("the written TAR archive {what}"));
     let mut stage = match &session.outer {
@@ -1412,6 +1454,14 @@ fn verify(
         }
         if content_crc(stage.input(), &written)? != want.content_crc {
             return Err(mismatch(format!("does not give back the data of {label}")));
+        }
+        if want.entry.is_some() {
+            checked += 1;
+            retained.report(
+                WorkPhase::CheckingWritten,
+                checked,
+                stage.input().position(),
+            );
         }
     }
     if walker.next(stage.input())?.is_some() {

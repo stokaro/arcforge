@@ -2213,6 +2213,7 @@ impl ArchiveSession for RarSession {
         _limits: &StreamLimits,
         cancel: &CancellationToken,
         review: Option<&ReviewRewrite<'_>>,
+        progress: &super::WorkProgressSink,
     ) -> Result<WrittenArchive, ArchiveError> {
         rewrite::save(
             self,
@@ -2222,6 +2223,7 @@ impl ArchiveSession for RarSession {
             publication,
             cancel,
             review,
+            progress,
         )
     }
 }

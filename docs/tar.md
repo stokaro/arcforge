@@ -237,8 +237,12 @@ compress, LZMA alone), or a stream that records no check of its data
 (Brotli). Adding files
 to a TAR is not offered yet.
 
-Cancellation, a full disk or a source replaced before publication leave the
-source unchanged and no stage behind.
+A save reports the entries it has written and then those it has read
+back, with the TAR bytes before compression, in the desktop status line and
+the CLI progress line ("Saving the archive… writing 1200 of 5000 entries,
+12.3 MiB"). The source is checked as it is copied, so a TAR save has no
+separate check step. Cancellation, a full disk or a source replaced before
+publication leave the source unchanged and no stage behind.
 
 ## Desktop and CLI
 

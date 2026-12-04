@@ -213,11 +213,7 @@ fn a_canceled_save_of_a_large_archive_keeps_the_source_and_leaves_no_file() {
         workspace.start_save(destination.clone(), &context);
         assert!(workspace.current.is_some(), "{destination:?}");
         // Let the save start writing, then stop it.
-        let started = Instant::now();
-        while started.elapsed() < Duration::from_millis(500) && workspace.current.is_some() {
-            workspace.poll();
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        wait_for_status(&mut workspace, "Saving the archive… writing ");
         workspace.cancel_worker();
         finish_job_with_timeout(&mut workspace, LONG);
         assert!(workspace.has_staged_edits(), "{destination:?}");
@@ -232,4 +228,24 @@ fn a_canceled_save_of_a_large_archive_keeps_the_source_and_leaves_no_file() {
             "{destination:?}"
         );
     }
+
+    // A save that runs to the end shows each step with the entries done.
+    workspace.start_save(SaveDestination::NewFile(output.clone()), &context);
+    let statuses = statuses_until_done(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    for (step, count) in [
+        ("checking", format!(" of {COUNT} entries")),
+        ("writing", format!(" of {COUNT} entries, ")),
+        ("verifying", format!(" of {COUNT} written entries")),
+    ] {
+        let start = format!("Saving the archive… {step} ");
+        assert!(
+            statuses
+                .iter()
+                .any(|status| status.starts_with(&start) && status.contains(&count)),
+            "{step}: {statuses:?}"
+        );
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(left_in(&fixture.directory), ["fixture.zip", "saved.zip"]);
 }

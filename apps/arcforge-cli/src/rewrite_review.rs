@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, Publication,
     RewriteAttributeAction, RewriteDownloadMark, RewriteMetadataPreview, SaveTarget, SavedArchive,
-    StreamLimits, escape_display, save_archive, save_archive_with_review_id,
+    StreamLimits, escape_display, save_archive_with_progress, save_archive_with_review_id,
 };
 use serde::Serialize;
 
@@ -19,10 +19,24 @@ pub(super) fn save(
     cancel: &CancellationToken,
     expected: Option<&str>,
 ) -> Result<SavedArchive, ArchiveError> {
-    match expected {
-        Some(id) => save_archive_with_review_id(snapshot, edits, target, limits, cancel, id),
-        None => save_archive(snapshot, edits, target, limits, cancel),
-    }
+    // The entries checked, written and read back, on a terminal.
+    let progress = super::work_progress::WorkLine::new("Saving the archive");
+    let saved = match expected {
+        Some(id) => save_archive_with_review_id(
+            snapshot,
+            edits,
+            target,
+            limits,
+            cancel,
+            id,
+            progress.sink(),
+        ),
+        None => {
+            save_archive_with_progress(snapshot, edits, target, limits, cancel, progress.sink())
+        }
+    };
+    progress.clear();
+    saved
 }
 
 pub(super) fn parse_id(value: &str) -> Result<String, String> {

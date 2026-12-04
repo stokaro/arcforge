@@ -15,7 +15,7 @@ use super::{
     DownloadMark, EditReport, EntryId, EntryPreview, EntryPreviewPayload, FilenamePolicy,
     OpenProgressSink, PasswordStatus, ProviderDescriptor, Publication, Renames, ReviewRewrite,
     RewriteMetadataPreview, SavedArchive, SkipReason, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
+    StreamedEntry, Utf8Conversions, Utf8EntryMetadata, WorkProgressSink,
 };
 
 static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -509,11 +509,15 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
             limits,
             cancel,
             None,
+            &WorkProgressSink::default(),
         )
     }
 
     /// Like `save_copy`, with an optional decision after verifying the stage
-    /// and observing any actual metadata losses, before publication.
+    /// and observing any actual metadata losses, before publication. The
+    /// save reports to `progress` as it checks the entries it keeps, writes
+    /// them and reads the written stage back, with the entries and bytes
+    /// done; cancellation is checked between entries throughout.
     #[allow(clippy::too_many_arguments)]
     fn save_copy_reviewed(
         &self,
@@ -524,6 +528,7 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         _limits: &StreamLimits,
         _cancel: &CancellationToken,
         _review: Option<&ReviewRewrite<'_>>,
+        _progress: &WorkProgressSink,
     ) -> Result<WrittenArchive, ArchiveError> {
         Err(unavailable(ArchiveCapability::SaveCopy))
     }
@@ -1000,7 +1005,27 @@ pub fn save_archive(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<SavedArchive, ArchiveError> {
-    save_archive_impl(snapshot, edits, target, limits, cancel, None)
+    save_archive_with_progress(
+        snapshot,
+        edits,
+        target,
+        limits,
+        cancel,
+        &WorkProgressSink::default(),
+    )
+}
+
+/// [`save_archive`], reporting how far the save has come to `progress`:
+/// the entries it has checked, written and read back, and the bytes.
+pub fn save_archive_with_progress(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<SavedArchive, ArchiveError> {
+    save_archive_impl(snapshot, edits, target, limits, cancel, None, progress)
 }
 
 /// Check a rewrite and report its metadata effects without writing a stage.
@@ -1032,10 +1057,41 @@ pub fn save_archive_reviewed(
     cancel: &CancellationToken,
     review: &ReviewRewrite<'_>,
 ) -> Result<SavedArchive, ArchiveError> {
-    save_archive_impl(snapshot, edits, target, limits, cancel, Some(review))
+    save_archive_reviewed_with_progress(
+        snapshot,
+        edits,
+        target,
+        limits,
+        cancel,
+        review,
+        &WorkProgressSink::default(),
+    )
 }
 
-/// Publish only after the verified stage matches a previous CLI rewrite review.
+/// [`save_archive_reviewed`], reporting how far the save has come to
+/// `progress`, as [`save_archive_with_progress`] does.
+pub fn save_archive_reviewed_with_progress(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    review: &ReviewRewrite<'_>,
+    progress: &WorkProgressSink,
+) -> Result<SavedArchive, ArchiveError> {
+    save_archive_impl(
+        snapshot,
+        edits,
+        target,
+        limits,
+        cancel,
+        Some(review),
+        progress,
+    )
+}
+
+/// Publish only after the verified stage matches a previous CLI rewrite
+/// review, reporting how far the save has come to `progress`.
 pub fn save_archive_with_review_id(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,
@@ -1043,13 +1099,14 @@ pub fn save_archive_with_review_id(
     limits: &StreamLimits,
     cancel: &CancellationToken,
     review_id: &str,
+    progress: &WorkProgressSink,
 ) -> Result<SavedArchive, ArchiveError> {
     if edits.is_empty() {
         return Err(ArchiveError::RewriteReviewChanged {
             stage_warnings: Vec::new(),
         });
     }
-    save_archive_reviewed(snapshot, edits, target, limits, cancel, &|stage| {
+    let review = |stage: &RewriteMetadataPreview| {
         let approved = stage.approve(review_id)?;
         for input in edits
             .files
@@ -1063,7 +1120,8 @@ pub fn save_archive_with_review_id(
             }
         }
         Ok(approved)
-    })
+    };
+    save_archive_reviewed_with_progress(snapshot, edits, target, limits, cancel, &review, progress)
 }
 
 fn save_archive_impl(
@@ -1073,29 +1131,20 @@ fn save_archive_impl(
     limits: &StreamLimits,
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
+    progress: &WorkProgressSink,
 ) -> Result<SavedArchive, ArchiveError> {
     let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
     let id = snapshot_id()?;
-    let saved = if let Some(review) = review {
-        snapshot.session.save_copy_reviewed(
-            &snapshot.policy,
-            edits,
-            &destination,
-            publication,
-            limits,
-            cancel,
-            Some(review),
-        )
-    } else {
-        snapshot.session.save_copy(
-            &snapshot.policy,
-            edits,
-            &destination,
-            publication,
-            limits,
-            cancel,
-        )
-    }?;
+    let saved = snapshot.session.save_copy_reviewed(
+        &snapshot.policy,
+        edits,
+        &destination,
+        publication,
+        limits,
+        cancel,
+        review,
+        progress,
+    )?;
     Ok(SavedArchive {
         report: saved.report,
         snapshot: ArchiveSnapshot::from_parts(

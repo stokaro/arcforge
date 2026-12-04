@@ -21,8 +21,8 @@ use arcforge_core::archive::{
     extract_archive_with, plan_copy, plan_create_batch, plan_inputs, plan_move,
     plan_new_archive_inputs, plan_new_folder, plan_portable_cleanup_with_progress,
     plan_rename_with_edits, preview_entry_payload, preview_extraction, project_names, reinterpret,
-    revalidate_archive_with_progress, save_archive_reviewed, test_archive, test_limits,
-    validate_archive_comment,
+    revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
+    test_limits, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -1404,6 +1404,8 @@ pub(super) fn work_progress(progress: &ReportProgress, action: &'static str) -> 
 /// Each matches the status the job starts with.
 pub(super) const CLEANUP_ACTION: &str = "Checking metadata artifacts";
 pub(super) const EXPORT_ACTION: &str = "Exporting archive listing";
+/// A save names its steps after this: checking, writing and verifying.
+pub(super) const SAVE_ACTION: &str = "Saving the archive";
 
 pub(super) struct Worker {
     requests: SyncSender<Request>,
@@ -2167,7 +2169,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             // save and its review share the write profile's deadline.
             let save_limits = document.source.save_limits(&write_limits);
             let deadline = save_limits.deadline(std::time::Instant::now());
-            let saved = save_archive_reviewed(
+            let saved = save_archive_reviewed_with_progress(
                 &document.source,
                 edits,
                 target,
@@ -2184,6 +2186,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                         progress(sample)
                     })
                 },
+                &work_progress(progress, SAVE_ACTION),
             )?;
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.

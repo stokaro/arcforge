@@ -22,7 +22,8 @@ use super::super::{
     FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders,
     OpenProgressSink, ProviderSource, Publication, ReviewRewrite, RewriteCommentChange,
     RewriteEntryMetadata, RewriteHeaderMetadata, RewriteMetadataPreview,
-    RewriteReplacementMetadata, RewriteReviewDecision, StagedInput, StreamLimits, WrittenArchive,
+    RewriteReplacementMetadata, RewriteReviewDecision, StagedInput, StreamLimits, WorkPhase,
+    WorkProgressSink, WrittenArchive,
 };
 #[cfg(test)]
 use super::super::{NO_STAGED_FILES, Renames, Utf8Conversions};
@@ -97,6 +98,7 @@ pub(in crate::archive) fn rewrite_edits_for_test(
             destination,
             publication: Publication::NewFile,
             review: None,
+            progress: &WorkProgressSink::default(),
         },
         limits,
         cancel,
@@ -140,6 +142,7 @@ pub(in crate::archive) fn rewrite_publication_for_test(
             destination,
             publication,
             review: None,
+            progress: &WorkProgressSink::default(),
         },
         limits,
         cancel,
@@ -184,6 +187,7 @@ pub(in crate::archive) fn rewrite_revalidated_for_test(
         limits,
         &cancel,
         None,
+        &WorkProgressSink::default(),
         // Model elapsed time before and after the metadata refresh while
         // keeping the first attempt on its real I/O clock.
         || {
@@ -203,6 +207,7 @@ struct SaveRequest<'a> {
     destination: &'a Path,
     publication: Publication,
     review: Option<&'a ReviewRewrite<'a>>,
+    progress: &'a WorkProgressSink,
 }
 
 #[allow(clippy::too_many_arguments)] // Test builds add a hook for the commit boundary.
@@ -215,6 +220,7 @@ pub(super) fn rewrite(
     limits: &StreamLimits,
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
+    progress: &WorkProgressSink,
     #[cfg(test)] elapsed: impl Fn() -> std::time::Duration,
     #[cfg(test)] mut before_publish: impl FnMut(),
 ) -> Result<WrittenArchive, ArchiveError> {
@@ -234,6 +240,7 @@ pub(super) fn rewrite(
         destination,
         publication,
         review: review.map(|_| &request_decision as &ReviewRewrite<'_>),
+        progress,
     };
     let (result, used) = rewrite_attempt(
         source,
@@ -318,12 +325,14 @@ pub(super) fn preview_rewrite(
         },
         cancel,
     )?;
+    let quiet = WorkProgressSink::default();
     let request = SaveRequest {
         policy,
         edits,
         destination,
         publication,
         review: None,
+        progress: &quiet,
     };
     let plan = prepare_rewrite(source, request, limits, cancel, &mut reader)?;
     let review = metadata::ReviewedMetadata::capture(source, request, &plan, &reader)?;
@@ -389,6 +398,7 @@ fn prepare_rewrite<'a>(
         edits,
         destination,
         publication,
+        progress,
         ..
     } = request;
     cancel.check()?;
@@ -518,8 +528,14 @@ fn prepare_rewrite<'a>(
     let mut expected_start = 0;
     let mut retained_bytes = 0_u64;
     let mut regions = vec![None; physical.len()];
-    for &index in &physical {
+    for (position, &index) in physical.iter().enumerate() {
         reader.check()?;
+        progress.step(
+            WorkPhase::Checking,
+            position as u64,
+            physical.len() as u64,
+            0,
+        );
         let record = &source.records[index];
         let raw = &record.raw;
         if raw.local_offset != expected_start {
@@ -642,6 +658,7 @@ fn rewrite_from_reader(
         policy: original_policy,
         edits,
         publication,
+        progress,
         ..
     } = request;
     let ArchiveEdits {
@@ -681,6 +698,12 @@ fn rewrite_from_reader(
     let mut new_offsets = vec![None; regions.len()];
     let mut replaced_data = vec![None; regions.len()];
     let mut local_header = Vec::new();
+    // Entries written to the stage so far, reported with its length.
+    let mut written_entries = 0_u64;
+    let mut report_written = |bytes: u64| {
+        progress.step(WorkPhase::Writing, written_entries, output_count, bytes);
+        written_entries += 1;
+    };
     for &index in &physical {
         let Some((data_start, fingerprint, end, _)) = regions[index] else {
             continue;
@@ -689,6 +712,7 @@ fn rewrite_from_reader(
             // Read only for its copies.
             continue;
         }
+        report_written(directory_offset);
         let start = source.records[index].raw.local_offset;
         let header_len = (data_start - start) as usize; // 30 fixed bytes and two u16 lengths
         local_header.resize(header_len, 0);
@@ -735,6 +759,7 @@ fn rewrite_from_reader(
     }
     let mut directory_offsets = Vec::with_capacity(directories.len());
     for directory in &directories {
+        report_written(directory_offset);
         if let Some(input) = files.added.get(directory.name.as_str()) {
             added::verify_directory(input)?;
         }
@@ -744,6 +769,7 @@ fn rewrite_from_reader(
     }
     let mut added_records = Vec::with_capacity(added_files.len());
     for &(name, input) in &added_files {
+        report_written(directory_offset);
         let time = input.zip_time();
         let extra = time.extra();
         let fields = LocalFields {
@@ -764,6 +790,7 @@ fn rewrite_from_reader(
     let mut copy_records = Vec::with_capacity(copies.len());
     for &(path, index) in &copies {
         reader.check()?;
+        report_written(directory_offset);
         let (data_start, fingerprint, end, needs_central_sizes) =
             regions[index].ok_or(ArchiveError::EntryNotFound(index as u64))?;
         let start = source.records[index].raw.local_offset;
@@ -792,6 +819,13 @@ fn rewrite_from_reader(
             remaining,
         )?;
     }
+    // Every entry is written; the central directory follows.
+    progress.step(
+        WorkPhase::Writing,
+        written_entries,
+        output_count,
+        directory_offset,
+    );
     let mut directory_size = 0_u64;
     let mut count = 0_u64;
     let mut renamed_count = 0;
@@ -1000,6 +1034,7 @@ fn rewrite_from_reader(
         operation_timeout: reader.remaining_time(),
         ..ArchiveLimits::user_started()
     };
+    progress.step(WorkPhase::CheckingWritten, 0, count, 0);
     let mut saved = read_zip(
         ProviderSource::open(&staging.path())?,
         &policy,
@@ -1128,11 +1163,20 @@ fn rewrite_from_reader(
     };
     let mut stream = begin_zip_stream(&saved.source, &verification_policy, &verify_limits, cancel)
         .map_err(staged_changed)?;
-    for entry in &saved.contents.entries {
+    let mut checked_bytes = 0_u64;
+    for (position, entry) in saved.contents.entries.iter().enumerate() {
+        progress.step(
+            WorkPhase::CheckingWritten,
+            position as u64,
+            count,
+            checked_bytes,
+        );
         stream
             .copy_entry(entry.id, &mut io::sink(), &mut |_| {})
             .map_err(staged_changed)?;
+        checked_bytes = checked_bytes.saturating_add(entry.size);
     }
+    progress.step(WorkPhase::CheckingWritten, count, count, checked_bytes);
     reader.account_archive_reads(stream.finish().map_err(staged_changed)?.bytes_read)?;
 
     let capabilities = ZipProvider::written_capabilities(&saved.source);

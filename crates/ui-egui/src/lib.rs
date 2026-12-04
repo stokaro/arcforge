@@ -11664,12 +11664,21 @@ fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String
 /// The status line of user-started work over the opened archive, such as
 /// "Exporting the listing… 1200 of 100001 entries".
 fn work_progress_status(action: &str, sample: &arcforge_core::archive::WorkProgress) -> String {
+    use arcforge_core::archive::WorkPhase;
+    let (done, total) = (sample.done, sample.total);
     match sample.phase {
-        arcforge_core::archive::WorkPhase::Verifying => {
-            format!("{action}… verifying entry headers")
+        WorkPhase::Verifying => format!("{action}… verifying entry headers"),
+        WorkPhase::Entries => format!("{action}… {done} of {total} entries"),
+        WorkPhase::Checking => format!("{action}… checking {done} of {total} entries"),
+        WorkPhase::Writing if sample.bytes == 0 => {
+            format!("{action}… writing {done} of {total} entries")
         }
-        arcforge_core::archive::WorkPhase::Entries => {
-            format!("{action}… {} of {} entries", sample.done, sample.total)
+        WorkPhase::Writing => format!(
+            "{action}… writing {done} of {total} entries, {}",
+            format_bytes(sample.bytes)
+        ),
+        WorkPhase::CheckingWritten => {
+            format!("{action}… verifying {done} of {total} written entries")
         }
     }
 }

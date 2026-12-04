@@ -559,6 +559,86 @@ fn cancellation_and_a_changed_source_before_publication_leave_the_source() {
     }
 }
 
+/// A save reports the entries it writes and then reads back, raw or
+/// compressed, and Stop at either step publishes nothing and leaves no
+/// stage beside the source.
+#[test]
+fn a_save_reports_the_entries_it_writes_and_reads_back_and_stops_at_each_step() {
+    use std::sync::Mutex;
+
+    use super::super::super::{WorkPhase, WorkProgressSink, save_archive_with_progress};
+
+    for compressed in [false, true] {
+        let folder = Folder::new();
+        let raw = rich_archive();
+        let bytes = if compressed { gzip(&raw) } else { raw };
+        let path = folder.write("source.tar", &bytes);
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "docs/drop.txt")]);
+        let output = folder.path("edited.tar");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let seen = Arc::clone(&seen);
+            WorkProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+        };
+        let saved = save_archive_with_progress(
+            &source,
+            edits(&removed, &Renames::new()),
+            SaveTarget::NewFile(&output),
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &sink,
+        )
+        .unwrap();
+        let total = saved.snapshot.entries.len() as u64;
+        assert_eq!(total, source.entries.len() as u64 - 1);
+        let seen = seen.lock().unwrap();
+        let mut phases = Vec::new();
+        for sample in seen.iter() {
+            assert_eq!(sample.total, total, "{compressed}: {sample:?}");
+            assert!(sample.done <= sample.total, "{compressed}: {sample:?}");
+            if phases.last() != Some(&sample.phase) {
+                phases.push(sample.phase);
+            }
+        }
+        assert_eq!(
+            phases,
+            [WorkPhase::Writing, WorkPhase::CheckingWritten],
+            "{compressed}"
+        );
+        drop(seen);
+        fs::remove_file(&output).unwrap();
+
+        for phase in [WorkPhase::Writing, WorkPhase::CheckingWritten] {
+            let cancel = CancellationToken::new();
+            let sink = {
+                let cancel = cancel.clone();
+                WorkProgressSink::new(move |sample| {
+                    if sample.phase == phase {
+                        cancel.cancel();
+                    }
+                })
+            };
+            let error = save_archive_with_progress(
+                &source,
+                edits(&removed, &Renames::new()),
+                SaveTarget::NewFile(&output),
+                &StreamLimits::user_started(),
+                &cancel,
+                &sink,
+            )
+            .unwrap_err();
+            assert_eq!(error, ArchiveError::Cancelled, "{compressed}: {phase:?}");
+            assert_eq!(fs::read(&path).unwrap(), bytes, "{compressed}: {phase:?}");
+            let left: Vec<_> = fs::read_dir(&folder.0)
+                .unwrap()
+                .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(left, ["source.tar"], "{compressed}: {phase:?}");
+        }
+    }
+}
+
 #[test]
 fn a_full_disk_while_saving_leaves_the_source() {
     for compressed in [false, true] {
