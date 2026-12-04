@@ -43,12 +43,14 @@ use crate::{
 mod file_icons;
 mod filename_review;
 mod open_path;
+mod password;
 mod settings;
 mod sidebar_surface;
 pub use file_icons::{
     disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
     generic_file_icon,
 };
+pub use password::ask_password;
 
 #[cfg(feature = "native-capture")]
 #[derive(Clone, Copy, Debug)]
@@ -166,6 +168,21 @@ fn present_input_review(
         alert.addButtonWithTitle(&NSString::from_str(title));
         order.push(Some(index));
     }
+    // AppKit gives Return to the first button and Escape to a button titled
+    // Cancel. A Cancel added first gets only Escape, which leaves the sheet
+    // without a default button (#434). Give it Return, which makes it the
+    // window's default button with the accent fill, and keep Escape and
+    // Command-period on it with a key monitor, as the save panel's replace
+    // confirmation does.
+    let cancel_keys = alert
+        .buttons()
+        .firstObject()
+        .filter(|first| first.keyEquivalent().to_string() == ESCAPE)
+        .and_then(|cancel| {
+            cancel.setKeyEquivalent(&NSString::from_str("\r"));
+            monitor_cancel_keys(&alert.window(), &cancel)
+        });
+    let cancel_keys = Cell::new(cancel_keys);
     let answer = RefCell::new(Some(answer));
     let held = alert.clone();
     let dismissal = review
@@ -176,6 +193,11 @@ fn present_input_review(
         // AppKit retains the block until it ends the sheet. Keep the alert
         // and its accessory controls alive through the response.
         let _held = &held;
+        if let Some(monitor) = cancel_keys.take() {
+            // SAFETY: The token from the matching registration, removed
+            // once: take() leaves None for any later call.
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
         if let Some(timer) = &stop {
             timer.invalidate();
         }
@@ -192,6 +214,59 @@ fn present_input_review(
         // SAFETY: Scheduled only on the AppKit main thread in the common modes.
         unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
     }
+}
+
+/// The key equivalent AppKit gives a button titled Cancel.
+const ESCAPE: &str = "\u{1b}";
+
+/// Whether a key press cancels a dialog on macOS: Escape, or Command-period,
+/// the keys AppKit maps to a button whose key equivalent is Escape. Caps
+/// Lock and the function and keypad flags do not matter.
+pub(crate) fn cancels_dialog(characters: &str, modifiers: NSEventModifierFlags) -> bool {
+    let held = modifiers
+        & (NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Command);
+    (characters == ESCAPE && held.is_empty())
+        || (characters == "." && held == NSEventModifierFlags::Command)
+}
+
+/// Choose `cancel` when Escape or Command-period reaches `sheet`. The
+/// caller removes the returned monitor when the sheet ends; until then it
+/// sees only key presses that AppKit dispatches to this sheet.
+fn monitor_cancel_keys(sheet: &NSWindow, cancel: &NSButton) -> Option<Retained<AnyObject>> {
+    let mtm = sheet.mtm();
+    let sheet = Weak::new(sheet);
+    let cancel = Weak::new(cancel);
+    let handler = RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| {
+        // SAFETY: AppKit gives the monitor a live event for this callback.
+        let key = unsafe { event.as_ref() };
+        let target = sheet.load().zip(cancel.load()).filter(|(sheet, cancel)| {
+            cancel.isEnabled()
+                && key
+                    .window(mtm)
+                    .is_some_and(|owner| std::ptr::eq(&*owner, &**sheet))
+                && key.charactersIgnoringModifiers().is_some_and(|characters| {
+                    cancels_dialog(&characters.to_string(), key.modifierFlags())
+                })
+        });
+        match target {
+            Some((_, cancel)) => {
+                // SAFETY: performClick: takes an optional sender, and nil is
+                // the documented value when no control sends it. The button
+                // belongs to the sheet the event was dispatched to, on the
+                // main thread.
+                unsafe { cancel.performClick(None) };
+                std::ptr::null_mut()
+            }
+            None => event.as_ptr(),
+        }
+    });
+    // SAFETY: AppKit invokes local monitors on the main thread. The handler
+    // returns its live input event or null, and the sheet's completion
+    // handler unregisters the token.
+    unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler) }
 }
 
 struct SheetDismissal {
@@ -3283,6 +3358,11 @@ impl NativeShell {
         Some(AlertSheetInfo {
             window_id,
             parent_window_id: self.window_id()?,
+            // The button AppKit draws with the accent fill and Return
+            // chooses.
+            default_button: sheet
+                .defaultButtonCell()
+                .map(|cell| cell.title().to_string()),
         })
     }
 
@@ -3304,6 +3384,44 @@ impl NativeShell {
         }
         self.window
             .endSheet_returnCode(&sheet, FIRST_BUTTON + index);
+        true
+    }
+
+    /// Press Escape in the attached alert sheet: dispatch a key press to it
+    /// through the application, as the window server delivers one, so the
+    /// sheet's own key handling answers it.
+    #[cfg(feature = "native-capture")]
+    pub fn escape_alert_sheet(&self, expected_window_id: u32) -> bool {
+        // kVK_Escape.
+        const ESCAPE_KEY_CODE: u16 = 0x35;
+        let Some(sheet) = self.owned_alert_sheet() else {
+            return false;
+        };
+        if expected_window_id == 0
+            || u32::try_from(sheet.windowNumber()).ok() != Some(expected_window_id)
+        {
+            return false;
+        }
+        let application = NSApplication::sharedApplication(self.window.mtm());
+        let timestamp = application
+            .currentEvent()
+            .map_or(0.0, |event| event.timestamp());
+        let escape = NSString::from_str(ESCAPE);
+        let Some(event) = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::new(0.0, 0.0),
+            NSEventModifierFlags::empty(),
+            timestamp,
+            sheet.windowNumber(),
+            None,
+            &escape,
+            &escape,
+            false,
+            ESCAPE_KEY_CODE,
+        ) else {
+            return false;
+        };
+        application.sendEvent(&event);
         true
     }
 

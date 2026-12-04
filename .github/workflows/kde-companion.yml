@@ -53,7 +53,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git python3 g++ cmake ninja-build dpkg-dev file \
             libxkbcommon-dev qt6-base-dev qt6-wayland libqt6svg6 libkf6config-dev libkf6colorscheme-dev \
-            libkf6windowsystem-dev kde-style-breeze
+            libkf6windowsystem-dev libkf6widgetsaddons-dev kde-style-breeze
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

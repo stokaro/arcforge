@@ -229,7 +229,7 @@ pub fn run(tools: &Tools, out: &Path) -> Result<()> {
             })?;
             push(
                 &format!("create {name}"),
-                "RAR 7.23",
+                &tool_label("RAR", rar),
                 measure,
                 Some(&archive),
             );
@@ -257,15 +257,16 @@ pub fn run(tools: &Tools, out: &Path) -> Result<()> {
         let measure = repeat(&os(&[&"rars-select", &archive, &SELECTED, &dest]), clean)?;
         push(&format!("extract one file {name}"), "rars", measure, None);
         if let Some(unrar) = &tools.unrar {
+            let label = tool_label("UnRAR", unrar);
             let mut destination = dest.clone().into_os_string();
             destination.push(std::path::MAIN_SEPARATOR_STR);
             let measure = repeat(&os(&[&"exec", &unrar.path, &"lb", &archive]), no_setup)?;
-            push(&format!("list {name}"), "UnRAR 7.23", measure, None);
+            push(&format!("list {name}"), &label, measure, None);
             let measure = repeat(
                 &os(&[&"exec", &unrar.path, &"t", &"-idq", &archive]),
                 no_setup,
             )?;
-            push(&format!("test {name}"), "UnRAR 7.23", measure, None);
+            push(&format!("test {name}"), &label, measure, None);
             let measure = repeat(
                 &os(&[
                     &"exec",
@@ -278,7 +279,7 @@ pub fn run(tools: &Tools, out: &Path) -> Result<()> {
                 ]),
                 clean,
             )?;
-            push(&format!("extract all {name}"), "UnRAR 7.23", measure, None);
+            push(&format!("extract all {name}"), &label, measure, None);
             let measure = repeat(
                 &os(&[
                     &"exec",
@@ -292,12 +293,7 @@ pub fn run(tools: &Tools, out: &Path) -> Result<()> {
                 ]),
                 clean,
             )?;
-            push(
-                &format!("extract one file {name}"),
-                "UnRAR 7.23",
-                measure,
-                None,
-            );
+            push(&format!("extract one file {name}"), &label, measure, None);
         }
     }
     let report = serde_json::json!({
@@ -313,6 +309,13 @@ pub fn run(tools: &Tools, out: &Path) -> Result<()> {
     });
     corpus::write_json(&out.join("bench.json"), &report)?;
     Ok(())
+}
+
+/// "RAR 6.24" or "UnRAR 7.23": the name and the version number the tool
+/// printed, so a row says which release it measured.
+fn tool_label(name: &str, tool: &crate::util::Tool) -> String {
+    let number = tool.version.split_whitespace().nth(1).unwrap_or("?");
+    format!("{name} {number}")
 }
 
 struct Counting {

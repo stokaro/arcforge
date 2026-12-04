@@ -130,6 +130,9 @@ fn main() -> ExitCode {
             }
             platform::install_alerts(&mut workspace);
             platform::install_file_icons(&mut workspace, &creation.egui_ctx);
+            // A private folder for copies opened in other apps, and the
+            // offer to recover what a session that ended unexpectedly left.
+            workspace.begin_temporary_session(&creation.egui_ctx);
             Ok(Box::new(DesktopApp {
                 workspace,
                 window_size: window_size::WindowSizeKeeper::new(restored),
@@ -288,10 +291,16 @@ impl eframe::App for DesktopApp {
             if let Some(panel_id) = capture.take_panel_to_cancel() {
                 self.native_shell.cancel_file_panel(panel_id);
             }
-            if let Some((alert_id, button)) = capture.take_alert_to_cancel()
-                && !self.native_shell.answer_alert_sheet(alert_id, button)
-            {
-                capture.alert_not_answered(alert_id, ui.ctx());
+            if let Some((alert_id, answer)) = capture.take_alert_to_cancel() {
+                let answered = match answer {
+                    capture::AlertAnswer::Button(index) => {
+                        self.native_shell.answer_alert_sheet(alert_id, index)
+                    }
+                    capture::AlertAnswer::Escape => self.native_shell.escape_alert_sheet(alert_id),
+                };
+                if !answered {
+                    capture.alert_not_answered(alert_id, ui.ctx());
+                }
             }
         }
     }

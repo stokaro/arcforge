@@ -287,7 +287,7 @@ fn a_rar_1_3_archive_after_a_program_opens_only_with_the_rar_1_4_marker() {
     let plain = open(&fixture("rar13/README.RAR")).unwrap();
     // RAR 1.3 headers carry no checksum, so its four-byte signature alone
     // could be anything in a program. RAR 1.4 marks its self-extractor with
-    // "RSFX" at offset 28 (see vendor/rars/tests/fixtures/LICENSES.md).
+    // "RSFX" at offset 28 (see tests/fixtures/LICENSES.md in rars).
     let mut marked = program(Stub::Windows, 6_491);
     marked[28..32].copy_from_slice(b"RSFX");
     marked.extend_from_slice(&archive);
@@ -374,6 +374,28 @@ fn a_self_extracting_rar_with_encrypted_headers_asks_for_its_password() {
         "{error:?}"
     );
     assert_eq!(failure, OpenFailure::PasswordRequired { format: None });
+
+    let with = |text: &str| {
+        crate::archive::open_archive_with_password(
+            &path,
+            &crate::archive::FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+            Some(&crate::archive::ArchivePassword::new(text.into()).unwrap()),
+        )
+    };
+    assert!(
+        matches!(
+            with("wrong").unwrap_err(),
+            ArchiveError::WrongPassword {
+                entry_id: None,
+                evidence: crate::archive::PasswordEvidence::CheckValue
+            }
+        ),
+        "a wrong password is named as one, not as damage"
+    );
+    let snapshot = with("password").unwrap();
+    assert!(!names(&snapshot).is_empty());
 }
 
 #[test]

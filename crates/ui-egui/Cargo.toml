@@ -21,12 +21,15 @@ rfd.workspace = true
 raw-window-handle.workspace = true
 jiff.workspace = true
 dirs.workspace = true
-tempfile = "=3.27.0"
 two-face = { version = "=0.5.2", default-features = false, features = ["syntect-fancy"] }
 unicode-segmentation = "=1.13.3"
+zeroize.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 open = { version = "=5.4.5", default-features = false, features = ["shellexecute-on-windows"] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
 
 [lints]
 workspace = true

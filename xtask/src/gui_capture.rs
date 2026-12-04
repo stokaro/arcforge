@@ -100,19 +100,25 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("72-new-rar-solid", None),
     ("73-new-rar-review", None),
     ("74-encrypted-open-alert", None),
+    // Scene 75 starts only after scene 81's prompt was canceled, as scene
+    // 81 does after scene 74's.
+    ("81-wrong-password-retry", None),
     ("75-rar-staged-edit", None),
     ("76-rar-save-review", None),
     ("77-rar-save-canceled", None),
     ("78-rar-saved-copy", None),
     ("79-files-sidebar-archives", None),
     ("80-sfx-archive-info", None),
+    ("83-changed-copy-question", None),
+    ("84-recovery-alert", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
 const PROCESS_DEADLINE: Duration = Duration::from_secs(300);
 
 /// Scenes whose subject is a native alert: unsaved changes, a file that
-/// did not open, or a test that found damage.
+/// did not open, a test that found damage, a password prompt, or a
+/// question about temporary copies.
 pub(super) fn alert_scene(scene: &str) -> bool {
     matches!(
         scene,
@@ -136,7 +142,22 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "73-new-rar-review"
             | "74-encrypted-open-alert"
             | "76-rar-save-review"
+            | "81-wrong-password-retry"
+            | "83-changed-copy-question"
+            | "84-recovery-alert"
     )
+}
+
+/// Scenes whose subject is an alert about temporary copies (#39): the
+/// question before a changed copy is deleted, and the recovery offer.
+pub(super) fn temporary_scene(scene: &str) -> bool {
+    matches!(scene, "83-changed-copy-question" | "84-recovery-alert")
+}
+
+/// Scenes whose subject is the platform's password prompt for the RAR
+/// whose headers are encrypted.
+pub(super) fn password_scene(scene: &str) -> bool {
+    matches!(scene, "74-encrypted-open-alert" | "81-wrong-password-retry")
 }
 
 /// The appearance a scene is captured in: the dark scenes choose Dark as
@@ -156,6 +177,11 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
 const TEMPORARY_HANDBOOK: &str = "entry/Documents/Handbook.txt";
+/// What scene 83 appends to a copy of Handbook.txt, as another app saving
+/// it would.
+const COPY_EDIT: &[u8] = b"\nEdited in another app.\n";
+/// The copy in the session scene 84 leaves, as a crashed process would.
+const RECOVERED_COPY: &str = "entry/Field Notes/Data/readings.csv";
 const CP850_FIXTURE: &str = "workspace-cp850.zip";
 /// The demo archive cut off before its central directory, as an interrupted
 /// download leaves it, for the open-failure alert of scene 45.
@@ -191,9 +217,12 @@ const AGENDA_ZIP_MODE: u32 = 0o444;
 const RAR_FIXTURE: &str = "Field Notes.rar";
 const RAR_FIXTURE_SHA256: &str = "85fadb8bee14db75fa7fd3b779e25640a9aad544482dc3f095be25e49837c77a";
 const RAR_ENTRY: &str = "Field Notes/Data/readings.csv";
-/// rars's RAR 5 test archive whose headers are encrypted, for scene 74.
+/// rars's RAR 5 test archive whose headers are encrypted, for scenes 74
+/// and 81.
 const LOCKED_FIXTURE: &str = "locked.rar";
-const LOCKED_SOURCE: &str = "vendor/rars/tests/fixtures/rar50/header_encrypted.rar";
+/// The wrong password scene 81 opens the encrypted RAR with.
+const WRONG_PASSWORD: &str = "capture-wrong";
+const LOCKED_SOURCE: &str = "tests/fixtures/rars/rar50/header_encrypted.rar";
 /// The folder scenes 72 and 73 plan as a solid RAR 4 archive.
 const RAR_INPUT: &str = "Station Log";
 const RAR_INPUT_FILES: [(&str, &[u8]); 2] = [
@@ -222,7 +251,7 @@ const RAR_EDIT_ROWS: [&str; 6] = [
 const RAR_COMMENT: &str = "Field Notes: a sample made by RAR for ArcForge's screenshots.\n";
 /// The existing file scene 76's Save As would replace.
 const RAR_REVIEW_TARGET: &str = "Field Notes copy.rar";
-const RAR_REVIEW_TARGET_SOURCE: &str = "vendor/rars/tests/fixtures/rar50/multifile.rar";
+const RAR_REVIEW_TARGET_SOURCE: &str = "tests/fixtures/rars/rar50/multifile.rar";
 /// The new file scene 78 saves.
 const RAR_SAVED_COPY: &str = "Field Notes edited.rar";
 /// The plain file scenes 48 to 69 add and compress. Files must not list it.
@@ -686,6 +715,10 @@ fn capture(
                 }
                 recorded["private_staging_observed"] = json!(true);
             }
+            if temporary_scene(scene) {
+                recorded["temporary_copies"] =
+                    verify_temporary_scene(&temporary, &opened_copies, scene, &observed)?;
+            }
             if alert_scene(scene) {
                 let mut alert = if cfg!(target_os = "macos") {
                     let alert_id = validate_alert_sheet(&observed, scene)?;
@@ -749,7 +782,11 @@ fn capture(
                         alert["mean_luma"] = json!(dark_luma(&png, &format!("the {scene} alert"))?);
                     }
                 }
-                alert["window_role"] = json!("alert");
+                alert["window_role"] = json!(if password_scene(scene) {
+                    "password-prompt"
+                } else {
+                    "alert"
+                });
                 recorded["native_window"] = alert;
             } else if matches!(
                 *scene,
@@ -1123,9 +1160,14 @@ fn capture(
                     | "72-new-rar-solid"
                     | "73-new-rar-review"
                     | "74-encrypted-open-alert"
+                    | "81-wrong-password-retry"
             ) {
-                // Scenes 71 to 73 keep the archive scene 70 opened.
-                if *scene != "70-rar-entry-details" && *scene != "74-encrypted-open-alert" {
+                // Scenes 71 to 73 keep the archive scene 70 opened; the
+                // password scenes open none.
+                if matches!(
+                    *scene,
+                    "71-rar-archive-info" | "72-new-rar-solid" | "73-new-rar-review"
+                ) {
                     let opened = read_json(&clients.join("70-rar-entry-details.json"))?;
                     if observed["snapshot_id"] != opened["snapshot_id"] {
                         return Err(
@@ -1286,18 +1328,91 @@ fn capture(
     Ok(())
 }
 
+/// The copy folders of every ArcForge session in the capture's temporary
+/// folder: `copy-*` in `session-*` in the recovery root, which is
+/// `arcforge-<uid>` on macOS and Linux and `arcforge-sessions` on Windows.
 fn temporary_open_copies(temporary: &Path) -> Result<Vec<PathBuf>> {
+    let folders = |parent: &Path, prefix: &[u8]| -> Result<Vec<PathBuf>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(parent)? {
+            let entry = entry?;
+            if entry.file_name().as_encoded_bytes().starts_with(prefix)
+                && entry.file_type()?.is_dir()
+            {
+                found.push(entry.path());
+            }
+        }
+        Ok(found)
+    };
     let mut copies = Vec::new();
-    for entry in fs::read_dir(temporary)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name != NEIGHBOR_TEMP_DIRECTORY && name.as_encoded_bytes().starts_with(b"arcforge-open-")
+    for root in folders(temporary, b"arcforge-")? {
+        let name = root.file_name().unwrap_or_default().as_encoded_bytes();
+        let user = name.strip_prefix(b"arcforge-").unwrap_or_default();
+        if name != b"arcforge-sessions" && (user.is_empty() || !user.iter().all(u8::is_ascii_digit))
         {
-            copies.push(entry.path());
+            continue;
+        }
+        for session in folders(&root, b"session-")? {
+            copies.extend(folders(&session, b"copy-")?);
         }
     }
     copies.sort_unstable();
     Ok(copies)
+}
+
+/// What scenes 83 and 84 leave on disk while their alert is open. Quitting
+/// in scene 83 removed scene 10's unchanged copy at once, and the changed
+/// one waits for the answer. In scene 84 the session the capture left holds
+/// its changed copy, next to scene 83's copy, which is unchanged again.
+fn verify_temporary_scene(
+    temporary: &Path,
+    opened: &[PathBuf],
+    scene: &str,
+    observed: &Value,
+) -> Result<Value> {
+    let copies = temporary_open_copies(temporary)?;
+    let edited = |file: &Path| -> Result<bool> { Ok(fs::read(file)?.ends_with(COPY_EDIT)) };
+    if scene == "83-changed-copy-question" {
+        match copies.as_slice() {
+            [changed] if opened.contains(changed) && edited(&changed.join(TEMPORARY_HANDBOOK))? => {
+                return Ok(json!({
+                    "unchanged_copy_removed_when_quitting": true,
+                    "changed_copy_kept_while_asking": true,
+                }));
+            }
+            _ => {
+                return Err(format!(
+                    "quitting should leave only scene 10's changed copy, found {copies:?}"
+                )
+                .into());
+            }
+        }
+    }
+    let session = observed["temporary_alert"]["abandoned_session"]
+        .as_str()
+        .ok_or("scene 84 names no ended session")?;
+    let (left, kept): (Vec<_>, Vec<_>) = copies.iter().partition(|copy| {
+        copy.parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == session)
+    });
+    match (left.as_slice(), kept.as_slice()) {
+        ([left], [kept])
+            if opened.contains(kept)
+                && !edited(&kept.join(TEMPORARY_HANDBOOK))?
+                && edited(&left.join(RECOVERED_COPY))? =>
+        {
+            Ok(json!({
+                "abandoned_session": session,
+                "abandoned_changed_copy_present": true,
+                "scene_83_copy_restored_and_kept": true,
+            }))
+        }
+        _ => Err(format!(
+            "scene 84 should find the ended session's changed copy and scene 83's copy, found {copies:?}"
+        )
+        .into()),
+    }
 }
 
 fn valid_source(value: &Value, scene: &str) -> bool {
@@ -2466,7 +2581,37 @@ fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
         );
     }
     validate_alert_state(value, scene)?;
+    validate_sheet_buttons(alert, scene)?;
     Ok(window.expect("nonzero window ID validated"))
+}
+
+/// What AppKit reported about the sheet's buttons. A save review that
+/// replaces a file has Cancel as its default button (#434): AppKit draws it
+/// with the accent fill and Return chooses it. Scene 76 is answered with
+/// Escape, which has to choose Cancel too; scene 77 checks that it did.
+fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
+    if !(alert["default_button"].is_null() || alert["default_button"].is_string())
+        || !alert["answer"].is_string()
+    {
+        return Err(format!("native {scene} readiness lacks the sheet's default button").into());
+    }
+    let replaces = matches!(scene, "50-save-review" | "76-rar-save-review");
+    if replaces && alert["default_button"] != "Cancel" {
+        return Err(format!(
+            "the {scene} sheet's default button is {}, not Cancel",
+            alert["default_button"]
+        )
+        .into());
+    }
+    let answer = match scene {
+        "50-save-review" => "expiry",
+        "76-rar-save-review" => "escape",
+        _ => return Ok(()),
+    };
+    if alert["answer"] != answer {
+        return Err(format!("the {scene} sheet is not answered with {answer}").into());
+    }
+    Ok(())
 }
 
 /// Scene 6 asks about the staged rename and deletion; scene 42 about the
@@ -2496,8 +2641,11 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene.contains("-new-rar-") {
         return validate_new_rar_state(value, scene);
     }
-    if scene == "74-encrypted-open-alert" {
-        return validate_encrypted_open_state(value);
+    if password_scene(scene) {
+        return validate_password_state(value, scene);
+    }
+    if temporary_scene(scene) {
+        return validate_temporary_alert_state(value, scene);
     }
     if scene == "76-rar-save-review" {
         return validate_rar_edit_state(value, scene);
@@ -2677,6 +2825,59 @@ fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
     Ok(())
 }
 
+/// The least height of the File tab preview on Windows, in points: its
+/// summary line and four lines of text fit, where the 960 × 671 window left
+/// about three, the last one clipped (#435).
+const WINDOWS_MIN_PREVIEW_HEIGHT: u64 = 100;
+
+/// The File tab's layout under a selected file's preview. Windows and Linux
+/// always draw the inspector's tabs, so scenes 70, 75 and 78, which wait
+/// for the layout, must record it there; macOS has the tabs only with the
+/// inspector below the toolbar. On Windows the preview keeps at least
+/// [`WINDOWS_MIN_PREVIEW_HEIGHT`] and the closed Filename and archive
+/// metadata header stays in view.
+fn validate_inspector_layout(value: &Value, scene: &str) -> Result<()> {
+    let layout = &value["inspector_layout"];
+    if layout.is_null() {
+        let waits = matches!(
+            scene,
+            "70-rar-entry-details" | "75-rar-staged-edit" | "78-rar-saved-copy"
+        );
+        return if waits && value["os"] != "macos" {
+            Err(format!("{scene} lacks the File tab's layout").into())
+        } else {
+            Ok(())
+        };
+    }
+    let number = |key: &str| layout[key].as_u64();
+    let (Some(preview), Some(floor), Some(row), Some(rows), Some(in_view)) = (
+        number("preview_height"),
+        number("preview_floor"),
+        number("property_row_height"),
+        number("property_rows"),
+        layout["disclosure_in_view"].as_bool(),
+    ) else {
+        return Err(format!("{scene} has a malformed File tab layout: {layout}").into());
+    };
+    // Rounding to whole points can put the preview one point under its floor.
+    if row == 0 || rows == 0 || preview + 1 < floor {
+        return Err(format!("{scene} has an inconsistent File tab layout: {layout}").into());
+    }
+    if value["os"] == "windows" && preview < WINDOWS_MIN_PREVIEW_HEIGHT {
+        return Err(format!(
+            "{scene} leaves the File tab preview {preview} points, under \
+             {WINDOWS_MIN_PREVIEW_HEIGHT}"
+        )
+        .into());
+    }
+    if value["os"] == "windows" && !in_view {
+        return Err(
+            format!("{scene} puts the Filename and archive metadata header out of view").into(),
+        );
+    }
+    Ok(())
+}
+
 /// Scenes 70 and 71: the RAR the official RAR made, opened through rars.
 /// Scene 70 selects readings.csv and shows its RAR facts in the File tab
 /// with the CRC-checked text preview; scene 71 clears the selection and
@@ -2684,6 +2885,9 @@ fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
 /// unavailable in the Info tab.
 fn validate_rar_state(value: &Value, scene: &str) -> Result<()> {
     let entry = scene == "70-rar-entry-details";
+    if entry {
+        validate_inspector_layout(value, scene)?;
+    }
     let valid_common = value["archive_open"] == true
         && value["archive_name"] == RAR_FIXTURE
         && value["snapshot_id"]
@@ -2701,6 +2905,8 @@ fn validate_rar_state(value: &Value, scene: &str) -> Result<()> {
                 "Version: RAR 5",
                 "Solid: Yes",
                 "Recovery record: Yes",
+                "Content encryption: No",
+                "Header encryption: No",
                 "Dictionary: 1 MiB"
             ]);
     let valid = valid_common
@@ -2770,10 +2976,12 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
                         == json!([
                             "Choose Destination…",
                             "Compression Options…",
+                            "Password…",
                             "Add More Inputs…"
                         ])
                     && detail.contains("3 entries")
                     && detail.contains(RAR_SETTINGS)
+                    && detail.contains("No password.")
                     && detail.contains("Each entry keeps its modification time")
                     // The input rows are in the detail or, where the
                     // platform scrolls them, in the details.
@@ -2798,6 +3006,7 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
 /// scene 78 opens the copy Save As wrote to a new name. Every scene shows
 /// the expanded Outline and the renamed file's CRC-checked preview.
 fn validate_rar_edit_state(value: &Value, scene: &str) -> Result<()> {
+    validate_inspector_layout(value, scene)?;
     let saved = scene == "78-rar-saved-copy";
     let staged = u8::from(!saved);
     let marked = if saved {
@@ -2832,6 +3041,8 @@ fn validate_rar_edit_state(value: &Value, scene: &str) -> Result<()> {
             "76-rar-save-review" => {
                 review["question"] == "Replace this file?"
                     && review["actions"] == json!(["Replace File"])
+                    // Return keeps the existing file.
+                    && review["default_button"] == "Cancel"
                     && review["kind"] == "warning"
                     && review["detail"].as_str().is_some_and(|detail| {
                         detail.contains(RAR_REVIEW_TARGET)
@@ -2950,6 +3161,8 @@ fn validate_sfx_info_state(value: &Value) -> Result<()> {
                 SFX_ARCHIVE_START,
                 "Solid: Yes",
                 "Recovery record: Yes",
+                "Content encryption: No",
+                "Header encryption: No",
                 "Dictionary: 1 MiB"
             ])
         && value["implementation"] == "Native Rust, bundled"
@@ -2991,6 +3204,8 @@ fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
         || !value["workspace_error"].is_null()
     {
         return Err("the native Save review did not identify the replacement target".into());
+    } else if review["default_button"] != "Cancel" {
+        return Err("the Save review that replaces a file did not make Cancel the default".into());
     }
     Ok(())
 }
@@ -3079,38 +3294,88 @@ fn validate_open_failure_state(value: &Value) -> Result<()> {
 }
 
 /// Scene 74 opens rars's RAR whose headers are encrypted in place of the
-/// clean RAR of scenes 70 to 73. The alert says so and points at the
-/// password issue; with no headers to read there is no scan, so it offers
-/// the usual application and the folder, and the shell adds Cancel. As for
-/// every failed open, the workspace keeps the detail with its technical
-/// reason.
-fn validate_encrypted_open_state(value: &Value) -> Result<()> {
-    let actions = match value["os"].as_str() {
-        Some("windows") => json!(["Open in default app", "Open file location"]),
-        Some("macos") => json!(["Open in Default App", "Show in Finder"]),
-        _ => json!(["Open in Default App", "Show in Folder"]),
+/// clean RAR of scenes 70 to 73, and the platform's prompt asks for its
+/// password. Scene 81 opens it with a wrong password; the archive's check
+/// value refuses it and the prompt asks again. The observer cancels each
+/// prompt. The wrong password itself appears nowhere in the record.
+fn validate_password_state(value: &Value, scene: &str) -> Result<()> {
+    let retry = scene == "81-wrong-password-retry";
+    let heading = format!("Enter the password for “{LOCKED_FIXTURE}”.");
+    let detail = if retry {
+        "The password is not correct. Try again."
+    } else {
+        "Its list of files is encrypted. ArcForge keeps the password only while the archive is open."
     };
-    let failure = &value["open_failure"];
+    let prompt = &value["password_prompt"];
+    if value.to_string().contains(WRONG_PASSWORD) {
+        return Err(format!("{scene} recorded the wrong password it opened with").into());
+    }
     if value["archive_open"] == false
         && value["archive_name"] == LOCKED_FIXTURE
-        && failure["question"] == format!("“{LOCKED_FIXTURE}” is encrypted.").as_str()
-        && failure["detail"].as_str().is_some_and(|detail| {
-            detail.contains("Even its list of entries is encrypted")
-                && detail.contains("cannot ask for archive passwords yet (#49)")
-        })
-        && failure["details"] == true
-        && failure["actions"] == actions
-        && value["workspace_status"] == failure["question"]
-        && value["workspace_error"].as_str().is_some_and(|error| {
-            failure["detail"]
-                .as_str()
-                .is_some_and(|detail| error.starts_with(detail))
-                && error.contains("Technical detail: the archive's headers are encrypted")
-        })
+        && prompt["heading"] == heading.as_str()
+        && prompt["detail"] == detail
+        && prompt["retry"] == retry
+        && prompt["field"] == "Password"
+        && prompt["confirm"].is_null()
+        && prompt["buttons"] == json!(["OK", "Cancel"])
+        && value["workspace_status"] == heading.as_str()
+        && value["workspace_error"].is_null()
+        && value["open_failure"].is_null()
     {
         Ok(())
     } else {
-        Err("the open-failure alert does not say the RAR is encrypted".into())
+        Err(format!("{scene} did not present the expected password prompt").into())
+    }
+}
+
+/// Scene 83 changes one of scene 10's copies of Handbook.txt, as another
+/// app would, and quits: the alert asks whether to keep the changes, and
+/// the unchanged copy is already gone. Scene 84 leaves a session folder
+/// with a changed copy of scene 80's readings.csv, and the startup scan
+/// offers it. Both alerts end with Cancel, which the observer chooses.
+fn validate_temporary_alert_state(value: &Value, scene: &str) -> Result<()> {
+    let alert = &value["temporary_alert"];
+    let detail = alert["detail"].as_str().unwrap_or_default();
+    let valid = if scene == "83-changed-copy-question" {
+        value["archive_name"] == "workspace-demo.zip"
+            && alert["file_name"] == "Handbook.txt"
+            && alert["question"] == "Do you want to keep the changes made to “Handbook.txt”?"
+            && detail.starts_with(
+                "It was opened from “workspace-demo.zip” and changed in another app. ArcForge deletes its temporary copies when it quits.",
+            )
+            && detail.ends_with("Keep moves the file to a place you choose; the archive is not changed.")
+            && alert["actions"] == json!(["Keep…", "Delete"])
+            && alert["quitting"] == true
+            && alert["held_copies"] == 0
+            && alert["unchanged_copy_removed"] == true
+            && alert["abandoned_session"].is_null()
+    } else {
+        value["archive_name"] == SFX_FIXTURE
+            && alert["file_name"] == "readings.csv"
+            && alert["question"]
+                == "Do you want to recover 1 file from a session that ended unexpectedly?"
+            && detail.contains(&format!("“readings.csv” from “{SFX_FIXTURE}”"))
+            && detail.ends_with("Recover moves them to a folder you choose. Discard deletes them.")
+            && alert["actions"] == json!(["Recover…", "Discard"])
+            && alert["quitting"] == false
+            // Scene 83's copy, unchanged again, which the window keeps.
+            && alert["held_copies"] == 1
+            && alert["abandoned_session"].as_str().is_some_and(|name| {
+                name.strip_prefix("session-").is_some_and(|id| {
+                    id.len() == 32 && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                })
+            })
+    };
+    if valid
+        && value["archive_open"] == true
+        && alert["kind"] == "warning"
+        && alert["destructive"] == 1
+        && alert["copies"] == 1
+        && value["workspace_error"].is_null()
+    {
+        Ok(())
+    } else {
+        Err(format!("{scene} did not present the expected alert about temporary copies").into())
     }
 }
 
@@ -3996,6 +4261,9 @@ fn capture_mac_window(
                 | "45-open-failure-alert"
                 | "46-test-damaged-alert"
                 | "74-encrypted-open-alert"
+                | "81-wrong-password-retry"
+                | "83-changed-copy-question"
+                | "84-recovery-alert"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "19-filename-group-preview"
@@ -4369,6 +4637,40 @@ mod tests {
     }
 
     #[test]
+    fn replace_sheets_need_cancel_as_default_and_scene_76_is_answered_with_escape() {
+        let sheet =
+            |default: Value, answer: &str| json!({"default_button": default, "answer": answer});
+        for (scene, answer) in [
+            ("50-save-review", "expiry"),
+            ("76-rar-save-review", "escape"),
+        ] {
+            assert!(validate_sheet_buttons(&sheet(json!("Cancel"), answer), scene).is_ok());
+            // The macOS sheet of #434: Cancel first with no default button.
+            assert!(validate_sheet_buttons(&sheet(Value::Null, answer), scene).is_err());
+            assert!(validate_sheet_buttons(&sheet(json!("Replace File"), answer), scene).is_err());
+            assert!(validate_sheet_buttons(&sheet(json!("Cancel"), "button 0"), scene).is_err());
+        }
+        // Other sheets record their default; none is required.
+        assert!(
+            validate_sheet_buttons(&sheet(json!("Stage Changes"), "button 1"), "48-add-review")
+                .is_ok()
+        );
+        assert!(validate_sheet_buttons(&sheet(Value::Null, "button 1"), "64-write-limits").is_ok());
+        assert!(validate_sheet_buttons(&json!({"answer": "button 1"}), "64-write-limits").is_ok());
+        assert!(
+            validate_sheet_buttons(&json!({"default_button": "OK"}), "46-test-damaged-alert")
+                .is_err()
+        );
+        assert!(
+            validate_sheet_buttons(
+                &json!({"default_button": 1, "answer": "button 0"}),
+                "46-test-damaged-alert"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn save_review_requires_an_unchanged_staged_rename_and_focus_after_expiry() {
         let mut scene = json!({
             "archive_open": true,
@@ -4379,10 +4681,17 @@ mod tests {
                 "question": "Replace this file?",
                 "actions": ["Replace File"],
                 "detail": "Destination\nsave-review-target.zip",
+                "default_button": "Cancel",
             },
         });
         assert!(validate_save_review(&scene, false).is_ok());
         assert!(validate_save_review(&scene, true).is_err());
+        // Return must not replace the existing file.
+        for default in [json!("Replace File"), Value::Null] {
+            let mut replaces = scene.clone();
+            replaces["save_review"]["default_button"] = default;
+            assert!(validate_save_review(&replaces, false).is_err());
+        }
 
         scene["save_review"] = Value::Null;
         scene["workspace_status"] =
@@ -5098,6 +5407,13 @@ mod tests {
         entry["preview_bytes"] = json!(1629);
         entry["inspector_tab"] = json!(0);
         entry["inspector_visible"] = json!(true);
+        entry["inspector_layout"] = json!({
+            "preview_height": 126,
+            "preview_floor": 109,
+            "property_row_height": 22,
+            "property_rows": 11,
+            "disclosure_in_view": true,
+        });
         entry["entry_format_details"] = json!([
             "Method: Normal",
             "Dictionary: 1 MiB",
@@ -5108,6 +5424,8 @@ mod tests {
             "Version: RAR 5",
             "Solid: Yes",
             "Recovery record: Yes",
+            "Content encryption: No",
+            "Header encryption: No",
             "Dictionary: 1 MiB"
         ]);
         entry["implementation"] = json!("Native Rust, bundled");
@@ -5211,17 +5529,33 @@ mod tests {
         let review = &mut solid["new_archive_review"];
         review["question"] = json!("Review New RAR Archive");
         review["detail"] = json!(format!(
-            "3 entries · 87 B · {RAR_SETTINGS}\nEncryption is unavailable.\n\nEach entry keeps its modification time and Unix permissions.\n\n{warning}"
+            "3 entries · 87 B · {RAR_SETTINGS}\nNo password.\n\nEach entry keeps its modification time and Unix permissions.\n\n{warning}"
         ));
         review["details"] = json!("Station Log/\nStation Log/notes.txt\nStation Log/readings.csv");
         review["actions"] = json!([
             "Choose Destination…",
             "Compression Options…",
+            "Password…",
             "Add More Inputs…"
         ]);
         assert!(alert_scene("73-new-rar-review"));
         assert!(validate_alert_state(&solid, "73-new-rar-review").is_ok());
         for (pointer, value) in [
+            // A RAR review offers a password and says there is none.
+            (
+                "/new_archive_review/actions",
+                json!([
+                    "Choose Destination…",
+                    "Compression Options…",
+                    "Add More Inputs…"
+                ]),
+            ),
+            (
+                "/new_archive_review/detail",
+                json!(format!(
+                    "3 entries · 87 B · {RAR_SETTINGS}\nEncryption is unavailable.\n\nEach entry keeps its modification time and Unix permissions.\n\n{warning}"
+                )),
+            ),
             (
                 "/new_archive_review/actions",
                 json!([
@@ -5251,56 +5585,219 @@ mod tests {
     }
 
     #[test]
-    fn the_encrypted_open_alert_offers_the_application_and_the_folder() {
-        let mut failed = scene();
-        failed["scene"] = json!("74-encrypted-open-alert");
-        failed["archive_open"] = json!(false);
-        failed["archive_name"] = json!(LOCKED_FIXTURE);
-        let actions = match failed["os"].as_str() {
-            Some("windows") => ["Open in default app", "Open file location"],
-            Some("macos") => ["Open in Default App", "Show in Finder"],
-            _ => ["Open in Default App", "Show in Folder"],
-        };
-        failed["open_failure"] = json!({
-            "question": "“locked.rar” is encrypted.",
-            "detail": "Even its list of entries is encrypted, and ArcForge cannot ask for archive passwords yet (#49). Another application may open it now.",
-            "actions": actions,
-            "details": true,
+    fn the_password_scenes_ask_for_the_encrypted_rar_and_ask_again_after_a_wrong_password() {
+        let mut asked = scene();
+        asked["scene"] = json!("74-encrypted-open-alert");
+        asked["archive_open"] = json!(false);
+        asked["archive_name"] = json!(LOCKED_FIXTURE);
+        asked["password_prompt"] = json!({
+            "heading": "Enter the password for “locked.rar”.",
+            "detail": "Its list of files is encrypted. ArcForge keeps the password only while the archive is open.",
+            "retry": false,
+            "field": "Password",
+            "confirm": null,
+            "buttons": ["OK", "Cancel"],
         });
-        failed["workspace_status"] = json!("“locked.rar” is encrypted.");
-        failed["workspace_error"] = json!(
-            "Even its list of entries is encrypted, and ArcForge cannot ask for archive passwords yet (#49). Another application may open it now. Technical detail: the archive's headers are encrypted and need a password"
-        );
-        assert!(alert_scene("74-encrypted-open-alert"));
-        assert_eq!(expected_theme("74-encrypted-open-alert"), "light");
-        assert!(validate_alert_state(&failed, "74-encrypted-open-alert").is_ok());
-        for (pointer, value) in [
-            ("/archive_open", json!(true)),
-            ("/archive_name", json!(RAR_FIXTURE)),
-            ("/open_failure/question", json!("“locked.rar” is damaged.")),
-            (
-                "/open_failure/actions",
-                json!([actions[0], actions[1], "Cancel"]),
-            ),
-            (
-                "/open_failure/actions",
-                json!(["Scan for Entries", actions[1]]),
-            ),
-            ("/open_failure/details", json!(false)),
-            ("/workspace_status", json!("Opened locked.rar")),
-            ("/workspace_error", json!(null)),
-            (
-                "/workspace_error",
-                json!("Technical detail: the archive's headers are encrypted"),
-            ),
+        asked["workspace_status"] = json!("Enter the password for “locked.rar”.");
+        asked["workspace_error"] = json!(null);
+        let mut retry = asked.clone();
+        retry["scene"] = json!("81-wrong-password-retry");
+        retry["password_prompt"]["detail"] = json!("The password is not correct. Try again.");
+        retry["password_prompt"]["retry"] = json!(true);
+        for (scene, value) in [
+            ("74-encrypted-open-alert", &asked),
+            ("81-wrong-password-retry", &retry),
         ] {
-            let mut invalid = failed.clone();
-            *invalid.pointer_mut(pointer).unwrap() = value;
-            assert!(
-                validate_alert_state(&invalid, "74-encrypted-open-alert").is_err(),
-                "{pointer}"
-            );
+            assert!(alert_scene(scene) && password_scene(scene));
+            assert_eq!(expected_theme(scene), "light");
+            assert!(validate_alert_state(value, scene).is_ok(), "{scene}");
+            for (pointer, invalid_value) in [
+                ("/archive_open", json!(true)),
+                ("/archive_name", json!(RAR_FIXTURE)),
+                (
+                    "/password_prompt/heading",
+                    json!("Enter the password for “Field Notes.rar”."),
+                ),
+                ("/password_prompt/confirm", json!("Verify")),
+                ("/password_prompt/buttons", json!(["OK"])),
+                ("/password_prompt/field", json!("Passphrase")),
+                ("/workspace_status", json!("“locked.rar” is encrypted.")),
+                ("/workspace_error", json!("needs its password")),
+            ] {
+                let mut invalid = value.clone();
+                *invalid.pointer_mut(pointer).unwrap() = invalid_value;
+                assert!(
+                    validate_alert_state(&invalid, scene).is_err(),
+                    "{scene}: {pointer}"
+                );
+            }
+            // The record never holds the wrong password, in any field.
+            let mut leaked = value.clone();
+            leaked["native_alert"] = json!({"observation": format!("typed {WRONG_PASSWORD}")});
+            assert!(validate_alert_state(&leaked, scene).is_err(), "{scene}");
         }
+        // Each scene's detail and retry mark belong to that scene only.
+        assert!(validate_alert_state(&retry, "74-encrypted-open-alert").is_err());
+        assert!(validate_alert_state(&asked, "81-wrong-password-retry").is_err());
+        // A failure alert in place of the prompt is refused.
+        let mut failure = asked.clone();
+        failure["open_failure"] = json!({"question": "“locked.rar” is encrypted."});
+        assert!(validate_alert_state(&failure, "74-encrypted-open-alert").is_err());
+    }
+
+    fn temporary_alert_scenes() -> [(&'static str, Value); 2] {
+        let mut question = scene();
+        question["scene"] = json!("83-changed-copy-question");
+        question["archive_name"] = json!("workspace-demo.zip");
+        question["temporary_alert"] = json!({
+            "file_name": "Handbook.txt",
+            "question": "Do you want to keep the changes made to “Handbook.txt”?",
+            "detail": "It was opened from “workspace-demo.zip” and changed in another app. ArcForge deletes its temporary copies when it quits. Keep moves the file to a place you choose; the archive is not changed.",
+            "actions": ["Keep…", "Delete"],
+            "kind": "warning",
+            "destructive": 1,
+            "copies": 1,
+            "quitting": true,
+            "held_copies": 0,
+            "unchanged_copy_removed": true,
+            "abandoned_session": null,
+        });
+        question["workspace_error"] = json!(null);
+        let mut recovery = scene();
+        recovery["scene"] = json!("84-recovery-alert");
+        recovery["archive_name"] = json!(SFX_FIXTURE);
+        recovery["temporary_alert"] = json!({
+            "file_name": "readings.csv",
+            "question": "Do you want to recover 1 file from a session that ended unexpectedly?",
+            "detail": format!("ArcForge ended before it could remove these temporary copies, which were changed in another app or are the only copy left:\n\n“readings.csv” from “{SFX_FIXTURE}”\n\nRecover moves them to a folder you choose. Discard deletes them."),
+            "actions": ["Recover…", "Discard"],
+            "kind": "warning",
+            "destructive": 1,
+            "copies": 1,
+            "quitting": false,
+            "held_copies": 1,
+            "unchanged_copy_removed": false,
+            "abandoned_session": format!("session-{}", "0123456789abcdef".repeat(2)),
+        });
+        recovery["workspace_error"] = json!(null);
+        [
+            ("83-changed-copy-question", question),
+            ("84-recovery-alert", recovery),
+        ]
+    }
+
+    #[test]
+    fn the_temporary_copy_scenes_ask_about_a_changed_copy_and_offer_an_ended_session() {
+        let scenes = temporary_alert_scenes();
+        for (scene, value) in &scenes {
+            assert!(alert_scene(scene) && temporary_scene(scene) && !password_scene(scene));
+            assert!(SCENES.iter().any(|(name, _)| name == scene));
+            assert_eq!(expected_theme(scene), "light");
+            assert!(validate_alert_state(value, scene).is_ok(), "{scene}");
+            for (pointer, invalid_value) in [
+                ("/archive_open", json!(false)),
+                ("/archive_name", json!("locked.rar")),
+                (
+                    "/temporary_alert/question",
+                    json!("Do you want to keep it?"),
+                ),
+                ("/temporary_alert/actions", json!(["Keep…"])),
+                ("/temporary_alert/kind", json!("question")),
+                ("/temporary_alert/destructive", json!(null)),
+                ("/temporary_alert/copies", json!(2)),
+                ("/temporary_alert/quitting", json!(scene.starts_with("84"))),
+                ("/temporary_alert/held_copies", json!(2)),
+                ("/workspace_error", json!("could not ask")),
+            ] {
+                let mut invalid = value.clone();
+                *invalid.pointer_mut(pointer).unwrap() = invalid_value;
+                assert!(
+                    validate_alert_state(&invalid, scene).is_err(),
+                    "{scene}: {pointer}"
+                );
+            }
+        }
+        let [(_, question), (_, recovery)] = scenes;
+        // Each scene's alert belongs to that scene only.
+        assert!(validate_alert_state(&recovery, "83-changed-copy-question").is_err());
+        assert!(validate_alert_state(&question, "84-recovery-alert").is_err());
+        let mut kept = question.clone();
+        kept["temporary_alert"]["unchanged_copy_removed"] = json!(false);
+        assert!(validate_alert_state(&kept, "83-changed-copy-question").is_err());
+        let mut unnamed = recovery.clone();
+        unnamed["temporary_alert"]["abandoned_session"] = json!("session-../../home");
+        assert!(validate_alert_state(&unnamed, "84-recovery-alert").is_err());
+    }
+
+    #[test]
+    fn the_copy_folders_are_found_in_every_session_of_the_recovery_root() {
+        let temporary =
+            std::env::temp_dir().join(format!("arcforge-copy-folders-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temporary);
+        let root = temporary.join(if cfg!(windows) {
+            "arcforge-sessions"
+        } else {
+            "arcforge-501"
+        });
+        let ours = root.join("session-aa");
+        let ended = root.join("session-bb");
+        let first = ours.join("copy-1");
+        let second = ours.join("copy-2");
+        for copy in [&first, &second] {
+            let file = copy.join(TEMPORARY_HANDBOOK);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"Handbook\n").unwrap();
+        }
+        // Not copies: the neighbor, an unrelated prefix, a session's
+        // records and private folders, and a spool beside the root.
+        fs::create_dir_all(
+            temporary
+                .join(NEIGHBOR_TEMP_DIRECTORY)
+                .join("session-cc/copy-1"),
+        )
+        .unwrap();
+        fs::create_dir_all(temporary.join("arcforge-other/session-dd/copy-1")).unwrap();
+        fs::create_dir_all(ours.join("work-1")).unwrap();
+        fs::write(ours.join("session.json"), b"{}").unwrap();
+        fs::create_dir_all(temporary.join("arcforge-spool-0123")).unwrap();
+        assert_eq!(
+            temporary_open_copies(&temporary).unwrap(),
+            [first.clone(), second.clone()]
+        );
+        let opened = [first.clone(), second.clone()];
+
+        // Scene 83: only the changed copy is left while the alert is open.
+        fs::remove_dir_all(&first).unwrap();
+        let handbook = second.join(TEMPORARY_HANDBOOK);
+        fs::write(&handbook, [&b"Handbook\n"[..], COPY_EDIT].concat()).unwrap();
+        let observed = json!({});
+        assert!(
+            verify_temporary_scene(&temporary, &opened, "83-changed-copy-question", &observed)
+                .is_ok()
+        );
+        fs::write(&handbook, b"Handbook\n").unwrap();
+        assert!(
+            verify_temporary_scene(&temporary, &opened, "83-changed-copy-question", &observed)
+                .is_err(),
+            "the copy asked about is changed"
+        );
+
+        // Scene 84: the ended session holds its changed copy.
+        let recovered = ended.join("copy-1").join(RECOVERED_COPY);
+        fs::create_dir_all(recovered.parent().unwrap()).unwrap();
+        fs::write(&recovered, [&b"time,depth\n"[..], COPY_EDIT].concat()).unwrap();
+        let observed = json!({"temporary_alert": {"abandoned_session": "session-bb"}});
+        assert!(
+            verify_temporary_scene(&temporary, &opened, "84-recovery-alert", &observed).is_ok()
+        );
+        let wrong = json!({"temporary_alert": {"abandoned_session": "session-aa"}});
+        assert!(verify_temporary_scene(&temporary, &opened, "84-recovery-alert", &wrong).is_err());
+        fs::write(&handbook, [&b"Handbook\n"[..], COPY_EDIT].concat()).unwrap();
+        assert!(
+            verify_temporary_scene(&temporary, &opened, "84-recovery-alert", &observed).is_err(),
+            "scene 83's edit was undone"
+        );
+        fs::remove_dir_all(&temporary).unwrap();
     }
 
     #[test]
@@ -5348,6 +5845,84 @@ mod tests {
     }
 
     #[test]
+    fn windows_file_tab_keeps_a_useful_preview_and_the_metadata_header_in_view() {
+        let fitted = json!({
+            "preview_height": 126,
+            "preview_floor": 109,
+            "property_row_height": 22,
+            "property_rows": 11,
+            "disclosure_in_view": true,
+        });
+        let state = |os: &str, layout: &Value| json!({"os": os, "inspector_layout": layout});
+        for os in ["windows", "linux", "macos"] {
+            for scene in [
+                "70-rar-entry-details",
+                "75-rar-staged-edit",
+                "78-rar-saved-copy",
+            ] {
+                assert!(validate_inspector_layout(&state(os, &fitted), scene).is_ok());
+            }
+        }
+        // The 960 × 671 Windows window before #435: about two lines of
+        // preview above 28-point rows, and the header below the tab.
+        let cramped = json!({
+            "preview_height": 88,
+            "preview_floor": 88,
+            "property_row_height": 28,
+            "property_rows": 11,
+            "disclosure_in_view": false,
+        });
+        assert!(
+            validate_inspector_layout(&state("windows", &cramped), "70-rar-entry-details").is_err()
+        );
+        let mut short = fitted.clone();
+        short["preview_height"] = json!(99);
+        short["preview_floor"] = json!(88);
+        assert!(
+            validate_inspector_layout(&state("windows", &short), "75-rar-staged-edit").is_err()
+        );
+        let mut hidden = fitted.clone();
+        hidden["disclosure_in_view"] = json!(false);
+        assert!(
+            validate_inspector_layout(&state("windows", &hidden), "78-rar-saved-copy").is_err()
+        );
+        // Other platforms keep their reviewed layout and record it as is.
+        for os in ["linux", "macos"] {
+            assert!(
+                validate_inspector_layout(&state(os, &cramped), "70-rar-entry-details").is_ok()
+            );
+        }
+        // Windows and Linux always have the tabs, so the layout is required
+        // where the scene waits for it; macOS has them only below the toolbar.
+        for os in ["windows", "linux"] {
+            assert!(
+                validate_inspector_layout(&state(os, &Value::Null), "75-rar-staged-edit").is_err()
+            );
+            assert!(
+                validate_inspector_layout(&state(os, &Value::Null), "77-rar-save-canceled").is_ok()
+            );
+        }
+        assert!(
+            validate_inspector_layout(&state("macos", &Value::Null), "70-rar-entry-details")
+                .is_ok()
+        );
+        for (key, value) in [
+            ("preview_height", json!(-1)),
+            ("preview_floor", json!(200)),
+            ("property_row_height", json!(0)),
+            ("property_rows", json!(0)),
+            ("disclosure_in_view", json!("yes")),
+        ] {
+            let mut invalid = fitted.clone();
+            invalid[key] = value;
+            assert!(
+                validate_inspector_layout(&state("linux", &invalid), "75-rar-staged-edit").is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
     fn rar_edit_scenes_require_the_staged_edits_the_review_and_the_saved_copy() {
         let mut staged = scene();
         staged["scene"] = json!("75-rar-staged-edit");
@@ -5365,6 +5940,13 @@ mod tests {
         staged["preview_bytes"] = json!(368);
         staged["inspector_visible"] = json!(true);
         staged["inspector_tab"] = json!(0);
+        staged["inspector_layout"] = json!({
+            "preview_height": 126,
+            "preview_floor": 109,
+            "property_row_height": 22,
+            "property_rows": 11,
+            "disclosure_in_view": true,
+        });
         staged["archive_comment"] = json!(RAR_COMMENT);
         staged["saved_status"] = json!(null);
         staged["workspace_status"] = json!("Previewed About.txt");
@@ -5415,6 +5997,7 @@ mod tests {
             "details": null,
             "actions": ["Replace File"],
             "kind": "warning",
+            "default_button": "Cancel",
         });
         assert!(alert_scene("76-rar-save-review"));
         assert_eq!(expected_theme("76-rar-save-review"), "light");
@@ -5423,6 +6006,7 @@ mod tests {
             ("/save_review/question", json!("Save this RAR copy?")),
             ("/save_review/actions", json!(["Save Copy"])),
             ("/save_review/kind", json!("question")),
+            ("/save_review/default_button", json!("Replace File")),
             (
                 "/save_review/detail",
                 json!(format!("Destination\n/capture/{RAR_SAVED_COPY}")),
@@ -5727,6 +6311,8 @@ mod tests {
             "Archive starts at: byte 4,096",
             "Solid: Yes",
             "Recovery record: Yes",
+            "Content encryption: No",
+            "Header encryption: No",
             "Dictionary: 1 MiB"
         ]);
         info["implementation"] = json!("Native Rust, bundled");
@@ -5771,6 +6357,8 @@ mod tests {
                     "Version: RAR 5",
                     "Solid: Yes",
                     "Recovery record: Yes",
+                    "Content encryption: No",
+                    "Header encryption: No",
                     "Dictionary: 1 MiB",
                 ]),
             ),
@@ -5782,6 +6370,8 @@ mod tests {
                     "Archive starts at: byte 4,096",
                     "Solid: Yes",
                     "Recovery record: Yes",
+                    "Content encryption: No",
+                    "Header encryption: No",
                     "Dictionary: 1 MiB",
                 ]),
             ),
@@ -5794,6 +6384,8 @@ mod tests {
                     "Archive starts at: byte 4,097",
                     "Solid: Yes",
                     "Recovery record: Yes",
+                    "Content encryption: No",
+                    "Header encryption: No",
                     "Dictionary: 1 MiB",
                 ]),
             ),
@@ -5804,6 +6396,8 @@ mod tests {
                     "Self-extracting: Yes",
                     "Solid: Yes",
                     "Recovery record: Yes",
+                    "Content encryption: No",
+                    "Header encryption: No",
                     "Dictionary: 1 MiB",
                 ]),
             ),

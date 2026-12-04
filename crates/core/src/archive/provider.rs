@@ -127,6 +127,7 @@ impl super::ArchiveProvider for ZipProvider {
             write_compression: codecs,
             encrypted_content: false,
             multi_disk: false,
+            encrypted_headers: false,
             solid_streams: false,
             metadata_policies: super::zip_metadata::policy::ZIP_METADATA_POLICIES.to_vec(),
             write: true,
@@ -156,6 +157,9 @@ impl super::ArchiveProvider for ZipProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        // ZIP encryption is not read yet (#77): an encrypted entry stays
+        // listed and refused whatever password is given.
+        _password: Option<&super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let opened = read_zip(
             source,
