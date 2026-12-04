@@ -56,7 +56,15 @@ jobs:
           test "$("$control" read)" = false
           printf 'effective=false\n' >> "$evidence/preferences.txt"
           capture="$evidence/reduce-motion-false"
-          cargo xtask gui-capture --target "$TARGET" --directory "$capture"
+          if cargo xtask gui-capture --target "$TARGET" --directory "$capture"; then
+            :
+          else
+            status=$?
+            if [[ -f "$capture/app.stderr.log" ]]; then
+              tail -200 "$capture/app.stderr.log"
+            fi
+            exit "$status"
+          fi
           jq -e '.pane_motion.reduce_motion == false' "$capture/client/63-pane-motion.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
@@ -65,6 +73,9 @@ jobs:
           path: |
             ${{ runner.temp }}/pane-motion/*.txt
             ${{ runner.temp }}/pane-motion/**/capture-run.json
+            ${{ runner.temp }}/pane-motion/**/app.stderr.log
+            ${{ runner.temp }}/pane-motion/**/app.stdout.log
+            ${{ runner.temp }}/pane-motion/**/62-zoomed-workspace.json
             ${{ runner.temp }}/pane-motion/**/63-pane-motion.json
             ${{ runner.temp }}/pane-motion/**/63-pane-motion-native-window.png
           if-no-files-found: warn
