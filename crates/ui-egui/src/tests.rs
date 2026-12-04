@@ -8472,6 +8472,7 @@ mod drag_targets;
 mod extraction_sheet;
 mod help;
 mod inline_rename;
+mod large_open;
 mod layout;
 mod native_paths;
 mod open_failure;

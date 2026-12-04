@@ -288,7 +288,9 @@ impl FilenameTask {
                             &document.source,
                             edits.changes(),
                             preview,
-                            &ArchiveLimits::default(),
+                            // Apply is the user's; only the decision's own
+                            // limits bound it.
+                            &ArchiveLimits::user_started(),
                             cancel,
                         )?,
                         false,

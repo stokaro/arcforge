@@ -1,6 +1,5 @@
 //! One bounded worker for archive I/O and prepared views.
 
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -16,12 +15,13 @@ use arcforge_core::archive::{
     ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits,
     InputPlan, InputRequest, IntegrityMode, ListingFormat, ListingLimits, ListingReport,
     ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState, NewFolders,
-    PlanSummary, RenameTarget, SaveTarget, StagedFiles, StreamLimits, archive_properties,
-    check_create_batch_options, check_creation_options, check_staged_files, create_archive_batch,
-    export_listing, extract_archive_with, plan_copy, plan_create_batch, plan_inputs, plan_move,
-    plan_new_archive_inputs, plan_new_folder, plan_rename_with_edits, preview_entry_payload,
-    preview_extraction, project_names, reinterpret, revalidate_archive, save_archive_reviewed,
-    test_archive, test_limits, validate_archive_comment,
+    OpenProgress, OpenProgressSink, PlanSummary, RenameTarget, SaveTarget, StagedFiles,
+    StreamLimits, archive_properties, check_create_batch_options, check_creation_options,
+    check_staged_files, create_archive_batch, export_listing, extract_archive_with, plan_copy,
+    plan_create_batch, plan_inputs, plan_move, plan_new_archive_inputs, plan_new_folder,
+    plan_rename_with_edits, preview_entry_payload, preview_extraction, project_names, reinterpret,
+    revalidate_archive_with_progress, save_archive_reviewed, test_archive, test_limits,
+    validate_archive_comment,
 };
 
 use super::RowKey;
@@ -29,7 +29,6 @@ use super::columns::{AUTO_SIZE_SAMPLE_ROWS, MetadataSamples};
 use super::edits::{EditAction, EditHistory, FolderRelocation};
 use super::new_archive::CreationPlan;
 
-const MAX_VIEW_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FOLDER_BYTES: usize = 8 * 1024 * 1024;
 const MAX_FOLDERS: usize = 10_000;
 pub(super) const DESKTOP_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
@@ -47,6 +46,15 @@ impl PreviewLoad {
             Self::Automatic => DESKTOP_PREVIEW_BYTES,
             Self::OnDemand => EXTENDED_PREVIEW_BYTES,
         }
+    }
+
+    /// Whether a preview of this kind reads entries of `snapshot`. Each
+    /// preview rechecks the whole directory, so an automatic one, which the
+    /// user did not ask for, keeps to the short background budget; one the
+    /// user asks for reads any archive the user opened.
+    pub fn permits_archive(self, snapshot: &ArchiveSnapshot) -> bool {
+        matches!(self, Self::OnDemand)
+            || snapshot.entries.len() as u64 <= ArchiveLimits::default().max_entries
     }
 
     /// An entry whose size is not recorded is not loaded automatically.
@@ -286,7 +294,6 @@ impl PreparedDocument {
         let snapshot = project_names(&source, edits.changes(), cancel)?;
         let mut folders = BTreeSet::new();
         let mut folder_bytes = 0;
-        let mut key_bytes = 0usize;
         let mut folders_limited = false;
         let mut search_keys = Vec::with_capacity(snapshot.entries.len());
         let mut totals = FolderTotals::default();
@@ -306,12 +313,7 @@ impl PreparedDocument {
             unresolved_names +=
                 usize::from(entry.name.state != arcforge_core::archive::NameState::Resolved);
             let name = &entry.name.display;
-            let key = name.to_lowercase();
-            key_bytes = key_bytes.checked_add(key.len()).ok_or_else(view_limit)?;
-            if key_bytes > MAX_VIEW_BYTES {
-                return Err(view_limit());
-            }
-            search_keys.push(key);
+            search_keys.push(name.to_lowercase());
             for (offset, character) in name.char_indices() {
                 if character != '/' || offset == 0 {
                     continue;
@@ -354,12 +356,7 @@ impl PreparedDocument {
         staged.sort_unstable_by(|a, b| a.name.display.cmp(&b.name.display));
         for entry in &staged {
             check_cancel(cancel)?;
-            let key = entry.name.display.to_lowercase();
-            key_bytes = key_bytes.checked_add(key.len()).ok_or_else(view_limit)?;
-            if key_bytes > MAX_VIEW_BYTES {
-                return Err(view_limit());
-            }
-            search_keys.push(key);
+            search_keys.push(entry.name.display.to_lowercase());
             totals.add(staged_totals(entry))?;
         }
         // Staged new folders, copied folders and the parents of staged items
@@ -930,10 +927,6 @@ fn nearest_folder(
     Ok(None)
 }
 
-fn view_limit() -> ArchiveError {
-    ArchiveError::LimitExceeded("prepared filename search data exceeds 64 MiB".into())
-}
-
 pub(super) fn check_cancel(cancel: &CancellationToken) -> Result<(), ArchiveError> {
     if cancel.is_cancelled() {
         Err(ArchiveError::Cancelled)
@@ -1386,6 +1379,20 @@ pub(super) enum JobProgress {
     Creation(CreateProgress),
     CreationBatch(CreateBatchProgress),
     SaveReview(Box<super::save_review::Request>),
+    /// How far opening or reopening an archive has come.
+    Open(OpenProgress),
+    /// The archive is read; its list of this many entries is being prepared.
+    PreparingList(usize),
+}
+
+/// Where a job reports progress. A reader that a library keeps may hold it,
+/// so it is shared and thread-safe.
+pub(super) type ReportProgress = Arc<dyn Fn(JobProgress) + Send + Sync>;
+
+/// A sink for an open's progress that reports through the job's channel.
+fn open_progress(progress: &ReportProgress) -> OpenProgressSink {
+    let progress = Arc::clone(progress);
+    OpenProgressSink::new(move |sample| progress(JobProgress::Open(sample)))
 }
 
 pub(super) struct Worker {
@@ -1426,15 +1433,18 @@ impl Worker {
             .name("arcforge-archive".into())
             .spawn(move || {
                 while let Ok(request) = incoming.recv() {
-                    let mut result = execute(&request, &mut |progress| {
-                        if let Ok(mut latest) = worker_progress.lock() {
-                            *latest = Some(ProgressReply {
-                                ticket: request.ticket,
-                                progress,
-                            });
-                        }
-                        context.request_repaint();
-                    });
+                    let report: ReportProgress = {
+                        let worker_progress = worker_progress.clone();
+                        let context = context.clone();
+                        let ticket = request.ticket;
+                        Arc::new(move |progress| {
+                            if let Ok(mut latest) = worker_progress.lock() {
+                                *latest = Some(ProgressReply { ticket, progress });
+                            }
+                            context.request_repaint();
+                        })
+                    };
+                    let mut result = execute(&request, &report);
                     if let Ok(completed) = &mut result
                         && request.order.active()
                     {
@@ -1551,11 +1561,10 @@ impl Drop for Worker {
     }
 }
 
-fn execute(
-    request: &Request,
-    progress: &mut dyn FnMut(JobProgress),
-) -> Result<Completed, ArchiveError> {
+fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, ArchiveError> {
     check_cancel(&request.cancel)?;
+    // The short budget of background work the user is not waiting on, such
+    // as an automatic preview. Opening an archive the user chose has none.
     let limits = ArchiveLimits::default();
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
@@ -1696,15 +1705,26 @@ fn execute(
             mode,
             password,
         } => {
+            // The user chose the file and can stop the open, so it has no
+            // entry, metadata, read or time limit; it reports its progress.
+            let user_started = ArchiveLimits::user_started();
+            let open_progress = open_progress(progress);
             let opened = if *how == OpenAs::Scan {
-                arcforge_core::archive::scan_entries(path, policy, &limits, &request.cancel)
-            } else {
-                arcforge_core::archive::open_archive_with_password(
+                arcforge_core::archive::scan_entries_with_progress(
                     path,
                     policy,
-                    &limits,
+                    &user_started,
+                    &request.cancel,
+                    &open_progress,
+                )
+            } else {
+                arcforge_core::archive::open_archive_with_progress(
+                    path,
+                    policy,
+                    &user_started,
                     &request.cancel,
                     password.as_ref(),
+                    &open_progress,
                 )
             };
             let snapshot = match opened {
@@ -1720,6 +1740,7 @@ fn execute(
                 }
                 Err(error) => return Err(error),
             };
+            progress(JobProgress::PreparingList(snapshot.entries.len()));
             let document = Arc::new(super::filename_review::load_preferences(
                 snapshot,
                 preferences.as_deref(),
@@ -1787,10 +1808,16 @@ fn execute(
             entry,
             load,
         } => {
+            // An automatic preview keeps the background budget; one the user
+            // asked for is bound only by its own size.
+            let base = match load {
+                PreviewLoad::Automatic => limits,
+                PreviewLoad::OnDemand => ArchiveLimits::user_started(),
+            };
             let limits = ArchiveLimits {
                 max_preview_bytes: load.byte_limit(),
                 max_preview_compressed_bytes: load.byte_limit() + 1024 * 1024,
-                ..limits
+                ..base
             };
             let preview =
                 preview_entry_payload(&document.source, *entry, &limits, &request.cancel)?;
@@ -1999,10 +2026,12 @@ fn execute(
                 EditAction::Undo => edits.undo(),
                 EditAction::Redo => edits.redo(),
                 EditAction::Revalidate => {
-                    source = Arc::new(revalidate_archive(
+                    // Reopen is a listing the user asked for and waits on.
+                    source = Arc::new(revalidate_archive_with_progress(
                         &document.source,
-                        &ArchiveLimits::default(),
+                        &ArchiveLimits::user_started(),
                         &request.cancel,
+                        &open_progress(progress),
                     )?);
                     None
                 }
@@ -2110,7 +2139,6 @@ fn execute(
             // save and its review share the write profile's deadline.
             let save_limits = document.source.save_limits(&write_limits);
             let deadline = save_limits.deadline(std::time::Instant::now());
-            let progress = RefCell::new(progress);
             let saved = save_archive_reviewed(
                 &document.source,
                 edits,
@@ -2124,12 +2152,9 @@ fn execute(
                         (Some(deadline), Some(review)) => Some(deadline.min(review)),
                         (deadline, review) => deadline.or(review),
                     };
-                    super::save_review::request(
-                        review,
-                        &request.cancel,
-                        deadline,
-                        &mut **progress.borrow_mut(),
-                    )
+                    super::save_review::request(review, &request.cancel, deadline, &mut |sample| {
+                        progress(sample)
+                    })
                 },
             )?;
             // Publication won the race against any late cancel. Always report

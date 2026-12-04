@@ -3748,6 +3748,7 @@ impl ArchiveWorkspace {
         if document
             .entry(entry)
             .is_none_or(|entry| !load.permits(entry))
+            || !load.permits_archive(&document.snapshot)
             // An encrypted entry waits for Enter Password in the preview.
             || password_prompt::needed_for(&document, entry)
             || ((self.uses_inspector_tabs() || matches!(load, jobs::PreviewLoad::OnDemand))
@@ -3881,7 +3882,7 @@ impl ArchiveWorkspace {
                     .is_some_and(|p| p.preview.entry_id == entry_id)
                 {
                     self.preview_view(ui, PreviewDisplay::Window);
-                } else if preview_exceeds_limit(entry) {
+                } else if preview_exceeds_limit(&document.snapshot, entry) {
                     self.large_preview_controls(ui, entry);
                 } else if self.preview_is_loading(entry_id) {
                     ui.horizontal(|ui| {
@@ -4602,6 +4603,14 @@ impl ArchiveWorkspace {
                 self.show_creation_progress(sample.current, Some((sample.archive, sample.total)));
                 return;
             }
+            jobs::JobProgress::Open(sample) => {
+                self.status = open_progress_status(&sample);
+                return;
+            }
+            jobs::JobProgress::PreparingList(entries) => {
+                self.status = format!("Preparing the list of {entries} entries…");
+                return;
+            }
             jobs::JobProgress::Extraction(sample) => sample,
         };
         if self.testing.running.is_some() {
@@ -4993,6 +5002,16 @@ impl ArchiveWorkspace {
                     })
                     .font(typography::semibold(METRICS.title)),
                 );
+                // How far the open has come, under the title. The status bar
+                // repeats it beside Stop.
+                if self.new_archive.is_none() && !self.status.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(&self.status)
+                            .font(typography::regular(METRICS.small))
+                            .color(quiet_color(ui)),
+                    );
+                }
                 return;
             }
             let drop_size = if compact_startup {
@@ -7438,7 +7457,7 @@ impl ArchiveWorkspace {
                         self.preview_window_button(ui);
                         if self.preview.as_ref().is_some_and(|preview| preview.preview.entry_id == entry.id) {
                             self.preview_view(ui, PreviewDisplay::Switchable);
-                        } else if preview_exceeds_limit(entry) {
+                        } else if preview_exceeds_limit(&document.snapshot, entry) {
                             self.large_preview_controls(ui, entry);
                         } else {
                             ui.label(egui::RichText::new("Preview").font(typography::semibold(METRICS.section)));
@@ -7691,7 +7710,7 @@ impl ArchiveWorkspace {
             .check_entry(EntryAccess::Preview, entry.id)
         {
             self.preview_unavailable(ui, &error, entry.id);
-        } else if preview_exceeds_limit(entry) {
+        } else if preview_exceeds_limit(&document.snapshot, entry) {
             self.large_preview_controls(ui, entry);
         } else if ui
             .add_enabled(
@@ -8149,7 +8168,8 @@ impl ArchiveWorkspace {
         let entry = self.selected_preview_entry(document);
         let hash_entry = self.hashable_selection();
         let algorithm = self.testing.checksum_algorithm;
-        let exceeds_limit = self.uses_inspector_tabs() && entry.is_some_and(preview_exceeds_limit);
+        let exceeds_limit = self.uses_inspector_tabs()
+            && entry.is_some_and(|entry| preview_exceeds_limit(&document.snapshot, entry));
         let menu_open = self.drawn_menu_open() || self.context_menu.is_some();
         let controls = |ui: &mut egui::Ui| {
             let disclosure = egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
@@ -8342,7 +8362,11 @@ impl ArchiveWorkspace {
             return;
         }
         let can_load = jobs::PreviewLoad::OnDemand.permits(entry);
-        ui.label(if can_load {
+        // A small file waits only because the archive is large.
+        let large_archive = jobs::PreviewLoad::Automatic.permits(entry);
+        ui.label(if large_archive {
+            "This archive has more entries than a preview loads automatically."
+        } else if can_load {
             "Load this large file on demand."
         } else {
             "This file is too large to preview."
@@ -8355,7 +8379,11 @@ impl ArchiveWorkspace {
             if ui
                 .add_enabled(
                     self.toolbar_state().can_preview,
-                    egui::Button::new("Load Full Preview"),
+                    egui::Button::new(if large_archive {
+                        "Load Preview"
+                    } else {
+                        "Load Full Preview"
+                    }),
                 )
                 .clicked()
             {
@@ -11209,6 +11237,29 @@ fn size_ratio(size: u64, compressed_size: u64) -> String {
         .map_or_else(|| "—".into(), |percent| format!("{percent}%"))
 }
 
+/// The status line of an open: what it is doing, and how far it has come.
+fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String {
+    use arcforge_core::archive::OpenPhase;
+    let entries = match sample.total_entries {
+        Some(total) => format!("{} of {total} entries", sample.entries),
+        None => format!("{} entries", sample.entries),
+    };
+    let bytes = || bytes_progress(sample.bytes, sample.total_bytes.unwrap_or(0));
+    match sample.phase {
+        // A ZIP copies its directory and then reads the entries it counts;
+        // RAR headers have no count until the end, only how far they are;
+        // a scan finds entries as it goes.
+        OpenPhase::Reading => match (sample.total_entries, sample.entries) {
+            (Some(_), _) => format!("Reading archive metadata… {entries}"),
+            (None, 0) => format!("Reading archive metadata… {}", bytes()),
+            (None, _) => format!("Reading archive metadata… {entries} · {}", bytes()),
+        },
+        OpenPhase::Checking => format!("Checking entry headers… {entries}"),
+        OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
+        OpenPhase::Listing => format!("Reading names… {entries}"),
+    }
+}
+
 /// Bytes done against a total, or the bytes alone when the total is not
 /// known, as for a gzip stream, whose size is not recorded.
 fn bytes_progress(done: u64, total: u64) -> String {
@@ -11424,8 +11475,15 @@ fn take_preview_space(ui: &egui::Ui) -> bool {
     })
 }
 
-fn preview_exceeds_limit(entry: &ArchiveEntry) -> bool {
+/// Whether the entry's preview waits for the user to ask for it: the file is
+/// too large to load automatically, or the archive has more entries than an
+/// automatic preview checks.
+fn preview_exceeds_limit(
+    snapshot: &arcforge_core::archive::ArchiveSnapshot,
+    entry: &ArchiveEntry,
+) -> bool {
     !jobs::PreviewLoad::Automatic.permits(entry)
+        || !jobs::PreviewLoad::Automatic.permits_archive(snapshot)
 }
 
 fn preview_row_page(ui: &mut egui::Ui, rows: usize, page: &mut usize) -> std::ops::Range<usize> {
