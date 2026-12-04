@@ -234,6 +234,9 @@ disclosure arrows the space used by icons and counts at the regular width.
 Names stay on one line and retain their full labels for hover and accessibility.
 [The archive outline](https://github.com/stokaro/arcforge/issues/272)
 stops at either end of scrolling and accepts reverse input immediately.
+Opening another archive returns the contents to the first row and column.
+Within an archive, each scroll area keeps its position when it is hidden
+by a view change and shown again.
 
 The [workspace screenshot gallery](../../screenshots/workspace-refinements/README.md)
 records the toolbar, compact and zoomed layouts, and file-type rendering.

@@ -81,9 +81,8 @@ impl ArchiveWorkspace {
         });
         let lane_width = COLUMN_WIDTH.min(ui.available_width().max(110.0));
         let viewport_width = ui.available_width();
-        let scroll = egui::ScrollArea::horizontal()
-            .id_salt("archive_column_lanes")
-            .auto_shrink([false, false]);
+        let scroll =
+            self.contents_scroll_area(ui, egui::ScrollArea::horizontal(), "archive_column_lanes");
         let scroll = if let Some(lane) = lane.or(changed_folder.then_some(lanes.len() - 1)) {
             scroll.horizontal_scroll_offset(
                 ((lane + 1) as f32 * lane_width - viewport_width).max(0.0),
@@ -109,8 +108,11 @@ impl ArchiveWorkspace {
                             |ui| {
                                 ui.set_width(lane_width);
                                 let height = ui.available_height();
-                                let scroll =
-                                    egui::ScrollArea::vertical().auto_shrink([false, false]);
+                                let scroll = self.contents_scroll_area(
+                                    ui,
+                                    egui::ScrollArea::vertical(),
+                                    "scroll_area",
+                                );
                                 let previous_rows = ui.scope_id().with("visible_column_rows");
                                 let last_visible = ui.data_mut(|data| {
                                     data.get_temp::<std::ops::Range<usize>>(previous_rows)
@@ -210,9 +212,8 @@ impl ArchiveWorkspace {
                 "No matching entries"
             });
         }
-        let scroll = egui::ScrollArea::vertical()
-            .id_salt("archive_icon_grid")
-            .auto_shrink([false, false]);
+        let scroll =
+            self.contents_scroll_area(ui, egui::ScrollArea::vertical(), "archive_icon_grid");
         let reveal = self.spatial_reveal_index();
         let scroll = if let Some(index) = reveal {
             scroll.vertical_scroll_offset(
