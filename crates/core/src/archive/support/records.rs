@@ -470,9 +470,9 @@ const ZIP_FEATURES: &[FeatureRecord] = &[
     ),
     feature(
         F::Volumes,
-        S::Planned,
-        &[84],
-        "Multi-disk ZIP is refused; it is never treated as one file.",
+        S::Unsupported,
+        &[],
+        "A split ZIP (name.z01, name.z02, … name.zip) is refused and never treated as one file: ArcForge has no split-ZIP reader that passes layout tests, and it never takes ZIP64 or concatenated archives for one. A byte split of a ZIP (name.zip.001, …) opens as the joined ZIP (#84).",
     ),
     FeatureRecord {
         feature: F::Comments,
@@ -558,7 +558,7 @@ macro_rules! stream {
                 feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
                 feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
                 feature(F::SolidStreams, S::Unsupported, &[], "A stream compresses one file."),
-                feature(F::Volumes, S::Unsupported, &[], "A stream is one file; split parts are not joined."),
+                feature(F::Volumes, S::Unsupported, &[], "A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84)."),
                 feature(F::Comments, S::Unsupported, &[], $comments),
                 feature(
                     F::MetadataPreservation,
@@ -1010,7 +1010,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::Volumes,
                 S::Planned,
                 &[84],
-                "Only complete single-file archives open.",
+                "7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …); the shared split reader opens those from any part as the joined 7z (#84). Writing volumes is not offered yet.",
             ),
             feature(
                 F::Comments,
@@ -1035,11 +1035,11 @@ pub const RECORDS: &[FormatRecord] = &[
     },
     pending(
         "7z-volumes-sfx",
-        "7z volumes and self-extracting archives",
+        "Writing 7z volumes and self-extracting archives",
         4,
         &["7z.001", "7z sfx"],
         &[84, 120],
-        "Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled.",
+        "A 7z split into volumes already opens (see the 7z record); writing one is not offered. Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled.",
     ),
     tar!(
         TarVariant::Ustar,
@@ -1359,7 +1359,7 @@ pub const RECORDS: &[FormatRecord] = &[
         12,
         &["001"],
         &[84],
-        "No ZIP64 or concatenation substitute for a genuine multi-disk ZIP.",
+        "Numbered byte splits (name.zip.001, name.7z.001, name.001; three or four digits) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a gap before a later part is named, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or duplicated parts of the right length are found only by the archive they make. A genuine split ZIP stays unavailable, and nothing takes ZIP64 or concatenation for one; 7z volumes are byte splits of a 7z archive, which ArcForge does not read yet. RAR volume sets are part of the RAR record.",
     ),
     pending(
         "pe",

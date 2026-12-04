@@ -738,9 +738,16 @@ fn create_format(text: Option<&str>) -> Result<Requested, String> {
 /// or 1,000,000,000 bytes as `rar -v` reads them, or with KiB, MiB or GiB
 /// for powers of 1,024.
 fn parse_volume_size(text: Option<&str>) -> Result<u64, String> {
+    parse_size(text, "--volume-size")
+}
+
+/// A positive byte count for `flag`, with an optional unit as
+/// [`parse_volume_size`] reads it.
+pub(super) fn parse_size(text: Option<&str>, flag: &str) -> Result<u64, String> {
     let invalid = || {
-        "--volume-size must be a positive number of bytes, optionally with k, m, g, KiB, MiB or GiB"
-            .to_owned()
+        format!(
+            "{flag} must be a positive number of bytes, optionally with k, m, g, KiB, MiB or GiB"
+        )
     };
     let text = text.ok_or_else(invalid)?.trim();
     let split = text

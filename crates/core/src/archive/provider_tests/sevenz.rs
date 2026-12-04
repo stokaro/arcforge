@@ -464,3 +464,52 @@ fn a_failed_7z_attempt_is_charged_what_it_read() {
     let read = budget.usage().read_bytes;
     assert!(read < 256 * 1024, "{read}");
 }
+
+/// 7-Zip writes a volume set as numbered byte splits of one archive,
+/// name.7z.001 on, so such a split opens from any part as the 7z its parts
+/// make, and its members read as they do from the joined archive (#84).
+#[test]
+fn a_7z_split_into_numbered_parts_opens_from_any_part() {
+    let padding = vec![b'p'; 40_000];
+    let bytes = sevenz_of(&[("padding.bin", &padding), ("Docs/Guide.txt", b"split 7z\n")]);
+    let source = TempArchive::new(&bytes);
+    let folder = source.directory.join("parts");
+    std::fs::create_dir(&folder).unwrap();
+    let cancel = CancellationToken::new();
+    let report = split_file(
+        &source.path,
+        &folder.join("Notes.7z"),
+        (bytes.len() as u64).div_ceil(3),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let parts: Vec<std::path::PathBuf> = report.written.iter().map(Into::into).collect();
+    let names: Vec<_> = parts
+        .iter()
+        .map(|part| part.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["Notes.7z.001", "Notes.7z.002", "Notes.7z.003"]);
+    for part in &parts {
+        let joined = open_archive(
+            part,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(joined.capabilities().format.id, "7z", "{}", part.display());
+        let listed: Vec<_> = joined
+            .entries
+            .iter()
+            .map(|entry| entry.name.display.as_str())
+            .collect();
+        assert_eq!(
+            listed,
+            ["padding.bin", "Docs/Guide.txt"],
+            "{}",
+            part.display()
+        );
+        assert_eq!(preview(&joined, 1).bytes, b"split 7z\n");
+    }
+}

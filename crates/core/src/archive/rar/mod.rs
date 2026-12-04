@@ -29,6 +29,8 @@ mod rewrite;
 mod rewrite_tests;
 #[cfg(test)]
 mod sfx_tests;
+#[cfg(test)]
+mod split_tests;
 mod stream;
 #[cfg(test)]
 pub(in crate::archive) use stream::test_hooks as stream_test_hooks;

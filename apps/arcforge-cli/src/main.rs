@@ -6,6 +6,7 @@ mod open_progress;
 mod password;
 mod portable_cleanup;
 mod rewrite_review;
+mod split_join;
 mod work_progress;
 
 use std::collections::BTreeSet;
@@ -72,6 +73,12 @@ Usage: arcforge-cli <command> [arguments]
                              (AES-256 in RAR 5, AES-128 in RAR 4) when one is given, or
                              a volume set (RAR 5: NAME.part01.rar on; RAR 4: NAME.rar,
                              NAME.r00 on)
+  split FILE --part-size SIZE [--output BASE]
+                             Split a file into BASE.001, BASE.002 and on (BASE is FILE
+                             by default), checking every part's length and the SHA-256
+  join PART --output FILE [--sidecar NAME=PATH]...
+                             Join the numbered parts PART belongs to into a new FILE,
+                             checking their lengths and the SHA-256 of the result
   portable-cleanup ZIP --dry-run [--output ZIP | --in-place]
   portable-cleanup ZIP (--output ZIP | --in-place) --expect-plan ID
                              Remove only the reviewed portable metadata artifacts
@@ -389,6 +396,9 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     } else {
         name
     };
+    if matches!(name, "split" | "join") {
+        return split_join::run(name, &args[1..]);
+    }
     let command = match Command::parse(name) {
         Ok(command) => command,
         Err(error) => return usage_error(&error.to_string()),

@@ -2114,6 +2114,47 @@ impl<'a> StagingZip<'a> {
         }
     }
 
+    /// Check that no file has any of `names` in the destination's folder,
+    /// then link each staged file of the same name there in order. Files
+    /// cannot appear at once: when one link fails, the ones already linked
+    /// are removed again, and the error names any that could not be. A file
+    /// already there is never replaced.
+    pub(in crate::archive) fn publish_all(
+        &self,
+        files: &[(PathBuf, Handle)],
+    ) -> Result<(), ArchiveError> {
+        let target = self.cleanup.target;
+        for (name, _) in files {
+            match target.parent.symlink_metadata(name) {
+                Ok(_) => {
+                    return Err(ArchiveError::DestinationExists(
+                        target.parent_path.join(name).to_string_lossy().into_owned(),
+                    ));
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        for (published, (name, identity)) in files.iter().enumerate() {
+            if let Err(error) = self.publish_named(name, name, identity) {
+                let kept: Vec<String> = files[..published]
+                    .iter()
+                    .filter(|(name, identity)| !self.unpublish_named(name, identity))
+                    .map(|(name, _)| target.parent_path.join(name).to_string_lossy().into_owned())
+                    .collect();
+                return Err(if kept.is_empty() {
+                    error
+                } else {
+                    ArchiveError::Io(format!(
+                        "{error}; the files already published could not be removed again: {}",
+                        kept.join(", ")
+                    ))
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Remove a file [`Self::publish_named`] linked, while `leaf` still
     /// names it. Returns whether it was removed.
     pub(in crate::archive) fn unpublish_named(&self, leaf: &Path, staged: &Handle) -> bool {

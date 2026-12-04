@@ -176,6 +176,24 @@ pub(in crate::archive) fn open_host(
             "source is not a regular file".into(),
         ));
     }
+    // A numbered part of a byte split opens as the file its parts make.
+    if let Some(split) = super::SplitName::parse(path) {
+        match super::split::open_split(path, &split, request.sidecars, request.budget) {
+            Ok(joined) => {
+                let source: Arc<dyn ReadSource> = Arc::new(joined);
+                return open_detected(registry, source, &split.joined(), path, None, request);
+            }
+            // A file only named like a later part opens on its own; when it
+            // does not, the missing part is what to report.
+            Err(missing @ ArchiveError::MissingSidecar { .. }) if split.index > 1 => {
+                let host = HostFile::open_selected(path)?;
+                let name = file_name(path);
+                return open_detected(registry, Arc::new(host), &name, path, None, request)
+                    .map_err(|_| missing);
+            }
+            Err(error) => return Err(error),
+        }
+    }
     let host = HostFile::open_selected(path)?;
     let path = host.path().to_owned();
     let name = file_name(&path);

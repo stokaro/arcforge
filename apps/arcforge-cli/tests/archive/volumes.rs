@@ -235,3 +235,78 @@ fn volume_size_is_checked_before_writing() {
     // The fixture's sample ZIP and the input, and nothing written.
     assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
 }
+
+fn run(args: &[&std::ffi::OsStr]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn split_and_join_check_their_hashes_and_a_split_opens_from_any_part() {
+    let fixture = Fixture::new();
+    let input = fixture.0.join("Notes.rar");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/rars/rar50/m3_default.rar"),
+        &input,
+    )
+    .unwrap();
+    let split = success(run(&[
+        "split".as_ref(),
+        input.as_os_str(),
+        "--part-size".as_ref(),
+        "4000".as_ref(),
+        "--json".as_ref(),
+    ]));
+    let parts: Vec<PathBuf> = split["data"]["report"]["written"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|path| PathBuf::from(path.as_str().unwrap()))
+        .collect();
+    assert_eq!(parts.len(), 3);
+    assert!(parts[2].ends_with("Notes.rar.003"));
+    let original = success(cli("list", &input, &["--json"]));
+    let joined_listing = success(cli("list", &parts[1], &["--json"]));
+    assert_eq!(
+        original["data"]["entries"].as_array().unwrap().len(),
+        joined_listing["data"]["entries"].as_array().unwrap().len()
+    );
+    let output = fixture.0.join("Joined.rar");
+    let joined = success(run(&[
+        "join".as_ref(),
+        parts[2].as_os_str(),
+        "--output".as_ref(),
+        output.as_os_str(),
+        "--json".as_ref(),
+    ]));
+    assert_eq!(
+        joined["data"]["report"]["sha256"],
+        split["data"]["report"]["sha256"]
+    );
+    assert_eq!(fs::read(&output).unwrap(), fs::read(&input).unwrap());
+    // A missing middle part is named, exit 17, and can be given.
+    let moved = fixture.0.join("moved.bin");
+    fs::rename(&parts[1], &moved).unwrap();
+    let missing = failure(&cli("list", &parts[0], &["--json"]), 17);
+    assert_eq!(
+        missing["data"]["open_failure"]["reference"],
+        "Notes.rar.002"
+    );
+    let given = fixture.0.join("Given.rar");
+    let sidecar = format!("Notes.rar.002={}", moved.display());
+    success(run(&[
+        "join".as_ref(),
+        parts[0].as_os_str(),
+        "--output".as_ref(),
+        given.as_os_str(),
+        "--sidecar".as_ref(),
+        sidecar.as_ref(),
+        "--json".as_ref(),
+    ]));
+    assert_eq!(fs::read(&given).unwrap(), fs::read(&input).unwrap());
+    let usage = run(&["split".as_ref(), input.as_os_str()]);
+    assert_eq!(usage.status.code(), Some(2));
+}

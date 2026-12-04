@@ -937,22 +937,14 @@ fn create_volumes(
     progress(sample);
 
     let names = volume_names(&target.path, options.version, staged.len())?;
-    for name in &names {
-        if staged.iter().any(|volume| volume.name == *name) {
-            return Err(ArchiveError::InvalidDestination(format!(
-                "“{}” is the name ArcForge stages a volume under; choose another name",
-                name.display()
-            )));
-        }
-        match target.parent.symlink_metadata(name) {
-            Ok(_) => {
-                return Err(ArchiveError::DestinationExists(
-                    target.parent_path.join(name).to_string_lossy().into_owned(),
-                ));
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
+    if let Some(name) = names
+        .iter()
+        .find(|name| staged.iter().any(|volume| volume.name == **name))
+    {
+        return Err(ArchiveError::InvalidDestination(format!(
+            "“{}” is the name ArcForge stages a volume under; choose another name",
+            name.display()
+        )));
     }
     let mut bytes_written = 0_u64;
     for (volume, name) in staged.iter().zip(&names) {
@@ -995,25 +987,12 @@ fn create_volumes(
     sample.entries_done = planned.len() as u64;
     progress(sample);
     cancel.check()?;
-    let mut published: Vec<(&PathBuf, &Handle)> = Vec::new();
-    for (volume, name) in staged.iter().zip(&names) {
-        if let Err(error) = staging.publish_named(name, name, &volume.identity) {
-            let kept: Vec<String> = published
-                .iter()
-                .filter(|(name, identity)| !staging.unpublish_named(name, identity))
-                .map(|(name, _)| target.parent_path.join(name).to_string_lossy().into_owned())
-                .collect();
-            return Err(if kept.is_empty() {
-                error
-            } else {
-                ArchiveError::Io(format!(
-                    "{error}; the volumes already published could not be removed again: {}",
-                    kept.join(", ")
-                ))
-            });
-        }
-        published.push((name, &volume.identity));
-    }
+    let linked: Vec<(PathBuf, Handle)> = staged
+        .into_iter()
+        .zip(&names)
+        .map(|(volume, name)| (name.clone(), volume.identity))
+        .collect();
+    staging.publish_all(&linked)?;
     let mut warnings: Vec<String> = target
         .sync_parent()
         .err()
@@ -1029,7 +1008,7 @@ fn create_volumes(
         .iter()
         .map(|name| target.parent_path.join(name))
         .collect();
-    let snapshot = open_published(&paths[0], &staged[0].identity, password, cancel).map_err(
+    let snapshot = open_published(&paths[0], &linked[0].1, password, cancel).map_err(
         |error| {
             ArchiveError::Io(format!(
                 "the volume set was published as “{}” and the {} volumes after it, but opening it again failed: {error}",

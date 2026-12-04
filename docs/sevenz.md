@@ -8,7 +8,7 @@ The reader checks the signature and next-header ranges and caps header-buffer an
 
 A 7z stored in another archive, such as a ZIP or a TAR, opens through a private copy of that entry (`--inner` in the CLI), and `--open-as 7z` names it among a file's interpretations.
 
-The list can describe entries outside this read subset. BCJ2, other filters and filter chains, encrypted content, encrypted headers, split volumes, links and special records require separate coverage. Filtered writing, solid creation, encryption and rewrite are tracked in [#78](https://github.com/stokaro/arcforge/issues/78).
+The list can describe entries outside this read subset. BCJ2, other filters and filter chains, encrypted content, encrypted headers, links and special records require separate coverage. Volumes as 7-Zip writes them (name.7z.001, name.7z.002, …) are numbered byte splits of one archive: they open from any part as the joined 7z, as any byte split does (#84). ArcForge does not write 7z volumes. Filtered writing, solid creation, encryption and rewrite are tracked in [#78](https://github.com/stokaro/arcforge/issues/78).
 
 [`sevenz-rust2` 0.27.0](../THIRD_PARTY_NOTICES.md#7z-parser-source) parses metadata and writes new archives. ArcForge uses a single additional accessor to check that each coder in the supported chain declares one input stream. The upstream parser already requires one output per coder. The upstream dependency enables `optimization` in the pinned `lzma-rust2` 0.26.0, which also supplies the streaming filters. ArcForge's own source keeps the workspace's unsafe-code prohibition. The installed binaries link the codecs and filters in process.
 

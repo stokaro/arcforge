@@ -27,6 +27,7 @@ mod detect;
 mod nested;
 mod parts;
 mod sidecar;
+pub(in crate::archive) mod split;
 #[cfg(test)]
 mod tests;
 
@@ -40,6 +41,7 @@ pub use sidecar::{
     FileKey, ResolvedSidecar, SidecarKind, SidecarPolicy, SidecarReference, SidecarRequest,
     SidecarResolver, SidecarSeal, validate_sidecar_name,
 };
+pub use split::SplitName;
 
 use std::fmt;
 use std::fs::File;

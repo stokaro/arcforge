@@ -506,4 +506,12 @@ impl ReadSource for JoinedSource {
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
         self.parts.check_unchanged()
     }
+
+    /// A split of one part is that file, which a provider can read itself.
+    fn host_window(&self) -> Option<Result<super::HostWindow, ArchiveError>> {
+        match self.files.as_slice() {
+            [only] => Some(only.host_window()),
+            _ => None,
+        }
+    }
 }

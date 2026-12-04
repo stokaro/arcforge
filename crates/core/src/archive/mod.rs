@@ -33,6 +33,7 @@ mod relocation;
 mod rewrite_metadata;
 pub mod sevenz;
 pub mod source;
+mod split_join;
 pub mod stream;
 pub mod support;
 pub mod tar;
@@ -98,6 +99,7 @@ pub use source::{
     Detection, Interpretation, OpenRequest, SidecarPolicy, SidecarReference, SourceLocation,
     TraversalBudget, TraversalLimits,
 };
+pub use split_join::{SplitProgress, SplitReport, join_parts, split_file};
 pub use utf8::*;
 pub use work_progress::{WorkPhase, WorkProgress, WorkProgressSink};
 pub use zip_metadata::{
