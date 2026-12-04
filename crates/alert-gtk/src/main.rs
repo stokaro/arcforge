@@ -121,7 +121,7 @@ fn show_path(request: &request::Request) -> ExitCode {
         Ok((accepted, edited)) => {
             let action = if accepted { "open" } else { "cancel" };
             match edited {
-                None => print!("{action}\n"),
+                None => println!("{action}"),
                 Some(path) => print!("{action}-edited\n{path}"),
             }
             ExitCode::SUCCESS
