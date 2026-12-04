@@ -1,0 +1,629 @@
+{
+  "source": "0adc1ee12e8ae55ed121ffc1012001b15a324184",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "capture": "Composed ArcForge window via DWM frame and Desktop CopyFromScreen",
+  "archive_unchanged": true,
+  "cases": {
+    "light-900-empty": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ],
+      "toolbar": [
+        {
+          "name": "Files",
+          "enabled": true,
+          "role": "ControlType.CheckBox",
+          "x": 0.046889089269612265,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Open",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.13706041478809738,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Add files",
+          "enabled": false,
+          "role": "ControlType.Button",
+          "x": 0.22768259693417492,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Extract",
+          "enabled": false,
+          "role": "ControlType.Button",
+          "x": 0.3291253381424707,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Save changes",
+          "enabled": false,
+          "role": "ControlType.Button",
+          "x": 0.41298467087466184,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Delete selected",
+          "enabled": false,
+          "role": "ControlType.Button",
+          "x": 0.454463480613165,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "View",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.7826871055004508,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Search archive",
+          "enabled": false,
+          "role": "ControlType.CheckBox",
+          "x": 0.8611361587015329,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Inspector",
+          "enabled": true,
+          "role": "ControlType.CheckBox",
+          "x": 0.9337240757439135,
+          "y": 0.08200734394124846
+        }
+      ],
+      "native_menus": {
+        "view": {
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "bounds": {
+            "x": 840,
+            "y": 101,
+            "width": 263,
+            "height": 418
+          },
+          "menu_items": [
+            "Outline",
+            "Full paths",
+            "Flat list",
+            "Columns",
+            "Icons",
+            "Preview selected",
+            "Open Preview Window",
+            "Large list icons",
+            "Folders first",
+            "Only staged changes",
+            "Files pane",
+            "Info and preview",
+            "Hidden items",
+            "Appearance",
+            "Customize toolbar…"
+          ],
+          "menu_items_enabled": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "menu_backend": "TrackPopupMenuEx",
+          "ownership_verified": true,
+          "occlusion_check": "verified-nine-points",
+          "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)"
+        }
+      },
+      "images": {
+        "01-empty-workspace.png": {
+          "sha256": "60156455ba9666c12c79218e3a4c86875d4b722d645a7afab2505e605d73a942",
+          "pixels": [
+            1109,
+            817
+          ]
+        },
+        "02-empty-view.png": {
+          "sha256": "3822d60938ac7b997bcdeaedfc3f72a28c649d0f29846fe3810181cfae51f457",
+          "pixels": [
+            263,
+            418
+          ]
+        }
+      }
+    },
+    "light-900-archive": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ],
+      "toolbar": [
+        {
+          "name": "Files",
+          "enabled": true,
+          "role": "ControlType.CheckBox",
+          "x": 0.046889089269612265,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Open",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.13706041478809738,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Add files",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.22768259693417492,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Extract",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.3291253381424707,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Save changes",
+          "enabled": false,
+          "role": "ControlType.Button",
+          "x": 0.41298467087466184,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Delete selected",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.454463480613165,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "View",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.7826871055004508,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Search archive",
+          "enabled": true,
+          "role": "ControlType.CheckBox",
+          "x": 0.8611361587015329,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Inspector",
+          "enabled": true,
+          "role": "ControlType.CheckBox",
+          "x": 0.9337240757439135,
+          "y": 0.08200734394124846
+        }
+      ],
+      "native_menus": {
+        "extract": {
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "bounds": {
+            "x": 331,
+            "y": 101,
+            "width": 228,
+            "height": 58
+          },
+          "menu_items": [
+            "Extract selected…",
+            "Extract all…"
+          ],
+          "menu_items_enabled": [
+            true,
+            true
+          ],
+          "menu_backend": "TrackPopupMenuEx",
+          "ownership_verified": true,
+          "occlusion_check": "verified-nine-points",
+          "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)"
+        },
+        "view": {
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "bounds": {
+            "x": 840,
+            "y": 101,
+            "width": 263,
+            "height": 418
+          },
+          "menu_items": [
+            "Outline",
+            "Full paths",
+            "Flat list",
+            "Columns",
+            "Icons",
+            "Preview selected",
+            "Open Preview Window",
+            "Large list icons",
+            "Folders first",
+            "Only staged changes",
+            "Files pane",
+            "Info and preview",
+            "Hidden items",
+            "Appearance",
+            "Customize toolbar…"
+          ],
+          "menu_items_enabled": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "menu_backend": "TrackPopupMenuEx",
+          "ownership_verified": true,
+          "occlusion_check": "verified-nine-points",
+          "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)"
+        }
+      },
+      "images": {
+        "03-selected-image.png": {
+          "sha256": "6ec15c5f9f8e38c8c64e7d60973edb620340a1e49e577deede929a20a17b2534",
+          "pixels": [
+            1109,
+            817
+          ]
+        },
+        "04-archive-view.png": {
+          "sha256": "b36ad0a78605e808726c5ec1dad102d10a6e9cca68fdae3cb4c072e18e605032",
+          "pixels": [
+            263,
+            418
+          ]
+        },
+        "05-archive-extract.png": {
+          "sha256": "20f6dea71398ef2d2cf6aa6615df917310c1c675cbbb32e51daecdcb6e5cecd2",
+          "pixels": [
+            228,
+            58
+          ]
+        }
+      }
+    },
+    "dark-900-empty": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ],
+      "toolbar": [
+        {
+          "name": "Files",
+          "enabled": true,
+          "role": "ControlType.CheckBox",
+          "x": 0.046889089269612265,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Open",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.13706041478809738,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Add files",
+          "enabled": false,
+          "role": "ControlType.Button",
+          "x": 0.22768259693417492,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Extract",
+          "enabled": false,
+          "role": "ControlType.Button",
+          "x": 0.3291253381424707,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Save changes",
+          "enabled": false,
+          "role": "ControlType.Button",
+          "x": 0.41298467087466184,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Delete selected",
+          "enabled": false,
+          "role": "ControlType.Button",
+          "x": 0.454463480613165,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "View",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.7826871055004508,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Search archive",
+          "enabled": false,
+          "role": "ControlType.CheckBox",
+          "x": 0.8611361587015329,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Inspector",
+          "enabled": true,
+          "role": "ControlType.CheckBox",
+          "x": 0.9337240757439135,
+          "y": 0.08200734394124846
+        }
+      ],
+      "native_menus": {
+        "view": {
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "bounds": {
+            "x": 840,
+            "y": 101,
+            "width": 263,
+            "height": 418
+          },
+          "menu_items": [
+            "Outline",
+            "Full paths",
+            "Flat list",
+            "Columns",
+            "Icons",
+            "Preview selected",
+            "Open Preview Window",
+            "Large list icons",
+            "Folders first",
+            "Only staged changes",
+            "Files pane",
+            "Info and preview",
+            "Hidden items",
+            "Appearance",
+            "Customize toolbar…"
+          ],
+          "menu_items_enabled": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "menu_backend": "TrackPopupMenuEx",
+          "ownership_verified": true,
+          "occlusion_check": "verified-nine-points",
+          "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)"
+        }
+      },
+      "images": {
+        "01-empty-workspace.png": {
+          "sha256": "a62e7aad5cce6d4642ef865e571741e43af36b465278e0b766e0e25318eba8e9",
+          "pixels": [
+            1109,
+            817
+          ]
+        },
+        "02-empty-view.png": {
+          "sha256": "dd7eee927c8ebc32313c6d9ae8c933cbd2f79814a913768f752a4b1861b115d1",
+          "pixels": [
+            263,
+            418
+          ]
+        }
+      }
+    },
+    "dark-900-archive": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ],
+      "toolbar": [
+        {
+          "name": "Files",
+          "enabled": true,
+          "role": "ControlType.CheckBox",
+          "x": 0.046889089269612265,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Open",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.13706041478809738,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Add files",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.22768259693417492,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Extract",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.3291253381424707,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Save changes",
+          "enabled": false,
+          "role": "ControlType.Button",
+          "x": 0.41298467087466184,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Delete selected",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.454463480613165,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "View",
+          "enabled": true,
+          "role": "ControlType.Button",
+          "x": 0.7826871055004508,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Search archive",
+          "enabled": true,
+          "role": "ControlType.CheckBox",
+          "x": 0.8611361587015329,
+          "y": 0.08200734394124846
+        },
+        {
+          "name": "Inspector",
+          "enabled": true,
+          "role": "ControlType.CheckBox",
+          "x": 0.9337240757439135,
+          "y": 0.08200734394124846
+        }
+      ],
+      "native_menus": {
+        "extract": {
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "bounds": {
+            "x": 331,
+            "y": 101,
+            "width": 228,
+            "height": 58
+          },
+          "menu_items": [
+            "Extract selected…",
+            "Extract all…"
+          ],
+          "menu_items_enabled": [
+            true,
+            true
+          ],
+          "menu_backend": "TrackPopupMenuEx",
+          "ownership_verified": true,
+          "occlusion_check": "verified-nine-points",
+          "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)"
+        },
+        "view": {
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "bounds": {
+            "x": 840,
+            "y": 101,
+            "width": 263,
+            "height": 418
+          },
+          "menu_items": [
+            "Outline",
+            "Full paths",
+            "Flat list",
+            "Columns",
+            "Icons",
+            "Preview selected",
+            "Open Preview Window",
+            "Large list icons",
+            "Folders first",
+            "Only staged changes",
+            "Files pane",
+            "Info and preview",
+            "Hidden items",
+            "Appearance",
+            "Customize toolbar…"
+          ],
+          "menu_items_enabled": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "menu_backend": "TrackPopupMenuEx",
+          "ownership_verified": true,
+          "occlusion_check": "verified-nine-points",
+          "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)"
+        }
+      },
+      "images": {
+        "03-selected-image.png": {
+          "sha256": "b108315951859eeb5120c3ca0f60938b86d5a29c87ae1e56428e892e9befafa2",
+          "pixels": [
+            1109,
+            817
+          ]
+        },
+        "04-archive-view.png": {
+          "sha256": "f7df33dc905173321c220aa59ce37fafe4947a457a003d03ec65fa75be95df05",
+          "pixels": [
+            263,
+            418
+          ]
+        },
+        "05-archive-extract.png": {
+          "sha256": "33ba7810dddcd585ae09c1c61442fe4b890940aa43fd60babbc85c822176a4c2",
+          "pixels": [
+            228,
+            58
+          ]
+        }
+      }
+    }
+  },
+  "display": {
+    "original_size": [
+      1024,
+      768
+    ],
+    "observed_size": [
+      1920,
+      1080
+    ],
+    "restore_result": 0
+  },
+  "restored_dpi": 96
+}
