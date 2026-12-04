@@ -4,6 +4,8 @@
 
 The [native rectangle selection captures](../desktop-marquee/README.md) exercise X11 pointer input, selection across multiple viewports, and release outside the window.
 
+The [GNOME and Plasma Wayland layout replay](wayland-layout.md) records empty startup, the image inspector, and compact column coverage.
+
 ## Reproduction
 
 Run `cargo xtask gui-capture --directory target/native-gui/desktop-workspace` in the native desktop session. On Linux, run the [Openbox and GTK portal wrapper](../../docs/native-captures.md) for the corresponding X11 evidence. The harness generates the original `workspace-demo.zip` fixture with `scripts/generate_ui_fixture.py --images`, then drives the application through the ordinary selection, rendering, and drag paths.

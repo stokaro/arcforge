@@ -1,0 +1,70 @@
+{
+  "source_commit": "0adc1ee12e8ae55ed121ffc1012001b15a324184",
+  "architecture": "aarch64",
+  "desktop": "KDE",
+  "application_appearance": "light",
+  "requested_client_size": [
+    1280,
+    780
+  ],
+  "scenes": {
+    "empty": {
+      "status": "passed",
+      "frames": [],
+      "window": [
+        "ArcForge",
+        {
+          "surface": "28",
+          "keyboard_focus": true,
+          "decoration_mode": 2
+        }
+      ],
+      "last_stage": "empty archive workspace",
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1280",
+          "780"
+        ]
+      ]
+    },
+    "archive": {
+      "status": "passed",
+      "frames": [],
+      "window": [
+        "workspace-demo.zip \u2014 ArcForge",
+        {
+          "surface": "28",
+          "keyboard_focus": true,
+          "decoration_mode": 2
+        }
+      ],
+      "last_stage": "verified image and Inspector",
+      "selected": "Photos/Color-study.png",
+      "ratio_visible_initially": true,
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1280",
+          "780"
+        ]
+      ]
+    }
+  },
+  "status": "passed",
+  "archive_unchanged": true
+}
