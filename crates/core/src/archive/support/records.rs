@@ -621,7 +621,7 @@ macro_rules! tar_rewrite {
             concat!(
                 "Delete and rename, saved as a new file or in place. Every kept member's header records and data are copied as they are read and checked against the listing, global headers included; ",
                 $names,
-                " Hard links follow a renamed file, and deleting a member a kept hard link names is refused. A compressed TAR must pass its stream's check and is compressed again in the same format. The stage is read back before it is published. Adding files, and saving a damaged TAR, a TAR in a stream ArcForge does not write or one with trailing data, are not offered.",
+                " Hard links follow a renamed file, and deleting a member a kept hard link names is refused. A compressed TAR must pass its stream's check and is compressed again in the same format, keeping what its header records where the writer can; the review lists every other change to the stream and the desktop asks before saving. The stage is read back before it is published. Adding files, and saving a damaged TAR, a TAR in a stream ArcForge does not write or one with trailing data, are not offered.",
             ),
         )
     };

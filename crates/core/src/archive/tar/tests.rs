@@ -10,4 +10,5 @@ mod large;
 mod links;
 mod read;
 mod rewrite;
+mod stream_save;
 mod write;

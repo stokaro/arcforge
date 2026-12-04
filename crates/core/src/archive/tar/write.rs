@@ -31,7 +31,7 @@ use super::super::metadata_policy::{
 use super::super::provider::{StagingZip, check_zip_destination, copy_verified, verify_directory};
 use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
 use super::super::stream::{
-    CompressWriter, GzipHeader, StreamFormat, StreamWriteOptions, check_write_options,
+    CompressWriter, KeptHeader, StreamFormat, StreamWriteOptions, check_write_options,
 };
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
@@ -454,7 +454,7 @@ impl<W: Write + Send + 'static> Output<W> {
     pub(super) fn new(
         sink: W,
         compression: Option<&StreamWriteOptions>,
-        gzip: Option<&GzipHeader>,
+        kept: Option<&KeptHeader>,
     ) -> Result<Self, ArchiveError> {
         Ok(match compression {
             None => Self::Raw(Counting {
@@ -462,7 +462,7 @@ impl<W: Write + Send + 'static> Output<W> {
                 written: 0,
             }),
             Some(options) => Self::Compressed(Counting {
-                inner: CompressWriter::new(options, sink, gzip)?,
+                inner: CompressWriter::new(options, sink, kept)?,
                 written: 0,
             }),
         })

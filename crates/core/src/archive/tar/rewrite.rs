@@ -18,10 +18,9 @@
 //! source is never written out.
 //!
 //! The output goes into the same private stage beside the destination as a
-//! ZIP or RAR save, compressed again with the source's format at its
-//! default level; a gzip stream keeps its stored name, time and comment, not
-//! its extra field or operating-system byte, and XZ gets its default check.
-//! Before publication the stage is read back member by member: copied
+//! ZIP or RAR save, compressed again in the source's format with what its
+//! header records kept where the writer can write it, and every other
+//! change listed in the review (see `recompress`). Before publication the stage is read back member by member: copied
 //! members must have the same header bytes, renamed ones the planned names,
 //! every member the same fields with the same global records applied, and
 //! the CRC-32 of its data from the source. The stage is then published as a ZIP save is: an exclusive
@@ -50,7 +49,6 @@ use super::super::provider::{
 };
 use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
 use super::super::source::ListedFolder;
-use super::super::stream::{GzipHeader, StreamFormat, StreamWriteOptions};
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
     EntryId, FilenameChoice, FilenamePolicy, Publication, ReviewRewrite, RewriteMetadataPreview,
@@ -62,6 +60,7 @@ use super::index::spill_file;
 use super::input::{FileInput, PipeInput, ReadBudget, TarInput};
 use super::parse::{self, Member, MemberKind, NameSource, Role, WalkBudget, Walker};
 use super::pax::{PaxRecord, RecordReader, RecordSink};
+use super::recompress::StreamPlan;
 use super::session::TarSession;
 use super::write::{
     Output, SpaceChecked, gnu_long, pax_block, pax_header, split_at_folder, truncated,
@@ -103,7 +102,7 @@ const REWRITE_RULES: &[MetadataRule] = &[
 
 pub(super) const TAR_REWRITE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Rewrite,
-    "Save copies each retained member's header records and data as they are, so names, times, owners, permissions, extended attributes, ACLs, sparse maps and unknown PAX records are kept; a renamed member gets new name records only. A compressed TAR is compressed again in its format at the default level; gzip keeps its stored name, time and comment but not its extra field or operating-system byte, and XZ is written with its default CRC-64 check.",
+    "Save copies each retained member's header records and data as they are, so names, times, owners, permissions, extended attributes, ACLs, sparse maps and unknown PAX records are kept; a renamed member gets new name records only. A compressed TAR is compressed again in its format, keeping what its header records where the writer can: the gzip header with its name, time, comment, extra field, operating system and level flag, the zlib and bzip2 level, the XZ check type and the LZMA2 or lzip dictionary up to 8 MiB. The review lists every other change to the stream, such as several gzip members written as one, and asks before the save.",
     &[MetadataRuleGroup {
         scope: MetadataScope::RetainedEntries,
         rules: REWRITE_RULES,
@@ -447,6 +446,10 @@ impl Plan {
             publication: self.publication(publication),
             archive_comment: None,
             entries: Vec::new(),
+            stream: session
+                .outer
+                .as_ref()
+                .map(|outer| StreamPlan::new(outer).review),
             file_metadata: file.metadata(),
         };
         report.review_id = review_id(
@@ -746,28 +749,6 @@ fn budget(read_limit: &str, cancel: &CancellationToken) -> ReadBudget {
     }
 }
 
-/// The gzip header a save keeps.
-fn gzip_header(session: &TarSession) -> Option<GzipHeader> {
-    let outer = session.outer.as_ref()?;
-    if outer.format != StreamFormat::Gzip {
-        return None;
-    }
-    let latin1 = |text: &String| -> Option<Vec<u8>> {
-        text.chars()
-            .map(|char| u8::try_from(u32::from(char)).ok())
-            .collect()
-    };
-    Some(GzipHeader {
-        name: outer.facts.stored_name.as_ref().and_then(latin1),
-        modified: outer
-            .facts
-            .stored_modified
-            .and_then(|seconds| u32::try_from(seconds).ok())
-            .unwrap_or(0),
-        comment: outer.facts.stored_comment.as_ref().and_then(latin1),
-    })
-}
-
 /// Read the source once and write the retained members into `file`.
 fn write(
     session: &TarSession,
@@ -791,14 +772,11 @@ fn write(
             &budget("compressed TAR source bytes", cancel),
         )?),
     };
-    let compression = session.outer.as_ref().map(|outer| StreamWriteOptions {
-        format: outer.format,
-        level: outer.format.default_level().unwrap_or(0),
-    });
+    let stream = session.outer.as_ref().map(StreamPlan::new);
     let mut output = Output::new(
         BufWriter::new(SpaceChecked::new(file)),
-        compression.as_ref(),
-        gzip_header(session).as_ref(),
+        stream.as_ref().map(|stream| &stream.options),
+        stream.as_ref().map(|stream| &stream.kept),
     )?;
     let mut expected = Vec::new();
     let mut entry_ids = BTreeMap::new();

@@ -39,6 +39,7 @@ mod index;
 mod input;
 mod parse;
 mod pax;
+mod recompress;
 mod rewrite;
 mod session;
 mod sparse;

@@ -130,6 +130,20 @@ pub(super) fn text(snapshot: &ArchiveSnapshot, preview: &RewriteMetadataPreview)
             }
         }
     }
+    if let Some(stream) = &preview.stream {
+        let _ = writeln!(
+            text,
+            "Compressed stream · {}, level {}",
+            stream.format.name(),
+            stream.level
+        );
+        if !stream.kept.is_empty() {
+            let _ = writeln!(text, "  Keeps · {}", stream.kept.join(", "));
+        }
+        for change in &stream.changes {
+            let _ = writeln!(text, "  Changes · {}", change.detail);
+        }
+    }
     let file = &preview.file_metadata;
     if let Some(mode) = &file.mode
         && mode.original != mode.output

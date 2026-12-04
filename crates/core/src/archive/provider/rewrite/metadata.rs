@@ -191,6 +191,7 @@ impl ReviewedMetadata {
                 },
                 archive_comment: comment_change(&source.footer.comment, plan.footer_comment),
                 entries,
+                stream: None,
                 file_metadata: file.metadata(),
             },
             file,

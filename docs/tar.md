@@ -222,10 +222,21 @@ bytes in USTAR or V7, or a non-ASCII name in an archive whose names are in
 a legacy encoding (PAX archives store any name).
 
 A compressed TAR must pass its stream's own check while it is copied, and
-it is compressed again in the same format at the format's default level;
-gzip keeps its stored name, time and comment but not its extra field or
-operating-system byte, and XZ is written with its default CRC-64 check. The
-save's metadata policy says so. The stage is read back before
+it is compressed again in the same format, keeping what the stream's first
+header records where the writer can write it: the gzip header (name, time,
+comment, extra field, operating-system byte, and the level its extra flags
+name), the zlib and bzip2 level, the XZ check type, and the LZMA2 or lzip
+dictionary up to 8 MiB, the largest the writer uses. Every other recorded
+property the save changes is listed in the review before the save, in the
+desktop's save alert and in the CLI's `--dry-run` (text and JSON
+`stream.changes`), and the desktop asks before saving: a gzip header CRC-16
+or a header text over 1024 bytes, several gzip members, bzip2 or XZ streams
+or Zstandard frames written as one, Zstandard skippable frames, XZ filters
+other than LZMA2, a larger dictionary, a zlib window under 32 KiB, a
+Zstandard content size, and a Zstandard window other than the writer's
+128 KiB. XZ, lzip and Zstandard do not record their level, so the save uses
+the format's default (XZ and lzip 6 with the source's dictionary, Zstandard
+1). The stage is read back before
 it is published: every copied member's header must equal the source's, every
 renamed member must have its new name, every member must have the source's
 fields with the same global records applied, and every member's data must

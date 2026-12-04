@@ -32,7 +32,11 @@ mod provider;
 mod tests;
 
 pub use decode::{DecodeBudget, Decoded, StreamFacts, decode, read_facts};
-pub(super) use encode::{CompressWriter, GzipHeader, check_write_options, new_stream_destination};
+pub(super) use decode::{GzipFields, StreamHeader};
+pub(super) use encode::{
+    CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, check_write_options, new_stream_destination,
+    xz_check_type,
+};
 pub use encode::{STREAM_CREATE_POLICY, StreamWriteOptions, check_stream_creation, create_stream};
 pub(super) use provider::StreamProvider;
 

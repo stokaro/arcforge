@@ -152,6 +152,14 @@ fn a_new_tar_gz_lists_tests_extracts_and_saves_edits() {
         review.starts_with("TAR (GNU) metadata review\n"),
         "{review}"
     );
+    // ArcForge's own gzip stream is written again as it is.
+    assert!(
+        review.contains(
+            "Compressed stream · gzip, level 6\n  Keeps · operating system 255, extra flags 0\n"
+        ),
+        "{review}"
+    );
+    assert!(!review.contains("Changes ·"), "{review}");
     let review = success(cli(
         "rename",
         &deleted,
@@ -160,6 +168,9 @@ fn a_new_tar_gz_lists_tests_extracts_and_saves_edits() {
             .map(String::as_str)
             .collect::<Vec<_>>(),
     ));
+    assert_eq!(review["data"]["stream"]["format"], "gzip");
+    assert_eq!(review["data"]["stream"]["level"], 6);
+    assert_eq!(review["data"]["stream"]["changes"], serde_json::json!([]));
     let review_id = review["data"]["review_id"].as_str().unwrap().to_owned();
     let saved = success(cli(
         "rename",
@@ -384,4 +395,71 @@ fn a_tar_gz_opens_as_a_tar_and_as_its_stream_on_request() {
     let choice = format!("{inner}=tar");
     let tar = success(cli("info", &outer, &["--json", "--inner", &choice]));
     assert_eq!(tar["data"]["capabilities"]["id"], "tar-pax");
+}
+
+/// A TAR in two gzip members: the dry run lists the change a save makes to
+/// the stream, in its text and its JSON.
+#[test]
+fn the_dry_run_lists_what_a_save_changes_in_the_stream() {
+    let fixture = Fixture::new();
+    let source = sample(&fixture);
+    let tar = fixture.0.join("notes.tar");
+    success(create(
+        &[&source],
+        &[
+            "--json",
+            "--format",
+            "tar",
+            "--output",
+            tar.to_str().unwrap(),
+        ],
+    ));
+    let bytes = fs::read(&tar).unwrap();
+    let mut joined = Vec::new();
+    for (index, part) in [&bytes[..1024], &bytes[1024..]].into_iter().enumerate() {
+        let input = fixture.0.join(format!("part{index}"));
+        fs::write(&input, part).unwrap();
+        let output = fixture.0.join(format!("part{index}.gz"));
+        success(create(
+            &[&input],
+            &[
+                "--json",
+                "--format",
+                "gzip",
+                "--output",
+                output.to_str().unwrap(),
+            ],
+        ));
+        joined.extend(fs::read(&output).unwrap());
+    }
+    let archive = fixture.0.join("two.tar.gz");
+    fs::write(&archive, &joined).unwrap();
+    let saved = fixture.0.join("saved.tar.gz");
+    let entry = id(&archive, "Field Notes/readings.csv");
+    let args = [
+        "--entry",
+        entry.as_str(),
+        "--name",
+        "depths.csv",
+        "--output",
+        saved.to_str().unwrap(),
+        "--dry-run",
+    ];
+    let review = cli("rename", &archive, &args);
+    assert!(review.status.success());
+    let review = String::from_utf8(review.stdout).unwrap();
+    assert!(
+        review.contains(
+            "Compressed stream · gzip, level 6\n  Keeps · operating system 255, extra flags 0\n  Changes · The 2 gzip members become one, and the headers after the first are not kept.\n"
+        ),
+        "{review}"
+    );
+    let mut json = args.to_vec();
+    json.push("--json");
+    let review = success(cli("rename", &archive, &json));
+    assert_eq!(
+        review["data"]["stream"]["changes"][0]["property"],
+        "members"
+    );
+    assert!(!saved.exists());
 }

@@ -1,9 +1,11 @@
-//! The stored record changes and outer file metadata for a ZIP rewrite.
+//! The stored record changes, the compressed stream and the outer file
+//! metadata of an archive rewrite.
 
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use super::stream::StreamFormat;
 use super::{ArchiveError, EntryId, Publication, ZipInputMetadata, ZipReplacementMetadata};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -86,6 +88,30 @@ pub struct RewriteFileMetadata {
     pub stage_warnings: Vec<String>,
 }
 
+/// The compressed stream around a rewritten TAR: written again in the same
+/// format, with what the source's stream records kept where the writer can
+/// and every other change listed.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteStream {
+    /// The stream format's support record ID, such as `gzip`.
+    pub format: StreamFormat,
+    /// The level the writer uses: the one the source records where it
+    /// records one, otherwise the format's default.
+    pub level: u32,
+    /// Recorded header fields written again as they are.
+    pub kept: Vec<String>,
+    /// Recorded stream properties the save changes or drops. Any change
+    /// asks for confirmation before the save.
+    pub changes: Vec<RewriteStreamChange>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteStreamChange {
+    /// A stable identifier, such as `gzip_header_crc`.
+    pub property: String,
+    pub detail: String,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct RewriteMetadataPreview {
     pub metadata_revision: String,
@@ -100,6 +126,9 @@ pub struct RewriteMetadataPreview {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_comment: Option<RewriteCommentChange>,
     pub entries: Vec<RewriteEntryMetadata>,
+    /// The compressed stream a compressed TAR is written in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream: Option<RewriteStream>,
     pub file_metadata: RewriteFileMetadata,
 }
 
@@ -137,6 +166,10 @@ impl RewriteMetadataPreview {
                 .as_ref()
                 .is_some_and(|mode| mode.original != mode.output)
             || !self.file_metadata.stage_warnings.is_empty()
+            || self
+                .stream
+                .as_ref()
+                .is_some_and(|stream| !stream.changes.is_empty())
             || self
                 .file_metadata
                 .attributes

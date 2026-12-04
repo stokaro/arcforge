@@ -419,10 +419,14 @@ fn a_save_keeps_every_member_byte_for_byte_and_renames_only_names() {
             // reports and the review shows.
             let summary = saved.report.metadata_policy.unwrap().summary;
             assert!(
-                summary.contains("not its extra field or operating-system byte"),
+                summary.contains("name, time, comment, extra field, operating system"),
                 "{summary}"
             );
-            assert!(summary.contains("default CRC-64 check"), "{summary}");
+            assert!(summary.contains("the XZ check type"), "{summary}");
+            assert!(
+                summary.contains("The review lists every other change"),
+                "{summary}"
+            );
         }
     }
 }

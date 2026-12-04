@@ -1245,6 +1245,104 @@ fn canceling_native_metadata_review_during_close_keeps_the_archive_and_edits() {
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
+/// A TAR in two gzip members, which a save writes as one: the review lists
+/// the change before anything is published.
+#[test]
+fn a_compressed_tar_save_lists_what_its_stream_loses_before_saving() {
+    use arcforge_core::archive::stream::{StreamFormat, StreamWriteOptions, create_stream};
+    use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
+    use arcforge_core::archive::{
+        CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive,
+        plan_new_archive_inputs,
+    };
+
+    let fixture = Fixture::new(b"unused.txt");
+    let cancel = CancellationToken::new();
+    let plan = |paths: &[PathBuf]| {
+        plan_new_archive_inputs(paths, &InputLimits::default(), &cancel).unwrap()
+    };
+    let keep = fixture.directory.join("keep.txt");
+    let drop = fixture.directory.join("drop.txt");
+    fs::write(&keep, b"keep").unwrap();
+    fs::write(&drop, b"drop").unwrap();
+    let tar = fixture.directory.join("notes.tar");
+    create_archive(
+        &plan(&[keep, drop]),
+        &tar,
+        &CreateOptions {
+            format: CreateFormat::Tar(TarWriteOptions {
+                variant: TarVariant::Pax,
+                compression: None,
+            }),
+            ..CreateOptions::default()
+        },
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let bytes = fs::read(&tar).unwrap();
+    let mut source = Vec::new();
+    for (index, part) in [&bytes[..1024], &bytes[1024..]].into_iter().enumerate() {
+        let input = fixture.directory.join(format!("part{index}"));
+        fs::write(&input, part).unwrap();
+        let output = fixture.directory.join(format!("part{index}.gz"));
+        create_stream(
+            &plan(&[input]),
+            &output,
+            &StreamWriteOptions {
+                format: StreamFormat::Gzip,
+                level: 6,
+            },
+            false,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        source.extend(fs::read(&output).unwrap());
+    }
+    let path = fixture.directory.join("notes.tar.gz");
+    fs::write(&path, &source).unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path.clone(), &context);
+    finish_job(&mut workspace);
+    let drop = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .entries
+        .iter()
+        .position(|entry| entry.name.display == "drop.txt");
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry == drop)
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    wait_for_save_review(&mut workspace);
+    workspace.set_native_input_review(Box::new(|alert, _| {
+        assert_eq!(alert.question, "Save these archive changes?");
+        let details = alert.details.unwrap();
+        assert!(
+            details.contains(
+                "Compressed stream · The 2 gzip members become one, and the headers after the first are not kept."
+            ),
+            "{details}"
+        );
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.service_save_review(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(fs::read(&path).unwrap(), source);
+}
+
 #[test]
 fn a_source_changed_by_another_application_is_kept_and_edits_stay_staged() {
     let fixture = Fixture::new(b"unused.txt");

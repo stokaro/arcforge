@@ -759,7 +759,7 @@ fn undeclared_names_are_utf8_or_need_an_encoding() {
 /// literal 9-bit codes only, with a clear code before the code width would
 /// grow. After a clear the reader skips to the end of the current group of
 /// eight codes, so the writer pads to that boundary too.
-fn unix_compress(bytes: &[u8]) -> Vec<u8> {
+pub(super) fn unix_compress(bytes: &[u8]) -> Vec<u8> {
     let mut out = vec![0x1f, 0x9d, 0x90];
     let mut bits = 0_u64;
     let mut held = 0_u32;

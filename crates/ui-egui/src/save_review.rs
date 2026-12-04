@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use arcforge_core::archive::{
     ArchiveError, CancellationToken, Publication, RewriteAttribute, RewriteAttributeAction,
     RewriteDownloadMark, RewriteEntryMetadata, RewriteMetadataPreview, RewriteReviewDecision,
-    ZipReplacementPermissions,
+    RewriteStreamChange, ZipReplacementPermissions,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -112,6 +112,11 @@ impl Review {
     fn pages_with_path_rows(&self, scroll: bool, path_rows: usize) -> usize {
         let file = &self.report.file_metadata;
         let count = self.report.entries.len()
+            + self
+                .report
+                .stream
+                .as_ref()
+                .map_or(0, |stream| stream.changes.len())
             + file.attributes.as_ref().map_or(0, Vec::len)
             + file.stage_warnings.len()
             + path_rows;
@@ -212,6 +217,13 @@ impl Review {
                 file.stage_warnings
                     .iter()
                     .map(|warning| Row::Warning(warning)),
+            )
+            .chain(
+                report
+                    .stream
+                    .iter()
+                    .flat_map(|stream| &stream.changes)
+                    .map(Row::Stream),
             )
             .chain(report.entries.iter().map(Row::Entry))
             .chain(file.attributes.iter().flatten().map(Row::Attribute))
@@ -323,6 +335,7 @@ fn page_size(scroll: bool) -> usize {
 enum Row<'a> {
     Destination(&'a str),
     Warning(&'a str),
+    Stream(&'a RewriteStreamChange),
     Entry(&'a RewriteEntryMetadata),
     Attribute(&'a RewriteAttribute),
 }
@@ -332,6 +345,7 @@ impl Row<'_> {
         match self {
             Self::Destination(path) => path.to_owned(),
             Self::Warning(warning) => bounded_display(warning),
+            Self::Stream(change) => format!("Compressed stream · {}", change.detail),
             Self::Entry(entry) => {
                 let action = if entry.copy { "Copy" } else { "Entry" };
                 let mut row = format!("{action} · {}", bounded_display(&entry.output_path));

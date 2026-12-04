@@ -29,6 +29,7 @@ use super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CreatePhase, CreateProgress,
     CreateReport, CreatedArchive, FilenamePolicy, InputAction, NewArchiveInputs, StagedInput,
 };
+use super::decode::GzipFields;
 use super::{DecodeBudget, StreamFormat, StreamProvider, decode};
 
 /// The format and level a new stream is written with.
@@ -266,13 +267,36 @@ pub(in crate::archive) enum Encoder<W: Write> {
     Brotli(Box<brotli::CompressorWriter<W>>),
 }
 
-/// What a gzip header carries besides the data, kept when a TAR inside a
-/// gzip stream is written again.
+/// What a stream written again keeps of the one it replaces, when a TAR
+/// inside it is saved: the gzip header, the XZ check and the LZMA2 or
+/// lzip dictionary.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(in crate::archive) struct GzipHeader {
-    pub name: Option<Vec<u8>>,
-    pub modified: u32,
-    pub comment: Option<Vec<u8>>,
+pub(in crate::archive) struct KeptHeader {
+    pub gzip: Option<GzipFields>,
+    pub xz_check: Option<u8>,
+    pub dictionary: Option<u32>,
+}
+
+/// The XZ check type with `id`, among those the writer computes.
+pub(in crate::archive) fn xz_check_type(id: u8) -> Option<lzma_rust2::CheckType> {
+    match id {
+        0x01 => Some(lzma_rust2::CheckType::Crc32),
+        0x04 => Some(lzma_rust2::CheckType::Crc64),
+        0x0a => Some(lzma_rust2::CheckType::Sha256),
+        _ => None,
+    }
+}
+
+/// The largest dictionary a stream written again keeps: preset 6's, which
+/// the levels the writer offers stop at. A larger one would need hundreds
+/// of MiB to encode.
+pub(in crate::archive) const MAX_KEPT_DICTIONARY: u32 = 8 << 20;
+
+impl KeptHeader {
+    fn dictionary(&self) -> Option<u32> {
+        self.dictionary
+            .filter(|size| (4096..=MAX_KEPT_DICTIONARY).contains(size))
+    }
 }
 
 impl<W: Write> Encoder<W> {
@@ -280,7 +304,7 @@ impl<W: Write> Encoder<W> {
         format: StreamFormat,
         level: u32,
         inner: W,
-        gzip: Option<&GzipHeader>,
+        kept: Option<&KeptHeader>,
     ) -> Result<Self, ArchiveError> {
         Ok(match format {
             // No name, no time and an "unknown" operating system, as
@@ -288,13 +312,16 @@ impl<W: Write> Encoder<W> {
             // a rewrite keeps the source's header.
             StreamFormat::Gzip => {
                 let mut builder = flate2::GzBuilder::new().operating_system(255);
-                if let Some(header) = gzip {
-                    builder = builder.mtime(header.modified);
+                if let Some(header) = kept.and_then(|kept| kept.gzip.as_ref()) {
+                    builder = builder.mtime(header.modified).operating_system(header.os);
                     if let Some(name) = &header.name {
                         builder = builder.filename(name.clone());
                     }
                     if let Some(comment) = &header.comment {
                         builder = builder.comment(comment.clone());
+                    }
+                    if let Some(extra) = &header.extra {
+                        builder = builder.extra(extra.clone());
                     }
                 }
                 Self::Gzip(builder.write(inner, flate2::Compression::new(level)))
@@ -307,14 +334,27 @@ impl<W: Write> Encoder<W> {
                 inner,
                 bzip2::Compression::new(level),
             )),
-            StreamFormat::Xz => Self::Xz(Box::new(
-                lzma_rust2::XzWriter::new(inner, lzma_rust2::XzOptions::with_preset(level))
-                    .map_err(ArchiveError::from)?,
-            )),
-            StreamFormat::Lzip => Self::Lzip(Box::new(lzma_rust2::LzipWriter::new(
-                inner,
-                lzma_rust2::LzipOptions::with_preset(level),
-            ))),
+            StreamFormat::Xz => {
+                let mut options = lzma_rust2::XzOptions::with_preset(level);
+                if let Some(kept) = kept {
+                    if let Some(check) = kept.xz_check.and_then(xz_check_type) {
+                        options.set_check_sum_type(check);
+                    }
+                    if let Some(size) = kept.dictionary() {
+                        options.lzma_options.dict_size = size;
+                    }
+                }
+                Self::Xz(Box::new(
+                    lzma_rust2::XzWriter::new(inner, options).map_err(ArchiveError::from)?,
+                ))
+            }
+            StreamFormat::Lzip => {
+                let mut options = lzma_rust2::LzipOptions::with_preset(level);
+                if let Some(size) = kept.and_then(KeptHeader::dictionary) {
+                    options.lzma_options.dict_size = size;
+                }
+                Self::Lzip(Box::new(lzma_rust2::LzipWriter::new(inner, options)))
+            }
             StreamFormat::Brotli => Self::Brotli(Box::new(brotli::CompressorWriter::new(
                 inner,
                 64 * 1024,
@@ -372,7 +412,7 @@ impl<W: Write + Send + 'static> CompressWriter<W> {
     pub(in crate::archive) fn new(
         options: &StreamWriteOptions,
         sink: W,
-        gzip: Option<&GzipHeader>,
+        kept: Option<&KeptHeader>,
     ) -> Result<Self, ArchiveError> {
         check_write_options(options)?;
         if options.format != StreamFormat::Zstd {
@@ -383,7 +423,7 @@ impl<W: Write + Send + 'static> CompressWriter<W> {
                     inner: sink,
                     error: None,
                 },
-                gzip,
+                kept,
             )?));
         }
         let (sender, receiver) = sync_channel::<Vec<u8>>(4);

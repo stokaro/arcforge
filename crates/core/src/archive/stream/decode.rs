@@ -50,6 +50,8 @@ pub struct Decoded {
     pub members: u64,
     /// Every decoded byte is covered by a check the format records.
     pub checked: bool,
+    /// Zstandard skippable frames, whose data is not part of the payload.
+    pub skipped: u64,
 }
 
 /// What a stream's headers and trailers say without decoding it.
@@ -73,6 +75,49 @@ pub struct StreamFacts {
     pub members: Option<u64>,
     /// The CRC-32 of the whole payload, where one lzip member records it.
     pub crc32: Option<u32>,
+    /// The first header's fields a writer keeps or reports changing.
+    #[serde(skip)]
+    pub(in crate::archive) header: StreamHeader,
+}
+
+/// What a stream's first header records besides the data: what a TAR save
+/// writes again in the same format keeps, or reports changing before it
+/// saves.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(in crate::archive) struct StreamHeader {
+    /// The first gzip member's header.
+    pub gzip: Option<GzipFields>,
+    /// The zlib CMF and FLG bytes: the window and the level flag.
+    pub zlib: Option<[u8; 2]>,
+    /// The bzip2 block size in units of 100 kB, which is its level.
+    pub bzip2_level: Option<u8>,
+    /// The check ID of the first XZ stream.
+    pub xz_check: Option<u8>,
+    /// The filter IDs of the first XZ block, in order.
+    pub xz_filters: Option<Vec<u64>>,
+    /// The LZMA2 dictionary of the first XZ block, or an lzip dictionary.
+    pub dictionary: Option<u32>,
+    /// The first Zstandard frame's descriptor byte, and its window byte
+    /// when the frame has one.
+    pub zstd: Option<(u8, Option<u8>)>,
+}
+
+/// A gzip member's header (RFC 1952).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(in crate::archive) struct GzipFields {
+    pub name: Option<Vec<u8>>,
+    pub comment: Option<Vec<u8>>,
+    pub modified: u32,
+    pub extra: Option<Vec<u8>>,
+    /// The operating system byte.
+    pub os: u8,
+    /// The extra flags byte: 2 for the best compression, 4 for the fastest.
+    pub xfl: u8,
+    /// The header carries a CRC-16 of itself.
+    pub header_crc: bool,
+    /// The name and the comment were read whole: neither is longer than
+    /// the 1024 bytes kept of each.
+    pub complete: bool,
 }
 
 /// The reader every codec reads from.
@@ -88,6 +133,8 @@ struct Input<'a> {
     budget: DecodeBudget<'a>,
     /// Why the last refill failed, when a limit or the source stopped it.
     stop: Option<StreamFailure>,
+    /// Zstandard skippable frames passed over.
+    skipped: u64,
 }
 
 impl<'a> Input<'a> {
@@ -101,6 +148,7 @@ impl<'a> Input<'a> {
             read: 0,
             budget,
             stop: None,
+            skipped: 0,
         }
     }
 
@@ -376,6 +424,7 @@ pub fn decode(
         input_bytes: input.position,
         members,
         checked,
+        skipped: input.skipped,
     })
 }
 
@@ -403,15 +452,9 @@ fn deflate_error(error: &io::Error) -> StreamFailure {
 
 // gzip (RFC 1952) -------------------------------------------------------
 
-struct GzipHeader {
-    name: Option<Vec<u8>>,
-    comment: Option<Vec<u8>>,
-    modified: u32,
-}
-
 const GZIP_SIGNATURE: &[u8] = &[0x1f, 0x8b];
 
-fn gzip_header(input: &mut Input<'_>) -> Result<GzipHeader, StreamFailure> {
+fn gzip_header(input: &mut Input<'_>) -> Result<GzipFields, StreamFailure> {
     let mut fixed = [0; 10];
     input.read_exact_or_truncated(&mut fixed)?;
     let mut crc = crc32fast::Hasher::new();
@@ -431,14 +474,18 @@ fn gzip_header(input: &mut Input<'_>) -> Result<GzipHeader, StreamFailure> {
         return Err(StreamFailure::damaged("a gzip header sets reserved flags"));
     }
     let modified = u32::from_le_bytes([fixed[4], fixed[5], fixed[6], fixed[7]]);
-    if flags & 0x04 != 0 {
+    let extra = if flags & 0x04 != 0 {
         let mut length = [0; 2];
         input.read_exact_or_truncated(&mut length)?;
         crc.update(&length);
         let mut extra = vec![0; usize::from(u16::from_le_bytes(length))];
         input.read_exact_or_truncated(&mut extra)?;
         crc.update(&extra);
-    }
+        Some(extra)
+    } else {
+        None
+    };
+    let mut complete = true;
     let mut text = |input: &mut Input<'_>| -> Result<Vec<u8>, StreamFailure> {
         let mut kept = Vec::new();
         loop {
@@ -450,6 +497,8 @@ fn gzip_header(input: &mut Input<'_>) -> Result<GzipHeader, StreamFailure> {
             }
             if kept.len() < MAX_HEADER_TEXT {
                 kept.push(byte[0]);
+            } else {
+                complete = false;
             }
         }
     };
@@ -472,10 +521,15 @@ fn gzip_header(input: &mut Input<'_>) -> Result<GzipHeader, StreamFailure> {
             });
         }
     }
-    Ok(GzipHeader {
+    Ok(GzipFields {
         name,
         comment,
         modified,
+        extra,
+        os: fixed[9],
+        xfl: fixed[8],
+        header_crc: flags & 0x02 != 0,
+        complete,
     })
 }
 
@@ -953,6 +1007,7 @@ fn zstd(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), S
                     input.consume(take);
                     remaining -= take as u64;
                 }
+                input.skipped += 1;
                 first = false;
                 continue;
             }
@@ -1131,6 +1186,7 @@ pub fn read_facts(
         size: None,
         members: None,
         crc32: None,
+        header: StreamHeader::default(),
     };
     let mut head = Vec::new();
     (&mut *file).take(18).read_to_end(&mut head).map_err(io)?;
@@ -1142,10 +1198,11 @@ pub fn read_facts(
             let mut input = Input::new(&mut limited, *budget);
             match gzip_header(&mut input) {
                 Ok(header) => {
-                    facts.stored_name = header.name.map(|bytes| latin1(&bytes));
-                    facts.stored_comment = header.comment.map(|bytes| latin1(&bytes));
+                    facts.stored_name = header.name.as_deref().map(latin1);
+                    facts.stored_comment = header.comment.as_deref().map(latin1);
                     facts.stored_modified =
                         (header.modified != 0).then_some(i64::from(header.modified));
+                    facts.header.gzip = Some(header);
                 }
                 // RFC 1952 sets no length for the name, comment or extra
                 // field. A header longer than the facts read is shown without
@@ -1158,12 +1215,18 @@ pub fn read_facts(
             }
             facts.check = Some("CRC-32 and size of each member");
         }
-        StreamFormat::Zlib => facts.check = Some("Adler-32"),
+        StreamFormat::Zlib => {
+            facts.check = Some("Adler-32");
+            facts.header.zlib = head.get(..2).and_then(|bytes| bytes.try_into().ok());
+        }
         StreamFormat::Bzip2 => {
-            facts.window_bytes = head
+            facts.header.bzip2_level = head
                 .get(3)
                 .and_then(|level| level.checked_sub(b'0'))
-                .filter(|level| (1..=9).contains(level))
+                .filter(|level| (1..=9).contains(level));
+            facts.window_bytes = facts
+                .header
+                .bzip2_level
                 .map(|level| u64::from(level) * 100_000);
             facts.check = Some("CRC of each block and of the stream");
         }
@@ -1175,6 +1238,11 @@ pub fn read_facts(
                 Some(10) => Some("SHA-256 of each block"),
                 _ => Some("an unknown check"),
             };
+            facts.header.xz_check = xz_check(&head);
+            if let Some(block) = xz_first_block(file, length)? {
+                facts.header.xz_filters = Some(block.filters);
+                facts.header.dictionary = block.dictionary;
+            }
             facts.size = xz_index_size(file, length, budget)?;
         }
         StreamFormat::LzmaAlone => {
@@ -1184,7 +1252,8 @@ pub fn read_facts(
             }
         }
         StreamFormat::Lzip => {
-            facts.window_bytes = lzip_dictionary(&head).map(u64::from);
+            facts.header.dictionary = lzip_dictionary(&head);
+            facts.window_bytes = facts.header.dictionary.map(u64::from);
             facts.check = Some("CRC-32 and sizes of each member");
             if let Some((members, size, crc32)) = lzip_members(file, length, budget)? {
                 facts.members = Some(members);
@@ -1201,6 +1270,8 @@ pub fn read_facts(
                     facts.check = Some("XXH64 content checksum of each frame");
                 }
                 let single_segment = descriptor & 0x20 != 0;
+                facts.header.zstd =
+                    Some((descriptor, head.get(5).copied().filter(|_| !single_segment)));
                 if !single_segment && let Some(&window) = head.get(5) {
                     let exponent = 10 + u32::from(window >> 3);
                     let base = 1_u64 << exponent;
@@ -1217,6 +1288,86 @@ pub fn read_facts(
     }
     file.seek(SeekFrom::Start(0)).map_err(io)?;
     Ok(facts)
+}
+
+/// What an XZ block header records of how the block was compressed.
+struct XzBlock {
+    /// The filter IDs, in order.
+    filters: Vec<u64>,
+    /// The LZMA2 filter's dictionary.
+    dictionary: Option<u32>,
+}
+
+/// The first XZ block's header, after the 12-byte stream header. `None`
+/// when the header cannot be read whole or does not parse; decoding then
+/// reports why.
+fn xz_first_block(
+    file: &mut (impl Read + Seek),
+    length: u64,
+) -> Result<Option<XzBlock>, StreamFailure> {
+    let io = |error: io::Error| StreamFailure::Io {
+        detail: error.to_string(),
+    };
+    if length < 13 {
+        return Ok(None);
+    }
+    file.seek(SeekFrom::Start(12)).map_err(io)?;
+    let mut size = [0];
+    if file.read_exact(&mut size).is_err() || size[0] == 0 {
+        // A zero byte starts the index: the stream has no block.
+        return Ok(None);
+    }
+    let mut header = vec![0; (usize::from(size[0]) + 1) * 4 - 1];
+    if file.read_exact(&mut header).is_err() {
+        return Ok(None);
+    }
+    Ok(parse_xz_block_header(&header))
+}
+
+/// Parse an XZ block header after its size byte (xz file format 3.1).
+fn parse_xz_block_header(header: &[u8]) -> Option<XzBlock> {
+    let mut at = 0_usize;
+    let vli = |bytes: &[u8], at: &mut usize| -> Option<u64> {
+        let mut value = 0_u64;
+        for shift in 0..9 {
+            let byte = *bytes.get(*at)?;
+            *at += 1;
+            value |= u64::from(byte & 0x7f) << (shift * 7);
+            if byte & 0x80 == 0 {
+                return Some(value);
+            }
+        }
+        None
+    };
+    let flags = *header.get(at)?;
+    at += 1;
+    if flags & 0x40 != 0 {
+        vli(header, &mut at)?;
+    }
+    if flags & 0x80 != 0 {
+        vli(header, &mut at)?;
+    }
+    let mut filters = Vec::new();
+    let mut dictionary = None;
+    for _ in 0..=(flags & 0x03) {
+        let id = vli(header, &mut at)?;
+        let size = usize::try_from(vli(header, &mut at)?).ok()?;
+        let properties = header.get(at..at.checked_add(size)?)?;
+        at += size;
+        if id == 0x21 {
+            let byte = *properties.first()?;
+            dictionary = match byte {
+                40 => Some(u32::MAX),
+                0..=39 => Some((2 | (u32::from(byte) & 1)) << (u32::from(byte) / 2 + 11)),
+                _ => None,
+            };
+        }
+        filters.push(id);
+    }
+    Some(XzBlock {
+        filters,
+        dictionary,
+    })
 }
 
 /// RFC 7932's WBITS from the first byte: the window is 2^WBITS - 16.
