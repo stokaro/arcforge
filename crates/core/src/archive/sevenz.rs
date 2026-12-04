@@ -83,6 +83,7 @@ impl ArchiveProvider for SevenZipProvider {
                 extraction_compression: codecs,
                 write_compression: vec!["stored".into(), "lzma2".into()],
                 encrypted_content: false,
+                encrypted_headers: false,
                 multi_disk: false,
                 solid_streams: true,
                 metadata_policies: vec![EXTRACT, EXTRACT_WITH_METADATA, SEVENZ_CREATE_POLICY],
@@ -101,6 +102,7 @@ impl ArchiveProvider for SevenZipProvider {
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let (contents, session, _) = open_source(source, None, limits, cancel)?;
         Ok(OpenedArchive {
