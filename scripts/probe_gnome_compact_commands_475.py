@@ -20,6 +20,7 @@ TOOLBAR = {"Files", "Open", "Add files", "Extract", "Save changes", "Delete sele
 OVERFLOW = {"Add files", "Save changes", "Delete selected"}
 OFF_AT_STARTUP = {"Add files", "Extract", "Save changes", "Delete selected", "Search archive"}
 MENU_ROLES = {"menu item", "check menu item", "radio menu item", "menu"}
+BUTTON_ROLES = {"push button", "check box", "toggle button"}
 
 
 def nodes(root, roles, names):
@@ -37,6 +38,16 @@ def state(node):
             and node.getState().contains(pyatspi.STATE_SENSITIVE),
             "window_bounds": bounds(node, pyatspi.WINDOW_COORDS),
             "screen_bounds": bounds(node, pyatspi.DESKTOP_COORDS)}
+
+
+def toolbar_observation(desktop):
+    seen = []
+    for application in desktop:
+        controls = [{"name": node.name, "role": node.getRoleName()}
+                    for node in walk(application)
+                    if node.name in TOOLBAR | {"More commands"}]
+        seen.append({"application": application.name, "controls": controls})
+    return seen
 
 
 def run(app, fixture, output, appearance, report):
@@ -61,18 +72,24 @@ def run(app, fixture, output, appearance, report):
             if fixture:
                 # The shared archive opens in Outline. Select Photos/Color-study.png.
                 xdotool("key", "--clearmodifiers", "--delay", "250", "Down", "Down", "Down", "Right", "Down")
+            xdotool("mousemove", "1205", "430")
             capture(output, "01-compact-default-zoom")
+            report["default_accessibility"] = toolbar_observation(desktop)
             xdotool("key", "--clearmodifiers", "--repeat", "14", "--delay", "110", "ctrl+equal")
+            capture(output, "02-zoomed-command-strip")
+            report["zoomed_accessibility"] = toolbar_observation(desktop)
 
             def application():
                 return next(((root, more["More commands"]) for root in desktop
-                    if (more := nodes(root, {"push button"}, {"More commands"}))), None)
+                    if (more := nodes(root, BUTTON_ROLES, {"More commands"}))), None)
 
-            root, more = wait("the More commands control at 2.4x zoom", application)
-            capture(output, "02-zoomed-command-strip")
+            try:
+                root, more = wait("the More commands control after zooming", application)
+            except AssertionError:
+                report["final_accessibility"] = toolbar_observation(desktop)
+                raise
 
-            buttons = {"push button", "check box", "toggle button"}
-            names = nodes(root, buttons, TOOLBAR - OVERFLOW)
+            names = nodes(root, BUTTON_ROLES, TOOLBAR - OVERFLOW)
             report["strip"] = {name: state(node) for name, node in names.items()}
             report["more"] = state(more)
 
@@ -105,7 +122,7 @@ def run(app, fixture, output, appearance, report):
                 ):
                     # The menubar's View heading is above the command strip.
                     button = wait(f"{name} in the command strip", lambda: next((node for node in walk(root)
-                        if node.name == name and node.getRoleName() in buttons
+                        if node.name == name and node.getRoleName() in BUTTON_ROLES
                         and 55 <= bounds(node, pyatspi.WINDOW_COORDS)[1] <= 150), None))
                     click_control(button)
                     entries = wait(name + " submenu", lambda: nodes(root, MENU_ROLES, labels))
