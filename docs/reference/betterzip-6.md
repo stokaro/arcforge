@@ -397,10 +397,18 @@ platform's own save prompt rather than one shared layout.
   verifies that the installed Breeze review closes at expiry, restores
   keyboard focus, retains the staged rename and original ZIP, and permits
   a successful retry.
-- macOS keeps rfd's AppKit sheet, which already follows the HIG. Reviews
-  that need a scrolling list use ArcForge's own `NSAlert` sheet. When the
-  choice loses data, such as Replace File in a save review, Cancel is the
-  default button, as in the save panel's own replace confirmation (#434).
+- macOS shows ArcForge's own `NSAlert` as a sheet on the archive window,
+  in the order rfd's AppKit sheet used before: the first action at the
+  trailing edge as the default, Cancel next to it, any other actions
+  further along, which gives the standard Save, Cancel, Don't Save
+  document alert. A report puts OK first as its default. Reviews that need a scrolling list
+  add it as the alert's accessory view. Without a window the alert is
+  modal to ArcForge's application. It is never a system notification
+  alert: rfd shows one when it has no parent window, and that alert
+  belongs to the system and stays on screen after ArcForge exits. When the
+  choice loses data, such as Replace File in a save review or Discard
+  Changes and Revert, Cancel is the default button, as in the save panel's
+  own replace confirmation (#434).
   `NSAlert` gives Return to its first button and Escape to a button titled
   Cancel, so a Cancel added first got only Escape and the sheet had no
   default button. ArcForge gives that Cancel Return, which makes it the

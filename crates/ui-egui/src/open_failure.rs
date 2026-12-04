@@ -393,10 +393,10 @@ impl ArchiveWorkspace {
             let actions = self.failure_actions(&failed);
             let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
             let mut alert = failed.native_alert(&actions, self.appearance);
-            // rfd's AppKit alert has room for two buttons beside Cancel. On
-            // macOS more go to the shell's NSAlert sheet, which shows them
-            // all; its accessory text is for lists, so the technical detail
-            // stays in the window.
+            // Without a presenter, rfd's AppKit alert has room for two
+            // buttons beside Cancel; more go to the shell's review sheet,
+            // which shows them all. Its accessory text is for lists, so the
+            // technical detail stays in the window.
             let presenter = if needs_review_sheet(
                 self.native_alerts.is_some(),
                 self.native_input_review.is_some(),

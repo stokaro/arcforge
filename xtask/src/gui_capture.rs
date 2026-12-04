@@ -2623,7 +2623,7 @@ fn validate_listing_state(value: &Value, exported: bool) -> Result<()> {
     Ok(())
 }
 
-/// The document alert sheet that rfd attached to the application's window.
+/// The document alert sheet that ArcForge attached to its window.
 fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
     let alert = &value["native_alert"];
     let window = alert["window_id"]

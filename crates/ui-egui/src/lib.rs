@@ -1435,8 +1435,8 @@ impl ArchiveWorkspace {
         );
     }
 
-    /// Ask document questions with the shell's own dialog, such as the
-    /// Windows task dialog, instead of rfd's.
+    /// Ask document questions with the shell's own dialog, such as AppKit's
+    /// `NSAlert` or the Windows task dialog, instead of rfd's.
     pub fn set_native_alerts(&mut self, presenter: lifecycle::NativeAlertPresenter) {
         self.native_alerts = Some(presenter);
     }
