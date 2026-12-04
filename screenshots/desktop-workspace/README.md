@@ -15,16 +15,16 @@ The fixture SHA-256 is `eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e72
 Generate the original fixture with
 `python3 scripts/generate_ui_fixture.py workspace-demo.zip --images`.
 In the light appearance, open the archive in Outline with Files and Inspector
-visible. Expand Documents and select `Guide.txt`. Wait for the text preview,
-file properties, and verified CRC32. Keep the pointer outside the window when
-capturing. All three PNGs contain the rendered application and its native
-window frame.
+visible. Expand Photos and select `Color-study.png`. Wait for the 960 × 640
+color study to render above its PNG properties. Keep the pointer outside the
+window when capturing. All three PNGs contain the rendered application and its
+native window frame.
 
 | Original capture | Environment and source |
 | --- | --- |
-| [macOS](macos-26-gallery/01-text-preview.png) | macOS 26.7.2 ARM64 build 25G332 at 1×. The 1280 × 800 PNG shows the AppKit toolbar and sidebar materials with Reduce Transparency off. [Original capture](https://github.com/stokaro/arcforge/actions/runs/47320450566/artifacts/15832667787) · [Capture report](macos-26-gallery/capture.json) |
-| [Windows](windows-server-2025-gallery/01-text-preview.png) | Windows Server 2025 x64 build 26100.33828 at 96 DPI, with an integrated caption. The 1282 × 821 PNG contains the full native window and all five columns. [Source and original capture](https://github.com/stokaro/arcforge/actions/runs/47319093730/artifacts/15832579409) · [Capture report](windows-server-2025-gallery/capture.json) |
-| [Linux](plasma-wayland-gallery/01-text-preview.png) | Debian 13.8 ARM64, Plasma and KWin 6.3.6 with Breeze, nested Wayland at 1×. The 1282 × 808 PNG shows the 1280 × 780 client and native window decoration. [Verified development bundle](https://github.com/stokaro/arcforge/actions/runs/47309180129/artifacts/15827449616) · [Capture report](plasma-wayland-gallery/capture.json) |
+| [macOS](macos-26-gallery/01-image-preview.png) | macOS 26.7.2 ARM64 build 25G332 at 1×. The 1280 × 800 PNG shows the AppKit toolbar and sidebar materials with Reduce Transparency off. [Original capture](https://github.com/stokaro/arcforge/actions/runs/47326744803/artifacts/15836104023) · [Capture report](macos-26-gallery/capture.json) |
+| [Windows](windows-server-2025-gallery/01-image-preview.png) | Windows Server 2025 x64 build 26100.33828 at 96 DPI, with an integrated caption. The 1282 × 821 PNG contains the full native window and all five columns. [Original capture](https://github.com/stokaro/arcforge/actions/runs/47329206312/artifacts/15839416912) · [Capture report](windows-server-2025-gallery/capture.json) |
+| [Linux](plasma-wayland-gallery/01-image-preview.png) | Debian 13.8 ARM64, Plasma and KWin 6.3.6 with Breeze, nested Wayland at 1×. The 1282 × 808 PNG shows the 1280 × 780 client and native window decoration. [Verified development bundle](https://github.com/stokaro/arcforge/actions/runs/47309180129/artifacts/15827449616) · [Capture report](plasma-wayland-gallery/capture.json) |
 
 The macOS probe verifies the development bundle from
 [`4e741c1c`](https://github.com/stokaro/arcforge/actions/runs/47309180129/artifacts/15829431688).
@@ -34,18 +34,19 @@ the native window corners and sidebar materials. In the earlier capture,
 those four corner pixels were opaque black from the runner's desktop.
 
 The Windows probe uses the Glow desktop build from
-[`6a12c1fe`](https://github.com/stokaro/arcforge/tree/6a12c1fe46e1a7b812900741d19dfcafc123a925).
+[`2370450e`](https://github.com/stokaro/arcforge/tree/2370450e635fd494c794d3b49779a12cde08dd1c).
 Its capture-only viewport requests 1280 × 820 after Windows switches to a
-supported 1600 × 1200 display mode. The probe verifies the native caption
-button hit targets and restores the original mode when finished.
+supported 1600 × 1200 display mode. The image scene ran first with a clean
+archive and passed the native caption and PNG checks. The reordered probe
+stopped at the later staged-delete scene and restored the original display mode.
 
 For the Plasma capture, install the development bundle's desktop entry and icon
 in the disposable session's XDG data directory. Use a 1440 × 900 KWin output,
 center the window, and capture the screen region occupied by the native frame.
 This run used Weston under Xvfb as the outer display. The Wayland trace
 confirmed KWin's server-side decoration and 1280 × 780 client size. The caption
-buttons, five column headers, selected row, preview, and properties are visible
-in the PNG.
+buttons, five column headers, selected row, image preview, and properties are
+visible in the PNG.
 
 ## Earlier composed macOS and XFCE windows
 

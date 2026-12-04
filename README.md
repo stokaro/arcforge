@@ -8,15 +8,15 @@ ArcForge browses and extracts ZIP/ZIP64 and [7z archives](docs/sevenz.md) and pr
 
 ### macOS
 
-![ArcForge on macOS with its AppKit toolbar and sidebars, archive outline, and Guide.txt preview](screenshots/desktop-workspace/macos-26-gallery/01-text-preview.png)
+![ArcForge on macOS with the AppKit toolbar, archive outline, and a color study open in the image preview](screenshots/desktop-workspace/macos-26-gallery/01-image-preview.png)
 
 ### Windows
 
-![ArcForge on Windows with its caption menu, archive outline, and Guide.txt preview](screenshots/desktop-workspace/windows-server-2025-gallery/01-text-preview.png)
+![ArcForge on Windows with the caption menu, archive outline, and a color study open in the image preview](screenshots/desktop-workspace/windows-server-2025-gallery/01-image-preview.png)
 
 ### Linux
 
-![ArcForge on KDE Plasma Wayland with Breeze window controls, archive outline, and Guide.txt preview](screenshots/desktop-workspace/plasma-wayland-gallery/01-text-preview.png)
+![ArcForge on KDE Plasma Wayland with Breeze window controls, archive outline, and a color study open in the image preview](screenshots/desktop-workspace/plasma-wayland-gallery/01-image-preview.png)
 
 [More screenshots and capture details](screenshots/README.md)
 

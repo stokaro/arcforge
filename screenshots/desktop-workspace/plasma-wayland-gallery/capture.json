@@ -5,9 +5,9 @@
   "appearance": "Light",
   "capture": "Composed desktop pixels including the native Breeze window decoration",
   "archive": "workspace-demo.zip",
-  "entry": "Documents/Guide.txt",
+  "entry": "Photos/Color-study.png",
   "frames": [
-    "01-text-preview.png"
+    "01-image-preview.png"
   ],
   "status": "verified",
   "frame_mode": "server_side",

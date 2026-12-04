@@ -1,12 +1,12 @@
 {
-  "source_commit": "6a12c1fe46e1a7b812900741d19dfcafc123a925",
+  "source_commit": "2370450e635fd494c794d3b49779a12cde08dd1c",
   "source_dirty": false,
   "target": "x86_64-pc-windows-msvc",
   "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
   "renderer": "production Glow backend; no offscreen or alternate renderer",
-  "macro_scene": "01-text-preview",
+  "macro_scene": "02-image-preview",
   "appearance": "light",
-  "selected_entry": "Documents/Guide.txt",
+  "selected_entry": "Photos/Color-study.png",
   "preview_crc32_verified": true,
   "original_display_pixels": [
     1024,
@@ -36,5 +36,9 @@
     1,
     1,
     1
+  ],
+  "preview_image_pixels": [
+    960,
+    640
   ]
 }
