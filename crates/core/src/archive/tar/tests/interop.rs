@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::io::{Seek, SeekFrom, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -28,6 +29,23 @@ pub(super) fn source_tree(root: &Path) {
     sparse.seek(SeekFrom::Start(1 << 20)).unwrap();
     sparse.write_all(b"middle").unwrap();
     sparse.set_len(4 << 20).unwrap();
+}
+
+/// Check that `file` under `root` came out with mode 0640, `days` with 0750,
+/// and `file` with the sample's time: 1,700,000,000 seconds and `micros`
+/// microseconds. Microseconds, since not every file system keeps more.
+fn assert_promised(root: &Path, file: &str, micros: u32, name: &str) {
+    let metadata = fs::metadata(root.join(file)).unwrap();
+    assert_eq!(metadata.permissions().mode() & 0o7777, 0o640, "{name}");
+    let days = fs::metadata(root.join("days")).unwrap();
+    assert_eq!(days.permissions().mode() & 0o7777, 0o750, "{name}");
+    let modified = metadata
+        .modified()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    assert_eq!(modified.as_secs(), 1_700_000_000, "{name}");
+    assert_eq!(modified.subsec_micros(), micros, "{name}");
 }
 
 fn run(command: &mut Command) -> bool {
@@ -133,6 +151,12 @@ fn archives_arcforge_writes_and_saves_extract_with_the_system_tar() {
     let short = sample(&short_folder, false);
     let long_folder = Folder::new();
     let long = sample(&long_folder, true);
+    // Modes the reader must restore with -p; sample() gives readings.csv a
+    // time with a fraction of a second.
+    for root in [&short, &long] {
+        fs::set_permissions(root.join("readings.csv"), fs::Permissions::from_mode(0o640)).unwrap();
+        fs::set_permissions(root.join("days"), fs::Permissions::from_mode(0o750)).unwrap();
+    }
     let folder = Folder::new();
     let cases = [
         (TarVariant::Ustar, None, &short),
@@ -182,13 +206,21 @@ fn archives_arcforge_writes_and_saves_extract_with_the_system_tar() {
         );
         assert!(
             run(Command::new(&tar)
-                .arg("-xf")
+                .arg("-xpf")
                 .arg(&archive)
                 .arg("-C")
                 .arg(&output)),
             "{name}"
         );
         assert_eq!(tree(&output.join("Field Notes")), tree(source), "{name}");
+        // The promised metadata: modes, and the time to the nanosecond in
+        // PAX or to the second in USTAR and GNU.
+        let fraction = if variant == TarVariant::Pax {
+            123_456
+        } else {
+            0
+        };
+        assert_promised(&output.join("Field Notes"), "readings.csv", fraction, &name);
     }
 
     // An archive the system tar wrote, saved with a rename and a deletion.
@@ -255,10 +287,17 @@ fn archives_arcforge_writes_and_saves_extract_with_the_system_tar() {
     let output = folder.path("saved-out");
     fs::create_dir(&output).unwrap();
     assert!(run(Command::new(&tar)
-        .arg("-xzf")
+        .arg("-xpzf")
         .arg(&saved_path)
         .arg("-C")
         .arg(&output)));
+    // The system tar wrote PAX, so the renamed file keeps its fraction.
+    assert_promised(
+        &output.join("Field Notes"),
+        "renamed readings.csv",
+        123_456,
+        "saved",
+    );
     let mut expected = tree(&long);
     expected.retain(|(name, _)| name != "days/noise.bin");
     for item in &mut expected {
