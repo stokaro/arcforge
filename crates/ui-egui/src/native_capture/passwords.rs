@@ -62,6 +62,7 @@ impl ArchiveWorkspace {
                 self.open_document_with(
                     fixture.to_path_buf(),
                     ArchivePassword::new(WRONG_PASSWORD.to_owned()),
+                    None,
                     context,
                 );
             } else {

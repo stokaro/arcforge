@@ -3343,15 +3343,17 @@ impl ArchiveWorkspace {
     }
 
     fn open_document(&mut self, path: PathBuf, context: &egui::Context) {
-        self.open_document_with(path, None, context);
+        self.open_document_with(path, None, None, context);
     }
 
     /// Open `path`, with the password for a file whose list of entries is
-    /// encrypted when one was asked for.
+    /// encrypted when one was asked for, and as the interpretation the user
+    /// chose for a file that can be read in more than one way.
     fn open_document_with(
         &mut self,
         path: PathBuf,
         password: Option<arcforge_core::archive::ArchivePassword>,
+        open_as: Option<String>,
         context: &egui::Context,
     ) {
         if !self.next_generation() {
@@ -3373,6 +3375,7 @@ impl ArchiveWorkspace {
                 how: jobs::OpenAs::Document,
                 mode: self.view_mode,
                 password,
+                open_as,
             },
             true,
             "Reading archive metadata…",
@@ -7605,6 +7608,10 @@ impl ArchiveWorkspace {
                                         },
                                     ),
                                 ]);
+                            // Where the archive came from and how it was
+                            // read, when not by the signature at the start
+                            // of the selected file (#53).
+                            rows.extend(location_rows(&document.snapshot));
                             // Facts only this format has, such as a gzip
                             // header's stored name or an XZ stream's check.
                             // A format's own line replaces the general one
@@ -7631,6 +7638,21 @@ impl ArchiveWorkspace {
                                 (detail.label, value)
                             }));
                             macos_inspector_card(ui, &rows);
+                            // The card truncates; why saving is off gets
+                            // its own wrapped line below it.
+                            if let Some(reason) =
+                                document.snapshot.capabilities().read_only.as_deref()
+                            {
+                                ui.add_space(8.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(bounded_display(reason))
+                                            .font(typography::regular(METRICS.small))
+                                            .color(quiet_color(ui)),
+                                    )
+                                    .wrap(),
+                                );
+                            }
                             ui.add_space(12.0);
                             if self.selected_preview_entry(document).is_some() {
                                 ui.add_space(12.0);
@@ -11416,6 +11438,39 @@ fn display_name(entry: &ArchiveEntry) -> String {
         display.push_str("… [see original bytes]");
     }
     display
+}
+
+/// The Info rows that say where an archive came from (#53): the archives
+/// it is inside, how it was read when not by the signature at the start of
+/// its file, and the other ways it could have been read.
+fn location_rows(
+    snapshot: &arcforge_core::archive::ArchiveSnapshot,
+) -> Vec<(&'static str, String)> {
+    use arcforge_core::archive::source::Confidence;
+    let Some(location) = &snapshot.location else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    if location.is_nested() {
+        rows.push(("Inside", bounded_display(&location.nesting_path(" › "))));
+    }
+    if let Some(layer) = location.current() {
+        if layer.interpretation.confidence != Confidence::Signature {
+            rows.push(("Opened as", layer.interpretation.description()));
+        }
+        if !layer.alternatives.is_empty() {
+            rows.push((
+                "Can also open as",
+                layer
+                    .alternatives
+                    .iter()
+                    .map(|item| item.description())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ));
+        }
+    }
+    rows
 }
 
 fn bounded_display(value: &str) -> String {

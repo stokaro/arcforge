@@ -414,3 +414,64 @@ fn show_in_the_file_manager_reveals_the_file() {
         std::slice::from_ref(&fixture.path)
     );
 }
+
+/// An image with a ZIP appended is not opened by guessing: the alert
+/// offers the ZIP, which then opens read-only with where it came from in
+/// Info (#53).
+#[test]
+fn a_file_with_an_archive_inside_offers_open_as_and_opens_it_read_only() {
+    let context = egui::Context::default();
+    let mut image = b"\x89PNG\r\n\x1a\n".to_vec();
+    image.resize(700, 1);
+    image.extend_from_slice(&stored_zip_entries(&[(b"a.txt", b"first")]));
+    let (fixture, mut workspace, alert) =
+        failed_open(&image, Some(Arc::new(Shown::default())), &context);
+    let alert = alert.expect("an alert");
+    assert_eq!(alert.question, "“fixture.zip” has an archive inside it.");
+    assert!(alert.detail.contains("(zip@700)"), "{}", alert.detail);
+    assert_eq!(
+        labels(&alert),
+        ["Open as ZIP", FailureAction::Reveal.label()]
+    );
+    assert!(workspace.document.is_none());
+
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    let action = failed.actions(true, true)[0];
+    workspace.answer_open_failure(&failed, Some(action), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().expect("the ZIP opened");
+    assert_eq!(document.snapshot.entries.len(), 1);
+    let reason = document.snapshot.capabilities().read_only.clone();
+    assert!(
+        reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("part of a larger file")),
+        "{reason:?}"
+    );
+    let rows = crate::location_rows(&document.snapshot);
+    assert_eq!(rows, [("Opened as", "ZIP archive at byte 700".to_owned())]);
+    let state = workspace.toolbar_state();
+    assert!(state.can_extract_all);
+    assert!(!state.can_delete && !state.can_rename && !state.can_save_as);
+    assert_eq!(fs::read(&fixture.path).unwrap(), image);
+
+    // An answer after another archive opened leaves that archive alone.
+    let (_other, mut workspace, _) = failed_open(&image, None, &context);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    let valid = Fixture::new(b"entry.txt");
+    workspace.open(valid.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.answer_open_failure(&failed, Some(failed.actions(false, false)[0]), &context);
+    assert_eq!(
+        workspace.status,
+        "“fixture.zip” was not opened: another archive was opened."
+    );
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        valid.path
+    );
+}

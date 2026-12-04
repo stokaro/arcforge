@@ -70,6 +70,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("42-dark-discard-prompt", None),
     ("43-dark-row-menu", None),
     ("03-empty-window", None),
+    // Scene 82 starts from the empty window and leaves it empty for 45.
+    ("82-open-as-alert", None),
     ("45-open-failure-alert", None),
     ("65-scanned-archive-info", None),
     ("46-test-damaged-alert", None),
@@ -127,6 +129,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "45-open-failure-alert"
             | "46-test-damaged-alert"
             | "64-write-limits"
+            | "82-open-as-alert"
             | "48-add-review"
             | "50-save-review"
             | "53-add-picked-review"
@@ -186,6 +189,11 @@ const CP850_FIXTURE: &str = "workspace-cp850.zip";
 /// The demo archive cut off before its central directory, as an interrupted
 /// download leaves it, for the open-failure alert of scene 45.
 const INCOMPLETE_FIXTURE: &str = "Download.zip";
+/// A PNG signature and padding with the demo archive appended, for the
+/// Open As alert of scene 82.
+const OPEN_AS_FIXTURE: &str = "Cover.png";
+/// Where the demo archive starts in it.
+const OPEN_AS_OFFSET: usize = 1024;
 /// The demo archive with one byte of a file's data changed, for the test
 /// alert of scene 46.
 const DAMAGED_FIXTURE: &str = "Damaged.zip";
@@ -547,6 +555,17 @@ fn capture(
         "derived_from": "workspace-demo.zip",
         "truncated_at_central_directory": cut,
         "sha256": file_sha256(&incomplete_fixture)?,
+    });
+    let open_as_fixture = directory.join(OPEN_AS_FIXTURE);
+    let mut cover = b"\x89PNG\r\n\x1a\n".to_vec();
+    cover.resize(OPEN_AS_OFFSET, 0);
+    cover.extend_from_slice(&demo);
+    fs::write(&open_as_fixture, &cover)?;
+    evidence["open_as_fixture"] = json!({
+        "file": OPEN_AS_FIXTURE,
+        "derived_from": "workspace-demo.zip",
+        "png_signature_then_zeros": OPEN_AS_OFFSET,
+        "sha256": file_sha256(&open_as_fixture)?,
     });
     let damaged_fixture = directory.join(DAMAGED_FIXTURE);
     let mut damaged = demo.clone();
@@ -2620,6 +2639,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "45-open-failure-alert" {
         return validate_open_failure_state(value);
     }
+    if scene == "82-open-as-alert" {
+        return validate_open_as_state(value);
+    }
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
     }
@@ -3296,6 +3318,33 @@ fn validate_open_failure_state(value: &Value) -> Result<()> {
         Ok(())
     } else {
         Err("the open-failure alert does not describe the cut-off download".into())
+    }
+}
+
+/// Scene 82 opens the image with the demo archive appended from the empty
+/// window: the alert says the file has an archive inside it, names the ZIP
+/// by its interpretation ID and offers Open as ZIP first; nothing opens
+/// until it is chosen.
+fn validate_open_as_state(value: &Value) -> Result<()> {
+    let failure = &value["open_failure"];
+    let actions = failure["actions"].as_array();
+    let id = format!("(zip@{OPEN_AS_OFFSET})");
+    if value["archive_open"] == false
+        && value["archive_name"] == OPEN_AS_FIXTURE
+        && failure["question"] == format!("“{OPEN_AS_FIXTURE}” has an archive inside it.").as_str()
+        && failure["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains(&id))
+        && failure["details"] == true
+        && actions.is_some_and(|actions| {
+            actions.first().is_some_and(|first| first == "Open as ZIP")
+                && !actions.iter().any(|action| action == "Cancel")
+        })
+        && value["workspace_status"] == failure["question"]
+    {
+        Ok(())
+    } else {
+        Err("the Open As alert does not offer the appended ZIP".into())
     }
 }
 
@@ -4265,6 +4314,7 @@ fn capture_mac_window(
                 | "06-discard-prompt"
                 | "42-dark-discard-prompt"
                 | "45-open-failure-alert"
+                | "82-open-as-alert"
                 | "46-test-damaged-alert"
                 | "74-encrypted-open-alert"
                 | "81-wrong-password-retry"
@@ -6734,6 +6784,41 @@ mod tests {
             *invalid.pointer_mut(pointer).unwrap() = value;
             assert!(
                 validate_alert_state(&invalid, "45-open-failure-alert").is_err(),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_open_as_alert_must_offer_the_appended_zip_first() {
+        let mut asked = scene();
+        asked["scene"] = json!("82-open-as-alert");
+        asked["archive_open"] = json!(false);
+        asked["archive_name"] = json!(OPEN_AS_FIXTURE);
+        asked["open_failure"] = json!({
+            "question": "“Cover.png” has an archive inside it.",
+            "detail": "It can be read as ZIP archive at byte 1,024 (zip@1024). ArcForge does not choose, because the file does not start with an archive it would open by default. Open it as the one you expect.",
+            "actions": ["Open as ZIP", "Show in Finder"],
+            "details": true,
+        });
+        asked["workspace_status"] = json!("“Cover.png” has an archive inside it.");
+        assert!(alert_scene("82-open-as-alert"));
+        assert_eq!(expected_theme("82-open-as-alert"), "light");
+        assert!(validate_alert_state(&asked, "82-open-as-alert").is_ok());
+        for (pointer, value) in [
+            ("/archive_open", json!(true)),
+            ("/open_failure/detail", json!("It can be read as ZIP.")),
+            (
+                "/open_failure/actions",
+                json!(["Show in Finder", "Open as ZIP"]),
+            ),
+            ("/open_failure/actions", json!(["Open as ZIP", "Cancel"])),
+            ("/workspace_status", json!("Reading archive metadata…")),
+        ] {
+            let mut invalid = asked.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_alert_state(&invalid, "82-open-as-alert").is_err(),
                 "{pointer}"
             );
         }

@@ -161,7 +161,12 @@ pub(super) const CONFIRM: &str = if cfg!(target_os = "macos") {
 pub(super) enum Purpose {
     /// Open a file whose list of entries is encrypted. `generation` is the
     /// failed open's; opening anything since makes the answer stale.
-    Open { path: PathBuf, generation: u64 },
+    Open {
+        path: PathBuf,
+        generation: u64,
+        /// The interpretation the user chose, kept for the retry.
+        open_as: Option<String>,
+    },
     /// Give the open document's session a password, then repeat `resume`.
     Unlock {
         document: Arc<PreparedDocument>,
@@ -460,7 +465,11 @@ impl ArchiveWorkspace {
     ) {
         let name = purpose.name();
         match purpose {
-            Purpose::Open { path, generation } => {
+            Purpose::Open {
+                path,
+                generation,
+                open_as,
+            } => {
                 if generation != self.generation || self.document.is_some() {
                     self.status = format!("“{name}” was not opened: another archive was opened.");
                     return;
@@ -470,7 +479,7 @@ impl ArchiveWorkspace {
                         format!("“{name}” was not opened: wait for the current task to finish.");
                     return;
                 }
-                self.open_document_with(path, Some(password), context);
+                self.open_document_with(path, Some(password), open_as, context);
             }
             Purpose::Unlock {
                 document,

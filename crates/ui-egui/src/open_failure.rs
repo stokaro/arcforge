@@ -1,7 +1,9 @@
 //! Say why a file did not open, from its content, and offer only the next
 //! steps that can work for it (#150): Scan for Entries for a ZIP without a
 //! usable end or directory, Open in Default App for a file that is not an
-//! archive ArcForge reads, and showing the file in the file manager.
+//! archive ArcForge reads, and showing the file in the file manager. A file
+//! with an archive that does not start it, or with more than one, is opened
+//! as the one the user chooses (#53).
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -9,6 +11,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::archive::source::Interpretation;
 use arcforge_core::archive::{ArchiveError, OpenDiagnosis, OpenFailure, diagnose_open};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -27,6 +30,9 @@ pub(super) struct OpenFailed {
     /// The document generation the failure belongs to. Opening or
     /// reverting anything since makes the alert's Scan for Entries stale.
     pub generation: u64,
+    /// The interpretation the failed open was asked for, which a password
+    /// retry keeps.
+    pub open_as: Option<String>,
 }
 
 impl OpenFailed {
@@ -37,6 +43,7 @@ impl OpenFailed {
             path: path.to_owned(),
             diagnosis: diagnose_open(path, error),
             generation: 0,
+            open_as: None,
         }
     }
 
@@ -50,16 +57,40 @@ impl OpenFailed {
     pub(super) fn actions(&self, can_reveal: bool, can_list: bool) -> Vec<FailureAction> {
         let failure = &self.diagnosis.failure;
         let mut actions = Vec::new();
+        // One button per way to read the file, in detection order. AppKit's
+        // alert has room for two beside Cancel; a third interpretation, or
+        // a second of the same format, is named in the text and can be
+        // chosen with the CLI's --open-as.
+        if let OpenFailure::InterpretationRequired { interpretations } = failure {
+            for (index, interpretation) in interpretations.iter().enumerate() {
+                let label = open_as_label(interpretation);
+                if actions.len() < MAX_ACTIONS
+                    && actions
+                        .iter()
+                        .all(|action: &FailureAction| action.label() != label)
+                {
+                    actions.push(FailureAction::OpenAs { index, label });
+                }
+            }
+        }
         if failure.can_scan() {
             actions.push(FailureAction::ScanEntries);
         }
         if can_list && failure.type_example().is_some() {
             actions.push(FailureAction::OpenInDefaultApp);
         }
-        if can_reveal {
+        if can_reveal && actions.len() < MAX_ACTIONS {
             actions.push(FailureAction::Reveal);
         }
         actions
+    }
+
+    /// The interpretation an Open As button stands for.
+    fn interpretation(&self, index: usize) -> Option<&Interpretation> {
+        match &self.diagnosis.failure {
+            OpenFailure::InterpretationRequired { interpretations } => interpretations.get(index),
+            _ => None,
+        }
     }
 
     pub(super) fn native_alert(
@@ -82,9 +113,27 @@ impl OpenFailed {
     }
 }
 
+/// The most buttons an alert has besides Cancel: AppKit's alert, as rfd
+/// shows it, has room for two.
+const MAX_ACTIONS: usize = 2;
+
+/// The Open As button for `interpretation`, in each platform's
+/// capitalization.
+fn open_as_label(interpretation: &Interpretation) -> &'static str {
+    match interpretation.format.as_str() {
+        "zip" => "Open as ZIP",
+        "rar" => "Open as RAR",
+        _ if cfg!(target_os = "windows") => "Open as archive",
+        _ => "Open as Archive",
+    }
+}
+
 /// A step the alert offers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum FailureAction {
+    /// Open the file as the interpretation at `index` of the failure's
+    /// list, read-only when the archive does not start the file.
+    OpenAs { index: usize, label: &'static str },
     /// List the entries from their local headers, read-only.
     ScanEntries,
     /// Hand the file to the usual application for what it contains: a PDF
@@ -102,6 +151,7 @@ impl FailureAction {
     pub(super) fn label(self) -> &'static str {
         let windows = cfg!(target_os = "windows");
         match self {
+            Self::OpenAs { label, .. } => label,
             Self::ScanEntries if windows => "Scan for entries",
             Self::ScanEntries => "Scan for Entries",
             Self::OpenInDefaultApp if windows => "Open in default app",
@@ -116,6 +166,7 @@ impl FailureAction {
         AlertAction {
             label: self.label(),
             access_key: match self {
+                Self::OpenAs { label, .. } => label.chars().last().unwrap_or('O'),
                 Self::ScanEntries => 'S',
                 Self::OpenInDefaultApp => 'O',
                 Self::Reveal if cfg!(target_os = "windows") => 'l',
@@ -182,6 +233,7 @@ impl ArchiveWorkspace {
                 super::password_prompt::Purpose::Open {
                     path: failed.path,
                     generation: failed.generation,
+                    open_as: failed.open_as,
                 },
                 retry,
             );
@@ -293,6 +345,7 @@ impl ArchiveWorkspace {
                 how: super::jobs::OpenAs::Scan,
                 mode: self.view_mode,
                 password: None,
+                open_as: None,
             },
             true,
             &format!("Scanning “{name}” for entries…"),
@@ -309,6 +362,28 @@ impl ArchiveWorkspace {
         let name = failed.name();
         match action {
             None => {}
+            Some(FailureAction::OpenAs { index, .. }) => {
+                let Some(interpretation) = failed.interpretation(index) else {
+                    return;
+                };
+                // Like Scan for Entries, this replaces only the failed
+                // open's own empty window.
+                if failed.generation != self.generation || self.document.is_some() {
+                    self.status = format!("“{name}” was not opened: another archive was opened.");
+                    return;
+                }
+                if !self.workspace_idle() {
+                    self.status =
+                        format!("“{name}” was not opened: wait for the current task to finish.");
+                    return;
+                }
+                self.open_document_with(
+                    failed.path.clone(),
+                    None,
+                    Some(interpretation.id.clone()),
+                    context,
+                );
+            }
             Some(FailureAction::ScanEntries) => {
                 // Scanning replaces the document. Only the failed open's own
                 // empty window may be replaced, never an archive opened

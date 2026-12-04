@@ -17,6 +17,7 @@ No version has been released yet. Development bundles contain the following.
 - Favorites leave out hidden files as the platform's file manager does; View > Show Hidden Files lists them.
 - A file that does not open says why, from its content: empty, not an archive (naming a PDF, an image or other kinds), an incomplete download, a format ArcForge does not read yet, or a damaged archive. The alert offers only what can work for that case, such as Open in Default App or Show in Finder.
 - Scan for Entries lists the entries of an incomplete or damaged ZIP from their local headers, read-only and marked as recovered, and extracts the intact ones after checking their CRC.
+- A file is read by the signature at its start, never by an archive signature found further in. A program with one ZIP or RAR archive after it opens that archive read-only; an image or other file with an archive appended, or a file with more than one, asks which one to open with Open as ZIP or Open as RAR in the platform's alert. Info shows how the archive was read and the other ways it could have been.
 - Encrypted RAR archives ask for their password in the platform's own prompt and keep it only while the archive is open. A wrong password asks again; Info shows content encryption and header encryption separately. New Archive can set a password for a RAR archive, typed twice, and encrypt the file names too.
 
 ### Editing
@@ -49,3 +50,4 @@ No version has been released yet. Development bundles contain the following.
 - `arcforge-cli` lists, previews, tests, hashes and extracts archives, and renames, deletes, moves, copies, adds files and sets the comment by saving a verified copy, without a display server.
 - A file that does not open exits with its own code: 5 empty, 6 not an archive, 7 unsupported format, 8 incomplete, 9 damaged; `--scan-entries` lists and extracts the entries of an incomplete or damaged ZIP.
 - `--ask-password` reads an archive password at the terminal without echo, and `--password-stdin` reads it from standard input; a wrong password exits 14 and a missing one 15.
+- `--open-as` chooses how a file with an archive inside other content is read, and `--inner ID` opens an archive stored in another, one level per option, through a private temporary copy of only that entry; such archives are read-only. `info` shows the nesting path and how each layer was read. A file that needs a choice exits 16; 17 and 18 are kept for a missing or refused companion file such as a volume.

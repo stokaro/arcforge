@@ -32,6 +32,9 @@ const DEMO_FIXTURE: &str = "workspace-demo.zip";
 /// The demo archive cut off before its central directory, which the
 /// harness writes for the open-failure alert.
 const INCOMPLETE_FIXTURE: &str = "Download.zip";
+/// A PNG signature and padding followed by the demo archive, which the
+/// harness writes for the Open As alert (#53).
+const OPEN_AS_FIXTURE: &str = "Cover.png";
 /// The demo archive with one byte of Documents/Guide.txt changed, which the
 /// harness writes for the test alert.
 const DAMAGED_FIXTURE: &str = "Damaged.zip";
@@ -100,6 +103,10 @@ pub enum Scene {
     /// The moved file's context menu in the dark appearance.
     DarkRowMenu,
     Empty,
+    /// Opening an image with the demo archive appended asks the native
+    /// alert that offers Open as ZIP, since the archive does not start the
+    /// file (#53).
+    OpenAsAlert,
     /// Opening a cut-off copy of the demo archive asks the native alert
     /// that says it is incomplete and offers Scan for Entries.
     OpenFailure,
@@ -229,6 +236,7 @@ impl Scene {
         Self::DarkDiscardPrompt,
         Self::DarkRowMenu,
         Self::Empty,
+        Self::OpenAsAlert,
         Self::OpenFailure,
         Self::ScannedInfo,
         Self::TestFailure,
@@ -325,6 +333,7 @@ impl Scene {
             Self::DarkDiscardPrompt => "42-dark-discard-prompt",
             Self::DarkRowMenu => "43-dark-row-menu",
             Self::Empty => "03-empty-window",
+            Self::OpenAsAlert => "82-open-as-alert",
             Self::OpenFailure => "45-open-failure-alert",
             Self::ScannedInfo => "65-scanned-archive-info",
             Self::TestFailure => "46-test-damaged-alert",
@@ -395,6 +404,7 @@ impl Scene {
             self,
             Self::DiscardPrompt
                 | Self::DarkDiscardPrompt
+                | Self::OpenAsAlert
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::WriteLimits
@@ -1570,6 +1580,12 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name(INCOMPLETE_FIXTURE),
                 );
             }
+            Scene::OpenAsAlert => {
+                return self.prepare_open_failure_capture(
+                    context,
+                    &saved_copy.with_file_name(OPEN_AS_FIXTURE),
+                );
+            }
             Scene::ScannedInfo => {
                 return self.prepare_scanned_info_capture(
                     context,
@@ -1845,9 +1861,10 @@ impl ArchiveWorkspace {
         })))
     }
 
-    /// Scene 45 starts from the empty window and opens the harness's cut-off
-    /// copy of the demo archive. The scene is ready once the shell presents
-    /// the alert; the controller observes it and answers Cancel.
+    /// Scenes 82 and 45 start from the empty window and open the harness's
+    /// image with the demo archive appended, or its cut-off copy of the demo
+    /// archive. The scene is ready once the shell presents the alert; the
+    /// controller observes it and answers Cancel.
     fn prepare_open_failure_capture(
         &mut self,
         context: &egui::Context,
@@ -1862,7 +1879,8 @@ impl ArchiveWorkspace {
             }
             if self.capture_open_failure_requested {
                 return Err(format!(
-                    "opening {INCOMPLETE_FIXTURE} asked no alert: {}",
+                    "opening {} asked no alert: {}",
+                    super::archive_label(fixture),
                     self.error.as_deref().unwrap_or(&self.status)
                 ));
             }
@@ -1876,6 +1894,8 @@ impl ArchiveWorkspace {
         let alert = self
             .open_failure_alert()
             .ok_or("the open-failure alert has no question")?;
+        // The next open-failure scene opens its own file.
+        self.capture_open_failure_requested = false;
         Ok(Some(ReadyScene::OpenFailure(ReadyOpenFailure {
             file_name: super::archive_label(fixture),
             question: alert.question,

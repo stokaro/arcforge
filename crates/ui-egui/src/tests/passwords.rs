@@ -76,6 +76,7 @@ fn open_by_path_waits_while_a_password_is_pending() {
         crate::password_prompt::Purpose::Open {
             path: "locked.rar".into(),
             generation: 0,
+            open_as: None,
         },
         None,
     );
@@ -103,6 +104,7 @@ fn a_waiting_password_prompt_opens_after_the_path_dialog_closes() {
         crate::password_prompt::Purpose::Open {
             path: "locked.rar".into(),
             generation: 0,
+            open_as: None,
         },
         Some(Retry::Wrong(PasswordEvidence::CheckValue)),
     );

@@ -715,6 +715,9 @@ impl ArchiveWorkspace {
                 mode: self.preferred_view,
                 // Revert opens the same file, so it needs no prompt.
                 password: document.snapshot.password_for_reopen(),
+                // Only an archive that can be saved has changes to revert,
+                // and such an archive opens by default.
+                open_as: None,
             },
             true,
             "Reverting to the version on disk…",

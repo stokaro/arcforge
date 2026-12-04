@@ -4350,6 +4350,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
             how: crate::jobs::OpenAs::Document,
             mode: crate::jobs::ViewMode::Outline,
             password: None,
+            open_as: None,
         },
     };
     worker

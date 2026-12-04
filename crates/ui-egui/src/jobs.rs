@@ -1175,6 +1175,9 @@ pub(super) enum Task {
         /// The password for a file whose list of entries is encrypted, or
         /// the session's own for Revert.
         password: Option<ArchivePassword>,
+        /// The interpretation the user chose in the alert about a file
+        /// that can be read in more than one way (#53), by its ID.
+        open_as: Option<String>,
     },
     /// Give the document's session a password. Checking it derives a key,
     /// which takes a noticeable moment, so it runs here.
@@ -1717,6 +1720,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             how,
             mode,
             password,
+            open_as,
         } => {
             // The user chose the file and can stop the open, so it has no
             // entry, metadata, read or time limit; it reports its progress.
@@ -1730,6 +1734,22 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                     &request.cancel,
                     &open_progress,
                 )
+            } else if let Some(choice) = open_as {
+                // One budget for the whole open, so detection, the chosen
+                // provider and any retry draw on the same limits.
+                let budget = arcforge_core::archive::source::TraversalBudget::new(
+                    arcforge_core::archive::source::TraversalLimits::default(),
+                    &request.cancel,
+                );
+                let mut open = arcforge_core::archive::source::OpenRequest::new(
+                    policy,
+                    &user_started,
+                    &budget,
+                );
+                open.open_as = Some(choice);
+                open.password = password.as_ref();
+                open.progress = open_progress.clone();
+                arcforge_core::archive::builtin_registry().open_request(path, &open)
             } else {
                 arcforge_core::archive::open_archive_with_progress(
                     path,
@@ -1747,9 +1767,9 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                 {
                     // Reading the file's start and end to say why is
                     // blocking work, so it happens here.
-                    return Ok(Completed::OpenFailed(Box::new(
-                        super::open_failure::OpenFailed::new(path, &error),
-                    )));
+                    let mut failed = super::open_failure::OpenFailed::new(path, &error);
+                    failed.open_as.clone_from(open_as);
+                    return Ok(Completed::OpenFailed(Box::new(failed)));
                 }
                 Err(error) => return Err(error),
             };
@@ -2329,6 +2349,7 @@ mod tests {
                 how: OpenAs::Document,
                 mode: ViewMode::Outline,
                 password: None,
+                open_as: None,
             },
         }
     }
