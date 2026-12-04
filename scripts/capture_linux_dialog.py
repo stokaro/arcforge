@@ -27,6 +27,7 @@ CREATION_ACTIONS = {
     "StreamXz": ("Single-File Format", "action-1:default:_XZ", "x", "XZ"),
     "StreamLevel0": ("XZ Level", "action-0:suggested:Level _0", "0", "Level 0"),
     "ChooseStreamDestination": ("Review New Compressed File", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
+    "RarSolid": ("Solid Compression", "action-1:default:_Solid", "s", "Solid"),
 }
 import re
 import subprocess

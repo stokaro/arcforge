@@ -244,10 +244,119 @@ pub(in crate::archive) fn copy_verified(
     Ok(crc32)
 }
 
+/// A planned disk file read in chunks with the checks of [`copy_verified`],
+/// for a writer that pulls its input rather than being handed it.
+pub(in crate::archive) struct VerifiedFile {
+    file: File,
+    opened: Option<(i64, i64)>,
+    /// The offset of the next read.
+    read: u64,
+    hasher: Hasher,
+    /// Read from the start to here in order, with no seek, so the hasher
+    /// covers every byte before `read`.
+    whole: bool,
+    ended: bool,
+    finished: Option<u32>,
+}
+
+impl VerifiedFile {
+    pub(in crate::archive) fn open(input: &StagedInput) -> Result<Self, ArchiveError> {
+        let (file, opened) = open_input(input)?;
+        Ok(Self {
+            file,
+            opened,
+            read: 0,
+            hasher: Hasher::new(),
+            whole: true,
+            ended: false,
+            finished: None,
+        })
+    }
+
+    /// The change time when the file was opened, where the platform has one.
+    /// Any write changes it.
+    pub(in crate::archive) fn change_time(&self) -> Option<(i64, i64)> {
+        self.opened
+    }
+
+    /// Continue reading at `offset`. A file read after a seek is still
+    /// checked at its end, but gives no CRC-32 of the whole file.
+    pub(in crate::archive) fn seek_to(
+        &mut self,
+        input: &StagedInput,
+        offset: u64,
+    ) -> Result<(), ArchiveError> {
+        if offset == self.read && !self.ended {
+            return Ok(());
+        }
+        if offset > input.size {
+            return Err(changed(input));
+        }
+        self.file
+            .seek(io::SeekFrom::Start(offset))
+            .map_err(|error| unreadable(input, &error))?;
+        self.read = offset;
+        self.whole = false;
+        self.ended = false;
+        Ok(())
+    }
+
+    /// Read the next bytes into `buffer`. At the end, which must come at
+    /// exactly the staged length, the file is checked again as
+    /// [`copy_verified`] checks it, and 0 is returned.
+    pub(in crate::archive) fn read(
+        &mut self,
+        input: &StagedInput,
+        buffer: &mut [u8],
+    ) -> Result<usize, ArchiveError> {
+        if self.ended || buffer.is_empty() {
+            return Ok(0);
+        }
+        // One byte more than staged shows a file that grew.
+        let allowance = input.size.saturating_add(1) - self.read;
+        let wanted = buffer
+            .len()
+            .min(usize::try_from(allowance).unwrap_or(usize::MAX));
+        let count = loop {
+            match self.file.read(&mut buffer[..wanted]) {
+                Ok(count) => break count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(unreadable(input, &error)),
+            }
+        };
+        self.read += count as u64;
+        if self.read > input.size {
+            return Err(changed(input));
+        }
+        if count == 0 {
+            if self.read != input.size
+                || check_unchanged(&self.file, input)?.change_time != self.opened
+            {
+                return Err(changed(input));
+            }
+            self.ended = true;
+            if self.whole {
+                self.finished = Some(self.hasher.clone().finalize());
+            }
+            return Ok(0);
+        }
+        if self.whole {
+            self.hasher.update(&buffer[..count]);
+        }
+        Ok(count)
+    }
+
+    /// The CRC-32 of the whole file, once it has been read in order from its
+    /// start to its checked end.
+    pub(in crate::archive) fn crc32(&self) -> Option<u32> {
+        self.finished
+    }
+}
+
 /// Validate folder identity and permissions without reading its descendants.
 /// The folder time was captured in the review. Its live time can change as
 /// the archive's own staging directory is created inside it.
-pub(super) fn verify_directory(input: &StagedInput) -> Result<(), ArchiveError> {
+pub(in crate::archive) fn verify_directory(input: &StagedInput) -> Result<(), ArchiveError> {
     let (metadata, stamp) =
         InputStamp::read_path(&input.source).map_err(|error| unreadable(input, &error))?;
     if !metadata.is_dir() || !input.stamp.same_file(stamp) {

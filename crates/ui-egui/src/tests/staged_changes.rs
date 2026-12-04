@@ -673,6 +673,78 @@ fn a_collapsed_folder_with_a_deleted_item_shows_the_dot() {
     );
 }
 
+#[test]
+fn a_pending_close_confirmation_blocks_pointer_input_to_the_archive_menu() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    configure_style(&context);
+    let mut workspace = moving_workspace(&fixture, &context);
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(2), "icon.png"),
+        &context,
+    );
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(980.0, 670.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| workspace.show_desktop_menu_bar(ui));
+        output.textures_delta.clear();
+        output
+    };
+    let headings = render(&mut workspace, vec![]);
+    let file = painted_text_rect(&headings, "File").unwrap().0.center();
+    let click_file = |workspace: &mut ArchiveWorkspace| {
+        render(workspace, vec![egui::Event::PointerMoved(file)]);
+        for pressed in [true, false] {
+            render(
+                workspace,
+                vec![egui::Event::PointerButton {
+                    pos: file,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+    };
+
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    let pending = workspace
+        .transition
+        .as_mut()
+        .expect("pending close confirmation");
+    let super::super::lifecycle::Stage::Ask(prompt) = pending.stage else {
+        panic!("the close waits for its alert");
+    };
+    pending.stage = super::super::lifecycle::Stage::Asking {
+        prompt,
+        future: Box::pin(std::future::pending()),
+        waker: std::task::Waker::noop().clone(),
+    };
+    click_file(&mut workspace);
+    assert!(
+        !egui::Popup::is_any_open(&context),
+        "File opened behind the native alert"
+    );
+
+    workspace.answer_transition(super::super::lifecycle::Decision::Cancel, &context);
+    render(&mut workspace, vec![]);
+    assert!(!egui::Popup::is_any_open(&context));
+    assert!(workspace.has_unsaved_changes());
+    click_file(&mut workspace);
+    assert!(
+        egui::Popup::is_any_open(&context),
+        "File must work again after Cancel"
+    );
+}
+
 /// Scene 42 shows the staged changes while the unsaved-changes alert of a
 /// pending close is on screen, so the capture is ready then, and not while
 /// the alert waits for the shell to present it.

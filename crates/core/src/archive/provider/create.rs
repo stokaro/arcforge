@@ -141,7 +141,7 @@ pub(in crate::archive) fn create_zip_at(
     } else {
         written_len
     };
-    file.get_ref().sync_all()?;
+    crate::durable::sync_all(file.get_ref())?;
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {
         return Err(ArchiveError::DestinationChanged);
@@ -182,7 +182,7 @@ pub(in crate::archive) fn create_zip_at(
             cancel.check()?;
             remaining_time(started, limits).map(|_| ())
         })?;
-        file.sync_all()?;
+        crate::durable::sync_all(file)?;
         drop(patch);
         opened = read_staged_zip(&staging, &policy, limits, remaining_reads, started, cancel)?;
         if opened.source.identity != identity {

@@ -142,6 +142,38 @@ fn reads_only_immediate_entries_and_counts_observed_zip_candidates() {
 }
 
 #[test]
+fn lists_rar_archives_and_compressed_streams_with_zip_archives() {
+    let directory = TemporaryDirectory::new();
+    for name in [
+        "Field Notes.rar",
+        "Backup.RAR",
+        "Agenda.txt.xz",
+        "logs.tar.gz",
+        "old.7z",
+        "report.docx",
+        "notes.txt",
+        "one.zip",
+    ] {
+        fs::write(directory.0.join(name), b"extension candidate").expect("fixture");
+    }
+    let listing = scan(&directory.0, ScanLimits::default());
+    assert!(listing.error.is_none());
+    // 7-Zip is planned, and a DOCX is a ZIP that is not offered as an
+    // archive, so neither is listed.
+    assert_eq!(
+        labels(&listing),
+        [
+            "Agenda.txt.xz",
+            "Backup.RAR",
+            "Field Notes.rar",
+            "logs.tar.gz",
+            "one.zip"
+        ]
+    );
+    assert_eq!(listing.supported_archive_count(), Some(5));
+}
+
+#[test]
 fn ordinary_files_do_not_use_the_files_sidebar_budget() {
     let directory = TemporaryDirectory::new();
     for index in 0..16 {
@@ -341,6 +373,37 @@ fn retries_reject_stale_generations_without_cancelling_another_folder() {
         replacement.generation
     );
     assert!(!browser.pending(Path::new("first")));
+}
+
+#[test]
+fn a_folder_scanned_again_keeps_its_listing_until_the_new_one_arrives() {
+    let (mut browser, incoming, _outgoing, _watch_updates) = browser_channels();
+    browser.request("folder".into()).expect("first request");
+    let first = incoming.try_recv().expect("first queued");
+    assert!(browser.apply(reply(&first)));
+    let shown = browser
+        .listing(Path::new("folder"))
+        .expect("first listing")
+        .generation;
+    browser.refresh("folder".into()).expect("scan again");
+    let second = incoming.try_recv().expect("second queued");
+    assert!(browser.pending(Path::new("folder")));
+    assert_eq!(
+        browser
+            .listing(Path::new("folder"))
+            .expect("the last listing stays")
+            .generation,
+        shown
+    );
+    assert!(browser.apply(reply(&second)));
+    assert_eq!(
+        browser
+            .listing(Path::new("folder"))
+            .expect("new listing")
+            .generation,
+        second.generation
+    );
+    assert!(!browser.pending(Path::new("folder")));
 }
 
 #[test]

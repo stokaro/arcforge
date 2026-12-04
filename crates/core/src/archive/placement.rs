@@ -129,6 +129,15 @@ pub enum SkipReason {
     Layout,
     /// A flat extraction gives an earlier entry the same name.
     Duplicate,
+    /// A link's target is absolute or leads out of the destination. The
+    /// link is not created and nothing is written in its place.
+    LinkTargetOutside,
+    /// A link's target cannot be written safely: not a portable path, a
+    /// `..` after a folder name, or not text. A warning gives the reason.
+    LinkTargetUnsupported,
+    /// The system refused to create the link, for example a symbolic link
+    /// on Windows without Developer Mode. A warning gives the reason.
+    LinkNotCreated,
 }
 
 /// Why an output stops the extraction until it gets another choice.

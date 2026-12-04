@@ -72,6 +72,10 @@ pub struct FormatCapabilities {
     pub write_compression: Vec<String>,
     pub encrypted_content: bool,
     pub multi_disk: bool,
+    /// Reads archives whose entries share one compressed stream, where an
+    /// entry's data depends on the entries before it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub solid_streams: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub metadata_policies: Vec<MetadataPolicy>,
     /// Creating new archives from disk inputs. Save Copy and verified

@@ -103,7 +103,7 @@ impl DestinationParent {
         {
             // cap-std holds Linux directories as O_PATH handles, which fsync
             // rejects with EBADF. Open the same directory for reading instead.
-            self.parent.open(".")?.into_std().sync_all()
+            crate::durable::sync_all(&self.parent.open(".")?.into_std())
         }
         #[cfg(not(unix))]
         {

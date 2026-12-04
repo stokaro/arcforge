@@ -171,6 +171,17 @@ pub struct FilesystemBrowser {
 impl FilesystemBrowser {
     /// Starts one independent filesystem worker. No filesystem I/O runs here.
     pub fn new(context: egui::Context) -> std::io::Result<Self> {
+        Self::start(context, discover_roots)
+    }
+
+    /// The same worker without the platform's places, so a test lists only
+    /// the folders it pins and never the user's own.
+    #[cfg(all(test, feature = "native-capture"))]
+    pub(crate) fn without_platform_places(context: egui::Context) -> std::io::Result<Self> {
+        Self::start(context, |_| Roots::default())
+    }
+
+    fn start(context: egui::Context, discover: fn(&AtomicBool) -> Roots) -> std::io::Result<Self> {
         let (requests, incoming) = mpsc::sync_channel::<Request>(1);
         let (outgoing, replies) = mpsc::sync_channel(1);
         let (watches, watch_updates) = mpsc::channel();
@@ -179,7 +190,7 @@ impl FilesystemBrowser {
         let thread = std::thread::Builder::new()
             .name("arcforge-filesystem".into())
             .spawn(move || {
-                let roots = discover_roots(&worker_shutdown);
+                let roots = discover(&worker_shutdown);
                 if worker_shutdown.load(Ordering::Relaxed)
                     || outgoing.send(Reply::Roots(roots)).is_err()
                 {
@@ -395,12 +406,15 @@ impl FilesystemBrowser {
 
     /// Scan `path` again under a new generation, superseding its previous
     /// request.
+    /// A folder that is scanned again keeps showing its last listing until
+    /// the new one arrives, as the platform file managers do, instead of
+    /// flashing Loading in its place.
     fn enqueue(&mut self, path: PathBuf) -> Result<(), String> {
         let limit = self
             .cache
             .get(&path)
             .map_or(INITIAL_VISIBLE_ENTRIES, |cached| cached.entry_limit);
-        self.enqueue_scan(path, limit, false)
+        self.enqueue_scan(path, limit, true)
     }
 
     pub fn can_load_more(&self, path: &Path) -> bool {
@@ -546,13 +560,8 @@ impl FilesystemBrowser {
                     }
                 }
                 if !invalidate.is_empty() {
-                    for path in &invalidate {
-                        if let Some(cached) = self.cache.remove(path) {
-                            cached.cancelled.store(true, Ordering::Relaxed);
-                        }
-                        self.pending.retain(|request| &request.path != path);
-                        self.recent.retain(|recent| recent != path);
-                    }
+                    // The scan that replaces a changed folder's listing
+                    // cancels the previous one; the listing stays visible.
                     for path in invalidate {
                         let _ = self.refresh(path);
                     }
@@ -868,10 +877,10 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
             None => break,
         };
         let native_name = entry.file_name();
-        let is_zip_name = zip_extension(Path::new(&native_name));
+        let is_archive_name = archive_extension(Path::new(&native_name));
         let native_kind = entry.file_type();
         if native_kind.as_ref().is_ok_and(|kind| {
-            !kind.is_dir() && !kind.is_symlink() && !(kind.is_file() && is_zip_name)
+            !kind.is_dir() && !kind.is_symlink() && !(kind.is_file() && is_archive_name)
         }) {
             continue;
         }
@@ -893,7 +902,7 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
         });
         let (is_directory, is_supported_archive) = match kind {
             Ok(kind) if kind.is_dir() => (true, false),
-            Ok(kind) if kind.is_file() && is_zip_name => (false, true),
+            Ok(kind) if kind.is_file() && is_archive_name => (false, true),
             Ok(_) => continue,
             Err(error) => {
                 result
@@ -1028,10 +1037,12 @@ fn os_string_from_bytes(bytes: &[u8]) -> OsString {
     OsString::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
-fn zip_extension(path: &Path) -> bool {
+/// A file the sidebar lists: its extension belongs to a format this build
+/// opens, such as ZIP, RAR or a compressed stream.
+fn archive_extension(path: &Path) -> bool {
     path.extension()
         .and_then(OsStr::to_str)
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+        .is_some_and(arcforge_core::archive::support::opens_extension)
 }
 
 fn display_label(name: &OsStr) -> String {

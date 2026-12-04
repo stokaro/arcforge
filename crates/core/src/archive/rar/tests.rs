@@ -1,0 +1,1126 @@
+//! RAR provider tests against archives that official RAR and other tools
+//! wrote, from rars's fixture set (`vendor/rars/tests/fixtures`, see its
+//! `LICENSES.md`). The expected SHA-256 digests come from the official
+//! UnRAR 6.24 (`unrar p`), not from rars.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use sha2::{Digest, Sha256};
+
+use super::super::{
+    ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
+    ChecksumAlgorithm, EntryAccess, EntryKind, EntryLink, EntryVerdict, ExtractionLimits,
+    ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode, NameState, OpenFailure,
+    StreamLimits, archive_properties, begin_stream, diagnose_open, entry_properties,
+    extract_archive, open_archive, preview_entry, test_archive,
+};
+use super::super::{CreateFormat, CreateOptions, CreatePhase, create_archive};
+use super::{RarVersion, RarWriteOptions, SOLID_RAR4_WARNING};
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vendor/rars/tests/fixtures")
+        .join(name)
+}
+
+pub(super) fn open(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
+    open_archive(
+        path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+}
+
+pub(super) fn sha256(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+pub(super) struct Scratch(pub(super) PathBuf);
+
+impl Scratch {
+    pub(super) fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "arcforge-rar-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).expect("create a private test directory");
+        Self(path)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub(super) fn names(snapshot: &ArchiveSnapshot) -> Vec<&str> {
+    snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect()
+}
+
+#[test]
+fn a_rar5_archive_lists_with_sizes_checksums_and_the_rars_provider() {
+    let snapshot = open(&fixture("rar50/multifile.rar")).unwrap();
+    assert_eq!(snapshot.capabilities().provider, "rars");
+    assert_eq!(snapshot.capabilities().format.id, "rar");
+    assert_eq!(names(&snapshot), ["hello.txt", "tiny.txt", "random_4k.bin"]);
+    let sizes: Vec<_> = snapshot.entries.iter().map(|entry| entry.size).collect();
+    assert_eq!(sizes, [30, 9, 4096]);
+    for entry in &snapshot.entries {
+        assert_eq!(entry.kind, EntryKind::File);
+        assert_eq!(entry.name.state, NameState::Resolved);
+        // Made with `rar a -htb`: BLAKE2sp instead of CRC32, as `unrar vt`
+        // shows.
+        assert_eq!(entry.recorded_crc32(), None);
+        let blake2: Vec<_> = entry
+            .container
+            .checksums
+            .iter()
+            .filter(|checksum| checksum.algorithm == ChecksumAlgorithm::Blake2sp)
+            .collect();
+        assert_eq!(blake2.len(), 1, "{}", entry.name.display);
+        assert!(entry.modified_time.utc_seconds.is_some());
+    }
+    assert_eq!(
+        snapshot.entries[0].container.checksums[0].value,
+        "2c897ab5816d5d1334595840d6ce5729076c0be247b2202dbab1b8957b919c52"
+    );
+    assert!(snapshot.capabilities().supports(ArchiveCapability::Extract));
+    // The provider writes RAR archives too.
+    assert!(snapshot.capabilities().supports(ArchiveCapability::Create));
+}
+
+/// Extract everything into a new folder and return each file's digest.
+pub(super) fn extract_all(snapshot: &ArchiveSnapshot) -> Vec<(String, String)> {
+    let scratch = Scratch::new();
+    let destination = scratch.0.join("out");
+    let report = extract_archive(
+        snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .expect("extract the whole archive");
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    snapshot
+        .entries
+        .iter()
+        .filter(|entry| entry.kind == EntryKind::File)
+        .map(|entry| {
+            let bytes = fs::read(destination.join(&entry.name.display)).unwrap();
+            (entry.name.display.clone(), sha256(&bytes))
+        })
+        .collect()
+}
+
+#[test]
+fn every_generation_extracts_the_bytes_official_unrar_gives() {
+    for (archive, expected) in [
+        (
+            "rar50/multifile.rar",
+            &[
+                (
+                    "hello.txt",
+                    "a291257d14e55204e3d38ee1bf4a3256a32a2630a76e3bf28953ed6fae2c7e8b",
+                ),
+                (
+                    "tiny.txt",
+                    "62de6306211cb0e6bd25c6fa452659e65f759b01fce630d027f5b781b14bd858",
+                ),
+                (
+                    "random_4k.bin",
+                    "281f76cd0a35f6393d2b43d4151362b0ad4e83503a760aa6b0961e2ee294df14",
+                ),
+            ][..],
+        ),
+        (
+            "rar50/solid.rar",
+            &[
+                (
+                    "hello.txt",
+                    "a291257d14e55204e3d38ee1bf4a3256a32a2630a76e3bf28953ed6fae2c7e8b",
+                ),
+                (
+                    "tiny.txt",
+                    "62de6306211cb0e6bd25c6fa452659e65f759b01fce630d027f5b781b14bd858",
+                ),
+            ][..],
+        ),
+        (
+            "rar15_40/rar300/compressed_text_rar300.rar",
+            &[(
+                "text.txt",
+                "2397d3a533cf0ff3bacf43ada6bf304d7d0711f60bfea36bfa9b9e9fc6d937f3",
+            )][..],
+        ),
+        (
+            "rar13/README.RAR",
+            &[(
+                "README",
+                "c676bb3ef0a3a7c4d2ad91d137b88d6d5c5e373e2e76978b109438552a187cb4",
+            )][..],
+        ),
+        (
+            "rar50/wild/libarchive_multiple_files_solid.rar",
+            &[
+                (
+                    "test1.bin",
+                    "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0",
+                ),
+                (
+                    "test2.bin",
+                    "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2",
+                ),
+                (
+                    "test3.bin",
+                    "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d",
+                ),
+                (
+                    "test4.bin",
+                    "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd",
+                ),
+            ][..],
+        ),
+    ] {
+        let snapshot = open(&fixture(archive)).unwrap();
+        let found = extract_all(&snapshot);
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|(name, digest)| (name.to_string(), digest.to_string()))
+            .collect();
+        assert_eq!(found, expected, "{archive}");
+        let report = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(
+            report.entries.iter().all(|entry| entry.verdict.verified()),
+            "{archive}: {:?}",
+            report.entries
+        );
+    }
+}
+
+#[test]
+fn a_solid_archive_read_out_of_order_still_gives_every_member() {
+    let snapshot = open(&fixture("rar50/wild/libarchive_multiple_files_solid.rar")).unwrap();
+    let mut stream = begin_stream(
+        &snapshot,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    stream
+        .preflight_entries(&mut [0, 1, 2, 3].into_iter())
+        .unwrap();
+    let mut digests = Vec::new();
+    for id in [3, 1, 2, 0, 3] {
+        let mut bytes = Vec::new();
+        let copied = stream.copy_entry(id, &mut bytes, &mut |_| {}).unwrap();
+        assert!(copied.crc32_verified);
+        digests.push(sha256(&bytes));
+    }
+    assert_eq!(
+        digests,
+        [
+            "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd",
+            "f81e6fceeeab366306b23466bf6bb3aac2875e0906dc20a8652be0696ceb15a2",
+            "5e621f2b6ce8fed758c3df8221f994eda55d1e432c7cc4349c34a30ec2e1c43d",
+            "7d89f86f9f69d744ffff3fc043e15bf89fc3ffc134ffcbb31d164a99bb8b67b0",
+            "2627f40180217252956edb9a426e8d3e344adaf89019d3bccbe04f6c3416dcdd",
+        ]
+    );
+    stream.finish().unwrap();
+}
+
+#[test]
+fn a_preview_reads_one_member_of_a_solid_archive() {
+    let snapshot = open(&fixture("rar50/solid.rar")).unwrap();
+    let preview = preview_entry(
+        &snapshot,
+        1,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        sha256(&preview.bytes),
+        "62de6306211cb0e6bd25c6fa452659e65f759b01fce630d027f5b781b14bd858"
+    );
+}
+
+#[test]
+fn the_archive_comment_is_shown() {
+    let snapshot = open(&fixture("rar50/with_comment.rar")).unwrap();
+    let properties = archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        properties.comment.text.as_deref(),
+        Some("This is the archive comment.\n")
+    );
+}
+
+#[test]
+fn a_comment_longer_than_rar_writes_is_not_decoded_and_the_files_still_open() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("long-comment.rar");
+    // RAR limits comments to 256 KB; opening decodes up to 1 MiB.
+    let mut builder =
+        rars::Builder::new(rars::ArchiveVersion::Rar50).comment(Some(b"x".repeat(2 << 20)));
+    builder
+        .add_bytes(b"inside.txt".to_vec(), b"inside\n".to_vec(), None, None)
+        .unwrap();
+    builder.write_to_path(&path, None).unwrap();
+    let snapshot = open(&path).unwrap();
+    assert_eq!(names(&snapshot), ["inside.txt"]);
+    assert!(
+        snapshot
+            .warnings
+            .iter()
+            .any(|warning| warning == "The archive comment is larger than 1 MiB and is not shown."),
+        "{:?}",
+        snapshot.warnings
+    );
+    let properties = archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(properties.comment.text, None);
+    assert_eq!(extract_all(&snapshot).len(), 1);
+    // A save would drop the comment it could not read, so editing is off.
+    assert!(
+        !snapshot
+            .capabilities()
+            .supports(super::super::ArchiveCapability::SaveCopy)
+    );
+    assert!(
+        snapshot.warnings.iter().any(|warning| warning
+            == "Editing is turned off: the archive comment cannot be read, so a save would lose it."),
+        "{:?}",
+        snapshot.warnings
+    );
+}
+
+#[test]
+fn encrypted_entries_are_listed_and_reported_as_encrypted_not_damaged() {
+    let snapshot = open(&fixture("rar50/password_aes.rar")).unwrap();
+    assert_eq!(names(&snapshot), ["hello.txt"]);
+    assert!(snapshot.entries[0].encrypted);
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(matches!(report.entries[0].verdict, EntryVerdict::Encrypted));
+}
+
+#[test]
+fn encrypted_headers_need_a_password_to_open() {
+    let path = fixture("rar50/header_encrypted.rar");
+    let error = open(&path).unwrap_err();
+    assert_eq!(error, ArchiveError::PasswordRequired { entry_id: None });
+    assert_eq!(
+        diagnose_open(&path, &error).failure,
+        OpenFailure::PasswordRequired {
+            format: Some("RAR")
+        }
+    );
+}
+
+#[test]
+fn a_volume_is_refused_with_the_volume_issue() {
+    let path = fixture("rar50/multivol.part1.rar");
+    let error = open(&path).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::Unsupported(reason) if reason.contains("#84")),
+        "{error:?}"
+    );
+    assert!(matches!(
+        diagnose_open(&path, &error).failure,
+        OpenFailure::Other { .. }
+    ));
+}
+
+#[test]
+fn links_are_listed_as_links_with_their_targets() {
+    let snapshot = open(&fixture("rar50/wild/symlink.rar")).unwrap();
+    let kinds: Vec<_> = snapshot
+        .entries
+        .iter()
+        .map(|entry| (entry.name.display.as_str(), entry.kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("file.txt", EntryKind::File),
+            ("symlink.txt", EntryKind::Symlink),
+            ("dirlink", EntryKind::Symlink),
+            ("dir", EntryKind::Directory),
+        ]
+    );
+    let link = &snapshot.entries[1];
+    assert_eq!(
+        link.link,
+        Some(EntryLink::Symbolic {
+            target: Some("file.txt".into()),
+            directory: Some(false),
+            junction: false,
+        })
+    );
+    assert!(matches!(
+        &snapshot.entries[2].link,
+        Some(EntryLink::Symbolic {
+            directory: Some(true),
+            ..
+        })
+    ));
+    // Extracted as a link; never previewed as a document.
+    let properties = entry_properties(&snapshot, link);
+    assert!(properties.payload_read_supported);
+    assert!(snapshot.check_entry(EntryAccess::Preview, 1).is_err());
+    let value = |label| {
+        properties
+            .format_details
+            .iter()
+            .find(|detail| detail.label == label)
+            .map(|detail| detail.value.as_str())
+    };
+    assert_eq!(value("Link"), Some("Unix symbolic link"));
+    assert_eq!(value("Target"), Some("file.txt"));
+
+    // Test verifies a RAR 5 link by its header, whose CRC32 was checked
+    // when the archive was opened.
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(
+        report.entries.iter().all(|entry| entry.verdict.verified()),
+        "{:?}",
+        report.entries
+    );
+    assert_eq!(
+        report.entries[1].verdict,
+        EntryVerdict::Verified { bytes: 8 }
+    );
+
+    // Extraction creates the link, or on Windows without Developer Mode
+    // reports it as not created; it never writes the target as a file.
+    let scratch = Scratch::new();
+    let out = scratch.0.join("out");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &out,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(report.files_written, 1);
+    match fs::symlink_metadata(out.join("symlink.txt")) {
+        Ok(metadata) => {
+            assert!(metadata.file_type().is_symlink());
+            assert_eq!(
+                fs::read_link(out.join("symlink.txt")).unwrap(),
+                Path::new("file.txt")
+            );
+            assert_eq!(fs::read(out.join("symlink.txt")).unwrap(), b"1234\n");
+        }
+        Err(error) => {
+            if !cfg!(windows) {
+                panic!("the link is missing: {error}");
+            }
+            assert!(
+                report
+                    .skipped
+                    .iter()
+                    .any(|skipped| skipped.path == "symlink.txt")
+            );
+        }
+    }
+}
+
+#[test]
+fn a_damaged_member_fails_the_test_and_the_others_still_pass() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("damaged.rar");
+    let mut bytes = fs::read(fixture("rar50/multifile.rar")).unwrap();
+    // The last bytes of random_4k.bin's stored payload, before the end block.
+    let at = bytes.len() - 40;
+    bytes[at] ^= 0xff;
+    fs::write(&path, &bytes).unwrap();
+    let snapshot = open(&path).unwrap();
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let verdicts: Vec<_> = report
+        .entries
+        .iter()
+        .map(|entry| entry.verdict.verified())
+        .collect();
+    assert_eq!(verdicts, [true, true, false], "{:?}", report.entries);
+    assert!(matches!(
+        report.entries[2].verdict,
+        EntryVerdict::Damaged { .. }
+    ));
+}
+
+/// Replace the stored CRC32 of the RAR 4 file whose data has `crc`, and
+/// recompute its header checksum, so only that file fails its check.
+fn with_wrong_rar4_crc(archive: &[u8], crc: u32) -> Vec<u8> {
+    let mut bytes = archive.to_vec();
+    let needle = crc.to_le_bytes();
+    let at = bytes
+        .windows(4)
+        .position(|window| window == needle)
+        .expect("the CRC is stored");
+    // HEAD_CRC(2) HEAD_TYPE(1) HEAD_FLAGS(2) HEAD_SIZE(2) PACK_SIZE(4)
+    // UNP_SIZE(4) HOST_OS(1) FILE_CRC(4)
+    let header = at - 16;
+    assert_eq!(bytes[header + 2], 0x74, "a file header");
+    let size = u16::from_le_bytes([bytes[header + 5], bytes[header + 6]]) as usize;
+    bytes[at] ^= 0xff;
+    let check = crc32fast::hash(&bytes[header + 2..header + size]) as u16;
+    bytes[header..header + 2].copy_from_slice(&check.to_le_bytes());
+    bytes
+}
+
+#[test]
+fn one_damaged_file_in_a_solid_archive_fails_alone() {
+    let scratch = Scratch::new();
+    let root = scratch.0.join("Solid");
+    fs::create_dir(&root).unwrap();
+    let files: Vec<(String, Vec<u8>)> = (0..6)
+        .map(|n| {
+            (
+                format!("Solid/part-{n}.txt"),
+                format!("line {n} of a solid archive\n")
+                    .repeat(400 + n)
+                    .into_bytes(),
+            )
+        })
+        .collect();
+    for (name, bytes) in &files {
+        fs::write(scratch.0.join(name), bytes).unwrap();
+    }
+    let built = scratch.0.join("built.rar");
+    create_archive(
+        &plan(std::slice::from_ref(&root)),
+        &built,
+        &rar_options(RarVersion::Rar4, 3, true),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let damaged = scratch.0.join("damaged.rar");
+    let bytes = fs::read(&built).unwrap();
+    fs::write(
+        &damaged,
+        with_wrong_rar4_crc(&bytes, crc32fast::hash(&files[2].1)),
+    )
+    .unwrap();
+    let snapshot = open(&damaged).unwrap();
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    // rars goes on past the damaged file with the solid state it has, as
+    // UnRAR does, so the files after it pass on their own checksums.
+    let problems: Vec<_> = report.problems().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(problems, ["Solid/part-2.txt"], "{:?}", report.entries);
+    assert_eq!(report.damaged, 1);
+    assert_eq!(report.verified, snapshot.entries.len() - 1);
+}
+
+#[test]
+fn a_test_counts_the_archive_bytes_it_reads_and_stops_at_the_read_limit() {
+    let path = fixture("rar50/multifile.rar");
+    let archive_size = fs::metadata(&path).unwrap().len();
+    let snapshot = open(&path).unwrap();
+    let test = |limits: &StreamLimits| {
+        test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    };
+    let report = test(&StreamLimits::user_started()).unwrap();
+    assert_eq!(report.damaged, 0);
+    assert!(
+        report.bytes_read > 0 && report.bytes_read <= 2 * archive_size,
+        "{} of {archive_size}",
+        report.bytes_read
+    );
+    let limited = StreamLimits {
+        max_read_bytes: 16,
+        ..StreamLimits::user_started()
+    };
+    let stopped = test(&limited).unwrap();
+    assert_eq!(stopped.stopped.as_deref(), Some("archive bytes read"));
+    assert_eq!(stopped.verified, 0);
+}
+
+#[test]
+fn a_changed_source_is_noticed_before_reading() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("changing.rar");
+    fs::copy(fixture("rar50/multifile.rar"), &path).unwrap();
+    let snapshot = open(&path).unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .and_then(|mut file| io::Write::write_all(&mut file, b"tail"))
+        .unwrap();
+    let error = preview_entry(
+        &snapshot,
+        0,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert_eq!(error, ArchiveError::SourceChanged);
+}
+
+#[test]
+fn a_different_file_put_at_the_path_is_noticed() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("replaced.rar");
+    fs::copy(fixture("rar50/multifile.rar"), &path).unwrap();
+    let snapshot = open(&path).unwrap();
+    // A copy with the same bytes, size and time, renamed over the original.
+    let copy = scratch.0.join("copy.rar");
+    fs::copy(&path, &copy).unwrap();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&copy)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    fs::rename(&copy, &path).unwrap();
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(
+        matches!(report, Err(ArchiveError::SourceChanged)),
+        "{report:?}"
+    );
+    assert_eq!(
+        snapshot
+            .session
+            .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new()),
+        Err(ArchiveError::SourceChanged)
+    );
+}
+
+#[test]
+fn cancellation_stops_a_stream() {
+    let snapshot = open(&fixture("rar50/wild/libarchive_multiple_files_solid.rar")).unwrap();
+    let cancel = CancellationToken::new();
+    let mut stream = begin_stream(&snapshot, &StreamLimits::user_started(), &cancel).unwrap();
+    stream.preflight_entries(&mut [0, 1].into_iter()).unwrap();
+    cancel.cancel();
+    let error = stream
+        .copy_entry(0, &mut io::sink(), &mut |_| {})
+        .unwrap_err();
+    assert_eq!(error, ArchiveError::Cancelled);
+}
+
+fn read_vint(bytes: &[u8], at: &mut usize) -> u64 {
+    let mut value = 0u64;
+    let mut shift = 0;
+    loop {
+        let byte = bytes[*at];
+        *at += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return value;
+        }
+        shift += 7;
+    }
+}
+
+fn write_vint(mut value: u64, out: &mut Vec<u8>) {
+    loop {
+        let byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value == 0 {
+            out.push(byte);
+            return;
+        }
+        out.push(byte | 0x80);
+    }
+}
+
+/// A copy of a RAR 5 archive whose first file header declares
+/// `compression_info`, with the header's size and CRC32 rewritten to match.
+fn with_compression_info(archive: &[u8], compression_info: u64) -> Vec<u8> {
+    let mut at = 8;
+    loop {
+        let start = at;
+        let mut cursor = start + 4;
+        let size = read_vint(archive, &mut cursor);
+        let body = cursor;
+        let end = body + usize::try_from(size).unwrap();
+        let header_type = read_vint(archive, &mut cursor);
+        let flags = read_vint(archive, &mut cursor);
+        if flags & 1 != 0 {
+            read_vint(archive, &mut cursor); // extra area size
+        }
+        let data = if flags & 2 != 0 {
+            read_vint(archive, &mut cursor)
+        } else {
+            0
+        };
+        if header_type != 2 {
+            at = end + usize::try_from(data).unwrap();
+            continue;
+        }
+        let file_flags = read_vint(archive, &mut cursor);
+        read_vint(archive, &mut cursor); // unpacked size
+        read_vint(archive, &mut cursor); // attributes
+        if file_flags & 2 != 0 {
+            cursor += 4;
+        }
+        if file_flags & 4 != 0 {
+            cursor += 4;
+        }
+        let info_at = cursor;
+        read_vint(archive, &mut cursor);
+        let mut header = archive[body..info_at].to_vec();
+        write_vint(compression_info, &mut header);
+        header.extend_from_slice(&archive[cursor..end]);
+        let mut sized = Vec::new();
+        write_vint(header.len() as u64, &mut sized);
+        sized.extend_from_slice(&header);
+        let mut out = archive[..start].to_vec();
+        out.extend_from_slice(&crc32fast::hash(&sized).to_le_bytes());
+        out.extend_from_slice(&sized);
+        out.extend_from_slice(&archive[end..]);
+        return out;
+    }
+}
+
+#[test]
+fn a_dictionary_over_4_gib_is_refused_like_rar_does_before_any_allocation() {
+    let original = fs::read(fixture("rar50/m3_default.rar")).unwrap();
+    let scratch = Scratch::new();
+    // RAR 7 (algorithm 1), method 3, power 16 with no fraction: 128 KiB
+    // shifted by 16, 8 GiB.
+    let large = scratch.0.join("large.rar");
+    fs::write(
+        &large,
+        with_compression_info(&original, 1 | (3 << 7) | (16 << 10)),
+    )
+    .unwrap();
+    let snapshot = open(&large).unwrap();
+    let error = preview_entry(
+        &snapshot,
+        0,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error,
+        ArchiveError::Unsupported(
+            "the entry needs a 8 GiB dictionary; ArcForge reads up to 4 GiB, as RAR does by default (#405)"
+                .into()
+        )
+    );
+    // Exactly 4 GiB, RAR 5's own maximum (algorithm 0, power 15), passes
+    // the check; the payload, made for a 128 KiB window, still decodes.
+    let limit = scratch.0.join("limit.rar");
+    fs::write(
+        &limit,
+        with_compression_info(&original, (3 << 7) | (15 << 10)),
+    )
+    .unwrap();
+    let snapshot = open(&limit).unwrap();
+    let preview = preview_entry(
+        &snapshot,
+        0,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        sha256(&preview.bytes),
+        sha256(&{
+            let snapshot = open(&fixture("rar50/m3_default.rar")).unwrap();
+            preview_entry(
+                &snapshot,
+                0,
+                &ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap()
+            .bytes
+        })
+    );
+}
+
+pub(super) fn plan(sources: &[PathBuf]) -> super::super::NewArchiveInputs {
+    super::super::plan_new_archive_inputs(
+        sources,
+        &super::super::InputLimits::from(&StreamLimits::default()),
+        &CancellationToken::new(),
+    )
+    .expect("plan the inputs")
+}
+
+pub(super) fn rar_options(version: RarVersion, level: u8, solid: bool) -> CreateOptions {
+    CreateOptions {
+        format: CreateFormat::Rar(RarWriteOptions {
+            version,
+            level,
+            solid,
+        }),
+        ..CreateOptions::default()
+    }
+}
+
+/// A folder of files that compress differently, an empty file, a nested
+/// folder and, when asked, a name outside ASCII.
+pub(super) fn sample_folder(scratch: &Scratch, unicode: bool) -> (PathBuf, Vec<(String, Vec<u8>)>) {
+    let root = scratch.0.join("Field Notes");
+    fs::create_dir_all(root.join("days/late")).unwrap();
+    let mut files = vec![
+        (
+            "Field Notes/readings.csv".to_owned(),
+            b"time,depth\n".repeat(700),
+        ),
+        (
+            "Field Notes/days/noise.bin".to_owned(),
+            (0..70_000_u32)
+                .map(|value| (value.wrapping_mul(2_654_435_761) >> 13) as u8)
+                .collect(),
+        ),
+        ("Field Notes/days/late/empty.txt".to_owned(), Vec::new()),
+        (
+            "Field Notes/days/late/README.txt".to_owned(),
+            b"Read me.\n".to_vec(),
+        ),
+    ];
+    if unicode {
+        files.push(("Field Notes/Привет, мир.txt".to_owned(), "日本語\n".into()));
+    }
+    for (name, bytes) in &files {
+        fs::write(scratch.0.join(name), bytes).unwrap();
+    }
+    (root, files)
+}
+
+#[test]
+fn a_new_rar_archive_holds_the_selected_files_in_every_mode() {
+    for (version, level, solid) in [
+        (RarVersion::Rar5, 3, false),
+        (RarVersion::Rar5, 5, true),
+        (RarVersion::Rar5, 0, false),
+        (RarVersion::Rar4, 3, false),
+        (RarVersion::Rar4, 1, true),
+        (RarVersion::Rar4, 0, false),
+    ] {
+        let scratch = Scratch::new();
+        // RAR 4 gives names outside ASCII a Unicode name field too (#410).
+        let (root, files) = sample_folder(&scratch, true);
+        let inputs = plan(std::slice::from_ref(&root));
+        let destination = scratch.0.join("new.rar");
+        let mut phases = Vec::new();
+        let created = create_archive(
+            &inputs,
+            &destination,
+            &rar_options(version, level, solid),
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |sample| phases.push(sample.phase),
+        )
+        .unwrap_or_else(|error| panic!("{version:?} {level} {solid}: {error}"));
+        let case = format!("{version:?} level {level} solid {solid}");
+        assert!(destination.is_file(), "{case}");
+        assert_eq!(created.report.files, files.len(), "{case}");
+        assert_eq!(created.report.folders, 3, "{case}");
+        assert!(phases.contains(&CreatePhase::Verifying), "{case}");
+        assert_eq!(created.snapshot.capabilities().provider, "rars", "{case}");
+
+        // Reopen the published file, as a person would.
+        let snapshot = open(&destination).unwrap();
+        let listed: BTreeSet<_> = names(&snapshot).into_iter().collect();
+        for (name, _) in &files {
+            assert!(
+                listed.contains(name.as_str()),
+                "{case}: {name} in {listed:?}"
+            );
+        }
+        assert!(
+            listed.contains("Field Notes/days/late"),
+            "{case}: {listed:?}"
+        );
+        // The name outside ASCII is declared Unicode in both formats, so it
+        // needs no encoding decision.
+        let cyrillic = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "Field Notes/Привет, мир.txt")
+            .unwrap();
+        assert_eq!(cyrillic.name.state, NameState::Resolved, "{case}");
+        let expected: BTreeSet<_> = files
+            .iter()
+            .map(|(name, bytes)| (name.clone(), sha256(bytes)))
+            .collect();
+        let extracted: BTreeSet<_> = extract_all(&snapshot).into_iter().collect();
+        assert_eq!(extracted, expected, "{case}");
+        let report = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.damaged, 0, "{case}");
+        assert_eq!(report.verified, snapshot.entries.len(), "{case}");
+
+        let csv = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "Field Notes/readings.csv")
+            .unwrap();
+        let disk = fs::metadata(root.join("readings.csv")).unwrap();
+        let disk_seconds = disk
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let (stored, expected) = match version {
+            RarVersion::Rar5 => (csv.modified_time.utc_seconds, disk_seconds),
+            // RAR 4 keeps local wall-clock time in 2-second steps.
+            RarVersion::Rar4 => {
+                let local = jiff::tz::TimeZone::system()
+                    .to_datetime(jiff::Timestamp::from_second(disk_seconds).unwrap());
+                let seconds = super::super::provider::civil_seconds(
+                    local.year() as u16,
+                    local.month() as u8,
+                    local.day() as u8,
+                    local.hour() as u8,
+                    local.minute() as u8,
+                    local.second() as u8,
+                );
+                (csv.modified_time.dos_seconds, seconds.unwrap())
+            }
+        };
+        let stored = stored.unwrap_or_else(|| panic!("{case}: no stored time"));
+        assert!(
+            (expected - stored).abs() <= 1,
+            "{case}: {expected} {stored}"
+        );
+        let codec = csv.container.codec.as_deref().unwrap_or_default();
+        let expected_codec = match (level, version) {
+            (0, _) => "stored",
+            (_, RarVersion::Rar5) => "rar5",
+            (_, RarVersion::Rar4) => "rar29",
+        };
+        assert_eq!(codec, expected_codec, "{case}");
+    }
+}
+
+#[test]
+fn a_large_file_that_does_not_compress_is_sampled_then_stored_and_verified() {
+    // rars samples a file of 1 MiB or more at sixteen places to see whether
+    // it compresses, seeking between them, then stores it.
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let noise: Vec<u8> = (0..3 << 20)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state as u8
+        })
+        .collect();
+    for (version, solid) in [
+        (RarVersion::Rar5, false),
+        (RarVersion::Rar5, true),
+        (RarVersion::Rar4, false),
+        (RarVersion::Rar4, true),
+    ] {
+        let scratch = Scratch::new();
+        let root = scratch.0.join("Video");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("clip.bin"), &noise).unwrap();
+        fs::write(root.join("notes.txt"), b"a note\n".repeat(50)).unwrap();
+        let destination = scratch.0.join("video.rar");
+        create_archive(
+            &plan(std::slice::from_ref(&root)),
+            &destination,
+            &rar_options(version, 3, solid),
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{version:?} solid {solid}: {error}"));
+        let snapshot = open(&destination).unwrap();
+        let extracted: BTreeSet<_> = extract_all(&snapshot).into_iter().collect();
+        assert!(
+            extracted.contains(&("Video/clip.bin".to_owned(), sha256(&noise))),
+            "{version:?} solid {solid}"
+        );
+        // Stored, not coded: the archive is hardly larger than the noise.
+        let size = fs::metadata(&destination).unwrap().len();
+        assert!(
+            size < noise.len() as u64 + 4096,
+            "{version:?} solid {solid}: {size}"
+        );
+    }
+}
+
+#[test]
+fn a_file_that_changes_after_review_stops_the_rar_and_leaves_nothing() {
+    let scratch = Scratch::new();
+    let (root, _) = sample_folder(&scratch, false);
+    let inputs = plan(std::slice::from_ref(&root));
+    fs::write(root.join("readings.csv"), b"changed").unwrap();
+    let destination = scratch.0.join("new.rar");
+    let result = create_archive(
+        &inputs,
+        &destination,
+        &rar_options(RarVersion::Rar5, 3, true),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(
+        matches!(result, Err(ArchiveError::InputUnavailable { ref path, .. }) if path.ends_with("readings.csv")),
+        "{result:?}"
+    );
+    assert!(!destination.exists());
+    let left: Vec<_> = fs::read_dir(&scratch.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [std::ffi::OsString::from("Field Notes")]);
+}
+
+#[test]
+fn creating_a_rar_stops_when_cancelled_in_any_phase_and_refuses_an_existing_file() {
+    let scratch = Scratch::new();
+    let (root, _) = sample_folder(&scratch, false);
+    let inputs = plan(std::slice::from_ref(&root));
+    let options = rar_options(RarVersion::Rar4, 3, true);
+    for stop in [
+        CreatePhase::Writing,
+        CreatePhase::Verifying,
+        CreatePhase::Publishing,
+    ] {
+        let cancel = CancellationToken::new();
+        let destination = scratch.0.join(format!("{stop:?}.rar"));
+        let result = create_archive(
+            &inputs,
+            &destination,
+            &options,
+            &StreamLimits::default(),
+            &cancel,
+            &mut |sample| {
+                if sample.phase == stop {
+                    cancel.cancel();
+                }
+            },
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::Cancelled)),
+            "{stop:?}: {result:?}"
+        );
+        assert!(!destination.exists(), "{stop:?}");
+    }
+    let existing = scratch.0.join("existing.rar");
+    fs::write(&existing, b"keep").unwrap();
+    let result = create_archive(
+        &inputs,
+        &existing,
+        &options,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(result.is_err());
+    assert_eq!(fs::read(&existing).unwrap(), b"keep");
+}
+
+#[test]
+fn only_solid_rar4_warns_that_libarchive_cannot_open_it() {
+    let warned = |version, level, solid| {
+        RarWriteOptions {
+            version,
+            level,
+            solid,
+        }
+        .warning()
+    };
+    assert_eq!(warned(RarVersion::Rar4, 3, true), Some(SOLID_RAR4_WARNING));
+    assert_eq!(warned(RarVersion::Rar4, 3, false), None);
+    // Stored files share no stream, so the archive is not solid.
+    assert_eq!(warned(RarVersion::Rar4, 0, true), None);
+    assert_eq!(warned(RarVersion::Rar5, 5, true), None);
+    assert!(SOLID_RAR4_WARNING.contains("libarchive"));
+}
+
+mod links;

@@ -51,6 +51,13 @@ pub fn codec_label(id: &str) -> Cow<'_, str> {
         "brotli" => "Brotli",
         "lzw" => "LZW",
         "ppmd" => "PPMd",
+        // RAR's compression generations, as RAR itself names them.
+        "rar13" => "RAR 1.3",
+        "rar15" => "RAR 1.5",
+        "rar20" => "RAR 2.0",
+        "rar29" => "RAR 2.9",
+        "rar5" => "RAR 5",
+        "rar7" => "RAR 7",
         other => {
             return other
                 .strip_prefix("zip-method-")
@@ -65,6 +72,8 @@ pub fn codec_label(id: &str) -> Cow<'_, str> {
 #[serde(rename_all = "snake_case")]
 pub enum ChecksumAlgorithm {
     Crc32,
+    /// RAR 5's optional BLAKE2sp file hash.
+    Blake2sp,
 }
 
 /// A recorded check value. Recorded values are claims of the archive; a
@@ -81,6 +90,18 @@ impl EntryChecksum {
         Self {
             algorithm: ChecksumAlgorithm::Crc32,
             value: format!("{value:08x}"),
+        }
+    }
+
+    pub fn blake2sp(value: &[u8; 32]) -> Self {
+        use std::fmt::Write as _;
+        let mut text = String::with_capacity(64);
+        for byte in value {
+            let _ = write!(text, "{byte:02x}");
+        }
+        Self {
+            algorithm: ChecksumAlgorithm::Blake2sp,
+            value: text,
         }
     }
 }

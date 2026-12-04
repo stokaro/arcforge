@@ -589,7 +589,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn run_files_action(&mut self, action: FilesAction, context: &egui::Context) {
+    pub(super) fn run_files_action(&mut self, action: FilesAction, context: &egui::Context) {
         if !self.workspace_idle() || self.native_picker_pending() {
             return;
         }
@@ -973,7 +973,7 @@ impl ArchiveWorkspace {
     /// submenu slides in place of the menu, as in a GTK 4 popover menu, with
     /// a row that goes back at its top: Right opens it, Left goes back.
     pub(super) fn show_drawn_menu(&mut self, context: &egui::Context) {
-        if self.file_report_on_screen() {
+        if self.modal_archive_alert_pending() {
             self.drawn_menu = None;
             return;
         }

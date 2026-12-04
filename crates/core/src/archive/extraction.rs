@@ -24,6 +24,7 @@ use unicode_normalization::UnicodeNormalization;
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
+use super::network_flush::{self, Volume};
 use super::placement::{
     BlockReason, ConflictChoice, Decision, ExistingKind, MAX_KEEP_BOTH, SkipReason, decide,
     keep_both_candidate, keep_both_name, probe,
@@ -31,8 +32,9 @@ use super::placement::{
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken,
-    DownloadMark, EntryAccess, EntryId, EntryKind, MetadataOperation, MetadataPolicy, ModifiedTime,
-    NameState, StreamLimits, StreamProgress, StreamedEntry, begin_stream,
+    DownloadMark, EntryAccess, EntryId, EntryKind, EntryLink, EntryStream, MetadataOperation,
+    MetadataPolicy, ModifiedTime, NameState, StreamLimits, StreamProgress, StreamedEntry,
+    begin_stream,
 };
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -43,6 +45,9 @@ pub use mc::{McTemporaryOutput, export_entry_to_mc_temporary};
 
 #[path = "extraction_metadata.rs"]
 mod metadata;
+
+#[path = "extraction_links.rs"]
+mod links;
 use metadata::AppliedMetadata;
 pub use metadata::{
     ExtractionEntryMetadata, ExtractionMetadataItem, ExtractionMetadataReport,
@@ -189,6 +194,9 @@ pub struct ExtractionReport {
     pub completed_entries: Vec<EntryId>,
     /// Files written, including replacements and Keep Both copies.
     pub files_written: u64,
+    /// Symbolic links and hard links created. A hard link the file system
+    /// refused is written as a copy and counts as a file.
+    pub links_created: u64,
     /// Directories below the destination root, including implicit parents.
     pub directories_created: u64,
     /// Existing directories that extraction wrote into.
@@ -534,7 +542,7 @@ fn export_entry_to(
         if let Some(acl) = arcforge_platform_fs::inherited_acl(&target.parent, false)? {
             acl.apply(&file)?;
         }
-        file.sync_all()?;
+        crate::durable::sync_all(&file)?;
         stream.finish()?;
         target.verify_parent()?;
         stage
@@ -766,7 +774,11 @@ fn prepare_plan(
     for id in ids {
         check_job(started, limits, cancel)?;
         let entry = entry_by_id(snapshot, id)?;
-        if !matches!(entry.kind, EntryKind::File | EntryKind::Directory) {
+        // A link is extracted only when the provider says what it refers
+        // to; its target is checked when it is created.
+        let link = entry.kind == EntryKind::Symlink
+            && matches!(entry.link, Some(EntryLink::Symbolic { .. }));
+        if !(link || matches!(entry.kind, EntryKind::File | EntryKind::Directory)) {
             return Err(ArchiveError::Unsupported(format!(
                 "entry {id}: links, special files and inconsistent file types cannot be extracted"
             )));
@@ -1179,10 +1191,17 @@ pub fn preview_extraction(
             })
             .filter_map(|item| item.entry_id)
             .collect();
+        let planned: HashSet<EntryId> = plan.entries.iter().map(|entry| entry.entry_id).collect();
         let mut entries = Vec::new();
         for entry in &plan.entries {
             check_job(started, limits, cancel)?;
-            if !excluded.contains(&entry.entry_id) {
+            // A link gets no metadata of its own, and a hard link to a file
+            // this extraction writes shares that file's.
+            let shared = matches!(
+                entry_by_id(snapshot, entry.entry_id)?.link,
+                Some(EntryLink::HardLink { source }) if planned.contains(&source)
+            );
+            if !excluded.contains(&entry.entry_id) && entry.kind != EntryKind::Symlink && !shared {
                 entries.push(ExtractionMetadataItem {
                     entry_id: entry.entry_id,
                     path: entry.path.clone(),
@@ -1606,6 +1625,9 @@ enum TestStage {
     },
     /// A replacement's new copy is complete, just before the rename.
     BeforeReplace(EntryId),
+    /// The flush of a file on a network destination. An error here stands
+    /// for an error the flush reports.
+    Flush(EntryId),
 }
 #[cfg(test)]
 type TestHook<'a> = &'a dyn Fn(TestStage) -> io::Result<()>;
@@ -1710,8 +1732,7 @@ fn extract_impl(
     if options.preserve_metadata {
         // Complete each subtree before setting its directory metadata. The
         // open directory handles are then bounded by the existing depth limit.
-        plan.entries
-            .sort_by(|left, right| left.path.split('/').cmp(right.path.split('/')));
+        subtree_order(&mut plan.entries);
     }
     let new_target = match options.placement {
         Placement::NewDirectory => Some(DestinationParent::open(
@@ -1811,6 +1832,7 @@ fn extract_impl(
         entries_planned: plan.entries.len() as u64,
         completed_entries: Vec::new(),
         files_written: 0,
+        links_created: 0,
         directories_created: 0,
         directories_merged: 0,
         replaced: Vec::new(),
@@ -1842,252 +1864,91 @@ fn extract_impl(
         if matches!(root, Root::New(_)) {
             marker.directory(&root_dir)?;
         }
-        let mut crc32_verified = true;
+        let volume = Volume::of(&root_dir, &display_root);
         let mut pending_directories = Vec::new();
         #[cfg(test)]
         if let Some(hook) = hook {
             hook(TestStage::DestinationOpened)?;
         }
-        for entry in &plan.entries {
+        let verify_root = || -> Result<(), ArchiveError> {
             check_job(started, limits, cancel)?;
-            finish_directory_metadata(
-                &mut pending_directories,
-                &root_dir,
-                Some(&entry.path),
-                &mut report,
-                || {
-                    check_job(started, limits, cancel)?;
-                    root.verify(identity.as_ref())
-                },
-            )?;
-            #[cfg(test)]
-            if let Some(hook) = hook {
-                hook(TestStage::BeforeEntry(entry.entry_id))?;
-            }
-            publish_progress(
-                progress,
-                &plan,
-                &report,
-                ExtractionPhase::Extracting,
-                Some(entry.entry_id),
-            );
-            check_job(started, limits, cancel)?;
-            root.verify(identity.as_ref())?;
-            let anchored = pending_directories.last();
-            let archived = entry_by_id(snapshot, entry.entry_id)?;
-            let restore = options
-                .preserve_metadata
-                .then(|| ExtractionEntryMetadata::from_entry(archived))
-                .filter(|metadata| metadata.has_restorable_fields());
-            if entry.kind == EntryKind::Directory {
-                let placed =
-                    placer.directory(&root_dir, &entry.path, anchored, &mut report, &mut marker)?;
-                if let Some(actual) = placed {
-                    let mut update = |value: StreamProgress| {
-                        update_progress(progress, &plan, &mut report, value)
-                    };
-                    let verified = stream
-                        .copy_entry(entry.entry_id, &mut io::sink(), &mut update)?
-                        .crc32_verified;
-                    crc32_verified &= verified;
-                    if let Some((id, directory)) = placer.new_explicit_directory.take() {
-                        debug_assert_eq!(id, entry.entry_id);
-                        if verified && let Some(metadata) = restore {
-                            pending_directories.push(PendingDirectory {
-                                planned: &entry.path,
-                                actual,
-                                directory,
-                                metadata,
-                            });
-                        }
-                    }
-                }
-                report.completed_entries.push(entry.entry_id);
-                publish_progress(progress, &plan, &report, ExtractionPhase::Extracting, None);
-                continue;
-            }
-            let (parent, name) = split_path(&entry.path);
-            let Some(parent_actual) =
-                placer.directory(&root_dir, parent, anchored, &mut report, &mut marker)?
-            else {
-                report.skipped.push(SkippedOutput {
-                    entry_id: Some(entry.entry_id),
-                    path: entry.path.clone(),
-                    reason: SkipReason::InSkippedFolder,
-                });
-                report.completed_entries.push(entry.entry_id);
-                continue;
+            root.verify(identity.as_ref())
+        };
+        let (crc32_verified, waiting) = {
+            let mut output = Output {
+                plan: &plan,
+                snapshot,
+                options,
+                limits,
+                cancel,
+                started,
+                display_root: &display_root,
+                root: &root_dir,
+                report: &mut report,
+                placer: &mut placer,
+                marker: &mut marker,
+                progress: &mut *progress,
+                crc32_verified: true,
+                local_bytes: 0,
+                link_bytes: 0,
+                links: links::Links::new(&plan, snapshot),
+                volume,
+                #[cfg(test)]
+                hook,
             };
-            let directory = open_output_directory(&root_dir, &parent_actual, anchored)?;
-            let time = archived.modified_time;
-            let (mut file, written, how) =
-                match placer.open_file(&directory, &parent_actual, name, &entry.path, time)? {
-                    FileTarget::Skip(reason) => {
-                        report.skipped.push(SkippedOutput {
-                            entry_id: Some(entry.entry_id),
-                            path: join(&parent_actual, name),
-                            reason,
+            for (sequence, entry) in plan.entries.iter().enumerate() {
+                output.check()?;
+                output.leave_directories(
+                    &mut *stream,
+                    &mut pending_directories,
+                    &entry.path,
+                    &verify_root,
+                )?;
+                #[cfg(test)]
+                if let Some(hook) = hook {
+                    hook(TestStage::BeforeEntry(entry.entry_id))?;
+                }
+                output.publish(Some(entry.entry_id));
+                output.check()?;
+                root.verify(identity.as_ref())?;
+                let anchored = pending_directories.last();
+                let archived = entry_by_id(snapshot, entry.entry_id)?;
+                if entry.kind == EntryKind::Directory {
+                    if let Some((actual, directory, metadata)) =
+                        output.write_directory(&mut *stream, entry, anchored)?
+                    {
+                        pending_directories.push(PendingDirectory {
+                            planned: &entry.path,
+                            actual,
+                            directory,
+                            metadata,
                         });
-                        report.completed_entries.push(entry.entry_id);
-                        continue;
                     }
-                    FileTarget::Write { file, name, how } => (file, name, how),
-                };
-            let on_disk = match &how {
-                WriteKind::Replace { stage, .. } => join(&parent_actual, &stage.relative_path()),
-                _ => join(&parent_actual, &written),
-            };
-            let output_path = join(&parent_actual, &written);
-            report.incomplete = Some(IncompleteExtractionEntry {
-                entry_id: entry.entry_id,
-                path: output_path.clone(),
-                bytes_written: 0,
-                replacing: matches!(how, WriteKind::Replace { .. }),
-            });
-            let mut applied_metadata: Option<AppliedMetadata> = None;
-            let copied = (|| -> Result<bool, ArchiveError> {
-                // Marked before any byte is written, so a payload never
-                // exists without the mark when the destination can store it.
-                marker.file(&file, &display_root, &on_disk)?;
-                let mut update =
-                    |value: StreamProgress| update_progress(progress, &plan, &mut report, value);
-                let volume = file.try_clone()?;
-                let verified = {
-                    #[cfg(test)]
-                    let mut writer = TestWriter {
-                        file: &mut file,
-                        entry_id: entry.entry_id,
-                        writes: 0,
-                        hook,
-                    };
-                    #[cfg(test)]
-                    let inner: &mut dyn io::Write = &mut writer;
-                    #[cfg(not(test))]
-                    let inner: &mut dyn io::Write = &mut file;
-                    let mut guard = SpaceGuard::new(inner, volume);
-                    stream
-                        .copy_entry(entry.entry_id, &mut guard, &mut update)?
-                        .crc32_verified
-                };
-                if verified && let Some(metadata) = restore {
-                    applied_metadata = Some(metadata.restore_file(&file, &output_path));
+                    continue;
                 }
-                file.sync_all()?;
-                Ok(verified)
-            })();
-            match how {
-                WriteKind::Replace {
-                    stage,
-                    choice,
-                    time,
-                } => {
-                    let replaced = copied.and_then(|verified| {
-                        #[cfg(test)]
-                        if let Some(hook) = hook {
-                            hook(TestStage::BeforeReplace(entry.entry_id))?;
-                        }
-                        let finished = finish_replace(
-                            &directory,
-                            (&stage, &file),
-                            name,
-                            &entry.path,
-                            choice,
-                            time,
-                            placer.source.as_ref(),
-                        )?;
-                        Ok((verified, finished))
-                    });
-                    let skipped = match replaced {
-                        Ok((verified, ReplacementOutcome::Published)) => {
-                            finish_replacement_stage(
-                                &stage,
-                                &directory,
-                                &file,
-                                false,
-                                &parent_actual,
-                                &mut report.warnings,
-                            );
-                            crc32_verified &= verified;
-                            report.replaced.push(ReplacedOutput {
-                                entry_id: entry.entry_id,
-                                path: join(&parent_actual, name),
-                            });
-                            None
-                        }
-                        Ok((_, ReplacementOutcome::Skipped(reason))) => Some(reason),
-                        Ok((_, ReplacementOutcome::ChangedAfterRename)) => {
-                            finish_replacement_stage(
-                                &stage,
-                                &directory,
-                                &file,
-                                false,
-                                &parent_actual,
-                                &mut report.warnings,
-                            );
-                            report.incomplete = None;
-                            report.warnings.push(format!(
-                                "Could not confirm the verified replacement at {output_path:?} after renaming it."
-                            ));
-                            return Err(ArchiveError::DestinationChanged);
-                        }
-                        Err(error) => {
-                            finish_replacement_stage(
-                                &stage,
-                                &directory,
-                                &file,
-                                true,
-                                &parent_actual,
-                                &mut report.warnings,
-                            );
-                            return Err(error);
-                        }
-                    };
-                    if let Some(reason) = skipped {
-                        // The existing file changed during the copy and is
-                        // now as new as the archive's: keep it.
-                        finish_replacement_stage(
-                            &stage,
-                            &directory,
-                            &file,
-                            true,
-                            &parent_actual,
-                            &mut report.warnings,
-                        );
-                        report.skipped.push(SkippedOutput {
-                            entry_id: Some(entry.entry_id),
-                            path: join(&parent_actual, name),
-                            reason,
-                        });
-                        report.completed_entries.push(entry.entry_id);
-                        report.incomplete = None;
-                        publish_progress(
-                            progress,
-                            &plan,
-                            &report,
-                            ExtractionPhase::Extracting,
-                            None,
-                        );
-                        continue;
-                    }
+                // Links, and hard links and copies of files this extraction
+                // writes, come after the regular files.
+                if output.links.defers(archived) {
+                    output.defer(&mut *stream, entry, anchored, sequence)?;
+                    continue;
                 }
-                WriteKind::KeepBoth => {
-                    crc32_verified &= copied?;
-                    report.kept_both.push(RenamedOutput {
-                        entry_id: Some(entry.entry_id),
-                        path: join(&parent_actual, name),
-                        written: join(&parent_actual, &written),
-                    });
+                let written = output.write_file(&mut *stream, entry, anchored, FileData::Stream)?;
+                output.links.finish(entry.entry_id);
+                if written && let Some(EntryLink::HardLink { source }) = &archived.link {
+                    let source = entry_by_id(snapshot, *source)?;
+                    output.report.warnings.push(format!(
+                        "Wrote {:?} as a copy of {:?}, not as a hard link: this extraction did not write that file.",
+                        entry.path, source.name.display
+                    ));
                 }
-                WriteKind::New => crc32_verified &= copied?,
             }
-            if let Some(applied) = applied_metadata {
-                applied.report(&mut report);
-            }
-            report.files_written += 1;
-            report.completed_entries.push(entry.entry_id);
-            report.incomplete = None;
-            publish_progress(progress, &plan, &report, ExtractionPhase::Extracting, None);
-        }
+            output.check()?;
+            output.write_remaining_links(&mut *stream, &pending_directories)?;
+            (
+                output.crc32_verified,
+                std::mem::take(&mut output.links.waiting),
+            )
+        };
         check_job(started, limits, cancel)?;
         publish_progress(progress, &plan, &report, ExtractionPhase::Finalizing, None);
         stream.finish()?;
@@ -2099,6 +1960,11 @@ fn extract_impl(
             &mut report,
             || check_job(started, limits, cancel),
         )?;
+        // Folders that waited for a hard link or copy inside them.
+        let mut waiting = waiting;
+        finish_directory_metadata(&mut waiting, &root_dir, None, &mut report, || {
+            check_job(started, limits, cancel)
+        })?;
         report.crc32_verified = crc32_verified;
         Ok(())
     })();
@@ -2119,6 +1985,399 @@ fn extract_impl(
         report.error = Some(error);
     }
     Ok(report)
+}
+
+/// What the outputs of one extraction share while it writes them.
+struct Output<'j, 'p> {
+    plan: &'p ExtractionPlan,
+    snapshot: &'p ArchiveSnapshot,
+    options: &'p ExtractionOptions,
+    limits: &'j ExtractionLimits,
+    cancel: &'j CancellationToken,
+    started: Instant,
+    display_root: &'j Path,
+    root: &'j Dir,
+    report: &'j mut ExtractionReport,
+    placer: &'j mut Placer<'p>,
+    marker: &'j mut Marker<'p>,
+    progress: &'j mut dyn FnMut(ExtractionProgress),
+    /// Every entry written so far had its CRC32 verified.
+    crc32_verified: bool,
+    /// Bytes copied from files this extraction wrote, which the stream
+    /// does not count.
+    local_bytes: u64,
+    /// Link targets the stream read, which it counts but no file holds.
+    link_bytes: u64,
+    links: links::Links<'p>,
+    /// The destination's volume. On a network volume each file is flushed
+    /// before it counts.
+    volume: Volume,
+    #[cfg(test)]
+    hook: Option<TestHook<'j>>,
+}
+
+/// Where a file's bytes come from.
+enum FileData {
+    /// The entry's data, from the archive.
+    Stream,
+    /// A file this extraction wrote, opened and checked: the source of a
+    /// hard link or copy.
+    Written {
+        file: File,
+        /// The source's CRC32 was verified when it was written.
+        verified: bool,
+        /// The CRC32 the archive records for these bytes.
+        crc32: Option<u32>,
+    },
+}
+
+impl<'p> Output<'_, 'p> {
+    fn check(&self) -> Result<(), ArchiveError> {
+        check_job(self.started, self.limits, self.cancel)
+    }
+
+    fn publish(&mut self, current: Option<EntryId>) {
+        publish_progress(
+            self.progress,
+            self.plan,
+            self.report,
+            ExtractionPhase::Extracting,
+            current,
+        );
+    }
+
+    /// Place a folder entry and read its record. Returns the folder this
+    /// extraction created for it when its metadata is restored later.
+    fn write_directory(
+        &mut self,
+        stream: &mut dyn EntryStream,
+        entry: &PlannedExtractionEntry,
+        anchored: Option<&PendingDirectory<'_>>,
+    ) -> Result<Option<(String, Dir, ExtractionEntryMetadata)>, ArchiveError> {
+        let archived = entry_by_id(self.snapshot, entry.entry_id)?;
+        let restore = self
+            .options
+            .preserve_metadata
+            .then(|| ExtractionEntryMetadata::from_entry(archived))
+            .filter(|metadata| metadata.has_restorable_fields());
+        let placed =
+            self.placer
+                .directory(self.root, &entry.path, anchored, self.report, self.marker)?;
+        let mut pending = None;
+        if let Some(actual) = placed {
+            let (local, link) = (self.local_bytes, self.link_bytes);
+            let mut update = |value: StreamProgress| {
+                update_progress(self.progress, self.plan, self.report, value, (local, link))
+            };
+            let verified = stream
+                .copy_entry(entry.entry_id, &mut io::sink(), &mut update)?
+                .crc32_verified;
+            self.crc32_verified &= verified;
+            if let Some((id, directory)) = self.placer.new_explicit_directory.take() {
+                debug_assert_eq!(id, entry.entry_id);
+                if verified && let Some(metadata) = restore {
+                    pending = Some((actual, directory, metadata));
+                }
+            }
+        }
+        self.report.completed_entries.push(entry.entry_id);
+        self.publish(None);
+        Ok(pending)
+    }
+
+    /// Write one file: place it with the choices for what exists, write its
+    /// data, restore its metadata and report it. Returns whether it was
+    /// written.
+    fn write_file(
+        &mut self,
+        stream: &mut dyn EntryStream,
+        entry: &PlannedExtractionEntry,
+        anchored: Option<&PendingDirectory<'_>>,
+        data: FileData,
+    ) -> Result<bool, ArchiveError> {
+        let archived = entry_by_id(self.snapshot, entry.entry_id)?;
+        let restore = self
+            .options
+            .preserve_metadata
+            .then(|| ExtractionEntryMetadata::from_entry(archived))
+            .filter(|metadata| metadata.has_restorable_fields());
+        // A hard link or copy may name this file: keep its identity.
+        let track = self.links.is_source(entry.entry_id);
+        let (parent, name) = split_path(&entry.path);
+        let Some(parent_actual) =
+            self.placer
+                .directory(self.root, parent, anchored, self.report, self.marker)?
+        else {
+            self.report.skipped.push(SkippedOutput {
+                entry_id: Some(entry.entry_id),
+                path: entry.path.clone(),
+                reason: SkipReason::InSkippedFolder,
+            });
+            self.report.completed_entries.push(entry.entry_id);
+            return Ok(false);
+        };
+        let directory = open_output_directory(self.root, &parent_actual, anchored)?;
+        let time = archived.modified_time;
+        let (mut file, written, how) = match self.placer.open_file(
+            &directory,
+            &parent_actual,
+            name,
+            &entry.path,
+            time,
+            track,
+        )? {
+            FileTarget::Skip(reason) => {
+                self.report.skipped.push(SkippedOutput {
+                    entry_id: Some(entry.entry_id),
+                    path: join(&parent_actual, name),
+                    reason,
+                });
+                self.report.completed_entries.push(entry.entry_id);
+                return Ok(false);
+            }
+            FileTarget::Write { file, name, how } => (file, name, how),
+        };
+        let on_disk = match &how {
+            WriteKind::Replace { stage, .. } => join(&parent_actual, &stage.relative_path()),
+            _ => join(&parent_actual, &written),
+        };
+        let output_path = join(&parent_actual, &written);
+        self.report.incomplete = Some(IncompleteExtractionEntry {
+            entry_id: entry.entry_id,
+            path: output_path.clone(),
+            bytes_written: 0,
+            replacing: matches!(how, WriteKind::Replace { .. }),
+        });
+        let size = archived.recorded_size().unwrap_or(archived.size);
+        let mut applied_metadata: Option<AppliedMetadata> = None;
+        let copied = (|| -> Result<bool, ArchiveError> {
+            // Marked before any byte is written, so a payload never
+            // exists without the mark when the destination can store it.
+            self.marker.file(&file, self.display_root, &on_disk)?;
+            let volume = file.try_clone()?;
+            let verified = {
+                #[cfg(test)]
+                let mut writer = TestWriter {
+                    file: &mut file,
+                    entry_id: entry.entry_id,
+                    writes: 0,
+                    hook: self.hook,
+                };
+                #[cfg(test)]
+                let inner: &mut dyn io::Write = &mut writer;
+                #[cfg(not(test))]
+                let inner: &mut dyn io::Write = &mut file;
+                let mut guard = SpaceGuard::new(inner, volume);
+                match data {
+                    FileData::Stream => {
+                        let (local, link) = (self.local_bytes, self.link_bytes);
+                        let mut update = |value: StreamProgress| {
+                            update_progress(
+                                self.progress,
+                                self.plan,
+                                self.report,
+                                value,
+                                (local, link),
+                            );
+                        };
+                        stream
+                            .copy_entry(entry.entry_id, &mut guard, &mut update)?
+                            .crc32_verified
+                    }
+                    FileData::Written {
+                        file: mut source,
+                        verified,
+                        crc32,
+                    } => {
+                        let sum = links::copy_written(&mut source, &mut guard, size, |bytes| {
+                            check_job(self.started, self.limits, self.cancel)?;
+                            self.local_bytes = self.local_bytes.saturating_add(bytes);
+                            self.report.bytes_written =
+                                self.report.bytes_written.saturating_add(bytes);
+                            if let Some(incomplete) = &mut self.report.incomplete {
+                                incomplete.bytes_written =
+                                    incomplete.bytes_written.saturating_add(bytes);
+                            }
+                            publish_progress(
+                                self.progress,
+                                self.plan,
+                                self.report,
+                                ExtractionPhase::Extracting,
+                                Some(entry.entry_id),
+                            );
+                            Ok(())
+                        })?;
+                        match crc32 {
+                            // The written source changed since it was
+                            // verified.
+                            Some(expected) if expected != sum => {
+                                return Err(ArchiveError::DestinationChanged);
+                            }
+                            Some(_) => true,
+                            None => verified,
+                        }
+                    }
+                }
+            };
+            // A network file system may report a write error, such as a
+            // full quota or a lost connection, only when the file is
+            // flushed or closed. There each file is flushed before it
+            // counts, and before its times are set, so the error fails
+            // this entry instead of leaving a verified CRC for data the
+            // server never stored.
+            if self.volume == Volume::Network {
+                #[cfg(test)]
+                if let Some(hook) = self.hook {
+                    hook(TestStage::Flush(entry.entry_id))
+                        .map_err(|error| flush_failed(&output_path, &error))?;
+                }
+                network_flush::flush(&file).map_err(|error| flush_failed(&output_path, &error))?;
+            }
+            if verified && let Some(metadata) = restore {
+                applied_metadata = Some(metadata.restore_file(&file, &output_path));
+            }
+            // A replacement is flushed before it is renamed over the
+            // existing file, so a crash cannot leave an empty file in
+            // its place. A new file on a local disk is not: extraction
+            // promises no crash durability for the tree, and a flush per
+            // file (a full drive-cache flush on macOS) made a 2,841-file
+            // archive take 11 s instead of under 1 s.
+            if matches!(how, WriteKind::Replace { .. }) {
+                crate::durable::sync_all(&file)?;
+            }
+            Ok(verified)
+        })();
+        let verified = match how {
+            WriteKind::Replace {
+                stage,
+                choice,
+                time,
+            } => {
+                let replaced = copied.and_then(|verified| {
+                    #[cfg(test)]
+                    if let Some(hook) = self.hook {
+                        hook(TestStage::BeforeReplace(entry.entry_id))?;
+                    }
+                    let finished = finish_replace(
+                        &directory,
+                        (&stage, &file),
+                        name,
+                        &entry.path,
+                        choice,
+                        time,
+                        self.placer.source.as_ref(),
+                    )?;
+                    Ok((verified, finished))
+                });
+                let skipped = match replaced {
+                    Ok((verified, ReplacementOutcome::Published)) => {
+                        finish_replacement_stage(
+                            &stage,
+                            &directory,
+                            &file,
+                            false,
+                            &parent_actual,
+                            &mut self.report.warnings,
+                        );
+                        self.report.replaced.push(ReplacedOutput {
+                            entry_id: entry.entry_id,
+                            path: join(&parent_actual, name),
+                        });
+                        Ok(verified)
+                    }
+                    Ok((_, ReplacementOutcome::Skipped(reason))) => Err(reason),
+                    Ok((_, ReplacementOutcome::ChangedAfterRename)) => {
+                        finish_replacement_stage(
+                            &stage,
+                            &directory,
+                            &file,
+                            false,
+                            &parent_actual,
+                            &mut self.report.warnings,
+                        );
+                        self.report.incomplete = None;
+                        self.report.warnings.push(format!(
+                            "Could not confirm the verified replacement at {output_path:?} after renaming it."
+                        ));
+                        return Err(ArchiveError::DestinationChanged);
+                    }
+                    Err(error) => {
+                        finish_replacement_stage(
+                            &stage,
+                            &directory,
+                            &file,
+                            true,
+                            &parent_actual,
+                            &mut self.report.warnings,
+                        );
+                        return Err(error);
+                    }
+                };
+                match skipped {
+                    Ok(verified) => verified,
+                    Err(reason) => {
+                        // The existing file changed during the copy and is
+                        // now as new as the archive's: keep it.
+                        finish_replacement_stage(
+                            &stage,
+                            &directory,
+                            &file,
+                            true,
+                            &parent_actual,
+                            &mut self.report.warnings,
+                        );
+                        self.report.skipped.push(SkippedOutput {
+                            entry_id: Some(entry.entry_id),
+                            path: join(&parent_actual, name),
+                            reason,
+                        });
+                        self.report.completed_entries.push(entry.entry_id);
+                        self.report.incomplete = None;
+                        self.publish(None);
+                        return Ok(false);
+                    }
+                }
+            }
+            WriteKind::KeepBoth => {
+                let verified = copied?;
+                self.report.kept_both.push(RenamedOutput {
+                    entry_id: Some(entry.entry_id),
+                    path: join(&parent_actual, name),
+                    written: join(&parent_actual, &written),
+                });
+                verified
+            }
+            WriteKind::New => copied?,
+        };
+        self.crc32_verified &= verified;
+        if let Some(applied) = applied_metadata {
+            applied.report(self.report);
+        }
+        if track
+            && let Err(error) =
+                self.links
+                    .record(entry.entry_id, &parent_actual, &written, &file, verified)
+        {
+            // Some volumes have no file IDs. The hard links and copies of
+            // this file are then decoded from the archive.
+            self.report.warnings.push(format!(
+                "Could not identify {:?} after writing it ({error}), so its hard links and copies are written from the archive.",
+                join(&parent_actual, &written)
+            ));
+        }
+        self.report.files_written += 1;
+        self.report.completed_entries.push(entry.entry_id);
+        self.report.incomplete = None;
+        self.publish(None);
+        Ok(true)
+    }
+}
+
+/// The error for a file whose flush failed on a network destination.
+fn flush_failed(path: &str, error: &io::Error) -> ArchiveError {
+    ArchiveError::Io(format!(
+        "{path:?} could not be flushed to the network volume: {error}"
+    ))
 }
 
 struct PendingDirectory<'a> {
@@ -2156,6 +2415,42 @@ fn open_output_directory(
         None => return Err(ArchiveError::DestinationChanged),
     };
     open_path(&parent.directory, relative)
+}
+
+/// Order `entries` so that each folder's contents come together, right after
+/// the folder. Siblings keep archive order, by the first entry each one
+/// holds: a solid archive is then read in one pass wherever its layout
+/// allows, instead of from its start for each entry that comes earlier in
+/// path order than in the archive.
+fn subtree_order(entries: &mut [PlannedExtractionEntry]) {
+    fn ends(path: &str) -> impl Iterator<Item = usize> + '_ {
+        path.match_indices('/')
+            .map(|(at, _)| at)
+            .chain(std::iter::once(path.len()))
+    }
+    let mut first: HashMap<&str, EntryId> = HashMap::new();
+    for entry in entries.iter() {
+        for end in ends(&entry.path) {
+            first
+                .entry(&entry.path[..end])
+                .and_modify(|id| *id = (*id).min(entry.entry_id))
+                .or_insert(entry.entry_id);
+        }
+    }
+    let keys: HashMap<EntryId, Vec<EntryId>> = entries
+        .iter()
+        .map(|entry| {
+            let key = ends(&entry.path)
+                .map(|end| first[&entry.path[..end]])
+                .collect();
+            (entry.entry_id, key)
+        })
+        .collect();
+    entries.sort_by(|left, right| {
+        keys[&left.entry_id]
+            .cmp(&keys[&right.entry_id])
+            .then(left.entry_id.cmp(&right.entry_id))
+    });
 }
 
 fn finish_directory_metadata(
@@ -2403,6 +2698,8 @@ impl<'a> Placer<'a> {
         Ok(())
     }
 
+    /// Open the file to write at `name`. `readable` also allows reading
+    /// its identity on Windows.
     fn open_file(
         &mut self,
         directory: &Dir,
@@ -2410,10 +2707,11 @@ impl<'a> Placer<'a> {
         name: &str,
         planned: &str,
         time: ModifiedTime,
+        readable: bool,
     ) -> Result<FileTarget, ArchiveError> {
         for _ in 0..3 {
             let Some(existing) = probe(directory, name)? else {
-                match create_file(directory, name) {
+                match create_file_with_read(directory, name, readable) {
                     Ok(file) => {
                         return Ok(FileTarget::Write {
                             file,
@@ -2448,7 +2746,7 @@ impl<'a> Placer<'a> {
                 Decision::KeepBoth => {
                     let (written, file) =
                         self.keep_both(parent_actual, name, false, |candidate| {
-                            create_file(directory, candidate)
+                            create_file_with_read(directory, candidate, readable)
                         })?;
                     Ok(FileTarget::Write {
                         file,
@@ -2496,10 +2794,6 @@ impl<'a> Placer<'a> {
             join(parent_actual, name)
         )))
     }
-}
-
-fn create_file(directory: &Dir, name: &str) -> io::Result<File> {
-    create_file_with_read(directory, name, false)
 }
 
 fn create_file_with_read(directory: &Dir, name: &str, readable: bool) -> io::Result<File> {
@@ -3291,7 +3585,7 @@ fn finish_replace(
     #[cfg(target_os = "macos")]
     if let Some(acl) = arcforge_platform_fs::inherited_acl(directory, false)? {
         acl.apply(file)?;
-        file.sync_all()?;
+        crate::durable::sync_all(file)?;
     }
     #[cfg(windows)]
     let renamed = arcforge_platform_fs::replace_open_file(file, directory, name);
@@ -3351,13 +3645,19 @@ fn verify_named_file(directory: &Dir, name: impl AsRef<Path>, expected: &Handle)
     Ok(())
 }
 
+/// Record the stream's progress. `local` bytes were copied without the
+/// stream and `link` bytes it read were link targets, which no file holds.
 fn update_progress(
     progress: &mut dyn FnMut(ExtractionProgress),
     plan: &ExtractionPlan,
     report: &mut ExtractionReport,
     value: StreamProgress,
+    (local, link): (u64, u64),
 ) {
-    report.bytes_written = value.total_bytes_written;
+    report.bytes_written = value
+        .total_bytes_written
+        .saturating_add(local)
+        .saturating_sub(link);
     if let Some(incomplete) = &mut report.incomplete {
         incomplete.bytes_written = value.entry_bytes_written;
     }
