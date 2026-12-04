@@ -214,12 +214,15 @@ do {
     let workspace = main as! AXUIElement
     _ = try waitForElement(workspace, named: "Guide.txt")
     press(125)
+    _ = try waitForElement(workspace, named: "ArcForge.InspectorPreview")
     try capture(output.appendingPathComponent("00-selected-at-normal-zoom.png"), frame: frame)
     for _ in 0..<14 { press(24, flags: .maskCommand) }
     try capture(output.appendingPathComponent("01-compact-inspector.png"), frame: frame)
 
     let action = try waitForElement(workspace, named: "Open Preview Window")
     try require(attribute(action, "AXRole") as? String == "AXButton", "The preview action is not a button")
+    try require(attribute(action, "AXIdentifier") as? String == "ArcForge.InspectorPreview",
+                "The preview action is not the installed AppKit button")
     let location = try point(action)
     try require(frame.contains(location) && location.x > frame.minX + frame.width * 0.77 && location.y < frame.midY,
                 "The AppKit action fell outside the compact Inspector")
@@ -232,16 +235,20 @@ do {
     }
     press(53)
     let deadline = Date().addingTimeInterval(6)
-    while elements(ax, named: title) != nil && Date() < deadline {
+    while (elements(ax, named: title) != nil ||
+           attribute(ax, "AXFocusedWindow").map { CFEqual($0, workspace) } != true) && Date() < deadline {
         pause(0.15)
     }
     try require(elements(ax, named: title) == nil, "Escape did not close the detached Preview")
+    try require(attribute(ax, "AXFocusedWindow").map { CFEqual($0, workspace) } == true,
+                "Preview dismissal did not restore the archive window's focus")
     _ = try waitForElement(workspace, named: "Open Preview Window")
     try capture(output.appendingPathComponent("03-returned-to-inspector.png"), frame: frame)
     let finalFixture = try Data(contentsOf: fixture)
     try require(finalFixture == reference, "The source fixture changed")
     report["points"] = [frame.width, frame.height]
     report["control"] = [location.x - frame.minX, location.y - frame.minY]
+    report["restored_workspace_focus"] = true
     report["passed"] = true
 } catch {
     failure = String(describing: error)
