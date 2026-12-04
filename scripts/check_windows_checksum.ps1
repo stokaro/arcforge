@@ -4,6 +4,7 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Use an isolated Window
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Drawing, System.Windows.Forms
 Add-Type -Namespace ArcForge -Name ChecksumPointer -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
 '@
@@ -36,17 +37,21 @@ function Find-Control([string]$Name, [bool]$Enabled = $true) {
     throw "Control is not ready: $Name"
 }
 
-function Click-Control([System.Windows.Automation.AutomationElement]$Element) {
-    $rect = $Element.Current.BoundingRectangle
-    if ($rect.IsEmpty) { throw "Missing control bounds: $($Element.Current.Name)" }
-    Write-Host "Clicking $($Element.Current.ControlType.ProgrammaticName) '$($Element.Current.Name)' at $rect"
-    $moved = [ArcForge.ChecksumPointer]::SetCursorPos([int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
+function Click-At([int]$X, [int]$Y) {
+    $moved = [ArcForge.ChecksumPointer]::SetCursorPos($X, $Y)
     if (-not $moved) { throw 'Could not position the native pointer.' }
     Start-Sleep -Milliseconds 120
     [ArcForge.ChecksumPointer]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 120
     [ArcForge.ChecksumPointer]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 220
+}
+
+function Click-Control([System.Windows.Automation.AutomationElement]$Element) {
+    $rect = $Element.Current.BoundingRectangle
+    if ($rect.IsEmpty) { throw "Missing control bounds: $($Element.Current.Name)" }
+    Write-Host "Clicking $($Element.Current.ControlType.ProgrammaticName) '$($Element.Current.Name)' at $rect"
+    Click-At ([int]($rect.X + $rect.Width / 2)) ([int]($rect.Y + $rect.Height / 2))
 }
 
 function Save-DiagnosticFrame([string]$Name) {
@@ -61,6 +66,13 @@ function Save-DiagnosticFrame([string]$Name) {
 }
 
 try {
+    $null = Find-Control 'Checksum.txt'
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    if (-not [ArcForge.ChecksumPointer]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero,
+            $area.Left + 22, $area.Top + 18, 0, 0, 0x15)) {
+        throw 'Could not position ArcForge within the desktop.'
+    }
+    Start-Sleep -Milliseconds 300
     Click-Control (Find-Control 'Checksum.txt')
     Click-Control (Find-Control 'Info')
     $picker = Find-Control 'CRC32'
@@ -72,15 +84,13 @@ try {
     Save-DiagnosticFrame 'after-picker'
     $menu = & pwsh -NoProfile -File "$PSScriptRoot/capture_windows_menu.ps1" -AppProcessId $process.Id -Output (Join-Path $Output '00-checksum-menu.png') | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or -not $menu.ownership_verified) { throw 'No owned native checksum menu.' }
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$menu.window_id)
-    $option = $root.FindFirst(
-        [System.Windows.Automation.TreeScope]::Descendants,
-        [System.Windows.Automation.PropertyCondition]::new(
-            [System.Windows.Automation.AutomationElement]::NameProperty, 'SHA-256'
-        )
-    )
-    if ($null -eq $option -or -not $option.Current.IsEnabled) { throw 'SHA-256 is missing or disabled in the native menu.' }
-    Click-Control $option
+    $menu | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 -LiteralPath (Join-Path $Output 'menu.json')
+    if ($menu.menu_items.Count -ne 2 -or $menu.menu_items[0] -ne 'CRC32' -or
+        $menu.menu_items[1] -ne 'SHA-256' -or -not $menu.menu_items_enabled[1]) {
+        throw "Unexpected native checksum menu: $($menu.menu_items -join ', ')."
+    }
+    # The observer verified the two menu rows, their states, and screen bounds.
+    Click-At ([int]($menu.bounds.x + $menu.bounds.width / 2)) ([int]($menu.bounds.y + 3 * $menu.bounds.height / 4))
     Click-Control (Find-Control 'Compute')
     Click-Control (Find-Control 'Copy SHA-256')
     $expected = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'

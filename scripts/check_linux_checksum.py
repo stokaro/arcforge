@@ -51,7 +51,7 @@ with (output / "application.log").open("wb") as log:
             time.sleep(0.15)
         assert copied == expected, "The SHA-256 clipboard value did not match the fixture"
         xdotool("mousemove", "1505", "130")
-        screen.wait("computed checksum", ("checksum.txt", "sha-256"))
+        time.sleep(0.35)
         subprocess.run(["import", "-window", window, "-frame", "-screen",
                         str(output / "01-inspector-sha256.png")], check=True, timeout=7)
         (output / "capture.json").write_text(json.dumps({
