@@ -1,4 +1,4 @@
-name: Wayland child replay binary for Plasma
+name: Wayland compositor-bound child geometry
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE: 689a4c7e02ed9a050f080ddfebaf429e6b76c5ac
+  SOURCE: 45a402835c3a8b5d8860c8b6b4f8a05cab5a5883
   FIXTURE_SHA256: eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e
 
 jobs:
@@ -25,11 +25,14 @@ jobs:
           ref: ${{ env.SOURCE }}
           path: product
           persist-credentials: false
-      - name: Install Linux GUI build libraries
+      - name: Install GNOME replay and Linux GUI build libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev \
-            libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+            libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev \
+            dbus-x11 gnome-shell gnome-session-bin gnome-settings-daemon wayland-utils libegl-mesa0 \
+            libgl1-mesa-dri xvfb xdotool imagemagick python3-gi python3-pyatspi at-spi2-core \
+            tesseract-ocr tesseract-ocr-eng fonts-cantarell
       - name: Install pinned Rust
         run: rustup toolchain install 1.100.1 --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -62,4 +65,25 @@ jobs:
             ${{ runner.temp }}/gnome-workspace/arcforge-child-debug.tar.gz
             ${{ runner.temp }}/gnome-workspace/arcforge-child-debug.tar.gz.sha256
             ${{ runner.temp }}/gnome-workspace/build-info.json
+          retention-days: 7
+      - name: Replay Settings and Preview with configured bounds on GNOME Wayland
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          output="$RUNNER_TEMP/gnome-workspace"
+          python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
+          printf '%s  %s\n' "$FIXTURE_SHA256" "$RUNNER_TEMP/workspace-demo.zip" | sha256sum -c
+          bash scripts/probe_gnome_workspace_475.sh "$output/arcforge-child-debug/arcforge" "$RUNNER_TEMP/workspace-demo.zip" "$output" "$SOURCE"
+      - name: Upload the original composed frames and checks
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gnome-child-compositor-bounds
+          path: |
+            ${{ runner.temp }}/gnome-workspace/**/*.png
+            ${{ runner.temp }}/gnome-workspace/**/replay.json
+            ${{ runner.temp }}/gnome-workspace/**/*.log
+            ${{ runner.temp }}/gnome-workspace/build-info.json
+            ${{ runner.temp }}/gnome-workspace/versions.txt
+            ${{ runner.temp }}/gnome-workspace/wayland-info.txt
           retention-days: 7
