@@ -148,8 +148,10 @@ Save, Save As and the CLI's `delete`, `rename`, `move` and `comment` use this
 path for RAR 1.5 to 5 (`crates/core/src/archive/rar/rewrite.rs`). The stage is
 read back and compared with the source before it is published: files packed
 again are decoded, and copied files must list the source's size, CRC32,
-packed size, method and dictionary; see
-[Editing RAR archives](../zip-browser.md#editing-rar-archives).
+packed size, method and dictionary and keep its coding and packed bytes. A
+source with a recovery record is checked against it before files are
+copied, so damage does not pass into the new archive under a new record;
+see [Editing RAR archives](../zip-browser.md#editing-rar-archives).
 
 rars refuses to rewrite an archive behind a self-extractor program, which
 its writer does not write again. ArcForge leaves that check in its build

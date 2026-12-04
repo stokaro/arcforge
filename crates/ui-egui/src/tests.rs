@@ -926,7 +926,12 @@ fn a_rar_entry_is_deleted_and_saved_in_place() {
     assert!(workspace.native_picker_request.is_none());
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
-    assert_eq!(workspace.status, "Saved fixture.rar · 1 removed");
+    // The fixture has no recovery record, so nothing checked the two files
+    // the save copied without decoding.
+    assert_eq!(
+        workspace.status,
+        "Saved fixture.rar · 1 removed · 2 kept files copied unchecked"
+    );
     let document = workspace.document.as_ref().unwrap();
     assert_eq!(document.snapshot.path(), path);
     assert_eq!(document.snapshot.capabilities().format.id, "rar");

@@ -257,9 +257,23 @@ Until #448 ArcForge's RAR save decoded every file it kept, staged the
 decoded bytes and packed them again. It now saves a non-solid archive with
 upstream's `rewrite_builder_copying`: each kept file keeps its packed data
 behind a header written again. The read-back before publication still
-runs; it compares each copied file's size, CRC32, packed size, method and
-dictionary with the source's, without decoding it. A solid archive is
-still packed again, as RAR packs it again.
+runs. Without decoding a copied file, it compares the file's size, CRC32,
+packed size, method and dictionary with the source's, then how the header
+says the data is coded (RAR 5's compression information with its solid
+flag and algorithm version; RAR 1.5 to 4's version, method, dictionary and
+solid flags), then its packed bytes with the source's, byte for byte. A
+solid archive is still packed again, as RAR packs it again.
+
+A copied file is not decoded, and the saved archive gets a recovery record
+of its own when the source had one, so damage in a kept file must not pass
+into the new archive under a new record. When the source has a recovery
+record, the save first checks the archive against it, in one sequential
+read. If the record finds damage, the save decodes every file it would
+copy and checks each against its checksum: a damaged one stops the save,
+which asks for a repair with the recovery record first; damage only in the
+files being removed lets it go on. Without a recovery record the copied
+files are not checked, as `rar d` does not check them either, and the save
+reports how many kept files it copied unchecked; Test decodes them.
 
 Measured after the move to upstream, on the Apple M3 Pro shared with other
 work, with `arcforge-cli` built in release mode before and after the
@@ -274,7 +288,11 @@ regular files. Times are two runs each.
 | RAR 4 | 176,650,743 B | 11.4 to 11.7 s, 44 to 46 s, 831 MB, 660 MB | 0.07 to 0.11 s, 0.06 s, 171.4 MB, 171.3 MB | 0.11 s |
 
 After the change the save spends no user CPU time; what remains is the
-system time of copying. UnRAR 6.24 tests every result. The saved archives
+system time of copying. These runs predate the byte comparison of the
+read-back, which reads the copied files' packed bytes once more in the
+source and in the stage, about twice the archive's size, and were not
+repeated; these archives have no recovery record, so no check against one
+ran. UnRAR 6.24 tests every result. The saved archives
 are 171,359,045 and 171,346,591 bytes, 64 and 73 bytes more than `rar d`
 leaves. Before the change the saves packed every file again at rars's
 settings, to 173,921,552 and 156,373,119 bytes.

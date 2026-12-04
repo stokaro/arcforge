@@ -513,6 +513,120 @@ fn delete_rename_and_comment_save_an_official_rar_archive() {
     assert_eq!(fs::read(&path).unwrap(), original);
 }
 
+/// A save copies the files it keeps without decoding them (#448). With a
+/// recovery record in the source, damage the record finds in a kept file
+/// stops the save, to a new file and in place, and nothing changes.
+#[test]
+fn a_damaged_kept_file_stops_a_save_when_the_recovery_record_finds_it() {
+    for in_place in [false, true] {
+        let fixture = Fixture::new();
+        let path = fixture.0.join("recovery.rar");
+        // RAR 3.00 wrote one compressed file and a recovery record; its
+        // packed data runs from byte 67 to byte 9819.
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/rars/rar15_40/rar300/with_recovery_rar300.rar"),
+            &path,
+        )
+        .unwrap();
+        let mut bytes = fs::read(&path).unwrap();
+        bytes[5_000] ^= 0x55;
+        fs::write(&path, &bytes).unwrap();
+        let id = entry_id(&path, "bigtext_64k.bin");
+        let output = fixture.0.join("renamed.rar");
+        let mut args = vec!["--entry", id.as_str(), "--name", "renamed.bin"];
+        let target = output.to_str().unwrap();
+        if in_place {
+            args.push("--in-place");
+        } else {
+            args.extend(["--output", target]);
+        }
+        let saved = cli("rename", &path, &args);
+        assert!(!saved.status.success(), "in place: {in_place}");
+        let errors = String::from_utf8_lossy(&saved.stderr);
+        assert!(
+            errors.contains("bigtext_64k.bin is damaged in the source archive")
+                && errors.contains("repair the archive with its recovery record first"),
+            "in place: {in_place}: {errors}"
+        );
+        assert_eq!(fs::read(&path).unwrap(), bytes, "in place: {in_place}");
+        assert!(!output.exists(), "in place: {in_place}");
+    }
+}
+
+/// Without a recovery record a save copies a damaged kept file as it is,
+/// as `rar d` does, and says it copied kept files unchecked; Test still
+/// finds the damage.
+#[test]
+fn a_save_without_a_recovery_record_says_it_copied_kept_files_unchecked() {
+    for in_place in [false, true] {
+        let fixture = Fixture::new();
+        let folder = fixture.0.join("notes");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("a.txt"), "alpha line\n".repeat(400)).unwrap();
+        fs::write(folder.join("b.txt"), "beta line\n".repeat(400)).unwrap();
+        let path = fixture.0.join("stored.rar");
+        let created = create(&[
+            "--output",
+            path.to_str().unwrap(),
+            "--format",
+            "rar",
+            "--level",
+            "0",
+            "--",
+            folder.to_str().unwrap(),
+        ]);
+        assert!(
+            created.status.success(),
+            "{}",
+            String::from_utf8_lossy(&created.stderr)
+        );
+        let mut bytes = fs::read(&path).unwrap();
+        let at = bytes
+            .windows(10)
+            .position(|window| window == b"alpha line")
+            .expect("the stored text");
+        bytes[at + 100] ^= 0x20;
+        fs::write(&path, &bytes).unwrap();
+        let id = entry_id(&path, "notes/b.txt");
+        let output = fixture.0.join("edited.rar");
+        let mut args = vec!["--entry", id.as_str()];
+        let target = output.to_str().unwrap();
+        if in_place {
+            args.push("--in-place");
+        } else {
+            args.extend(["--output", target]);
+        }
+        let saved = cli("delete", &path, &args);
+        assert!(
+            saved.status.success(),
+            "in place: {in_place}: {}",
+            String::from_utf8_lossy(&saved.stderr)
+        );
+        let text = String::from_utf8_lossy(&saved.stdout);
+        assert!(
+            text.contains("1 kept file was copied without decoding, and the archive has no recovery record to check them against; Test checks them."),
+            "in place: {in_place}: {text}"
+        );
+        assert!(
+            !text.contains("CRC32 verified"),
+            "in place: {in_place}: {text}"
+        );
+        let written = if in_place { &path } else { &output };
+        let tested = cli("test", written, &["--json"]);
+        assert_eq!(tested.status.code(), Some(10), "in place: {in_place}");
+        let report: serde_json::Value = serde_json::from_slice(&tested.stdout).unwrap();
+        assert_eq!(
+            report["data"]["report"]["outcome"], "damaged",
+            "in place: {in_place}: {report}"
+        );
+        assert_eq!(
+            report["data"]["report"]["damaged"], 1,
+            "in place: {in_place}"
+        );
+    }
+}
+
 #[test]
 fn an_encrypted_rar_archive_is_not_edited() {
     let fixture = Fixture::new();

@@ -40,7 +40,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, PoisonError};
@@ -48,9 +48,9 @@ use std::sync::{Arc, PoisonError};
 use crc32fast::Hasher;
 use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
-    ArchiveReadOptions, Builder, CompressionTuning, ExtractionDecision, ExtractionErrorAction,
-    ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp, WriteProgress,
-    WriteProgressEvent, WriterResources,
+    ArchiveMemberRef, ArchiveReadOptions, Builder, CompressionTuning, ExtractionDecision,
+    ExtractionErrorAction, ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp,
+    WriteProgress, WriteProgressEvent, WriterResources,
 };
 use same_file::Handle;
 
@@ -316,6 +316,48 @@ impl Packing {
     }
 }
 
+/// How a file's header says its packed data is coded, beyond [`Packing`]:
+/// RAR 5's whole compression information, solid flag included, or RAR 1.5
+/// to 4's version, method and the flags that choose the dictionary and
+/// solid mode. A copied file must keep it, or its data decodes differently.
+#[derive(Debug, PartialEq, Eq)]
+enum Coding {
+    Rar5(u64),
+    Legacy { version: u8, method: u8, flags: u16 },
+    Other,
+}
+
+/// `LHD_SOLID` and the dictionary bits of a RAR 1.5 to 4 file header.
+const LEGACY_CODING_FLAGS: u16 = 0x10 | 0xe0;
+
+impl Coding {
+    fn of(member: ArchiveMemberRef<'_>) -> Self {
+        match member {
+            ArchiveMemberRef::Rar50Plus(file) => Self::Rar5(file.compression_info),
+            ArchiveMemberRef::Rar15To40(file) => Self::Legacy {
+                version: file.unp_ver,
+                method: file.method,
+                flags: file.block.flags & LEGACY_CODING_FLAGS,
+            },
+            _ => Self::Other,
+        }
+    }
+}
+
+/// How the files a save copies without decoding were checked before it
+/// wrote them (#448).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CopyCheck {
+    /// Nothing checked them: no file is copied, or the source has no
+    /// recovery record to check them against.
+    Unchecked,
+    /// The source's recovery record found the archive undamaged.
+    RecoveryRecord,
+    /// The recovery record found damage elsewhere, and every copied file
+    /// decoded to its checksum.
+    Decoded,
+}
+
 /// A checked save that has written nothing yet.
 struct Plan {
     target: DestinationParent,
@@ -420,7 +462,7 @@ impl Plan {
                     .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
             )
             .map_err(|error| rewrite_error(&error))?;
-        let packed_again: HashSet<usize> = payloads.iter().map(|payload| payload.id).collect();
+        let packed_again: HashSet<usize> = payloads.iter().map(|payload| payload.index).collect();
         cancel.check()?;
         // A fresh rewrite builder numbers the members in archive order, so a
         // builder ID is a member index and an entry ID.
@@ -460,7 +502,7 @@ impl Plan {
                 .remove_by_id(id as usize)
                 .map_err(|error| rewrite_error(&error))?;
         }
-        payloads.retain(|payload| !removed.contains(&(payload.id as EntryId)));
+        payloads.retain(|payload| !removed.contains(&(payload.index as EntryId)));
         rename(&mut builder, members, &names)?;
 
         let new_names: BTreeMap<usize, &[u8]> = names
@@ -723,6 +765,9 @@ pub(super) fn save(
         Some(existing) if existing.is_source() => Publication::ReplaceSource,
         _ => publication,
     };
+    // A copied file is not decoded, and the output gets a recovery record
+    // of its own, so damage in the source must not pass into it unseen.
+    let copy_check = check_copies(session, &expected, cancel)?;
 
     let mut staging = StagingZip::new(&target)?;
     let (file, written_identity) = staging.create_file()?;
@@ -736,6 +781,10 @@ pub(super) fn save(
         .ok_or_else(|| ArchiveError::Io("the private save folder has no path".into()))?;
     write(session, &mut writer, &payloads, &file, &directory, cancel)?;
     drop(writer);
+    #[cfg(test)]
+    if let Some(hook) = AFTER_WRITE.with(|slot| slot.borrow_mut().take()) {
+        hook(&mut file.try_clone()?.into_std());
+    }
     let mut warnings = carry_file_metadata(
         &file,
         &staged_path,
@@ -777,7 +826,14 @@ pub(super) fn save(
     if Handle::from_file(staged.try_clone()?)? != identity {
         return Err(ArchiveError::DestinationChanged);
     }
-    let all_crc32 = verify(&staged, &expected, comment.as_deref(), session, cancel)?;
+    let all_crc32 = verify(
+        &staged,
+        &expected,
+        comment.as_deref(),
+        session,
+        copy_check,
+        cancel,
+    )?;
     let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
 
     // Open the verified stage under its new name before publishing, so
@@ -872,6 +928,10 @@ pub(super) fn save(
     }));
     drop(staging);
     let renamed = expected.iter().filter(|retained| retained.renamed).count();
+    let copied = expected
+        .iter()
+        .filter(|retained| retained.copied.is_some())
+        .count();
     Ok(WrittenArchive {
         report: EditReport {
             destination: target.path.to_string_lossy().into_owned(),
@@ -889,6 +949,16 @@ pub(super) fn save(
             entries_retained: expected.len(),
             bytes_written,
             retained_crc32_verified: all_crc32,
+            retained_copied: if copy_check == CopyCheck::Decoded {
+                0
+            } else {
+                copied
+            },
+            retained_unverified: if copy_check == CopyCheck::Unchecked {
+                copied
+            } else {
+                0
+            },
             source_revalidated: false,
             post_commit_warnings: warnings,
         },
@@ -900,9 +970,21 @@ pub(super) fn save(
     })
 }
 
+/// A test's look at the stage a save wrote, given the open stage file.
+#[cfg(test)]
+type StageHook = Box<dyn FnOnce(&mut File)>;
+
 #[cfg(test)]
 thread_local! {
     static BEFORE_PUBLISH: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+    static AFTER_WRITE: RefCell<Option<StageHook>> = const { RefCell::new(None) };
+}
+
+/// Run `hook` on this thread with the stage the next save wrote, before
+/// it reads the stage back.
+#[cfg(test)]
+pub(super) fn after_next_write(hook: impl FnOnce(&mut File) + 'static) {
+    AFTER_WRITE.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
 /// Run `hook` on this thread just before the next save checks the source
@@ -910,6 +992,136 @@ thread_local! {
 #[cfg(test)]
 pub(super) fn before_next_publish(hook: impl FnOnce() + 'static) {
     BEFORE_PUBLISH.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+}
+
+/// Check the files a save copies without decoding. When the source has a
+/// recovery record, it is checked against the record first, in one
+/// sequential read. Should the record find damage, every copied file is
+/// decoded from the source and must match its checksum: one that does not
+/// refuses the save, and the record can repair it first.
+fn check_copies(
+    session: &RarSession,
+    expected: &[Expected],
+    cancel: &CancellationToken,
+) -> Result<CopyCheck, ArchiveError> {
+    if !session.facts.recovery_record || expected.iter().all(|planned| planned.copied.is_none()) {
+        return Ok(CopyCheck::Unchecked);
+    }
+    if recovery_record_finds_no_damage(session, cancel)? {
+        return Ok(CopyCheck::RecoveryRecord);
+    }
+    decode_copies(session, expected, cancel)?;
+    Ok(CopyCheck::Decoded)
+}
+
+/// Whether the source's recovery record finds its data undamaged. The
+/// repair runs into a sink; damage it cannot repair, or a record it cannot
+/// read, counts as damage.
+fn recovery_record_finds_no_damage(
+    session: &RarSession,
+    cancel: &CancellationToken,
+) -> Result<bool, ArchiveError> {
+    cancel.check()?;
+    session.check_unchanged()?;
+    let token = ReadCancellation::from_flag(cancel.shared_flag());
+    let options = ArchiveReadOptions::new().with_cancellation(&token);
+    let mut sink = io::sink();
+    let report = match &session.archive {
+        Archive::Rar50Plus(archive) => archive.repair_recovery_to_with_options(&mut sink, options),
+        Archive::Rar15To40(archive) => {
+            archive.repair_protect_head_to_with_options(&mut sink, options)
+        }
+        _ => return Ok(false),
+    };
+    cancel.check()?;
+    session.check_unchanged()?;
+    match report {
+        Ok(report) => Ok(!report.data_repaired),
+        Err(error) if error.kind() == rars::ErrorKind::Cancelled => Err(ArchiveError::Cancelled),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Decode every file the save copies from the source, each checked against
+/// its stored checksum, and refuse the save when one is damaged.
+fn decode_copies(
+    session: &RarSession,
+    expected: &[Expected],
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    let copied: HashSet<usize> = expected
+        .iter()
+        .filter(|planned| planned.copied.is_some())
+        .map(|planned| planned.source)
+        .collect();
+    let token = ReadCancellation::from_flag(cancel.shared_flag());
+    let mut next = 0;
+    let mut damaged: Option<Vec<u8>> = None;
+    let result = session.archive.extract_with_control_and_errors(
+        ArchiveReadOptions::new()
+            .with_cancellation(&token)
+            .with_solid_skip_budget(u64::MAX)
+            .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+        |_member| {
+            let index = next;
+            next += 1;
+            Ok(if copied.contains(&index) {
+                ExtractionDecision::Extract(Box::new(io::sink()))
+            } else {
+                ExtractionDecision::Skip
+            })
+        },
+        |member, _error| {
+            damaged = Some(member.meta.name.clone());
+            Ok(ExtractionErrorAction::Abort)
+        },
+    );
+    cancel.check()?;
+    if let Err(error) = result {
+        if session.check_unchanged().is_err() || session.reopen().is_err() {
+            return Err(ArchiveError::SourceChanged);
+        }
+        let name = damaged
+            .as_deref()
+            .map_or_else(|| "a file the save keeps".into(), String::from_utf8_lossy);
+        return Err(match error.kind() {
+            rars::ErrorKind::Cancelled => ArchiveError::Cancelled,
+            rars::ErrorKind::Io => map_error(&error, None),
+            rars::ErrorKind::ResourceLimit => ArchiveError::Unsupported(format!(
+                "the recovery record finds damage in the source archive, and {name} cannot be decoded to check it; repair the archive with its recovery record first, then save: {error}"
+            )),
+            _ => ArchiveError::InvalidArchive(format!(
+                "{name} is damaged in the source archive, and a save would copy the damage and protect it with a new recovery record; repair the archive with its recovery record first, then save: {error}"
+            )),
+        });
+    }
+    session.check_unchanged()?;
+    Ok(())
+}
+
+/// Compare `length` bytes at `from` in `source` with those at `to` in
+/// `stage`, in chunks.
+fn same_bytes(
+    (source, from): (&mut File, u64),
+    (stage, to): (&mut File, u64),
+    length: u64,
+    cancel: &CancellationToken,
+) -> Result<bool, ArchiveError> {
+    const CHUNK: usize = 64 << 10;
+    source.seek(SeekFrom::Start(from))?;
+    stage.seek(SeekFrom::Start(to))?;
+    let (mut expected, mut found) = (vec![0; CHUNK], vec![0; CHUNK]);
+    let mut remaining = length;
+    while remaining > 0 {
+        cancel.check()?;
+        let count = usize::try_from(remaining).map_or(CHUNK, |left| left.min(CHUNK));
+        source.read_exact(&mut expected[..count])?;
+        if stage.read_exact(&mut found[..count]).is_err() || expected[..count] != found[..count] {
+            return Ok(false);
+        }
+        remaining -= count as u64;
+    }
+    Ok(true)
 }
 
 /// Copy the program in front of a self-extracting archive into the stage,
@@ -1047,12 +1259,16 @@ impl Write for DecodedWriter {
 /// Read the stage with rars and compare it with the plan. Returns whether
 /// every retained file was decoded and checked by its CRC32; a file with
 /// only a BLAKE2sp is checked by that hash, which rars verifies while
-/// decoding, and a copied file is compared by its header alone.
+/// decoding. A copied file is not decoded again: its header must say what
+/// the source's said, its coding must be the source's and its packed bytes
+/// must equal the source's, byte for byte; it counts as checked by its
+/// CRC32 when `copy_check` decoded it from the source.
 fn verify(
     staged: &File,
     expected: &[Expected],
     comment: Option<&[u8]>,
     session: &RarSession,
+    copy_check: CopyCheck,
     cancel: &CancellationToken,
 ) -> Result<bool, ArchiveError> {
     let source = &session.facts;
@@ -1104,8 +1320,18 @@ fn verify(
     if written_comment.as_deref() != comment {
         return Err(mismatch("does not hold the planned comment".into()));
     }
+    let source_refs: Vec<ArchiveMemberRef<'_>> = session.archive.member_refs().collect();
+    let written_refs: Vec<ArchiveMemberRef<'_>> = archive.member_refs().collect();
+    if source_refs.len() != session.members.len() || written_refs.len() != members.len() {
+        return Err(mismatch(
+            "lists its entries differently than rars reads them".into(),
+        ));
+    }
+    // The packed bytes of each copied file, as ranges of the source and the
+    // stage, compared once rars has finished reading the stage.
+    let mut copies = Vec::new();
     let mut all_crc32 = true;
-    for (member, planned) in members.iter().zip(expected) {
+    for ((member, planned), written) in members.iter().zip(expected).zip(&written_refs) {
         cancel.check()?;
         let name = String::from_utf8_lossy(&planned.name);
         let kind = member_kind(member);
@@ -1131,14 +1357,17 @@ fn verify(
             }
             return Err(mismatch(format!("does not keep the CRC32 of {name}")));
         }
-        if let Some(packing) = &planned.copied
-            && Packing::of(member) != *packing
-        {
-            return Err(mismatch(format!(
-                "does not keep the packed data of {name} as it was"
-            )));
+        if let Some(packing) = &planned.copied {
+            let source = source_refs[planned.source];
+            if Packing::of(member) != *packing || Coding::of(*written) != Coding::of(source) {
+                return Err(mismatch(format!(
+                    "does not keep how {name} is packed as it was"
+                )));
+            }
+            copies.push((&planned.name, source.packed_range(), written.packed_range()));
         }
-        if kind == MemberKind::File && (planned.crc32.is_none() || planned.copied.is_some()) {
+        let copy_unchecked = planned.copied.is_some() && copy_check != CopyCheck::Decoded;
+        if kind == MemberKind::File && (planned.crc32.is_none() || copy_unchecked) {
             all_crc32 = false;
         }
     }
@@ -1202,6 +1431,30 @@ fn verify(
     }
     if next != expected.len() {
         return Err(mismatch("ends before its last entry".into()));
+    }
+    // Both archives start after the program of a self-extracting archive.
+    let (mut source_file, mut stage_file) = (session.reopen()?, staged.try_clone()?);
+    let at = |offset: u64| {
+        session
+            .start
+            .checked_add(offset)
+            .ok_or_else(|| ArchiveError::LimitExceeded("a RAR offset is too large".into()))
+    };
+    for (name, from, to) in copies {
+        let length = from.end.saturating_sub(from.start);
+        if to.end.saturating_sub(to.start) != length
+            || !same_bytes(
+                (&mut source_file, at(from.start)?),
+                (&mut stage_file, at(to.start)?),
+                length,
+                cancel,
+            )?
+        {
+            return Err(mismatch(format!(
+                "does not keep the packed data of {} as it was",
+                String::from_utf8_lossy(name)
+            )));
+        }
     }
     Ok(all_crc32)
 }

@@ -1215,9 +1215,10 @@ fn a_damaged_file_in_the_source_is_reported_as_damaged_not_as_a_changed_source()
     assert_eq!(fs::read(&path).unwrap(), bytes);
 }
 
-/// A save of a non-solid archive decodes nothing it keeps: a damaged file
-/// it does not change keeps its packed bytes as they were, as RAR keeps
-/// them, and Test still finds the damage (#448).
+/// A save of a non-solid archive without a recovery record decodes nothing
+/// it keeps: a damaged file it does not change keeps its packed bytes as
+/// they were, as RAR keeps them, the report says nothing checked them, and
+/// Test still finds the damage (#448).
 #[test]
 fn a_damaged_file_a_save_keeps_is_copied_without_decoding() {
     for version in [RarVersion::Rar5, RarVersion::Rar4] {
@@ -1240,6 +1241,11 @@ fn a_damaged_file_a_save_keeps_is_copied_without_decoding() {
         )
         .unwrap_or_else(|error| panic!("{version:?}: {error}"));
         assert!(!saved.report.retained_crc32_verified, "{version:?}");
+        assert!(saved.report.retained_copied > 0, "{version:?}");
+        assert_eq!(
+            saved.report.retained_unverified, saved.report.retained_copied,
+            "{version:?}: no recovery record checked the copies"
+        );
         let csv = |path: &Path| {
             packed_data(path)
                 .into_iter()
@@ -1388,4 +1394,245 @@ fn saving_a_self_extracting_rar_keeps_its_program_byte_for_byte() {
         assert!(names(&reopened).contains(&"renamed.bin"), "{case}");
         assert_tests_clean(&path);
     }
+}
+
+/// A non-solid archive rars wrote with three compressible files, with a
+/// recovery record when `recovery` is set.
+fn three_files(path: &Path, version: rars::ArchiveVersion, recovery: bool) {
+    let mut builder = rars::Builder::new(version).recovery_percent(recovery.then_some(5));
+    for (name, line) in [
+        ("a.txt", "alpha line\n"),
+        ("b.txt", "beta line\n"),
+        ("c.txt", "gamma line\n"),
+    ] {
+        builder
+            .add_bytes(
+                name.as_bytes().to_vec(),
+                line.repeat(4000).into_bytes(),
+                None,
+                None,
+            )
+            .unwrap();
+    }
+    builder.write_to_path(path, None).unwrap();
+}
+
+/// Where the packed bytes of the file `name` lie in the archive at `path`.
+fn packed_range(path: &Path, name: &[u8]) -> std::ops::Range<usize> {
+    match rars::ArchiveReader::read_path(path).unwrap() {
+        rars::Archive::Rar50Plus(archive) => archive
+            .files()
+            .find(|file| file.name == name)
+            .map(|file| file.block.data_range.clone()),
+        rars::Archive::Rar15To40(archive) => archive
+            .files()
+            .find(|file| file.name == name)
+            .map(|file| file.packed_range.clone()),
+        _ => None,
+    }
+    .unwrap_or_else(|| panic!("{} in {}", String::from_utf8_lossy(name), path.display()))
+}
+
+/// Flip one byte in the middle of the packed data of `name`.
+fn damage(path: &Path, name: &[u8]) {
+    let range = packed_range(path, name);
+    let mut bytes = fs::read(path).unwrap();
+    bytes[range.start + range.len() / 2] ^= 0x55;
+    fs::write(path, bytes).unwrap();
+}
+
+/// A save copies the files it keeps without decoding them, and writes a
+/// recovery record of its own. When the source's record finds a kept file
+/// damaged, the save stops and asks for a repair first, both to a new file
+/// and in place, rather than protect the damage with a new record (#448).
+#[test]
+fn a_kept_file_the_recovery_record_finds_damaged_stops_the_save() {
+    for version in [rars::ArchiveVersion::Rar50, rars::ArchiveVersion::Rar40] {
+        for in_place in [false, true] {
+            let case = format!("{version:?}, in place: {in_place}");
+            let scratch = Scratch::new();
+            let path = scratch.0.join("source.rar");
+            three_files(&path, version, true);
+            damage(&path, b"a.txt");
+            let bytes = fs::read(&path).unwrap();
+            let source = open(&path).unwrap();
+            assert_eq!(
+                detail(&source, "Recovery record").as_deref(),
+                Some("Yes"),
+                "{case}"
+            );
+            let removed = BTreeSet::from([id(&source, "c.txt")]);
+            let output = scratch.0.join("edited.rar");
+            let target = if in_place {
+                SaveTarget::ReplaceSource
+            } else {
+                SaveTarget::NewFile(&output)
+            };
+            let error = save(&source, edits(&removed, &Renames::new(), None), target).unwrap_err();
+            assert!(
+                matches!(&error, ArchiveError::InvalidArchive(message)
+                    if message.starts_with("a.txt is damaged") && message.contains("repair the archive")),
+                "{case}: {error:?}"
+            );
+            assert_eq!(fs::read(&path).unwrap(), bytes, "{case}");
+            assert_eq!(
+                file_names(&scratch.0),
+                BTreeSet::from(["source.rar".to_owned()]),
+                "{case}"
+            );
+        }
+    }
+}
+
+/// Damage the record finds outside the files a save keeps does not stop
+/// it: the kept files are decoded from the source and checked, then copied.
+#[test]
+fn damage_outside_the_kept_files_lets_the_save_check_them_by_decoding() {
+    for version in [rars::ArchiveVersion::Rar50, rars::ArchiveVersion::Rar40] {
+        let scratch = Scratch::new();
+        let path = scratch.0.join("source.rar");
+        three_files(&path, version, true);
+        damage(&path, b"c.txt");
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "c.txt")]);
+        let output = scratch.0.join("edited.rar");
+        let saved = save(
+            &source,
+            edits(&removed, &Renames::new(), None),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{version:?}: {error}"));
+        assert!(saved.report.retained_crc32_verified, "{version:?}");
+        assert_eq!(saved.report.retained_copied, 0, "{version:?}");
+        assert_eq!(saved.report.retained_unverified, 0, "{version:?}");
+        let (before, after) = (packed_data(&path), packed_data(&output));
+        for name in [&b"a.txt"[..], b"b.txt"] {
+            assert_eq!(after[name], before[name], "{version:?}");
+        }
+        assert_eq!(
+            detail(&open(&output).unwrap(), "Recovery record").as_deref(),
+            Some("Yes")
+        );
+        assert_tests_clean(&output);
+    }
+}
+
+/// An undamaged source with a recovery record: the record checks the files
+/// a save copies, and the report says so.
+#[test]
+fn the_recovery_record_checks_the_files_a_save_copies() {
+    for version in [rars::ArchiveVersion::Rar50, rars::ArchiveVersion::Rar40] {
+        let scratch = Scratch::new();
+        let path = scratch.0.join("source.rar");
+        three_files(&path, version, true);
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "c.txt")]);
+        let output = scratch.0.join("edited.rar");
+        let saved = save(
+            &source,
+            edits(&removed, &Renames::new(), None),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{version:?}: {error}"));
+        assert_eq!(saved.report.retained_copied, 2, "{version:?}");
+        assert_eq!(saved.report.retained_unverified, 0, "{version:?}");
+        assert!(!saved.report.retained_crc32_verified, "{version:?}");
+        assert_tests_clean(&output);
+    }
+}
+
+/// The read-back compares each copied file's packed bytes with the
+/// source's, and its coding: a stage that differs in either is not
+/// published.
+#[test]
+fn the_read_back_compares_the_packed_bytes_and_coding_of_copied_files() {
+    for (version, fault) in [
+        (rars::ArchiveVersion::Rar50, "data"),
+        (rars::ArchiveVersion::Rar40, "data"),
+        (rars::ArchiveVersion::Rar40, "solid flag"),
+    ] {
+        let case = format!("{version:?}, {fault}");
+        let scratch = Scratch::new();
+        let path = scratch.0.join("source.rar");
+        three_files(&path, version, false);
+        let bytes = fs::read(&path).unwrap();
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "c.txt")]);
+        let output = scratch.0.join("edited.rar");
+        let solid_flag = fault == "solid flag";
+        rewrite::after_next_write(move |stage| {
+            use std::io::{Read, Seek, SeekFrom, Write};
+            let mut written = Vec::new();
+            stage.seek(SeekFrom::Start(0)).unwrap();
+            stage.read_to_end(&mut written).unwrap();
+            let archive = rars::ArchiveReader::read(&written).unwrap();
+            if solid_flag {
+                // Mark a.txt solid and give its header a valid checksum,
+                // so only the coding differs.
+                let rars::Archive::Rar15To40(archive) = archive else {
+                    panic!("RAR 4 stage");
+                };
+                let header = archive
+                    .files()
+                    .find(|file| file.name == b"a.txt")
+                    .map(|file| file.block.clone())
+                    .unwrap();
+                let at = header.offset;
+                let flags = header.flags | 0x10;
+                written[at + 3..at + 5].copy_from_slice(&flags.to_le_bytes());
+                let size = usize::from(header.head_size);
+                let crc = crc32(&written[at + 2..at + size]) as u16;
+                written[at..at + 2].copy_from_slice(&crc.to_le_bytes());
+            } else {
+                let range = match archive {
+                    rars::Archive::Rar50Plus(archive) => archive
+                        .files()
+                        .find(|file| file.name == b"a.txt")
+                        .map(|file| file.block.data_range.clone()),
+                    rars::Archive::Rar15To40(archive) => archive
+                        .files()
+                        .find(|file| file.name == b"a.txt")
+                        .map(|file| file.packed_range.clone()),
+                    _ => None,
+                }
+                .unwrap();
+                written[range.start + range.len() / 2] ^= 0x55;
+            }
+            stage.seek(SeekFrom::Start(0)).unwrap();
+            stage.write_all(&written).unwrap();
+        });
+        let error = save(
+            &source,
+            edits(&removed, &Renames::new(), None),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_err();
+        let expected = if solid_flag {
+            "does not keep how a.txt is packed as it was"
+        } else {
+            "does not keep the packed data of a.txt as it was"
+        };
+        assert!(
+            matches!(&error, ArchiveError::InvalidArchive(message) if message.contains(expected)),
+            "{case}: {error:?}"
+        );
+        assert!(!output.exists(), "{case}");
+        assert_eq!(fs::read(&path).unwrap(), bytes, "{case}");
+    }
+}
+
+/// CRC-32 (IEEE), bit by bit: enough for a header.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
 }

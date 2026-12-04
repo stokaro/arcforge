@@ -315,6 +315,12 @@ pub struct EditReport {
     pub entries_retained: usize,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,
+    /// Retained files whose packed data the save copied as it was, without
+    /// decoding it.
+    pub retained_copied: usize,
+    /// Of those, the files nothing checked: the source had no recovery
+    /// record to check them against. Test decodes them.
+    pub retained_unverified: usize,
     /// The source's date or identity changed after it was opened, but its
     /// metadata revision did not, so the save ran against the current file.
     pub source_revalidated: bool,

@@ -2524,6 +2524,24 @@ pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditR
         text.push_str(policy.summary);
         text.push('\n');
     }
+    let files = |count: usize| {
+        if count == 1 {
+            "1 kept file was".to_owned()
+        } else {
+            format!("{count} kept files were")
+        }
+    };
+    if report.retained_unverified > 0 {
+        text.push_str(&format!(
+            "{} copied without decoding, and the archive has no recovery record to check them against; Test checks them.\n",
+            files(report.retained_unverified)
+        ));
+    } else if report.retained_copied > 0 {
+        text.push_str(&format!(
+            "{} copied without decoding; the source's recovery record found no damage.\n",
+            files(report.retained_copied)
+        ));
+    }
     text.push_str(&warning_lines(&report.post_commit_warnings));
     text
 }

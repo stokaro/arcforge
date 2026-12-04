@@ -977,8 +977,20 @@ system, modification time and checksums, keep the archive's version, solid
 mode and recovery record, and hold the planned comment. Every file packed
 again is then decoded and must give the source's size and CRC32, or match the
 source's BLAKE2sp, which rars checks while decoding. A copied file must list
-the source's packed size, method and dictionary as well, and is not decoded:
-its data is the source's, and Test checks it as it checked the source. The stage is published as a ZIP save is, with the
+the source's packed size, method and dictionary as well, keep how its data
+is coded (RAR 5's compression information, including its solid flag and
+algorithm version, or RAR 1.5 to 4's version, method, dictionary and solid
+flags), and hold the source's packed bytes, byte for byte; it is not
+decoded.
+
+Before writing, a save that copies files checks the source against its
+recovery record, if it has one, since the new archive gets a record of its
+own that would otherwise protect damaged bytes. When the record finds
+damage, every file to be copied is decoded from the source and checked; a
+damaged one refuses the save and asks for a repair with the recovery record
+first. Without a recovery record the copied files are not checked, as `rar d`
+does not check them; the save says how many kept files it copied unchecked,
+and Test checks them as it checked the source. The stage is published as a ZIP save is, with the
 same replacement guarantees below: an exclusive hard link for a new file, and
 one atomic rename over a replaced file, which keeps its permissions, extended
 attributes and download mark. The save review and the CLI's `--dry-run` and
