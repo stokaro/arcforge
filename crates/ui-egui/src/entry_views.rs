@@ -375,6 +375,8 @@ impl ArchiveWorkspace {
             row.folder
                 .is_some_and(|index| document.folder_has_subfolders(index)),
         );
+        #[cfg(target_os = "macos")]
+        self.track_quick_look_anchor(entry.filter(|_| icon_name.is_some()), icon, ui);
         let mark = row_mark(document, row, false);
         if let Some(mark) = &mark {
             paint_mark(

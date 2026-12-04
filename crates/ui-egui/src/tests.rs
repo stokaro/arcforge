@@ -4581,10 +4581,10 @@ fn unrelated_outline_disclosure_preserves_primary_selection_and_prepared_preview
             .expect("initial outline rows");
         let mut prepared = preview(selected);
         if selected == 1 {
-            prepared.image = Some(egui::ColorImage::new(
+            prepared.image = Some(Arc::new(egui::ColorImage::new(
                 [1, 1],
                 vec![egui::Color32::from_rgb(28, 100, 180)],
-            ));
+            )));
         }
         let (worker, incoming, _outgoing) = Worker::test_channels();
         let mut workspace = ArchiveWorkspace {
@@ -9030,6 +9030,53 @@ fn portable_inspector_heading_opens_the_preview_window() {
         Some((workspace.generation, entry.id))
     );
     assert!(workspace.native_preview_control().is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn quick_look_uses_the_rendered_png_and_respects_an_explicit_hex_selection() {
+    let fixture = Fixture::new(b"unused.txt");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(8, 8)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let original = stored_zip_entries(&[(b"Pixels.png", png.get_ref())]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+
+    let document = workspace.document.as_ref().unwrap();
+    assert!(quick_look::eligible(
+        &document.properties,
+        document.entry(0).unwrap(),
+        document.snapshot.path()
+    ));
+    let mut entry = document.entry(0).unwrap().clone();
+    let mut properties = document.properties.clone();
+    properties.format = "zip64".into();
+    assert!(quick_look::eligible(&properties, &entry, &fixture.path));
+    let recovery = arcforge_core::archive::temporary::recovery_root().unwrap();
+    assert!(!quick_look::eligible(
+        &properties,
+        &entry,
+        &recovery.join("Copy.zip")
+    ));
+    entry.encrypted = true;
+    assert!(!quick_look::eligible(&properties, &entry, &fixture.path));
+    entry.encrypted = false;
+    properties.header_encrypted = Some(true);
+    assert!(!quick_look::eligible(&properties, &entry, &fixture.path));
+    assert_eq!(
+        workspace.quick_look_raster(0).map(|raster| raster.size),
+        Some([8, 8])
+    );
+    assert!(workspace.quick_look_raster(1).is_none());
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    assert!(workspace.quick_look_raster(0).is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[test]
