@@ -79,6 +79,11 @@ Menu entry points come from the [AppKit menu](../../../../crates/platform-macos/
 | Window caption for the archive, empty workspace, and secondary Settings | V. Native AppKit captions | I. Native Windows caption and integrated menu | V. All three captions on GNOME Shell 46 Wayland, including light workspace and dark Settings. The archive caption handles drag and double-click at 1× | V. KWin 6.3.6 assigns server-side captions. The archive caption handles drag, double-click, and Close at 1× | [Wayland caption captures and reports](../../../../screenshots/wayland-window-captions/README.md) | #334. Verify fractional scale and detached preview captions. |
 | Help, release notes, notices, issue reporting, diagnostics and settings file reveal | Help routes through system application or clipboard | I. Help menu and Shell | I/U. Desktop API handoff | I/U. Desktop API handoff | [Help adapter](../../../../apps/arcforge/src/platform.rs) | #334. Verify paths, no sensitive diagnostics and expected focus. |
 
+Windows Server 2025 x64 and Windows 11 ARM64 reached actual 120 DPI.
+Both passed the dark typography comparison and exceeded the word-width
+tolerance in light appearance. The 192 DPI requirement remains open.
+[125% typography captures and traces](../../../../screenshots/native-type-metrics/README.md#windows-at-a-measured-125-scale)
+
 ## Supplemental Wayland evidence
 
 Standalone Mutter 46.2 on Ubuntu 24.04 x64 and nested Plasma 6.3.6 on Debian 13
