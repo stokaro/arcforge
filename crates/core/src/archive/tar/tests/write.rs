@@ -152,14 +152,26 @@ fn new_archives_in_every_variant_and_compression_read_back() {
         let output = folder.path(&format!("{name}-out"));
         extract_all(&snapshot, &output);
         assert_eq!(tree(&output.join("Field Notes")), tree(source), "{name}");
-        // The exact time is shown when it has a fraction of a second.
+        // The exact time is shown when it has a fraction of a second: the
+        // one the file system kept of the 123,456,789 ns sample() set,
+        // which NTFS rounds to 100 ns.
         let exact = detail(&snapshot, "Field Notes/readings.csv", "Modified (exact)");
         if variant == TarVariant::Pax {
+            let kept = fs::metadata(source.join("readings.csv"))
+                .unwrap()
+                .modified()
+                .unwrap()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos();
+            assert_ne!(kept, 0, "the file system kept no fraction");
+            let fraction = format!(".{kept:09}");
+            let fraction = fraction.trim_end_matches('0');
             assert!(
                 exact
                     .as_deref()
-                    .is_some_and(|time| time.contains(".123456789")),
-                "{name}: {exact:?}"
+                    .is_some_and(|time| time.ends_with(&format!(":20{fraction} UTC"))),
+                "{name}: {exact:?}, expected {fraction}"
             );
         } else {
             assert_eq!(exact, None, "{name}");
