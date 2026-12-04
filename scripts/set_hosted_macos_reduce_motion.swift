@@ -14,22 +14,50 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return value
 }
 
-func toggle(in root: AXUIElement) -> AXUIElement? {
-    var pending = [root]
+func descendants(in root: AXUIElement) -> [AXUIElement] {
+    var pending = (attribute(root, "AXWindows") as? [AXUIElement] ?? []) + [root]
     var visited = Set<AXUIElement>()
+    var result: [AXUIElement] = []
     while let element = pending.popLast(), visited.count < 600 {
         guard visited.insert(element).inserted else { continue }
-        let role = attribute(element, "AXRole") as? String
-        let labels = ["AXTitle", "AXDescription", "AXHelp"].compactMap {
-            attribute(element, $0) as? String
-        }
-        if (role == "AXCheckBox" || role == "AXSwitch" || role == "AXButton"),
-           labels.contains(where: { $0.localizedCaseInsensitiveCompare("Reduce motion") == .orderedSame }) {
-            return element
-        }
+        result.append(element)
         if let children = attribute(element, "AXChildren") as? [AXUIElement] {
             pending.append(contentsOf: children.reversed())
         }
+    }
+    return result
+}
+
+func isToggle(_ element: AXUIElement) -> Bool {
+    let role = attribute(element, "AXRole") as? String
+    return role == "AXCheckBox" || role == "AXSwitch" ||
+        (role == "AXButton" && attribute(element, "AXValue") is NSNumber)
+}
+
+func labels(_ element: AXUIElement) -> [String] {
+    ["AXTitle", "AXDescription", "AXHelp", "AXIdentifier"].compactMap {
+        attribute(element, $0) as? String
+    } + (attribute(element, "AXUserInputLabels") as? [String] ?? [])
+}
+
+func toggle(in root: AXUIElement) -> AXUIElement? {
+    let nodes = descendants(in: root)
+    let describesToggle: (AXUIElement) -> Bool = { element in
+        let names = labels(element) + [attribute(element, "AXValue") as? String ?? ""]
+        return names.contains { value in
+            let normalized = value.lowercased().filter(\.isLetter)
+            return normalized.hasSuffix("reducemotion")
+        }
+    }
+    if let named = nodes.first(where: { isToggle($0) && describesToggle($0) }) {
+        return named
+    }
+    for label in nodes where describesToggle(label) {
+        guard let parent = attribute(label, "AXParent"), CFGetTypeID(parent) == AXUIElementGetTypeID() else {
+            continue
+        }
+        let nearby = descendants(in: parent as! AXUIElement).filter(isToggle)
+        if nearby.count == 1 { return nearby[0] }
     }
     return nil
 }
@@ -87,6 +115,16 @@ for anchor in ["Display", "Motion"] {
         settings.hide()
         print(requested)
         exit(EXIT_SUCCESS)
+    }
+    if let app = NSRunningApplication.runningApplications(withBundleIdentifier: settingsBundle).first {
+        let target = AXUIElementCreateApplication(app.processIdentifier)
+        let nodes = descendants(in: target)
+        let controls = nodes.compactMap { element -> String? in
+            let names = labels(element)
+            guard !names.isEmpty || isToggle(element) else { return nil }
+            return "\(attribute(element, "AXRole") as? String ?? "") \(names.joined(separator: " / "))"
+        }
+        print("Settings after \(anchor) request: \(controls.prefix(120).joined(separator: "\n"))")
     }
 }
 throw MotionError(description: "Reduce Motion did not appear in the Accessibility Display or Motion pane.")
