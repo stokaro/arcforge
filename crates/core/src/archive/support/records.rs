@@ -470,9 +470,9 @@ const ZIP_FEATURES: &[FeatureRecord] = &[
     ),
     feature(
         F::Volumes,
-        S::Unsupported,
-        &[],
-        "A split ZIP (name.z01, name.z02, … name.zip) is refused and never treated as one file: ArcForge has no split-ZIP reader that passes layout tests, and it never takes ZIP64 or concatenated archives for one. A byte split of a ZIP (name.zip.001, …) opens as the joined ZIP (#84).",
+        S::Planned,
+        &[491],
+        "Reading a split ZIP (name.z01, name.z02, … name.zip) is #491. Until a reader passes the layout tests, each of its files, and its files joined, is refused as a split ZIP with that reason (exit code 7), found by the first file's spanning signature, an end record or ZIP64 locator naming another disk, or a .zNN name; a ZIP64 archive is read as one file, and two ZIPs end to end are refused as damaged, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).",
     ),
     FeatureRecord {
         feature: F::Comments,
@@ -1008,9 +1008,9 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
             feature(
                 F::Volumes,
-                S::Planned,
-                &[84],
-                "7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …); the shared split reader opens those from any part as the joined 7z (#84). Writing volumes is not offered yet.",
+                S::Unsupported,
+                &[],
+                "The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `arcforge-cli split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes (see the 7z-volumes-sfx record).",
             ),
             feature(
                 F::Comments,
@@ -1038,8 +1038,8 @@ pub const RECORDS: &[FormatRecord] = &[
         "Writing 7z volumes and self-extracting archives",
         4,
         &["7z.001", "7z sfx"],
-        &[84, 120],
-        "A 7z split into volumes already opens (see the 7z record); writing one is not offered. Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled.",
+        &[78, 120],
+        "A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes (#78). Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled.",
     ),
     tar!(
         TarVariant::Ustar,
@@ -1261,8 +1261,8 @@ pub const RECORDS: &[FormatRecord] = &[
             feature(
                 F::Volumes,
                 S::Partial,
-                &[84],
-                "A volume set, name.part1.rar, name.part2.rar, … or name.rar, name.r00, name.r01, … with a self-extracting first volume or not, opens from any of its volumes. The other volumes are found by name in the opened file's folder; a missing one is named, and nothing else is searched. Each volume is checked before anything is decoded: its recorded number must follow the one before, its kind of set must match, a member it continues must be the one the volume before ended with, and it must not be cut short; the volume that fails is named. A volume that is elsewhere or named otherwise can be chosen: Choose File… in the alert opens the platform's open panel, and the CLI takes `--sidecar NAME=PATH`; a missing part exits 17 and a refused one, such as a link, exits 18. Files split across volumes, encrypted and solid sets preview, test and extract; Info lists the volumes and says which hold each file. A volume set is read only: editing and Save As are turned off. A volume set stored inside another archive is not opened. Recovery volumes (.rev) are not used: a missing volume is not rebuilt from them, and a .rev file does not open. New Archive and `create --volume-size` write volume sets.",
+                &[83],
+                "A volume set, name.part1.rar, name.part2.rar, … or name.rar, name.r00, name.r01, … with a self-extracting first volume or not, opens from any of its volumes. The other volumes are found by name in the opened file's folder; a missing one is named, and nothing else is searched. Each volume is checked before anything is decoded: its recorded number must follow the one before, its kind of set must match, a member it continues must be the one the volume before ended with, and it must not be cut short; the volume that fails is named. A volume that is elsewhere or named otherwise can be chosen: Choose File… in the alert opens the platform's open panel, and the CLI takes `--sidecar NAME=PATH`; a missing part exits 17 and a refused one, such as a link, exits 18. Files split across volumes, encrypted and solid sets preview, test and extract; Info lists the volumes and says which hold each file. A volume set is read only: editing and Save As are turned off. A volume inside another archive is refused with that reason: a set opens only from its own files in a folder. A recovery volume (.rev), RAR 3 or RAR 5, is refused as one when opened, and a missing volume is named even with recovery volumes beside it: rebuilding a volume from them is #83. Each of these refusals exits 7 in the CLI. New Archive and `create --volume-size` write volume sets.",
             ),
             feature(
                 F::Comments,
@@ -1278,8 +1278,8 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         codecs: RAR_CODECS,
-        pending: &[83, 84, 49],
-        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Reading and writing encrypted archives with a session password; remembered passwords and editing encrypted archives are #49, volumes #84, repair #83.",
+        pending: &[83, 49],
+        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Reading and writing encrypted archives with a session password, and reading and writing volume sets (#84); remembered passwords and editing encrypted archives are #49, repair and rebuilding volumes from recovery volumes #83.",
     },
     pending(
         "ar",
@@ -1334,7 +1334,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "WIM, split WIM and ESD",
         10,
         &["swm", "esd"],
-        &[87, 84],
+        &[87],
         "Per-image, per-codec and preservation evidence.",
     ),
     pending(
@@ -1355,11 +1355,11 @@ pub const RECORDS: &[FormatRecord] = &[
     ),
     pending(
         "split-volumes",
-        "Byte splits and archive volumes",
+        "Split ZIP, split WIM and cabinet sets",
         12,
-        &["001"],
-        &[84],
-        "Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or duplicated parts of the right length are found only by the archive they make. A genuine split ZIP stays unavailable, and nothing takes ZIP64 or concatenation for one; 7z volumes are byte splits of a 7z archive, which ArcForge does not read yet. RAR volume sets are part of the RAR record.",
+        &["z01"],
+        &[491, 87, 86],
+        "Native layouts of several files that ArcForge does not read yet: a split ZIP (name.z01, name.z02, … name.zip, #491), a split WIM (name.swm, name2.swm, …, #87) and a cabinet set (#86). Each file of a split ZIP, and its files joined, is refused as a split ZIP with that reason (exit code 7); ZIP64 and two ZIPs end to end are never taken for one. The other layouts of this row ship (#84): RAR volume sets are part of the RAR record, and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
     ),
     pending(
         "pe",

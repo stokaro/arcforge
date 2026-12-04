@@ -20,6 +20,7 @@ use super::*;
 
 mod add_files;
 mod archive_comment;
+mod byte_splits;
 mod container;
 mod copies;
 mod creation;

@@ -360,7 +360,7 @@ fn the_solid_prefix_is_reported_and_counted_as_discarded() {
 }
 
 /// A 7z of `entries`, solid with LZMA2, as the bundled writer makes it.
-fn sevenz_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+pub(super) fn sevenz_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
     let files = entries
         .iter()
