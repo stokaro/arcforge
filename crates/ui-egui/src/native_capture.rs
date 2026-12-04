@@ -181,6 +181,7 @@ pub enum Scene {
 
 impl Scene {
     pub const ALL: &'static [Self] = &[
+        Self::Image,
         Self::Text,
         Self::CompactToolbar,
         Self::ZoomedWorkspace,
@@ -191,7 +192,6 @@ impl Scene {
         Self::RenameEditor,
         Self::StagedRename,
         Self::OpenFile,
-        Self::Image,
         Self::StagedDelete,
         Self::DiscardPrompt,
         #[cfg(target_os = "macos")]
