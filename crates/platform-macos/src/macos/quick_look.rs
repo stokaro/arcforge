@@ -25,6 +25,10 @@ unsafe extern "C" {}
 // Public QuickLookUI protocols from the macOS SDK. These narrow bindings
 // keep all framework types inside the platform adapter.
 extern_protocol!(
+    #[allow(
+        clippy::missing_safety_doc,
+        reason = "objc2's protocol macro obscures the documented safety contract"
+    )]
     /// # Safety
     /// Implement the required QuickLookUI item URL selector on the main thread.
     unsafe trait QLPreviewItem: NSObjectProtocol + MainThreadOnly {
@@ -40,6 +44,10 @@ extern_protocol!(
 );
 
 extern_protocol!(
+    #[allow(
+        clippy::missing_safety_doc,
+        reason = "objc2's protocol macro obscures the documented safety contract"
+    )]
     /// # Safety
     /// Supply the item count and the corresponding retained preview items to Quick Look.
     unsafe trait QLPreviewPanelDataSource: NSObjectProtocol + MainThreadOnly {
@@ -54,6 +62,10 @@ extern_protocol!(
 );
 
 extern_protocol!(
+    #[allow(
+        clippy::missing_safety_doc,
+        reason = "objc2's protocol macro obscures the documented safety contract"
+    )]
     /// # Safety
     /// Implement the SDK callback signatures for an AppKit Quick Look panel.
     unsafe trait QLPreviewPanelDelegate: NSWindowDelegate {
