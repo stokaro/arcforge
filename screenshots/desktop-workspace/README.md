@@ -5,6 +5,7 @@
 The [native rectangle selection captures](../desktop-marquee/README.md) exercise X11 pointer input, selection across multiple viewports, and release outside the window.
 
 The [GNOME and Plasma Wayland layout replay](wayland-layout.md) records empty startup, the image inspector, and compact column coverage.
+The [Windows 11 ARM64 layout replay](windows-11-layout.md) records the same states in both appearances with the native window frame.
 
 ## Reproduction
 
@@ -83,7 +84,7 @@ The file drag uses the capture driver's in-process pointer events. Full OS point
 
 [Title and text preview](windows-11-arm64/01-title-and-preview-client.png) is the `01-text-preview` renderer image on Windows 11 build 26200.9974. It measures 1024 × 799 pixels at 1× in the light appearance. The File through Help headings fit on the left, the document title is centered, and the command strip retains both pane toggles. The inspector shows the selected file and its open-window action. The Segoe UI menus, table text and inspector labels are readable. The column sizing abbreviates the name of the longer Markdown file.
 
-This image shows the client area. The composed capture failed to find a stable foreground frame with verified caption bounds. The next scene failed because the standard inner-size command added a 31-pixel caption offset to the 900-point-wide window. `9c7990a` sizes the extended client by its measured frame and makes the capture use a window that fits the hosted desktop. Native caption rendering and interaction need a successful run after that change.
+This earlier image shows the client area. Its composed capture failed to find a stable foreground frame with verified caption bounds. The subsequent [Windows 11 layout replay](windows-11-layout.md) shows the whole frame at normal and compact widths in both appearances.
 
 PNG SHA-256 `4e8a9a0e58e8c0bd3d5e4c033cfacdcef9dc43841b828f21c74cfb4f56351780`.
 

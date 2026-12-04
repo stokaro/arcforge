@@ -16,7 +16,7 @@ Both use a 1440 × 900 Wayland output at 1×. The complete 1600 × 1000 captures
 - All five default columns are visible at the normal width. On Plasma, real horizontal wheel input in the compact Outline reveals Size, Kind, and Ratio while keeping the selection and image in the Inspector.
 - The fixture is byte-identical in the completed runs. The traces identify keyboard focus in the tested ArcForge windows and server-side decoration in KWin.
 
-Plasma passed all four layout scenes and both compact column checks. GNOME passed the normal-width scenes and rendered the compact light workspace. The nested Mutter session omitted wheel events from the outer X11 replay, so the compact column reachability check remains open on GNOME. The compact dark GNOME scene, Windows 11, macOS, the full command inventory at compact width, and nondefault display scales still need checks. [Tracking issue #475](https://github.com/stokaro/arcforge/issues/475)
+Plasma passed all four layout scenes and both compact column checks. GNOME passed the normal-width scenes and rendered the compact light workspace. The nested Mutter session omitted wheel events from the outer X11 replay, so the compact column reachability check remains open on GNOME. The compact dark GNOME scene, macOS, the full command inventory at compact width, and nondefault display scales still need checks. [Tracking issue #475](https://github.com/stokaro/arcforge/issues/475)
 
 ## Replay
 
