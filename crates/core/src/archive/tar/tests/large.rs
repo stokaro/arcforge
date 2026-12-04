@@ -170,6 +170,37 @@ fn a_spilled_listing_previews_and_extracts_raw_and_compressed() {
     }
 }
 
+/// A process ending on a signal removes the private copies it holds, and
+/// with them a spilled index's folder, so the CLI can then remove its
+/// session folder too.
+#[test]
+fn a_spilled_index_is_removed_with_the_private_copies() {
+    let _guard = Spilling::at(2048);
+    let folder = Folder::new();
+    let path = folder.write("many.tar", &many_files(200));
+    let snapshot = open(&path).unwrap();
+    let spill = last_spill_folder_for_tests().expect("the index moved to a file");
+    assert!(
+        super::super::super::source::remove_listed_at(&spill),
+        "the index folder was not listed"
+    );
+    // Unix removes the folder at once, and the document reads its index
+    // through the open handle. Windows keeps a folder whose file is open,
+    // and offers it after the process ends.
+    if cfg!(unix) {
+        assert!(!spill.exists(), "the index folder was left");
+        let last = snapshot.entries.last().unwrap();
+        let preview = preview_entry(
+            &snapshot,
+            last.id,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(preview.bytes, b"content of file 199\n");
+    }
+}
+
 #[test]
 fn opening_reports_progress_and_stops_when_canceled() {
     let bytes = gzip(&many_files(3000));

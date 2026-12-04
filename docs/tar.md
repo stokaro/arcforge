@@ -60,14 +60,16 @@ What stays bounded:
 
 - one interpreted PAX value or GNU long name: 16 MiB;
 - a sparse map of any length: past 4096 segments the map moves to a file in
-  the same private folder as the member index, checked against the
-  free-space reserve as it grows;
+  a private folder of its own, kept like the member index's below and
+  checked against the free-space reserve as it grows;
 - the stream decoder's window or dictionary: 256 MiB, as for any stream;
 - the member index in memory: past 64 MiB of member records, the records
   move to a file in a private folder of the process's ArcForge session, the
   recovery root that also holds temporary copies ([temporary work](architecture.md#temporary-work-and-crash-recovery)).
   The file is unlinked as soon as it is created on Unix and deleted when it
-  is closed on Windows; the folder goes with the document. After a crash
+  is closed on Windows; the folder goes with the document. It is listed
+  with the private copies, so the CLI removes it when Ctrl-C or SIGTERM
+  ends it, before it removes its session folder. After a crash
   only the folder can remain, and the next start's scan offers to delete
   it. Only the place of each record stays in memory. Writing it stops
   before it would use the volume's free-space reserve (256 MiB, or a

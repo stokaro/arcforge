@@ -17,7 +17,8 @@ use std::sync::{Mutex, PoisonError};
 
 use super::super::ArchiveError;
 use super::super::free_space::{check_needed, volume_space};
-use super::super::temporary::{PrivateFolder, Sensitivity, process_session};
+use super::super::source::ListedFolder;
+use super::super::temporary::{PrivateFolder, Sensitivity};
 use super::header::HeaderFormat;
 use super::parse::{Member, Role};
 
@@ -97,7 +98,7 @@ struct Spill {
     /// Declared after the file handles, so they close before the folder is
     /// removed: Windows deletes the file when its last handle closes and
     /// refuses to remove a folder that still holds it.
-    _folder: PrivateFolder,
+    _folder: ListedFolder,
 }
 
 /// Every member of a listing, in archive order.
@@ -233,15 +234,11 @@ fn index_damaged() -> ArchiveError {
 
 /// A new private folder of the process's session for `purpose`, with one
 /// file in it, checked against the volume's free-space reserve. A TAR has
-/// no encryption, so the folder holds nothing decrypted.
-pub(super) fn spill_file(purpose: &str) -> Result<(PrivateFolder, File), ArchiveError> {
-    let session = process_session().map_err(|error| {
-        ArchiveError::Io(format!(
-            "could not start the private temporary folder for the TAR {purpose}: {error}"
-        ))
-    })?;
-    let folder = session.private_folder(purpose, Sensitivity::Ordinary)?;
-    let file = private_file(&folder)?;
+/// no encryption, so the folder holds nothing decrypted. The folder is
+/// listed with the private copies, so a CLI interrupted by a signal removes
+/// it before it removes its session folder.
+pub(super) fn spill_file(purpose: &str) -> Result<(ListedFolder, File), ArchiveError> {
+    let (folder, file) = ListedFolder::create(purpose, Sensitivity::Ordinary, private_file)?;
     check_needed(volume_space(&file), SPACE_CHECK)?;
     Ok((folder, file))
 }
@@ -283,7 +280,7 @@ impl Spill {
 /// The file in `folder`, which only this user can reach. It is
 /// unlinked at once on Unix, so only the open handle keeps it, and opened
 /// for deletion on close and without sharing on Windows.
-fn private_file(folder: &PrivateFolder) -> Result<File, ArchiveError> {
+fn private_file(folder: &PrivateFolder) -> std::io::Result<File> {
     let path = folder.path().join("data");
     let mut options = OpenOptions::new();
     options.read(true).write(true).create_new(true);

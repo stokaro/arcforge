@@ -49,8 +49,8 @@ use super::super::provider::{
     carry_file_metadata, review_id, verify_reviewed_stage,
 };
 use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
+use super::super::source::ListedFolder;
 use super::super::stream::{GzipHeader, StreamFormat, StreamWriteOptions};
-use super::super::temporary::PrivateFolder;
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
     EntryId, FilenameChoice, FilenamePolicy, Publication, ReviewRewrite, RewriteMetadataPreview,
@@ -1103,7 +1103,7 @@ enum Records {
     File {
         file: BufWriter<File>,
         length: u64,
-        _folder: PrivateFolder,
+        _folder: ListedFolder,
     },
 }
 

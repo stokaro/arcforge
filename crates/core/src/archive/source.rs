@@ -997,6 +997,11 @@ impl ListedFolder {
             made,
         ))
     }
+
+    #[cfg(test)]
+    pub(in crate::archive) fn path(&self) -> &Path {
+        &self.path
+    }
 }
 
 impl Drop for ListedFolder {

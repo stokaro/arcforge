@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::super::ArchiveError;
 use super::super::free_space::{check_needed, volume_space};
-use super::super::temporary::PrivateFolder;
+use super::super::source::ListedFolder;
 use super::index::{SPACE_CHECK, spill_file};
 
 /// Segments a map keeps in memory before it moves to the map file.
@@ -71,7 +71,7 @@ struct Store {
     writer: BufWriter<File>,
     length: u64,
     unchecked: u64,
-    _folder: PrivateFolder,
+    _folder: ListedFolder,
 }
 
 /// The file the large maps of one listing move to, created when the first
