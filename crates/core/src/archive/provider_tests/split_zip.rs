@@ -193,6 +193,135 @@ fn an_end_record_or_zip64_locator_naming_another_disk_is_refused_as_a_split_zip(
     }
 }
 
+/// A ZIP64 archive whose locator counts no disks, as some writers store
+/// it, is one file, and it opens as in Python's zipfile and 7-Zip.
+#[test]
+fn a_zip64_locator_that_counts_no_disks_is_one_file() {
+    let zip64 = zip64_fixture();
+    let locator = zip64.eocd_offset - 20;
+    let mut bytes = zip64.bytes;
+    bytes[locator + 16..locator + 20].copy_from_slice(&0_u32.to_le_bytes());
+    let archive = TempArchive::new(&bytes);
+    let snapshot = archive.open();
+    assert_eq!(snapshot.entries.len(), 1);
+    assert_eq!(preview(&snapshot, 0).bytes, b"small ZIP64 payload");
+}
+
+/// In the end records of a ZIP of one file, a placeholder or damage where
+/// a disk number belongs, and an entry count on this disk that differs
+/// from the total, are damage: the open says the ZIP is damaged and offers
+/// Scan for Entries, which lists the entry. Only a number that names
+/// another disk makes a file part of a split ZIP.
+#[test]
+fn damaged_disk_fields_or_entry_counts_are_damage_that_the_scan_reads_past() {
+    let plain = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    let zip64 = zip64_fixture();
+    let locator = zip64.eocd_offset - 20;
+    let record = locator - 56;
+    let patched = |fixture: &ZipFixture, at: usize, value: &[u8]| {
+        let mut bytes = fixture.bytes.clone();
+        bytes[at..at + value.len()].copy_from_slice(value);
+        bytes
+    };
+    let cases = [
+        (
+            "this disk is a placeholder without ZIP64",
+            patched(&plain, plain.eocd_offset + 4, &u16::MAX.to_le_bytes()),
+        ),
+        (
+            "the directory's disk is a placeholder without ZIP64",
+            patched(&plain, plain.eocd_offset + 6, &u16::MAX.to_le_bytes()),
+        ),
+        (
+            "the entries on this disk differ from the total",
+            patched(&plain, plain.eocd_offset + 8, &2_u16.to_le_bytes()),
+        ),
+        (
+            "the ZIP64 locator's disk is damaged",
+            patched(&zip64, locator + 4, &u32::MAX.to_le_bytes()),
+        ),
+        (
+            "the ZIP64 locator's count of disks is damaged",
+            patched(&zip64, locator + 16, &u32::MAX.to_le_bytes()),
+        ),
+        (
+            "the ZIP64 record's disk is damaged",
+            patched(&zip64, record + 16, &u32::MAX.to_le_bytes()),
+        ),
+        (
+            "the ZIP64 record's directory disk is damaged",
+            patched(&zip64, record + 20, &0xFFFF_u32.to_le_bytes()),
+        ),
+        (
+            "the ZIP64 entries on this disk differ from the total",
+            patched(&zip64, record + 24, &2_u64.to_le_bytes()),
+        ),
+    ];
+    for (case, bytes) in cases {
+        let archive = TempArchive::new(&bytes);
+        match open_with_limits(&archive.path, &ArchiveLimits::default()) {
+            Err(ArchiveError::InvalidArchive(_)) => {}
+            other => panic!("{case}: {:?}", other.map(|snapshot| snapshot.entries.len())),
+        }
+        let failure = diagnose(&archive.path);
+        assert!(
+            matches!(failure, OpenFailure::Damaged { .. }),
+            "{case}: {failure:?}"
+        );
+        assert!(failure.can_scan(), "{case}");
+        assert_eq!(failure.exit_code(), 9, "{case}");
+        let scanned = scan(&archive.path).unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert_eq!(scanned.entries.len(), 1, "{case}");
+    }
+}
+
+/// A ZIP of one file that starts with the spanning signature and whose end
+/// record names only its own disk is not a split ZIP. As any ZIP with
+/// bytes before its first entry, it is reported damaged with Scan for
+/// Entries offered, and the scan reads its entry after the signature;
+/// 7-Zip reads the four bytes as a stub. Without an end record, a file that starts so is a
+/// split ZIP's first file.
+#[test]
+fn a_zip_that_starts_with_the_spanning_signature_and_names_one_disk_is_not_split() {
+    let (name, data) = (b"notes.txt".as_slice(), b"calm water".as_slice());
+    let mut bytes = b"PK\x07\x08".to_vec();
+    let offset = u32_len(&bytes);
+    bytes.extend(local_header(name, data));
+    bytes.extend_from_slice(data);
+    let directory = central_record(name, data, 0, offset);
+    let directory_offset = u32_len(&bytes);
+    bytes.extend_from_slice(&directory);
+    push32(&mut bytes, 0x0605_4b50);
+    push16(&mut bytes, 0);
+    push16(&mut bytes, 0);
+    push16(&mut bytes, 1);
+    push16(&mut bytes, 1);
+    push32(&mut bytes, u32_len(&directory));
+    push32(&mut bytes, directory_offset);
+    push16(&mut bytes, 0);
+    let archive = TempArchive::new(&bytes);
+    let failure = diagnose(&archive.path);
+    assert_eq!(
+        failure,
+        OpenFailure::Damaged {
+            problem: "self-extracting or prefixed ZIP archives".into()
+        }
+    );
+    assert!(failure.can_scan());
+    assert_eq!(failure.exit_code(), 9);
+    let scanned = scan(&archive.path).unwrap();
+    assert_eq!(scanned.entries.len(), 1);
+    assert_eq!(scanned.entries[0].name.display, "notes.txt");
+    assert_eq!(preview(&scanned, 0).bytes, data);
+
+    let first = TempArchive::new(&bytes[..bytes.len() - 22]);
+    refused_as_split_zip(&first.path);
+    assert!(matches!(
+        scan(&first.path),
+        Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip))
+    ));
+}
+
 /// Two ZIPs end to end are not a split ZIP: the end record of the second
 /// names the first disk, and its directory is not where it says. The file
 /// is refused as damaged, with that reason, and the entries of neither are

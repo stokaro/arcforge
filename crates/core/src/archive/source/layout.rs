@@ -16,7 +16,7 @@ pub(in crate::archive) const SPANNING_SIGNATURE: &[u8; 4] = b"PK\x07\x08";
 /// The start of a RAR 5 recovery volume.
 const RAR5_RECOVERY_SIGNATURE: &[u8; 8] = b"Rar!\x1aRev";
 /// A ZIP end record is in the last 22 bytes plus at most a 64 KiB comment.
-const ZIP_TAIL: u64 = 22 + u16::MAX as u64;
+pub(in crate::archive) const ZIP_TAIL: u64 = 22 + u16::MAX as u64;
 
 /// The layout of `source`, named `name`, which no format claims: a split
 /// ZIP's file or a RAR recovery volume, or `None`. Reads its first bytes
@@ -30,9 +30,6 @@ pub(in crate::archive) fn recognize(
     let mut cursor = SourceCursor::new(Arc::clone(source), budget);
     let mut head = vec![0; usize::try_from(length.min(8)).unwrap_or(8)];
     cursor.read_exact(&mut head)?;
-    if head.starts_with(SPANNING_SIGNATURE) {
-        return Ok(Some(UnsupportedLayout::SplitZip));
-    }
     if head == RAR5_RECOVERY_SIGNATURE {
         return Ok(Some(UnsupportedLayout::RarRecoveryVolume));
     }
@@ -41,7 +38,7 @@ pub(in crate::archive) fn recognize(
     let mut tail = vec![0; usize::try_from(tail_length).unwrap_or(0)];
     cursor.seek(SeekFrom::Start(length - tail_length))?;
     cursor.read_exact(&mut tail)?;
-    if names_another_disk(&tail) {
+    if split_zip(&head, &tail) {
         return Ok(Some(UnsupportedLayout::SplitZip));
     }
     let extension = name
@@ -60,28 +57,60 @@ pub(in crate::archive) fn recognize(
     Ok(None)
 }
 
-/// Whether `tail`, the end of a file, ends with a ZIP end record that
-/// names a disk other than the first, itself or through its ZIP64
-/// locator: the last file of a split ZIP, or its files joined.
-pub(in crate::archive) fn names_another_disk(tail: &[u8]) -> bool {
-    let Some(end) = tail.len().checked_sub(22).and_then(|last| {
+/// Whether a file that starts with `head` and ends with `tail` is a file
+/// of a split ZIP: its end record names another disk, or it starts with
+/// the spanning signature and no end record ends it, as a split ZIP's first
+/// file does. A file that starts so and ends with an end record naming
+/// only its own disk is a ZIP of one file, which 7-Zip opens too.
+pub(in crate::archive) fn split_zip(head: &[u8], tail: &[u8]) -> bool {
+    match end_record(tail) {
+        Some(end) => names_another_disk_at(tail, end),
+        None => head.starts_with(SPANNING_SIGNATURE),
+    }
+}
+
+/// Where the ZIP end record that ends `tail`, the end of a file, starts.
+fn end_record(tail: &[u8]) -> Option<usize> {
+    tail.len().checked_sub(22).and_then(|last| {
         (0..=last).rev().find(|&at| {
             tail[at..at + 4] == *b"PK\x05\x06"
                 && at + 22 + usize::from(u16_at(tail, at + 20)) == tail.len()
         })
-    }) else {
-        return false;
-    };
-    let this_disk = u16_at(tail, end + 4);
-    let directory_disk = u16_at(tail, end + 6);
-    if !matches!(this_disk, 0 | u16::MAX) || !matches!(directory_disk, 0 | u16::MAX) {
-        return true;
-    }
-    // A ZIP64 locator: the disk with the ZIP64 end record, and how many
-    // disks there are.
-    end >= 20
-        && tail[end - 20..end - 16] == *b"PK\x06\x07"
-        && (u32_at(tail, end - 16) != 0 || u32_at(tail, end - 4) > 1)
+    })
+}
+
+/// Whether `tail`, the end of a file, ends with a ZIP end record that
+/// names a disk other than the first, itself or through its ZIP64
+/// locator: the last file of a split ZIP, or its files joined.
+#[cfg(test)]
+fn names_another_disk(tail: &[u8]) -> bool {
+    end_record(tail).is_some_and(|end| names_another_disk_at(tail, end))
+}
+
+/// Whether the end record at `end` of `tail` names another disk.
+fn names_another_disk_at(tail: &[u8], end: usize) -> bool {
+    another_disk(u16_at(tail, end + 4).into())
+        || another_disk(u16_at(tail, end + 6).into())
+        || (end >= 20
+            && tail[end - 20..end - 16] == *b"PK\x06\x07"
+            && locator_names_another_disk(&tail[end - 20..end]))
+}
+
+/// Whether a disk number of a ZIP end record names a disk other than the
+/// file's own. 0 is the file's own disk. 0xFFFF stands for a value in the
+/// ZIP64 end record, and in a ZIP64 field it, or 0xFFFFFFFF, is damage:
+/// neither makes the file part of a split ZIP.
+pub(in crate::archive) fn another_disk(number: u32) -> bool {
+    !matches!(number, 0 | 0xFFFF | u32::MAX)
+}
+
+/// Whether a ZIP64 end-of-central-directory locator names another disk:
+/// as the one with the ZIP64 end record, or with more than one disk in
+/// all. A total of 0 disks, which some writers store and Python's zipfile
+/// and 7-Zip accept, is one file.
+pub(in crate::archive) fn locator_names_another_disk(locator: &[u8]) -> bool {
+    let disks = u32_at(locator, 16);
+    another_disk(u32_at(locator, 4)) || (disks > 1 && another_disk(disks))
 }
 
 /// Whether `tail` ends as a RAR 3 recovery volume does: the count of data
@@ -149,6 +178,10 @@ mod tests {
             bytes
         };
         assert!(!names_another_disk(&locator(0, 1)));
+        assert!(!names_another_disk(&locator(0, 0)));
+        // Placeholders where a disk number belongs are damage, not disks.
+        assert!(!names_another_disk(&locator(u32::MAX, 0xFFFF)));
+        assert!(!names_another_disk(&end_record(0xFFFF, 0)));
         assert!(names_another_disk(&locator(0, 3)));
         assert!(names_another_disk(&locator(2, 3)));
         // A comment that does not end the file leaves no end record.
@@ -156,6 +189,16 @@ mod tests {
         trailing.push(0);
         assert!(!names_another_disk(&trailing));
         assert!(!names_another_disk(b"PK\x05\x06"));
+    }
+
+    #[test]
+    fn the_spanning_signature_marks_a_split_zip_only_without_an_end_record_of_one_disk() {
+        let marked = |tail: &[u8]| split_zip(SPANNING_SIGNATURE, tail);
+        assert!(marked(b"local headers, and no end record"));
+        assert!(marked(&end_record(2, 2)));
+        assert!(!marked(&end_record(0, 0)));
+        assert!(!split_zip(b"PK\x03\x04", b"no end record"));
+        assert!(split_zip(b"PK\x03\x04", &end_record(1, 0)));
     }
 
     #[test]

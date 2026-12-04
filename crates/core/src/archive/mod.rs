@@ -704,8 +704,9 @@ impl CancellationToken {
 #[serde(rename_all = "snake_case")]
 pub enum UnsupportedLayout {
     /// A file of a split ZIP, name.z01, name.z02, … name.zip: it starts
-    /// with the spanning signature, its end record or ZIP64 locator names
-    /// another disk, or nothing else claims a file named name.zNN (#491).
+    /// with the spanning signature and has no end record, its end record
+    /// or ZIP64 locator names another disk, or nothing else claims a file
+    /// named name.zNN (#491).
     SplitZip,
     /// A RAR recovery volume (.rev), which RAR uses to rebuild a volume
     /// of its set and which holds no files of its own (#83).

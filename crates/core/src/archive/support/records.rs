@@ -472,7 +472,7 @@ const ZIP_FEATURES: &[FeatureRecord] = &[
         F::Volumes,
         S::Planned,
         &[491],
-        "Reading a split ZIP (name.z01, name.z02, … name.zip) is #491. Until a reader passes the layout tests, each of its files, and its files joined, is refused as a split ZIP with that reason (exit code 7), found by the first file's spanning signature, an end record or ZIP64 locator naming another disk, or a .zNN name; a ZIP64 archive is read as one file, and two ZIPs end to end are refused as damaged, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).",
+        "Reading a split ZIP (name.z01, name.z02, … name.zip) is #491. Until a reader passes the layout tests, each of its files, and its files joined, is refused as a split ZIP with that reason (exit code 7), found by the first file's spanning signature without an end record, an end record or ZIP64 locator naming another disk, or a .zNN name; a ZIP64 archive, whose locator may count 0 or 1 disks, is read as one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).",
     ),
     FeatureRecord {
         feature: F::Comments,

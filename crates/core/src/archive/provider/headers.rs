@@ -1,3 +1,4 @@
+use super::super::source::layout;
 use super::super::{ArchiveError, ArchiveLimits, UnsupportedLayout};
 use super::io::BudgetReader;
 use sha2::{Digest, Sha256};
@@ -148,16 +149,10 @@ pub(super) fn preflight(
     limits: &ArchiveLimits,
 ) -> Result<Footer, ArchiveError> {
     reader.check()?;
-    // The first file of a split ZIP starts with the spanning signature;
-    // its entries continue in files this one does not hold.
-    if file_len >= 4 {
-        let mut signature = [0; 4];
-        reader.read_at(0, &mut signature)?;
-        if signature == *super::super::source::layout::SPANNING_SIGNATURE {
+    if file_len < 22 {
+        if starts_spanned(reader, file_len)? {
             return split_zip();
         }
-    }
-    if file_len < 22 {
         return invalid("missing end-of-central-directory record");
     }
     let tail_len = usize::try_from(file_len.min(22 + u64::from(u16::MAX)))
@@ -165,17 +160,20 @@ pub(super) fn preflight(
     let tail_start = file_len - tail_len as u64;
     let mut tail = vec![0; tail_len];
     reader.read_at(tail_start, &mut tail)?;
-    let end = (0..=tail_len - 22)
-        .rev()
-        .find(|&position| {
-            tail[position..position + 4] == *b"PK\x05\x06"
-                && position + 22 + usize::from(u16_at(&tail, position + 20)) == tail_len
-        })
-        .ok_or_else(|| {
-            ArchiveError::Unsupported(
-                "requires a ZIP EOCD ending at EOF; trailing data is not supported".into(),
-            )
-        })?;
+    let Some(end) = (0..=tail_len - 22).rev().find(|&position| {
+        tail[position..position + 4] == *b"PK\x05\x06"
+            && position + 22 + usize::from(u16_at(&tail, position + 20)) == tail_len
+    }) else {
+        // The first file of a split ZIP starts with the spanning signature,
+        // and the end record is in its last file. A file that starts so and
+        // has an end record of its own names its disks there.
+        if starts_spanned(reader, file_len)? {
+            return split_zip();
+        }
+        return Err(ArchiveError::Unsupported(
+            "requires a ZIP EOCD ending at EOF; trailing data is not supported".into(),
+        ));
+    };
     let eocd = &tail[end..end + 22];
     let eocd_offset = tail_start + end as u64;
     let count32 = u16_at(eocd, 10);
@@ -194,8 +192,11 @@ pub(super) fn preflight(
     };
     let (directory_offset, directory_size, count, footer_start, has_zip64_extension) = if has_zip64
     {
-        if u32_at(&locator, 4) != 0 || u32_at(&locator, 16) != 1 {
+        if layout::locator_names_another_disk(&locator) {
             return split_zip();
+        }
+        if u32_at(&locator, 4) != 0 || u32_at(&locator, 16) > 1 {
+            return invalid("ZIP64 locator disk fields are damaged");
         }
         let zip64_offset = u64_at(&locator, 8);
         checked_end(zip64_offset, 56, eocd_offset - 20, "ZIP64 end record")?;
@@ -220,13 +221,21 @@ pub(super) fn preflight(
         if record_end != eocd_offset - 20 {
             return unsupported("noncontiguous ZIP64 end record and locator");
         }
-        if u32_at(&fixed, 16) != 0
-            || u32_at(&fixed, 20) != 0
-            || u64_at(&fixed, 24) != u64_at(&fixed, 32)
-            || !matches!(u16_at(eocd, 4), 0 | u16::MAX)
-            || !matches!(u16_at(eocd, 6), 0 | u16::MAX)
+        let (this_disk, directory_disk) = (u32_at(&fixed, 16), u32_at(&fixed, 20));
+        if layout::another_disk(this_disk)
+            || layout::another_disk(directory_disk)
+            || layout::another_disk(u16_at(eocd, 4).into())
+            || layout::another_disk(u16_at(eocd, 6).into())
         {
             return split_zip();
+        }
+        if this_disk != 0 || directory_disk != 0 {
+            return invalid("ZIP64 end record disk fields are damaged");
+        }
+        // One file holds every entry. Counts that differ are damage, which
+        // Scan for Entries can read past.
+        if u64_at(&fixed, 24) != u64_at(&fixed, 32) {
+            return invalid("ZIP64 end record entry counts disagree");
         }
         let count = u64_at(&fixed, 32);
         let size = u64_at(&fixed, 40);
@@ -243,8 +252,15 @@ pub(super) fn preflight(
         if needs_zip64 {
             return invalid("ZIP64 placeholders require a ZIP64 end record and locator");
         }
-        if u16_at(eocd, 4) != 0 || u16_at(eocd, 6) != 0 || u16_at(eocd, 8) != count32 {
+        let (this_disk, directory_disk) = (u16_at(eocd, 4), u16_at(eocd, 6));
+        if layout::another_disk(this_disk.into()) || layout::another_disk(directory_disk.into()) {
             return split_zip();
+        }
+        if this_disk != 0 || directory_disk != 0 {
+            return invalid("ZIP64 placeholders require a ZIP64 end record and locator");
+        }
+        if u16_at(eocd, 8) != count32 {
+            return invalid("EOCD entry counts disagree");
         }
         (
             u64::from(directory_offset32),
@@ -452,6 +468,17 @@ pub(super) fn invalid<T>(message: &str) -> Result<T, ArchiveError> {
 
 fn unsupported<T>(message: &str) -> Result<T, ArchiveError> {
     Err(ArchiveError::Unsupported(message.into()))
+}
+
+/// Whether the file starts with the spanning signature of a split ZIP's
+/// first file.
+fn starts_spanned(reader: &mut BudgetReader, file_len: u64) -> Result<bool, ArchiveError> {
+    if file_len < 4 {
+        return Ok(false);
+    }
+    let mut signature = [0; 4];
+    reader.read_at(0, &mut signature)?;
+    Ok(signature == *layout::SPANNING_SIGNATURE)
 }
 
 /// A footer that names another disk belongs to a split ZIP, which is

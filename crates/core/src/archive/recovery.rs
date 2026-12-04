@@ -18,6 +18,7 @@ use flate2::read::DeflateDecoder;
 use sha2::{Digest, Sha256};
 
 use super::registry::{ArchiveContents, ArchiveSession, ProviderSource, snapshot_id};
+use super::source::layout;
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveSnapshot, ArchiveStream, CancellationToken, DownloadMark, EntryAccess, EntryChecksum,
@@ -228,15 +229,25 @@ fn scan(
     progress: &OpenProgressSink,
 ) -> Result<Scan, ArchiveError> {
     // The first file of a split ZIP holds only the start of its entries;
-    // a scan does not take it for a damaged ZIP of its own.
+    // a scan does not take it for a damaged ZIP of its own. One that ends
+    // with an end record naming only its own disk is a ZIP of one file,
+    // whose first entry follows the signature.
+    let mut start = 0;
     if length >= 4 {
-        let mut signature = [0; 4];
+        let mut head = [0; 4];
         file.seek(SeekFrom::Start(0))?;
-        file.read_exact(&mut signature)?;
-        if signature == *super::source::layout::SPANNING_SIGNATURE {
-            return Err(ArchiveError::UnsupportedLayout(
-                super::UnsupportedLayout::SplitZip,
-            ));
+        file.read_exact(&mut head)?;
+        if head == *layout::SPANNING_SIGNATURE {
+            let tail_length = length.min(layout::ZIP_TAIL);
+            let mut tail = vec![0; usize::try_from(tail_length).unwrap_or(0)];
+            file.seek(SeekFrom::Start(length - tail_length))?;
+            file.read_exact(&mut tail)?;
+            if layout::split_zip(&head, &tail) {
+                return Err(ArchiveError::UnsupportedLayout(
+                    super::UnsupportedLayout::SplitZip,
+                ));
+            }
+            start = 4;
         }
     }
     // Without a time limit (`Duration::MAX`) there is no deadline.
@@ -257,7 +268,7 @@ fn scan(
     revision.update(length.to_le_bytes());
     let mut records = Vec::new();
     let mut kept = Kept::default();
-    let mut offset = 0_u64;
+    let mut offset = start;
     let stopped = loop {
         progress.report(OpenProgress {
             entries: records.len() as u64,

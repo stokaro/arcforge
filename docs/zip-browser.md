@@ -775,10 +775,15 @@ already rules one out. With `--json` the report lists the files `written` and
 Joining is not repair. A split ZIP (`name.z01` …
 `name.zip`, #491) stays unavailable: each of its files, and its files joined,
 is refused as a split ZIP (exit code 7, `unsupported_layout`), whether the
-first file's spanning signature, the end record or the ZIP64 locator naming
-another disk, or a `.zNN` name shows it. A ZIP64 archive is read as one
-file, and two ZIPs end to end are refused as damaged; neither is taken for
-a split ZIP.
+first file's spanning signature without an end record, the end record or
+the ZIP64 locator naming another disk, or a `.zNN` name shows it. A disk
+number names another disk when it is neither 0 nor the ZIP64 placeholder
+0xFFFF, and a ZIP64 locator when it counts more than one disk; a count of 0,
+which some writers store, is one file. A ZIP64 archive is read as one file.
+Two ZIPs end to end, damaged disk fields, entry counts on the disk that
+differ from the total, and a ZIP of one file that keeps the spanning
+signature before its first entry are refused as damaged (exit code 9), with
+Scan for Entries offered; none of them is taken for a split ZIP.
 
 Names are stored in Unicode in both formats. RAR 4 gives a name outside ASCII
 the format's Unicode name field, with its UTF-8 bytes as the older name, as
