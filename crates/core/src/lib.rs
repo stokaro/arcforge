@@ -528,7 +528,7 @@ mod tests {
     fn discovery_advertises_extraction_and_creation_without_encryption() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 4);
+        assert_eq!(report.archive_provider_count, 5);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -544,7 +544,10 @@ mod tests {
                 "lzip",
                 "compress",
                 "rar",
-                "7z"
+                "7z",
+                "tar-ustar",
+                "tar-pax",
+                "tar-gnu"
             ]
         );
         assert_eq!(
@@ -598,6 +601,9 @@ mod tests {
                 "zip64",
                 "zip-recovered",
                 "7z",
+                "tar-ustar",
+                "tar-pax",
+                "tar-gnu",
                 "gzip",
                 "zlib",
                 "bzip2",

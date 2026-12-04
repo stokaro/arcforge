@@ -350,17 +350,37 @@ fn provisional_names_require_an_explicit_choice_before_writing_paths() {
 
 #[test]
 fn links_special_files_and_existing_destinations_are_never_overwritten() {
+    // A FIFO or a device is never created; it is reported as skipped.
     for mode in [0o010600, 0o020600] {
-        let fixture = Fixture::new(&[Entry {
-            mode,
-            ..Entry::file("link", b"../outside")
-        }]);
-        assert!(matches!(
-            fixture.extract(ExtractionSelection::All),
-            Err(ArchiveError::Unsupported(_))
-        ));
-        assert!(!fixture.output().exists());
+        let fixture = Fixture::new(&[
+            Entry {
+                mode,
+                ..Entry::file("device", b"../outside")
+            },
+            Entry::file("file", b"kept"),
+        ]);
+        let report = fixture.extract(ExtractionSelection::All).unwrap();
+        assert_eq!(
+            report.skipped,
+            [SkippedOutput {
+                entry_id: Some(0),
+                path: "device".into(),
+                reason: SkipReason::SpecialFile,
+            }]
+        );
+        assert!(fs::symlink_metadata(fixture.output().join("device")).is_err());
+        assert_eq!(fs::read(fixture.output().join("file")).unwrap(), b"kept");
     }
+    // Another kind of special entry still blocks the extraction.
+    let fixture = Fixture::new(&[Entry {
+        mode: 0o170600,
+        ..Entry::file("odd", b"x")
+    }]);
+    assert!(matches!(
+        fixture.extract(ExtractionSelection::All),
+        Err(ArchiveError::Unsupported(_))
+    ));
+    assert!(!fixture.output().exists());
     // A link out of the destination is refused for itself, and nothing is
     // written in its place.
     let fixture = Fixture::new(&[

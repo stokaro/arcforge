@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -157,6 +157,33 @@ pub trait ArchiveProvider: Send + Sync {
         Err(ArchiveError::Unsupported(
             "provider does not read a part of a file".into(),
         ))
+    }
+
+    /// For a provider whose document is one compressed stream: the first
+    /// bytes the stream in `input` decodes to, at most `limit`, for another
+    /// provider to recognize what it holds (a TAR inside gzip). The file is
+    /// named `name` and starts with `prefix`; `input` reads it from its
+    /// start. `None` when the provider does not decode streams, or the
+    /// start does not decode.
+    #[allow(clippy::too_many_arguments)]
+    fn decoded_prefix(
+        &self,
+        _name: &str,
+        _prefix: &[u8],
+        _input: &mut dyn Read,
+        _limit: usize,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<Vec<u8>>, ArchiveError> {
+        Ok(None)
+    }
+
+    /// Recognition of what a compressed stream holds, from the first bytes
+    /// it decodes to. Detection then offers this provider, which reads the
+    /// stream itself, as the file's default interpretation, and the
+    /// stream's own provider as the alternative.
+    fn recognizes_payload(&self, _decoded: &[u8]) -> bool {
+        false
     }
 
     /// Open the archive that follows a program, or `None` when none does,
@@ -590,6 +617,9 @@ impl ProviderRegistry {
         registry
             .register(super::sevenz::SevenZipProvider)
             .expect("valid built-in 7z descriptor");
+        registry
+            .register(super::tar::TarProvider)
+            .expect("valid built-in TAR descriptor");
         registry
     }
 

@@ -24,6 +24,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
 | `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims |
+| `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
 | `rars` | 0.13.2+arcforge | native Rust | bundled | `rars 0.13.2+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0` (compress), `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
 
@@ -174,9 +175,120 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Pro
 | lzma | partial | planned | #78 | One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded. |
 | lzma2 | partial | partial | #78 | One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded. |
 
+### TAR (USTAR) (`tar-ustar`)
+
+Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A USTAR or Seventh Edition header with a valid checksum, raw or as the first 512 decoded bytes of a compressed stream. |
+| list | partial |  | Every member in one pass, within the entry and metadata limits. A raw TAR is listed by its headers alone; a compressed TAR is decoded once, start to end, keeping only the member index, with nothing written to disk. Leading ./ is not part of a name; the archive's own ./ folder is not an entry. |
+| metadata | partial |  | Names from PAX, GNU long-name and USTAR fields; mode, owner and group names and IDs, modification time with its fraction, PAX access and change times, device numbers, sparse maps, extended attributes, ACLs and other PAX records, shown in Info. |
+| read_stream | partial |  | Preview and Hash read the member; in a compressed TAR, the stream is decoded from its start to the member, within the preview's read and time limits. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices and FIFOs are skipped and reported. |
+| transformed_export | unsupported |  | TAR stores each member's bytes as they are; there is no decoded representation to export. |
+| test | partial |  | Reads every member and checks headers, sizes and sparse maps. Members are verified only by a compressed stream's own check, which the test reads to its end; raw TAR records no data check, so its members are reported unverified. |
+| create | planned | #79 | New Archive does not write TAR yet. |
+| rewrite | planned | #79 | Saving an edited TAR is not offered yet. |
+| repair | unsupported |  | Damage is reported; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | TAR has no encryption. |
+| header_encryption | unsupported |  | TAR has no encryption. |
+| solid_streams | partial |  | A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. |
+| volumes | unsupported |  | GNU multivolume continuations are listed and not read. |
+| comments | unsupported |  | TAR has no comments; a PAX comment record is shown with the other PAX records. |
+| metadata_preservation | partial |  | The TAR policies in docs/tar.md list what extraction applies and what stays in the archive. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | No compression around the TAR. |
+| deflate | partial | unsupported |  | gzip or zlib around the TAR. |
+| bzip2 | partial | unsupported |  | bzip2 around the TAR. |
+| lzma2 | partial | unsupported |  | XZ around the TAR. |
+| lzma | partial | unsupported |  | lzip or LZMA around the TAR. |
+| zstd | partial | unsupported |  | Zstandard around the TAR. |
+| brotli | partial | unsupported |  | Brotli around the TAR. |
+| lzw | partial | unsupported |  | Unix compress around the TAR. |
+
+### TAR (PAX) (`tar-pax`)
+
+Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A USTAR header with a valid checksum and PAX extended records, raw or inside a compressed stream. |
+| list | partial |  | Every member in one pass, within the entry and metadata limits. A raw TAR is listed by its headers alone; a compressed TAR is decoded once, start to end, keeping only the member index, with nothing written to disk. Leading ./ is not part of a name; the archive's own ./ folder is not an entry. |
+| metadata | partial |  | Names from PAX, GNU long-name and USTAR fields; mode, owner and group names and IDs, modification time with its fraction, PAX access and change times, device numbers, sparse maps, extended attributes, ACLs and other PAX records, shown in Info. |
+| read_stream | partial |  | Preview and Hash read the member; in a compressed TAR, the stream is decoded from its start to the member, within the preview's read and time limits. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices and FIFOs are skipped and reported. |
+| transformed_export | unsupported |  | TAR stores each member's bytes as they are; there is no decoded representation to export. |
+| test | partial |  | Reads every member and checks headers, sizes and sparse maps. Members are verified only by a compressed stream's own check, which the test reads to its end; raw TAR records no data check, so its members are reported unverified. |
+| create | planned | #79 | New Archive does not write TAR yet. |
+| rewrite | planned | #79 | Saving an edited TAR is not offered yet. |
+| repair | unsupported |  | Damage is reported; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | TAR has no encryption. |
+| header_encryption | unsupported |  | TAR has no encryption. |
+| solid_streams | partial |  | A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. |
+| volumes | unsupported |  | GNU multivolume continuations are listed and not read. |
+| comments | unsupported |  | TAR has no comments; a PAX comment record is shown with the other PAX records. |
+| metadata_preservation | partial |  | The TAR policies in docs/tar.md list what extraction applies and what stays in the archive. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | No compression around the TAR. |
+| deflate | partial | unsupported |  | gzip or zlib around the TAR. |
+| bzip2 | partial | unsupported |  | bzip2 around the TAR. |
+| lzma2 | partial | unsupported |  | XZ around the TAR. |
+| lzma | partial | unsupported |  | lzip or LZMA around the TAR. |
+| zstd | partial | unsupported |  | Zstandard around the TAR. |
+| brotli | partial | unsupported |  | Brotli around the TAR. |
+| lzw | partial | unsupported |  | Unix compress around the TAR. |
+
+### TAR (GNU) (`tar-gnu`)
+
+Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A GNU header, or GNU long-name records, base-256 numbers or sparse maps, raw or inside a compressed stream. |
+| list | partial |  | Every member in one pass, within the entry and metadata limits. A raw TAR is listed by its headers alone; a compressed TAR is decoded once, start to end, keeping only the member index, with nothing written to disk. Leading ./ is not part of a name; the archive's own ./ folder is not an entry. |
+| metadata | partial |  | Names from PAX, GNU long-name and USTAR fields; mode, owner and group names and IDs, modification time with its fraction, PAX access and change times, device numbers, sparse maps, extended attributes, ACLs and other PAX records, shown in Info. |
+| read_stream | partial |  | Preview and Hash read the member; in a compressed TAR, the stream is decoded from its start to the member, within the preview's read and time limits. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices and FIFOs are skipped and reported. |
+| transformed_export | unsupported |  | TAR stores each member's bytes as they are; there is no decoded representation to export. |
+| test | partial |  | Reads every member and checks headers, sizes and sparse maps. Members are verified only by a compressed stream's own check, which the test reads to its end; raw TAR records no data check, so its members are reported unverified. |
+| create | planned | #79 | New Archive does not write TAR yet. |
+| rewrite | planned | #79 | Saving an edited TAR is not offered yet. |
+| repair | unsupported |  | Damage is reported; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | TAR has no encryption. |
+| header_encryption | unsupported |  | TAR has no encryption. |
+| solid_streams | partial |  | A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. |
+| volumes | unsupported |  | GNU multivolume continuations are listed and not read. |
+| comments | unsupported |  | TAR has no comments; a PAX comment record is shown with the other PAX records. |
+| metadata_preservation | partial |  | The TAR policies in docs/tar.md list what extraction applies and what stays in the archive. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | No compression around the TAR. |
+| deflate | partial | unsupported |  | gzip or zlib around the TAR. |
+| bzip2 | partial | unsupported |  | bzip2 around the TAR. |
+| lzma2 | partial | unsupported |  | XZ around the TAR. |
+| lzma | partial | unsupported |  | lzip or LZMA around the TAR. |
+| zstd | partial | unsupported |  | Zstandard around the TAR. |
+| brotli | partial | unsupported |  | Brotli around the TAR. |
+| lzw | partial | unsupported |  | Unix compress around the TAR. |
+
 ### gzip stream (`gzip`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -206,7 +318,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### zlib stream (`zlib`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -236,7 +348,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### bzip2 stream (`bzip2`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -266,7 +378,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### XZ stream (`xz`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -296,7 +408,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### LZMA (.lzma) stream (`lzma-alone`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -326,7 +438,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### Zstandard stream (`zstd`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -356,7 +468,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### Brotli stream (`brotli`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -386,7 +498,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### LZIP stream (`lzip`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -416,7 +528,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### Unix compress (.Z) stream (`compress`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -489,7 +601,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | ZIP with extended codecs and encryption (`zip-extended`) | Extended ZIP codecs/AES-256 read-create-rewrite/legacy encrypted input/comments |  | #77, #34, #35, #49, #7 | Codec and encryption support need independent evidence per method and direction; #7 owns name and comment interpretation. |
 | ZIP-based document and package formats (`zip-aliases`) | ZIP aliases JAR/WAR/EAR/EPUB/APK/OOXML/CBZ, CBR/CB7/CBT | jar, war, ear, epub, apk, docx, xlsx, pptx, cbz | #77 | Semantic and signature validity is separate from repacking. CBR, CB7 and CBT map to their actual RAR, 7z or TAR container. |
 | 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #84, #120 | Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled. |
-| TAR (USTAR, PAX, GNU) and compressed TAR (`tar`) | USTAR/PAX/GNU TAR and compressed TAR | ustar, pax, gnu tar, tgz, tbz2, txz, tzst | #79 | Sparse files, links, unknown PAX keys and metadata preservation are explicit. A compressed TAR opens today as a stream whose one file is the TAR. |
 | Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | A raw stream has no header or check; it is never chosen from an extension alone. |
 | Raw LZMA2 stream (`lzma2-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | Needs an explicit framing contract rather than extension guessing. |
 | Unix ar (`ar`) | AR/DEB/CPIO/CPGZ/RPM/XAR | a | #85 | Static payload export only. |
@@ -538,4 +649,4 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-65 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+67 records cover 47 matrix rows; aliases and extensions are not counted as formats.

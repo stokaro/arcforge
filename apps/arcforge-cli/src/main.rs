@@ -2512,6 +2512,7 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::LinkTargetOutside => "link target is outside the destination",
         R::LinkTargetUnsupported => "link target cannot be written safely",
         R::LinkNotCreated => "the system did not create the link",
+        R::SpecialFile => "devices and FIFOs are not created",
     }
 }
 

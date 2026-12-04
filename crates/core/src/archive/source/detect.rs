@@ -12,6 +12,9 @@
 //!   data holds another format's magic is still that archive.
 //! - A format without a signature is recognized by name only when no
 //!   signature matches.
+//! - A compressed stream whose start decodes to another format's
+//!   signature, such as a TAR inside gzip, opens as that format by
+//!   default, and the stream itself stays an alternative.
 //! - Inside a program (a self-extracting archive) or other content, an
 //!   archive counts only when its structure checks out: a ZIP end record
 //!   that ends the file and agrees with its central directory and first
@@ -53,6 +56,9 @@ pub enum Confidence {
     Name,
     /// An archive inside the source whose structure was checked.
     Structure,
+    /// A compressed stream recognized by its signature or name, whose
+    /// first decoded bytes are this format's signature: a TAR inside gzip.
+    Payload,
 }
 
 /// How the registry hands an interpretation to its provider.
@@ -98,7 +104,9 @@ impl Interpretation {
     /// program".
     pub fn description(&self) -> String {
         match self.confidence {
-            Confidence::Signature | Confidence::Name => format!("{} archive", self.label),
+            Confidence::Signature | Confidence::Name | Confidence::Payload => {
+                format!("{} archive", self.label)
+            }
             Confidence::Structure if self.offset == 0 => {
                 format!("{} archive inside the file", self.label)
             }
@@ -215,6 +223,16 @@ pub fn detect(
             }
         }
     }
+    payloads(
+        registry,
+        source,
+        name,
+        &prefix,
+        length,
+        budget,
+        limits,
+        &mut interpretations,
+    )?;
     let program = program_kind(&prefix);
     // An archive at the start of the file decides it: nothing found inside
     // replaces that interpretation.
@@ -260,6 +278,8 @@ pub fn detect(
         count(Confidence::Name),
         count(Confidence::Structure),
     ) {
+        // What the one compressed stream holds, rather than the stream.
+        (1, _, _) | (0, 1, _) if count(Confidence::Payload) == 1 => position(Confidence::Payload),
         (1, _, _) => position(Confidence::Signature),
         (0, 1, _) => position(Confidence::Name),
         (0, 0, 1) if program.is_some() => position(Confidence::Structure),
@@ -294,6 +314,66 @@ fn whole(
         evidence: format!("Recognized by {evidence}."),
         route: Route::Window,
     }
+}
+
+/// What the one compressed stream the source was recognized as holds, by
+/// its signature or name, when exactly one other provider recognizes its
+/// first decoded bytes. Decoding reads the start of the source through the
+/// budget.
+#[allow(clippy::too_many_arguments)]
+fn payloads(
+    registry: &ProviderRegistry,
+    source: &Arc<dyn ReadSource>,
+    name: &str,
+    prefix: &[u8],
+    length: u64,
+    budget: &TraversalBudget,
+    limits: &ArchiveLimits,
+    interpretations: &mut Vec<Interpretation>,
+) -> Result<(), ArchiveError> {
+    let [outer] = interpretations.as_slice() else {
+        return Ok(());
+    };
+    if !matches!(outer.confidence, Confidence::Signature | Confidence::Name) {
+        return Ok(());
+    }
+    let Some(stream) = registry.provider(&outer.provider) else {
+        return Ok(());
+    };
+    let _memory = budget.reserve_memory(PROBE_BYTES as u64)?;
+    let mut cursor = SourceCursor::new(Arc::clone(source), budget);
+    let granted = budget.provider_limits(limits)?;
+    let Some(decoded) = stream.adapter.decoded_prefix(
+        name,
+        prefix,
+        &mut cursor,
+        PROBE_BYTES,
+        &granted,
+        budget.cancellation(),
+    )?
+    else {
+        return Ok(());
+    };
+    let inner: Vec<_> = registry
+        .providers()
+        .filter(|other| {
+            other.descriptor.id != stream.descriptor.id
+                && other.adapter.recognizes_payload(&decoded)
+        })
+        .collect();
+    let [inner] = inner.as_slice() else {
+        return Ok(());
+    };
+    let evidence = format!("the first block its {} stream decodes to", outer.label);
+    interpretations.push(whole(
+        inner,
+        name,
+        &decoded,
+        length,
+        Confidence::Payload,
+        &evidence,
+    ));
+    Ok(())
 }
 
 /// The archives providers find after a program, each by its own bounded

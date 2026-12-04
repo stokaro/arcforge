@@ -83,6 +83,50 @@ impl ArchiveProvider for StreamProvider {
             .map(|format| format.id().to_owned())
     }
 
+    /// Decode the start of the stream, so detection can offer a TAR inside
+    /// it as a TAR. A start that does not decode leaves the file a stream,
+    /// whose own open and reads report the damage.
+    fn decoded_prefix(
+        &self,
+        name: &str,
+        prefix: &[u8],
+        input: &mut dyn Read,
+        limit: usize,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Vec<u8>>, ArchiveError> {
+        let Some(format) =
+            StreamFormat::from_signature(prefix).or_else(|| StreamFormat::from_name(name, prefix))
+        else {
+            return Ok(None);
+        };
+        let mut sink = Prefix {
+            bytes: Vec::with_capacity(limit),
+            limit,
+        };
+        let result = decode(
+            format,
+            input,
+            &mut sink,
+            &DecodeBudget {
+                max_output: u64::MAX,
+                output_limit: "decoded prefix bytes",
+                max_input: limits.max_read_bytes,
+                input_limit: "format detection input bytes",
+                deadline: Instant::now().checked_add(limits.operation_timeout),
+                time_limit: "format detection time",
+                cancel,
+            },
+            &mut |_| {},
+        );
+        match result {
+            Err(super::StreamFailure::Cancelled) => Err(ArchiveError::Cancelled),
+            // A complete short payload, or the sink saying it has enough.
+            _ if sink.bytes.len() == limit || result.is_ok() => Ok(Some(sink.bytes)),
+            _ => Ok(None),
+        }
+    }
+
     fn open(
         &self,
         source: ProviderSource,
@@ -207,6 +251,28 @@ fn hex(bytes: &[u8]) -> String {
 fn utc_text(seconds: i64) -> Option<String> {
     let time = jiff::Timestamp::from_second(seconds).ok()?;
     Some(time.strftime("%Y-%m-%d %H:%M:%S").to_string())
+}
+
+/// Keeps the first `limit` decoded bytes, then stops the decode.
+struct Prefix {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl Write for Prefix {
+    fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+        let room = self.limit - self.bytes.len();
+        if room == 0 {
+            return Err(std::io::Error::other("enough decoded bytes to recognize"));
+        }
+        let taken = chunk.len().min(room);
+        self.bytes.extend_from_slice(&chunk[..taken]);
+        Ok(taken)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// The file as it was opened, to notice a change before reading it again.

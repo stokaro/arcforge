@@ -564,9 +564,14 @@ fn a_stream_open_says_how_many_bytes_it_read() {
     let folder = Folder::new();
     let bytes = &corpus.get("xz/two-streams.xz").bytes;
     let snapshot = open(&folder.write("data.xz", bytes)).unwrap();
-    // The head, and the index walked back from the end, not the data.
+    // The head, the start decoded once to see whether it holds a TAR, and
+    // the index walked back from the end, not the data again.
     let read = snapshot.bytes_read_opening().unwrap();
-    assert!(read > 0 && read <= bytes.len() as u64 * 2, "{read}");
+    assert!(
+        read > 0 && read <= bytes.len() as u64 * 3,
+        "{read} of {}",
+        bytes.len()
+    );
 }
 
 #[test]

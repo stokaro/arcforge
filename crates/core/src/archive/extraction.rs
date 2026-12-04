@@ -778,6 +778,16 @@ fn prepare_plan(
         // to; its target is checked when it is created.
         let link = entry.kind == EntryKind::Symlink
             && matches!(entry.link, Some(EntryLink::Symbolic { .. }));
+        // A device, FIFO or socket is never created: it is reported and the
+        // rest goes on, as nothing is written for it.
+        if entry.kind == EntryKind::Special && is_device_or_fifo(entry) {
+            plan.skipped.push(SkippedOutput {
+                entry_id: Some(id),
+                path: entry.name.display.clone(),
+                reason: SkipReason::SpecialFile,
+            });
+            continue;
+        }
         if !(link || matches!(entry.kind, EntryKind::File | EntryKind::Directory)) {
             return Err(ArchiveError::Unsupported(format!(
                 "entry {id}: links, special files and inconsistent file types cannot be extracted"
@@ -989,6 +999,15 @@ fn validated_path(entry: &ArchiveEntry, limits: &ExtractionLimits) -> Result<Str
     };
     validate_portable_path(entry.id, path, limits)?;
     Ok(path.to_owned())
+}
+
+/// Whether the archive records the entry as a character or block device, a
+/// FIFO or a socket, from the file type bits of its POSIX mode.
+fn is_device_or_fifo(entry: &ArchiveEntry) -> bool {
+    matches!(
+        entry.unix_mode.map(|mode| mode & 0o170_000),
+        Some(0o010_000 | 0o020_000 | 0o060_000 | 0o140_000)
+    )
 }
 
 pub(super) fn portable_collision_key(path: &str) -> String {

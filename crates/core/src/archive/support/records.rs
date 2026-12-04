@@ -10,6 +10,7 @@ use super::{
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
+use crate::archive::tar::{TAR_PROVIDER, TarVariant};
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -137,6 +138,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: STREAM_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims",
+    },
+    ProviderRecord {
+        id: TAR_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: TAR_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are",
     },
     ProviderRecord {
         id: RAR_PROVIDER,
@@ -284,6 +294,10 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
         features: &[],
     },
 ];
+
+/// ArcForge reads and writes TAR itself (docs/decisions/tar-provider.md);
+/// a compressed TAR uses the stream codecs.
+const TAR_DEPENDENCIES: &[Dependency] = STREAM_DEPENDENCIES;
 
 /// The ZIP regressions that run in `cargo xtask check` on every target.
 const ZIP_EVIDENCE: Evidence = Evidence {
@@ -562,7 +576,7 @@ macro_rules! stream {
                 note: STREAM_BUDGETS,
             }],
             pending: &[],
-            boundary: "One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.",
+            boundary: "One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.",
         }
     };
 }
@@ -575,6 +589,139 @@ const fn sevenz_codec(id: &'static str, encode: S) -> CodecRecord {
         evidence: None,
         pending: &[78],
         note: "One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded.",
+    }
+}
+
+const TAR_CREATE: OperationRecord = not_offered(
+    O::Create,
+    S::Planned,
+    &[79],
+    "New Archive does not write TAR yet.",
+);
+const TAR_REWRITE: OperationRecord = not_offered(
+    O::Rewrite,
+    S::Planned,
+    &[79],
+    "Saving an edited TAR is not offered yet.",
+);
+
+/// A TAR variant read by `tar-rs`, raw or inside any stream `stream-rs`
+/// decodes.
+macro_rules! tar {
+    (
+        $variant:expr,
+        $aliases:expr,
+        $extensions:expr,
+        $detect:expr,
+        $create:expr,
+        $rewrite:expr $(,)?
+    ) => {
+        FormatRecord {
+            id: $variant.id(),
+            label: $variant.label(),
+            matrix_row: MATRIX_ROWS[5],
+            aliases: $aliases,
+            extensions: $extensions,
+            provider: Some(TAR_PROVIDER),
+            operations: &[
+                offered(O::Detect, S::Partial, TAR_PROVIDER, $detect),
+                offered(
+                    O::List,
+                    S::Partial,
+                    TAR_PROVIDER,
+                    "Every member in one pass, within the entry and metadata limits. A raw TAR is listed by its headers alone; a compressed TAR is decoded once, start to end, keeping only the member index, with nothing written to disk. Leading ./ is not part of a name; the archive's own ./ folder is not an entry.",
+                ),
+                offered(
+                    O::Metadata,
+                    S::Partial,
+                    TAR_PROVIDER,
+                    "Names from PAX, GNU long-name and USTAR fields; mode, owner and group names and IDs, modification time with its fraction, PAX access and change times, device numbers, sparse maps, extended attributes, ACLs and other PAX records, shown in Info.",
+                ),
+                offered(
+                    O::ReadStream,
+                    S::Partial,
+                    TAR_PROVIDER,
+                    "Preview and Hash read the member; in a compressed TAR, the stream is decoded from its start to the member, within the preview's read and time limits.",
+                ),
+                offered(
+                    O::RawExtract,
+                    S::Partial,
+                    TAR_PROVIDER,
+                    "Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices and FIFOs are skipped and reported.",
+                ),
+                not_offered(
+                    O::TransformedExport,
+                    S::Unsupported,
+                    &[],
+                    "TAR stores each member's bytes as they are; there is no decoded representation to export.",
+                ),
+                offered(
+                    O::Test,
+                    S::Partial,
+                    TAR_PROVIDER,
+                    "Reads every member and checks headers, sizes and sparse maps. Members are verified only by a compressed stream's own check, which the test reads to its end; raw TAR records no data check, so its members are reported unverified.",
+                ),
+                $create,
+                $rewrite,
+                not_offered(
+                    O::Repair,
+                    S::Unsupported,
+                    &[],
+                    "Damage is reported; writing a repaired archive is not offered.",
+                ),
+            ],
+            features: &[
+                feature(F::ContentEncryption, S::Unsupported, &[], "TAR has no encryption."),
+                feature(F::HeaderEncryption, S::Unsupported, &[], "TAR has no encryption."),
+                feature(
+                    F::SolidStreams,
+                    S::Partial,
+                    &[],
+                    "A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start.",
+                ),
+                feature(
+                    F::Volumes,
+                    S::Unsupported,
+                    &[],
+                    "GNU multivolume continuations are listed and not read.",
+                ),
+                feature(
+                    F::Comments,
+                    S::Unsupported,
+                    &[],
+                    "TAR has no comments; a PAX comment record is shown with the other PAX records.",
+                ),
+                feature(
+                    F::MetadataPreservation,
+                    S::Partial,
+                    &[],
+                    "The TAR policies in docs/tar.md list what extraction applies and what stays in the archive.",
+                ),
+            ],
+            codecs: &[
+                tar_codec("stored", "No compression around the TAR."),
+                tar_codec("deflate", "gzip or zlib around the TAR."),
+                tar_codec("bzip2", "bzip2 around the TAR."),
+                tar_codec("lzma2", "XZ around the TAR."),
+                tar_codec("lzma", "lzip or LZMA around the TAR."),
+                tar_codec("zstd", "Zstandard around the TAR."),
+                tar_codec("brotli", "Brotli around the TAR."),
+                tar_codec("lzw", "Unix compress around the TAR."),
+            ],
+            pending: &[],
+            boundary: "A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.",
+        }
+    };
+}
+
+const fn tar_codec(id: &'static str, note: &'static str) -> CodecRecord {
+    CodecRecord {
+        id,
+        decode: S::Partial,
+        encode: S::Unsupported,
+        evidence: None,
+        pending: &[],
+        note,
     }
 }
 
@@ -864,13 +1011,29 @@ pub const RECORDS: &[FormatRecord] = &[
         &[84, 120],
         "Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled.",
     ),
-    pending(
-        "tar",
-        "TAR (USTAR, PAX, GNU) and compressed TAR",
-        5,
-        &["ustar", "pax", "gnu tar", "tgz", "tbz2", "txz", "tzst"],
-        &[79],
-        "Sparse files, links, unknown PAX keys and metadata preservation are explicit. A compressed TAR opens today as a stream whose one file is the TAR.",
+    tar!(
+        TarVariant::Ustar,
+        &["ustar", "v7 tar"],
+        &["tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "taz"],
+        "A USTAR or Seventh Edition header with a valid checksum, raw or as the first 512 decoded bytes of a compressed stream.",
+        TAR_CREATE,
+        TAR_REWRITE,
+    ),
+    tar!(
+        TarVariant::Pax,
+        &["pax", "posix tar"],
+        &[],
+        "A USTAR header with a valid checksum and PAX extended records, raw or inside a compressed stream.",
+        TAR_CREATE,
+        TAR_REWRITE,
+    ),
+    tar!(
+        TarVariant::Gnu,
+        &["gnu tar", "gtar"],
+        &[],
+        "A GNU header, or GNU long-name records, base-256 numbers or sparse maps, raw or inside a compressed stream.",
+        TAR_CREATE,
+        TAR_REWRITE,
     ),
     stream!(
         StreamFormat::Gzip,

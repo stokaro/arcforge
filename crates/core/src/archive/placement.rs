@@ -138,6 +138,8 @@ pub enum SkipReason {
     /// The system refused to create the link, for example a symbolic link
     /// on Windows without Developer Mode. A warning gives the reason.
     LinkNotCreated,
+    /// A device, FIFO or socket, which extraction never creates.
+    SpecialFile,
 }
 
 /// Why an output stops the extraction until it gets another choice.

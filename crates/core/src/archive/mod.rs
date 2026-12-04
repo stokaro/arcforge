@@ -35,6 +35,7 @@ pub mod sevenz;
 pub mod source;
 pub mod stream;
 pub mod support;
+pub mod tar;
 pub mod temporary;
 mod utf8;
 mod zip_metadata;
