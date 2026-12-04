@@ -89,6 +89,9 @@ pub(super) struct TarSession {
     pub legacy_names: bool,
     /// The uninterpreted keys of the PAX global headers.
     pub global_keys: parse::Shown<String>,
+    /// Bytes of the file the open read: the headers of a raw TAR, and all
+    /// of a compressed TAR's stream, as compressed bytes.
+    pub opened_read: u64,
 }
 
 impl TarSession {
@@ -294,6 +297,30 @@ impl ArchiveSession for TarSession {
 
     fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {
         super::rewrite::check_rename(self, entry, name)
+    }
+
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
+    }
+
+    /// A raw TAR seeks to the member and reads only it. A compressed TAR
+    /// decodes everything before the member: like the files before a solid
+    /// RAR file, that must fit the preview output limit, and the compressed
+    /// bytes to the member's end, estimated from the stream's ratio, its
+    /// read limit.
+    fn preview_within(&self, entry: EntryId, limits: &ArchiveLimits) -> bool {
+        if self.outer.is_none() {
+            return true;
+        }
+        let Ok(Some(member)) = self.content_member(entry) else {
+            return true;
+        };
+        let end = member.data_offset.saturating_add(member.stored_size);
+        let decoded = self.listing.end_offset.max(end).max(1);
+        let compressed =
+            (u128::from(end) * u128::from(self.stamp.length)).div_ceil(u128::from(decoded));
+        member.data_offset <= limits.max_preview_bytes
+            && compressed <= u128::from(limits.max_read_bytes)
     }
 
     fn extraction_skip(&self, entry: EntryId) -> Option<SkipReason> {

@@ -254,3 +254,55 @@ fn hash_lists_the_digests_of_a_plain_tar_as_unconfirmed() {
     );
     assert!(!notes.contains("not in the list"), "{notes}");
 }
+
+#[test]
+fn a_read_limit_charges_a_tar_open_only_for_its_headers() {
+    let fixture = Fixture::new();
+    let root = fixture.0.join("data");
+    fs::create_dir_all(&root).unwrap();
+    // Varied bytes, so the 1 MiB file stays 1 MiB in the archive.
+    let big: Vec<u8> = (0_u32..1024 * 1024)
+        .map(|index| (index.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
+    fs::write(root.join("big.bin"), &big).unwrap();
+    fs::write(root.join("small.txt"), b"small\n").unwrap();
+    let archive = fixture.0.join("data.tar");
+    success(create(
+        &[&root],
+        &[
+            "--json",
+            "--format",
+            "tar",
+            "--output",
+            archive.to_str().unwrap(),
+        ],
+    ));
+    let cap = (512 * 1024).to_string();
+    // The open reads a few header blocks, not the whole file, so most of a
+    // 512 KiB budget is left for the extraction of a small file.
+    let small = id(&archive, "data/small.txt");
+    let destination = fixture.0.join("small");
+    let extracted = extract(
+        &archive,
+        &destination,
+        &["--entry", &small, "--max-read-bytes", &cap],
+    );
+    assert!(
+        extracted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&extracted.stderr)
+    );
+    assert_eq!(
+        fs::read(destination.join("data/small.txt")).unwrap(),
+        b"small\n"
+    );
+    // The 1 MiB file does not fit what is left.
+    let big_id = id(&archive, "data/big.bin");
+    let limited = extract(
+        &archive,
+        &fixture.0.join("big"),
+        &["--entry", &big_id, "--max-read-bytes", &cap],
+    );
+    let error = archive_failure(limited);
+    assert_eq!(error["data"]["error"]["kind"], "limit_exceeded");
+}

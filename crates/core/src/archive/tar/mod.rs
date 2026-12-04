@@ -331,7 +331,9 @@ pub(super) fn open(
         total_bytes: Some(stamp.length),
     };
     let mut report = |bytes, entries| progress.report(reading(bytes, entries));
-    let (listing, outer, read) = match outer_format {
+    // `read` is how far into the file the listing came, for progress;
+    // `facts_read` what reading a compressed stream's facts took besides.
+    let (listing, outer, read, facts_read) = match outer_format {
         None => {
             let mut input = FileInput::new(
                 file.try_clone()?,
@@ -358,12 +360,16 @@ pub(super) fn open(
                     listing.trailing_data |= tail.iter().any(|&byte| byte != 0);
                 }
             }
-            (listing, None, input.bytes_read())
+            (listing, None, input.bytes_read(), 0)
         }
         Some(format) => {
+            let mut counted = Counted {
+                file: &mut file,
+                count: 0,
+            };
             let facts = read_facts(
                 format,
-                &mut file,
+                &mut counted,
                 &DecodeBudget {
                     max_output: 0,
                     output_limit: "stream header output bytes",
@@ -374,6 +380,7 @@ pub(super) fn open(
                     cancel,
                 },
             )?;
+            let facts_read = counted.count;
             file.rewind()?;
             // Listing a compressed TAR decodes all of it.
             let mut input = PipeInput::spawn(
@@ -420,6 +427,7 @@ pub(super) fn open(
                     trailing,
                 }),
                 read,
+                facts_read,
             )
         }
     };
@@ -430,12 +438,32 @@ pub(super) fn open(
         file,
         identity,
         stamp,
-        head,
+        (head, facts_read + read),
         listing,
         outer,
         policy,
         (cancel, progress),
     )
+}
+
+/// Counts the bytes a read of the stream's facts takes from the file.
+struct Counted<'a> {
+    file: &'a mut File,
+    count: u64,
+}
+
+impl Read for Counted<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.file.read(buffer)?;
+        self.count += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for Counted<'_> {
+    fn seek(&mut self, position: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(position)
+    }
 }
 
 /// How many bytes after the end marker of a raw TAR are read to tell
@@ -448,7 +476,7 @@ fn finish_open(
     file: File,
     identity: Handle,
     stamp: Stamp,
-    head: Vec<u8>,
+    (head, read): (Vec<u8>, u64),
     listing: Listing,
     outer: Option<Outer>,
     policy: &FilenamePolicy,
@@ -542,6 +570,9 @@ fn finish_open(
         edit_blocker: None,
         legacy_names,
         global_keys,
+        // The bytes that recognized the layout, then those the stream's
+        // facts and the listing read.
+        opened_read: head.len() as u64 + read,
     };
     session.edit_blocker = rewrite::editing_blocker(&session);
     let mut disabled = Vec::new();

@@ -671,7 +671,7 @@ macro_rules! tar {
                     O::ReadStream,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Preview and Hash read the member; in a compressed TAR, the stream is decoded from its start to the member, within the preview's read and time limits. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed.",
+                    "Preview and Hash read the member; in a compressed TAR, the stream is decoded from its start to the member, within the preview's read and time limits, and a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed.",
                 ),
                 offered(
                     O::RawExtract,

@@ -955,3 +955,62 @@ fn every_compressed_tar_suffix_opens_in_one_step() {
         );
     }
 }
+
+#[test]
+fn the_open_counts_what_it_read_and_a_preview_says_what_it_costs() {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "a.txt", b"first\n")
+        .file(Magic::Ustar, "big.bin", &noise(2 * 1024 * 1024, 3))
+        .file(Magic::Ustar, "z.txt", b"last\n");
+    let tar = raw.end();
+    let folder = Folder::new();
+    // A raw TAR is listed from its headers: the open reads a few blocks,
+    // not the 2 MiB member.
+    let raw_path = folder.write("plain.tar", &tar);
+    let plain = open(&raw_path).unwrap();
+    let opened = plain.bytes_read_opening().unwrap();
+    assert!((1024..64 * 1024).contains(&opened), "{opened}");
+    // A compressed TAR is decoded once: every compressed byte, the first
+    // part of the stream again for its facts (the gzip header), and the
+    // first piece read by detection, which decodes the first block to see
+    // the TAR header. Each extra read is at most 64 KiB.
+    let compressed = gzip(&tar);
+    let gz_path = folder.write("plain.tar.gz", &compressed);
+    let gz = open(&gz_path).unwrap();
+    let opened = gz.bytes_read_opening().unwrap();
+    let length = compressed.len() as u64;
+    assert!(
+        (length..length + 3 * 64 * 1024).contains(&opened),
+        "{opened} of {length}"
+    );
+    // An automatic preview of a member deep in a compressed TAR would
+    // decode everything before it.
+    let limits = ArchiveLimits {
+        max_preview_bytes: 1024 * 1024,
+        max_read_bytes: 3 * 1024 * 1024 / 2,
+        ..ArchiveLimits::default()
+    };
+    for id in 0..3 {
+        assert!(plain.preview_within(id, &limits), "raw {id}");
+    }
+    assert!(gz.preview_within(0, &limits));
+    // big.bin starts early, but reaching its end reads 2 MiB.
+    assert!(!gz.preview_within(1, &limits));
+    // z.txt comes after 2 MiB of decoded data, and the preview would fail.
+    assert!(!gz.preview_within(2, &limits));
+    assert!(matches!(
+        preview_entry(&gz, 2, &limits, &CancellationToken::new()),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    let roomy = ArchiveLimits {
+        max_preview_bytes: 4 * 1024 * 1024,
+        ..ArchiveLimits::default()
+    };
+    assert!(gz.preview_within(2, &roomy));
+    assert_eq!(
+        preview_entry(&gz, 2, &roomy, &CancellationToken::new())
+            .unwrap()
+            .bytes,
+        b"last\n"
+    );
+}

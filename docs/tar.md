@@ -73,9 +73,19 @@ What stays bounded:
   before it would use the volume's free-space reserve (256 MiB, or a
   twentieth of a volume under 5 GiB).
 
+The open reports the bytes of the file it read (`bytes_read_opening`), which
+a command charges to its read budget: the headers of a raw TAR, and every
+compressed byte of a compressed TAR, with the start of the stream read again
+for its facts. Decoded bytes are not counted.
+
 Background work keeps short budgets: automatic previews read within the
 preview's read and time limits, and detection reads at most 512 decoded
-bytes.
+bytes. A raw TAR seeks to the member. A preview of a member in a compressed
+TAR decodes everything before it, so, as for a file in a solid RAR, the
+desktop offers Load Preview instead of an automatic preview when the
+decoded bytes before the member are over the preview output limit, or the
+compressed bytes to its end, estimated from the stream's ratio, are over the
+read limit (`preview_within`).
 
 ## Reading members
 
