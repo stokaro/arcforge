@@ -3978,14 +3978,21 @@ impl ArchiveWorkspace {
         }
         match &self.quick_look_phase {
             Phase::Deciding => {
-                if self.preview_is_loading(entry.id) {
-                    return true;
-                }
                 if !quick_look::eligible(&document.properties, entry, document.snapshot.path()) {
+                    #[cfg(feature = "native-capture")]
+                    eprintln!("arcforge quick look: source is ineligible");
                     self.quick_look_phase = Phase::ArcForge;
                     return false;
                 }
+                if self.preview_is_loading(entry.id)
+                    && image::ImageFormat::from_path(&entry.name.display)
+                        .is_ok_and(|format| format.reading_enabled())
+                {
+                    return true;
+                }
                 let image = self.quick_look_raster(entry.id);
+                #[cfg(feature = "native-capture")]
+                eprintln!("arcforge quick look: raster available {}", image.is_some());
                 let job = image.and_then(|image| {
                     quick_look::start(
                         context,
@@ -4003,6 +4010,8 @@ impl ArchiveWorkspace {
                     };
                 }
                 Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    #[cfg(feature = "native-capture")]
+                    eprintln!("arcforge quick look: raster encoding failed");
                     self.quick_look_phase = Phase::ArcForge;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => (),

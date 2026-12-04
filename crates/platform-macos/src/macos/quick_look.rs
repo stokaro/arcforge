@@ -8,7 +8,7 @@ use std::{
 
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject};
-use objc2::{DefinedClass, MainThreadOnly, define_class, extern_protocol, msg_send};
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, extern_protocol, msg_send};
 use objc2_app_kit::{
     NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSPanel, NSResponder, NSView, NSWindow,
     NSWindowDelegate, NSWorkspace,
@@ -279,21 +279,22 @@ define_class!(
 
 impl Responder {
     fn matches(&self, item: &AnyObject) -> bool {
-        self.ivars()
+        let expected = self
+            .ivars()
             .preview
             .borrow()
             .as_ref()
-            .is_some_and(|preview| {
-                let current: &AnyObject = &preview.item;
-                ptr::eq(current, item)
-            })
+            .map(|preview| preview.item.ivars().url.clone());
+        // SAFETY: Quick Look passes an object conforming to QLPreviewItem.
+        let actual: Option<Retained<NSURL>> = unsafe { msg_send![item, previewItemURL] };
+        expected.is_some() && expected == actual
     }
 }
 
-/// One responder inserted after the archive window for the life of its panel.
+/// A temporary link in the archive window's active responder chain.
 pub(super) struct QuickLook {
     responder: Retained<Responder>,
-    window: Weak<NSWindow>,
+    predecessor: Retained<NSResponder>,
     previous: Option<Retained<NSResponder>>,
     panel: Retained<NSPanel>,
 }
@@ -308,7 +309,11 @@ impl QuickLook {
         wake: impl Fn() + 'static,
     ) -> Option<Self> {
         let path = NSString::from_str(path.to_str()?);
-        let class = AnyClass::get(c"QLPreviewPanel")?;
+        let Some(class) = AnyClass::get(c"QLPreviewPanel") else {
+            #[cfg(feature = "native-capture")]
+            eprintln!("arcforge quick look: framework class unavailable");
+            return None;
+        };
         let mtm: MainThreadMarker = window.mtm();
         let item = Item::alloc(mtm).set_ivars(ItemIvars {
             url: NSURL::fileURLWithPath(&path),
@@ -327,18 +332,23 @@ impl QuickLook {
             render_view: Weak::new(render_view),
             wake: Box::new(wake),
         });
+        let predecessor = window.firstResponder().unwrap_or_else(|| {
+            let view: &NSResponder = render_view;
+            view.retain()
+        });
         // SAFETY: The NSResponder initializer and Quick Look UI selectors
-        // match the SDK. The archive window stays alive through shell teardown.
+        // match the SDK. QuickLook retains both adjacent responders and
+        // restores their link before releasing the temporary responder.
         let quick_look = unsafe {
             let responder: Retained<Responder> = msg_send![super(responder), init];
             let panel: Option<Retained<NSPanel>> = msg_send![class, sharedPreviewPanel];
             let panel = panel?;
-            let previous = window.nextResponder();
+            let previous = predecessor.nextResponder();
             responder.setNextResponder(previous.as_deref());
-            window.setNextResponder(Some(&responder));
+            predecessor.setNextResponder(Some(&responder));
             Self {
                 responder,
-                window: Weak::new(window),
+                predecessor,
                 previous,
                 panel,
             }
@@ -349,6 +359,12 @@ impl QuickLook {
         unsafe {
             let _: () = msg_send![&*quick_look.panel, updateController];
             if !quick_look.controls_panel() {
+                #[cfg(feature = "native-capture")]
+                eprintln!(
+                    "arcforge quick look: responder was not selected (main={}, key={})",
+                    window.isMainWindow(),
+                    window.isKeyWindow()
+                );
                 return None;
             }
             let _: () = msg_send![&*quick_look.panel, reloadData];
@@ -396,13 +412,13 @@ impl Drop for QuickLook {
         // Leave any replacement that AppKit installed in the meantime alone.
         unsafe {
             let responder: &NSResponder = &self.responder;
-            if let Some(window) = self.window.load()
-                && window
-                    .nextResponder()
-                    .as_deref()
-                    .is_some_and(|next| ptr::eq(next, responder))
+            if self
+                .predecessor
+                .nextResponder()
+                .as_deref()
+                .is_some_and(|next| ptr::eq(next, responder))
             {
-                window.setNextResponder(self.previous.as_deref());
+                self.predecessor.setNextResponder(self.previous.as_deref());
             }
             self.responder.ivars().preview.borrow_mut().take();
             let _: () = msg_send![&*self.panel, updateController];
