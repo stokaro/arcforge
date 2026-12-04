@@ -110,14 +110,11 @@ fn every_command_that_opens_an_archive_accepts_the_open_limits() {
     }
 }
 
-#[test]
-fn a_read_limit_is_one_budget_for_the_open_and_the_extraction() {
-    let fixture = Fixture::new();
-    let path = fixture.0.join("many.zip");
-    write_many_entries(&path, 5_000, 0).unwrap();
-    // The fewest bytes an open alone needs: `list` does nothing after it.
+/// The fewest bytes an open of `path` alone needs: `list` does nothing
+/// after it.
+fn fewest_bytes_to_open(path: &Path) -> u64 {
     let opens = |bytes: u64| {
-        cli("list", &path, &["--max-read-bytes", &bytes.to_string()])
+        cli("list", path, &["--max-read-bytes", &bytes.to_string()])
             .status
             .success()
     };
@@ -131,8 +128,16 @@ fn a_read_limit_is_one_budget_for_the_open_and_the_extraction() {
             low = middle + 1;
         }
     }
-    let open_bytes = low;
-    assert!(!opens(open_bytes - 1));
+    assert!(!opens(low - 1));
+    low
+}
+
+#[test]
+fn a_read_limit_is_one_budget_for_the_open_and_the_extraction() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("many.zip");
+    write_many_entries(&path, 5_000, 0).unwrap();
+    let open_bytes = fewest_bytes_to_open(&path);
 
     // With that cap the open fits, but nothing is left for the extraction,
     // which the old double budget would have let read as much again.
@@ -159,4 +164,247 @@ fn a_read_limit_is_one_budget_for_the_open_and_the_extraction() {
         "{}",
         String::from_utf8_lossy(&extracted.stderr)
     );
+}
+
+/// A listing export and a cleanup review have no read limit of their own,
+/// but a script's read limit is one budget for the open and the review: the
+/// entry headers they recheck are read from what the open left.
+#[test]
+fn a_read_limit_is_one_budget_for_the_open_and_the_review() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("many.zip");
+    write_many_entries(&path, 5_000, 0).unwrap();
+    let open_bytes = fewest_bytes_to_open(&path);
+    let listing = fixture.0.join("listing.csv");
+    let listing = listing.to_str().unwrap();
+    let commands: [(&str, &[&str]); 2] = [
+        (
+            "export-listing",
+            &["--json", "--format", "csv", "--output", listing],
+        ),
+        ("portable-cleanup", &["--json", "--dry-run"]),
+    ];
+    for (command, args) in commands {
+        let limited = cli(
+            command,
+            &path,
+            &[args, &["--max-read-bytes", &open_bytes.to_string()]].concat(),
+        );
+        assert_eq!(
+            limited.status.code(),
+            Some(4),
+            "{command}: {}",
+            String::from_utf8_lossy(&limited.stderr)
+        );
+        let error: Value = serde_json::from_slice(&limited.stderr).unwrap();
+        assert_eq!(
+            error["data"]["error"]["kind"], "limit_exceeded",
+            "{command}"
+        );
+        assert!(!Path::new(listing).exists(), "{command}");
+        let bounded = cli(
+            command,
+            &path,
+            &[args, &["--max-read-bytes", &(open_bytes * 3).to_string()]].concat(),
+        );
+        assert!(
+            bounded.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&bounded.stderr)
+        );
+        let _ = fs::remove_file(listing);
+    }
+}
+
+/// The commands the user runs over an opened archive (export-listing,
+/// filename-preview, convert-filenames and portable-cleanup reviews) have
+/// no entry, size or time limit either (#458).
+#[test]
+fn listing_filename_and_cleanup_commands_have_no_default_limit() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("many.zip");
+    let count = 100_001;
+    let directory = write_many_entries(&path, count, 300).unwrap();
+    assert!(directory > 32 * 1024 * 1024);
+
+    let listing = fixture.0.join("listing.csv");
+    let exported = success(cli(
+        "export-listing",
+        &path,
+        &["--json", "--output", listing.to_str().unwrap()],
+    ));
+    assert_eq!(exported["data"]["records"], count);
+    let text = fs::read_to_string(&listing).unwrap();
+    assert!(text.contains(&many_entries_name(count - 1)));
+
+    let preview = success(cli("filename-preview", &path, &["--json"]));
+    assert_eq!(preview["kind"], "filename_preview");
+    assert_eq!(
+        preview["data"]["rows"].as_array().unwrap().len(),
+        count as usize
+    );
+
+    let plan = success(cli("convert-filenames", &path, &["--json", "--dry-run"]));
+    assert_eq!(plan["kind"], "convert_filenames_preview");
+    assert_eq!(
+        plan["data"]["rows"].as_array().unwrap().len(),
+        count as usize
+    );
+    // A limit a script sets still bounds it.
+    let limited = cli(
+        "convert-filenames",
+        &path,
+        &["--json", "--dry-run", "--max-entries", "100000"],
+    );
+    assert_eq!(limited.status.code(), Some(4));
+
+    let cleanup = success(cli("portable-cleanup", &path, &["--json", "--dry-run"]));
+    assert_eq!(cleanup["kind"], "portable-cleanup-plan");
+    assert_eq!(cleanup["data"]["removals"], json!([]));
+
+    // Nothing was written beside the archive and the listing.
+    let mut left: Vec<_> = fs::read_dir(&fixture.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["listing.csv", "many.zip", "sample.zip"]);
+}
+
+/// Ctrl+C stops a command that runs without a limit by itself: an export
+/// over an `--inner` archive removes its private stage, publishes nothing
+/// and reports that it was canceled; the command then removes the private
+/// copy and its session folder and ends by the signal, which a shell
+/// reports as exit status 130 (#458, #53).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn ctrl_c_stops_an_export_and_leaves_no_stage_copy_or_session() {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    use super::nested::{create_zip, session_folders, work_folders};
+
+    let fixture = Fixture::new();
+    let many = fixture.0.join("many.zip");
+    write_many_entries(&many, 100_001, 300).unwrap();
+    let outer = create_zip(
+        &fixture.0,
+        "outer.zip",
+        &[("many.zip", &fs::read(&many).unwrap())],
+    );
+    let temporary = fixture.0.join("tmp");
+    let destination = fixture.0.join("out");
+    fs::create_dir(&temporary).unwrap();
+    fs::create_dir(&destination).unwrap();
+    let listing = destination.join("listing.csv");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["export-listing", "--json", "--inner", "0", "--output"])
+        .arg(&listing)
+        .arg("--")
+        .arg(&outer)
+        .env("TMPDIR", &temporary)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Press Ctrl+C once the export has created its stage.
+    let deadline = Instant::now() + Duration::from_secs(600);
+    let staged = loop {
+        let staged = fs::read_dir(&destination).unwrap().any(|entry| {
+            entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".arcforge-listing-")
+        });
+        if staged || child.try_wait().unwrap().is_some() || Instant::now() > deadline {
+            break staged;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert!(staged, "the export ended before it staged the listing");
+    assert_eq!(work_folders(&temporary).len(), 1, "no private copy");
+    rustix::process::kill_process(
+        rustix::process::Pid::from_child(&child),
+        rustix::process::Signal::INT,
+    )
+    .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        output.status.signal(),
+        Some(2),
+        "{}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.is_empty());
+    // The export stopped and the command reported it: the handler did not
+    // have to end the process.
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["data"]["error"]["kind"], "cancelled");
+    assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
+    assert_eq!(session_folders(&temporary), Vec::<PathBuf>::new());
+}
+
+/// An operation that does not stop by itself, here one waiting for a
+/// password on standard input, ends two seconds after the first Ctrl+C,
+/// and at once after a second one; either way by the signal, without a
+/// report and without a file (#458, #53).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn ctrl_c_ends_a_blocked_command_after_a_grace_period_or_a_second_ctrl_c() {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new();
+    // Start the binary once, so the system has read and checked it before
+    // the timed runs.
+    let version = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(version.status.success());
+    for signals in [1, 2] {
+        let output_path = fixture.0.join(format!("blocked-{signals}.rar"));
+        let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .arg("create")
+            .arg(fixture.path())
+            .arg("--output")
+            .arg(&output_path)
+            .args(["--format", "rar", "--password-stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Held open, so the command waits for the password and does not
+        // see the end of its input.
+        let input = child.stdin.take();
+        // Let it install its handler and block reading the password.
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(child.try_wait().unwrap().is_none());
+        let pid = rustix::process::Pid::from_child(&child);
+        let sent = Instant::now();
+        for _ in 0..signals {
+            rustix::process::kill_process(pid, rustix::process::Signal::INT).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let output = child.wait_with_output().unwrap();
+        let waited = sent.elapsed();
+        drop(input);
+        assert_eq!(
+            output.status.signal(),
+            Some(2),
+            "{signals}: {}",
+            output.status
+        );
+        assert!(output.stdout.is_empty(), "{signals}");
+        assert!(output.stderr.is_empty(), "{signals}");
+        assert!(!output_path.exists(), "{signals}");
+        if signals == 1 {
+            assert!(waited >= Duration::from_millis(1900), "{waited:?}");
+        }
+    }
 }

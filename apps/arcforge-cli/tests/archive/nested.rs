@@ -4,7 +4,7 @@
 use super::*;
 
 /// A ZIP of `files`, written by the CLI's own `create` into `name`.
-fn create_zip(folder: &Path, name: &str, files: &[(&str, &[u8])]) -> PathBuf {
+pub(super) fn create_zip(folder: &Path, name: &str, files: &[(&str, &[u8])]) -> PathBuf {
     let inputs = folder.join(format!("{name}.inputs"));
     fs::create_dir(&inputs).unwrap();
     let mut paths = Vec::new();

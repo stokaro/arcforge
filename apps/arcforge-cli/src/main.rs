@@ -6,6 +6,7 @@ mod open_progress;
 mod password;
 mod portable_cleanup;
 mod rewrite_review;
+mod work_progress;
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -25,10 +26,10 @@ use arcforge_core::archive::{
     PasswordStatus, Placement, PlanSummary, Publication, RenameTarget, RewriteMetadataPreview,
     SaveTarget, StagedFiles, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode,
     archive_properties, builtin_registry, container_listing, diagnose_open, entry_properties,
-    escape_display, export_entry, export_listing, extract_archive_with, parse_checksum_list,
-    plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite,
-    preview_entry, preview_extraction, scan_entries_with_progress, supports_zip_removal,
-    write_archive_inventory,
+    escape_display, export_entry, export_listing_with_progress, extract_archive_with,
+    parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
+    preview_archive_rewrite, preview_entry, preview_extraction, scan_entries_with_progress,
+    supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -308,6 +309,10 @@ fn main() -> ExitCode {
     } else {
         io::stderr().lock().write_all(output.text.as_bytes())
     };
+    // A signal that stopped the command ends the process as it would have
+    // ended it, so nothing buffered may be left.
+    let _ = stdout.flush();
+    interrupt::end_if_interrupted();
     if let Err(error) = result {
         if error.kind() == io::ErrorKind::BrokenPipe {
             return ExitCode::from(output.code);
@@ -1663,7 +1668,7 @@ fn archive_operation(
     mut options: ArchiveOptions,
     stdout: &mut dyn Write,
 ) -> Output {
-    let cancel = CancellationToken::new();
+    let cancel = interrupt::cancellation();
     let automatic = FilenamePolicy::default();
     let opening_policy = if operation == ArchiveOperation::FilenamePreview {
         &automatic
@@ -1862,14 +1867,27 @@ fn archive_operation(
                 request.scope = ListingScope::Selection;
                 request.entry_ids = options.entries;
             }
-            match export_listing(
+            // The user ran the command: the export has no entry, size or
+            // time limit unless a script sets one, and then it gets what
+            // the open left of the read and time limits.
+            let limits = ListingLimits {
+                max_entries: usize::try_from(options.limits.max_entries).unwrap_or(usize::MAX),
+                max_read_bytes: options.limits.max_read_bytes,
+                operation_timeout: options.limits.operation_timeout,
+                ..ListingLimits::user_started()
+            };
+            let progress = work_progress::WorkLine::new("Exporting the listing");
+            let exported = export_listing_with_progress(
                 &snapshot,
                 &request,
                 options.format,
                 options.output.as_deref().expect("validated listing path"),
-                &ListingLimits::default(),
+                &limits,
                 &cancel,
-            ) {
+                progress.sink(),
+            );
+            progress.clear();
+            match exported {
                 Ok(report) if options.json => {
                     json_output(&serde_json::json!({"kind":"export_listing","data":report}))
                 }
@@ -2761,12 +2779,24 @@ fn stream_json(document: &impl serde::Serialize, stdout: &mut dyn Write) -> Outp
     }
 }
 
+/// `{"data": DATA, "kind": KIND}`, written from `data` directly: a
+/// `serde_json::json!` document would first copy a large report, such as a
+/// review of a million entries, into a tree several times its size.
+fn tagged_json(kind: &str, data: impl serde::Serialize) -> Output {
+    #[derive(serde::Serialize)]
+    struct Tagged<'a, T> {
+        data: T,
+        kind: &'a str,
+    }
+    json_output(&Tagged { data, kind })
+}
+
 fn json_output(value: &impl serde::Serialize) -> Output {
     match serde_json::to_string_pretty(value) {
-        Ok(text) => Output {
-            code: 0,
-            text: format!("{text}\n"),
-        },
+        Ok(mut text) => {
+            text.push('\n');
+            Output { code: 0, text }
+        }
         Err(error) => Output {
             code: 1,
             text: format!("arcforge-cli: serialization failed: {error}\n"),
@@ -2900,12 +2930,13 @@ fn save_error(error: ArchiveError, json: bool) -> Output {
         }
         return output;
     }
+    let code = operation_exit_code(&error);
     Output {
-        code: 4,
+        code,
         text: format!(
             "{}\n",
             serde_json::json!({"kind":"error","data":{
-                "exit_code":4,
+                "exit_code":code,
                 "error":error,
                 "outcome":save_outcome(&error),
             }})
@@ -3223,7 +3254,8 @@ fn error_hint(error: &ArchiveError) -> Option<&'static str> {
 /// The exit code for a failed archive operation: 14 for a wrong password,
 /// 15 for a password that was needed and not given, 16 for a file that
 /// needs --open-as or --inner ID=, 17 for a missing file the archive needs
-/// beside it and 18 for one that was refused, else 4.
+/// beside it, 18 for one that was refused, 130 when Ctrl+C stopped it,
+/// else 4.
 fn operation_exit_code(error: &ArchiveError) -> u8 {
     match error {
         ArchiveError::WrongPassword { .. } => 14,
@@ -3231,6 +3263,7 @@ fn operation_exit_code(error: &ArchiveError) -> u8 {
         ArchiveError::InterpretationRequired { .. } => 16,
         ArchiveError::MissingSidecar { .. } => 17,
         ArchiveError::SidecarDenied { .. } => 18,
+        ArchiveError::Cancelled => interrupt::INTERRUPTED_EXIT,
         _ => 4,
     }
 }

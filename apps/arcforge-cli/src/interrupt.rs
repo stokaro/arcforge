@@ -1,19 +1,73 @@
-//! Ending on Ctrl+C, SIGTERM or a closed console window without leaving a
-//! private copy behind (#53).
+//! Stopping a command on Ctrl+C, SIGTERM or a console request to end,
+//! without leaving a stage or a private copy behind (#53, #458).
 //!
-//! An `--inner` entry, or an archive read from a window of a larger file,
-//! is decoded into a private temporary copy, in a folder of the process's
-//! temporary session (#39), that the command removes when it ends. A
-//! signal would end the process before that, so the handler installed here
-//! removes every copy first, holds back new ones, removes the session's own
-//! folder, and then ends the process the way the signal would have: on Unix
-//! by the signal itself, which a shell reports as 130 for Ctrl+C and 143
-//! for SIGTERM, and on Windows with exit code 130. [`finish`] does the same
-//! when a command ends normally. What a process killed outright leaves is
+//! A command the user runs has no time limit, so a signal is how it is
+//! stopped. The first Ctrl+C or SIGTERM (on Windows: Ctrl+C, Ctrl+Break,
+//! closing the console window, signing out or shutting down) sets the flag
+//! that every token from [`cancellation`] shares. The running operation
+//! stops at its next check, removes its private stage, publishes nothing
+//! and returns Cancelled. The command then writes its message, [`finish`]
+//! removes the private copies that an `--inner` entry or a window of a
+//! larger file needed and the process's temporary session (#39), and
+//! [`end_if_interrupted`] ends the process the way the signal would have:
+//! on Unix by the signal itself, which a shell reports as 130 for Ctrl+C
+//! and 143 for SIGTERM, and on Windows with exit code 130.
+//!
+//! A second signal, or an operation that has not returned within
+//! [`GRACE`] (one blocked in a system call, or one that does not check
+//! the flag), makes the handler remove the copies and the session itself
+//! and end the process at once. What a process killed outright leaves is
 //! offered for deletion by the desktop's next start.
 
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use arcforge_core::archive::CancellationToken;
 use arcforge_core::archive::source::{PrivateCopiesRemoved, remove_private_copies};
 use arcforge_core::archive::temporary::end_process_session;
+
+/// The exit status of a command that Ctrl+C stopped, as a shell reports a
+/// process that SIGINT ended.
+pub(crate) const INTERRUPTED_EXIT: u8 = 130;
+
+/// How long the running operation has, after the first signal, to stop by
+/// itself before the handler ends the process.
+const GRACE: Duration = Duration::from_secs(2);
+
+/// What the handler and the command share once [`install`] ran.
+struct Interrupt {
+    /// The flag of every token [`cancellation`] returns. The first signal
+    /// sets it.
+    cancel: Arc<AtomicBool>,
+    /// The number of the last signal received, or 0. Windows records
+    /// every console request as SIGINT.
+    signal: Arc<AtomicUsize>,
+    /// The command has returned and [`finish`] is cleaning up, so the
+    /// handler leaves the ending to it unless another signal comes.
+    finishing: AtomicBool,
+}
+
+static INTERRUPT: OnceLock<Interrupt> = OnceLock::new();
+
+fn shared() -> &'static Interrupt {
+    INTERRUPT.get_or_init(|| Interrupt {
+        cancel: Arc::default(),
+        signal: Arc::default(),
+        finishing: AtomicBool::new(false),
+    })
+}
+
+/// A token that the first signal cancels once [`install`] ran. Without
+/// the handler, as in the Midnight Commander commands, which handle Ctrl+C
+/// themselves, it is a token of its own.
+pub(crate) fn cancellation() -> CancellationToken {
+    INTERRUPT
+        .get()
+        .map_or_else(CancellationToken::new, |shared| {
+            CancellationToken::from_shared_flag(Arc::clone(&shared.cancel))
+        })
+}
 
 /// Remove this process's private copies and then its session folder, its
 /// marker and its lock. The guard holds back new copies while it lives.
@@ -25,30 +79,58 @@ fn remove_session() -> PrivateCopiesRemoved {
     held
 }
 
-/// Leave nothing in the temporary folder when a command ends normally.
-/// Every snapshot is gone by then, so this usually finds nothing to do; it
-/// does not hold back new copies afterwards, so a later signal still ends
-/// the process at once.
+/// Leave nothing in the temporary folder when a command returns, whether
+/// it ended or a signal stopped it. Every snapshot is gone by then, so this
+/// usually finds nothing to do; it does not hold back new copies
+/// afterwards.
 pub fn finish() {
+    if let Some(shared) = INTERRUPT.get() {
+        shared.finishing.store(true, Ordering::Release);
+    }
     drop(remove_session());
 }
 
+/// After the command has written its output, end the process the way the
+/// signal that stopped it would have, if one came.
+pub fn end_if_interrupted() {
+    if let Some(shared) = INTERRUPT.get() {
+        let signal = shared.signal.load(Ordering::Acquire);
+        if signal != 0 {
+            end_by(signal);
+        }
+    }
+}
+
+/// Remove the copies and the session from the handler and end the process
+/// at once. The guard is held until the process ends, so no new copy is
+/// made in between.
+fn end_now() -> ! {
+    let _held = remove_session();
+    end_by(shared().signal.load(Ordering::Acquire))
+}
+
+/// End the process as `signal` would have: on Unix by the signal itself,
+/// else with exit status 128 plus its number.
+fn end_by(signal: usize) -> ! {
+    let signal = i32::try_from(signal).unwrap_or(2);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let _ = signal_hook::low_level::emulate_default_handler(signal);
+    std::process::exit(128 + signal)
+}
+
 /// Install the handler. Without it the process still ends on the signal;
-/// it only cannot remove its copies first.
+/// it only cannot stop the operation or remove its copies first.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn install() {
-    use std::io::Read as _;
+    use std::io::{ErrorKind, Read as _};
     use std::os::unix::net::UnixStream;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use signal_hook::consts::{SIGINT, SIGTERM};
 
     let Ok((mut wake, writer)) = UnixStream::pair() else {
         return;
     };
-    let received = Arc::new(AtomicUsize::new(0));
-    let signal = Arc::clone(&received);
+    let shared = shared();
     // The thread is running before any handler replaces the default
     // action, so a signal always ends the process.
     let started = std::thread::Builder::new()
@@ -58,46 +140,78 @@ pub fn install() {
             if !matches!(wake.read(&mut byte), Ok(1)) {
                 return;
             }
-            let signal = i32::try_from(signal.load(Ordering::Acquire)).unwrap_or(SIGTERM);
-            let _held = remove_session();
-            let _ = signal_hook::low_level::emulate_default_handler(signal);
-            std::process::exit(128 + signal);
+            // The signal handler has set the flag. The operation has GRACE
+            // to return, and the command then ends the process itself.
+            let _ = wake.set_read_timeout(Some(GRACE));
+            loop {
+                match wake.read(&mut byte) {
+                    Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                    Err(error)
+                        if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+                            && shared.finishing.load(Ordering::Acquire) =>
+                    {
+                        // The command is ending; another signal still
+                        // ends the process at once.
+                        let _ = wake.set_read_timeout(None);
+                    }
+                    // Another signal, or the grace period is over.
+                    _ => end_now(),
+                }
+            }
         });
     if started.is_err() {
         return;
     }
     let mut registered = Vec::new();
     for signal in [SIGINT, SIGTERM] {
-        // Record which signal came before waking the thread.
-        let recorded = signal_hook::flag::register_usize(
-            signal,
-            Arc::clone(&received),
-            usize::try_from(signal).unwrap_or_default(),
-        );
-        let woken = writer
-            .try_clone()
-            .and_then(|writer| signal_hook::low_level::pipe::register(signal, writer));
-        match (recorded, woken) {
-            (Ok(recorded), Ok(woken)) => registered.extend([recorded, woken]),
-            (recorded, woken) => {
-                // Keep the default action rather than a handler that does
-                // not end the process.
-                registered.extend(recorded.into_iter().chain(woken));
-                for id in registered {
-                    signal_hook::low_level::unregister(id);
-                }
-                return;
+        // Actions run in the order they are registered: record which
+        // signal came and set the flag before waking the thread.
+        let actions = [
+            signal_hook::flag::register_usize(
+                signal,
+                Arc::clone(&shared.signal),
+                usize::try_from(signal).unwrap_or_default(),
+            ),
+            signal_hook::flag::register(signal, Arc::clone(&shared.cancel)),
+            writer
+                .try_clone()
+                .and_then(|writer| signal_hook::low_level::pipe::register(signal, writer)),
+        ];
+        let failed = actions.iter().any(Result::is_err);
+        registered.extend(actions.into_iter().flatten());
+        if failed {
+            // Keep the default action rather than a handler that does not
+            // end the process.
+            for id in registered {
+                signal_hook::low_level::unregister(id);
             }
+            return;
         }
     }
 }
 
 #[cfg(windows)]
 pub fn install() {
-    let _ = arcforge_platform_fs::on_console_interrupt(|| {
-        let _held = remove_session();
-        std::process::exit(130);
-    });
+    shared();
+    let _ = arcforge_platform_fs::on_console_interrupt(console_interrupt);
+}
+
+/// The console handler. The system runs it on a new thread for each
+/// request to end, so a second Ctrl+C finds the first one waiting.
+#[cfg(windows)]
+fn console_interrupt() {
+    use std::time::Instant;
+
+    const SIGINT: usize = 2;
+    let shared = shared();
+    shared.cancel.store(true, Ordering::Release);
+    if shared.signal.swap(SIGINT, Ordering::AcqRel) == 0 {
+        let deadline = Instant::now() + GRACE;
+        while Instant::now() < deadline || shared.finishing.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    end_now();
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]

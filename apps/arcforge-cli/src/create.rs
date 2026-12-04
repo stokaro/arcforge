@@ -13,10 +13,10 @@ use arcforge_core::archive::sevenz::{
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
-    CancellationToken, CreateCompression, CreateFormat, CreateOptions, InputLimits,
-    NewArchiveEncryption, StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch,
-    check_creation, create_archive_batch, create_archive_encrypted, escape_display,
-    plan_create_batch, plan_new_archive_inputs,
+    CreateCompression, CreateFormat, CreateOptions, InputLimits, NewArchiveEncryption,
+    StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation,
+    create_archive_batch, create_archive_encrypted, escape_display, plan_create_batch,
+    plan_new_archive_inputs,
 };
 
 use super::password::{self, PasswordSource};
@@ -99,7 +99,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
 
 fn combined(request: &Request, output: &Path) -> Output {
     let input_limits = InputLimits::from(&request.limits);
-    let cancel = CancellationToken::new();
+    let cancel = super::interrupt::cancellation();
     let sources = match plan_new_archive_inputs(&request.sources, &input_limits, &cancel) {
         Ok(plan) => plan,
         Err(error) => return archive_error(error, request.json),
@@ -275,7 +275,7 @@ fn warnings(options: &CreateOptions) -> Vec<&'static str> {
 
 fn separate(request: &Request, directory: &Path) -> Output {
     let input_limits = InputLimits::from(&request.limits);
-    let cancel = CancellationToken::new();
+    let cancel = super::interrupt::cancellation();
     let plan = match plan_create_batch(&request.sources, &input_limits, &cancel) {
         Ok(plan) => plan,
         Err(error) => return archive_error(error, request.json),

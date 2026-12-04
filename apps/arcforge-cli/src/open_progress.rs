@@ -65,14 +65,14 @@ impl TerminalProgress {
 /// that does not process escape sequences prints them as text, and turning
 /// that processing on would take a Win32 call in a crate without unsafe
 /// code.
-fn rewrite(previous: usize, text: &str) -> (String, usize) {
+pub(crate) fn rewrite(previous: usize, text: &str) -> (String, usize) {
     let width = text.chars().count();
     let padding = previous.saturating_sub(width);
     (format!("\r{text}{:padding$}", ""), width)
 }
 
 /// What blanks a line of `width` characters and returns to its start.
-fn erase(width: usize) -> String {
+pub(crate) fn erase(width: usize) -> String {
     format!("\r{:width$}\r", "")
 }
 

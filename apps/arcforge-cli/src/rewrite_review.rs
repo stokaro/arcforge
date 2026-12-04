@@ -64,7 +64,7 @@ pub(super) fn plan_json(
         #[serde(skip_serializing_if = "Option::is_none")]
         rewrite: Option<RewriteMetadataPreview>,
     }
-    json_output(&serde_json::json!({"kind": kind, "data": Preview { plan, rewrite }}))
+    super::tagged_json(kind, Preview { plan, rewrite })
 }
 
 pub(super) fn text(snapshot: &ArchiveSnapshot, preview: &RewriteMetadataPreview) -> String {
