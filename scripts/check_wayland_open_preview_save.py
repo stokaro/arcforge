@@ -10,8 +10,9 @@ import zipfile
 
 import pyatspi
 
+from check_wayland_archive_close import Observation, click
 from check_wayland_archive_go import find, keys, wait, walk
-from check_wayland_detached_preview import activate, clipboard
+from check_wayland_detached_preview import clipboard
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
 
@@ -44,7 +45,7 @@ def run(application, output, source):
     env.pop("DISPLAY", None)
     desktop = pyatspi.Registry.getDesktop(0)
     report = {"source_commit": source, "desktop": env["XDG_CURRENT_DESKTOP"],
-              "platform": platform.platform(), "status": "failed", "steps": {}}
+              "platform": platform.platform(), "status": "failed", "steps": {}, "frames": []}
     steps = report["steps"]
 
     def workspace():
@@ -74,12 +75,17 @@ def run(application, output, source):
     with trace.open("wb") as log:
         process = subprocess.Popen([application], env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
-            root = wait("ArcForge in the accessibility tree", workspace)
+            wait("ArcForge in the accessibility tree", workspace)
             initial = wait("focus in the empty ArcForge workspace", lambda: state("ArcForge"))
+            screen = Observation(process, output, report)
             keys("alt+f")
-            menu = wait("the File menu's Open archive command", lambda: find(root, "Open archive…", "menu item"))
-            capture(output, "01-file-menu")
-            steps["file_menu"] = activate(menu)
+            menu = screen.wait("01-file-menu", ("open archive", "open recent"), capture=True)
+            try:
+                point = screen.label("open archive...", menu, (170, 105, 480, 243))
+            except AssertionError:
+                point = screen.label("open archive", menu, (170, 105, 480, 243))
+            click(point)
+            steps["file_menu"] = {"command": "Open archive", "input": "Alt+F and XTEST click"}
 
             open_title = lambda title: title == "open archive"
             steps["open_picker"] = wait("the visible OS Open archive chooser", lambda: chooser(open_title))

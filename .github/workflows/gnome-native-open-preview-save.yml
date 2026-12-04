@@ -32,12 +32,11 @@ jobs:
             gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
             python3-gi python3-pyatspi at-spi2-core fonts-cantarell libgtk-4-1 libadwaita-1-0 \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev \
-            libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev wl-clipboard
+            libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev wl-clipboard tesseract-ocr tesseract-ocr-eng
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: product
-          save-if: false
       - name: Build the exact main snapshot and the installed GTK chooser helper
         working-directory: product
         run: |
