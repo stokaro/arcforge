@@ -334,10 +334,11 @@ fn rars_rebuild_rev3(set: &Set, names: &[String], out: &Path) -> Result<(bool, S
     let data: Vec<Option<&[u8]>> = (0..names.len())
         .map(|index| present.get(&index).map(Vec::as_slice))
         .collect();
-    let result = rars::rar15_40::repair_rev3_volumes_to(&data, &recovery, |index, bytes| {
-        fs::write(out.join(&names[index]), bytes)?;
-        Ok(())
-    });
+    let result =
+        rars::rar15_40::repair_rev3_volumes_to(&data, &recovery, u64::MAX, |index, bytes| {
+            fs::write(out.join(&names[index]), bytes)?;
+            Ok(())
+        });
     Ok(match result {
         Ok(()) => (true, notes.join("; ")),
         Err(error) => {

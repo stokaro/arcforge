@@ -389,6 +389,10 @@ name = "rewrite_rar7_sources"
 path = "tests/rewrite_rar7_sources.rs"
 
 [[test]]
+name = "rev3_volumes"
+path = "tests/rev3_volumes.rs"
+
+[[test]]
 name = "rewrite_settings"
 path = "tests/rewrite_settings.rs"
 

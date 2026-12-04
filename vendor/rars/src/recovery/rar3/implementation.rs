@@ -209,6 +209,31 @@ pub fn reconstruct_data_volumes(
     recovery_count: usize,
     recovery_volumes: &[(usize, &[u8])],
 ) -> Result<Vec<Vec<u8>>> {
+    let shard_len = recovery_volumes.first().map_or(0, |(_, data)| data.len());
+    let missing = reconstruct_missing_data_volumes(data_volumes, recovery_count, recovery_volumes)?;
+    Ok(data_volumes
+        .iter()
+        .zip(missing)
+        .map(|(data, rebuilt)| {
+            rebuilt.unwrap_or_else(|| {
+                let data = data.expect("only a missing volume is rebuilt");
+                let mut out = vec![0; shard_len];
+                out[..data.len()].copy_from_slice(data);
+                out
+            })
+        })
+        .collect())
+}
+
+/// [`reconstruct_data_volumes`] for the missing volumes alone, `None` in
+/// the place of each volume given. Memory goes to the missing volumes only,
+/// one recovery volume's length each, so it is never more than the recovery
+/// data given, which has to cover them.
+pub(crate) fn reconstruct_missing_data_volumes(
+    data_volumes: &[Option<&[u8]>],
+    recovery_count: usize,
+    recovery_volumes: &[(usize, &[u8])],
+) -> Result<Vec<Option<Vec<u8>>>> {
     if data_volumes.is_empty() || data_volumes.len() + recovery_count > MAX_PARITY {
         return Err(Error::InvalidCodewordSize);
     }
@@ -243,16 +268,7 @@ pub fn reconstruct_data_volumes(
         .filter_map(|(index, data)| data.is_none().then_some(index))
         .collect();
     if missing_data.is_empty() {
-        return Ok(data_volumes
-            .iter()
-            .map(|data| {
-                // No missing data volumes were found above.
-                let data = data.expect("every data volume is present");
-                let mut out = vec![0; shard_len];
-                out[..data.len()].copy_from_slice(data);
-                out
-            })
-            .collect());
+        return Ok(vec![None; data_volumes.len()]);
     }
 
     let missing_recovery: Vec<_> = recovery_by_index
@@ -267,15 +283,10 @@ pub fn reconstruct_data_volumes(
     }
 
     let coder = RSCoder8::new(recovery_count)?;
-    let mut out: Vec<Vec<u8>> = data_volumes
+    // Only after the erasures are known to be repairable, and only for them.
+    let mut out: Vec<Option<Vec<u8>>> = data_volumes
         .iter()
-        .map(|data| {
-            let mut shard = vec![0; shard_len];
-            if let Some(data) = data {
-                shard[..data.len()].copy_from_slice(data);
-            }
-            shard
-        })
+        .map(|data| data.is_none().then(|| vec![0; shard_len]))
         .collect();
 
     // The erasures are the same at every offset, so decoding is one linear map
@@ -292,7 +303,8 @@ pub fn reconstruct_data_volumes(
         codeword[position] = 1;
         coder.correct_erasures(&mut codeword, &erasures)?;
         for &index in &missing_data {
-            coder.accumulate_scaled(&mut out[index], source, codeword[index]);
+            let rebuilt = out[index].as_mut().expect("a missing volume has a buffer");
+            coder.accumulate_scaled(rebuilt, source, codeword[index]);
         }
     }
 
@@ -301,7 +313,7 @@ pub fn reconstruct_data_volumes(
 
 #[cfg(test)]
 mod tests {
-    use super::{reconstruct_data_volumes, Error, RSCoder8};
+    use super::{reconstruct_data_volumes, reconstruct_missing_data_volumes, Error, RSCoder8};
 
     #[test]
     fn rs8_encoder_matches_unrar_generator_shape() {
@@ -640,6 +652,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A set of many small volumes given with one large recovery volume
+    /// needs memory for the missing volume only, not a recovery volume's
+    /// length for every volume given.
+    #[test]
+    fn rev3_rebuilds_only_the_missing_volumes_into_new_memory() {
+        let shard_len = 4096;
+        let mut data: Vec<Vec<u8>> = (0..254).map(|index| rev3_test_bytes(3, index)).collect();
+        data[0] = rev3_test_bytes(shard_len, 1000);
+        let recovery = encode_rev3(&data, 1, shard_len);
+        let mut volumes: Vec<Option<&[u8]>> =
+            data.iter().map(|shard| Some(shard.as_slice())).collect();
+        volumes[7] = None;
+        let present = [(0, recovery[0].as_slice())];
+
+        let rebuilt = reconstruct_missing_data_volumes(&volumes, 1, &present).unwrap();
+        assert_eq!(rebuilt.iter().filter(|shard| shard.is_some()).count(), 1);
+        let shard = rebuilt[7].as_ref().unwrap();
+        assert_eq!(shard.len(), shard_len);
+        assert_eq!(&shard[..3], data[7].as_slice());
+        assert!(shard[3..].iter().all(|&byte| byte == 0));
+
+        // Nothing missing: nothing allocated.
+        volumes[7] = Some(&data[7]);
+        let rebuilt = reconstruct_missing_data_volumes(&volumes, 1, &present).unwrap();
+        assert!(rebuilt.iter().all(Option::is_none));
     }
 
     #[test]

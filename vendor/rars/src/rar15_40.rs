@@ -33,6 +33,8 @@ pub use write::{FileEntry, Rar29Method, StoredEntry, StreamingEntry, WriterOptio
 mod extract;
 #[cfg(feature = "write")]
 mod producer;
+mod rev3;
+pub use rev3::{repair_rev3_volumes_to, Rev3Volume};
 #[cfg(all(test, feature = "write"))]
 mod vm_work_tests;
 #[cfg(feature = "write")]
@@ -2624,60 +2626,6 @@ fn newsub_recovery_data(
     control.finish(session.decode_file_data(archive, &recovery.file))
 }
 
-pub fn repair_rev3_volumes_to<F>(
-    data_volumes: &[Option<&[u8]>],
-    recovery_count: usize,
-    recovery_volumes: &[(usize, &[u8])],
-    mut write: F,
-) -> Result<()>
-where
-    F: FnMut(usize, &[u8]) -> Result<()>,
-{
-    #[cfg(not(feature = "recovery"))]
-    {
-        let _ = (data_volumes, recovery_volumes, recovery_count, &mut write);
-        Err(Error::FeatureDisabled {
-            feature: "recovery",
-        })
-    }
-    #[cfg(feature = "recovery")]
-    {
-        for (index, bytes) in crate::recovery::rar3::reconstruct_data_volumes(
-            data_volumes,
-            recovery_count,
-            recovery_volumes,
-        )
-        .map_err(Error::from)?
-        .into_iter()
-        .enumerate()
-        {
-            let bytes = truncate_repaired_rev3_volume(bytes);
-            write(index, &bytes)?;
-        }
-        Ok(())
-    }
-}
-
-#[cfg(feature = "recovery")]
-fn truncate_repaired_rev3_volume(mut bytes: Vec<u8>) -> Vec<u8> {
-    let Ok(archive) = Archive::parse(&bytes) else {
-        return bytes;
-    };
-    let Some(end) = archive.blocks.iter().find_map(|block| match block {
-        Block::End(EndHeader { block: end, .. }) => Some(end),
-        _ => None,
-    }) else {
-        return bytes;
-    };
-    // Successful parsing admitted this end block and its full physical extent.
-    let end_size = (u64::from(end.head_size) + end.add_size.unwrap_or(0)) as usize;
-    let end_pos = archive.sfx_offset + end.offset + end_size;
-    if end_pos < bytes.len() && bytes[end_pos..].iter().all(|&byte| byte == 0) {
-        bytes.truncate(end_pos);
-    }
-    bytes
-}
-
 struct EncryptedHeader {
     block: BlockHeader,
     header: Vec<u8>,
@@ -3901,22 +3849,25 @@ mod tests {
     #[cfg(feature = "recovery")]
     fn rev3_repair_preserves_reconstruction_and_publication_failures() {
         let mut calls = 0;
-        let error = repair_rev3_volumes_to(&[], 1, &[(0, b"data")], |_, _| {
+        let parity = Rev3Volume::old_style(b"data", 1, 1, 0).unwrap();
+        let error = repair_rev3_volumes_to(&[], &[parity], u64::MAX, |_, _| {
             calls += 1;
             Ok(())
         })
         .unwrap_err();
-        assert!(matches!(
-            error,
-            Error::Rar3Recovery(crate::recovery::rar3::Error::InvalidCodewordSize)
-        ));
+        assert!(matches!(error, Error::InvalidHeader(_)), "{error:?}");
         assert_eq!(calls, 0);
 
-        let volumes: &[Option<&[u8]>] = &[Some(b"data"), Some(b"next")];
-        let error = repair_rev3_volumes_to(volumes, 1, &[(0, b"0000")], |index, bytes| {
+        // Volumes that check out and nothing missing: each is written as given.
+        let first = stored_archive_bytes(b"entry", b"data");
+        let second = stored_archive_bytes(b"entry", b"next");
+        let zeros = vec![0; first.len().max(second.len())];
+        let parity = [Rev3Volume::old_style(&zeros, 2, 1, 0).unwrap()];
+        let volumes: &[Option<&[u8]>] = &[Some(&first), Some(&second)];
+        let error = repair_rev3_volumes_to(volumes, &parity, u64::MAX, |index, bytes| {
             calls += 1;
             assert_eq!(index, 0);
-            assert_eq!(bytes, b"data");
+            assert_eq!(bytes, first);
             Err(
                 std::io::Error::new(std::io::ErrorKind::PermissionDenied, "publication denied")
                     .into(),
@@ -3928,12 +3879,12 @@ mod tests {
         );
         assert_eq!(calls, 1, "publication stops at the failing volume");
         let mut published = Vec::new();
-        repair_rev3_volumes_to(volumes, 1, &[(0, b"0000")], |index, bytes| {
+        repair_rev3_volumes_to(volumes, &parity, u64::MAX, |index, bytes| {
             published.push((index, bytes.to_vec()));
             Ok(())
         })
         .unwrap();
-        assert_eq!(published, [(0, b"data".to_vec()), (1, b"next".to_vec())]);
+        assert_eq!(published, [(0, first.clone()), (1, second.clone())]);
     }
 
     #[test]
@@ -5635,14 +5586,14 @@ mod tests {
             .next()
             .is_some());
         assert_eq!(
-            truncate_repaired_rev3_volume(without_end.clone()),
+            rev3::truncate_repaired_rev3_volume(without_end.clone()),
             without_end
         );
 
         without_end = bytes;
         without_end.extend_from_slice(b"not padding");
         assert_eq!(
-            truncate_repaired_rev3_volume(without_end.clone()),
+            rev3::truncate_repaired_rev3_volume(without_end.clone()),
             without_end
         );
     }
