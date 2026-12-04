@@ -71,6 +71,18 @@ jobs:
           swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/capture-macos-window"
           "$RUNNER_TEMP/capture-macos-window" --fit-desktop > "$OUTPUT/display.json"
           swiftc scripts/check_macos_readme_window.swift -o "$RUNNER_TEMP/check-macos-readme"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          domain=com.apple.universalaccess
+          old=$(defaults read "$domain" reduceTransparency 2>/dev/null || true)
+          restore() {
+            case "$old" in
+              1|0) defaults write "$domain" reduceTransparency -bool "$old" || true ;;
+              *) defaults delete "$domain" reduceTransparency 2>/dev/null || true ;;
+            esac
+          }
+          if defaults write "$domain" reduceTransparency -bool false; then
+            trap restore EXIT
+          fi
           "$RUNNER_TEMP/check-macos-readme" "$APP" "$OUTPUT"
       - name: Install an isolated Linux display and window manager
         if: runner.os == 'Linux'
