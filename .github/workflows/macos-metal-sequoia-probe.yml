@@ -1,0 +1,81 @@
+name: Metal sidebar compatibility on macOS 15
+
+on:
+  push:
+    branches: [probe/macos-metal-sequoia]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.target }}
+          save-if: false
+      - name: Build the release-profile desktop app
+        run: |
+          git diff --exit-code HEAD^ HEAD -- apps crates vendor Cargo.lock Cargo.toml scripts
+          sw_vers
+          xcrun --sdk macosx --show-sdk-version
+          SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          export SDKROOT
+          cargo build --locked --release --target "$TARGET" -p arcforge
+      - name: Replay held drags in both directions with an open archive
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/arcforge-loaded-divider"
+          mkdir -p "$out"
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/arcforge-window-helper"
+          "$RUNNER_TEMP/arcforge-window-helper" --hidpi-desktop > "$out/display.json"
+          python3 scripts/generate_ui_fixture.py "$out/workspace-demo.zip" --images
+          shasum -a 256 "$out/workspace-demo.zip" > "$out/fixture.sha256"
+          python3 scripts/prepare_macos_divider_probe.py "$out" glow-1 transaction-1
+          swiftc -O -parse-as-library scripts/check_macos_loaded_divider_motion.swift -o "$RUNNER_TEMP/arcforge-loaded-divider-probe"
+          binary="$GITHUB_WORKSPACE/target/$TARGET/release/arcforge"
+          xcrun vtool -show-build "$binary" > "$out/macho-build.txt"
+          ARCFORGE_PROBE_SOURCE="$(git rev-parse HEAD^)"
+          export ARCFORGE_PROBE_SOURCE
+          failures=0
+          for variant in glow-1 transaction-1; do
+            export ARCFORGE_PROBE_RENDERER="${variant%-*}"
+            export WGPU_BACKEND=metal
+            export ARCFORGE_PROBE_AUXILIARY_WINDOWS=1
+            "$RUNNER_TEMP/arcforge-loaded-divider-probe" "$binary" "$out/$variant" "$out/workspace-demo.zip" 2>&1 | tee "$out/$variant/probe.log" || failures=1
+          done
+          test "$failures" = 0
+          shasum -a 256 -c "$out/fixture.sha256"
+      - name: Upload composed measurements
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-15-pane-metal-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/arcforge-loaded-divider/**/*.json
+            ${{ runner.temp }}/arcforge-loaded-divider/**/*.png
+            ${{ runner.temp }}/arcforge-loaded-divider/**/*.log
+            ${{ runner.temp }}/arcforge-loaded-divider/*.txt
+          if-no-files-found: warn
+          retention-days: 7
