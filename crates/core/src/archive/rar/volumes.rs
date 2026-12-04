@@ -485,8 +485,21 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
             "is cut short: it ends before its last header",
         ));
     }
+    // RAR ends every volume of a set with an end header, or none: a
+    // volume without one in a set whose others have it was cut short at a
+    // header, which loses the files after the cut without a damaged header
+    // to show for it.
+    let mut ended = previous.has_next_volume().is_some();
+    let mut unended = (!ended).then_some(0_usize);
     loop {
         let index = archives.len();
+        if let (true, Some(at)) = (ended, unended) {
+            return Err(in_volume(
+                at,
+                &volumes[at].name,
+                "is cut short: it has no end header, which the other volumes of the set have",
+            ));
+        }
         let required = match previous.has_next_volume() {
             Some(more) => more,
             // The headers do not say: the set goes on while a member is
@@ -604,6 +617,11 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
                 format_args!("does not follow the volume before it: {error}"),
             )
         })?;
+        if archive.has_next_volume().is_some() {
+            ended = true;
+        } else {
+            unended.get_or_insert(index);
+        }
         previous = archive.clone();
         archives.push(archive);
         volumes.push(VolumeInfo {

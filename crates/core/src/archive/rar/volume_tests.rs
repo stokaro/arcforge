@@ -515,6 +515,63 @@ fn a_volume_cut_short_fails_naming_it() {
     );
 }
 
+/// Where the header of the member named `member` starts in `volume`.
+fn header_offset(volume: &[u8], member: &[u8]) -> usize {
+    match rars::ArchiveReader::read(volume).unwrap() {
+        rars::Archive::Rar15To40(inner) => inner
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                rars::rar15_40::Block::File(header) if header.name == member => {
+                    Some(header.block.offset)
+                }
+                _ => None,
+            })
+            .unwrap(),
+        rars::Archive::Rar50Plus(inner) => inner
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                rars::rar50::Block::File(header) if header.name == member => {
+                    Some(header.block.offset)
+                }
+                _ => None,
+            })
+            .unwrap(),
+        _ => unreachable!("rars writes RAR 1.5 and later"),
+    }
+}
+
+/// A last volume cut just before a member's header still parses, but it
+/// has no end header, which every volume before it has: the files after
+/// the cut would be lost without a word, so the volume is named as cut
+/// short.
+#[test]
+fn a_last_volume_cut_at_a_header_fails_naming_it() {
+    for version in [ArchiveVersion::Rar29, ArchiveVersion::Rar50] {
+        let scratch = Scratch::new();
+        let volumes = write_set(
+            &scratch.0.join("set.rar"),
+            version,
+            16 * 1024,
+            &set_members(),
+            |builder| builder,
+        );
+        let last = volumes.last().unwrap();
+        let bytes = fs::read(last).unwrap();
+        fs::write(last, &bytes[..header_offset(&bytes, b"last.txt")]).unwrap();
+        for opened in [&volumes[0], last] {
+            let error = open(opened).expect_err("the last file is cut off");
+            let reason = invalid(&error);
+            assert!(
+                reason.starts_with(&format!("volume {} (“{}”)", volumes.len(), name(last))),
+                "{version:?}: {reason}"
+            );
+            assert!(reason.contains("cut short"), "{version:?}: {reason}");
+        }
+    }
+}
+
 #[test]
 fn a_volume_of_another_set_fails_naming_it() {
     let scratch = Scratch::new();
