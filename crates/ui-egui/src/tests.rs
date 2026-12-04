@@ -6432,6 +6432,106 @@ fn clicking_empty_archive_space_clears_the_selected_file() {
 }
 
 #[test]
+fn opening_a_replacement_archive_returns_each_view_to_its_first_entry() {
+    let fixture = Fixture::new(b"unused.txt");
+    let replacement = fixture.directory.join("replacement.zip");
+    for (path, prefix) in [(&fixture.path, "original"), (&replacement, "replacement")] {
+        let names: Vec<_> = (0..100)
+            .map(|index| format!("{prefix}-{index:02}.txt"))
+            .collect();
+        let entries: Vec<_> = names
+            .iter()
+            .map(|name| (name.as_bytes(), b"x".as_slice()))
+            .collect();
+        fs::write(path, stored_zip_entries(&entries)).unwrap();
+    }
+
+    for mode in [
+        ViewMode::Outline,
+        ViewMode::List,
+        ViewMode::FlatList,
+        ViewMode::Columns,
+        ViewMode::Icons,
+    ] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = ArchiveWorkspace {
+            preferred_view: mode,
+            ..Default::default()
+        };
+        workspace.open(fixture.path.clone(), &context);
+        finish_job(&mut workspace);
+        let size = egui::vec2(1280.0, 800.0);
+        let initial = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+        let (first, clip) =
+            painted_text_rect(&initial, "original-00.txt").expect("first entry at startup");
+        assert!(clip.contains_rect(first), "{mode:?}");
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            1,
+            vec![
+                egui::Event::PointerMoved(first.center()),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -10_000.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Trackpad,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        let scrolled = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        assert!(
+            painted_text_rect(&scrolled, "original-99.txt")
+                .is_some_and(|(rect, clip)| clip.contains_rect(rect)),
+            "{mode:?} must scroll to the end of the original archive"
+        );
+
+        // Leave the grid hidden while the second archive opens. Switching back
+        // should clear the old grid position on its first frame, too.
+        let hidden_grid = mode == ViewMode::Icons;
+        let mut frame = 3;
+        if hidden_grid {
+            workspace.dispatch_command(WorkspaceCommand::ViewOutline, &context);
+            finish_job(&mut workspace);
+            native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+            frame += 1;
+
+            workspace.dispatch_command(WorkspaceCommand::ViewIcons, &context);
+            finish_job(&mut workspace);
+            let grid = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+            assert!(
+                painted_text_rect(&grid, "original-99.txt")
+                    .is_some_and(|(rect, clip)| clip.contains_rect(rect)),
+                "the grid should keep its position within the same archive"
+            );
+            frame += 1;
+
+            workspace.dispatch_command(WorkspaceCommand::ViewOutline, &context);
+            finish_job(&mut workspace);
+        }
+
+        workspace.open(replacement.clone(), &context);
+        finish_job(&mut workspace);
+        if hidden_grid {
+            native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+            workspace.dispatch_command(WorkspaceCommand::ViewIcons, &context);
+            finish_job(&mut workspace);
+            frame += 1;
+        }
+        let opened = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        let (first_replacement, clip) = painted_text_rect(&opened, "replacement-00.txt")
+            .unwrap_or_else(|| {
+                panic!("{mode:?} should show the first entry after opening another archive")
+            });
+        assert!(clip.contains_rect(first_replacement), "{mode:?}");
+        assert_eq!(first_replacement.top(), first.top(), "{mode:?}");
+    }
+}
+
+#[test]
 fn archive_rows_stop_at_both_ends_of_trackpad_scrolling() {
     let fixture = Fixture::new(b"unused.txt");
     let names: Vec<_> = (0..100)

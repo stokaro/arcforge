@@ -27,6 +27,8 @@ param(
     [string]$Buttons = "Save|Don't Save|Cancel",
     [switch]$WaitForExpiry,
     [switch]$OpenAgenda,
+    [ValidateSet('Cancel', 'Open')]
+    [string]$ArchiveAction,
     [switch]$StageChanges,
     [switch]$PasswordPrompt,
     [ValidateSet('CompressionOptions', 'Store', 'Automatic', 'ChooseDestination', 'StreamXz', 'StreamLevel0', 'ChooseStreamDestination', 'RarSolid')]
@@ -51,17 +53,19 @@ try {
         throw 'Output must be an absolute PNG path.'
     }
     $CapturePath = [IO.Path]::GetFullPath($Output)
-    if ([bool]$OpenAgenda -ne ($Kind -eq 'open-panel') -or
+    if (($Kind -eq 'open-panel') -ne ([bool]$OpenAgenda -or [bool]$ArchiveAction) -or
         ($OpenAgenda -and $Title -cne 'Add Files') -or
+        ($ArchiveAction -and ($OpenAgenda -or $Title -cne 'Open archive')) -or
         ($StageChanges -and ($Kind -ne 'message-box' -or $WaitForExpiry -or $Buttons -cne 'Stage Changes|Cancel'))) {
-        throw 'The native Add actions require their exact picker or review request.'
+        throw 'Native file actions require their exact picker or review request.'
     }
-    $AgendaPath = ''
-    if ($OpenAgenda) {
-        $AgendaPath = [IO.Path]::Combine([IO.Path]::GetDirectoryName($CapturePath), 'Agenda.txt')
-        if (-not [IO.File]::Exists($AgendaPath) -or
-            (([IO.File]::GetAttributes($AgendaPath)) -band [IO.FileAttributes]::ReparsePoint)) {
-            throw 'The capture requires its own ordinary Agenda.txt fixture.'
+    $OpenPath = ''
+    if ($OpenAgenda -or $ArchiveAction -eq 'Open') {
+        $FixtureName = if ($OpenAgenda) { 'Agenda.txt' } else { 'Second.zip' }
+        $OpenPath = [IO.Path]::Combine([IO.Path]::GetDirectoryName($CapturePath), $FixtureName)
+        if (-not [IO.File]::Exists($OpenPath) -or
+            (([IO.File]::GetAttributes($OpenPath)) -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'The capture requires its own ordinary fixture.'
         }
     }
     $AlertLabels = [string[]]$Buttons.Split('|')
@@ -658,11 +662,12 @@ namespace ArcForge.Capture
         }
 
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
-            string[] alertLabels, bool waitForExpiry, string agendaPath, string actionLabel, bool passwordPrompt)
+            string[] alertLabels, bool waitForExpiry, bool openPanel, string openPath, string actionLabel,
+            bool passwordPrompt)
         {
             if (waitForExpiry && !alert)
                 throw new ArgumentException("Expiry observation requires a native alert.");
-            if (passwordPrompt && (!alert || waitForExpiry || !String.IsNullOrEmpty(agendaPath) ||
+            if (passwordPrompt && (!alert || waitForExpiry || !String.IsNullOrEmpty(openPath) ||
                 !String.IsNullOrEmpty(actionLabel)))
                 throw new ArgumentException("The password prompt is only observed and canceled.");
             PasswordPrompt = passwordPrompt;
@@ -764,9 +769,9 @@ namespace ArcForge.Capture
                     if (!waitForExpiry)
                     {
                         Revalidate(dialog, appProcessId, title, alert);
-                        bool openAgenda = !String.IsNullOrEmpty(agendaPath);
+                        bool acceptOpen = !String.IsNullOrEmpty(openPath);
                         uint message = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
-                        uint buttonId = openAgenda ? 1u : 2u;
+                        uint buttonId = acceptOpen ? 1u : 2u;
                         if (!String.IsNullOrEmpty(actionLabel))
                         {
                             int index = Array.IndexOf(dialog.ButtonLabels, actionLabel);
@@ -775,16 +780,16 @@ namespace ArcForge.Capture
                             buttonId = (uint)dialog.ButtonIds[index];
                         }
                         IntPtr nativeButton = dialog.TaskDialog ? IntPtr.Zero :
-                            openAgenda ? dialog.AcceptButton : dialog.CancelButton;
-                        if (openAgenda)
+                            acceptOpen ? dialog.AcceptButton : dialog.CancelButton;
+                        if (acceptOpen)
                         {
-                            SetOpenFileName(dialog, agendaPath);
+                            SetOpenFileName(dialog, openPath);
                             Revalidate(dialog, appProcessId, title, alert);
                             if (!IsWindowEnabled(dialog.AcceptButton))
                                 throw new InvalidOperationException("Open is unavailable after entering the fixture path.");
                         }
                         completion = !String.IsNullOrEmpty(actionLabel) ? "TaskDialog " + actionLabel :
-                            openAgenda ? "IFileOpenDialog Open" :
+                            acceptOpen ? "IFileOpenDialog Open" :
                             dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified Cancel button 2)" :
                             "WM_COMMAND/IDCANCEL (verified native Cancel button)";
                         Console.Error.WriteLine("Native capture stage: " + completion);
@@ -841,8 +846,8 @@ namespace ArcForge.Capture
                         ScreenCaptureUnavailableReason = screenCaptureUnavailableReason,
                         DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" :
                             dialog.PasswordField ? "DialogBoxIndirectParamW" :
-                            !String.IsNullOrEmpty(agendaPath) ? "IFileOpenDialog" : "IFileSaveDialog",
-                        SelectedFixture = String.IsNullOrEmpty(agendaPath) ? null : Path.GetFileName(agendaPath),
+                            openPanel ? "IFileOpenDialog" : "IFileSaveDialog",
+                        SelectedFixture = String.IsNullOrEmpty(openPath) ? null : Path.GetFileName(openPath),
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
                         ButtonAutomationIds = dialog.ButtonAutomationIds,
                         PasswordFieldVerified = dialog.PasswordField,
@@ -863,7 +868,9 @@ namespace ArcForge.Capture
     [Console]::Error.WriteLine('Native capture stage: compiling helper')
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
-    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box', $AlertLabels, [bool]$WaitForExpiry, $AgendaPath, $ActionLabel, [bool]$PasswordPrompt)
+    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath,
+        $Kind -eq 'message-box', $AlertLabels, [bool]$WaitForExpiry, $Kind -eq 'open-panel', $OpenPath, $ActionLabel,
+        [bool]$PasswordPrompt)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'

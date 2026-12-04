@@ -1,0 +1,20 @@
+{
+  "display_dimensions" : [
+    1024,
+    768
+  ],
+  "fixtures_unchanged" : true,
+  "initial_row_y" : 161,
+  "row_after_cancel" : 54,
+  "row_after_open" : 0,
+  "row_before_cancel" : 54,
+  "row_y_after_cancel" : 161,
+  "row_y_after_open" : 161,
+  "row_y_before_cancel" : 161,
+  "source_commit" : "36affc7cb078b0c0bbf37e2cdc17169a99440b6c",
+  "status" : "passed",
+  "window_dimensions" : [
+    900,
+    540
+  ]
+}
