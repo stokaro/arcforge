@@ -7466,28 +7466,54 @@ impl ArchiveWorkspace {
     }
 
     fn empty_inspector(ui: &mut egui::Ui) {
+        let compact = ui.available_width() < 136.0;
+        let label = if compact {
+            "No archive"
+        } else {
+            "Previews and file details appear here."
+        };
         egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(18, 16))
+            .inner_margin(egui::Margin::symmetric(if compact { 8 } else { 18 }, 16))
             .show(ui, |ui| {
                 let color = quiet_color(ui);
-                let icon_size = ui.available_width().clamp(0.0, 36.0);
-                let message = egui::WidgetText::from(
-                    egui::RichText::new("Previews and file details appear here.").color(color),
-                )
-                .into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Wrap),
-                    ui.available_width(),
-                    egui::TextStyle::Body,
-                );
-                let height = icon_size + 8.0 + ui.spacing().item_spacing.y + message.size().y;
-                ui.add_space(((ui.available_height() - height) / 2.0).max(0.0));
+                let icon_size = ui
+                    .available_width()
+                    .min(ui.available_height())
+                    .clamp(0.0, 36.0);
+                let width = ui.available_width();
+                let font = egui::TextStyle::Body.resolve(ui.style());
+                let words_fit = label.split_whitespace().all(|word| {
+                    ui.painter()
+                        .layout_no_wrap(word.into(), font.clone(), color)
+                        .size()
+                        .x
+                        <= width
+                });
+                let message = words_fit.then(|| {
+                    egui::WidgetText::from(egui::RichText::new(label).color(color)).into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Wrap),
+                        width,
+                        egui::TextStyle::Body,
+                    )
+                });
+                let message_height = message.as_ref().map_or(0.0, |galley| {
+                    8.0 + ui.spacing().item_spacing.y + galley.size().y
+                });
+                ui.add_space(((ui.available_height() - icon_size - message_height) / 2.0).max(0.0));
                 ui.vertical_centered(|ui| {
-                    let (rect, _) =
+                    let (rect, icon) =
                         ui.allocate_exact_size(egui::Vec2::splat(icon_size), egui::Sense::hover());
                     paint_icon(ui.painter(), rect, LineIcon::File, color);
-                    ui.add_space(8.0);
-                    ui.label(message);
+                    if let Some(message) = message {
+                        ui.add_space(8.0);
+                        ui.label(message);
+                    } else {
+                        icon.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Label, true, label)
+                        });
+                        icon.on_hover_text(label);
+                    }
                 });
             });
     }
