@@ -31,14 +31,24 @@ def run(app, fixture, output, appearance, report):
         return next((state for name, state in window_state(trace).items()
                      if title in name and state["keyboard_focus"]), None)
 
-    def verify_child(name, title, size, number):
+    def verify_child(name, title, number):
         child = wait(title + " keyboard focus", lambda: focused(title))
         surface = child["surface"]
 
         def settled_buffer():
             frames = commits(read_trace(trace), surface)
-            if frames and frames[-1]["destination"] == frames[-1]["buffer"] == size:
+            if not frames:
+                return None
+            current = frames[-1]
+            destination = current["destination"]
+            if not destination or current["buffer"] != destination:
+                return None
+            # Mutter may send a second, smaller configure after the new
+            # toplevel activates. The visible work area is the invariant.
+            width, height = destination
+            if 900 <= width <= 1440 and 660 <= height <= 868:
                 return frames
+            return None
 
         try:
             frames = wait(title + " composed buffer", settled_buffer)
@@ -47,14 +57,23 @@ def run(app, fixture, output, appearance, report):
             report[name] = {"surface": surface, "commits": commits(read_trace(trace), surface)}
             raise
         capture(output, f"{number:02d}-{name}-open")
+        frames = wait(title + " buffer immediately before keyboard input", settled_buffer)
+        report[name] = {"surface": surface, "commits": frames, "frames_before_key": len(frames)}
         xdotool("key", "Tab")
 
         def new_frame():
             frames_after_key = settled_buffer()
             return frames_after_key if frames_after_key and len(frames_after_key) > len(frames) else None
 
-        frames_after_key = wait(title + " repaint after Tab", new_frame)
-        log = read_trace(trace)
+        try:
+            frames_after_key = wait(title + " repaint after Tab", new_frame)
+        finally:
+            log = read_trace(trace)
+            report[name]["commits"] = commits(log, surface)
+        assert all(
+            frame["destination"] and frame["destination"][0] <= 1440 and frame["destination"][1] <= 868
+            for frame in frames_after_key
+        ), frames_after_key
         requests = re.findall(rf"wl_surface@{surface}\.frame\(new id wl_callback@(\d+)\)", log)
         assert any(re.search(rf"wl_callback@{callback}\.done\(", log)
                    for callback in requests), (title, requests)
@@ -77,9 +96,9 @@ def run(app, fixture, output, appearance, report):
             xdotool("key", "--clearmodifiers", "--repeat", "14", "--delay", "110", "ctrl+equal")
             capture(output, "01-zoomed-workspace")
             xdotool("key", "ctrl+comma")
-            verify_child("settings", "ArcForge Settings", [1200, 833], 2)
+            verify_child("settings", "ArcForge Settings", 2)
             xdotool("key", "space")
-            verify_child("preview", "Color-study.png", [1440, 833], 4)
+            verify_child("preview", "Color-study.png", 4)
             capture(output, "06-restored-workspace")
         finally:
             process.terminate()
