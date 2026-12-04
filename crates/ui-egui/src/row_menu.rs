@@ -61,6 +61,11 @@ pub enum FilesAction {
     AddLocation(PathBuf),
     RemoveLocation(PathBuf),
     RenameLocation(PathBuf),
+    PinFolder,
+    RefreshSelectedFolder,
+    UnpinSelectedFolder,
+    RenameSelectedFolder,
+    MoveSelectedLocation(isize),
     ToggleArchiveCounts,
 }
 
@@ -619,7 +624,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn run_files_action(&mut self, action: FilesAction, context: &egui::Context) {
-        if !self.workspace_idle() || self.native_picker_pending() {
+        if !matches!(action, FilesAction::RefreshSelectedFolder)
+            && (!self.workspace_idle() || self.native_picker_pending())
+        {
             return;
         }
         match action {
@@ -640,10 +647,65 @@ impl ArchiveWorkspace {
                 self.selected_place = Some(path);
                 self.begin_favorite_label_edit();
             }
+            FilesAction::PinFolder => self.request_add_favorite(),
+            FilesAction::RefreshSelectedFolder => {
+                if let Some(path) = self.selected_place.clone() {
+                    self.refresh_place(path);
+                }
+            }
+            FilesAction::UnpinSelectedFolder => self.remove_selected_favorite(context),
+            FilesAction::RenameSelectedFolder => self.begin_favorite_label_edit(),
+            FilesAction::MoveSelectedLocation(direction) => {
+                self.move_selected_favorite(direction, context)
+            }
             FilesAction::ToggleArchiveCounts => {
                 self.show_file_archive_counts = !self.show_file_archive_counts;
             }
         }
+    }
+
+    pub(super) fn open_compact_files_menu(&mut self, anchor: egui::Pos2) {
+        use FilesAction as Action;
+
+        let selected = self.selected_favorite_index();
+        let can_manage = self.workspace_idle() && !self.native_picker_pending();
+        let actions = [
+            (
+                "Refresh Folder",
+                self.selected_place.is_some(),
+                Action::RefreshSelectedFolder,
+            ),
+            ("Pin Folder to Sidebar", can_manage, Action::PinFolder),
+            (
+                "Unpin Folder",
+                can_manage && selected.is_some(),
+                Action::UnpinSelectedFolder,
+            ),
+            (
+                "Rename Pinned Folder",
+                can_manage && selected.is_some(),
+                Action::RenameSelectedFolder,
+            ),
+            (
+                "Move Location Up",
+                can_manage && selected.is_some_and(|index| index > 0),
+                Action::MoveSelectedLocation(-1),
+            ),
+            (
+                "Move Location Down",
+                can_manage && selected.is_some_and(|index| index + 1 < self.favorite_places.len()),
+                Action::MoveSelectedLocation(1),
+            ),
+        ];
+        self.open_context_menu(
+            actions
+                .into_iter()
+                .map(|(title, enabled, action)| {
+                    item(title, enabled, None, MenuCommand::Files(action))
+                })
+                .collect(),
+            anchor,
+        );
     }
 
     /// Handle a secondary click (or a Control-click on macOS) on a row and

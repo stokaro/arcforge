@@ -5844,87 +5844,27 @@ impl ArchiveWorkspace {
                         }
                     });
                 }
-                ui.horizontal(|ui| {
-                    if self.current.is_some() {
-                        ui.spinner();
-                        if ui
-                            .add_enabled(
-                                self.toolbar_state().can_cancel,
-                                egui::Button::new("Stop").small(),
-                            )
-                            .clicked()
-                        {
-                            self.cancel();
-                        }
+                // Bound the row before placing its vertical separators. A bottom panel
+                // can offer the remaining window height during layout.
+                let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+                let layout = egui::Layout::right_to_left(egui::Align::Center);
+                ui.allocate_ui_with_layout(size, layout, |ui| {
+                    // Reserve trailing controls before measuring the status label.
+                    let version = format!("ArcForge {VERSION}");
+                    let version_width = ui
+                        .painter()
+                        .layout_no_wrap(
+                            version.clone(),
+                            egui::TextStyle::Small.resolve(ui.style()),
+                            ui.visuals().weak_text_color(),
+                        )
+                        .size()
+                        .x;
+                    if ui.available_width() >= 2.0 * version_width {
+                        ui.label(egui::RichText::new(version).small().weak());
                     }
-                    let mut toggle_changes = false;
-                    // A separator goes between two items, never after the
-                    // last one: the status may be empty.
-                    let mut items = 0_usize;
-                    let mut separate = |ui: &mut egui::Ui| {
-                        if items > 0 {
-                            ui.separator();
-                        }
-                        items += 1;
-                    };
-                    if let Some(document) = &self.document {
-                        // Counts of changes that rows show open the list of
-                        // them, as View > Show Staged Changes does.
-                        for (count, singular, plural, rows) in [
-                            (document.renamed_count, "rename or move", "renames or moves", true),
-                            (document.edits.removed.len(), "deletion", "deletions", false),
-                            (
-                                document.edits.new_folders().len(),
-                                "new folder",
-                                "new folders",
-                                true,
-                            ),
-                            (document.edits.files().copied.len(), "copy", "copies", true),
-                            (
-                                document.edits.converted_count(),
-                                "UTF-8 conversion",
-                                "UTF-8 conversions",
-                                false,
-                            ),
-                        ] {
-                            if count != 0 {
-                                let text = format!(
-                                    "{count} pending {}",
-                                    if count == 1 { singular } else { plural }
-                                );
-                                separate(ui);
-                                if rows {
-                                    let response = ui
-                                        .add(egui::Label::new(egui::RichText::new(text).small()).sense(egui::Sense::click()))
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .on_hover_text(if self.show_changes {
-                                            "Show all items"
-                                        } else {
-                                            "Show only the items with staged changes"
-                                        });
-                                    toggle_changes |= response.clicked();
-                                } else {
-                                    ui.small(text);
-                                }
-                            }
-                        }
-                        if document.edits.archive_comment().is_some() {
-                            separate(ui);
-                            ui.small("Comment changed");
-                        }
-                    }
-                    if toggle_changes {
-                        self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
-                    }
-                    let selection = self.selection_count();
-                    if selection > 0 {
-                        separate(ui);
-                        ui.small(format!("{selection} selected"));
-                    }
-                    if !self.status.is_empty() {
-                        separate(ui);
-                        ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
-                            .on_hover_text(&self.status);
+                    if self.extraction_active() && ui.small_button("Progress…").clicked() {
+                        self.extraction.open = true;
                     }
                     if matches!(
                         self.extraction.state,
@@ -5933,14 +5873,118 @@ impl ArchiveWorkspace {
                     {
                         self.extraction.open = true;
                     }
-                    if self.extraction_active() && ui.small_button("Progress…").clicked() {
-                        self.extraction.open = true;
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.weak(format!("ArcForge {VERSION}"));
-                    });
+                    ui.with_layout(
+                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                        |ui| self.status_message_row(ui),
+                    );
                 });
             });
+    }
+
+    fn status_message_row(&mut self, ui: &mut egui::Ui) {
+        if self.current.is_some() {
+            ui.spinner();
+            if ui
+                .add_enabled(
+                    self.toolbar_state().can_cancel,
+                    egui::Button::new("Stop").small(),
+                )
+                .clicked()
+            {
+                self.cancel();
+            }
+        }
+        let mut toggle_changes = false;
+        // A separator goes between two items, never after the
+        // last one: the status may be empty.
+        let mut items = 0_usize;
+        let mut separate = |ui: &mut egui::Ui| {
+            if items > 0 {
+                ui.separator();
+            }
+            items += 1;
+        };
+        if let Some(document) = &self.document {
+            // Counts of changes that rows show open the list of
+            // them, as View > Show Staged Changes does.
+            for (count, singular, plural, rows) in [
+                (
+                    document.renamed_count,
+                    "rename or move",
+                    "renames or moves",
+                    true,
+                ),
+                (document.edits.removed.len(), "deletion", "deletions", false),
+                (
+                    document.edits.new_folders().len(),
+                    "new folder",
+                    "new folders",
+                    true,
+                ),
+                (document.edits.files().copied.len(), "copy", "copies", true),
+                (
+                    document.edits.converted_count(),
+                    "UTF-8 conversion",
+                    "UTF-8 conversions",
+                    false,
+                ),
+            ] {
+                if count != 0 {
+                    let text = format!(
+                        "{count} pending {}",
+                        if count == 1 { singular } else { plural }
+                    );
+                    separate(ui);
+                    if rows {
+                        let response = ui
+                            .add(
+                                egui::Label::new(egui::RichText::new(text).small())
+                                    .sense(egui::Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(if self.show_changes {
+                                "Show all items"
+                            } else {
+                                "Show only the items with staged changes"
+                            });
+                        toggle_changes |= response.clicked();
+                    } else {
+                        ui.small(text);
+                    }
+                }
+            }
+            if document.edits.archive_comment().is_some() {
+                separate(ui);
+                ui.small("Comment changed");
+            }
+        }
+        if toggle_changes {
+            self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
+        }
+        let selection = self.selection_count();
+        if selection > 0 {
+            separate(ui);
+            ui.small(format!("{selection} selected"));
+        }
+        if !self.status.is_empty() {
+            separate(ui);
+            let remaining = ui.available_size_before_wrap().x;
+            let width = if remaining < ui.spacing().interact_size.x {
+                // With a row full of counts, give the message a new line.
+                ui.available_width()
+            } else {
+                remaining
+            };
+            let size = egui::vec2(width, ui.spacing().interact_size.y);
+            ui.allocate_ui_with_layout(
+                size,
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
+                        .on_hover_text(&self.status);
+                },
+            );
+        }
     }
 
     fn status_bar_visible(&self) -> bool {
@@ -6007,7 +6051,7 @@ impl ArchiveWorkspace {
                 .fill(sidebar_color(ui))
                 .inner_margin(sidebar_margin),
             |ui| {
-                let compact = ui.available_width() < 110.0;
+                let compact = ui.available_width() < 5.0 * ICON_BUTTON_WIDTH;
                 let footer = egui::Panel::bottom(if compact {
                     "compact_favorites_filter"
                 } else {
@@ -6018,11 +6062,6 @@ impl ArchiveWorkspace {
                         .fill(sidebar_color(ui))
                         .inner_margin(footer_margin),
                 );
-                let footer = if compact && !native_footer {
-                    footer.exact_size(132.0)
-                } else {
-                    footer
-                };
                 let mut add_favorite = false;
                 let mut remove_favorite = false;
                 let mut rename_favorite = false;
@@ -6044,7 +6083,7 @@ impl ArchiveWorkspace {
                         {
                             apply_label = true;
                         }
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             apply_label |= ui.small_button("Save").clicked();
                             cancel_label |= ui.small_button("Cancel").clicked();
                         });
@@ -6064,26 +6103,31 @@ impl ArchiveWorkspace {
                         let controls = |ui: &mut egui::Ui| {
                             let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
                             let edit = ui
-                                .add(
+                                .add_sized(
+                                    [available, 0.0],
                                     egui::TextEdit::singleline(&mut self.favorites_query)
                                         .text_color_opt(appearance::editor_color(ui))
-                                        .hint_text("Search Files")
+                                        .hint_text(if compact { "Search" } else { "Search Files" })
                                         .font(typography::regular(METRICS.body))
                                         .desired_width(available),
                                 )
                                 .on_hover_text("Search Files");
+                            ui.ctx().accesskit_node_builder(edit.id, |node| {
+                                node.set_label("Search Files");
+                            });
                             appearance::editor_outline(ui, &edit);
                             if edit.changed() {
                                 self.rebuild_favorites_rows();
                             }
-                            if icon_button(
-                                ui,
-                                LineIcon::Refresh,
-                                "Refresh folder",
-                                self.selected_place.is_some(),
-                                false,
-                            )
-                            .clicked()
+                            if !compact
+                                && icon_button(
+                                    ui,
+                                    LineIcon::Refresh,
+                                    "Refresh folder",
+                                    self.selected_place.is_some(),
+                                    false,
+                                )
+                                .clicked()
                                 && let Some(path) = self.selected_place.clone()
                             {
                                 self.refresh_place(path);
@@ -6098,12 +6142,25 @@ impl ArchiveWorkspace {
                     let selected = self.selected_favorite_index();
                     let can_manage = self.workspace_idle() && !self.native_picker_pending();
                     let search = self.native_files_controls;
+                    if compact {
+                        let actions = files_footer_button(
+                            ui,
+                            LineIcon::More,
+                            "Files actions",
+                            can_manage || self.selected_place.is_some(),
+                            search,
+                        );
+                        if actions.clicked() {
+                            self.open_compact_files_menu(actions.rect.left_bottom());
+                        }
+                        return;
+                    }
                     let action = |ui: &mut egui::Ui, icon, label, enabled| {
                         files_footer_button(ui, icon, label, enabled, search)
                     };
                     let spacing = ui.spacing().item_spacing.x;
-                    let compact_spacing =
-                        ((ui.available_width() - 5.0 * 29.0) / 4.0).clamp(0.0, spacing);
+                    let compact_spacing = ((ui.available_width() - 5.0 * ICON_BUTTON_WIDTH) / 4.0)
+                        .clamp(0.0, spacing);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = compact_spacing;
                         add_favorite |=
@@ -6210,7 +6267,9 @@ impl ArchiveWorkspace {
                         self.native_files_scrollbar_always_visible,
                     )
                 });
-                let scroll = egui::ScrollArea::both().id_salt("filesystem_favorites");
+                let scroll = egui::ScrollArea::both()
+                    .id_salt("filesystem_favorites")
+                    .min_scrolled_height(0.0);
                 let scroll = if changed_density && prioritize_names {
                     scroll.horizontal_scroll_offset(0.0)
                 } else {
@@ -10174,6 +10233,8 @@ fn files_footer_button(
     response
 }
 
+const ICON_BUTTON_WIDTH: f32 = 29.0;
+
 fn draw_icon_button(
     ui: &mut egui::Ui,
     icon: LineIcon,
@@ -10184,7 +10245,7 @@ fn draw_icon_button(
     let response = ui.add_enabled(
         enabled,
         egui::Button::new("")
-            .min_size(egui::vec2(29.0, 27.0))
+            .min_size(egui::vec2(ICON_BUTTON_WIDTH, 27.0))
             .frame(false),
     );
     let contrast = appearance::system_contrast(ui.ctx());
