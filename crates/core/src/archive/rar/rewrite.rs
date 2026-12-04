@@ -880,7 +880,7 @@ pub(super) fn save(
     progress.step(WorkPhase::Writing, 0, expected.len() as u64, 0);
     let watch = Arc::new(
         Watch::new(cancel, progress, expected.len())
-            .keeping_reserve(SpaceWatch::new(file.try_clone()?.into_std())),
+            .keeping_reserve(SpaceWatch::new(&target.parent)?),
     );
     write(session, &mut writer, &payloads, &file, &directory, &watch)?;
     drop(writer);

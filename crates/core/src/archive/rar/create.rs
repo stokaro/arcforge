@@ -712,7 +712,7 @@ pub fn create_rar(
     let mut file = file.into_std();
     // rars writes the file itself, so it keeps the reserve through its
     // cancellation poll.
-    let space = SpaceWatch::new(file.try_clone()?);
+    let space = SpaceWatch::new(&target.parent)?;
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -1008,7 +1008,7 @@ fn create_volumes(
     let resources = WriterResources::default().with_temp_dir(&target.parent_path);
     // Each volume keeps the reserve as a SpaceChecked file; the watch on
     // the folder covers what rars spools there before a volume grows.
-    let space = SpaceWatch::new(target.parent.try_clone()?);
+    let space = SpaceWatch::new(&target.parent)?;
     let watch = Watch {
         cancel: cancel.clone(),
         space: &space,

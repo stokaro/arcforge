@@ -203,8 +203,14 @@ const WATCH_INTERVAL: Duration = Duration::from_millis(10);
 /// stops once the volume has no more than its reserve free. The query asks
 /// the volume itself, so what the writer spools or stages beside the
 /// output counts too.
+///
+/// The watch holds the folder the output goes in, never the output itself.
+/// A duplicate of the handle the output is written through would keep the
+/// file open for writing as long as the watch lives, and while it does
+/// Windows refuses any open that denies others writing, such as the one
+/// that seals a stage for review.
 pub(crate) struct SpaceWatch {
-    /// A handle to the file being written, or to the folder it goes in.
+    /// A second handle to the destination folder.
     volume: VolumeHandle,
     started: Instant,
     /// When the next query is due, in nanoseconds after `started`.
@@ -223,9 +229,10 @@ type VolumeHandle = std::os::fd::OwnedFd;
 type VolumeHandle = std::os::windows::io::OwnedHandle;
 
 impl SpaceWatch {
-    pub(crate) fn new(volume: impl Into<VolumeHandle>) -> Self {
-        Self {
-            volume: volume.into(),
+    /// Watch the volume of `folder`, the folder the output goes in.
+    pub(crate) fn new(folder: &cap_std::fs::Dir) -> io::Result<Self> {
+        Ok(Self {
+            volume: folder.try_clone()?.into(),
             started: Instant::now(),
             // The first poll queries.
             due: AtomicU64::new(0),
@@ -233,7 +240,7 @@ impl SpaceWatch {
             failure: Mutex::new(None),
             #[cfg(test)]
             space: test_space::get(),
-        }
+        })
     }
 
     /// Whether the writer must stop. Queries the volume at most every
@@ -389,17 +396,20 @@ mod tests {
 
     #[test]
     fn a_watch_stops_a_writer_at_the_reserve_from_any_thread() {
-        let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
-        let volume = || std::fs::File::open(manifest).unwrap();
+        let folder = cap_std::fs::Dir::open_ambient_dir(
+            env!("CARGO_MANIFEST_DIR"),
+            cap_std::ambient_authority(),
+        )
+        .unwrap();
         let roomy = {
             let _space = test_space::set(FREE_SPACE_RESERVE + 1);
-            SpaceWatch::new(volume())
+            SpaceWatch::new(&folder).unwrap()
         };
         assert!(!roomy.exhausted());
         assert_eq!(roomy.take_failure(), None);
         let full = {
             let _space = test_space::set(FREE_SPACE_RESERVE);
-            SpaceWatch::new(volume())
+            SpaceWatch::new(&folder).unwrap()
         };
         // Polled from another thread, which sets no space of its own.
         assert!(std::thread::scope(|scope| scope

@@ -1016,6 +1016,50 @@ fn a_dry_run_reviews_the_save_and_its_id_approves_it() {
     assert_eq!(comment(&open(&existing).unwrap()).as_deref(), Some("note"));
 }
 
+/// Windows seals a reviewed stage against writers before the review is
+/// accepted, so nothing of the write, such as its free-space watch, may
+/// still hold the stage open for writing.
+#[test]
+fn a_reviewed_save_into_a_new_file_is_published() {
+    let scratch = Scratch::new();
+    let (path, _) = created(&scratch, RarVersion::Rar5, 3, false);
+    let source = open(&path).unwrap();
+    let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+    let output = scratch.0.join("reviewed.rar");
+    let review = preview_archive_rewrite(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::NewFile(&output),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(review.publication, Publication::NewFile);
+    assert!(!output.exists());
+    let before = file_names(&scratch.0);
+    let review_id = review.review_id.expect("a review ID on this platform");
+    let saved = save_archive_with_review_id(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::NewFile(&output),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &review_id,
+        &WorkProgressSink::default(),
+    )
+    .unwrap();
+    assert_eq!(saved.report.publication, Publication::NewFile);
+    assert_eq!(saved.report.entries_removed, 1);
+    let mut expected = before;
+    expected.insert("reviewed.rar".into());
+    assert_eq!(file_names(&scratch.0), expected, "no stage is left");
+    assert_eq!(
+        open(&output).unwrap().entries.len(),
+        source.entries.len() - 1
+    );
+    assert_tests_clean(&output);
+}
+
 #[test]
 fn encrypted_locked_rar13_and_unknown_method_archives_have_editing_turned_off() {
     for (archive, reason) in [
