@@ -66,8 +66,11 @@ pub fn ask(request: &Request) -> Result<Answer, String> {
         (true, Some(details)) => dialog.set_extra_child(Some(&details_expander(details))),
         (false, details) => {
             let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
-            for field in &fields {
-                extra.append(field);
+            if let Some(password) = &request.password {
+                let labels = std::iter::once(&password.field).chain(password.confirm.as_ref());
+                for (field, label) in fields.iter().zip(labels) {
+                    extra.append(&labeled(label, field));
+                }
             }
             if let Some(details) = details {
                 extra.append(&details_expander(details));
@@ -166,21 +169,12 @@ fn password_fields(
     request: &Request,
     password: &Password,
 ) -> Vec<gtk::PasswordEntry> {
-    let entry = |label: &str| {
-        let entry = gtk::PasswordEntry::builder()
-            .show_peek_icon(true)
-            .activates_default(true)
-            .placeholder_text(label)
-            .build();
-        entry.update_property(&[gtk::accessible::Property::Label(label)]);
-        entry
-    };
-    let mut fields = vec![entry(&password.field)];
+    let mut fields = vec![password_entry()];
     if password.retry {
         fields[0].add_css_class("error");
     }
-    if let Some(confirm) = &password.confirm {
-        fields.push(entry(confirm));
+    if password.confirm.is_some() {
+        fields.push(password_entry());
     }
     let returning: Vec<String> = request
         .responses
@@ -207,6 +201,28 @@ fn password_fields(
         field.connect_changed(move |_| gate());
     }
     fields
+}
+
+fn password_entry() -> gtk::PasswordEntry {
+    gtk::PasswordEntry::builder()
+        .show_peek_icon(true)
+        .activates_default(true)
+        .hexpand(true)
+        .build()
+}
+
+/// A field with its label above it. GNOME's guidelines ask for a visible
+/// label rather than placeholder text, and making the label the field's
+/// mnemonic widget is also how GTK 4 names the field for screen readers:
+/// it sets the labelled-by relation. The accessible property setter needs
+/// GTK 4.10, and ArcForge supports GTK 4.2.
+fn labeled(label: &str, field: &gtk::PasswordEntry) -> gtk::Box {
+    let text = gtk::Label::builder().label(label).xalign(0.0).build();
+    text.set_mnemonic_widget(Some(field));
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    column.append(&text);
+    column.append(field);
+    column
 }
 
 /// Whether `field` is empty, read from its text's length so that no copy

@@ -41,8 +41,8 @@ pub enum ColorScheme {
 /// never given a password.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Password {
-    /// The password field's label, shown as its placeholder and read by
-    /// screen readers.
+    /// The password field's label, shown above it and read by screen
+    /// readers.
     pub field: String,
     /// A second field that must match, for a new password.
     pub confirm: Option<String>,
