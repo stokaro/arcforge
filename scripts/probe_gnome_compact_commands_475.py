@@ -1,0 +1,151 @@
+"""Check real compact command affordances on the disposable GNOME desktop."""
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import pyatspi
+
+from check_wayland_archive_close import click
+from check_wayland_archive_go import walk
+from check_wayland_window_captions import capture, wait, window_state
+from check_x11_archive_open_scroll import xdotool
+
+
+TOOLBAR = {"Files", "Open", "Add files", "Extract", "Save changes", "Delete selected",
+           "View", "Search archive", "Inspector"}
+OVERFLOW = {"Add files", "Save changes", "Delete selected"}
+OFF_AT_STARTUP = {"Add files", "Extract", "Save changes", "Delete selected", "Search archive"}
+MENU_ROLES = {"menu item", "check menu item", "radio menu item", "menu"}
+
+
+def nodes(root, roles, names):
+    return {node.name: node for node in walk(root)
+            if node.name in names and node.getRoleName() in roles}
+
+
+def bounds(node, mode):
+    rect = node.queryComponent().getExtents(mode)
+    return [rect.x, rect.y, rect.width, rect.height]
+
+
+def state(node):
+    return {"enabled": not node.getState().contains(pyatspi.STATE_DEFUNCT)
+            and node.getState().contains(pyatspi.STATE_SENSITIVE),
+            "window_bounds": bounds(node, pyatspi.WINDOW_COORDS),
+            "screen_bounds": bounds(node, pyatspi.DESKTOP_COORDS)}
+
+
+def run(app, fixture, output, appearance, report):
+    portable = output / "portable"
+    portable.mkdir(parents=True)
+    (portable / "settings.json").write_text(json.dumps({
+        "appearance": appearance,
+        "window": {"width": 900, "height": 660},
+        "pane_sizes": {"favorites": 220, "inspector": 360},
+    }) + "\n")
+    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
+    env.pop("DISPLAY")
+    title = fixture.name if fixture else "ArcForge"
+    args = [app, fixture] if fixture else [app]
+    trace = output / "wayland-client.log"
+    desktop = pyatspi.Registry.getDesktop(0)
+    with trace.open("wb") as log:
+        process = subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            report["window"] = wait(f"keyboard focus in {title}", lambda: next((window
+                for name, window in window_state(trace).items() if title in name and window["keyboard_focus"]), None))
+            if fixture:
+                # The shared archive opens in Outline. Select Photos/Color-study.png.
+                xdotool("key", "--clearmodifiers", "--delay", "250", "Down", "Down", "Down", "Right", "Down")
+            capture(output, "01-compact-default-zoom")
+            xdotool("key", "--clearmodifiers", "--repeat", "14", "--delay", "110", "ctrl+equal")
+
+            def application():
+                return next(((root, more["More commands"]) for root in desktop
+                    if (more := nodes(root, {"push button"}, {"More commands"}))), None)
+
+            root, more = wait("the More commands control at 2.4x zoom", application)
+            capture(output, "02-zoomed-command-strip")
+
+            buttons = {"push button", "check box", "toggle button"}
+            names = nodes(root, buttons, TOOLBAR - OVERFLOW)
+            report["strip"] = {name: state(node) for name, node in names.items()}
+            report["more"] = state(more)
+
+            def click_control(node):
+                # Wayland does not provide global client positions through AT-SPI.
+                # The single 900-point client starts at (269, 124) inside the
+                # centered, 35-point-tall Adwaita frame in this test session.
+                x, y, width, height = bounds(node, pyatspi.WINDOW_COORDS)
+                assert 0 < width <= 900 and 0 < height <= 660, (node.name, x, y, width, height)
+                point = (269 + x + width // 2, 124 + y + height // 2)
+                report.setdefault("clicks", []).append({"name": node.name, "desktop": point})
+                click(point)
+
+            click_control(more)
+            entries = wait("the More commands popup", lambda: nodes(root, MENU_ROLES, OVERFLOW))
+            report["overflow"] = {name: state(node) for name, node in entries.items()}
+            capture(output, "03-overflow")
+            assert set(report["strip"]) | set(entries) == TOOLBAR, report
+            assert set(entries) == OVERFLOW, report
+            for name in TOOLBAR:
+                button = (report["strip"] | report["overflow"])[name]
+                if fixture is None:
+                    assert button["enabled"] == (name not in OFF_AT_STARTUP), (name, button)
+
+            xdotool("key", "Escape")
+            if fixture:
+                for name, labels, frame in (
+                    ("Extract", {"Extract selected…", "Extract all…"}, "04-extract"),
+                    ("View", {"Outline", "Full paths", "Flat list", "Columns", "Icons"}, "05-view"),
+                ):
+                    # The menubar's View heading is above the command strip.
+                    button = wait(f"{name} in the command strip", lambda: next((node for node in walk(root)
+                        if node.name == name and node.getRoleName() in buttons
+                        and 55 <= bounds(node, pyatspi.WINDOW_COORDS)[1] <= 150), None))
+                    click_control(button)
+                    entries = wait(name + " submenu", lambda: nodes(root, MENU_ROLES, labels))
+                    report[frame] = {label: state(entry) for label, entry in entries.items()}
+                    capture(output, frame)
+                    assert set(entries) == labels, report
+                    assert all(value["enabled"] for value in report[frame].values()), report
+                    xdotool("key", "Escape")
+            native = trace.read_text(errors="replace")
+            assert re.search(r"wl_keyboard[@#]\d+\.key\(", native), "No native Wayland keystrokes"
+            assert re.search(r"wl_pointer[@#]\d+\.button\(", native), "No native Wayland pointer click"
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=8)
+
+
+def main():
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    assert os.environ.get("WAYLAND_DISPLAY") == "arcforge-test"
+    app, fixture, output = map(Path, sys.argv[1:4])
+    source, appearance = sys.argv[4:]
+    original = fixture.read_bytes()
+    output.mkdir()
+    report = {"source": source, "appearance": appearance, "requested_client_size": [900, 660],
+              "requested_ui_zoom": 2.4, "scenes": {}}
+    try:
+        for name, archive in (("empty", None), ("archive", fixture)):
+            scene = report["scenes"][name] = {"passed": False}
+            try:
+                run(app, archive, output / name, appearance, scene)
+                scene["passed"] = True
+            except Exception as error:
+                scene["error"] = str(error)
+    finally:
+        report["archive_unchanged"] = original == fixture.read_bytes()
+        (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
+    assert report["archive_unchanged"], "The original fixture changed"
+    assert all(scene["passed"] for scene in report["scenes"].values()), report
+
+
+if __name__ == "__main__":
+    main()

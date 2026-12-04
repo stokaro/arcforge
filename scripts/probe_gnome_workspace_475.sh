@@ -45,19 +45,22 @@ gsettings set org.gnome.desktop.interface enable-animations false
 gsettings set org.gnome.mutter auto-maximize false
 gsettings set org.gnome.desktop.screensaver lock-enabled false
 gsettings set org.gnome.desktop.notifications show-banners false
+gsettings set org.gnome.desktop.interface toolkit-accessibility true
+gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled true
 gnome-session --session=arcforge-test --disable-acceleration-check > "$output/gnome-session.log" 2>&1 &
 session=$!
 trap 'kill "$session" 2>/dev/null || true' EXIT
 timeout 45 bash -c 'until wayland-info > "$1" 2>&1; do kill -0 "$2" || exit 1; sleep .2; done' bash "$output/wayland-info.txt" "$session"
 timeout 35 bash -c 'until gdbus call --session --timeout 2 --dest org.gnome.SessionManager --object-path /org/gnome/SessionManager --method org.gnome.SessionManager.IsSessionRunning 2>/dev/null | grep -q true; do sleep .2; done'
 xdotool mousemove 550 320 key Escape
+dbus-update-activation-environment DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR
 
 result=0
 for appearance in light dark; do
     scheme=default
     if [[ $appearance == dark ]]; then scheme=prefer-dark; fi
     gsettings set org.gnome.desktop.interface color-scheme "$scheme"
-    /usr/bin/python3 -B "$root/scripts/probe_gnome_workspace_475.py" \
+    /usr/bin/python3 -B "$root/scripts/probe_gnome_compact_commands_475.py" \
         "$app" "$fixture" "$output/$appearance" "$source" "$appearance" || result=1
 done
 exit "$result"

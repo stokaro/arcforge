@@ -1,8 +1,8 @@
-name: GNOME Shell compact workspace probe
+name: GNOME Shell compact commands probe
 
 on:
   push:
-    branches: [probe/gnome-workspace-475]
+    branches: [probe/gnome-compact-commands-475]
 
 permissions:
   actions: read
@@ -44,8 +44,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
             gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
-            python3-gi tesseract-ocr tesseract-ocr-eng fonts-cantarell
-      - name: Replay compact startup and the preview on GNOME Wayland
+            python3-gi python3-pyatspi at-spi2-core tesseract-ocr tesseract-ocr-eng fonts-cantarell
+      - name: Replay the compact command strip on GNOME Wayland
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -57,7 +57,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: compact-gnome-shell-workspace
+          name: compact-gnome-shell-commands
           path: |
             ${{ runner.temp }}/gnome-workspace/**/*.png
             ${{ runner.temp }}/gnome-workspace/**/replay.json
