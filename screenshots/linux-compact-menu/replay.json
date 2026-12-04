@@ -1,0 +1,101 @@
+{
+  "source_commit": "91e5cacf1c4e82c7eef5c6e3913b8a605b86f036",
+  "source_dirty": false,
+  "profile": "debug",
+  "binary_sha256": "c152e03d58a64a3311b969a0149bf2d6f26a73a582be464167f6e9c74985a696",
+  "display": {
+    "composed_pixels": [
+      1600,
+      1000
+    ],
+    "requested_client_points": [
+      900,
+      660
+    ],
+    "app_zoom": 2.4
+  },
+  "scenes": {
+    "light": {
+      "passed": true,
+      "archive_unchanged": true,
+      "pointer_scrolled_last": [
+        249,
+        566,
+        609,
+        76
+      ],
+      "toolbar_settings_reached_by_keyboard": true,
+      "images": {
+        "01-view.png": {
+          "sha256": "5fefad351f15053905c2f47f5ee8d0ef6eb4c87f24c30f503bfdf3e5fbfd1c07",
+          "pixels": [
+            1600,
+            1000
+          ]
+        },
+        "02-pointer-scrolled-bottom.png": {
+          "sha256": "ae73f3052eadd058adfcd48f5821df219516cddce433ae39839461c411abaa9b",
+          "pixels": [
+            1600,
+            1000
+          ]
+        },
+        "03-keyboard-revealed-last.png": {
+          "sha256": "83ee06d527fc3cdf8efa42529b5239a20ace3978fa86b93080b2b7fafc9d48bc",
+          "pixels": [
+            1600,
+            1000
+          ]
+        },
+        "04-toolbar-settings-opened.png": {
+          "sha256": "d0463accdc5a87dd2dc2e5ff086de00ac8c8af7a122bfaedeba3c85e83141fd2",
+          "pixels": [
+            1600,
+            1000
+          ]
+        }
+      }
+    },
+    "dark": {
+      "passed": true,
+      "archive_unchanged": true,
+      "pointer_scrolled_last": [
+        249,
+        566,
+        609,
+        76
+      ],
+      "toolbar_settings_reached_by_keyboard": true,
+      "images": {
+        "01-view.png": {
+          "sha256": "5548d9bc527a008d1675984a1b80199c357d8a0595cc02bf131acf9ca9b9c742",
+          "pixels": [
+            1600,
+            1000
+          ]
+        },
+        "02-pointer-scrolled-bottom.png": {
+          "sha256": "105afaafad690fa8508c788df8fd51ed7451e3af17bd2a1144e85a387c07610a",
+          "pixels": [
+            1600,
+            1000
+          ]
+        },
+        "03-keyboard-revealed-last.png": {
+          "sha256": "ac13efe5485af5898baab693261149cbab9ca65cfc0f2dbcbb0323193cfc0288",
+          "pixels": [
+            1600,
+            1000
+          ]
+        },
+        "04-toolbar-settings-opened.png": {
+          "sha256": "88b9074c9c0327a825832d1b55623fbe9a8097e679ba0c5bb96f4d31457cd76d",
+          "pixels": [
+            1600,
+            1000
+          ]
+        }
+      }
+    }
+  }
+}

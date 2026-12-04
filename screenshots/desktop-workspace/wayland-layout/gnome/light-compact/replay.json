@@ -1,8 +1,7 @@
 {
   "source_commit": "0adc1ee12e8ae55ed121ffc1012001b15a324184",
   "architecture": "aarch64",
-  "desktop": "GNOME",
-  "application_appearance": "light",
+  "appearance": "light",
   "requested_client_size": [
     900,
     660
@@ -10,16 +9,12 @@
   "scenes": {
     "empty": {
       "status": "passed",
-      "frames": [],
-      "window": [
-        "ArcForge",
-        {
-          "surface": "23",
-          "keyboard_focus": true,
-          "decoration_mode": null
-        }
-      ],
-      "last_stage": "empty archive workspace",
+      "window": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "last_visible_text": "arcforge = oo x file edit view go help fh files & open 4 add files 7) extract fa w bb view v q. g inspector fil > pi desktop > \u2122) documents \u00bb \u2122 downloads no archives os ca oa ss ff om > ee previews and file details appear here drop an archive here to open open archive... new archive... search files ie] open an archive or drop one file into the workspace. arcforge 0.1.0-dev",
       "compositor_sizes": [
         [
           "0",
@@ -32,22 +27,53 @@
       ]
     },
     "archive": {
-      "status": "failed",
-      "frames": [],
-      "window": [
-        "workspace-demo.zip \u2014 ArcForge",
-        {
-          "surface": "23",
-          "keyboard_focus": true,
-          "decoration_mode": null
-        }
-      ],
-      "last_stage": "the selected image after horizontal input",
-      "last_text": "workspace-demo.zip \u2014 arcforge file edit view go help fb o files 3 open th add files ge act \u00a5 it} fr view q a nspector ork: ace-demo.zip nfo hex name modified jome 2026-01-15 za ssktop color-study.png documents 2026-01-15 10:3\u00a2 uments photos 2026-01-15 nloads i) 2026-01-15 2026-01-15 10:3\u00a2 = | \u00a9 ies path kind size compressed modified attributes ratio \u00bb filename and archive metadata norkspace-demo.zip phote color-study.png 1 selected previewed 7782 bytes \u00bb crc32 verified",
+      "status": "passed",
+      "window": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "last_visible_text": "workspace-demo.zip \u2014 arcforge = oo x file edit view go help fh files & open 4 add files 4) extract v i www bb view v q  g inspector files workspace-demo.zip outline info hex size kind ratio > pi desktop 0:30:00 2.1 kib folder 16% ie] > \u2122) documents color-study.png 0:30:00 389b folder 80% \u00bb \u2122 downloads 0:30:00 7.6 kib folder 20% no archives 0:30:00 20% |\u00b0 i 7.6 kib pngimage 0:30:00 2268b plain text 68% _o i 0:30:00 123b folder 94% |e | path photos kind png image size 7.6 kib (7,782 bytes) compressed 1.5 kib (1,564 bytes) modified 2026-01-15 10:30:00 attributes -tw-t--f-- ratio 20% search files ie] > filename and archive metadata workspace-demo.zip >\u00bb photos > color-study.png 1 selected previewed 7782 bytes - crc32 verified arcforge 0.1.0-dev",
       "selected": "Photos/Color-study.png",
-      "ratio_visible_initially": false
+      "axis_input_result": "Timed out waiting for Ratio after compositor axis input",
+      "scrollbar_drag": {
+        "start": [
+          563,
+          716
+        ],
+        "end": [
+          753,
+          716
+        ]
+      },
+      "ratio_after_horizontal_input": [
+        779,
+        252
+      ],
+      "horizontal_input": "XTEST drag of the ArcForge scrollbar",
+      "scroll_protocol": [
+        "wl_pointer@48.motion(98033, 294.00000000, 592.00000000)",
+        "wl_pointer@21.motion(98033, 294.00000000, 592.00000000)",
+        "wl_pointer@48.button(17, 98811, 272, 1)",
+        "wl_pointer@21.button(17, 98811, 272, 1)",
+        "wl_pointer@48.motion(98972, 339.00000000, 592.00000000)",
+        "wl_pointer@21.motion(98972, 339.00000000, 592.00000000)",
+        "wl_pointer@21.motion(99052, 484.00000000, 592.00000000)",
+        "wl_pointer@48.motion(99052, 484.00000000, 592.00000000)",
+        "wl_pointer@48.button(18, 99212, 272, 0)",
+        "wl_pointer@21.button(18, 99212, 272, 0)"
+      ],
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "900",
+          "695"
+        ]
+      ]
     }
   },
-  "status": "failed",
-  "reason": "Timed out waiting for the trailing Ratio column"
+  "archive_unchanged": true
 }

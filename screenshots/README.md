@@ -15,7 +15,9 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Menu labels, Search, and Close Archive on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
 | [Close archive search](close-archive-search/README.md) | Clear a filter, hide Search, and reopen it with the command strip shown or hidden |
 | [Window captions on Linux Wayland](wayland-window-captions/README.md) | Archive, Settings, and empty-window captions, plus pointer drag, maximize, and restore in GNOME Shell, standalone Mutter, and Plasma |
+| [Wayland child window redraw](wayland-child-redraw/README.md) | Settings and detached Preview at high app zoom with native frame callbacks and focus restoration |
 | [Linux application menu keyboard access](desktop-menu-keyboard/README.md) | F10, Alt access keys, pointer switching, Search focus, and archive row menu priority |
+| [Linux compact View popup](linux-compact-menu/README.md) | Scrollbar, arrow-key navigation, and Settings command dispatch at 2.4× app zoom on GNOME Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
 | [Detached Preview on Linux Wayland](wayland-detached-preview/README.md) | Native caption and resizing, AT-SPI Text and Hex actions, byte-checked clipboard, and return to the archive on GNOME and Plasma |
@@ -26,6 +28,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Windows workspace contrast](windows-contrast-workspace/README.md) | Live system theme transition, selected row, preview and ordinary appearance restoration on Windows 11 ARM64 and Server 2025 x64 |
 | [Toolbar settings](toolbar-settings/README.md) | Windows 11 ARM64, Windows Server 2025 x64, Linux X11, Mutter Wayland, and Plasma Wayland customization, restart, and Restore defaults |
+| [Windows compact command strip](windows-compact-commands/README.md) | Nine toolbar controls and native View and Extract popups on Windows 11 ARM64 at 120 DPI |
 | [Toolbar visibility](toolbar-visibility/README.md) | Command-strip visibility on Windows, Openbox X11, GNOME Shell, and Plasma, with restart and Search focus on Wayland. AppKit visibility on macOS |
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64 and ARM64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |

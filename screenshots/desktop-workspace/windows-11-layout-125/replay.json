@@ -1,0 +1,111 @@
+{
+  "source": "0adc1ee12e8ae55ed121ffc1012001b15a324184",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "capture": "Composed ArcForge window via DWM frame and Desktop CopyFromScreen",
+  "cases": {
+    "light-1200-empty": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1484,
+        967
+      ]
+    },
+    "light-1200-archive": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1484,
+        967
+      ],
+      "metadata_disclosure_visible": true,
+      "initial_columns": [
+        "Name",
+        "Modified",
+        "Size",
+        "Kind",
+        "Ratio"
+      ]
+    },
+    "light-900-empty": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ]
+    },
+    "light-900-archive": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ],
+      "metadata_disclosure_visible": true,
+      "initial_columns": [
+        "Name",
+        "Modified",
+        "Size",
+        "Kind"
+      ],
+      "ratio_after_horizontal_input": [
+        0.5545536519386834,
+        0.20501835985312117
+      ]
+    },
+    "dark-1200-empty": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1484,
+        967
+      ]
+    },
+    "dark-1200-archive": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1484,
+        967
+      ],
+      "metadata_disclosure_visible": true,
+      "initial_columns": [
+        "Name",
+        "Modified",
+        "Size",
+        "Kind",
+        "Ratio"
+      ]
+    },
+    "dark-900-empty": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ]
+    },
+    "dark-900-archive": {
+      "status": "passed",
+      "dpi": 120,
+      "pixel_dimensions": [
+        1109,
+        817
+      ],
+      "metadata_disclosure_visible": true,
+      "initial_columns": [
+        "Name",
+        "Modified",
+        "Size",
+        "Kind"
+      ],
+      "ratio_after_horizontal_input": [
+        0.5545536519386834,
+        0.20501835985312117
+      ]
+    }
+  },
+  "archive_unchanged": true
+}
