@@ -885,11 +885,14 @@ fn a_dry_run_reviews_the_save_and_its_id_approves_it() {
 }
 
 #[test]
-fn encrypted_locked_rar13_and_rar7_archives_have_editing_turned_off() {
+fn encrypted_locked_rar13_and_unknown_method_archives_have_editing_turned_off() {
     for (archive, reason) in [
         ("rar50/password_aes.rar", "encrypted RAR archives"),
         ("rar13/README.RAR", "RAR 1.3"),
-        ("rar50/algorithm_version_2.rar", "RAR 7"),
+        (
+            "rar50/algorithm_version_2.rar",
+            "compression method ArcForge does not know",
+        ),
     ] {
         let snapshot = open(&fixture(archive)).unwrap();
         let capabilities = snapshot.capabilities();
@@ -1635,4 +1638,132 @@ fn crc32(bytes: &[u8]) -> u32 {
         }
     }
     !crc
+}
+
+/// RAR 7.23 for Linux wrote `tests/fixtures/rar-v70-dictionary.hex`: two
+/// files packed with RAR 7 compression and a 4480 MiB dictionary, and one
+/// stored, in a non-solid archive (see THIRD_PARTY_NOTICES.md).
+fn rar7_archive(scratch: &Scratch) -> PathBuf {
+    let hex: String = include_str!("../../../../../tests/fixtures/rar-v70-dictionary.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    let path = scratch.0.join("rar7.rar");
+    fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// Whether official UnRAR 7 or later, when `ARCFORGE_UNRAR` names it, tests
+/// `path` with a dictionary of up to 5 GiB allowed. UnRAR 6 cannot decode
+/// RAR 7 compression, so it gives `None`.
+fn unrar7_accepts(path: &Path) -> Option<bool> {
+    let unrar = std::env::var_os("ARCFORGE_UNRAR")?;
+    let banner = std::process::Command::new(&unrar)
+        .output()
+        .expect("run UnRAR");
+    let banner = String::from_utf8_lossy(&banner.stdout);
+    let major: u32 = banner
+        .split_whitespace()
+        .skip_while(|word| *word != "UNRAR")
+        .nth(1)?
+        .split('.')
+        .next()?
+        .parse()
+        .ok()?;
+    if major < 7 {
+        return None;
+    }
+    let status = std::process::Command::new(unrar)
+        .args(["t", "-idq", "-mdx5g"])
+        .arg(path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("run UnRAR");
+    Some(status.success())
+}
+
+/// A non-solid archive with files packed with RAR 7 compression is edited:
+/// the save copies their packed data and headers as they were and never
+/// packs them again (#448).
+#[test]
+fn files_packed_with_rar_7_compression_are_copied_by_a_save() {
+    let scratch = Scratch::new();
+    let path = rar7_archive(&scratch);
+    let source = open(&path).unwrap();
+    assert_eq!(detail(&source, "Solid").as_deref(), Some("No"));
+    for operation in [ArchiveCapability::Delete, ArchiveCapability::Rename] {
+        assert!(
+            source.capabilities().supports(operation),
+            "{operation:?}: {:?}",
+            source.warnings
+        );
+    }
+    let removed = BTreeSet::from([id(&source, "c.txt")]);
+    let renamed = Renames::from([(id(&source, "b.txt"), Arc::from("renamed.txt"))]);
+    let output = scratch.0.join("edited.rar");
+    let saved = save(
+        &source,
+        edits(&removed, &renamed, Some("RAR 7 files")),
+        SaveTarget::NewFile(&output),
+    )
+    .unwrap();
+    assert_eq!(saved.report.retained_copied, 2);
+    let (before, after) = (packed_data(&path), packed_data(&output));
+    assert_eq!(after[&b"a.txt"[..]], before[&b"a.txt"[..]]);
+    assert_eq!(after[&b"renamed.txt"[..]], before[&b"b.txt"[..]]);
+    let info = |path: &Path, name: &[u8]| match rars::ArchiveReader::read_path(path).unwrap() {
+        rars::Archive::Rar50Plus(archive) => archive
+            .files()
+            .find(|file| file.name == name)
+            .map(|file| file.compression_info)
+            .unwrap(),
+        _ => panic!("RAR 5 format"),
+    };
+    assert_eq!(info(&output, b"a.txt"), info(&path, b"a.txt"));
+    assert_eq!(info(&output, b"renamed.txt"), info(&path, b"b.txt"));
+    assert_eq!(info(&output, b"a.txt") & 0x3f, 1, "still RAR 7 compression");
+    let reopened = open(&output).unwrap();
+    assert_eq!(names(&reopened), ["a.txt", "renamed.txt"]);
+    assert_eq!(comment(&reopened).as_deref(), Some("RAR 7 files"));
+    assert_ne!(unrar7_accepts(&output), Some(false));
+}
+
+/// A RAR 7 file the writer would pack again keeps editing off: in a solid
+/// archive every file is packed again.
+#[test]
+fn a_solid_archive_with_rar_7_files_keeps_editing_off() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("solid7.rar");
+    // A dictionary that is not a power of two needs RAR 7 compression, and
+    // more than 128 KiB of data keeps it from being fitted down.
+    let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar70)
+        .solid(true)
+        .dictionary_size(Some(192 << 10));
+    for name in ["a.txt", "b.txt"] {
+        builder
+            .add_bytes(
+                name.as_bytes().to_vec(),
+                format!("{name} line\n").repeat(16_000).into_bytes(),
+                None,
+                None,
+            )
+            .unwrap();
+    }
+    builder.write_to_path(&path, None).unwrap();
+    let source = open(&path).unwrap();
+    assert_eq!(detail(&source, "Solid").as_deref(), Some("Yes"));
+    assert!(!source.capabilities().supports(ArchiveCapability::Delete));
+    assert!(
+        source
+            .warnings
+            .iter()
+            .any(|warning| warning.starts_with("Editing is turned off")
+                && warning.contains("RAR 7 compression would have to be packed again")),
+        "{:?}",
+        source.warnings
+    );
 }

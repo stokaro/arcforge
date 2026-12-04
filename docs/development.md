@@ -156,6 +156,8 @@ themselves are trial software, and CI runs only UnRAR. The license forbids
 using RAR or UnRAR code to re-create the RAR compression algorithm; the
 tests only run UnRAR on finished archives. To run the same check locally,
 download the package for your system and set `ARCFORGE_UNRAR` to its UnRAR.
+UnRAR 6 cannot decode RAR 7 compression, so the one test that needs it asks
+UnRAR for its version and skips the UnRAR check below 7.
 
 For visual work, record the fixture, window size, scale, theme, OS, and reference version. Compare repeatable states rather than unrelated screenshots. Report the commands and platforms actually verified in the PR, along with any pending checks.
 

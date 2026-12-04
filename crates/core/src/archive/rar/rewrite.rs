@@ -133,10 +133,20 @@ pub(super) fn editing_blocker(
     if facts.locked {
         return Some("the archive is locked, and RAR does not change a locked archive".into());
     }
-    if members.iter().any(|member| codec_id(member) == "rar7") {
-        return Some(
-            "files packed with RAR 7 compression cannot be packed again yet: ArcForge has not verified the RAR writer's RAR 7 output".into(),
-        );
+    if let Some(member) = members
+        .iter()
+        .find(|member| rar5_algorithm(member).is_some_and(|version| version > 1))
+    {
+        return Some(format!(
+            "{} is packed with a compression method ArcForge does not know",
+            String::from_utf8_lossy(&member.meta.name)
+        ));
+    }
+    // The files of a solid archive are decoded and packed again; those of a
+    // non-solid one keep their packed data, so RAR 7 files are copied as
+    // they are. Plan::new refuses a RAR 7 file the writer would pack again.
+    if facts.solid && members.iter().any(|member| codec_id(member) == "rar7") {
+        return Some(RAR7_REPACK.into());
     }
     if let Some(member) = members.iter().find(|member| {
         member_kind(member) == MemberKind::File
@@ -167,6 +177,19 @@ pub(super) fn editing_blocker(
         ));
     }
     None
+}
+
+const RAR7_REPACK: &str = "files packed with RAR 7 compression would have to be packed again, and ArcForge has not verified the RAR writer's RAR 7 output";
+
+/// The compression algorithm version of a RAR 5 file: 0 for RAR 5, 1 for
+/// RAR 7, `None` for a stored file, a folder or an older format.
+fn rar5_algorithm(member: &ArchiveMember) -> Option<u64> {
+    match &member.detail {
+        ArchiveMemberDetail::Rar50Plus {
+            compression_info, ..
+        } if !member.meta.is_stored && !member.meta.is_directory => Some(compression_info & 0x3f),
+        _ => None,
+    }
 }
 
 fn member_blake2(member: &ArchiveMember) -> Option<[u8; 32]> {
@@ -503,6 +526,16 @@ impl Plan {
                 .map_err(|error| rewrite_error(&error))?;
         }
         payloads.retain(|payload| !removed.contains(&(payload.index as EntryId)));
+        if let Some(member) = payloads
+            .iter()
+            .filter_map(|payload| members.get(payload.index))
+            .find(|member| codec_id(member) == "rar7")
+        {
+            return Err(ArchiveError::Unsupported(format!(
+                "this RAR archive cannot be saved: {}: {RAR7_REPACK}",
+                String::from_utf8_lossy(&member.meta.name)
+            )));
+        }
         rename(&mut builder, members, &names)?;
 
         let new_names: BTreeMap<usize, &[u8]> = names

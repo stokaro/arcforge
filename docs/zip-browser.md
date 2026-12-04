@@ -1022,9 +1022,10 @@ RAR archive again yet ([#49](https://github.com/stokaro/arcforge/issues/49),
 and [#402](https://github.com/stokaro/arcforge/issues/402) for encrypted
 headers with quick-open data), an archive whose comment is damaged or larger
 than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a
-RAR 1.3 archive, which records no CRC32 to check the output against, an
-archive with files packed by
-RAR 7 compression, and an archive holding something rars cannot write again,
+RAR 1.3 archive, which records no CRC32 to check the output against, a
+solid archive with files packed with RAR 7 compression, which a save would
+pack again, an archive with a file packed with a method ArcForge does not
+know, and an archive holding something rars cannot write again,
 such as an unknown RAR 5 service header or a link whose target is missing.
 Volume sets do not open yet
 ([#84](https://github.com/stokaro/arcforge/issues/84)).

@@ -262,7 +262,9 @@ packed size, method and dictionary with the source's, then how the header
 says the data is coded (RAR 5's compression information with its solid
 flag and algorithm version; RAR 1.5 to 4's version, method, dictionary and
 solid flags), then its packed bytes with the source's, byte for byte. A
-solid archive is still packed again, as RAR packs it again.
+solid archive is still packed again, as RAR packs it again, and so a solid
+archive holding files packed with RAR 7 compression is not edited; a
+non-solid one is, and its RAR 7 files are copied.
 
 A copied file is not decoded, and the saved archive gets a recovery record
 of its own when the source had one, so damage in a kept file must not pass

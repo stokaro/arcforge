@@ -140,9 +140,10 @@ headers and a quick-open record, and volume sets (#84). Packing an encrypted
 member again needs its password, so ArcForge turns editing off for encrypted
 archives until it can ask for one (#49). It also turns editing off for locked
 archives, for RAR 1.3 archives, which record no CRC32 to check the output
-against, and for files packed with RAR 7 compression, whose rewritten output
-ArcForge has not verified yet. A failed or canceled edit leaves the source
-unchanged.
+against, and for solid archives with files packed with RAR 7 compression,
+which a save would pack again with output ArcForge has not verified yet. A
+non-solid archive's RAR 7 files are copied as they are. A failed or canceled
+edit leaves the source unchanged.
 
 Save, Save As and the CLI's `delete`, `rename`, `move` and `comment` use this
 path for RAR 1.5 to 5 (`crates/core/src/archive/rar/rewrite.rs`). The stage is

@@ -96,7 +96,15 @@ there lists them with their full notices.
 
 The RAR sample `tests/fixtures/rar-field-notes.hex` was made by the official
 RAR 6.24 from text this project wrote; `scripts/generate_rar_fixture_inputs.py`
-records how.
+records how. The RAR 7 sample `tests/fixtures/rar-v70-dictionary.hex` was
+made by the official RAR 7.23 for Linux, downloaded at run time into a
+scratch container, from data this project wrote: a sparse 4400 MiB
+`big.bin`, `a.txt` (3000 lines of `alpha line`), `b.txt` (3000 lines of
+`beta line`) and `c.txt` (`gamma`), with
+`rar a -m1 -mt2 -md5g v70.rar big.bin a.txt b.txt c.txt`, after which
+`rar d v70.rar big.bin` removed the large file. Of the members left, RAR
+packed `a.txt` and `b.txt` with RAR 7 compression and stored `c.txt`, all
+with the 4480 MiB dictionary it chose for the large file. No RAR program is part of the repository.
 
 The evaluation downloads its third-party test archives at pinned commits
 instead of committing them: libarchive's RAR fixtures (BSD-2-Clause) and the
