@@ -1,0 +1,71 @@
+name: macOS native archive replacement scroll probe
+
+on:
+  push:
+    branches: [probe/macos-open-scroll]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: macos-open-scroll-probe
+  cancel-in-progress: true
+
+env:
+  REPLAY_SOURCE: 36affc7cb078b0c0bbf37e2cdc17169a99440b6c
+  TARGET: aarch64-apple-darwin
+
+jobs:
+  replay:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and verify the published ARM64 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code "$REPLAY_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock vendor
+          export PROBE_DIST="$RUNNER_TEMP/package"
+          gh run download 47309375347 -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$PROBE_DIST"
+          python3 - <<'PY'
+          import hashlib, json, os, zipfile
+          from pathlib import Path
+          dist = Path(os.environ["PROBE_DIST"])
+          bundle, = dist.glob("arcforge-*.zip")
+          evidence, = dist.glob("arcforge-*.evidence.json")
+          proof = json.loads(evidence.read_text())
+          assert proof["build"]["target"] == os.environ["TARGET"]
+          assert proof["build"]["source_commit"] == os.environ["REPLAY_SOURCE"] and not proof["build"]["source_dirty"]
+          assert hashlib.sha256(bundle.read_bytes()).hexdigest() == proof["archive_sha256"].lower()
+          with zipfile.ZipFile(bundle) as archive:
+              archive.extractall(dist)
+          app, = dist.glob("*/ArcForge.app/Contents/MacOS/arcforge")
+          app.chmod(0o755)
+          with open(os.environ["GITHUB_ENV"], "a") as github_env:
+              github_env.write(f"ARCFORGE_REPLAY_APP={app}\n")
+          PY
+      - name: Replay wheel scrolling, native Cancel, and archive replacement
+        run: |
+          out="$RUNNER_TEMP/macos-open-scroll"
+          mkdir -p "$out/settings"
+          sw_vers > "$out/platform.txt"
+          python3 scripts/generate_ui_fixture.py "$out/Original.zip" --long-outline 120
+          python3 scripts/generate_ui_fixture.py "$out/Second.zip" --long-outline 160
+          printf '%s\n' '{"appearance":"light","window":{"width":880,"height":540}}' > "$out/settings/settings.json"
+          swiftc scripts/check_macos_open_scroll.swift -o "$RUNNER_TEMP/check-macos-open-scroll"
+          "$RUNNER_TEMP/check-macos-open-scroll" "$ARCFORGE_REPLAY_APP" "$out"
+      - name: Upload the AppKit window captures and native input trace
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-native-open-scroll
+          path: |
+            ${{ runner.temp }}/macos-open-scroll/*.png
+            ${{ runner.temp }}/macos-open-scroll/*.json
+            ${{ runner.temp }}/macos-open-scroll/*.txt
+          retention-days: 7
