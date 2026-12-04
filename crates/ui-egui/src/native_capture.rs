@@ -672,6 +672,9 @@ pub struct ReadyRar {
     pub entry_codec: Option<String>,
     pub entry_crc32: Option<String>,
     pub preview_bytes: Option<usize>,
+    /// Whether the preview's bytes were checked against a checksum the
+    /// archive records. A TAR records none.
+    pub preview_crc32_verified: bool,
     /// The selected items: files, folders and staged copies.
     pub selection_count: usize,
     pub inspector_tab: u8,

@@ -136,6 +136,7 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         let mut preview_bytes = None;
+        let mut preview_crc32_verified = false;
         if let Some(entry) = entry {
             let Some(preview) = &self.preview else {
                 self.preview_selected(context);
@@ -158,6 +159,7 @@ impl ArchiveWorkspace {
                 return Ok(None);
             }
             preview_bytes = Some(preview.preview.bytes.len());
+            preview_crc32_verified = preview.preview.crc32_verified;
         }
         let capabilities = document.snapshot.capabilities();
         let rows = |details: &[arcforge_core::archive::FormatDetail]| {
@@ -179,6 +181,7 @@ impl ArchiveWorkspace {
                 .and_then(|entry| entry.recorded_crc32())
                 .map(|crc| format!("{crc:08x}")),
             preview_bytes,
+            preview_crc32_verified,
             selection_count: self.selection_count(),
             inspector_tab: self.inspector_tab,
             inspector_visible: self.show_inspector,

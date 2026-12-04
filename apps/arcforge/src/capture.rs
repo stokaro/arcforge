@@ -1514,7 +1514,7 @@ fn scene_metadata(
             value["entry_codec"] = json!(rar.entry_codec);
             value["entry_crc32"] = json!(rar.entry_crc32);
             value["preview_bytes"] = json!(rar.preview_bytes);
-            value["preview_crc32_verified"] = json!(rar.preview_bytes.is_some());
+            value["preview_crc32_verified"] = json!(rar.preview_crc32_verified);
             value["selection_count"] = json!(rar.selection_count);
             value["inspector_tab"] = json!(rar.inspector_tab);
             value["inspector_visible"] = json!(rar.inspector_visible);
