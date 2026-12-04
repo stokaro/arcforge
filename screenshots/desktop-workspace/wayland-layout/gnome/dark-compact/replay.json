@@ -1,0 +1,81 @@
+{
+  "source_commit": "0adc1ee12e8ae55ed121ffc1012001b15a324184",
+  "architecture": "aarch64",
+  "appearance": "dark",
+  "requested_client_size": [
+    900,
+    660
+  ],
+  "scenes": {
+    "empty": {
+      "status": "passed",
+      "window": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "last_visible_text": "arcforge = o x file edit view go help o files & open 4 add files 7) extract a ww bb view q. g inspector files > ml desktop > mi documents y mb downloads no archives te bth thst ) \u2014 ae) eo previews and file details appear here. drop an archive here to open open archive... new archive... search files 7s ea] open an archive or drop one file into the workspace. arcforge 0.1.0-dev",
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "900",
+          "695"
+        ]
+      ]
+    },
+    "archive": {
+      "status": "passed",
+      "window": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "last_visible_text": "workspace-demo.zip \u2014 arcforge \u2014 oo x file edit view go help fh files & open 4 add files 4) extract v i www bb view v q _ g inspector ( files workspace-demo.zip ] ne file info hex size kind ratio > mm desktop 10:30:00 2.1 kib folder 16% ie} > hb documents color-study.png 10:30:00 389 b folder 80% * mb downloads 10:30:00 7.6 kib folder 20% no archives 10:30:00 7.6 kib 20% _\u00b0 ie) png image 10:30:00 226b plain text 68% 10:30:00 123b folder 94% path photos kind png image size 7.6 kib (7,782 bytes) compressed 1.5 kib (1,564 bytes) modified 2026-01-15 10:30:00 attributes -1w-1--t-- ratio 20% ea] > filename and archive metadata workspace-demo.zip photos color-study.png 1 selected previewed 7782 bytes - crc32 verified arcforg ).1.0-de",
+      "selected": "Photos/Color-study.png",
+      "axis_input_result": "Timed out waiting for Ratio after compositor axis input",
+      "scrollbar_drag": {
+        "start": [
+          563,
+          716
+        ],
+        "end": [
+          753,
+          716
+        ]
+      },
+      "ratio_after_horizontal_input": [
+        779,
+        252
+      ],
+      "horizontal_input": "XTEST drag of the ArcForge scrollbar",
+      "scroll_protocol": [
+        "wl_pointer@48.motion(107748, 294.00000000, 278.00000000)",
+        "wl_pointer@21.motion(107748, 294.00000000, 278.00000000)",
+        "wl_pointer@48.motion(123831, 294.00000000, 592.00000000)",
+        "wl_pointer@21.motion(123831, 294.00000000, 592.00000000)",
+        "wl_pointer@21.button(35, 124712, 272, 1)",
+        "wl_pointer@48.button(35, 124712, 272, 1)",
+        "wl_pointer@21.motion(124872, 339.00000000, 592.00000000)",
+        "wl_pointer@48.motion(124872, 339.00000000, 592.00000000)",
+        "wl_pointer@21.motion(124952, 484.00000000, 592.00000000)",
+        "wl_pointer@48.motion(124952, 484.00000000, 592.00000000)",
+        "wl_pointer@48.button(36, 125112, 272, 0)",
+        "wl_pointer@21.button(36, 125112, 272, 0)"
+      ],
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "900",
+          "695"
+        ]
+      ]
+    }
+  },
+  "archive_unchanged": true
+}

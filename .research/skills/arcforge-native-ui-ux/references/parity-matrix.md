@@ -128,3 +128,16 @@ Details, damaged-entry selection, and fallback after removal. The remaining
 extraction scopes and conflict choices, Save expiration, and verification
 on other Plasma distributions remain open.
 [Plasma confirmations](../../../../screenshots/kde-alerts/README.md#debian-13-plasma-wayland) · [Installed package replay](../../../../screenshots/kde-alerts/README.md#installed-debian-companion-on-plasma-wayland)
+
+## Supplemental compact workspace evidence
+
+The Windows 11 ARM64 startup and archive views passed in both appearances at
+120 DPI. The normal window showed all five default columns. At 900 points,
+native horizontal input revealed Size, Kind, and Ratio while preserving the
+PNG in Inspector and its collapsed metadata. The GNOME Shell 46 Wayland
+workspace also showed the compact startup and PNG Inspector in both
+appearances at 1×. Dragging its horizontal scrollbar exposed Ratio and kept
+the same file selected in each appearance. The full compact command inventory
+remains open in [#475](https://github.com/stokaro/arcforge/issues/475).
+[Windows 120 DPI](../../../../screenshots/desktop-workspace/windows-11-layout-125/README.md) ·
+[Hosted GNOME compact replay](../../../../screenshots/desktop-workspace/wayland-layout.md#hosted-compact-gnome-replay)

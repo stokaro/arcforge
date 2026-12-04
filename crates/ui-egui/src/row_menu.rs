@@ -161,6 +161,10 @@ pub(super) struct PendingMenu {
     /// The drawn menu's submenu showing in place of the menu, by its index
     /// in `menu.entries`.
     pub submenu: Option<usize>,
+    /// Vertical scroll offsets of the root page and the current submenu.
+    scroll_offsets: [f32; 2],
+    reveal_focus: bool,
+    pointer_focus: bool,
     /// When the menu was asked for. A native menu waits a moment for an
     /// Open With list that is being looked up.
     pub opened: std::time::Instant,
@@ -365,6 +369,9 @@ impl ArchiveWorkspace {
                 press: None,
                 target: None,
                 submenu: None,
+                scroll_offsets: [0.0; 2],
+                reveal_focus: false,
+                pointer_focus: true,
                 opened: std::time::Instant::now(),
             });
         } else {
@@ -376,6 +383,9 @@ impl ArchiveWorkspace {
                 press: None,
                 target: None,
                 submenu: None,
+                scroll_offsets: [0.0; 2],
+                reveal_focus: false,
+                pointer_focus: true,
                 opened: std::time::Instant::now(),
             });
         }
@@ -1033,18 +1043,33 @@ impl ArchiveWorkspace {
         if down || up {
             pending.focus = step_focus(pending.focus, &enabled, down);
         }
+        let reveal_focus = std::mem::take(&mut pending.reveal_focus) || down || up;
         // The release of the press that opened the menu, as GTK handles it:
         // soon after the press it leaves the menu open; later it chooses the
         // item under the pointer, or closes the menu anywhere else. It never
         // counts as a click elsewhere.
-        let (now, released, pointer) = context.input(|input| {
+        let (now, released, pointer, pointer_input) = context.input(|input| {
             (
                 input.time,
                 input.pointer.any_released(),
                 input.pointer.latest_pos(),
+                input.pointer.delta() != egui::Vec2::ZERO
+                    || input
+                        .events
+                        .iter()
+                        .any(|event| matches!(event, egui::Event::MouseWheel { .. })),
             )
         });
         let holding = pending.press.is_some();
+        let pointer_over_menu = pointer.is_some_and(|position| {
+            context.layer_id_at(position)
+                == Some(egui::LayerId::new(egui::Order::Foreground, drawn_menu_id()))
+        });
+        if reveal_focus {
+            pending.pointer_focus = false;
+        } else if holding || (pointer_over_menu && pointer_input) {
+            pending.pointer_focus = true;
+        }
         let opening_release = if released {
             pending
                 .press
@@ -1072,15 +1097,27 @@ impl ArchiveWorkspace {
                     .flat_map(|index| drawn_rows(&menu, Some(index))),
             )
             .collect::<Vec<_>>();
+        let page = usize::from(pending.submenu.is_some());
+        let content_bounds = context.content_rect();
         let area = egui::Area::new(drawn_menu_id())
             .kind(egui::UiKind::Menu)
             .order(egui::Order::Foreground)
             .fixed_pos(menu.anchor)
-            .constrain(true)
+            .constrain_to(content_bounds)
             .show(context, |ui| {
                 egui::containers::menu::menu_style(ui.style_mut());
-                egui::Frame::menu(ui.style()).show(ui, |ui| {
+                let frame = egui::Frame::menu(ui.style());
+                let scroll_height =
+                    (content_bounds.height() - frame.total_margin().sum().y).max(0.0);
+                frame.show(ui, |ui| {
+                    // The shared Area reuses its previous size, which may have
+                    // come from a short popup or submenu.
+                    ui.set_max_height(scroll_height);
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                        dormant_handle_opacity: 0.6,
+                        ..egui::style::ScrollStyle::solid()
+                    };
                     // One width for the menu and its submenus, so a page
                     // that slides in keeps the menu's edges.
                     let layout = DrawnLayout::measure(
@@ -1088,28 +1125,43 @@ impl ArchiveWorkspace {
                         &layout_rows,
                         menu.show_shortcuts || SHOW_SHORTCUTS,
                     );
-                    for (index, row) in rows.iter().enumerate() {
-                        if matches!(row, DrawnRow::Separator) {
-                            ui.add(egui::Separator::default().spacing(DRAWN_SEPARATOR));
-                            continue;
-                        }
-                        let response = layout.row(ui, row, focus == Some(index), context);
-                        // egui hovers no widget while a button is held, but
-                        // the press that opened the menu highlights the item
-                        // it is dragged over.
-                        let over = response.hovered()
-                            || (holding && pointer.is_some_and(|pos| response.rect.contains(pos)));
-                        if over && enabled.contains(&index) {
-                            hovered = Some(index);
-                        }
-                        if response.clicked() {
-                            activated = Some(index);
-                        }
-                    }
+                    use egui::scroll_area::ScrollSource;
+                    let scroll = egui::ScrollArea::vertical()
+                        .max_height(scroll_height)
+                        .min_scrolled_height(0.0)
+                        .vertical_scroll_offset(pending.scroll_offsets[page])
+                        .scroll_source(ScrollSource::SCROLL_BAR | ScrollSource::MOUSE_WHEEL)
+                        .animated(false)
+                        .show(ui, |ui| {
+                            for (index, row) in rows.iter().enumerate() {
+                                if matches!(row, DrawnRow::Separator) {
+                                    ui.add(egui::Separator::default().spacing(DRAWN_SEPARATOR));
+                                    continue;
+                                }
+                                let focused = focus == Some(index);
+                                let (response, over) = layout.row(
+                                    ui,
+                                    row,
+                                    !pending.pointer_focus && focused,
+                                    pending.pointer_focus,
+                                    pointer.filter(|_| holding),
+                                );
+                                if reveal_focus && focused {
+                                    response.scroll_to_me(None);
+                                }
+                                if over && row.selectable() {
+                                    hovered = Some(index);
+                                }
+                                if response.clicked() {
+                                    activated = Some(index);
+                                }
+                            }
+                        });
+                    pending.scroll_offsets[page] = scroll.state.clamped_offset().y;
                 });
             });
         if let Some(pending) = &mut self.drawn_menu
-            && hovered.is_some()
+            && pending.pointer_focus
         {
             pending.focus = hovered;
         }
@@ -1125,12 +1177,14 @@ impl ArchiveWorkspace {
                 if let Some(pending) = &mut self.drawn_menu {
                     let opened = drawn_rows(&menu, Some(*index));
                     pending.submenu = Some(*index);
+                    pending.scroll_offsets[1] = 0.0;
                     // The keyboard lands on the submenu's first item; the
                     // pointer highlights what it is over.
                     pending.focus = (activate || right)
                         .then(|| opened.iter().skip(1).position(DrawnRow::selectable))
                         .flatten()
                         .map(|position| position + 1);
+                    pending.reveal_focus = pending.focus.is_some();
                 }
             }
             Some(DrawnRow::Back(_)) => back = true,
@@ -1141,6 +1195,7 @@ impl ArchiveWorkspace {
             // The keyboard returns to the submenu's row; the pointer
             // highlights what it is over.
             pending.focus = if activate || left { parent } else { None };
+            pending.reveal_focus = pending.focus.is_some();
         }
         let dismissed = escape
             || (opening_release == Some(true) && hovered.is_none())
@@ -1315,8 +1370,9 @@ impl DrawnLayout {
         ui: &mut egui::Ui,
         row: &DrawnRow<'_>,
         highlighted: bool,
-        context: &egui::Context,
-    ) -> egui::Response {
+        pointer_focus: bool,
+        held_pointer: Option<egui::Pos2>,
+    ) -> (egui::Response, bool) {
         let (title, enabled, checked, radio, shortcut, arrow) = match row {
             DrawnRow::Entry(MenuEntry::Item {
                 title,
@@ -1331,7 +1387,12 @@ impl DrawnLayout {
                 ..
             } => (title.as_str(), *enabled, false, false, None, Some(false)),
             DrawnRow::Back(title) => (*title, true, false, false, None, Some(true)),
-            _ => return ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover()),
+            _ => {
+                return (
+                    ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover()),
+                    false,
+                );
+            }
         };
         let sense = if enabled {
             egui::Sense::click()
@@ -1339,8 +1400,11 @@ impl DrawnLayout {
             egui::Sense::hover()
         };
         let (rect, response) = ui.allocate_exact_size(egui::vec2(self.width, self.height), sense);
+        // A held opening press can highlight a visible row without normal hover.
+        let over = response.hovered()
+            || held_pointer.is_some_and(|position| response.interact_rect.contains(position));
         let visuals = ui.visuals();
-        if enabled && (highlighted || response.hovered()) {
+        if enabled && (highlighted || (pointer_focus && over)) {
             ui.painter().rect_filled(
                 rect,
                 visuals.widgets.hovered.corner_radius,
@@ -1427,7 +1491,7 @@ impl DrawnLayout {
             ui.painter().text(
                 egui::pos2(rect.right() - DRAWN_PADDING, center),
                 egui::Align2::RIGHT_CENTER,
-                context.format_shortcut(&shortcut),
+                ui.ctx().format_shortcut(&shortcut),
                 font,
                 visuals.weak_text_color(),
             );
@@ -1440,7 +1504,7 @@ impl DrawnLayout {
             egui::Role::MenuItem
         };
         response.widget_info(|| egui::WidgetInfo::selected(kind, enabled, checked, title));
-        response
+        (response, over)
     }
 }
 

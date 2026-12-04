@@ -327,6 +327,153 @@ fn the_drawn_menu_follows_the_arrow_keys_and_runs_the_item_on_return() {
 }
 
 #[test]
+fn a_tall_drawn_menu_reveals_its_last_command_to_the_keyboard_and_wheel() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let size = egui::vec2(520.0, 280.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let mut entries = (1..=16)
+        .map(|index| MenuEntry::Item {
+            title: format!("Test menu command {index}"),
+            enabled: true,
+            checked: false,
+            radio: false,
+            shortcut: None,
+            command: MenuCommand::Workspace(WorkspaceCommand::ToggleInspector),
+        })
+        .collect::<Vec<_>>();
+    let last = "Select all entries from the menu";
+    entries.push(MenuEntry::Item {
+        title: last.into(),
+        enabled: true,
+        checked: false,
+        radio: false,
+        shortcut: None,
+        command: MenuCommand::Workspace(WorkspaceCommand::SelectAll),
+    });
+    let anchor = egui::pos2(45.0, 70.0);
+    let visible_text = |output: &egui::FullOutput, title| {
+        painted_text_rect(output, title)
+            .filter(|(rect, clip)| clip.contains_rect(*rect))
+            .map(|(rect, _)| rect.center())
+    };
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+
+    workspace.open_context_menu(entries[..1].to_vec(), anchor);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        1,
+        vec![key(egui::Key::Escape)],
+    );
+    workspace.open_context_menu(entries.clone(), anchor);
+    let opened = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(visible_text(&opened, "Test menu command 5").is_some());
+    assert!(visible_text(&opened, last).is_none());
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        vec![key(egui::Key::ArrowUp)],
+    );
+    let focus = native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
+    assert!(
+        visible_text(&focus, last).is_some(),
+        "wrapping up reveals the focused command"
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        5,
+        vec![key(egui::Key::Enter)],
+    );
+    assert!(workspace.drawn_menu.is_none());
+    assert_eq!(workspace.selection_count(), workspace.rows.len());
+
+    workspace.clear_selection();
+    workspace.open_context_menu(entries, anchor);
+    native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let reopened = native_workspace_frame(&context, &mut workspace, size, 7, vec![]);
+    assert!(
+        visible_text(&reopened, last).is_none(),
+        "a newly opened menu starts at the top"
+    );
+    let pointer = visible_text(&reopened, "Test menu command 2").expect("first page of the menu");
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        8,
+        vec![egui::Event::PointerMoved(pointer)],
+    );
+    for frame in 9..16 {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -180.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+                source: egui::MouseWheelSource::Trackpad,
+            }],
+        );
+    }
+    let scrolled = native_workspace_frame(&context, &mut workspace, size, 16, vec![]);
+    let target = visible_text(&scrolled, last).expect("wheel scroll reveals the last command");
+    pointer_frame(&context, &mut workspace, size, 17, target, None);
+    let outside = egui::pos2(size.x - 2.0, size.y - 2.0);
+    pointer_frame(&context, &mut workspace, size, 18, outside, None);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        19,
+        vec![key(egui::Key::Enter)],
+    );
+    assert!(
+        workspace.drawn_menu.is_some(),
+        "leaving the menu clears pointer focus"
+    );
+    assert_eq!(workspace.selection_count(), 0);
+    let button = egui::PointerButton::Primary;
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        20,
+        target,
+        Some((button, true)),
+    );
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        21,
+        target,
+        Some((button, false)),
+    );
+    assert!(
+        workspace.drawn_menu.is_none(),
+        "the revealed command accepts a pointer click"
+    );
+    assert_eq!(workspace.selection_count(), workspace.rows.len());
+}
+
+#[test]
 fn escape_dismisses_the_drawn_menu_without_running_anything() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();

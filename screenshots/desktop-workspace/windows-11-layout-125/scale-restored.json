@@ -1,0 +1,31 @@
+﻿{
+    "status":  "observed-target-dpi",
+    "os_build":  "10.0.26200.0",
+    "source_commit":  "116f4cad8279819e20258af272537c0e211b4d47",
+    "target_percent":  100,
+    "target_dpi":  96,
+    "before_dpi":  120,
+    "after_dpi":  96,
+    "display_options":  [
+                            {
+                                "name":  "Scale",
+                                "automation_id":  "SystemSettings_Display_Scaling_ItemSizeOverride_ComboBox"
+                            },
+                            {
+                                "name":  "Display resolution",
+                                "automation_id":  "SystemSettings_Display_Resolution_ComboBox"
+                            },
+                            {
+                                "name":  "Display orientation",
+                                "automation_id":  "SystemSettings_Display_Orientation_ComboBox"
+                            }
+                        ],
+    "scale_options":  [
+                          "100% (Recommended)",
+                          "125%"
+                      ],
+    "scale_control":  {
+                          "name":  "Scale",
+                          "automation_id":  "SystemSettings_Display_Scaling_ItemSizeOverride_ComboBox"
+                      }
+}
