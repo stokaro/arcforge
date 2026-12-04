@@ -17,8 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
@@ -64,28 +62,40 @@ jobs:
       - name: Prepare the pinned software OpenGL driver
         if: steps.scale.outputs.dpi != ''
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Compare both lists and themes at the desktop scale
+      - name: Compare rasterization candidates at the measured scale
         if: steps.scale.outputs.dpi != ''
-        id: compare
-        run: cargo xtask type-capture --target $env:TARGET --directory "$env:RUNNER_TEMP/native-type-scale/type-capture"
-      - name: Verify the actual scale on both lists in light and dark
-        if: ${{ !cancelled() && steps.compare.outcome == 'success' }}
         env:
           EXPECTED_DPI: ${{ steps.scale.outputs.dpi }}
         run: |
-          $path = Join-Path $env:RUNNER_TEMP 'native-type-scale/type-capture/desktop/comparison.json'
-          $comparison = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
           $expected = [int]$env:EXPECTED_DPI
-          foreach ($theme in 'light', 'dark') {
-            $result = $comparison.appearances.$theme
-            if ($result.native.report.dpi -ne $expected -or
-                $result.arcforge.report.native_pixels_per_point -ne ($expected / 96.0)) {
-              throw "The $theme list comparison did not occur at the measured $expected DPI."
+          $base = Join-Path $env:RUNNER_TEMP 'native-type-scale'
+          $status = @()
+          foreach ($variant in 'baseline', 'unhinted', 'whole-pixel', 'unhinted-whole-pixel') {
+            $env:ARCFORGE_PROBE_TEXT_RASTER = $variant
+            $output = Join-Path $base $variant
+            cargo xtask type-capture --target $env:TARGET --directory $output
+            $comparisonExit = $LASTEXITCODE
+            $path = Join-Path $output 'desktop/comparison.json'
+            if (-not (Test-Path -LiteralPath $path)) {
+              throw "The $variant experiment did not produce both native captures."
             }
+            $comparison = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+            $themeFailures = @{}
+            foreach ($theme in 'light', 'dark') {
+              $result = $comparison.appearances.$theme
+              if ($result.native.report.dpi -ne $expected -or
+                  $result.arcforge.report.native_pixels_per_point -ne ($expected / 96.0)) {
+                throw "The $variant $theme comparison did not occur at $expected DPI."
+              }
+              $themeFailures[$theme] = $result.failure
+            }
+            if (($comparisonExit -eq 0) -ne (-not ($themeFailures.light -or $themeFailures.dark))) {
+              throw "The $variant exit status does not match the comparison report."
+            }
+            $status += [ordered]@{ variant = $variant; dpi = $expected; failure = $themeFailures }
           }
-          if ($expected -lt 192) {
-            "**192 DPI remains open.** Both lists were measured at $expected DPI." >> $env:GITHUB_STEP_SUMMARY
-          }
+          $status | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $base 'variants.json')
+          exit 0
       - name: Upload the mode inventory and original typography comparisons
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

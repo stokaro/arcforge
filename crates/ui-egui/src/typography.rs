@@ -208,6 +208,16 @@ pub(super) fn uses_retina_text(context: &egui::Context) -> bool {
 
 pub(super) fn apply_transfer(style: &mut egui::Style, _retina: bool) {
     style.visuals.text_options.color_transfer_function = color_transfer(style.visuals.dark_mode);
+    #[cfg(target_os = "windows")]
+    match std::env::var("ARCFORGE_PROBE_TEXT_RASTER").as_deref() {
+        Ok("unhinted") => style.visuals.text_options.font_hinting = false,
+        Ok("whole-pixel") => style.visuals.text_options.subpixel_binning = false,
+        Ok("unhinted-whole-pixel") => {
+            style.visuals.text_options.font_hinting = false;
+            style.visuals.text_options.subpixel_binning = false;
+        }
+        _ => {}
+    }
     if cfg!(target_os = "macos") {
         // CoreText does not grid-fit the 13-point San Francisco outlines on a
         // Mac display. Keep fractional glyph origins so spacing and curves do
