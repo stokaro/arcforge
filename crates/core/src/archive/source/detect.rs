@@ -319,7 +319,7 @@ fn programs(
         let host = host?;
         // A provider searches a whole file; a window of one is read as
         // the file it is only when it is the whole file.
-        if host.window.start != 0 || host.window.len != length {
+        if host.window.start() != 0 || host.window.len() != length {
             continue;
         }
         let _memory = budget.reserve_memory(PROGRAM_SCAN_MEMORY.min(length))?;
@@ -363,7 +363,7 @@ fn programs(
             label,
             provider: provider.descriptor.id.clone(),
             offset,
-            length: length - offset,
+            length: length.saturating_sub(offset),
             confidence: Confidence::Structure,
             evidence,
             route: Route::AfterProgram,
@@ -402,8 +402,15 @@ fn zip_inside(
     loop {
         if tail[position..].starts_with(b"PK\x05\x06") {
             let comment = u64::from(u16_at(&tail, position + 20));
-            let end_offset = tail_start + position as u64;
-            if end_offset + 22 + comment == length {
+            // The tail lies inside the source, so its offsets fit; the sum
+            // with the record and its comment may not.
+            let end_offset = tail_start.checked_add(position as u64);
+            let record_end = end_offset
+                .and_then(|end| end.checked_add(22))
+                .and_then(|end| end.checked_add(comment));
+            if let (Some(end_offset), Some(length_end)) = (end_offset, record_end)
+                && length_end == length
+            {
                 candidates += 1;
                 if let Some(start) = zip_start(cursor, &tail, position, end_offset, budget)? {
                     let label = "ZIP".to_owned();
@@ -422,7 +429,7 @@ fn zip_inside(
                         label,
                         provider: provider.descriptor.id.clone(),
                         offset: start.offset,
-                        length: length - start.offset,
+                        length: length.saturating_sub(start.offset),
                         confidence: Confidence::Structure,
                         evidence,
                         route: Route::Window,

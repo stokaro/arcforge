@@ -606,7 +606,8 @@ fn slices_near_the_end_of_u64_fail_before_any_read() {
     assert_eq!(window.end(), u64::MAX);
     assert!(window.narrow(5, 6).is_err());
     assert!(window.narrow(u64::MAX, 1).is_err());
-    assert_eq!(window.narrow(5, 5).unwrap().start, u64::MAX - 5);
+    assert_eq!(window.narrow(5, 5).unwrap().start(), u64::MAX - 5);
+    assert_eq!(SourceWindow::whole(u64::MAX).end(), u64::MAX);
 
     let parent = Unreadable::new(u64::MAX);
     let as_source = || Arc::clone(&parent) as Arc<dyn ReadSource>;
@@ -632,6 +633,56 @@ fn slices_near_the_end_of_u64_fail_before_any_read() {
     assert_eq!(slice.read_at(u64::MAX, &mut buffer).unwrap(), 0);
     let nested = SourceSlice::new(Arc::new(slice), 1, 3).unwrap();
     assert!(SourceSlice::new(Arc::new(nested), 1, 3).is_err());
+}
+
+/// A source of `u64::MAX` bytes whose last 22 are a ZIP end record with
+/// the longest comment, so the end of that comment does not fit a `u64`.
+#[derive(Debug)]
+struct EndRecordAtTheTop {
+    identity: SourceIdentity,
+}
+
+impl ReadSource for EndRecordAtTheTop {
+    fn len(&self) -> u64 {
+        u64::MAX
+    }
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        let mut record = [0u8; 22];
+        record[..4].copy_from_slice(b"PK\x05\x06");
+        record[20..].copy_from_slice(&u16::MAX.to_le_bytes());
+        let start = u64::MAX - 22;
+        for (index, byte) in buffer.iter_mut().enumerate() {
+            let at = offset + index as u64;
+            *byte = at
+                .checked_sub(start)
+                .map_or(0, |inside| record[inside as usize]);
+        }
+        Ok(buffer
+            .len()
+            .min(usize::try_from(u64::MAX - offset).unwrap_or(usize::MAX)))
+    }
+    fn identity(&self) -> &SourceIdentity {
+        &self.identity
+    }
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn detection_near_the_end_of_u64_does_not_overflow() {
+    let source: Arc<dyn ReadSource> = Arc::new(EndRecordAtTheTop {
+        identity: SourceIdentity { layers: Vec::new() },
+    });
+    let detection = detect(
+        builtin_registry(),
+        &source,
+        "huge.bin",
+        &budget(),
+        &ArchiveLimits::default(),
+    )
+    .unwrap();
+    assert!(detection.interpretations.is_empty(), "{detection:?}");
 }
 
 #[test]

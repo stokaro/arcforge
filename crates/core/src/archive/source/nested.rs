@@ -276,11 +276,11 @@ fn open_interpretation(
                     open_window(provider, host.path, host.file, window, request)?
                 }
                 Some(host)
-                    if host.window.start == 0
+                    if host.window.start() == 0
                         && whole
-                        && host.window.len == host.file.metadata()?.len() =>
+                        && host.window.len() == host.file.metadata()?.len() =>
                 {
-                    let whole_length = host.window.len;
+                    let whole_length = host.window.len();
                     let granted = budget.provider_limits(request.limits)?;
                     let attempt = provider.adapter.open_with_progress(
                         ProviderSource {
@@ -425,7 +425,7 @@ fn open_window(
     charge_attempt(
         budget,
         &granted,
-        window.len,
+        window.len(),
         Some(&meter),
         attempt.as_ref().ok(),
     )?;

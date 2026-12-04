@@ -86,26 +86,49 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     }
 }
 
-/// A part of a file: `len` bytes from `start`.
+/// A part of a file: `len` bytes from `start`. The fields are private, so
+/// every window has an end that fits a `u64`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct SourceWindow {
-    pub start: u64,
-    pub len: u64,
+    start: u64,
+    len: u64,
+    #[serde(skip)]
+    end: u64,
 }
 
 impl SourceWindow {
     /// A window, refused when its end does not fit a `u64`.
     pub fn new(start: u64, len: u64) -> Result<Self, ArchiveError> {
-        start
+        let end = start
             .checked_add(len)
             .ok_or_else(|| ArchiveError::InvalidArchive("source window end overflows".into()))?;
-        Ok(Self { start, len })
+        Ok(Self { start, len, end })
+    }
+
+    /// The whole of a source of `len` bytes.
+    pub fn whole(len: u64) -> Self {
+        Self {
+            start: 0,
+            len,
+            end: len,
+        }
+    }
+
+    pub fn start(self) -> u64 {
+        self.start
+    }
+
+    pub fn len(self) -> u64 {
+        self.len
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.len == 0
     }
 
     /// The offset after the last byte.
     pub fn end(self) -> u64 {
-        // Checked when the window was made.
-        self.start + self.len
+        self.end
     }
 
     /// The part `offset..offset + len` of this window, refused when it
@@ -345,10 +368,7 @@ impl ReadSource for HostFile {
         Some(self.reopen().map(|file| HostWindow {
             path: self.path.clone(),
             file,
-            window: SourceWindow {
-                start: 0,
-                len: self.length,
-            },
+            window: SourceWindow::whole(self.length),
         }))
     }
 }
@@ -370,11 +390,7 @@ impl SourceSlice {
         offset: u64,
         length: u64,
     ) -> Result<Self, ArchiveError> {
-        SourceWindow {
-            start: 0,
-            len: parent.len(),
-        }
-        .narrow(offset, length)?;
+        SourceWindow::whole(parent.len()).narrow(offset, length)?;
         let identity = parent
             .identity()
             .with(SourceLayer::Slice { offset, length });
@@ -678,10 +694,7 @@ impl ReadSource for Spool {
             Ok(HostWindow {
                 path: self.path.clone(),
                 file,
-                window: SourceWindow {
-                    start: 0,
-                    len: self.length,
-                },
+                window: SourceWindow::whole(self.length),
             })
         };
         Some(reopen())

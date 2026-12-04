@@ -295,8 +295,8 @@ impl SourceState {
         // tied to the original directory. Its semantics aren't verified.
         // A ZIP in part of a file would be saved without the rest of it.
         if self.footer.has_zip64_extension
-            || self.window.start != 0
-            || self.window.len != self.stamp.len
+            || self.window.start() != 0
+            || self.window.len() != self.stamp.len
         {
             EDITING
         } else {
@@ -469,16 +469,13 @@ fn read_zip_window(
     let (window, meter) = window.unzip();
     let ProviderSource { path, file } = source;
     let stamp = SourceStamp::from_metadata(file.metadata()?)?;
-    let window = window.unwrap_or(super::source::SourceWindow {
-        start: 0,
-        len: stamp.len,
-    });
+    let window = window.unwrap_or(super::source::SourceWindow::whole(stamp.len));
     if window.end() > stamp.len {
         return invalid("the archive's window ends past the file");
     }
     let identity = Handle::from_file(file.try_clone()?)?;
     let mut reader = BudgetReader::windowed(file, window, meter, limits, cancel);
-    let footer = preflight(&mut reader, window.len, limits)?;
+    let footer = preflight(&mut reader, window.len(), limits)?;
     validate_policy(policy, Some(footer.count))?;
     #[cfg(test)]
     if let Some(hook) = mutation_hook {
@@ -495,7 +492,7 @@ fn read_zip_window(
     // Checking the live file once is insufficient: it may change between that
     // check and a dependency allocation. Validate exactly the immutable bytes
     // that the dependency will see, then reject any changed directory layout.
-    if preflight(&mut reader, window.len, limits)? != footer {
+    if preflight(&mut reader, window.len(), limits)? != footer {
         return Err(ArchiveError::SourceChanged);
     }
     let fingerprint = metadata_fingerprint(&mut reader, &footer)?;
@@ -1390,10 +1387,10 @@ fn evidence_revision(
     hash.update(central);
     // A ZIP in part of a file is bound to where it is; a whole file keeps
     // the revision it always had.
-    if window.start != 0 || window.len != file_len {
+    if window.start() != 0 || window.len() != file_len {
         hash.update(b"window\0");
-        hash.update(window.start.to_le_bytes());
-        hash.update(window.len.to_le_bytes());
+        hash.update(window.start().to_le_bytes());
+        hash.update(window.len().to_le_bytes());
     }
     for record in records {
         hash.update(record.raw.local_offset.to_le_bytes());

@@ -174,10 +174,10 @@ impl BudgetReader {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Self {
-        let len = window.len;
+        let len = window.len();
         Self {
             file,
-            base: window.start,
+            base: window.start(),
             meter,
             len,
             position: 0,
