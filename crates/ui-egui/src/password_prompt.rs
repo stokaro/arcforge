@@ -181,6 +181,7 @@ pub(super) enum Resume {
     },
     Extract,
     Test,
+    HashEntry(EntryId),
 }
 
 /// The password prompt, from the request to the worker taking the answer.
@@ -578,6 +579,7 @@ impl ArchiveWorkspace {
             } => self.submit_open_file(document, entry, handoff, &status, context),
             Resume::Extract => self.start_extraction(context),
             Resume::Test => self.start_test(context),
+            Resume::HashEntry(entry) => self.start_entry_hash(entry, context),
         }
     }
 

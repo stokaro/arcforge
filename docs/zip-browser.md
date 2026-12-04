@@ -258,6 +258,18 @@ printf '%s\n' "$PASSWORD" | arcforge-cli extract locked.rar --output out --passw
 arcforge-cli create --output private.rar --format rar --ask-password --encrypt-names -- project
 ```
 
+### Copy a file's SHA-256
+
+Select one saved file in the archive and open **Info** in the inspector.
+In the checksum menu, choose **SHA-256**, then **Compute**. Use **Copy SHA-256**
+to copy the full hexadecimal digest.
+
+The operation reads the selected file's complete uncompressed contents using
+the same streaming check as the CLI. The status shows progress, and **Stop**
+requests cancellation. Damage, cancellation, and a source change leave no
+digest to copy. Save a staged replacement before hashing its new contents.
+The **CRC32** choice continues to show the checksum recorded in the archive.
+
 ### Test an archive
 
 **Test Archive** (the toolbar's Test button and File > Test Archive on macOS, the Archive menu on Windows and Linux) reads every entry of the file on disk to its end and checks its size and CRC32, without writing anything. It runs in the background like an extraction: the status bar counts the entries, and Cancel Operation (Command-period or Escape) stops it. Staged edits are not part of the file yet, so the test covers the archive as saved.

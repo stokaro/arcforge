@@ -12,6 +12,23 @@ use super::{
     jobs::PreparedDocument,
 };
 
+/// The checksum displayed for the inspector's selected file.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ChecksumAlgorithm {
+    #[default]
+    Crc32,
+    Sha256,
+}
+
+impl ChecksumAlgorithm {
+    pub(super) const fn label(self) -> &'static str {
+        match self {
+            Self::Crc32 => "CRC32",
+            Self::Sha256 => "SHA-256",
+        }
+    }
+}
+
 /// What a context menu item does.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MenuCommand {
@@ -30,6 +47,7 @@ pub enum MenuCommand {
     ShowInfo,
     ToggleColumn(super::Column),
     ToggleAutoSizeColumns,
+    ShowChecksum(ChecksumAlgorithm),
     Files(FilesAction),
 }
 
@@ -452,6 +470,7 @@ impl ArchiveWorkspace {
                 self.open_file_in(entry, super::open_file::OpenTarget::Chooser, context)
             }
             MenuCommand::ShowInfo => self.show_inspector = true,
+            MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
             MenuCommand::Files(action) => self.run_files_action(action, context),
             MenuCommand::ToggleColumn(column) if column != super::Column::Name => {
                 self.column_mask ^= column.bit();

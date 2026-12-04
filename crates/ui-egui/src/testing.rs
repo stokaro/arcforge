@@ -36,6 +36,9 @@ const DETAIL_LINES: usize = 50;
 pub(super) struct TestState {
     /// Some while a test runs: whether cancellation was requested.
     pub running: Option<bool>,
+    pub hash_entry: Option<EntryId>,
+    pub checksum_algorithm: super::ChecksumAlgorithm,
+    hash_result: Option<(u64, arcforge_core::archive::TestedEntry)>,
     /// The last test's report and the generation it tested.
     result: Option<(u64, Arc<TestReport>)>,
     alert: Option<AlertStage>,
@@ -340,19 +343,123 @@ impl ArchiveWorkspace {
             return;
         }
         let name = archive_label(document.snapshot.path());
-        let before = self.request;
+        self.submit_integrity(document, None, &format!("Testing “{name}”…"), context);
+    }
+
+    /// The inspector hashes saved, regular members of a provider with hashing support.
+    pub(super) fn hashable_selection(&self) -> Option<EntryId> {
+        let document = self.document.as_ref()?;
+        let entry = self.selected_preview_entry(document)?;
+        (self.archive_selection_count() == 1
+            && entry.kind == arcforge_core::archive::EntryKind::File
+            && !document.edits.files().replaced.contains_key(&entry.id)
+            && document
+                .snapshot
+                .capabilities()
+                .supports(ArchiveCapability::Hash))
+        .then_some(entry.id)
+    }
+
+    pub(super) fn start_entry_hash(&mut self, entry: EntryId, context: &egui::Context) {
+        if self.source_changed
+            || self.blocks_selection
+            || self.password_pending()
+            || !self.workspace_idle()
+            || self.hashable_selection() != Some(entry)
+        {
+            return;
+        }
+        let Some(document) = self.document.clone() else {
+            return;
+        };
+        if super::password_prompt::needed_for(&document, entry) {
+            self.ask_password(
+                super::password_prompt::Purpose::Unlock {
+                    document,
+                    entry: Some(entry),
+                    resume: super::password_prompt::Resume::HashEntry(entry),
+                },
+                None,
+            );
+            return;
+        }
+        self.submit_integrity(document, Some(entry), "Computing SHA-256…", context);
+    }
+
+    fn submit_integrity(
+        &mut self,
+        document: Arc<super::jobs::PreparedDocument>,
+        hash_entry: Option<EntryId>,
+        status: &str,
+        context: &egui::Context,
+    ) {
+        let before = self.current;
         self.submit(
-            Task::Test { document },
+            Task::Integrity {
+                document,
+                hash_entry,
+            },
             false,
-            &format!("Testing “{name}”…"),
+            status,
             context,
         );
         // Only a new ticket means the worker took this request.
-        if self.current.is_some_and(|ticket| ticket.request != before) {
+        if self.current.is_some() && self.current != before {
             self.testing.running = Some(false);
-            self.testing.result = None;
+            self.testing.hash_entry = hash_entry;
+            if hash_entry.is_some() {
+                self.testing.hash_result = None;
+            } else {
+                self.testing.result = None;
+            }
             self.error = None;
         }
+    }
+
+    pub(super) fn entry_hash(
+        &self,
+        entry: EntryId,
+    ) -> Option<&arcforge_core::archive::TestedEntry> {
+        let (generation, result) = self.testing.hash_result.as_ref()?;
+        (*generation == self.generation
+            && !self.source_changed
+            && result.entry_id == entry
+            && self.hashable_selection() == Some(entry))
+        .then_some(result)
+    }
+
+    pub(super) fn finish_entry_hash(&mut self, entry: EntryId, report: TestReport) {
+        let mut result = report
+            .entries
+            .into_iter()
+            .find(|tested| tested.entry_id == entry);
+        if let Some(tested) = &mut result
+            && let Some(reason) = report.stopped
+        {
+            tested.sha256 = None;
+            tested.verdict = EntryVerdict::Skipped { reason };
+        }
+        self.status = if result
+            .as_ref()
+            .is_some_and(|tested| tested.sha256.is_some())
+        {
+            "SHA-256 computed."
+        } else {
+            "Could not compute SHA-256."
+        }
+        .into();
+        self.testing.hash_result = result.map(|tested| (self.generation, tested));
+    }
+
+    pub(super) fn entry_hash_failed(&mut self, error: &ArchiveError) {
+        self.source_changed |= error == &ArchiveError::SourceChanged;
+        self.status = if error == &ArchiveError::Cancelled {
+            "SHA-256 calculation canceled."
+        } else {
+            "Could not compute SHA-256."
+        }
+        .into();
+        self.error = (error != &ArchiveError::Cancelled).then(|| native_path::archive_error(error));
     }
 
     pub(super) fn show_test_progress(&mut self, progress: TestProgress) {
@@ -362,6 +469,17 @@ impl ArchiveWorkspace {
         let Some(document) = &self.document else {
             return;
         };
+        if let Some(id) = self.testing.hash_entry {
+            let size = document
+                .entry(id)
+                .and_then(arcforge_core::archive::ArchiveEntry::recorded_size);
+            let progress = size.map_or_else(
+                || super::format_bytes(progress.bytes_done),
+                |total| super::bytes_progress(progress.bytes_done, total),
+            );
+            self.status = format!("Computing SHA-256… {progress}");
+            return;
+        }
         self.status = format!(
             "Testing “{}”… {} of {} entries · {}",
             archive_label(document.snapshot.path()),
@@ -379,7 +497,12 @@ impl ArchiveWorkspace {
             worker.cancel();
         }
         *requested = true;
-        self.status = "Cancellation requested; waiting for the test to stop…".into();
+        self.status = if self.testing.hash_entry.is_some() {
+            "Cancellation requested; waiting for SHA-256 to stop…"
+        } else {
+            "Cancellation requested; waiting for the test to stop…"
+        }
+        .into();
         true
     }
 

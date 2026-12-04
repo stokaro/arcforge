@@ -1228,9 +1228,10 @@ pub(super) enum Task {
         destination: PathBuf,
         options: ExtractionOptions,
     },
-    /// Read every entry of the file on disk and report each one.
-    Test {
+    /// Test the saved archive, or compute SHA-256 for one saved member.
+    Integrity {
         document: Arc<PreparedDocument>,
+        hash_entry: Option<EntryId>,
     },
     /// Check an existing folder for the outputs of an extraction without
     /// writing, to list the items that need a choice.
@@ -1477,7 +1478,7 @@ impl Worker {
                 | Task::Save { .. }
                 | Task::Create { .. }
                 | Task::OpenFile { .. }
-                | Task::Test { .. }
+                | Task::Integrity { .. }
         ) || matches!(
             &request.task,
             Task::Filenames(task) if task.exclusive()
@@ -2161,15 +2162,28 @@ fn execute(
             )
             .map(Completed::Extraction);
         }
-        Task::Test { document } => {
+        Task::Integrity {
+            document,
+            hash_entry,
+        } => {
             let snapshot = &document.snapshot;
             // A file that cannot be measured fails when the test opens it.
             let length = std::fs::metadata(snapshot.path()).map_or(0, |metadata| metadata.len());
-            let total_bytes = snapshot.uncompressed_size;
+            let (total_bytes, mode) = match hash_entry {
+                Some(id) => (
+                    snapshot
+                        .entry(*id)
+                        .and_then(ArchiveEntry::recorded_size)
+                        .unwrap_or(0),
+                    IntegrityMode::Sha256,
+                ),
+                None => (snapshot.uncompressed_size, IntegrityMode::Test),
+            };
+            let selection = hash_entry.iter().copied().collect();
             return test_archive(
                 snapshot,
-                &BTreeSet::new(),
-                IntegrityMode::Test,
+                &selection,
+                mode,
                 &test_limits(length),
                 &request.cancel,
                 &mut |step| {
