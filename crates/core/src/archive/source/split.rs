@@ -233,11 +233,20 @@ fn check_lengths(parts: &Parts, name: &SplitName) -> Result<(), ArchiveError> {
             length == size
         };
         if !fits {
-            return Err(ArchiveError::InvalidArchive(format!(
+            let problem = format!(
                 "part {} (“{}”) is {length} bytes, but part 1 is {size}; a split's parts are all one size but the last, which is no longer. A part is cut short, replaced or not of this split",
                 position + 1,
                 PathBuf::from(name.part(position as u64 + 1)).display()
-            )));
+            );
+            // A file the user chose is the one in doubt: the choice is
+            // refused so the user can choose again. Part 1 sets the size,
+            // so a chosen part 1 is in doubt too.
+            let refused = file
+                .refused_choice(&format!("does not fit this split: {problem}"))
+                .or_else(|| {
+                    files[0].refused_choice(&format!("does not fit this split: {problem}"))
+                });
+            return Err(refused.unwrap_or(ArchiveError::InvalidArchive(problem)));
         }
     }
     Ok(())

@@ -660,3 +660,54 @@ fn a_file_named_like_an_extraction_stage_is_refused() {
     assert_eq!(report.written, [scratch.0.join(format!("{stage}.001"))]);
     assert!(!scratch.0.join(&stage).exists());
 }
+
+/// Open `path` with `chosen` chosen for the name `name`, as Choose File…
+/// and `--sidecar` do.
+fn open_choosing(
+    path: &Path,
+    name: &str,
+    chosen: &Path,
+) -> Result<super::super::ArchiveSnapshot, ArchiveError> {
+    use super::super::source::{
+        OpenRequest, SidecarPolicy, SidecarReference, TraversalBudget, TraversalLimits,
+    };
+    let mut sidecars = SidecarPolicy::siblings_of(path);
+    sidecars.approve(&SidecarReference::Derived(name.into()), chosen.to_owned());
+    let policy = super::super::FilenamePolicy::default();
+    let limits = super::super::ArchiveLimits::default();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.sidecars = Some(&sidecars);
+    super::super::builtin_registry().open_request(path, &request)
+}
+
+/// A part the user chose is used before a wrong file beside the parts
+/// under its name, and a chosen file of the wrong length is a refused
+/// choice the user can make again (#84 review).
+#[test]
+fn a_chosen_part_wins_over_a_wrong_file_beside_and_a_wrong_choice_is_refused() {
+    let scratch = Scratch::new();
+    let parts = three_parts(&scratch, "Notes.rar");
+    let second = parts[1].file_name().unwrap().to_str().unwrap().to_owned();
+    let moved = scratch.0.join("moved.bin");
+    fs::rename(&parts[1], &moved).unwrap();
+    // A file cut short sits beside the parts under the name.
+    let mut short = fs::read(&moved).unwrap();
+    short.truncate(short.len() / 2);
+    fs::write(&parts[1], &short).unwrap();
+    assert!(open(&parts[0]).is_err());
+    let snapshot = open_choosing(&parts[0], &second, &moved).unwrap();
+    assert_eq!(names(&snapshot), names(&open(&fixture(SOURCE)).unwrap()));
+    // The short file chosen for the name, with nothing beside.
+    let wrong = scratch.0.join("wrong.bin");
+    fs::rename(&parts[1], &wrong).unwrap();
+    match open_choosing(&parts[0], &second, &wrong).unwrap_err() {
+        ArchiveError::SidecarDenied {
+            selectable, reason, ..
+        } => {
+            assert!(selectable);
+            assert!(reason.contains("the chosen file"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
+}

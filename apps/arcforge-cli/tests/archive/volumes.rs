@@ -152,6 +152,40 @@ fn a_missing_volume_exits_17_and_can_be_named_with_sidecar() {
     );
 }
 
+/// A file given with `--sidecar` is used before a wrong file beside the
+/// archive under the name, and a wrong file given that way is refused with
+/// exit 18 and the hint to give the right one (#84 review).
+#[test]
+fn sidecar_wins_over_a_wrong_file_beside_and_a_wrong_one_is_refused() {
+    let fixture = Fixture::new();
+    let set = volumes(&fixture, &MULTIVOL);
+    let elsewhere = fixture.0.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let moved = elsewhere.join("second part.bin");
+    fs::rename(&set[1], &moved).unwrap();
+    // The third volume sits beside the archive as the second.
+    fs::copy(&set[2], &set[1]).unwrap();
+    let wrong = cli("list", &set[0], &["--json"]);
+    assert!(!wrong.status.success());
+    let sidecar = format!("multivol.part2.rar={}", moved.display());
+    let listing = success(cli("list", &set[0], &["--json", "--sidecar", &sidecar]));
+    assert!(!listing["data"]["entries"].as_array().unwrap().is_empty());
+    // The third volume given as the second.
+    fs::remove_file(&set[1]).unwrap();
+    let given = format!("multivol.part2.rar={}", set[2].display());
+    let value = failure(&cli("list", &set[0], &["--json", "--sidecar", &given]), 18);
+    assert_eq!(value["data"]["open_failure"]["kind"], "sidecar_denied");
+    assert_eq!(value["data"]["open_failure"]["selectable"], true);
+    let text = cli("list", &set[0], &["--sidecar", &given]);
+    assert_eq!(text.status.code(), Some(18));
+    let stderr = String::from_utf8_lossy(&text.stderr);
+    assert!(stderr.contains("the chosen file"), "{stderr}");
+    assert!(
+        stderr.contains("--sidecar multivol.part2.rar=PATH"),
+        "{stderr}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_volume_that_is_a_link_is_refused_with_exit_18() {
@@ -467,3 +501,4 @@ fn an_interrupted_split_leaves_no_stage_and_no_part() {
         .collect();
     assert_eq!(left, ["large.bin"], "a stage or a part was left behind");
 }
+

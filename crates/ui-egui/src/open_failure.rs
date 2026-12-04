@@ -423,6 +423,15 @@ impl ArchiveWorkspace {
         {
             self.sidecar_files = None;
         }
+        // A file refused for a name may be one the user chose, which is
+        // used before any file beside the archive: it is dropped, so the
+        // next open looks beside the archive again or asks for the file.
+        if let OpenFailure::SidecarDenied { native, .. } = failure
+            && let Some((path, files)) = &mut self.sidecar_files
+            && *path == failed.path
+        {
+            files.retain(|(chosen, _)| chosen != native);
+        }
         self.status = failure.summary(&failed.name());
         self.error = Some(format!(
             "{} Technical detail: {}",

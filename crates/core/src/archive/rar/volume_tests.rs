@@ -393,6 +393,76 @@ fn a_missing_volume_is_named_and_can_be_chosen() {
     assert_eq!(extracted(&snapshot), expected(&members));
 }
 
+/// A volume the user chose is used before a wrong file beside the archive
+/// under its name, and a chosen file that is not the volume the set needs
+/// is a refused choice the user can make again, for a later volume and for
+/// the first one (#84 review).
+#[test]
+fn a_chosen_volume_wins_over_a_wrong_file_beside_and_a_wrong_choice_is_refused() {
+    let scratch = Scratch::new();
+    let members = set_members();
+    let volumes = write_set(
+        &scratch.0.join("set.rar"),
+        ArchiveVersion::Rar50,
+        16 * 1024,
+        &members,
+        |builder| builder,
+    );
+    let other = scratch.0.join("other");
+    fs::create_dir(&other).unwrap();
+    // Another set of the same layout whose split member has another name.
+    let mut other_members = set_members();
+    other_members[2].0 = "spans/other.bin".into();
+    let others = write_set(
+        &other.join("set.rar"),
+        ArchiveVersion::Rar50,
+        16 * 1024,
+        &other_members,
+        |builder| builder,
+    );
+    let elsewhere = scratch.0.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let moved = elsewhere.join("right-part.bin");
+    fs::rename(&volumes[1], &moved).unwrap();
+    // Another set's second volume sits beside the archive under the name.
+    fs::copy(&others[1], &volumes[1]).unwrap();
+    let second = name(&volumes[1]);
+    assert!(open(&volumes[0]).is_err());
+    let snapshot = open_choosing(&volumes[0], &[(&second, &moved)]).unwrap();
+    assert_eq!(extracted(&snapshot), expected(&members));
+    let refused = |error: ArchiveError, kind: &str| match error {
+        ArchiveError::SidecarDenied {
+            kind: denied,
+            selectable,
+            reason,
+            ..
+        } => {
+            assert_eq!(denied, kind);
+            assert!(selectable);
+            assert!(reason.contains("the chosen file"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    };
+    // A wrong choice for that name.
+    fs::remove_file(&volumes[1]).unwrap();
+    refused(
+        open_choosing(&volumes[0], &[(&second, &others[1])]).unwrap_err(),
+        "volume 2",
+    );
+    // A wrong choice for the first volume, opened from the last one.
+    fs::rename(&moved, &volumes[1]).unwrap();
+    let first_moved = elsewhere.join("first.bin");
+    fs::rename(&volumes[0], &first_moved).unwrap();
+    let first = name(&volumes[0]);
+    let last = volumes.last().unwrap();
+    refused(
+        open_choosing(last, &[(&first, &others[0])]).unwrap_err(),
+        "volume 1",
+    );
+    let snapshot = open_choosing(last, &[(&first, &first_moved)]).unwrap();
+    assert_eq!(extracted(&snapshot), expected(&members));
+}
+
 /// A volume opened again for a read after the open takes a place in the
 /// open's count of handles, so the bound on files held open holds for the
 /// document's whole life, not only while it opens.

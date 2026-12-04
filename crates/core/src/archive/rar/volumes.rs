@@ -253,6 +253,18 @@ impl SetIdentity {
     }
 }
 
+/// `error` about a volume, or, when the user chose its file, the refusal
+/// of that choice, which offers Choose File… again: an explicit choice is
+/// used before a file beside the archive, so a wrong one must not stay.
+fn refuse_chosen(file: &PartFile, error: ArchiveError) -> ArchiveError {
+    match &error {
+        ArchiveError::InvalidArchive(problem) => file
+            .refused_choice(&format!("is not the volume this set needs: {problem}"))
+            .unwrap_or(error),
+        _ => error,
+    }
+}
+
 /// The error for volume `index` (from 0) named `name`.
 fn in_volume(index: usize, name: &str, problem: impl std::fmt::Display) -> ArchiveError {
     ArchiveError::InvalidArchive(format!(
@@ -417,6 +429,9 @@ fn find_first(
         )));
     }
     let (mut damaged, mut denied, mut missing, mut unrelated) = (None, None, None, None);
+    // A file the user chose that is not the first volume: reported before
+    // anything else, as a refused choice the user can make again.
+    let mut refused = None;
     for name in names {
         cancel.check()?;
         access.budget.check()?;
@@ -448,6 +463,9 @@ fn find_first(
             Err(rejected) => {
                 parts.forget(&file);
                 match rejected {
+                    Rejected::Damaged(error) | Rejected::Unrelated(error) if file.chosen() => {
+                        refused.get_or_insert(refuse_chosen(&file, error))
+                    }
                     Rejected::Damaged(error) => damaged.get_or_insert(error),
                     Rejected::Unrelated(error) | Rejected::Stop(error) => {
                         unrelated.get_or_insert(error)
@@ -456,7 +474,8 @@ fn find_first(
             }
         }
     }
-    Err(damaged
+    Err(refused
+        .or(damaged)
         .or(denied)
         .or(missing)
         .or(unrelated)
@@ -571,12 +590,16 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
             (access, read, options, limits, cancel),
         )?
     };
-    let first_name: OsString = first
-        .file
-        .path()
-        .file_name()
-        .map(OsStr::to_owned)
-        .unwrap_or_default();
+    // The later volumes are named after the first volume's name in the
+    // set: the one a chosen file was chosen for, which it need not have.
+    let first_name: OsString = first.file.chosen_for().unwrap_or_else(|| {
+        first
+            .file
+            .path()
+            .file_name()
+            .map(OsStr::to_owned)
+            .unwrap_or_default()
+    });
     let identity = SetIdentity::of(&first.archive);
     let mut order = VolumeOrder::after(&first.archive);
     let mut members = VolumeMembers::new();
@@ -688,7 +711,7 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
                 Err(error) => return Err(error),
             };
             let archive = parse_volume(&file, 0, options)
-                .map_err(|error| volume_error(index, &display, &error))?;
+                .map_err(|error| refuse_chosen(&file, volume_error(index, &display, &error)))?;
             chain.push(file.key());
             Checked {
                 archive,
@@ -703,50 +726,65 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
             name,
             start,
         } = checked;
-        if !archive.is_volume() {
-            return Err(in_volume(
-                index,
-                &name,
-                "is a whole archive, not a volume of this set",
-            ));
-        }
-        if let Some(problem) = identity.differs(&SetIdentity::of(&archive)) {
-            return Err(in_volume(
-                index,
-                &name,
-                format_args!("belongs to another archive: {problem}"),
-            ));
-        }
-        if let Err(error) = order.next(&archive) {
-            let recorded = archive.volume_index().map_or_else(String::new, |at| {
-                format!(": its headers say it is volume {}", at + 1)
-            });
-            return Err(in_volume(
-                index,
-                &name,
-                format_args!("is out of order{recorded} ({error})"),
-            ));
-        }
-        if archive.truncation().is_some() {
-            return Err(in_volume(
-                index,
-                &name,
-                "is cut short: it ends before its last header",
-            ));
-        }
-        if let (Some(last), Some(next)) = (previous.members().last(), archive.members().next())
-            && next.meta.is_split_before
-        {
-            continues((&previous, &last), (&archive, &next))
-                .map_err(|problem| in_volume(index, &name, problem))?;
-        }
-        members.push(&archive).map_err(|error| {
-            in_volume(
-                index,
-                &name,
-                format_args!("does not follow the volume before it: {error}"),
-            )
-        })?;
+        // A file the user chose that is not the volume the set needs is a
+        // refused choice, so the user can choose again. When a volume does
+        // not continue the one before, either may be wrong: a chosen one
+        // of the two is the one in doubt.
+        let before = volumes
+            .last()
+            .map(|volume: &VolumeInfo| Arc::clone(&volume.file));
+        let either = |error: ArchiveError| match &before {
+            Some(before) if !file.chosen() => refuse_chosen(before, error),
+            _ => error,
+        };
+        let checks = (|| -> Result<(), ArchiveError> {
+            if !archive.is_volume() {
+                return Err(in_volume(
+                    index,
+                    &name,
+                    "is a whole archive, not a volume of this set",
+                ));
+            }
+            if let Some(problem) = identity.differs(&SetIdentity::of(&archive)) {
+                return Err(in_volume(
+                    index,
+                    &name,
+                    format_args!("belongs to another archive: {problem}"),
+                ));
+            }
+            if let Err(error) = order.next(&archive) {
+                let recorded = archive.volume_index().map_or_else(String::new, |at| {
+                    format!(": its headers say it is volume {}", at + 1)
+                });
+                return Err(in_volume(
+                    index,
+                    &name,
+                    format_args!("is out of order{recorded} ({error})"),
+                ));
+            }
+            if archive.truncation().is_some() {
+                return Err(in_volume(
+                    index,
+                    &name,
+                    "is cut short: it ends before its last header",
+                ));
+            }
+            if let (Some(last), Some(next)) = (previous.members().last(), archive.members().next())
+                && next.meta.is_split_before
+            {
+                continues((&previous, &last), (&archive, &next))
+                    .map_err(|problem| either(in_volume(index, &name, problem)))?;
+            }
+            members.push(&archive).map_err(|error| {
+                either(in_volume(
+                    index,
+                    &name,
+                    format_args!("does not follow the volume before it: {error}"),
+                ))
+            })?;
+            Ok(())
+        })();
+        checks.map_err(|error| refuse_chosen(&file, error))?;
         if archive.has_next_volume().is_some() {
             ended = true;
         } else {

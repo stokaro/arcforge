@@ -91,7 +91,7 @@ impl SidecarReference {
         }
     }
 
-    fn native(&self) -> OsString {
+    pub(in crate::archive) fn native(&self) -> OsString {
         match self {
             Self::Stored(name) => OsString::from(name),
             Self::Derived(name) => name.clone(),
@@ -226,12 +226,22 @@ pub struct SidecarSeal {
     stamp: SourceStamp,
 }
 
+/// Where a resolved file was found, to open that same file again.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SidecarFound {
+    /// The file the user chose for the reference.
+    Chosen,
+    /// The plain name in the policy's root at this index.
+    Root(usize),
+}
+
 /// A resolved sidecar: its native path, identity and an open source.
 #[derive(Debug)]
 pub struct ResolvedSidecar {
     pub path: PathBuf,
     pub key: FileKey,
     pub seal: SidecarSeal,
+    pub found: SidecarFound,
     source: Arc<HostFile>,
 }
 
@@ -345,9 +355,12 @@ impl SidecarResolver {
         Ok(names)
     }
 
-    /// Resolve `request` under the policy. Missing files fail with
-    /// `MissingSidecar` naming the folders looked in; refused ones with
-    /// `SidecarDenied`, saying whether choosing the file would do.
+    /// Resolve `request` under the policy. A file the user chose for the
+    /// reference is used as chosen, before any file beside the archive:
+    /// an explicit choice answers the name, even when a wrong file sits
+    /// beside it. Missing files fail with `MissingSidecar` naming the
+    /// folders looked in; refused ones with `SidecarDenied`, saying whether
+    /// choosing the file would do.
     pub fn resolve(
         &self,
         request: &SidecarRequest<'_>,
@@ -363,48 +376,98 @@ impl SidecarResolver {
             native: Box::new(request.reference.native()),
         };
         let name = request.reference.native();
-        let chosen = self
+        if let Some((_, path)) = self
             .policy
             .approved
             .iter()
             .find(|(approved, _)| approved == &name)
-            .map(|(_, path)| path);
-        let beside = check_reference(&request.reference)
-            .map_err(|reason| deny(reason, false))
-            .and_then(|components| {
-                if request.kind.sibling(&self.policy) {
-                    self.find_beside(request, &components, budget, &deny)
-                } else {
-                    Err(deny(
-                        format!(
-                            "a {} is opened only after you choose it",
-                            request.kind.label()
-                        ),
-                        true,
-                    ))
-                }
-            });
-        match (beside, chosen) {
-            (Ok(found), _) => Ok(found),
-            // The user chose a file for a name that was missing or
-            // refused. A file now beside the archive under the name is
-            // used instead, so a wrong choice does not outlast the fix.
-            (
-                Err(ArchiveError::MissingSidecar { .. } | ArchiveError::SidecarDenied { .. }),
-                Some(path),
-            ) => {
-                // The choice is followed as made, but it must still be a
-                // regular file.
-                let file = open_chosen(path).map_err(|error| {
-                    deny(
-                        format!("the chosen file could not be opened: {error}"),
-                        true,
-                    )
-                })?;
-                self.finish(request, (path.clone(), true), file, budget, &deny)
-            }
-            (Err(error), _) => Err(error),
+        {
+            return self.open_chosen_file(request, path, budget, &deny);
         }
+        let components =
+            check_reference(&request.reference).map_err(|reason| deny(reason, false))?;
+        if request.kind.sibling(&self.policy) {
+            self.find_beside(request, &components, budget, &deny)
+        } else {
+            Err(deny(
+                format!(
+                    "a {} is opened only after you choose it",
+                    request.kind.label()
+                ),
+                true,
+            ))
+        }
+    }
+
+    /// Open again the file `found` says a reference resolved to, at `path`,
+    /// for a set read long after it was opened: the same file, unchanged,
+    /// as `request.expect` requires, never a new resolution, so a file put
+    /// beside the archive since does not take the place of the one read.
+    pub fn reopen(
+        &self,
+        request: &SidecarRequest<'_>,
+        path: &Path,
+        found: SidecarFound,
+        budget: &TraversalBudget,
+    ) -> Result<ResolvedSidecar, ArchiveError> {
+        budget.check()?;
+        let deny = |reason: String, selectable: bool| ArchiveError::SidecarDenied {
+            kind: request.kind.label(),
+            reference: request.reference.display(),
+            reason,
+            selectable,
+            native: Box::new(request.reference.native()),
+        };
+        match found {
+            SidecarFound::Chosen => self.open_chosen_file(request, path, budget, &deny),
+            SidecarFound::Root(index) => {
+                let (root, dir) = self.roots.get(index).ok_or(ArchiveError::SourceChanged)?;
+                let dir = dir.as_ref().map_err(|_| ArchiveError::SourceChanged)?;
+                let components: Vec<OsString> = path
+                    .strip_prefix(root)
+                    .map_err(|_| ArchiveError::SourceChanged)?
+                    .iter()
+                    .map(ToOwned::to_owned)
+                    .collect();
+                if components.is_empty() {
+                    return Err(ArchiveError::SourceChanged);
+                }
+                match open_no_follow(dir, &components) {
+                    Ok(Some(file)) => self.finish(
+                        request,
+                        (path.to_owned(), found),
+                        file.into_std(),
+                        budget,
+                        &deny,
+                    ),
+                    _ => Err(ArchiveError::SourceChanged),
+                }
+            }
+        }
+    }
+
+    /// Open the file the user chose for `request` as chosen: a link at its
+    /// end is followed, but it must be a regular file.
+    fn open_chosen_file(
+        &self,
+        request: &SidecarRequest<'_>,
+        path: &Path,
+        budget: &TraversalBudget,
+        deny: &dyn Fn(String, bool) -> ArchiveError,
+    ) -> Result<ResolvedSidecar, ArchiveError> {
+        let file = open_chosen(path).map_err(|error| {
+            deny(
+                format!("the chosen file could not be opened: {error}"),
+                true,
+            )
+        })?;
+        self.finish(
+            request,
+            (path.to_owned(), SidecarFound::Chosen),
+            file,
+            budget,
+            deny,
+        )
     }
 
     /// Find the file `components` names in the policy's folders.
@@ -418,7 +481,7 @@ impl SidecarResolver {
         let display = request.reference.display();
         let mut searched = Vec::new();
         let mut unreadable = Vec::new();
-        for (root, dir) in &self.roots {
+        for (index, (root, dir)) in self.roots.iter().enumerate() {
             budget.check()?;
             searched.push(root.to_string_lossy().into_owned());
             let dir = match dir {
@@ -434,7 +497,13 @@ impl SidecarResolver {
                     let path = components
                         .iter()
                         .fold(root.clone(), |path, part| path.join(part));
-                    return self.finish(request, (path, false), file.into_std(), budget, &deny);
+                    return self.finish(
+                        request,
+                        (path, SidecarFound::Root(index)),
+                        file.into_std(),
+                        budget,
+                        &deny,
+                    );
                 }
                 Ok(None) => {}
                 Err(Refusal::Link) => {
@@ -480,13 +549,12 @@ impl SidecarResolver {
         })
     }
 
-    /// Check the file opened from `path` and make its source; `follow`
-    /// says whether the user chose the path, so a link at its end is
-    /// followed when it is opened again.
+    /// Check the file opened from `path` and make its source; a file the
+    /// user chose has a link at its end followed when it is opened again.
     fn finish(
         &self,
         request: &SidecarRequest<'_>,
-        (path, follow): (PathBuf, bool),
+        (path, found): (PathBuf, SidecarFound),
         file: std::fs::File,
         budget: &TraversalBudget,
         deny: &dyn Fn(String, bool) -> ArchiveError,
@@ -513,11 +581,13 @@ impl SidecarResolver {
             return Err(ArchiveError::SourceChanged);
         }
         let slot = budget.take_file_handle(self.policy.max_open_handles)?;
+        let follow = found == SidecarFound::Chosen;
         let source = HostFile::from_open(path.clone(), file, Some(slot), follow)?;
         Ok(ResolvedSidecar {
             path,
             key,
             seal,
+            found,
             source: Arc::new(source),
         })
     }

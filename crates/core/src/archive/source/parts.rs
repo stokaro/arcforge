@@ -26,8 +26,8 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use super::super::ArchiveError;
 use super::super::provider::SourceStamp;
 use super::{
-    FileKey, HostFile, HostWindow, ReadSource, SidecarKind, SidecarReference, SidecarRequest,
-    SidecarResolver, SidecarSeal, SourceIdentity, TraversalBudget,
+    FileKey, HostFile, HostWindow, ReadSource, SidecarFound, SidecarKind, SidecarReference,
+    SidecarRequest, SidecarResolver, SidecarSeal, SourceIdentity, TraversalBudget,
 };
 
 /// Part files held open at once across one set. A set is read front to
@@ -69,6 +69,9 @@ enum Origin {
         reference: SidecarReference,
         /// The file as it was resolved, which a reopening must find.
         seal: SidecarSeal,
+        /// Where it was found: a reopening opens that file, by its path,
+        /// and resolves nothing again.
+        found: SidecarFound,
     },
 }
 
@@ -148,6 +151,7 @@ impl Parts {
                 kind,
                 reference,
                 seal: resolved.seal.clone(),
+                found: resolved.found,
             },
             host,
             resolved.key,
@@ -282,6 +286,54 @@ impl PartFile {
         self.length == 0
     }
 
+    /// Whether the user chose this file for its name, as Choose File… or
+    /// `--sidecar` does. A chosen file that is not the part the set needs
+    /// is reported as a refused choice, so the user can choose again.
+    pub fn chosen(&self) -> bool {
+        matches!(
+            self.origin,
+            Origin::Resolved {
+                found: SidecarFound::Chosen,
+                ..
+            }
+        )
+    }
+
+    /// The name the user chose this file for, which the file itself may
+    /// not have. `None` when it was not chosen.
+    pub fn chosen_for(&self) -> Option<std::ffi::OsString> {
+        match &self.origin {
+            Origin::Resolved {
+                reference,
+                found: SidecarFound::Chosen,
+                ..
+            } => Some(reference.native()),
+            _ => None,
+        }
+    }
+
+    /// The refusal for this file when it was chosen and is not the part
+    /// the set needs, for `problem`: the user is offered Choose File…
+    /// again. `None` when the file was not chosen.
+    pub fn refused_choice(&self, problem: &str) -> Option<ArchiveError> {
+        let Origin::Resolved {
+            kind,
+            reference,
+            found: SidecarFound::Chosen,
+            ..
+        } = &self.origin
+        else {
+            return None;
+        };
+        Some(ArchiveError::SidecarDenied {
+            kind: kind.label(),
+            reference: reference.display(),
+            reason: format!("the chosen file “{}” {problem}", self.path.display()),
+            selectable: true,
+            native: Box::new(reference.native()),
+        })
+    }
+
     /// The open handle, opening the file again through the resolver when
     /// it was closed. A different or changed file fails with
     /// `SourceChanged`.
@@ -317,20 +369,24 @@ impl PartFile {
                 kind,
                 reference,
                 seal,
+                found,
             } => {
                 let parts = self.parts.upgrade().ok_or(ArchiveError::SourceChanged)?;
                 // Reading may come long after the open, so the open's
-                // deadline does not apply; the resolver's rules and the
-                // chain's count of handles do.
+                // deadline does not apply; the chain's count of handles
+                // does. The file read before is opened again where it
+                // was found, never resolved anew.
                 let resolved = parts
                     .resolver
-                    .resolve(
+                    .reopen(
                         &SidecarRequest {
                             kind: *kind,
                             reference: reference.clone(),
                             chain: &[],
                             expect: Some(seal.clone()),
                         },
+                        &self.path,
+                        *found,
                         &parts.reopening,
                     )
                     .map_err(|error| match error {

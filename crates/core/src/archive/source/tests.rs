@@ -1898,19 +1898,20 @@ fn sidecar_links_are_not_followed_and_need_an_explicit_choice() {
     ));
 }
 
-/// A file chosen for a missing name gives way to a file put beside the
-/// archive under that name later, so a wrong choice does not outlast the
-/// fix.
+/// A file the user chose for a name is used as chosen, before a file
+/// beside the archive under that name, and opening it again opens the
+/// chosen file even after a file with the name appears beside the archive
+/// (#84 review).
 #[test]
-fn a_file_beside_the_archive_wins_over_one_chosen_for_its_name() {
+fn a_file_chosen_for_its_name_wins_over_one_beside_the_archive() {
     let folder = Folder::new();
     let elsewhere = Folder::new();
     let first = folder.write("set.part1.rar", b"first");
-    let wrong = elsewhere.write("wrong.bin", b"wrong file");
+    let chosen_path = elsewhere.write("right.bin", b"right file");
     let mut policy = SidecarPolicy::siblings_of(&first);
     policy.approve(
         &SidecarReference::Derived("set.part2.rar".into()),
-        wrong.clone(),
+        chosen_path.clone(),
     );
     let resolver = SidecarResolver::new(policy);
     let budget = budget();
@@ -1918,13 +1919,51 @@ fn a_file_beside_the_archive_wins_over_one_chosen_for_its_name() {
     let chosen = resolver
         .resolve(&request(volume, "set.part2.rar", &[]), &budget)
         .unwrap();
-    assert_eq!(chosen.path, wrong);
-    folder.write("set.part2.rar", b"second");
-    let beside = resolver
+    assert_eq!(chosen.path, chosen_path);
+    assert_eq!(chosen.found, SidecarFound::Chosen);
+    folder.write("set.part2.rar", b"a wrong file beside");
+    let again = resolver
         .resolve(&request(volume, "set.part2.rar", &[]), &budget)
         .unwrap();
-    assert_eq!(beside.path, folder.0.join("set.part2.rar"));
-    assert_eq!(beside.source().len(), 6);
+    assert_eq!(again.path, chosen_path);
+    let mut expect = request(volume, "set.part2.rar", &[]);
+    expect.expect = Some(chosen.seal.clone());
+    let reopened = resolver
+        .reopen(&expect, &chosen.path, chosen.found, &budget)
+        .unwrap();
+    assert_eq!(reopened.path, chosen_path);
+    assert_eq!(reopened.source().len(), 10);
+}
+
+/// A file found beside the archive is opened again by the path it was
+/// found at, never resolved anew: a choice made since for its name, or a
+/// file put in another root, does not take its place, and a replaced file
+/// is a changed source (#84 review).
+#[test]
+fn a_file_found_beside_the_archive_is_opened_again_where_it_was() {
+    let folder = Folder::new();
+    let first = folder.write("set.part1.rar", b"first");
+    folder.write("set.part2.rar", b"second");
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    let budget = budget();
+    let volume = SidecarKind::Volume { index: 1 };
+    let found = resolver
+        .resolve(&request(volume, "set.part2.rar", &[]), &budget)
+        .unwrap();
+    assert_eq!(found.found, SidecarFound::Root(0));
+    let mut expect = request(volume, "set.part2.rar", &[]);
+    expect.expect = Some(found.seal.clone());
+    let reopened = resolver
+        .reopen(&expect, &found.path, found.found, &budget)
+        .unwrap();
+    assert_eq!(reopened.path, found.path);
+    assert_eq!(reopened.key, found.key);
+    fs::remove_file(&found.path).unwrap();
+    folder.write("set.part2.rar", b"other!");
+    assert!(matches!(
+        resolver.reopen(&expect, &found.path, found.found, &budget),
+        Err(ArchiveError::SourceChanged)
+    ));
 }
 
 #[test]

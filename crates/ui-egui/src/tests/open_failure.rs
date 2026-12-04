@@ -721,8 +721,9 @@ fn the_info_card_menu_offers_the_other_interpretations() {
     assert_eq!(titles, ["Open as ZIP"]);
 }
 
-/// A wrong file chosen for a missing volume fails the open and is
-/// forgotten, so the next open asks for the volume again (#84).
+/// A wrong file chosen for a missing volume fails the open as a refused
+/// choice: it is forgotten and Choose File… is offered again, so the next
+/// open asks for the volume again (#84).
 #[test]
 fn a_wrong_file_chosen_for_a_volume_is_forgotten_after_the_failure() {
     let context = egui::Context::default();
@@ -748,7 +749,24 @@ fn a_wrong_file_chosen_for_a_volume_is_forgotten_after_the_failure() {
     workspace.sidecar_chosen(Some(folder.join("multivol.part3.rar")), &context);
     finish_job(&mut workspace);
     assert!(workspace.document.is_none());
-    assert!(workspace.sidecar_files.is_none());
+    assert!(
+        workspace
+            .sidecar_files
+            .as_ref()
+            .is_none_or(|(_, files)| files.is_empty()),
+        "{:?}",
+        workspace.sidecar_files
+    );
+    let Some(Pending::Ask(refused)) = workspace.open_failure.take() else {
+        panic!("the refused choice is reported");
+    };
+    assert!(
+        refused
+            .actions(true, false)
+            .contains(&FailureAction::ChooseFile),
+        "{:?}",
+        refused.diagnosis
+    );
     workspace.open_failure = None;
     workspace.open(first, &context);
     finish_job(&mut workspace);
