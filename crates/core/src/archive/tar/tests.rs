@@ -9,6 +9,7 @@ mod interop;
 mod large;
 mod links;
 mod read;
+mod retention;
 mod rewrite;
 mod stream_save;
 mod write;

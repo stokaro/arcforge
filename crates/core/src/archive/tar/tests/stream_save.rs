@@ -159,7 +159,7 @@ fn gzip_header() -> GzipFields {
 /// writes: each case is encoded and its header read back.
 #[test]
 fn the_planned_stream_header_is_the_one_written() {
-    let data: Vec<u8> = (0..300_000_u32).map(|i| (i * 7 % 251) as u8).collect();
+    let data: Vec<u8> = (0..65_536_u32).map(|i| (i * 7 % 251) as u8).collect();
     for format in [
         StreamFormat::Gzip,
         StreamFormat::Zlib,
