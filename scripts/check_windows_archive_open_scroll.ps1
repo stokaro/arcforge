@@ -153,13 +153,23 @@ public static class ArcForgeOpenScroll
         var elapsed = Stopwatch.StartNew();
         var previous = new Outline();
         int settled = 0;
+        int reads = 0;
+        long slowest = 0;
+        string gate = "never checked";
         while (elapsed.ElapsedMilliseconds < 10000)
         {
-            if (GetForegroundWindow() == window && IsWindowEnabled(window) && Title(window) == title)
+            bool foreground = GetForegroundWindow() == window;
+            bool enabled = IsWindowEnabled(window);
+            string shown = Title(window);
+            gate = $"foreground {foreground}, enabled {enabled}, title '{shown}'";
+            if (foreground && enabled && shown == title)
             {
                 try
                 {
+                    var started = elapsed.ElapsedMilliseconds;
                     var latest = Read(window);
+                    reads++;
+                    slowest = Math.Max(slowest, elapsed.ElapsedMilliseconds - started);
                     bool expected = latest.VisibleRows >= 8 && (first < 0 ? latest.First > 10 : latest.First == first);
                     settled = expected && latest.First == previous.First && latest.FirstY == previous.FirstY
                         ? settled + 1 : 0;
@@ -170,7 +180,10 @@ public static class ArcForgeOpenScroll
             }
             Thread.Sleep(65);
         }
-        throw new TimeoutException($"Waiting for {title} at row expectation {first}. Last visible start: {previous.First}.");
+        throw new TimeoutException(
+            $"Waiting for {title} at row expectation {first}. Last visible start: {previous.First}, " +
+            $"{previous.VisibleRows} visible rows, first row at {previous.FirstY:0.#}; {reads} reads, " +
+            $"slowest {slowest} ms; last check: {gate}.");
     }
 
     static void Move(IntPtr window, Point point)
@@ -343,6 +356,7 @@ $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
 $Start.ArgumentList.Add($Original)
 $App = [Diagnostics.Process]::Start($Start)
 $Dpi = [ArcForgeOpenScroll]::SetThreadDpiAwarenessContext([IntPtr](-4))
+$Window = [IntPtr]::Zero
 $Report = [ordered]@{
     status = 'failed'
     source_commit = $env:GITHUB_SHA
@@ -391,6 +405,10 @@ try {
     $Report.status = 'captured'
 } catch {
     $Report.reason = $_.Exception.GetBaseException().Message
+    # Keep the window as it was when the check gave up.
+    if ($Window -ne [IntPtr]::Zero) {
+        try { [ArcForgeOpenScroll]::Capture($Window, (Join-Path $Output 'failure.png')) } catch { }
+    }
     throw
 } finally {
     if ($Dpi -ne [IntPtr]::Zero) { $null = [ArcForgeOpenScroll]::SetThreadDpiAwarenessContext($Dpi) }
