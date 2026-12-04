@@ -94,6 +94,37 @@ ArcForge captured its client area and the AppKit helper rendered the
 13-point system font and 24-point rows. The command completed for light and
 dark with the recorded cap, stem, edge, and complete-word tolerances.
 
-Hosted Windows topped out at 175%. The comparison at 192 DPI (200%) is still
-open in [#186](https://github.com/stokaro/arcforge/issues/186).
-[Windows ARM64 display report](https://github.com/stokaro/arcforge/actions/runs/46531264891/artifacts/15432152149).
+### Windows at a measured 125% scale
+
+The [native probe](https://github.com/stokaro/arcforge/actions/runs/47312796226)
+checked Windows Server 2025 x64 (build 26100) and Windows 11 ARM64 (build 26200).
+On both runners, the standard Settings selector offered at most 125% on the
+1024 × 768, 1600 × 1200, and 1920 × 1080 modes. The probe selected 125% at
+1024 × 768. A new per-monitor-aware window and the Win32 reference list
+reported 120 DPI, and ArcForge reported 1.25 native pixels per point.
+An [earlier hosted ARM64 run](https://github.com/stokaro/arcforge/actions/runs/46531264891/artifacts/15432152149)
+listed scales through 175% in one mode. The 192 DPI comparison remains open
+in [#186](https://github.com/stokaro/arcforge/issues/186).
+
+Both captures used probe commit `f00568ea7ee7466d0b18c5192f06ac212129ab99`,
+with product and comparison code identical to `4e741c1c`. ArcForge
+rendered the generated `type-demo.zip` scene with the system Segoe UI
+font using Mesa software OpenGL. The x64 helper captured the Win32 list's
+client area from the desktop. On ARM64 the helper used `PrintWindow`
+for the reference. The paired crops were byte-identical across the two
+runners. They compare text within each client and do not establish title-bar
+or window chrome appearance.
+
+| Appearance | Cap height, ArcForge / native (px) | Stem edge (px) | Stem strength | Word width (px) | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [Light](comparison/windows-120-dpi/compare-light.png) | 9.46 / 10.09 | 0 / 1 | 0.62 / 0.66 | 74 / 72 | Failed the one-pixel word-width tolerance |
+| [Dark](comparison/windows-120-dpi/compare-dark.png) | 10.62 / 10.36 | 0 / 1 | 0.86 / 0.74 | 74 / 73 | Passed all four measures |
+
+[Both measured traces](comparison/windows-120-dpi/measurements.json) ·
+[x64 original artifact](https://github.com/stokaro/arcforge/actions/runs/47312796226/artifacts/15829956189) ·
+[ARM64 original artifact](https://github.com/stokaro/arcforge/actions/runs/47312796226/artifacts/15830003200)
+
+To reproduce, use the [pinned hosted workflow](https://github.com/stokaro/arcforge/blob/f00568ea7ee7466d0b18c5192f06ac212129ab99/.github/workflows/windows-type-scale-probe.yml)
+or set Windows to 125% on an interactive desktop and run
+`cargo xtask type-capture --target <native-windows-target> --directory <new-output>`.
+Check the recorded DPI on both lists before comparing the images.

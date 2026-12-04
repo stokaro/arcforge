@@ -149,6 +149,13 @@ one pixel, avoiding a false failure from a fractional glyph origin without
 allowing repeated width drift. The method is in
 [Native GUI captures](../native-captures.md#type-comparison-with-the-native-list).
 
+At a measured 120 DPI on Windows Server 2025 x64 and Windows 11 ARM64,
+the light word width was 74 px in ArcForge and 72 px in the Win32 list.
+Cap height, stem edge, and stem strength passed their tolerances. The
+dark comparison passed all measures, including word widths of 74 and
+73 px. The 192 DPI comparison remains open.
+[125% captures and measurements](../../screenshots/native-type-metrics/README.md#windows-at-a-measured-125-scale)
+
 ## Native macOS titlebar
 
 `apps/arcforge/src/platform.rs` uses the pinned egui/eframe 0.37 viewport API
