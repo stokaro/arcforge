@@ -532,4 +532,8 @@ impl ReadSource for JoinedSource {
             _ => None,
         }
     }
+
+    fn joined_parts(&self) -> usize {
+        self.files.len()
+    }
 }

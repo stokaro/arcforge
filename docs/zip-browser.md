@@ -720,7 +720,13 @@ at `.0001`, so a number without a leading zero is tried with each width part
 it ends at the first missing number; a missing part is named when any later
 part of the split is in the folder, and every part but the last must be as
 long as the first. A split of more than one part is copied into a private
-temporary file before its archive is opened. `arcforge-cli split FILE
+temporary file before its archive is opened, since the providers read whole
+files. The copy is work the user started: it shows its progress as Copying,
+stops when cancelled, at an explicit `--max-spool-bytes` or while the
+temporary folder's volume keeps its free-space reserve, and the open's read
+and time budget does not pay for it. An archive joined from several parts
+saves only as a new file: Save As writes the whole archive, and Save, which
+would write one file over the first part, is turned off with that reason. `arcforge-cli split FILE
 --part-size SIZE` and `arcforge-cli join PART --output FILE` write parts
 (`.001` on, with no limit on their count) or a joined file through a stage, checking every length and the SHA-256 before
 any output appears. Joining is not repair. A split ZIP (`name.z01` …

@@ -10,6 +10,7 @@
 use std::fs::File;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -26,7 +27,7 @@ use super::detect::{Confidence, Route};
 use super::{
     Detection, FileKey, HostFile, Interpretation, ReadMeter, ReadSource, SidecarAccess,
     SidecarPolicy, SidecarResolver, SourceCursor, SourceLayer, SourceSlice, SpoolWriter,
-    TraversalBudget, detect,
+    TraversalBudget, TraversalLimits, detect,
 };
 
 /// What to open and under which budget.
@@ -301,6 +302,9 @@ fn open_interpretation(
         ArchiveError::Unsupported(format!("provider {} is not registered", chosen.provider))
     })?;
     let whole = chosen.is_whole(source.len());
+    // The parts of a split, joined: copied into a private file for the
+    // provider, and saved only as a new file.
+    let joined = source.joined_parts();
     // Saving writes the archive alone. That keeps the file only when the
     // archive is all of it, or when the provider writes the program back
     // in front of it, as the RAR provider does after a program.
@@ -372,7 +376,38 @@ fn open_interpretation(
                 _ => {
                     // The provider reads only whole files: copy the bytes
                     // it needs into a private file first.
-                    let spool = spool_window(source, chosen, name, request)?;
+                    let spool = if joined > 1 {
+                        // Joining a split is work the user started by
+                        // opening it. Like extraction, the copy has no size
+                        // or time limit and charges nothing to the open's
+                        // budget: it shows its progress, stops when
+                        // cancelled, at an explicit spool limit, or while
+                        // its volume keeps its free-space reserve.
+                        let copying = TraversalBudget::new(
+                            TraversalLimits {
+                                time_limit: Duration::MAX,
+                                ..TraversalLimits::default()
+                            },
+                            budget.cancellation(),
+                        );
+                        spool_window(
+                            source,
+                            chosen,
+                            name,
+                            &copying,
+                            request.spool_limit.unwrap_or(u64::MAX),
+                            &request.progress,
+                        )?
+                    } else {
+                        spool_window(
+                            source,
+                            chosen,
+                            name,
+                            budget,
+                            request.spool_limit(),
+                            &request.progress,
+                        )?
+                    };
                     let host = spool.host_window().ok_or_else(unrecognized)??;
                     let opened = open_whole(
                         provider,
@@ -416,6 +451,11 @@ fn open_interpretation(
     };
     if let Some(reason) = &read_only {
         capabilities = capabilities.read_only(reason.clone());
+    } else if joined > 1 {
+        capabilities = capabilities.save_as_only(format!(
+            "This {} archive is joined from {joined} parts of a split. Saving writes one file, which cannot take the place of the parts; Save As writes the archive to a new file.",
+            chosen.label
+        ));
     }
     validate_entry_ids(&opened.contents.entries)?;
     let mut layers = match &parent {
@@ -578,21 +618,23 @@ fn charge_attempt(
     budget.charge_read(read)
 }
 
-/// Copy the interpretation's bytes out of `source` into a private file.
+/// Copy the interpretation's bytes out of `source` into a private file of
+/// at most `limit` bytes, under `budget`, reporting to `progress`.
 fn spool_window(
     source: &Arc<dyn ReadSource>,
     chosen: &Interpretation,
     name: &str,
-    request: &OpenRequest<'_>,
+    budget: &TraversalBudget,
+    limit: u64,
+    progress: &OpenProgressSink,
 ) -> Result<Arc<dyn ReadSource>, ArchiveError> {
-    let budget = request.budget;
     let slice: Arc<dyn ReadSource> = Arc::new(SourceSlice::new(
         Arc::clone(source),
         chosen.offset,
         chosen.length,
     )?);
-    let mut writer = SpoolWriter::create(budget, name, Some(chosen.length), request.spool_limit())?
-        .with_progress(&request.progress);
+    let mut writer =
+        SpoolWriter::create(budget, name, Some(chosen.length), limit)?.with_progress(progress);
     let mut cursor = SourceCursor::new(Arc::clone(&slice), budget);
     let _memory = budget.reserve_memory(super::READ_CHUNK as u64)?;
     std::io::copy(&mut cursor, &mut writer)?;

@@ -1414,6 +1414,141 @@ fn every_open_reports_its_progress_to_the_request_s_sink() {
     assert!(nested.contains(&OpenPhase::Listing), "{nested:?}");
 }
 
+/// A split of several parts opens through a private copy that the open's
+/// budget does not pay for, past its read limit, and reports the copy. It
+/// saves only as a new file: Save As writes the archive whole, and nothing
+/// replaces the parts (#84).
+#[test]
+fn a_split_past_the_open_budget_opens_and_saves_only_as_a_new_file() {
+    use crate::archive::editing::{NO_NEW_FOLDERS, Renames};
+    use crate::archive::{
+        ArchiveEdits, NO_STAGED_FILES, OpenPhase, OpenProgressSink, SaveTarget, Utf8Conversions,
+        save_archive,
+    };
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    let folder = Folder::new();
+    let mut state = 0x2545_f491_u32;
+    let noise: Vec<u8> = (0..200_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    let bytes = zip(&[("payload.bin", &noise), ("note.txt", b"kept")]);
+    let size = bytes.len().div_ceil(3);
+    let parts: Vec<PathBuf> = bytes
+        .chunks(size)
+        .enumerate()
+        .map(|(index, chunk)| folder.write(&format!("Backup.zip.{:03}", index + 1), chunk))
+        .collect();
+    let original: Vec<Vec<u8>> = parts.iter().map(|part| fs::read(part).unwrap()).collect();
+    let seen: Arc<Mutex<Vec<crate::archive::OpenProgress>>> = Arc::default();
+    let sink = {
+        let seen = Arc::clone(&seen);
+        OpenProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+    };
+    let policy = FilenamePolicy::default();
+    // Enough for the provider to open the archive itself, not for that
+    // and the copy as well.
+    let limits = ArchiveLimits {
+        max_read_bytes: bytes.len() as u64 + 32 * 1024,
+        ..ArchiveLimits::default()
+    };
+    let whole = folder.write("whole.zip", &bytes);
+    builtin_registry()
+        .open_with_progress(
+            &whole,
+            &policy,
+            &limits,
+            &CancellationToken::new(),
+            None,
+            &OpenProgressSink::default(),
+        )
+        .expect("the archive itself opens within the limit");
+    let snapshot = builtin_registry()
+        .open_with_progress(
+            &parts[1],
+            &policy,
+            &limits,
+            &CancellationToken::new(),
+            None,
+            &sink,
+        )
+        .unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    let copied = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|sample| sample.phase == OpenPhase::Copying)
+        .map(|sample| sample.total_bytes)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        copied.first(),
+        Some(&Some(bytes.len() as u64)),
+        "{copied:?}"
+    );
+
+    let capabilities = snapshot.capabilities();
+    assert!(capabilities.supports(ArchiveCapability::SaveCopy));
+    assert!(capabilities.supports(ArchiveCapability::Delete));
+    assert!(!capabilities.supports(ArchiveCapability::ReplaceArchive));
+    let reason = capabilities
+        .unavailable_reason(ArchiveCapability::ReplaceArchive)
+        .unwrap_or_default();
+    assert!(reason.contains("joined from 3 parts"), "{reason}");
+    let location = snapshot.location.as_ref().unwrap();
+    assert_eq!(location.read_only_reason(), None);
+
+    let removed = BTreeSet::from([entry(&snapshot, "note.txt")]);
+    let edits = ArchiveEdits {
+        removed: &removed,
+        renamed: &Renames::new(),
+        utf8: &Utf8Conversions::new(),
+        archive_comment: None,
+        new_folders: &NO_NEW_FOLDERS,
+        files: &NO_STAGED_FILES,
+    };
+    let cancel = CancellationToken::new();
+    assert!(matches!(
+        save_archive(
+            &snapshot,
+            edits,
+            SaveTarget::ReplaceSource,
+            &StreamLimits::default(),
+            &cancel,
+        ),
+        Err(ArchiveError::Unsupported(reason)) if reason.contains("joined from 3 parts")
+    ));
+    let copy = folder.0.join("Backup copy.zip");
+    let saved = save_archive(
+        &snapshot,
+        edits,
+        SaveTarget::NewFile(&copy),
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(saved.snapshot.entries.len(), 1);
+    let reopened = open_archive(
+        &copy,
+        &policy,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        read_entry(&reopened, entry(&reopened, "payload.bin")).unwrap(),
+        noise
+    );
+    for (part, bytes) in parts.iter().zip(&original) {
+        assert_eq!(&fs::read(part).unwrap(), bytes, "{}", part.display());
+    }
+}
+
 #[test]
 fn changing_the_enclosing_file_invalidates_nested_snapshots() {
     let folder = Folder::new();

@@ -137,6 +137,10 @@ pub struct ArchiveCapabilities {
     /// inside another archive, or part of a larger file (#53).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_only: Option<String>,
+    /// Why this archive can be saved only as a new file: it was joined
+    /// from the parts of a split, which one saved file cannot replace (#84).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub save_as_only: Option<String>,
     #[serde(skip)]
     declared_operations: Arc<[ArchiveCapability]>,
     #[serde(skip)]
@@ -149,6 +153,7 @@ impl ArchiveCapabilities {
             provider: provider.id.clone(),
             provider_version: provider.version.clone(),
             read_only: None,
+            save_as_only: None,
             declared_operations: Arc::from(format.operations.as_slice()),
             declared_metadata_policies: Arc::from(format.metadata_policies.as_slice()),
             format,
@@ -214,11 +219,29 @@ impl ArchiveCapabilities {
         self
     }
 
-    /// Why `capability` is off because the archive is read-only, when it
-    /// is and the format declares it.
+    /// Turn off saving over the archive's own file, for `reason`; Save As
+    /// and the edits it writes stay.
+    pub(super) fn save_as_only(mut self, reason: String) -> Self {
+        self.format
+            .operations
+            .retain(|capability| *capability != ArchiveCapability::ReplaceArchive);
+        self.save_as_only = Some(reason);
+        self
+    }
+
+    /// Why `capability` is off because the archive is read-only, or can be
+    /// saved only as a new file, when it is and the format declares it.
     pub fn read_only_reason(&self, capability: ArchiveCapability) -> Option<&str> {
-        (capability.changes_archive() && self.declares(capability))
-            .then_some(self.read_only.as_deref())
+        if !self.declares(capability) {
+            return None;
+        }
+        if capability.changes_archive()
+            && let Some(reason) = self.read_only.as_deref()
+        {
+            return Some(reason);
+        }
+        (capability == ArchiveCapability::ReplaceArchive)
+            .then_some(self.save_as_only.as_deref())
             .flatten()
     }
 

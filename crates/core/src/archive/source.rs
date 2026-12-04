@@ -91,6 +91,12 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     fn host_window(&self) -> Option<Result<HostWindow, ArchiveError>> {
         None
     }
+
+    /// How many files of a split these bytes are joined from; 1 for any
+    /// other source.
+    fn joined_parts(&self) -> usize {
+        1
+    }
 }
 
 /// A part of a file: `len` bytes from `start`. The fields are private, so
