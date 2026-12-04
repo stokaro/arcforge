@@ -131,6 +131,102 @@ fn packed_lzma2_reads_without_a_tool_on_path() {
 }
 
 #[test]
+fn reference_solid_filters_decode_both_members_without_an_external_program() {
+    let delta: Vec<_> = (32_u8..127).collect();
+    for (name, hex, pattern) in [
+        (
+            "bcj-x86",
+            include_str!("../../../../tests/fixtures/7zip-26.06-bcj-x86.hex"),
+            &[0xe8, 1, 0, 0, 0, 0x90][..],
+        ),
+        (
+            "bcj-arm64",
+            include_str!("../../../../tests/fixtures/7zip-26.06-bcj-arm64.hex"),
+            &[1, 0, 0, 0x94][..],
+        ),
+        (
+            "delta4",
+            include_str!("../../../../tests/fixtures/7zip-26.06-delta4.hex"),
+            delta.as_slice(),
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let original = fixture_bytes(hex);
+        let path = fixture.0.join(format!("{name}.7z"));
+        let destination = fixture.0.join("extracted");
+        fs::write(&path, &original).unwrap();
+        let checked = success(
+            Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+                .args(["test", "--json", "--"])
+                .arg(&path)
+                .current_dir(&fixture.0)
+                .env("PATH", "")
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(checked["data"]["report"]["outcome"], "verified", "{name}");
+        assert_eq!(checked["data"]["report"]["verified"], 2, "{name}");
+        let second = success(cli("list", &path, &["--json", "--container"]))["data"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["path"] == "02.dat")
+            .unwrap()["id"]["id"]
+            .as_u64()
+            .unwrap()
+            .to_string();
+
+        success(extract(&path, &destination, &[]));
+        for (member, len) in [("01.dat", 4093), ("02.dat", 5009)] {
+            let expected: Vec<_> = pattern.iter().copied().cycle().take(len).collect();
+            assert_eq!(
+                fs::read(destination.join(member)).unwrap(),
+                expected,
+                "{name}"
+            );
+        }
+        let selected = fixture.0.join("selected");
+        success(extract(&path, &selected, &["--entry", &second]));
+        assert!(!selected.join("01.dat").exists(), "{name}");
+        assert_eq!(
+            fs::read(selected.join("02.dat")).unwrap(),
+            pattern
+                .iter()
+                .copied()
+                .cycle()
+                .take(5009)
+                .collect::<Vec<_>>(),
+            "{name}"
+        );
+        assert_eq!(fs::read(path).unwrap(), original);
+    }
+}
+
+#[test]
+fn multistream_bcj2_remains_listable_and_refuses_extraction_before_writing() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("bcj2.7z");
+    let original = fixture_bytes(include_str!(
+        "../../../../tests/fixtures/7zip-26.06-bcj2.hex"
+    ));
+    fs::write(&path, &original).unwrap();
+    let listing = success(cli("list", &path, &["--json"]));
+    assert_eq!(listing["data"]["entries"].as_array().unwrap().len(), 2);
+
+    let destination = fixture.0.join("out");
+    let attempted = extract(&path, &destination, &[]);
+    let message = format!(
+        "{}{}",
+        String::from_utf8_lossy(&attempted.stdout),
+        String::from_utf8_lossy(&attempted.stderr),
+    );
+    assert!(!attempted.status.success(), "{message}");
+    assert!(message.contains("multi-stream blocks"), "{message}");
+    assert!(!destination.exists());
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
 fn cli_creates_and_reopens_a_7z_without_an_external_program() {
     for level in ["0", "5", "9"] {
         let fixture = Fixture::new();

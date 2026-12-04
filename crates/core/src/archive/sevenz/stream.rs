@@ -5,6 +5,7 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
 
 use crc32fast::Hasher;
+use lzma_rust2::filter::{bcj::BcjReader, delta::DeltaReader};
 use lzma_rust2::{Lzma2Reader, LzmaReader};
 use sevenz_rust2::ArchiveEntry as SevenZipEntry;
 
@@ -14,7 +15,8 @@ use super::super::{
     ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::{
-    Binding, BlockLayout, BudgetReader, Method, Session, SourceStamp, invalid, kind, unsupported,
+    Binding, BlockLayout, BudgetReader, Filter, Method, Session, SourceStamp, invalid, kind,
+    unsupported,
 };
 
 const CHUNK_BYTES: usize = 64 * 1024;
@@ -61,6 +63,7 @@ impl Session {
             limits: limits.clone(),
             totals: StreamTotals::default(),
             decoded: 0,
+            decoded_remaining: Rc::new(Cell::new(limits.max_total_bytes)),
             failure: None,
             damaged_block: None,
         })
@@ -87,20 +90,32 @@ impl Session {
 }
 
 impl ArchiveSession for Session {
-    fn metadata_properties(&self, _entry: Option<EntryId>) -> ProviderMetadataProperties {
+    fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
+        let filter = entry
+            .and_then(|id| self.entry(id).ok())
+            .and_then(|(index, _)| self.archive.stream_map.file_block_index[index])
+            .and_then(|block| self.blocks[block].decoder.as_ref().ok())
+            .and_then(|decoder| decoder.filter);
+        let mut details = vec![
+            FormatDetail {
+                label: "Solid",
+                value: if self.archive.is_solid { "Yes" } else { "No" }.into(),
+            },
+            FormatDetail {
+                label: "Compression blocks",
+                value: self.blocks.len().to_string(),
+            },
+        ];
+        if let Some(filter) = filter {
+            details.push(FormatDetail {
+                label: "Filter",
+                value: filter.name().into(),
+            });
+        }
         ProviderMetadataProperties {
             header_encrypted: Some(false),
             volume_count: Some(1),
-            format_details: vec![
-                FormatDetail {
-                    label: "Solid",
-                    value: if self.archive.is_solid { "Yes" } else { "No" }.into(),
-                },
-                FormatDetail {
-                    label: "Compression blocks",
-                    value: self.blocks.len().to_string(),
-                },
-            ],
+            format_details: details,
             ..ProviderMetadataProperties::default()
         }
     }
@@ -118,7 +133,7 @@ impl ArchiveSession for Session {
         }
         if record.has_stream {
             self.archive.stream_map.file_block_index[index]
-                .map(|block| self.blocks[block].method.clone())
+                .map(|block| self.blocks[block].decoder.clone())
                 .ok_or_else(|| invalid("entry has no compression block"))??;
             if access == EntryAccess::Preview && !record.has_crc {
                 return Err(unsupported("preview needs a recorded entry checksum"));
@@ -217,10 +232,7 @@ enum Decoder {
 }
 
 impl Decoder {
-    fn finish(mut self) -> Result<(), ArchiveError> {
-        if self.read(&mut [0]).map_err(super::decoder_error)? != 0 {
-            return Err(invalid("surplus bytes at the end of a block"));
-        }
+    fn finish_packed(self) -> Result<(), ArchiveError> {
         let input = match self {
             Self::Stored(input) => input,
             Self::Lzma(reader) => {
@@ -249,10 +261,99 @@ impl Read for Decoder {
     }
 }
 
+// Charge decoded work upstream of BCJ's fixed-size lookahead buffer. The
+// counter survives a cursor restart and counts even discarded lookahead.
+struct BudgetedDecoder {
+    decoder: Decoder,
+    remaining: Rc<Cell<u64>>,
+}
+
+impl Read for BudgetedDecoder {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if output.is_empty() {
+            return Ok(0);
+        }
+        let remaining = self.remaining.get();
+        if remaining == 0 {
+            // A one-byte EOF probe permits an exactly full valid block and
+            // prevents decoding another chunk to fill the filter buffer.
+            match self.decoder.read(&mut [0]) {
+                Ok(0) => return Ok(0),
+                Err(error)
+                    if !matches!(
+                        error.kind(),
+                        io::ErrorKind::InvalidInput
+                            | io::ErrorKind::InvalidData
+                            | io::ErrorKind::UnexpectedEof
+                    ) =>
+                {
+                    return Err(error);
+                }
+                // An invalid decoder read can still have produced a byte.
+                // Treat it like surplus so Test cannot retry on another block.
+                _ => {}
+            }
+            return Err(io::Error::other(ArchiveError::LimitExceeded(
+                "7z decoded bytes, including solid prefix and filter lookahead".into(),
+            )));
+        }
+        let length = output
+            .len()
+            .min(usize::try_from(remaining).unwrap_or(usize::MAX));
+        let result = self.decoder.read(&mut output[..length]);
+        // The decoder can produce bytes before detecting a damaged chunk.
+        // Charge the full request on error because Read cannot report them.
+        let charged = result.as_ref().copied().unwrap_or(length);
+        self.remaining.set(remaining - charged as u64);
+        result
+    }
+}
+
+enum BlockOutput {
+    Plain(BudgetedDecoder),
+    Bcj(Box<BcjReader<BudgetedDecoder>>),
+    Delta(Box<DeltaReader<BudgetedDecoder>>),
+}
+
+impl BlockOutput {
+    fn new(decoder: BudgetedDecoder, filter: Option<Filter>) -> Self {
+        match filter {
+            None => Self::Plain(decoder),
+            Some(Filter::X86) => Self::Bcj(Box::new(BcjReader::new_x86(decoder, 0))),
+            Some(Filter::Arm64) => Self::Bcj(Box::new(BcjReader::new_arm64(decoder, 0))),
+            Some(Filter::Delta { distance }) => {
+                Self::Delta(Box::new(DeltaReader::new(decoder, usize::from(distance))))
+            }
+        }
+    }
+
+    fn finish(mut self) -> Result<(), ArchiveError> {
+        if self.read(&mut [0]).map_err(super::decoder_error)? != 0 {
+            return Err(invalid("surplus bytes at the end of a block"));
+        }
+        let meter = match self {
+            Self::Plain(meter) => meter,
+            Self::Bcj(reader) => reader.into_inner(),
+            Self::Delta(reader) => reader.into_inner(),
+        };
+        meter.decoder.finish_packed()
+    }
+}
+
+impl Read for BlockOutput {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(reader) => reader.read(output),
+            Self::Bcj(reader) => reader.read(output),
+            Self::Delta(reader) => reader.read(output),
+        }
+    }
+}
+
 struct Cursor {
     block: usize,
     next_entry: usize,
-    decoder: Decoder,
+    decoder: BlockOutput,
     block_crc: Hasher,
 }
 
@@ -261,14 +362,15 @@ impl Cursor {
         block_index: usize,
         layout: &BlockLayout,
         input: &SharedInput,
+        decoded_remaining: &Rc<Cell<u64>>,
     ) -> Result<Self, ArchiveError> {
-        let method = layout.method.clone()?;
+        let spec = layout.decoder.clone()?;
         input
             .reader
             .borrow_mut()
             .seek(SeekFrom::Start(layout.start))?;
         let input = BufReader::with_capacity(CHUNK_BYTES, input.clone().take(layout.packed_size));
-        let decoder = match method {
+        let decoder = match spec.method {
             Method::Stored => Decoder::Stored(input),
             Method::Lzma {
                 dictionary,
@@ -287,7 +389,13 @@ impl Cursor {
         Ok(Self {
             block: block_index,
             next_entry: layout.first_entry,
-            decoder,
+            decoder: BlockOutput::new(
+                BudgetedDecoder {
+                    decoder,
+                    remaining: Rc::clone(decoded_remaining),
+                },
+                spec.filter,
+            ),
             block_crc: Hasher::new(),
         })
     }
@@ -301,6 +409,7 @@ struct Entries<'a> {
     limits: StreamLimits,
     totals: StreamTotals,
     decoded: u64,
+    decoded_remaining: Rc<Cell<u64>>,
     failure: Option<ArchiveError>,
     // Test continues at the next block after damage instead of decoding this
     // block's prefix again for every remaining entry.
@@ -351,7 +460,7 @@ impl Entries<'_> {
             let layout = &self.session.blocks[block];
             let mut cursor = match self.cursor.take() {
                 Some(cursor) if cursor.block == block && cursor.next_entry <= index => cursor,
-                _ => Cursor::start(block, layout, &self.input)?,
+                _ => Cursor::start(block, layout, &self.input, &self.decoded_remaining)?,
             };
             for previous in cursor.next_entry..index {
                 self.read_member(

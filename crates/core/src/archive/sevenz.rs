@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use same_file::Handle;
-use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, Block, EncoderMethod, Password};
+use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, Block, Coder, EncoderMethod, Password};
 use sha2::{Digest, Sha256};
 
 use super::provider::{BudgetReader, StagingZip};
@@ -423,10 +423,7 @@ enum Method {
 }
 
 impl Method {
-    fn of(block: &Block) -> Result<Self, ArchiveError> {
-        let [coder] = block.coders.as_slice() else {
-            return Err(unsupported("filter chains and multi-coder blocks"));
-        };
+    fn of(coder: &Coder) -> Result<Self, ArchiveError> {
         let method = match (coder.encoder_method_id(), coder.properties()) {
             (EncoderMethod::ID_COPY, []) => Self::Stored,
             (EncoderMethod::ID_LZMA, [properties, size @ ..]) if size.len() == 4 => {
@@ -466,6 +463,89 @@ impl Method {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Filter {
+    X86,
+    Arm64,
+    Delta { distance: u16 },
+}
+
+impl Filter {
+    fn of(coder: &Coder) -> Result<Self, ArchiveError> {
+        match (coder.encoder_method_id(), coder.properties()) {
+            (EncoderMethod::ID_BCJ_X86, []) => Ok(Self::X86),
+            (EncoderMethod::ID_BCJ_ARM64, []) => Ok(Self::Arm64),
+            (EncoderMethod::ID_DELTA, [distance]) => Ok(Self::Delta {
+                distance: u16::from(*distance) + 1,
+            }),
+            (EncoderMethod::ID_BCJ_X86 | EncoderMethod::ID_BCJ_ARM64, _) => {
+                Err(unsupported("BCJ filter properties"))
+            }
+            (EncoderMethod::ID_DELTA, _) => Err(invalid("invalid Delta filter properties")),
+            _ => Err(unsupported("filter method")),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::X86 => "BCJ x86",
+            Self::Arm64 => "BCJ ARM64",
+            Self::Delta { .. } => "Delta",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct BlockDecoderSpec {
+    method: Method,
+    filter: Option<Filter>,
+}
+
+impl BlockDecoderSpec {
+    // Called only for a block with one packed stream. The parser requires one
+    // output per coder and unique bind pairs. Follow that graph rather than
+    // assuming the on-disk coder list is in decoding order.
+    fn of(block: &Block) -> Result<Self, ArchiveError> {
+        if block
+            .coders
+            .iter()
+            .any(|coder| coder.encoder_method_id() == EncoderMethod::ID_AES256_SHA256)
+        {
+            return Err(unsupported("encrypted entries"));
+        }
+        let count = block.coders.len();
+        if !(1..=2).contains(&count) {
+            return Err(unsupported("more than one filter in a compression block"));
+        }
+        if block
+            .coders
+            .iter()
+            .any(|coder| coder.input_stream_count() != 1)
+        {
+            return Err(invalid(
+                "compression and filter coders must have one input stream",
+            ));
+        }
+        let mut chain = block.ordered_coder_iter();
+        let (first, coder) = chain
+            .next()
+            .ok_or_else(|| invalid("missing packed coder"))?;
+        let method = Method::of(coder)?;
+        let filter = if count == 2 {
+            let (second, coder) = chain
+                .next()
+                .ok_or_else(|| invalid("disconnected compression filter"))?;
+            if first == second {
+                return Err(invalid("invalid compression filter chain"));
+            }
+            Some(Filter::of(coder)?)
+        } else {
+            None
+        };
+        Ok(Self { method, filter })
+    }
+}
+
 #[derive(Debug)]
 struct BlockLayout {
     first_entry: usize,
@@ -473,7 +553,7 @@ struct BlockLayout {
     start: u64,
     packed_size: u64,
     size: u64,
-    method: Result<Method, ArchiveError>,
+    decoder: Result<BlockDecoderSpec, ArchiveError>,
     crc: Option<u32>,
 }
 
@@ -536,12 +616,15 @@ fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveE
                 .iter()
                 .try_fold(0_u64, |total, file| total.checked_add(file.size))
                 .ok_or_else(|| invalid("block entry sizes overflow"))?;
-            let method = if packed.len() == 1 {
-                Method::of(block)
+            let decoder = if packed.len() == 1 {
+                BlockDecoderSpec::of(block)
             } else {
                 Err(unsupported("multi-stream blocks"))
             };
-            if method.is_ok() && size != block.get_unpack_size_at_index(0) {
+            if decoder.is_ok()
+                && (0..block.coders.len())
+                    .any(|index| size != block.get_unpack_size_at_index(index))
+            {
                 return Err(invalid("entry sizes do not fill their compression block"));
             }
             Ok(BlockLayout {
@@ -550,7 +633,7 @@ fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveE
                 start: base + offsets.get(first).copied().unwrap_or(0),
                 packed_size,
                 size,
-                method,
+                decoder,
                 crc: block.has_crc.then_some(block.crc as u32),
             })
         })
@@ -648,8 +731,8 @@ fn entry_at(
                 .into_iter()
                 .collect(),
             codec: block
-                .and_then(|block| block.method.as_ref().ok())
-                .map(|method| method.name().to_owned()),
+                .and_then(|block| block.decoder.as_ref().ok())
+                .map(|decoder| decoder.method.name().to_owned()),
         },
         link: None,
     }
