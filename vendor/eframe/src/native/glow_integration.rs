@@ -237,7 +237,21 @@ fn create_window_for_viewport(
             glutin_winit::finalize_window(event_loop, window_attributes, gl_config)?
         }
     };
-    egui_winit::apply_viewport_builder_to_window(egui_ctx, &window, builder);
+    if window.window_handle().is_ok_and(|handle| {
+        matches!(
+            handle.as_raw(),
+            raw_window_handle::RawWindowHandle::Wayland(_)
+        )
+    }) {
+        // The Wayland window was created with an initial logical size. Winit
+        // has already applied the compositor's bounds at this point. Keep
+        // that size when applying the remaining post-creation properties.
+        let mut configured_builder = builder.clone();
+        configured_builder.inner_size = None;
+        egui_winit::apply_viewport_builder_to_window(egui_ctx, &window, &configured_builder);
+    } else {
+        egui_winit::apply_viewport_builder_to_window(egui_ctx, &window, builder);
+    }
 
     let mut viewport_info = ViewportInfo::default();
     egui_winit::update_viewport_info(&mut viewport_info, egui_ctx, &window, true);
