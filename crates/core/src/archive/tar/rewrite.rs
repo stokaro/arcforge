@@ -616,13 +616,16 @@ fn save_planned(
         .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))
         .transpose()?;
     drop(file);
+    // No handle that wrote the stage stays open once the session below is
+    // opened and stamped: see reopen_written.
     #[cfg(windows)]
-    let written_identity = if reviewed_stage.is_some() {
+    let identity = if reviewed_stage.is_some() {
         staging.seal_for_review(written_identity)?
     } else {
-        written_identity
+        staging.reopen_written(written_identity)?
     };
-    let identity = written_identity;
+    #[cfg(not(windows))]
+    let identity = staging.reopen_written(written_identity)?;
 
     staging.verify()?;
     let mut staged = staging.open_file()?;

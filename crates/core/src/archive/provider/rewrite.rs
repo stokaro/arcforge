@@ -2204,6 +2204,23 @@ impl<'a> StagingZip<'a> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Hold the written stage by a new handle that only reads it, checked
+    /// to be the file `written` identifies, and close `written`, which may
+    /// duplicate the handle that wrote the file. Windows updates a file's
+    /// last write and change times when the last handle that wrote it
+    /// closes, so a document stamped while such a handle stays open finds
+    /// the file changed once the save returns and closes it.
+    pub(in crate::archive) fn reopen_written(
+        &self,
+        written: Handle,
+    ) -> Result<Handle, ArchiveError> {
+        let identity = Handle::from_file(self.open_file()?)?;
+        if identity != written {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        Ok(identity)
+    }
+
     #[cfg(windows)]
     pub(in crate::archive) fn seal_for_review(
         &self,

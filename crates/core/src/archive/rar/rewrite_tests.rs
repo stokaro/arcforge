@@ -10,12 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::super::{
-    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken,
-    ChecksumAlgorithm, EntryKind, EntryLink, IntegrityMode, NO_STAGED_FILES, Publication,
-    RenameTarget, Renames, SaveTarget, SavedArchive, StreamLimits, Utf8Conversions, WorkPhase,
-    WorkProgressSink, archive_properties, create_archive, plan_rename, preview_archive_rewrite,
-    save_archive, save_archive_with_progress, save_archive_with_review_id, test_archive,
-    validate_archive_comment,
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
+    CancellationToken, ChecksumAlgorithm, EntryKind, EntryLink, IntegrityMode, NO_STAGED_FILES,
+    Publication, RenameTarget, Renames, SaveTarget, SavedArchive, StreamLimits, Utf8Conversions,
+    WorkPhase, WorkProgressSink, archive_properties, create_archive, plan_rename,
+    preview_archive_rewrite, preview_entry, save_archive, save_archive_with_progress,
+    save_archive_with_review_id, test_archive, validate_archive_comment,
 };
 use super::tests::{
     Scratch, extract_all, fixture, names, open, plan, rar_options, sample_folder, sha256,
@@ -863,6 +863,39 @@ fn interrupted(
         file_names(&folder),
         error,
     )
+}
+
+/// A saved RAR's session is stamped once no handle that wrote the file is
+/// open, as a saved TAR's is: Windows updates a file's last write time when
+/// the last handle that wrote it closes, and a close after the stamp would
+/// make the next read of the saved archive fail as changed. The pause
+/// before publication puts such a close in a later tick of the clock.
+#[test]
+fn a_saved_rar_is_stamped_after_the_handles_that_wrote_it_close() {
+    for in_place in [false, true] {
+        let scratch = Scratch::new();
+        let (path, files) = created(&scratch, RarVersion::Rar5, 3, false);
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+        let output = scratch.0.join("saved.rar");
+        let target = if in_place {
+            SaveTarget::ReplaceSource
+        } else {
+            SaveTarget::NewFile(&output)
+        };
+        rewrite::before_next_publish(|| std::thread::sleep(std::time::Duration::from_millis(50)));
+        let saved = save(&source, edits(&removed, &Renames::new(), None), target).unwrap();
+        let readings = "Field Notes/readings.csv";
+        let preview = preview_entry(
+            &saved.snapshot,
+            id(&saved.snapshot, readings),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap_or_else(|error| panic!("in place {in_place}: {error}"));
+        let expected = &files.iter().find(|(name, _)| name == readings).unwrap().1;
+        assert_eq!(&preview.bytes, expected, "in place {in_place}");
+    }
 }
 
 #[test]

@@ -9,11 +9,11 @@ use std::time::{Duration, SystemTime};
 use super::super::super::free_space::{FREE_SPACE_RESERVE, test_space};
 use super::super::super::stream::{StreamFormat, StreamWriteOptions};
 use super::super::super::{
-    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken,
-    CreateFormat, CreateOptions, ExtractionLimits, ExtractionSelection, ExtractionStatus,
-    InputLimits, NO_STAGED_FILES, NewArchiveInputs, Renames, SaveTarget, SavedArchive,
-    StreamLimits, Utf8Conversions, check_creation_options, create_archive, entry_properties,
-    extract_archive, plan_new_archive_inputs, save_archive,
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
+    CancellationToken, CreateFormat, CreateOptions, ExtractionLimits, ExtractionSelection,
+    ExtractionStatus, InputLimits, NO_STAGED_FILES, NewArchiveInputs, Renames, SaveTarget,
+    SavedArchive, StreamLimits, Utf8Conversions, check_creation_options, create_archive,
+    entry_properties, extract_archive, plan_new_archive_inputs, preview_entry, save_archive,
 };
 use super::super::pax::PaxRecord;
 use super::super::{TarVariant, TarWriteOptions, rewrite};
@@ -554,6 +554,42 @@ fn interrupted(
         .collect();
     files.sort();
     (bytes, fs::read(&path).unwrap(), files, error)
+}
+
+/// A saved TAR's session is stamped once no handle that wrote the file is
+/// open. Windows updates a file's last write time when the last handle
+/// that wrote it closes: one still open when the save returned, after the
+/// stamp, would move that time, and the next read of the saved archive
+/// would fail as changed. The pause before publication puts such a close
+/// in a later tick of the clock.
+#[test]
+fn a_saved_tar_is_stamped_after_the_handles_that_wrote_it_close() {
+    let raw = rich_archive();
+    for (name, bytes, in_place) in [
+        ("rich.tar", raw.clone(), false),
+        ("rich.tar.gz", gzip(&raw), true),
+    ] {
+        let folder = Folder::new();
+        let path = folder.write(name, &bytes);
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "docs/drop.txt")]);
+        let output = folder.path("saved.tar");
+        let target = if in_place {
+            SaveTarget::ReplaceSource
+        } else {
+            SaveTarget::NewFile(&output)
+        };
+        rewrite::before_next_publish(|| std::thread::sleep(Duration::from_millis(50)));
+        let saved = save(&source, edits(&removed, &Renames::new()), target).unwrap();
+        let preview = preview_entry(
+            &saved.snapshot,
+            id(&saved.snapshot, "docs/report.txt"),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(preview.bytes, b"the report\n", "{name}");
+    }
 }
 
 #[test]
