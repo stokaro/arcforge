@@ -82,6 +82,12 @@ fn executable(target: &str, path: &Path) -> Vec<u8> {
             })
             .to_le_bytes(),
         );
+        bytes[16..20].copy_from_slice(&1_u32.to_le_bytes());
+        bytes[20..24].copy_from_slice(&24_u32.to_le_bytes());
+        bytes[32..36].copy_from_slice(&0x32_u32.to_le_bytes()); // LC_BUILD_VERSION
+        bytes[36..40].copy_from_slice(&24_u32.to_le_bytes());
+        bytes[40..44].copy_from_slice(&1_u32.to_le_bytes()); // PLATFORM_MACOS
+        bytes[48..52].copy_from_slice(&0x001a_0000_u32.to_le_bytes()); // SDK 26.0
     } else {
         bytes[..2].copy_from_slice(b"MZ");
         bytes[60..64].copy_from_slice(&64_u32.to_le_bytes());

@@ -17,6 +17,8 @@ cargo xtask verify-package --target x86_64-unknown-linux-gnu
 
 Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations, development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
+For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on the existing macOS 15 runners for ARM64 and Intel. The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target remains independent of the linked SDK. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
+
 ### Application icon
 
 The macOS bundle declares the `ArcForge` catalog icon and its
