@@ -119,20 +119,26 @@ Options:
                              sync makes FOLDER match one disk folder, deleting what it lacks
   --skip-problems            Create or update using the inputs without problems
   --size classic|auto        create: require classic ZIP or allow ZIP64 (default: auto)
-  --max-entries N            Maximum entries opened, and processed by create, edit,
-                             extract and export-entry
+  --max-entries N            Maximum entries opened, and processed by the work after it
   --max-entry-bytes N        Maximum uncompressed bytes per entry (create, edit, extract,
-                             export-entry; extract and export-entry have no limit by default)
+                             export-entry)
   --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, extract, export-entry)
   --max-read-bytes N         Maximum physical archive read bytes of the whole command
   --time-limit-seconds N     Cooperative deadline of the whole command
-                             A RAR edit has no limit, and the five options above do
-                             not apply to it. Opening an archive has no entry, size,
-                             read or time limit unless one of these sets it; every
-                             command that opens an archive accepts --max-entries,
-                             --max-read-bytes and --time-limit-seconds, and the open,
-                             with every --inner layer, and the work after it share
-                             one read and time budget
+                             Without these options, opening an archive, list, info,
+                             export-listing, filename-preview, the convert-filenames and
+                             portable-cleanup reviews, extract, export-entry and a RAR,
+                             TAR or stream create have no entry, size, read or time
+                             limit; test and hash read at most four times the archive
+                             plus 8 GiB. Ctrl+C stops a command. A ZIP create and the
+                             save of a ZIP edit keep the Standard limits: 100,000
+                             entries, 1 GiB per entry, 4 GiB in total, 8 GiB of reads
+                             and five minutes. A RAR or TAR edit has no limit, and the
+                             five options do not apply to it. Every command that opens
+                             an archive accepts --max-entries, --max-read-bytes and
+                             --time-limit-seconds; a read or time limit is one budget
+                             for the open, with every --inner layer, and the work after
+                             it
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment); a RAR 1.5
                              to 4 comment takes ASCII only
