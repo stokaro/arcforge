@@ -106,7 +106,7 @@ fn encrypted_fixture() -> Fixture {
     fixture.path = fixture.directory.join("files.rar");
     fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../vendor/rars/tests/fixtures/rar50/password_aes.rar"),
+            .join("../../tests/fixtures/rars/rar50/password_aes.rar"),
         &fixture.path,
     )
     .unwrap();
