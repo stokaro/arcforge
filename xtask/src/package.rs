@@ -391,6 +391,7 @@ pub(crate) fn verify_packaged_binary(path: &Path, target: &str) -> Result<()> {
 
 fn verify_macos_gui_sdk(path: &Path) -> Result<()> {
     const HEADER_SIZE: u64 = 32;
+    const LC_VERSION_MIN_MACOSX: u32 = 0x24;
     const LC_BUILD_VERSION: u32 = 0x32;
     const PLATFORM_MACOS: u32 = 1;
     const MINIMUM_SDK_MAJOR: u32 = 26;
@@ -421,34 +422,46 @@ fn verify_macos_gui_sdk(path: &Path) -> Result<()> {
         if size < 8 || u64::from(size) > remaining {
             return Err(invalid_table().into());
         }
-        if kind == LC_BUILD_VERSION {
-            if size < 24 {
-                return Err(invalid_table().into());
-            }
-            let mut build = [0_u8; 16];
-            file.read_exact(&mut build)?;
-            let platform = u32::from_le_bytes(build[..4].try_into()?);
-            if platform == PLATFORM_MACOS {
-                // The SDK controls AppKit's appearance. The adjacent minimum
-                // OS field is independent of the SDK and is left unchanged.
-                let sdk = u32::from_le_bytes(build[8..12].try_into()?);
-                if sdk >> 16 < MINIMUM_SDK_MAJOR {
-                    return Err(format!(
-                        "{} was linked with macOS SDK {}.{}.{}. Use macOS SDK {MINIMUM_SDK_MAJOR} or newer for AppKit's current toolbar appearance.",
-                        path.display(), sdk >> 16, (sdk >> 8) & 0xff, sdk & 0xff
-                    )
-                    .into());
+        let sdk = match kind {
+            LC_BUILD_VERSION => {
+                if size < 24 {
+                    return Err(invalid_table().into());
                 }
-                return Ok(());
+                let mut build = [0_u8; 16];
+                file.read_exact(&mut build)?;
+                let platform = u32::from_le_bytes(build[..4].try_into()?);
+                file.seek(SeekFrom::Current(i64::from(size - 24)))?;
+                (platform == PLATFORM_MACOS).then_some(u32::from_le_bytes(build[8..12].try_into()?))
             }
-            file.seek(SeekFrom::Current(i64::from(size - 24)))?;
-        } else {
-            file.seek(SeekFrom::Current(i64::from(size - 8)))?;
+            // Apple's linker uses this command for the older Intel deployment
+            // target. It records the SDK separately from the minimum OS too.
+            LC_VERSION_MIN_MACOSX => {
+                if size != 16 {
+                    return Err(invalid_table().into());
+                }
+                let mut version = [0_u8; 8];
+                file.read_exact(&mut version)?;
+                Some(u32::from_le_bytes(version[4..8].try_into()?))
+            }
+            _ => {
+                file.seek(SeekFrom::Current(i64::from(size - 8)))?;
+                None
+            }
+        };
+        if let Some(sdk) = sdk {
+            if sdk >> 16 < MINIMUM_SDK_MAJOR {
+                return Err(format!(
+                    "{} was linked with macOS SDK {}.{}.{}. Use macOS SDK {MINIMUM_SDK_MAJOR} or newer for AppKit's current toolbar appearance.",
+                    path.display(), sdk >> 16, (sdk >> 8) & 0xff, sdk & 0xff
+                )
+                .into());
+            }
+            return Ok(());
         }
         remaining -= u64::from(size);
     }
     Err(format!(
-        "{} has no macOS LC_BUILD_VERSION. Use macOS SDK {MINIMUM_SDK_MAJOR} or newer for the GUI bundle.",
+        "{} has no macOS SDK load command. Use macOS SDK {MINIMUM_SDK_MAJOR} or newer for the GUI bundle.",
         path.display()
     )
     .into())
