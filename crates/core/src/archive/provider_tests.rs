@@ -1037,6 +1037,39 @@ fn save_test_rename(
     )
 }
 
+/// A saved or created ZIP is stamped once every handle that wrote it, or
+/// opened it through the stage's name, is closed. Windows moves a file's
+/// last write and change times when such a handle closes, so a stamp taken
+/// before failed the next preview with `SourceChanged` whenever the system
+/// clock ticked in between; the pause after the stamp makes it tick.
+#[test]
+fn a_published_zip_is_stamped_after_the_handles_that_wrote_it_close() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let destination = archive.directory.join("saved.zip");
+    provider::pause_after_next_publication_stamp(Duration::from_millis(50));
+    let saved = save_test_rename(&source, &destination).unwrap();
+    assert_eq!(preview(&saved.snapshot, 0).bytes, b"calm water");
+
+    let input = archive.directory.join("input/notes.txt");
+    fs::create_dir(input.parent().unwrap()).unwrap();
+    fs::write(&input, b"calm water").unwrap();
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(&[input], &InputLimits::default(), &cancel).unwrap();
+    provider::pause_after_next_publication_stamp(Duration::from_millis(50));
+    let created = create_archive(
+        &plan,
+        &archive.directory.join("created.zip"),
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(preview(&created.snapshot, 0).bytes, b"calm water");
+}
+
 #[test]
 fn local_only_zip64_fields_survive_a_copy_and_disappear_when_the_entry_is_deleted() {
     let mut entry = EntryFixture::stored(b"local64.txt", b"data");

@@ -230,7 +230,7 @@ pub(in crate::archive) fn create_zip_at(
     cancel.check()?;
     remaining_time(started, limits)?;
     staging.publish(&identity)?;
-    let post_commit_warnings = staging.finish_publication(&mut opened.source, &identity);
+    let post_commit_warnings = staging.finish_publication(&mut opened.source, identity);
     let folders = entries.iter().filter(|(_, entry)| entry.directory).count();
     let report = CreateReport {
         destination: target.path.to_string_lossy().into_owned(),

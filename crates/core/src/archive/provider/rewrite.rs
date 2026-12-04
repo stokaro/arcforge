@@ -1243,7 +1243,7 @@ fn rewrite_from_reader(
     } else {
         staging.publish(&identity)?;
     }
-    metadata_warnings.extend(staging.finish_publication(&mut saved.source, &identity));
+    metadata_warnings.extend(staging.finish_publication(&mut saved.source, identity));
     Ok(WrittenArchive {
         report: EditReport {
             destination: saved.source.path.to_string_lossy().into_owned(),
@@ -2254,31 +2254,46 @@ impl<'a> StagingZip<'a> {
         Ok(handle)
     }
 
-    /// Point the document at the file published as the destination.
+    /// Point the document at the file published as the destination, and
+    /// stamp it as published. `identity` is the handle the save held the
+    /// staged file by, which may have written it; it is closed here.
     pub(super) fn finish_publication(
         &self,
         source: &mut SourceState,
-        identity: &Handle,
+        identity: Handle,
     ) -> Vec<String> {
         let target = self.cleanup.target;
         source.path.clone_from(&target.path);
-        // Linking the file under its name, renaming it there and removing
-        // the staging name each move its change time. Remove the staging
-        // name now, which dropping the stage would do anyway, and stamp the
-        // file afterwards, so the document checks the file as published.
-        let _ = self.directory.remove_file(STAGED_FILE);
-        if let Ok(stamp) = SourceStamp::of(identity.as_file()) {
-            source.stamp = stamp;
-        }
-        let warning = target.sync_parent().err().map(|error| {
-            format!("the new archive is published, but flushing its folder entry failed: {error}")
-        });
-        // Keep the verified identity through the published name when possible.
-        // A Windows handle opened through the staging link can delay its removal.
-        if let Some(published) = self.published_identity(identity) {
+        // Hold the file through its published name when that name still
+        // opens it, which closes the handle the document read the stage by.
+        if let Some(published) = self.published_identity(&identity) {
             source.identity = published;
         }
-        warning.into_iter().collect()
+        // Linking the file under its name, renaming it there and removing
+        // the staging name each move its change time, and on Windows so
+        // does closing a handle: the last handle that wrote a file updates
+        // its last write and change times when it closes, and a name is
+        // removed only when the last handle opened through it closes. So
+        // every such handle is closed and the staging name removed, which
+        // dropping the stage would do anyway, before the file is stamped,
+        // and the document checks the file as it stays.
+        drop(identity);
+        let _ = self.directory.remove_file(STAGED_FILE);
+        if let Ok(stamp) = SourceStamp::of(source.identity.as_file()) {
+            source.stamp = stamp;
+        }
+        #[cfg(test)]
+        std::thread::sleep(PAUSE_AFTER_STAMP.with(std::cell::Cell::take));
+        target
+            .sync_parent()
+            .err()
+            .map(|error| {
+                format!(
+                    "the new archive is published, but flushing its folder entry failed: {error}"
+                )
+            })
+            .into_iter()
+            .collect()
     }
 
     pub(in crate::archive) fn published_identity(&self, identity: &Handle) -> Option<Handle> {
@@ -2453,6 +2468,16 @@ thread_local! {
     static REPLACE_FAILURE: std::cell::Cell<Option<io::ErrorKind>> =
         const { std::cell::Cell::new(None) };
     static LINK_REPLY_LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static PAUSE_AFTER_STAMP: std::cell::Cell<std::time::Duration> =
+        const { std::cell::Cell::new(std::time::Duration::ZERO) };
+}
+
+/// Wait `pause` after the next publication on this thread stamps the file,
+/// so that whatever the save closes after the stamp falls in a later tick
+/// of the system clock and would show in the file's times.
+#[cfg(test)]
+pub(in crate::archive) fn pause_after_next_publication_stamp(pause: std::time::Duration) {
+    PAUSE_AFTER_STAMP.with(|cell| cell.set(pause));
 }
 
 #[cfg(test)]
