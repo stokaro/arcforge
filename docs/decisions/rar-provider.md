@@ -27,9 +27,9 @@ The options were:
 
 ## Decision
 
-ArcForge adopts rars for all four operations, through its own copy in
-[`vendor/rars`](../../vendor/rars), and keeps the external `rar` program as
-an optional, versioned fallback. Each operation is decided separately.
+ArcForge adopts rars for all four operations, through its own build on the
+[`arcforge` branch of stokaro/rars](https://github.com/stokaro/rars/tree/arcforge),
+and keeps the external `rar` program as an optional, versioned fallback. Each operation is decided separately.
 
 ### Reading: adopt
 
@@ -82,7 +82,7 @@ drops it when it updates the archive.
 - **A smaller path is offered separately.** rars's own ladder
   (`CompressionTuning::Rars`) packs 3 to 5 percent smaller than RAR at the
   same level, at 3.4 to 5.9 times RAR's CPU time. Upstream dropped it
-  (bc9c9009) and ArcForge's copy keeps it. ArcForge offers its level 5 for
+  (bc9c9009) and ArcForge's build keeps it. ArcForge offers its level 5 for
   RAR 5 as "Smallest (slower than RAR)" after RAR's five levels, which stay
   the default: in New Archive and as `create --level smallest` in the CLI.
   Against RAR 6.24 at `-m5` it packs 4.3 to 4.5 percent smaller at 6 to 9
@@ -106,7 +106,7 @@ drops it when it updates the archive.
   4224 MiB, its writer asks for 72 GiB of working memory, where official
   RAR uses 10.2 GiB. Stock rars also declared the requested dictionary for
   small input, which RAR fits down, so RAR and UnRAR refused such an
-  archive without `-md`. ArcForge's copy fits it as RAR does and writes a
+  archive without `-md`. ArcForge's build fits it as RAR does and writes a
   v50 member up to 4 GiB (#443). ArcForge could offer the target once rars
   writes a real archive over 4 GiB within about RAR's memory (2.5 times the
   dictionary at 4224 MiB) and UnRAR 7.23 tests the result.
@@ -117,7 +117,7 @@ on a quiet machine. Since #403 they take 0.73 to 1.17 times its wall time
 and 0.90 to 1.17 times its CPU time, except non-solid level 3, which uses
 1.25 to 1.36 times its CPU time.
 
-### Editing: adopt, through ArcForge's copy
+### Editing: adopt, through ArcForge's build
 
 rars rewrites an archive with members renamed or deleted. Its rewrite
 builder keeps every member's properties and the archive's settings, and the
@@ -152,7 +152,7 @@ packed size, method and dictionary; see
 [Editing RAR archives](../zip-browser.md#editing-rar-archives).
 
 rars refuses to rewrite an archive behind a self-extractor program, which
-its writer does not write again. ArcForge leaves that check in its copy
+its writer does not write again. ArcForge leaves that check in its build
 (#423). It hands rars a view of the file that starts where the archive
 starts, so rars reads and rewrites the archive alone, and the save copies the
 program in front of the new archive byte for byte. The read-back checks the
@@ -174,7 +174,7 @@ files. From RAR 5 recovery volumes it finds damaged and missing volumes by
 itself, skips a damaged recovery volume and rebuilds every volume byte for
 byte, as RAR's `rc` does, for sets from RAR 7.23 and from rars. Stock rars
 needed the caller's help with RAR 3 recovery volumes (RAR 4 sets) and
-trusted every file it was given. ArcForge's copy reads each recovery
+trusted every file it was given. ArcForge's build reads each recovery
 volume's trailer, leaves out one that fails its CRC32, rebuilds a volume
 whose end block's CRC32 does not match, and checks every volume it rebuilds
 (#442), so a RAR 6.24 set is rebuilt byte for byte as RAR's `rc` does. RAR
@@ -195,18 +195,21 @@ report names the program's path and version, and the evaluation records the
 version it covers (RAR 7.23).
 ArcForge does not bundle RAR.
 
-### ArcForge's copy of rars
+### ArcForge's build of rars
 
-ArcForge keeps the crate in `vendor/rars` so it can fix what blocks it
-without waiting for a release. The copy is upstream `master` at a recorded
-revision with ArcForge's modifications on top, one commit each. ArcForge
-pulls upstream changes in periodically and keeps its own modifications on
-top; fixes upstream may want can be offered there, and paths upstream
-removed on purpose stay ArcForge only. The owner decides what is offered.
-The [inventory](../reference/rars.md) lists every modification with its
-tests and upstream status, and `cargo xtask rars-sync` checks that the copy
-differs from the recorded revision only in the files those modifications
-list ([syncing with upstream](../reference/rars.md#syncing-with-upstream)).
+ArcForge takes the crate from the `arcforge` branch of its fork,
+stokaro/rars, as a Git dependency pinned to one commit, so it can fix what
+blocks it without waiting for a release. The branch is upstream `master`
+with ArcForge's modifications on top, one commit each, and is rebased onto
+upstream periodically; fixes upstream may want can be offered there, and
+paths upstream removed on purpose stay ArcForge only. The owner decides what
+is offered. The branch's `ARCFORGE.md` records the policy and the steps of a
+sync, and its CI runs rars's tests on ArcForge's six targets. The
+[inventory](../reference/rars.md) lists every modification with its fork
+commit, tests and upstream status, and `cargo xtask rars-pin` checks that
+the pin is on the branch and that the inventory names it and its upstream
+base ([syncing with upstream](../reference/rars.md#syncing-with-upstream)).
+Until 4 December 2026 ArcForge kept a copy of the crate in `vendor/rars`.
 Where upstream replaced a modification, ArcForge takes upstream's version
 when it is at least as good and keeps its own only when it is measurably
 better. ArcForge's changes follow rars's own rules: no UnRAR or 7-Zip RAR
@@ -231,8 +234,8 @@ description, and the bytes official RAR writes.
 
 - RAR reading, creation, editing and repair become native and work on all
   six release targets, without a display server and without official RAR.
-- ArcForge maintains a copy of rars on top of upstream `master` and pulls
-  upstream changes in periodically.
+- ArcForge maintains a branch of rars on top of upstream `master` in its
+  fork and rebases it onto upstream periodically.
 - `rars` is a product dependency since the provider landed
   (`crates/core/src/archive/rar`), and its notices ship with ArcForge.
 - The format support records list RAR reading, testing, extraction and
@@ -260,18 +263,18 @@ Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
 - #406: read less of the archive to list it.
 - #448, done: a save copies the packed data of the files a non-solid archive
   keeps, so a delete or rename does not pack every file again.
-- #441, fixed in ArcForge's copy: `extract_volumes_with_links` did not
+- #441, fixed in ArcForge's build: `extract_volumes_with_links` did not
   check RAR 5 volume numbers, so a missing volume showed as a decoding error
   instead of "volume is out of order", which `test_volumes_with_options`
   reports. It now checks the whole set before decoding. Upstream has since
-  added the check to its generic entry points; the copy keeps it in the
-  typed ones.
-- #442, fixed in ArcForge's copy: `repair_rev3_volumes_to` returned
+  added the check to its generic entry points; ArcForge's build keeps it in
+  the typed ones.
+- #442, fixed in ArcForge's build: `repair_rev3_volumes_to` returned
   success with wrong volumes when it was given whole RAR 3 recovery
   volumes, a damaged recovery volume or a damaged data volume, since rars
   had no parser for the RAR 3 recovery volume trailer. It now parses and
   checks the trailer and the volumes' own CRC32s.
-- #443, fixed in ArcForge's copy: the RAR 7 writer declared a named
+- #443, fixed in ArcForge's build: the RAR 7 writer declared a named
   dictionary for any input, so a small file written with 4224 MiB needed
   `-md` in RAR and UnRAR. It now fits the dictionary to the input and
   writes a v50 member up to 4 GiB, as RAR does.

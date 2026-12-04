@@ -1,79 +1,72 @@
-# rars: ArcForge's copy
+# rars: ArcForge's build
 
-ArcForge carries the [rars](https://github.com/bitplane/rars) crate in
-[`vendor/rars`](../../vendor/rars) so it can fix what blocks ArcForge without
-waiting for a release. ArcForge pulls upstream changes in periodically and
-keeps its own modifications on top; fixes upstream may want can be offered
-there, and paths upstream removed on purpose stay ArcForge only.
+ArcForge takes the [rars](https://github.com/bitplane/rars) crate from the
+[`arcforge` branch of stokaro/rars](https://github.com/stokaro/rars/tree/arcforge),
+a fork that carries ArcForge's modifications on top of upstream `master`, one
+commit each. The root `Cargo.toml` names it as a Git dependency pinned to one
+commit of that branch, and `Cargo.lock` records the commit. ArcForge can fix
+what blocks it there without waiting for an upstream release, and pulls
+upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Crate | `rars` from upstream `master`, packaged with `cargo package` as crates.io would publish it; its manifest says 0.13.2, and the copy builds as `0.13.2+arcforge` |
-| Upstream revision | [`52490c6cd225685a533112903c174c338fc0d839`](https://github.com/bitplane/rars/tree/52490c6cd225685a533112903c174c338fc0d839/crates/rars), 3 December 2026 (the merge of bitplane/rars#1043), path `crates/rars`. [`vendor/rars-upstream.json`](../../vendor/rars-upstream.json) records it |
-| Before | rars 0.13.2 as published on crates.io (upstream `c5fafb98ffe7655494f2e278dab0bb8ffba410ce`), 254 upstream commits earlier |
-| License | Apache-2.0, full text in [`vendor/rars/COPYING`](../../vendor/rars/COPYING) |
-| Fixture licenses | [`vendor/rars/tests/fixtures/LICENSES.md`](../../vendor/rars/tests/fixtures/LICENSES.md) |
-| Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval` through `[patch.crates-io]` |
+| Pinned commit | [`e220217e74c090dc3d7973187d58cd38fffe6b21`](https://github.com/stokaro/rars/commit/e220217e74c090dc3d7973187d58cd38fffe6b21) on the `arcforge` branch of stokaro/rars; the crate builds as `0.13.2+arcforge` |
+| Upstream base | [`24db4147db17ed67229085894f47ad50c26badd0`](https://github.com/bitplane/rars/commit/24db4147db17ed67229085894f47ad50c26badd0), 4 December 2026 (the merge of bitplane/rars#1069), upstream `master` |
+| Before | `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
+| Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
+| Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
 
-The root workspace excludes the directory; build and test it from its own
-directory:
-
-```sh
-cd vendor/rars
-cargo test --locked --config 'profile.dev.package."*".opt-level=3' \
-  --config 'profile.dev.package.rars.opt-level=1'
-```
-
-The two `--config` flags stand in for the profile settings of the upstream
-workspace, which a packaged crate does not carry. Without them the crypto
-tests run unoptimized and take very long.
+The branch's [`ARCFORGE.md`](https://github.com/stokaro/rars/blob/arcforge/ARCFORGE.md)
+explains the branch, its policy and the steps of a sync. Its CI runs
+upstream's checks and rars's library tests on each of ArcForge's six targets;
+ArcForge's own CI runs ArcForge's RAR tests, with official UnRAR where RARLAB
+publishes a build (see [development](../development.md#official-unrar-in-ci)).
 
 ## Syncing with upstream
 
-The history of `vendor/rars` is one commit that replaces the directory with
-the upstream crate at the recorded revision, packaged and unpacked
-unchanged, followed by one commit for each modification below, in the order
-listed. `git diff <that commit> -- vendor/rars` shows every ArcForge change,
-and `git log` on the directory shows one modification at a time.
-`.gitattributes` keeps the directory byte-identical, CRLF fixtures included.
+A sync rebases the `arcforge` branch onto the new upstream `master`, as
+`ARCFORGE.md` describes, and ends in ArcForge:
 
-[`vendor/rars-upstream.json`](../../vendor/rars-upstream.json) is the one
-place that records the upstream URL, revision and crate path. It also lists
-each modification under the title of its section here, with its commit and
-the files it changes. `cargo xtask rars-sync` packages the recorded
-revision with `cargo package` and compares it with `vendor/rars`, file by
-file. It fails on a file that differs, was added or was removed without a
-modification that lists it, on a listed file that is the same as
-upstream's, and when this page does not name the revision or its
-modification sections are not the listed ones in the same order. It needs
-Git and network access to fetch the revision and the crates.io index, so it
-is not part of `cargo xtask check`; `--directory DIR` takes a clean checkout
-of the revision instead of fetching one.
-
-To move to a newer upstream revision:
-
-1. In a clean clone of upstream at the new revision, run
-   `cargo package --no-verify -p rars` and unpack
-   `target/package/rars-<version>.crate`.
-2. Replace `vendor/rars` with the unpacked tree in one commit, and record
-   the revision in `vendor/rars-upstream.json`.
-3. Take each modification in order. If upstream merged it, or replaced it
-   with something at least as good, move it to
+1. Set `rev` of the `rars` dependency in the root `Cargo.toml` and in
+   `research/rars-eval/Cargo.toml` to the new head of the branch, and run
+   `cargo update -p rars` for both lockfiles.
+2. Update this page: the pinned commit, the upstream base, and the fork
+   commit of each modification below. A modification upstream merged, or
+   replaced with something at least as good, moves to
    [Retired modifications](#retired-modifications) with the upstream commit.
    Keep ArcForge's version over upstream's only when it is measurably
-   better, and say why here. Otherwise apply it again as its own commit.
-4. Update the file lists in `vendor/rars-upstream.json`, then run
-   `cargo xtask rars-sync`, the crate's tests above and ArcForge's own
-   checks.
+   better, and say why here.
+3. Regenerate the dependency license snapshot (`cargo fetch --locked && python3
+   scripts/update_dependency_licenses.py`, then `cargo xtask notices`), and
+   copy any fixture ArcForge's tests newly use into `tests/fixtures/rars`.
+4. Run `cargo xtask rars-pin`, `cargo xtask check`, and the RAR tests with
+   `ARCFORGE_UNRAR` set to official UnRAR.
 
-The packaged manifest lists its test targets one by one, so a modification
-that adds a test file also registers it in `Cargo.toml`.
+`cargo xtask rars-pin` checks that both manifests pin the same commit of the
+fork, that both lockfiles resolve it, that the commit is on the `arcforge`
+branch, and that this page names the commit and the upstream base it finds
+with `git merge-base`. It fetches the two branches, so it needs Git and
+network access and is not part of `cargo xtask check`; `--directory DIR`
+reads them from a clone of the fork set up as `ARCFORGE.md` describes.
 
 Each entry gives its upstream status as one of: merged upstream (with the
 pull request or commit); superseded by upstream's own version; ArcForge
 only, where upstream removed the path on purpose (with the commit); or not
 offered yet. ArcForge sends nothing upstream on its own; the owner decides
 what to offer.
+
+The move from `vendor/rars` at `52490c6c` to the fork dropped no
+modification: the 46 upstream commits since then change rars's own
+extraction to a directory (Unix modes, directory modes less the umask, RAR 5
+backslashes kept for other hosts, names marked with U+FFFE, link targets),
+the `unrars` program, and the tests and CI. ArcForge uses none of those
+paths: errors, limits, cancellation, passwords, the volume APIs, rewriting
+and the packed-data copy are as they were. Two upstream tests assumed
+upstream's behavior where a modification changes it on purpose and were
+adapted in that modification's commit, and upstream's integration tests now
+build as one binary, so each test file a modification adds is a module of
+`tests/integration.rs`.
 
 The move from 0.13.2 to `52490c6c` dropped three modifications upstream
 merged or replaced and kept the rest. Upstream's own work in those 254
@@ -89,29 +82,36 @@ commits that changes what ArcForge sees:
   covers most of #441.
 - `ArchiveReadOptions::with_salvage` reads past damage and delivers what
   decodes before it.
-- bc9c9009 made the rar-like levels the only ladder; see
+- bc9c9009 made the rar-like levels the only ladder and the default; see
   [Keep rars's own ladder](#keep-rarss-own-ladder).
 
 ## Modifications
 
+In the Files and Tests lines, paths are in `crates/rars` of the branch
+unless they name another directory.
+
 ### Producer record names ArcForge
 
 Every archive rars writes carries a small `RARS` service record naming its
-producer, `rars/<version>`. The copy's version is `0.13.2+arcforge`, so
+producer, `rars/<version>`. The branch's version is `0.13.2+arcforge`, so
 ArcForge's archives say `rars/0.13.2+arcforge`. The record keeps rars's
 format, so stock rars still recognizes it and can edit those archives. Its
 skip-if-unknown flag now uses the named constant (`src/rar50/producer.rs`).
 
-- Files: `Cargo.toml` and `Cargo.lock` (the version), `src/rar50/producer.rs`
-  (the named constant), the golden files and two tests below.
+- Files: `crates/rars/Cargo.toml` and the lockfiles (the version),
+  `src/rar50/producer.rs` (the named constant), the golden files and three
+  tests below.
 - Tests: the existing `producer_marker*` tests, which build the expected
   record from the package version. The record is 9 bytes longer in every
   format, so the golden archives in `tests/fixtures/golden` were regenerated
-  with `RARS_BLESS_GOLDEN=1`, and two tests that fix volume sizes in bytes
-  were adjusted: `tests/extraction_links.rs` (141 to 150, the same split)
-  and `tests/legacy_compressed_volumes.rs` (the last volume, 1610 to 1637).
+  with `RARS_BLESS_GOLDEN=1`, and three tests that depend on volume sizes in
+  bytes were adjusted: `tests/extraction_links.rs` (141 to 150, the same
+  split), `tests/legacy_compressed_volumes.rs` (the last volume, 1610 to
+  1637), and the partial volume set fixture of `crates/rars-cli/tests/cli.rs`,
+  which now ends with a file larger than a volume: with 9 more bytes in each
+  of ten RAR 2.9 volumes, its last volume held only whole members.
 - Issue: #401.
-- Commit: "Name ArcForge's build in the rars producer record".
+- Fork commit: [`1f4f4096`](https://github.com/stokaro/rars/commit/1f4f409655df59833c4a9edbb851676b05f5bf7d), "producer: Name ArcForge's build in the producer record".
 - Upstream: ArcForge only; the version suffix is ArcForge's own.
 
 ### Keep rars's own ladder
@@ -124,10 +124,14 @@ a `RarLike` ladder next to it (#399), which upstream merged
 ladder and removed the old one (bc9c9009, "rar50: Make the rar-like levels
 the only ladder").
 
-The copy keeps the old ladder as `CompressionTuning::Rars`, with the API it
-had: `Builder::compression_tuning`, `WriterOptions::tuning`, and the
-default `RarLike`. ArcForge's "Smallest (slower than RAR)" choice packs RAR
-5 at level 5 with it. Levels 3 to 5 search 32, 128 and 128 candidates with
+The branch keeps the old ladder as `CompressionTuning::Rars`, with the API
+it had: `Builder::compression_tuning` and `WriterOptions::tuning`. The
+default is not the one rars 0.13.2 had: there the old ladder was the only
+one, and since bc9c9009 upstream's default is `RarLike`, which the branch
+keeps. A caller that names no tuning gets the rar-like levels, so ArcForge
+names one wherever the ladder matters: "Smallest (slower than RAR)" packs
+RAR 5 at level 5 with `Rars`, and the evaluation harness names its tuning
+for every archive whose size or time it records. Levels 3 to 5 search 32, 128 and 128 candidates with
 nice lengths of 64, 256 and 512 and 2, 3 and 5 passes, fit their
 dictionaries up to 4, 8 and 16 MiB, never give up a tree descent early, and
 choose filters by trial encodes. Levels 0 to 2 and the older formats are
@@ -138,7 +142,7 @@ of [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5).
   `src/builder.rs` (`Builder::compression_tuning`), `src/rar50/write/mod.rs`
   (`WriterOptions::tuning`), `src/rar50/write/filter_policy.rs` (the
   settings and dictionary caps per tuning), `src/rar50/extract.rs` (test
-  constructors), `Cargo.toml` (the test target).
+  constructors), `tests/integration.rs` (the test module).
 - Tests: `tests/builder_tuning.rs`.
   `the_rars_ladder_writes_what_it_wrote_before_the_move_to_upstream` writes
   RAR 5 and RAR 7 archives at levels 3 to 5, solid and not, and compares
@@ -146,7 +150,7 @@ of [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5).
   (rars 0.13.2) wrote. Round trips at every level in both tunings, and
   older formats that ignore the tuning.
 - Issue: #399.
-- Commit: "Keep rars's own ladder as CompressionTuning::Rars".
+- Fork commit: [`bc6ff45e`](https://github.com/stokaro/rars/commit/bc6ff45ed1c8fefcb299419b43ac4acc39c5e8d4), "write: Keep rars's own ladder as CompressionTuning::Rars".
 - Upstream: ArcForge only, upstream removed this on purpose in bc9c9009.
 
 ### Faster RAR-like levels 3 to 5
@@ -191,7 +195,7 @@ time at about the same sizes:
   it starts on the job's grid of noise cells, so the archive is the same as
   with one run a job.
 
-Upstream's rar-like ladder, which the copy now starts from, searches 8,
+Upstream's rar-like ladder, which the branch starts from, searches 8,
 32 and 128 candidates at levels 3 to 5, with 2, 2 and 5 passes and no
 early give-up. These settings stay on top of it because they are
 measurably faster at the same sizes; see
@@ -228,20 +232,21 @@ times RAR's CPU time over four runs, short of #403's target of 1.2; see the
   failed on the assertion above before the single-pass parse grew with
   `grow_exact`.
 - Issue: #403.
-- Commit: "Bring the RAR-like levels 3 to 5 close to RAR's time".
+- Fork commit: [`c32b6b02`](https://github.com/stokaro/rars/commit/c32b6b022de777d1bba7d8942a9d2fda4d0db69f), "write: Bring the rar-like levels 3 to 5 close to rar's time".
 - Upstream: not offered yet.
 
 #### Upstream's levels and these
 
 The benchmark set of the
 [evaluation](../verification/rars-evaluation.md#benchmarks) (71.2 MB) packed as
-RAR 5 by upstream at `52490c6c` and by the copy, with each one's default
+RAR 5 by upstream at `52490c6c` and by ArcForge's build (then the copy in
+`vendor/rars`, with the same code as the branch), with each one's default
 tuning, on the Apple M3 Pro of the evaluation, shared with other work (load
 average 13 to 17 on 11 cores), on 4 December 2026. Medians of three runs; CPU
 is user plus system time. RAR 6.24 for macOS, from the evaluation's benchmark
 run the same hour, for comparison.
 
-| Level | Upstream | The copy | RAR 6.24 |
+| Level | Upstream | ArcForge | RAR 6.24 |
 | --- | --- | --- | --- |
 | 3 | 5.02 s, 28.9 s CPU, 36,828,087 B | 1.64 s, 11.6 s CPU, 37,672,544 B | 1.28 s, 6.5 s CPU, 37,534,170 B |
 | 4 | 9.75 s, 64.2 s CPU, 35,614,135 B | 2.81 s, 20.3 s CPU, 36,877,655 B | 1.58 s, 8.9 s CPU, 37,223,116 B |
@@ -250,12 +255,12 @@ run the same hour, for comparison.
 
 Upstream's levels pack 2 to 5 percent smaller than RAR 6.24 and take 4.3
 to 8.6 times its CPU time; at levels 4 and 5 they come close to the old
-ladder in size and time. The copy's levels stay within 1.2 percent of RAR's
+ladder in size and time. ArcForge's levels stay within 1.2 percent of RAR's
 size and take 2.5 to 3.9 times less CPU time than upstream's. On this loaded
 machine they took 1.3 to 2.0 times RAR 6.24's wall time and 1.6 to 2.3
 times its CPU time, more than against RAR 7.23 on the quiet Linux machine
 of #403. Staying close to RAR's time is what the RAR-like levels are for, so
-the copy keeps these settings; Smallest offers the slow, small end.
+the branch keeps these settings; Smallest offers the slow, small end.
 
 ### Observe the application's cancellation flag
 
@@ -270,7 +275,7 @@ already owns instead; storing `true` in it is the same as `cancel()`, and
 - Tests: `crates/core/src/archive/rar/tests.rs::cancellation_stops_a_stream`
   in ArcForge.
 - Issue: #83.
-- Commit: "Let a rars cancellation token observe the caller's flag".
+- Fork commit: [`353724c4`](https://github.com/stokaro/rars/commit/353724c4b347478482b7857cc4cc30a0b419a140), "read_control: Let a cancellation token observe the caller's flag".
 - Upstream: not offered yet.
 
 ### Write into a file the caller publishes
@@ -289,7 +294,7 @@ staging and rename.
   `crates/core/src/archive/rar/tests.rs`, and official UnRAR 6.24 testing and
   extracting archives written in every level, format and solid mode.
 - Issue: #83.
-- Commit: "Let the rars builder write into a file the caller publishes".
+- Fork commit: [`66991c76`](https://github.com/stokaro/rars/commit/66991c7654f86857d8f44a58f065495ea119f0a6), "builder: Write into a file the caller publishes".
 - Upstream: not offered yet.
 
 ### List without reading the members between headers
@@ -333,7 +338,7 @@ earlier would change which archive opens.
   in `tests/reader_source.rs`, which failed before the change (RAR 1.5 read
   524,296 bytes for 32 headers).
 - Issue: #406.
-- Commit: "List RAR archives without reading the members between headers".
+- Fork commit: [`c9d565cd`](https://github.com/stokaro/rars/commit/c9d565cdebc6a2a30bb0a78da932759b95aeeda7), "read: List archives without reading the members between headers".
 - Upstream: not offered yet.
 
 ### Unicode names in RAR 2.9 to 4 archives
@@ -366,7 +371,7 @@ before.
   7.23 for Linux does not join the pair: it lists `😀 smile.txt` as
   `?? smile.txt` and cannot create the file (exit 9). RAR 6.24 for Linux
   writes U+1F600 as U+F600, which no reader can repair, so no coding serves
-  every reader. The copy follows Windows, where the field matters.
+  every reader. The branch follows Windows, where the field matters.
 - Editing: members copied from the source keep their name bytes and their
   field, or lack of one, unchanged. Only a renamed member gets a new name.
 - RAR 1.3, 1.5 and 2.0 have no Unicode name field. The builder writes such
@@ -384,7 +389,8 @@ before.
   `keep_legacy_name_bytes_by_id`, and the volume-size check that refused
   Unicode names in volume output), `src/rewrite_plan.rs` (copied members
   without a field), `src/rar15_40/write/volumes.rs` (the field in volume
-  parts), `src/rar15_40.rs` (a test), `Cargo.toml` (the test target).
+  parts), `src/rar15_40.rs` (a test), `tests/integration.rs` (the test
+  module).
   Upstream's `Member::from_builder_entry` now sets the flag for volume
   parts itself, so that part of the change is gone.
 - Tests: `tests/legacy_unicode_names.rs` (round trips of Cyrillic, CJK, Greek
@@ -400,8 +406,8 @@ before.
   give back those names; see the
   [evaluation](../verification/rars-evaluation.md#writing).
 - Issue: #410.
-- Commit: "Write Unicode names in RAR 2.9 to 4 archives".
-- Upstream: not offered yet; upstream at `52490c6c` still writes these
+- Fork commit: [`2ae88a05`](https://github.com/stokaro/rars/commit/2ae88a05408ff4bf1e7959ff7a9fff8556815d6d), "rar15_40: Write Unicode names in RAR 2.9-4.x archives".
+- Upstream: not offered yet; upstream at `24db4147` still writes these
   names as bytes alone.
 
 ### Refuse a volume set out of order before decoding
@@ -423,7 +429,7 @@ anything. The typed `rar50::extract_volumes_to`,
 `rar50::extract_volumes_to_with_redirections` and
 `rar15_40::extract_volumes_to` still decode the members before a gap and
 fail when the feed reaches it, so with a volume missing they open a member
-first. The copy checks the set in those as well, before they start, with
+first. The branch checks the set in those as well, before they start, with
 upstream's `volume_order::check_set`, made generic over `PlacedVolume`. The
 rules are upstream's: RAR 5 numbers each volume from the start of the set,
 and RAR 1.5 to 4 counts on from the volume before when both record a
@@ -433,7 +439,7 @@ no number, still have nothing to check.
 A review found two more problems, both now fixed for every entry point:
 
 - A RAR 5 first volume records no number, and the order check took it as
-  following any volume. The copy counts it as volume 0, so the first volume
+  following any volume. The branch counts it as volume 0, so the first volume
   given again later is out of order: `[part1, part1, part2]` is refused at
   the second volume rather than the third, and `[part1, part1]` no longer
   passes.
@@ -447,7 +453,7 @@ A review found two more problems, both now fixed for every entry point:
 - Files: `src/volume_order.rs` (`check_set`), `src/volume_extract.rs` (the
   RAR 5 first volume's number), `src/lib.rs` (no check first when
   salvaging), `src/rar50/extract.rs`, `src/rar15_40/extract.rs`,
-  `Cargo.toml` (the test target).
+  `tests/integration.rs` (the test module).
 - Tests: `tests/volume_set_order.rs` copies `htb_multivol` and `solid_multivol`
   (RAR 5) and `rev_newstyle` (RAR 4.20) into a scratch directory, deletes the
   second volume, swaps the second and third, or adds a copy of the second, and
@@ -458,7 +464,7 @@ A review found two more problems, both now fixed for every entry point:
   checks that a salvaging extraction opens the split member, delivers the bytes
   before the gap and reports it.
 - Issue: #441.
-- Commit: "Refuse a typed RAR volume set out of order before decoding".
+- Fork commit: [`18d3fb1a`](https://github.com/stokaro/rars/commit/18d3fb1a43eda5ceec4eff2642fe7afc8e2ac738), "volumes: Refuse a typed volume set out of order before decoding".
 - Upstream: not offered yet. Upstream's feed and generic checks superseded
   the rest of the change the copy of 0.13.2 carried.
 
@@ -530,8 +536,11 @@ so nothing is copied from them, and no UnRAR source was read.
   checks, moved out of `src/rar15_40.rs`), `src/rar15_40.rs` (the module,
   and two unit tests on the new API), `src/recovery/rar3/implementation.rs`
   (`reconstruct_missing_data_volumes`), the `rev_header_encrypted` set in
-  `tests/fixtures/rar15_40/encrypted` with its README row, `Cargo.toml` (the
-  test target).
+  `tests/fixtures/rar15_40/encrypted` with its README row,
+  `tests/integration.rs` (the test module); in `crates/rars-cli`,
+  `src/repair.rs` and `src/volumes.rs`, which build `Rev3Volume`s for
+  `rars repair`; the `rar3_recovery` fuzz target; and the reader-consumer
+  test that calls the repair.
 - Tests: `tests/rev3_volumes.rs`, on the RAR 4.20 and RAR 3.00 sets in
   `tests/fixtures/rar15_40/rar300`, damaged at test time: the trailer and its
   CRC32; a deleted volume, the short last one included, rebuilt byte for byte
@@ -557,7 +566,7 @@ so nothing is copied from them, and no UnRAR source was read.
   committed sets: the two older ones and a small RAR 6.24 set with
   encrypted headers made for these tests.
 - Issue: #442.
-- Commit: "Check RAR 3 recovery volumes before rebuilding from them".
+- Fork commit: [`60659d04`](https://github.com/stokaro/rars/commit/60659d047987c43d8f08b523c12d941706114118), "rar15_40: Check RAR 3 recovery volumes before rebuilding from them".
 - Upstream: not offered yet.
 
 ### Fit a named RAR 7 dictionary to the input
@@ -591,7 +600,7 @@ members now come out as v50 members, which UnRAR 6 reads too.
 - Files: `src/rar50/write/filter_policy.rs` (`dictionary_size_for_options`,
   `named_rar7_dictionary_size`), `src/rar50/write/mod.rs` (a unit test),
   `src/rar50/independent_history_tests.rs` and `tests/rewrite_settings.rs`
-  (more data, below), `Cargo.toml` (the test target).
+  (more data, below), `tests/integration.rs` (the test module).
 - Tests: `tests/rar7_dictionary_fit.rs`: a 64 KiB file with 4224 MiB named
   declares at most what the RAR 5 path picks (128 KiB, v50) and decodes;
   before the change it declared 4429185024 bytes. The window reaches the
@@ -601,21 +610,22 @@ members now come out as v50 members, which UnRAR 6 reads too.
   unit test in `src/rar50/write/mod.rs` covers sizes below 4 GiB, data of
   exactly 4 GiB and data past it. The tests that write v70 members with 192 KiB
   (`writer_uses_rar7_dictionary_fields_when_size_needs_v1_encoding`, the
-  RAR 7 case of `src/rar50/independent_history_tests.rs` and
+  RAR 7 case of `src/rar50/independent_history_tests.rs`,
   `preserving_builder_keeps_rar7_compression_version` in
-  `tests/rewrite_settings.rs`) now give them more than 128 KiB of data.
+  `tests/rewrite_settings.rs`, and `accepts_rar70_v1_dictionary_size` in
+  `crates/rars-cli/tests/cli.rs`) now give them more than 128 KiB of data.
 - Evaluation: on macOS arm64 the evaluation harness's `dict-create`
   operation wrote the 64 KiB file with 4224 MiB named. Before the change
   UnRAR 6.24 listed it as `-md=4096M` and `t` failed with "Unknown method"
   (exit code 2); after it, `lta` shows `RAR 5.0(v50) -m3 -md=128K`, `t`
   passes, and `x` gives back the file. UnRAR 7.23 was not run on it.
 - Issue: #443.
-- Commit: "Fit a named RAR 7 dictionary to the input".
+- Fork commit: [`5ea8153c`](https://github.com/stokaro/rars/commit/5ea8153c1608d7247549e65e0b63f563c0f324a8), "rar50: Fit a named RAR 7 dictionary to the input".
 - Upstream: not offered yet.
 
 ## Retired modifications
 
-These were part of the copy of 0.13.2 and are no longer applied.
+These were part of ArcForge's copy of 0.13.2 and are no longer applied.
 
 ### Edit archives that RAR for Unix wrote
 
@@ -637,7 +647,7 @@ directory or an empty file came first, which libarchive refuses (#400).
 `CompressionTuning::RarLike` (#399).
 
 - Upstream: merged upstream, bitplane/rars#1001 (857576c7); bc9c9009 then
-  made it the only ladder, and the copy keeps the old one as
+  made it the only ladder, and the branch keeps the old one as
   [Keep rars's own ladder](#keep-rarss-own-ladder).
 
 ### Keep the host of RAR 1.5 to 4 members a rewrite copies
@@ -647,6 +657,6 @@ MS-DOS, so a save changed the host of members made on Windows (#83).
 
 - Upstream: superseded by upstream's own version, 0f084f5e ("rewrite: Keep
   each legacy member's host when preserving"). It keeps the host on the
-  paths ArcForge uses, the packed-data copy of #448 included, so the copy
+  paths ArcForge uses, the packed-data copy of #448 included, so the branch
   takes upstream's. ArcForge's RAR edit tests still compare each member's
   host after a save of RAR 2.50, 3.00 and 4.20 archives made on Windows.

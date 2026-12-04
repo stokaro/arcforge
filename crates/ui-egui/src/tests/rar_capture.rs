@@ -164,14 +164,14 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     let sfx_bytes = [sfx_stub(), field_notes].concat();
     fs::write(&sfx, &sfx_bytes).unwrap();
     fs::copy(
-        root.join("vendor/rars/tests/fixtures/rar50/header_encrypted.rar"),
+        root.join("tests/fixtures/rars/rar50/header_encrypted.rar"),
         directory.join("locked.rar"),
     )
     .unwrap();
     // The existing file scene 76's Save As would replace.
     let review_target = directory.join("Field Notes copy.rar");
     fs::copy(
-        root.join("vendor/rars/tests/fixtures/rar50/multifile.rar"),
+        root.join("tests/fixtures/rars/rar50/multifile.rar"),
         &review_target,
     )
     .unwrap();

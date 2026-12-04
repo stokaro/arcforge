@@ -276,7 +276,7 @@ fn links_hard_links_and_copies_extract_under_the_link_rules() {
     let path = fixture.0.join("links.rar");
     fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../vendor/rars/tests/fixtures/rar50/flat_links.rar"),
+            .join("../../tests/fixtures/rars/rar50/flat_links.rar"),
         &path,
     )
     .unwrap();
@@ -520,7 +520,7 @@ fn an_encrypted_rar_archive_is_not_edited() {
     fs::copy(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../vendor/rars/tests/fixtures/rar50/password_aes.rar"
+            "/../../tests/fixtures/rars/rar50/password_aes.rar"
         ),
         &path,
     )

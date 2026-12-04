@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/eframe", "vendor/pdfcraft-renderer/*", "vendor/rars"]
+exclude = ["vendor/eframe", "vendor/pdfcraft-renderer/*"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -55,8 +55,10 @@ unicode-normalization = "=0.1.26"
 skrifa = { version = "=0.44.0", default-features = false, features = ["std"] }
 # The system time zone for MS-DOS times, which are local times.
 jiff = { version = "=1.0.3", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
-# RAR 1.3 to 7 (#5, #83): ArcForge's copy of rars, see docs/reference/rars.md.
-rars = { path = "vendor/rars" }
+# RAR 1.3 to 7 (#5, #83): the arcforge branch of ArcForge's fork of rars. See
+# docs/reference/rars.md before changing the commit; `cargo xtask rars-pin`
+# checks it against the branch.
+rars = { git = "https://github.com/stokaro/rars", rev = "e220217e74c090dc3d7973187d58cd38fffe6b21" }
 # Overwrites archive passwords with zeros when they are dropped (#49). Already
 # in the graph through rars, which uses it for its own keys.
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }

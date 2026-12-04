@@ -20,7 +20,7 @@ fn vendored(name: &str, fixture: &Fixture) -> PathBuf {
         .join(Path::new(name).file_name().expect("a fixture file name"));
     fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../vendor/rars/tests/fixtures")
+            .join("../../tests/fixtures/rars")
             .join(name),
         &path,
     )

@@ -1,6 +1,6 @@
 //! RAR provider tests against archives that official RAR and other tools
-//! wrote, from rars's fixture set (`vendor/rars/tests/fixtures`, see its
-//! `LICENSES.md`). The expected SHA-256 digests come from the official
+//! wrote, from rars's fixture set (copied to `tests/fixtures/rars`, see its
+//! `README.md`). The expected SHA-256 digests come from the official
 //! UnRAR 6.24 (`unrar p`), not from rars.
 
 use std::collections::BTreeSet;
@@ -25,7 +25,7 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../vendor/rars/tests/fixtures")
+        .join("../../tests/fixtures/rars")
         .join(name)
 }
 

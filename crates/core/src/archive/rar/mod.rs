@@ -72,7 +72,8 @@ use super::{
 
 /// The provider ID in descriptors and support records.
 pub const RAR_PROVIDER: &str = "rars";
-/// The version of ArcForge's copy, as `vendor/rars/Cargo.toml` declares it.
+/// The version of the rars build ArcForge pins, from the `arcforge` branch
+/// of stokaro/rars, as its `crates/rars/Cargo.toml` declares it.
 pub const RARS_VERSION: &str = "0.13.2+arcforge";
 /// The format ID in descriptors and support records.
 pub const RAR_FORMAT: &str = "rar";
@@ -259,7 +260,8 @@ fn locate(
 /// headers carry checksums, so a constant does not pass for an archive.
 /// RAR 1.3 headers carry none, so a RAR 1.3 signature counts only after a
 /// program that RAR 1.4 marked as its self-extractor, with "RSFX" at offset
-/// 28 (see `vendor/rars/tests/fixtures/LICENSES.md`).
+/// 28 (see `tests/fixtures/LICENSES.md` in rars, which keeps such an
+/// archive, `rar13/SFXSRC.EXE`).
 ///
 /// A RAR 4 main header is short and its checksum only 16 bits, so a program
 /// may hold one by chance or as a template. After a program, an archive

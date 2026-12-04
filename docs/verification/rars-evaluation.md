@@ -6,26 +6,32 @@ against official RAR, UnRAR and libarchive: reading, writing, editing,
 repair, dictionaries over 4 GiB, recovery volumes, faults, resource limits,
 cancellation, random access and speed.
 
-The candidate is rars from upstream `master` at `52490c6c` with ArcForge's
-modifications, built from [`vendor/rars`](../../vendor/rars). The
-[rars inventory](../reference/rars.md) lists the modifications; the stock
-0.13.2 results are kept for comparison in
+The candidate is rars as ArcForge builds it: the `arcforge` branch of
+[stokaro/rars](https://github.com/stokaro/rars/tree/arcforge), upstream
+`master` with ArcForge's modifications, at the commit the product pins. The
+[rars inventory](../reference/rars.md) names the commit and lists the
+modifications; the stock 0.13.2 results are kept for comparison in
 `research/rars-eval/results/stock-0.13.2/`.
 
-Most results here were recorded with ArcForge's copy of rars 0.13.2,
-before the copy moved to upstream `master` on 4 December 2026. Sections
-measured again after the move say so. After the move,
+Most results here were recorded with ArcForge's copy of rars 0.13.2, in
+`vendor/rars`, before the copy moved to upstream `master` (`52490c6c`) on
+4 December 2026; the move from that copy to the fork's branch, the same day,
+changed none of the library code these checks use. Sections measured again
+after the move say so. After the move,
 `run --check results/summary.json` with official RAR and UnRAR turned off
 (`RAR= UNRAR=`) reproduced all 369 recorded results the machine produced
 without them on macOS arm64, among them reading, editing, faults, limits,
-cancellation and random access. The checks that need RAR 7.23 or UnRAR
-7.23 were not run again.
+cancellation and random access, and did so again with the fork's branch at
+the pinned commit. The checks that need RAR 7.23 or UnRAR 7.23 were not run
+again.
 
 ## How to reproduce
 
 The harness is a standalone crate, `research/rars-eval`, outside the product
-workspace. It uses rars through `[patch.crates-io]`, so the product's
-dependency graph does not change until the adapter (#83) adopts it.
+workspace. Its manifest pins the same rars commit as the product's, which
+`cargo xtask rars-pin` checks. The harness names a compression tuning
+wherever it records a size or a time, since the default tuning changed from
+rars's own ladder in 0.13.2 to the rar-like one.
 
 ```sh
 cd research/rars-eval
@@ -695,12 +701,16 @@ and 4.9 times its CPU time. UnRAR 6.24 tests all six archives.
 ## CI evidence
 
 The `RAR provider evaluation` workflow builds the harness on the six release
-targets, fetches the corpus and runs `run --check results/summary.json`. The
+targets, fetches the corpus and runs `run --check results/summary.json`. It
+runs when started by hand (`workflow_dispatch`), for example after a change
+of the rars pin; until 4 December 2026 it also ran on every pull request
+that changed `vendor/rars` or the harness. rars's own tests now run on the
+same six targets in the CI of the `arcforge` branch of stokaro/rars, and
+ArcForge's RAR tests run in ArcForge's CI with official UnRAR. The
 fetched corpus is cached per runner OS under a key made from
 `corpus/cases.json`, and `fetch` checks every restored file like a downloaded
-one, so a run with a warm cache makes no corpus requests. A PR's later runs
-and reruns use the cache its first run saved; a `workflow_dispatch` run on
-`main` saves one that every PR can use. The fetch step has a 10-minute
+one, so a run with a warm cache makes no corpus requests. A run on `main`
+saves a cache that runs on other branches can use. The fetch step has a 10-minute
 timeout, well inside the job's 40 minutes. On
 Linux x86-64 it installs official RAR and UnRAR 7.23 for Linux from
 rarlab.com, pinned by SHA-256, and 7-Zip and bsdtar from Ubuntu's archive,
@@ -715,4 +725,4 @@ with the recorded summary. On the Windows targets a second step runs the
 [Writing](#writing)); its report is uploaded under `names-windows/`.
 `workflow_dispatch` with `bench` runs the benchmarks on Linux x86-64.
 
-The PR records the run for its final commit.
+A PR that changes the pin or the harness records a run for its final commit.

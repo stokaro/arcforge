@@ -287,7 +287,7 @@ fn a_rar_1_3_archive_after_a_program_opens_only_with_the_rar_1_4_marker() {
     let plain = open(&fixture("rar13/README.RAR")).unwrap();
     // RAR 1.3 headers carry no checksum, so its four-byte signature alone
     // could be anything in a program. RAR 1.4 marks its self-extractor with
-    // "RSFX" at offset 28 (see vendor/rars/tests/fixtures/LICENSES.md).
+    // "RSFX" at offset 28 (see tests/fixtures/LICENSES.md in rars).
     let mut marked = program(Stub::Windows, 6_491);
     marked[28..32].copy_from_slice(b"RSFX");
     marked.extend_from_slice(&archive);

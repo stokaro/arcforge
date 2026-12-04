@@ -1,7 +1,7 @@
 //! Encrypted RAR archives with a session password (#49): rars's fixtures,
-//! whose passwords `vendor/rars/tests/fixtures/rar15_40/encrypted/README.md`
-//! and rars's own tests give, and archives rars writes here with a sentinel
-//! password that must never appear in a report, error or log.
+//! whose password `tests/fixtures/rars/README.md` gives, and archives rars
+//! writes here with a sentinel password that must never appear in a report,
+//! error or log.
 
 use std::collections::BTreeSet;
 use std::fs;

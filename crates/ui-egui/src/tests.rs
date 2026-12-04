@@ -863,7 +863,7 @@ fn opened_rar(fixture: &Fixture, context: &egui::Context) -> (ArchiveWorkspace, 
     fs::copy(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../vendor/rars/tests/fixtures/rar50/multifile.rar"
+            "/../../tests/fixtures/rars/rar50/multifile.rar"
         ),
         &path,
     )
@@ -998,7 +998,7 @@ fn a_self_extracting_rar_opens_and_info_shows_where_the_archive_starts() {
     bytes.extend_from_slice(
         &fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../vendor/rars/tests/fixtures/rar50/multifile.rar"
+            "/../../tests/fixtures/rars/rar50/multifile.rar"
         ))
         .unwrap(),
     );

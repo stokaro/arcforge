@@ -73,19 +73,26 @@ the individual crates, modifications, and embedded asset licenses.
 
 ## rars source
 
-[`vendor/rars`](vendor/rars/) holds the `rars` crate from upstream
-[bitplane/rars](https://github.com/bitplane/rars) `master` at commit
-`52490c6cd225685a533112903c174c338fc0d839` (path `crates/rars`, packaged with
-`cargo package`; its manifest says 0.13.2), with ArcForge's modifications.
-[`vendor/rars-upstream.json`](vendor/rars-upstream.json) records the revision.
-It retains its **Apache-2.0** license in
-[`vendor/rars/COPYING`](vendor/rars/COPYING) and its fixture licenses in
-[`vendor/rars/tests/fixtures/LICENSES.md`](vendor/rars/tests/fixtures/LICENSES.md).
-The [rars inventory](docs/reference/rars.md) records the modifications.
+ArcForge builds the `rars` crate from the
+[`arcforge` branch of stokaro/rars](https://github.com/stokaro/rars/tree/arcforge),
+a fork of [bitplane/rars](https://github.com/bitplane/rars) that carries
+ArcForge's modifications on top of upstream `master`. The root `Cargo.toml`
+pins a commit of that branch as a Git dependency, and the
+[rars inventory](docs/reference/rars.md) names the commit, its upstream base
+and the modifications. The crate is under the **Apache-2.0** license, in the
+branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING).
 ArcForge's RAR provider builds it into the product, so the dependency notices
 in [`licenses/dependencies.md`](licenses/dependencies.md) include `rars` and
 the crates it uses; the RAR provider evaluation in `research/rars-eval`
 builds it too.
+
+ArcForge's tests read copies of some rars test archives from
+[`tests/fixtures/rars`](tests/fixtures/rars/README.md), copied unchanged
+from the pinned commit. Most were made for rars and are under its
+Apache-2.0 license, whose full text is in
+[`tests/fixtures/rars/COPYING`](tests/fixtures/rars/COPYING); three come
+from libarchive (BSD-2-Clause) and two from rarfile (ISC), and the README
+there lists them with their full notices.
 
 The RAR sample `tests/fixtures/rar-field-notes.hex` was made by the official
 RAR 6.24 from text this project wrote; `scripts/generate_rar_fixture_inputs.py`

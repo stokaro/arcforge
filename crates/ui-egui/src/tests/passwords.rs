@@ -17,7 +17,7 @@ fn rar_copy(fixture: &str, name: &str) -> Fixture {
     let mut copy = Fixture::new(b"unused.txt");
     fs::remove_file(&copy.path).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../vendor/rars/tests/fixtures")
+        .join("../../tests/fixtures/rars")
         .join(fixture);
     copy.path = copy.directory.join(name);
     fs::copy(source, &copy.path).unwrap();

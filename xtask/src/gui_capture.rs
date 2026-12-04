@@ -222,7 +222,7 @@ const RAR_ENTRY: &str = "Field Notes/Data/readings.csv";
 const LOCKED_FIXTURE: &str = "locked.rar";
 /// The wrong password scene 81 opens the encrypted RAR with.
 const WRONG_PASSWORD: &str = "capture-wrong";
-const LOCKED_SOURCE: &str = "vendor/rars/tests/fixtures/rar50/header_encrypted.rar";
+const LOCKED_SOURCE: &str = "tests/fixtures/rars/rar50/header_encrypted.rar";
 /// The folder scenes 72 and 73 plan as a solid RAR 4 archive.
 const RAR_INPUT: &str = "Station Log";
 const RAR_INPUT_FILES: [(&str, &[u8]); 2] = [
@@ -251,7 +251,7 @@ const RAR_EDIT_ROWS: [&str; 6] = [
 const RAR_COMMENT: &str = "Field Notes: a sample made by RAR for ArcForge's screenshots.\n";
 /// The existing file scene 76's Save As would replace.
 const RAR_REVIEW_TARGET: &str = "Field Notes copy.rar";
-const RAR_REVIEW_TARGET_SOURCE: &str = "vendor/rars/tests/fixtures/rar50/multifile.rar";
+const RAR_REVIEW_TARGET_SOURCE: &str = "tests/fixtures/rars/rar50/multifile.rar";
 /// The new file scene 78 saves.
 const RAR_SAVED_COPY: &str = "Field Notes edited.rar";
 /// The plain file scenes 48 to 69 add and compress. Files must not list it.
