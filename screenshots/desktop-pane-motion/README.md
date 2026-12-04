@@ -58,3 +58,37 @@ each showed seven intermediate widths and reached their endpoints in
 This replay covers toggling from the toolbar with a loaded document.
 The divider-drag gesture and nondefault scale on this target still need native
 evidence.
+
+## Files row labels during closure on GNOME Wayland
+
+Ubuntu 24.04.5 ARM64 ran GNOME Shell 46.0 and Mutter 46.2 with Xwayland
+disabled and software rendering. The original, composed images include
+the window and desktop chrome at 1600 × 1000 pixels and 96 DPI. Both
+builds use the 1040 × 700 light workspace and a 220-point Files pane.
+
+The control is `58435a5c90d203fab01c7485d9974903fa48c0af` and the
+fix is `732d806548df14dd50353bd5003dbc2aa8a86022`. Build each in the
+Linux session using the pinned Rust 1.100.1 and
+`CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`.
+The original [Linux CI failure](https://github.com/stokaro/arcforge/actions/runs/47225752670/job/144679726449)
+also reproduced on this machine. The complete Linux `arcforge-ui-egui`
+test suite passed after the change with 437 passed and two ignored.
+
+Start the nested Shell with `--force-animations` and confirm that the
+GNOME Settings portal returns true for `enable-animations`. Launch with
+fresh portable preferences and a temporary home. Create a folder named
+Sample folder and pin it with the display label Sample location for
+archive drafts. Press Ctrl+B and sample the divider during the close.
+Press Ctrl+B again and confirm that it returns to its starting position.
+
+| Composed frame | Divider x | Visible result |
+| --- | --- | --- |
+| [Files open](gnome-wayland-files-labels/01-open.png) | 418 | The Home count is visible and the long pinned name is shortened to fit. |
+| [Control in motion](gnome-wayland-files-labels/02-control-closing.png) | 322 | Home becomes `H...`. The pinned label gains an earlier ellipsis and the count moves with the divider. |
+| [Fixed in motion](gnome-wayland-files-labels/03-fixed-closing.png) | 320 | Home keeps its label. The pinned name is revealed only up to the moving edge and the count stays in its original position beyond that edge. |
+
+The [control](gnome-wayland-files-labels/control.json) and
+[fixed](gnome-wayland-files-labels/fixed.json) reports record the measured
+positions in the 1600-pixel desktop. The macOS ARM64 workspace gate passed,
+including the anchored-layout test. Native Windows and macOS frames of
+this transition have yet to be captured from these builds.
