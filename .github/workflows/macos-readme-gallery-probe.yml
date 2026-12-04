@@ -1,7 +1,7 @@
 name: macOS composed README gallery probe
 on:
   push:
-    branches: [probe/readme-platform-gallery]
+    branches: [probe/readme-platform-gallery-macos]
 permissions:
   actions: read
   contents: read
@@ -11,8 +11,8 @@ jobs:
     timeout-minutes: 22
     env:
       TARGET: aarch64-apple-darwin
-      PACKAGE_RUN: '47318653658'
-      SOURCE_COMMIT: d7433346c78d94f2328d83c566f0f6fb0dc450ff
+      PACKAGE_RUN: '47309180129'
+      SOURCE_COMMIT: 4e741c1c0429634a755a881cd5395de50ae24dce
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
