@@ -42,8 +42,9 @@ jobs:
               sleep 15
             done
             bundle="arcforge-0.1.0-dev-$target"
-            (cd "$stage" && shasum -c "$bundle.tar.gz.sha256")
-            tar -xf "$stage/$bundle.tar.gz" -C "$stage"
+            test -f "$stage/$bundle.zip" && test -f "$stage/$bundle.zip.sha256"
+            (cd "$stage" && shasum -c "$bundle.zip.sha256")
+            ditto -x -k "$stage/$bundle.zip" "$stage"
             info="$stage/$bundle/BUILD-INFO.json"
             source=$(jq -er --arg target "$target" 'select(.target == $target and .source_dirty == false).source_commit' "$info")
             test -n "$source"
@@ -116,6 +117,9 @@ jobs:
               Start-Sleep -Seconds 15
             }
             $zip = Join-Path $stage "$bundle.zip"
+            if (!(Test-Path -LiteralPath $zip) -or !(Test-Path -LiteralPath "$zip.sha256")) {
+              throw "No complete $variant package for $env:TARGET was downloaded."
+            }
             $expectedHash = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split '\s+')[0]
             if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Bundle hash mismatch.' }
             Expand-Archive -LiteralPath $zip -DestinationPath $stage
