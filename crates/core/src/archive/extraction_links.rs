@@ -21,6 +21,8 @@
 //! written source, the provider reads the source's data from the archive:
 //! for the first of the links to one file the extraction leaves out, which
 //! then stands in as the file for the others, so its data is decoded once.
+//! That link is read where its file is in the archive ([`read_places`]),
+//! so a compressed TAR or a solid archive is still decoded in one pass.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Read as _};
@@ -378,6 +380,35 @@ fn chain(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Vec<EntryId> {
         link = snapshot.entry(*source).and_then(|next| next.link.as_ref());
     }
     chain
+}
+
+/// For each planned hard link or copy whose file the extraction leaves
+/// out, that file: its data is read for the link, where the file is in the
+/// archive. An extraction that reads entries in the order of these places
+/// decodes a compressed TAR or a solid archive once, wherever its links are
+/// stored.
+pub(super) fn read_places(
+    entries: &[PlannedExtractionEntry],
+    snapshot: &ArchiveSnapshot,
+) -> HashMap<EntryId, EntryId> {
+    let planned: HashSet<EntryId> = entries.iter().map(|entry| entry.entry_id).collect();
+    entries
+        .iter()
+        .filter_map(|planned_entry| {
+            let entry = snapshot.entry(planned_entry.entry_id)?;
+            if !matches!(
+                entry.link,
+                Some(EntryLink::HardLink { .. } | EntryLink::Copy { .. })
+            ) {
+                return None;
+            }
+            let chain = chain(snapshot, entry);
+            if chain.iter().any(|id| planned.contains(id)) {
+                return None;
+            }
+            Some((entry.id, *chain.last()?))
+        })
+        .collect()
 }
 
 impl<'p> Links<'p> {

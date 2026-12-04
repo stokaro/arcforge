@@ -8,7 +8,8 @@ use std::path::Path;
 
 use super::super::super::{
     ArchiveError, ArchiveSnapshot, CancellationToken, EntryKind, EntryLink, ExtractionLimits,
-    ExtractionReport, ExtractionSelection, SkipReason, extract_archive,
+    ExtractionOptions, ExtractionReport, ExtractionSelection, SkipReason, extract_archive,
+    extract_archive_with,
 };
 use super::fixtures::{Folder, Header, Magic, Raw, open};
 
@@ -232,5 +233,79 @@ fn links_to_a_file_left_out_read_its_data_once() {
     {
         assert_eq!((report.files_written, report.links_created), (1, 2));
         assert!(same_file(&output.join("one"), &output.join("three")));
+    }
+}
+
+#[test]
+fn links_to_a_file_left_out_are_read_in_the_one_pass() {
+    // 4 MiB of bytes gzip cannot shrink, so decoding the stream a second
+    // time reads 4 MiB of the file again. The links to `src/data.bin`,
+    // which is not selected, are stored before it (as some writers store
+    // them) and after it (as GNU tar does), with selected files on either
+    // side.
+    let filler: Vec<u8> = (0..4 * 1024 * 1024_u32)
+        .map(|value| (value.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "out/first.txt", b"first\n")
+        .link(b'1', "out/early", "src/data.bin")
+        .file(Magic::Ustar, "out/second.txt", b"second\n")
+        .file(Magic::Ustar, "filler.bin", &filler)
+        .file(Magic::Ustar, "src/data.bin", b"data\n")
+        .file(Magic::Ustar, "out/third.txt", b"third\n")
+        .link(b'1', "out/late", "src/data.bin")
+        .file(Magic::Ustar, "out/fourth.txt", b"fourth\n");
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&raw.end()).unwrap();
+    let compressed = encoder.finish().unwrap();
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("links.tar.gz", &compressed)).unwrap();
+    let selected: Vec<_> = snapshot
+        .entries
+        .iter()
+        .filter(|entry| entry.name.display.starts_with("out/"))
+        .map(|entry| entry.id)
+        .collect();
+    // A read budget a little over the file: one pass fits, a second does
+    // not.
+    let mut limits = ExtractionLimits::default();
+    limits.stream.max_read_bytes = compressed.len() as u64 + 64 * 1024;
+    for preserve_metadata in [false, true] {
+        let output = folder.path(&format!("out-{preserve_metadata}"));
+        let options = ExtractionOptions {
+            preserve_metadata,
+            ..ExtractionOptions::default()
+        };
+        let report = extract_archive_with(
+            &snapshot,
+            &ExtractionSelection::Entries(selected.clone()),
+            &output,
+            &options,
+            &limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(report.error.is_none(), "{preserve_metadata}: {report:?}");
+        for (name, data) in [
+            ("first.txt", &b"first\n"[..]),
+            ("second.txt", b"second\n"),
+            ("third.txt", b"third\n"),
+            ("fourth.txt", b"fourth\n"),
+            ("early", b"data\n"),
+            ("late", b"data\n"),
+        ] {
+            assert_eq!(
+                fs::read(output.join("out").join(name)).unwrap(),
+                data,
+                "{preserve_metadata}: {name}"
+            );
+        }
+        assert!(!output.join("src").exists());
+        #[cfg(unix)]
+        assert!(same_file(
+            &output.join("out/early"),
+            &output.join("out/late")
+        ));
     }
 }

@@ -1790,10 +1790,22 @@ fn extract_impl(
         Layout::from(options),
     )?;
     check_choices(&plan, options)?;
+    // A link whose file is left out is read where that file is.
+    let places = links::read_places(&plan.entries, snapshot);
     if options.preserve_metadata {
         // Complete each subtree before setting its directory metadata. The
         // open directory handles are then bounded by the existing depth limit.
-        subtree_order(&mut plan.entries);
+        subtree_order(&mut plan.entries, &places);
+    } else if !places.is_empty() {
+        plan.entries.sort_by_key(|entry| {
+            (
+                places
+                    .get(&entry.entry_id)
+                    .copied()
+                    .unwrap_or(entry.entry_id),
+                entry.entry_id,
+            )
+        });
     }
     let new_target = match options.placement {
         Placement::NewDirectory => Some(DestinationParent::open(
@@ -2482,8 +2494,15 @@ fn open_output_directory(
 /// the folder. Siblings keep archive order, by the first entry each one
 /// holds: a solid archive is then read in one pass wherever its layout
 /// allows, instead of from its start for each entry that comes earlier in
-/// path order than in the archive.
-fn subtree_order(entries: &mut [PlannedExtractionEntry]) {
+/// path order than in the archive. An entry in `places` counts as being
+/// where the entry it reads is.
+fn subtree_order(entries: &mut [PlannedExtractionEntry], places: &HashMap<EntryId, EntryId>) {
+    let place = |entry: &PlannedExtractionEntry| {
+        places
+            .get(&entry.entry_id)
+            .copied()
+            .unwrap_or(entry.entry_id)
+    };
     fn ends(path: &str) -> impl Iterator<Item = usize> + '_ {
         path.match_indices('/')
             .map(|(at, _)| at)
@@ -2491,11 +2510,12 @@ fn subtree_order(entries: &mut [PlannedExtractionEntry]) {
     }
     let mut first: HashMap<&str, EntryId> = HashMap::new();
     for entry in entries.iter() {
+        let at = place(entry);
         for end in ends(&entry.path) {
             first
                 .entry(&entry.path[..end])
-                .and_modify(|id| *id = (*id).min(entry.entry_id))
-                .or_insert(entry.entry_id);
+                .and_modify(|id| *id = (*id).min(at))
+                .or_insert(at);
         }
     }
     let keys: HashMap<EntryId, Vec<EntryId>> = entries
@@ -2510,6 +2530,7 @@ fn subtree_order(entries: &mut [PlannedExtractionEntry]) {
     entries.sort_by(|left, right| {
         keys[&left.entry_id]
             .cmp(&keys[&right.entry_id])
+            .then(place(left).cmp(&place(right)))
             .then(left.entry_id.cmp(&right.entry_id))
     });
 }

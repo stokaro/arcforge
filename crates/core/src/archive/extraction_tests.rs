@@ -1244,7 +1244,7 @@ fn metadata_order_keeps_each_folder_together_and_archive_order_among_siblings() 
             size: 0,
         })
         .collect();
-    subtree_order(&mut entries);
+    subtree_order(&mut entries, &HashMap::new());
     let order: Vec<_> = entries.iter().map(|entry| entry.path.as_str()).collect();
     assert_eq!(
         order,

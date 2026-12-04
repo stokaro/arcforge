@@ -154,8 +154,10 @@ member of a type that has nothing to create, such as a Solaris ACL (`A`), a
 GNU multi-volume continuation (`M`) or old names member (`N`), or a vendor
 type, is skipped with `unknown_type`, as devices and FIFOs are skipped with
 `special_file`. When several hard links name a file the extraction leaves
-out, the first is read from the archive and the others are made from it, so
-a compressed TAR is decoded once.
+out, the first is read from the archive and the others are made from it.
+That first link is read where its file is in the archive, among the other
+selected members, whether the links are stored before or after the file,
+so a compressed TAR is decoded once.
 
 A path that `tar -r` or `tar -u` appended again is extracted from its latest
 member, as `tar -x` leaves it, and the earlier members with that path are
