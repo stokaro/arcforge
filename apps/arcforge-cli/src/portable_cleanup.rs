@@ -10,9 +10,11 @@ use arcforge_core::archive::{
     plan_portable_cleanup_with_progress, preview_archive_rewrite,
 };
 
+use arcforge_core::settings::ZipWriteProfile;
+
 use super::{
-    Output, ScriptBudget, archive_error, json_output, open_failure, rewrite_review, save_error,
-    usage_error,
+    Output, ScriptBudget, ZIP_WRITE_LIMITS, archive_error, json_output, open_failure,
+    rewrite_review, save_error, usage_error, zip_write_profile,
 };
 
 enum Destination {
@@ -44,6 +46,9 @@ struct Request {
     json: bool,
     /// No limit unless a script sets one with the open limit options.
     open_limits: ArchiveLimits,
+    /// The ZIP write profile of the save: No Limits unless
+    /// --zip-write-limits chooses another.
+    zip_profile: ZipWriteProfile,
     /// The read and time limits a script set, as one budget for the open,
     /// the review and the save.
     budget: ScriptBudget,
@@ -64,11 +69,12 @@ pub(super) fn run(args: &[OsString]) -> Output {
         Ok(snapshot) => snapshot,
         Err(error) => return open_failure(&request.path, error, request.json),
     };
-    // The review is the user's and has no limit; the save keeps the ZIP
-    // write limits of the other edit commands. Both get only what the open
-    // left of a script's read and time limits.
+    // The review is the user's and has no limit; the save has the ZIP write
+    // profile of the other edit commands, No Limits unless
+    // --zip-write-limits chooses another. Both get only what the open left
+    // of a script's read and time limits.
     let remaining = request.budget.after_open(&snapshot);
-    let limits = remaining.bound(StreamLimits::default());
+    let limits = remaining.bound(request.zip_profile.limits());
     let review_limits = remaining.bound(StreamLimits {
         max_entries: request.open_limits.max_entries,
         ..StreamLimits::user_started()
@@ -223,6 +229,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     // The user ran the command, so opening has no limit unless a script
     // sets one.
     let mut open_limits = ArchiveLimits::user_started();
+    let mut zip_profile = ZipWriteProfile::default();
     let mut seen = BTreeSet::new();
     while let Some(argument) = args.next() {
         if argument == "--" {
@@ -272,6 +279,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                         .ok_or("--expect-rewrite requires a review ID")?,
                 )?);
             }
+            ZIP_WRITE_LIMITS => zip_profile = zip_write_profile(value()?)?,
             "--max-entries" | "--max-read-bytes" | "--time-limit-seconds" => {
                 let number = value()?
                     .to_str()
@@ -322,6 +330,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         expected_rewrite,
         json,
         open_limits,
+        zip_profile,
         budget,
     })
 }

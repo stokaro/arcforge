@@ -267,7 +267,7 @@ impl AddReview {
             "\nZIP write limits · {}",
             write_profile_summary(self.write_profile)
         );
-        if self.write_profile == ZipWriteProfile::Standard
+        if self.write_profile != ZipWriteProfile::NoLimits
             && self.plan.items.iter().any(|item| {
                 matches!(
                     item.action,

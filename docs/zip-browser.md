@@ -710,12 +710,15 @@ Use `--compression stored` or `--compression deflate`. Deflate accepts levels
 The default `--size auto` permits ZIP64 and the report identifies the
 format that was written. A data descriptor declares the actual compressed
 size, so a file below the classic limit keeps classic size fields when its
-compressed data also fits. Input size limits default to 1 GiB per file and
-4 GiB total. Set `--max-entry-bytes` and `--max-total-bytes` deliberately
-for larger inputs. `--max-read-bytes` bounds output verification reads
-and `--time-limit-seconds` sets the cooperative write and verification
-deadline. The disk enumeration and retained ZIP metadata have independent
-bounds.
+compressed data also fits. A ZIP create has no entry, size, read or time
+limit by default, like the desktop's No Limits profile; the stage keeps the
+free-space reserve of its volume. `--zip-write-limits standard` or
+`--zip-write-limits large-archives` chooses one of the other
+[ZIP write limits](#zip-write-limits), and `--zip-write-limits no-limits`
+names the default. `--max-entry-bytes` and `--max-total-bytes` bound the
+inputs, `--max-read-bytes` bounds output verification reads and
+`--time-limit-seconds` sets the cooperative write and verification
+deadline; each changes one value of the chosen profile.
 
 Each file is reopened and checked against the planned identity, size and
 modification time. The new archive is staged next to its destination. ArcForge
@@ -886,6 +889,7 @@ Work the user starts over an opened archive has no entry, size, read or time lim
 | Staged renames, moves and copies | 32 MiB of staged names | No total; each name at most 4,096 bytes, the extraction path limit |
 | Undo history | A step over 64 MiB was refused | Older steps are dropped beyond 64 MiB; a larger step stays as the only one |
 | Metadata of a new or rewritten ZIP | 32 MiB | No separate limit; the ZIP write profile applies |
+| ZIP create and save | The Standard profile: 100,000 entries, 1 GiB per entry, 4 GiB in total, 8 GiB of reads, five minutes | No Limits by default; Standard and Large Archives remain choices |
 | Large Archives write profile | 100,000 entries | Any number of entries |
 | New 7z archive | 100,000 entries and a 2 MiB header | Any number of entries; a header up to the 128 MiB an open the user starts accepts |
 | Progress of a ZIP or RAR save | The status line and Stop, without a count | The entries checked, written and read back, with the bytes written |
@@ -897,10 +901,10 @@ These limits remain:
 - The window or dictionary of a stream decoder, at most 256 MiB. A header asks for it before any data is read, so a few bytes could otherwise reserve gigabytes.
 - The memory of a 7z decoder: a payload dictionary of at most 128 MiB, and a header of at most 128 MiB when the user opens the archive and 2 MiB for background work.
 - Path depth (64 components) and length (4,096 bytes, 255 per component) for extraction and staged names. No supported file system takes longer paths.
-- Free space: extraction keeps 256 MiB free, or a twentieth of a volume under 5 GiB.
+- Free space: extraction, a private copy and the stage of a ZIP, TAR or 7z write keep 256 MiB free, or a twentieth of a volume under 5 GiB.
 - Cycle checks in the structures the work walks, such as the B-tree of a Finder `.DS_Store` in the cleanup review: a node seen twice ends the walk instead of repeating it forever.
 - Background work the user is not waiting for keeps its short budget: the automatic preview, folder scans in the sidebar and format detection. Nothing shows its progress or offers to stop it.
-- A ZIP save keeps the active write profile. Standard, the default, refuses more than 100,000 entries; Large Archives has no entry count and keeps its byte and time limits. `arcforge-cli` edit commands use Standard unless a flag sets a limit.
+- A ZIP create or save keeps a write profile the user chose. The default, No Limits, has no entry, size, read or time limit. Standard refuses more than 100,000 entries; Large Archives has no entry count and keeps its byte and time limits. `arcforge-cli` chooses one with `--zip-write-limits`, and a limit flag changes one value of it.
 - Previews keep their size limits, which bound what is held in memory to show one entry.
 
 The memory of a listing grows with its entries. Measured on an Apple M3 Pro with 36 GB (macOS 27.2, release build) with store-only ZIP64 archives written for the test, one-byte entries named like `d0123/f0123456.txt`; the desktop figures come from the worker's open job and the first frames (the million-entry rows from the open job alone), peak memory is the process's peak footprint, and times vary with other work on the machine:
@@ -920,7 +924,7 @@ The work over an opened archive, measured the same way with `arcforge-cli` on th
 | `filename-preview --json` | 24 s | 2,993 MiB |
 | `convert-filenames --dry-run --json` | 21 s | 2,381 MiB |
 | `portable-cleanup --dry-run` | 18 s | 1,614 MiB |
-| `rename --folder` to a new file, with `--max-entries 1000000` | 137 s | 2,883 MiB |
+| `rename --folder` to a new file (measured with `--max-entries 1000000`, before No Limits became the default) | 137 s | 2,883 MiB |
 
 The JSON reviews are written from the report directly; a `serde_json` value tree of the whole report had doubled their peak (6.3 and 5.1 GiB).
 
@@ -1159,14 +1163,30 @@ agree with its verdict on the source.
 
 Open **ZIP Write Limits…** from the macOS File menu or the desktop archive
 menu on Windows and Linux. In **New Archive**, the same option appears as you
-choose files and folders. The system dialog shows both sets of limits and
-marks the active one. Cancel keeps your choice. ArcForge remembers an explicit
-change for subsequent ZIP writes.
+choose files and folders. The system dialog shows the three profiles, marks
+the active one and offers the other two as its buttons (**Remove Limits**,
+**Use Standard**, **Use Large Archives**). Cancel keeps your choice. ArcForge
+remembers an explicit change for subsequent ZIP writes.
 
 | Profile | Each entry | Total input | Cumulative reads | Time | Entries |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| No Limits (default) | Any | Any | Any | None | Any number |
 | Standard | 1 GiB | 4 GiB | 8 GiB | 5 minutes | 100,000 |
 | Large Archives | 16 GiB | 64 GiB | 160 GiB | 30 minutes | Any number |
+
+No Limits is the default since
+[#458](https://github.com/stokaro/arcforge/issues/458). The user started the
+write, sees its progress in the status bar and can stop it; Stop leaves the
+source as it was and removes the private stage. The stage still keeps the
+free-space reserve of its volume, 256 MiB or a twentieth of a volume under
+5 GiB, so a write that would fill the disk stops first.
+
+Before #458 the default was Standard, and ArcForge saved a profile only when
+the user chose one; Reset Settings removes it. A saved Standard is therefore
+always the user's own choice and stays after the upgrade, as does a saved
+Large Archives. Without a saved profile ArcForge now starts with No Limits. A
+value written by a newer version that this one does not know keeps the
+Standard limits until you choose again.
 
 New Archive carries the same profile from the input check through the final
 write. If you change the profile during New Archive, review the inputs again.
@@ -1184,7 +1204,7 @@ The CLI never replaces a file unless asked. `--output NEW.zip` requires a new na
 
 The writer accepts single-disk ZIP and ZIP64 with contiguous local records. It preserves existing local ZIP64 sizes and descriptors, and recomputes the central ZIP64 extra fields, offsets, and end records from the written layout. A copy can become ZIP64 as entries are added or return to classic ZIP once it fits. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit; a staged archive comment replaces only the end record's comment and its length. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
 
-ZIP64 extensible data sectors, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The CLI edit commands use the Standard limits: 100,000 entries, 1 GiB per output entry, 4 GiB total uncompressed data, 8 GiB of physical archive reads across the source and validation copy, and a five-minute cooperative deadline. Edit commands accept `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes`, and `--time-limit-seconds`. Disk-input scans independently count each visited input against the entry limit. The desktop starts with those Standard limits and can use the explicit Large Archives profile described above.
+ZIP64 extensible data sectors, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The CLI edit commands, like the desktop, save with No Limits unless `--zip-write-limits standard` (100,000 entries, 1 GiB per output entry, 4 GiB total uncompressed data, 8 GiB of physical archive reads across the source and validation copy, and a five-minute cooperative deadline) or `--zip-write-limits large-archives` chooses another profile. Edit commands accept `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes`, and `--time-limit-seconds`; each changes one value of the profile. Disk-input scans independently count each visited input against the entry limit. The desktop starts with No Limits and offers Standard and Large Archives as described above.
 
 Every save writes and flushes a private staging archive in the target's directory, reopens it, and verifies the length and CRC of every retained payload. It then rechecks the source identity, observed length/mtime and central-directory fingerprint.
 

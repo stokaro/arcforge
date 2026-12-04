@@ -21,8 +21,8 @@ use arcforge_core::archive::{
 
 use super::password::{self, PasswordSource};
 use super::{
-    Output, STREAM_LIMIT_OPTIONS, archive_error, json_output, plan_rows, plan_text,
-    set_stream_limit, usage_error, write_metadata_policy,
+    Output, STREAM_LIMIT_OPTIONS, ZIP_WRITE_LIMITS, archive_error, json_output, plan_rows,
+    plan_text, set_stream_limit, usage_error, write_metadata_policy, zip_write_profile,
 };
 
 struct Request {
@@ -358,6 +358,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut output = None;
     let mut options = CreateOptions::default();
     let mut limit_flags = Vec::new();
+    let mut zip_profile = None;
     let mut stored = None;
     let mut level = None;
     // `--level smallest`: ArcForge's level past RAR's Best, for RAR 5 only.
@@ -452,10 +453,16 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 };
             }
             _ if STREAM_LIMIT_OPTIONS.contains(&flag) => limit_flags.push((flag, value()?)),
+            ZIP_WRITE_LIMITS => zip_profile = Some(zip_write_profile(value()?)?),
             _ => return Err(format!("unknown create option {flag:?}")),
         }
     }
 
+    if zip_profile.is_some() && !matches!(format, None | Some(Requested::Zip)) {
+        return Err(format!(
+            "{ZIP_WRITE_LIMITS} applies to ZIP only; another format has no write limits unless a --max-* option sets one"
+        ));
+    }
     if tar_format.is_some() && !matches!(format, Some(Requested::Tar(_))) {
         return Err("--tar-format applies to TAR formats only (--format tar, tar.gz, ...)".into());
     }
@@ -614,11 +621,12 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
             });
         }
     }
-    // A RAR, 7z or TAR archive or a stream has no write limits unless the
-    // command sets them: like extraction, it is work the user started, with
-    // progress, and it stops when interrupted.
+    // A create has no write limits unless the command sets them: like
+    // extraction, it is work the user started, with progress, and it stops
+    // when interrupted. --zip-write-limits chooses another profile for a ZIP,
+    // and a limit flag changes one value of it.
     let mut limits = if options.format == CreateFormat::Zip {
-        StreamLimits::default()
+        zip_profile.unwrap_or_default().limits()
     } else {
         StreamLimits::user_started()
     };
@@ -723,16 +731,98 @@ mod tests {
         parse(&args).unwrap().limits
     }
 
+    fn refused(args: &[&str]) -> String {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        match parse(&args) {
+            Err(error) => error,
+            Ok(_) => panic!("{args:?} was accepted"),
+        }
+    }
+
     #[test]
-    fn rar_and_streams_have_no_write_limits_unless_the_command_sets_them() {
+    fn a_create_has_no_write_limits_unless_the_command_sets_them() {
         let zip = limits(&["--output", "a.zip", "--", "a"]);
-        assert_eq!(zip.max_entry_bytes, StreamLimits::default().max_entry_bytes);
-        for format in ["rar", "rar4", "gzip", "tar", "tar.gz"] {
+        assert_eq!(zip.max_entries, u64::MAX);
+        assert_eq!(zip.max_entry_bytes, u64::MAX);
+        assert_eq!(zip.operation_timeout, std::time::Duration::MAX);
+        for format in ["zip", "7z", "rar", "rar4", "gzip", "tar", "tar.gz"] {
             let open = limits(&["--output", "a.out", "--format", format, "--", "a"]);
             assert_eq!(open.max_entry_bytes, u64::MAX, "{format}");
             assert_eq!(open.max_total_bytes, u64::MAX, "{format}");
             assert_eq!(open.max_entries, u64::MAX, "{format}");
+            assert_eq!(open.max_read_bytes, u64::MAX, "{format}");
         }
+        // --zip-write-limits chooses one of the desktop's profiles for a ZIP.
+        let standard = StreamLimits::default();
+        let chosen = limits(&[
+            "--zip-write-limits",
+            "standard",
+            "--output",
+            "a.zip",
+            "--",
+            "a",
+        ]);
+        assert_eq!(chosen.max_entries, standard.max_entries);
+        assert_eq!(chosen.max_entry_bytes, standard.max_entry_bytes);
+        assert_eq!(chosen.max_total_bytes, standard.max_total_bytes);
+        assert_eq!(chosen.max_read_bytes, standard.max_read_bytes);
+        assert_eq!(chosen.operation_timeout, standard.operation_timeout);
+        let large = limits(&[
+            "--zip-write-limits",
+            "large-archives",
+            "--output",
+            "a.zip",
+            "--",
+            "a",
+        ]);
+        assert_eq!(large.max_entries, u64::MAX);
+        assert_eq!(large.max_entry_bytes, 16 << 30);
+        let none = limits(&[
+            "--zip-write-limits",
+            "no-limits",
+            "--output",
+            "a.zip",
+            "--",
+            "a",
+        ]);
+        assert_eq!(none.max_entries, u64::MAX);
+        // A limit flag changes one value of the profile, before or after it.
+        let changed = limits(&[
+            "--max-entries",
+            "5",
+            "--zip-write-limits",
+            "standard",
+            "--output",
+            "a.zip",
+            "--",
+            "a",
+        ]);
+        assert_eq!(changed.max_entries, 5);
+        assert_eq!(changed.max_entry_bytes, standard.max_entry_bytes);
+        assert!(
+            refused(&[
+                "--zip-write-limits",
+                "large",
+                "--output",
+                "a.zip",
+                "--",
+                "a"
+            ])
+            .contains("no-limits, standard or large-archives")
+        );
+        assert!(
+            refused(&[
+                "--zip-write-limits",
+                "standard",
+                "--format",
+                "rar",
+                "--output",
+                "a.rar",
+                "--",
+                "a",
+            ])
+            .contains("applies to ZIP only")
+        );
         let set = limits(&[
             "--max-entry-bytes",
             "4",

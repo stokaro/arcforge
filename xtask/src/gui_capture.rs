@@ -2736,15 +2736,16 @@ fn validate_write_limits_state(value: &Value) -> Result<()> {
     if value["archive_open"] != true
         || alert["question"] != "ZIP Write Limits"
         || !alert["detail"].as_str().is_some_and(|detail| {
-            detail.contains(
-                "Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.",
-            )
+            detail.contains("Active · No Limits · no entry, size, read or time limit.")
+                && detail.contains(
+                    "Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.",
+                )
                 && detail.contains(
                     "Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries.",
                 )
                 && detail.contains("Applies to New Archive, Add and Replace, and Save.")
         })
-        || alert["actions"] != json!(["Use Large Archives"])
+        || alert["actions"] != json!(["Use Standard", "Use Large Archives"])
     {
         return Err("ZIP Write Limits did not present the expected native profile review".into());
     }
@@ -3430,7 +3431,7 @@ fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
             || !review["detail"].as_str().is_some_and(|detail| {
                 detail.contains("Archive root")
                     && detail.contains("1 added, 0 replaced")
-                    && detail.contains("ZIP write limits · Standard · 1 GiB per entry")
+                    && detail.contains("ZIP write limits · No Limits")
             })
             || !agenda_review_has_metadata(review, "Add · Agenda.txt")
         {
@@ -4940,21 +4941,21 @@ mod tests {
     }
 
     #[test]
-    fn write_limits_capture_requires_both_profiles_and_the_native_action() {
+    fn write_limits_capture_requires_every_profile_and_the_native_actions() {
         let mut scene = json!({
             "archive_open": true,
             "zip_write_limits": {
                 "question": "ZIP Write Limits",
-                "detail": "Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.\n\nLarge Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries.\n\nApplies to New Archive, Add and Replace, and Save.",
+                "detail": "Active · No Limits · no entry, size, read or time limit. The disk keeps its free-space reserve, and Stop ends the write.\n\nStandard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.\n\nLarge Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries.\n\nApplies to New Archive, Add and Replace, and Save.",
                 "details": null,
-                "actions": ["Use Large Archives"],
+                "actions": ["Use Standard", "Use Large Archives"],
             },
         });
         assert!(validate_write_limits_state(&scene).is_ok());
-        scene["zip_write_limits"]["actions"] = json!(["Continue"]);
-        assert!(validate_write_limits_state(&scene).is_err());
         scene["zip_write_limits"]["actions"] = json!(["Use Large Archives"]);
-        scene["zip_write_limits"]["detail"] = json!("Active · Standard");
+        assert!(validate_write_limits_state(&scene).is_err());
+        scene["zip_write_limits"]["actions"] = json!(["Use Standard", "Use Large Archives"]);
+        scene["zip_write_limits"]["detail"] = json!("Active · No Limits");
         assert!(validate_write_limits_state(&scene).is_err());
     }
 
@@ -5064,7 +5065,7 @@ mod tests {
 
         outline["add_review"] = json!({
             "question": "Add and Replace",
-            "detail": "Archive folder · Archive root\n1 added, 0 replaced\nZIP write limits · Standard · 1 GiB per entry",
+            "detail": "Archive folder · Archive root\n1 added, 0 replaced\nZIP write limits · No Limits",
             "details": format!("Add · Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
             "actions": ["Stage Changes"],
         });
@@ -5075,7 +5076,7 @@ mod tests {
             json!("Archive folder · Archive root\n1 added, 0 replaced");
         assert!(validate_add_state(&outline, "48-add-review").is_err());
         outline["add_review"]["detail"] = json!(
-            "Archive folder · Archive root\n1 added, 0 replaced\nZIP write limits · Standard · 1 GiB per entry"
+            "Archive folder · Archive root\n1 added, 0 replaced\nZIP write limits · No Limits"
         );
 
         let reviewed = outline["add_review"]["details"].clone();

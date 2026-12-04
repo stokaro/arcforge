@@ -13,7 +13,6 @@
 //! The output depends only on the inputs and options: owners are written
 //! as 0 without names, and nothing else from the machine is stored.
 
-use std::fs::File;
 use std::io::{self, BufWriter, Seek as _, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -24,7 +23,7 @@ use same_file::Handle;
 use serde::Serialize;
 
 use super::super::destination::DestinationParent;
-use super::super::free_space::volume_space;
+pub(super) use super::super::free_space::SpaceChecked;
 use super::super::metadata_policy::{
     MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
     MetadataRuleGroup, MetadataScope,
@@ -425,53 +424,6 @@ pub(super) fn end_marker(written: u64) -> Vec<u8> {
     let with_marker = written + 2 * BLOCK_BYTES as u64;
     let total = with_marker.div_ceil(RECORD_BYTES) * RECORD_BYTES;
     vec![0; (total - written) as usize]
-}
-
-/// A stage file that keeps the free-space reserve of its volume: every
-/// [`SPACE_CHECK`] bytes it checks the space left before writing more.
-pub(super) struct SpaceChecked {
-    file: File,
-    unchecked: u64,
-}
-
-/// Bytes written between two checks of the free space.
-const SPACE_CHECK: u64 = 32 * 1024 * 1024;
-
-impl SpaceChecked {
-    pub(super) fn new(file: File) -> Self {
-        Self {
-            file,
-            unchecked: SPACE_CHECK,
-        }
-    }
-
-    pub(super) fn finish(self) -> Result<File, ArchiveError> {
-        Ok(self.file)
-    }
-}
-
-impl Write for SpaceChecked {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if self.unchecked >= SPACE_CHECK {
-            self.unchecked = 0;
-            if let Some(space) = volume_space(&self.file)
-                && space.available < space.reserve.saturating_add(bytes.len() as u64)
-            {
-                return Err(io::Error::other(ArchiveError::InsufficientSpace {
-                    available: space.available,
-                    needed: None,
-                    reserve: space.reserve,
-                }));
-            }
-        }
-        let written = self.file.write(bytes)?;
-        self.unchecked = self.unchecked.saturating_add(written as u64);
-        Ok(written)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.file.flush()
-    }
 }
 
 /// Counts the bytes written through it.

@@ -1,10 +1,11 @@
-//! Free space on the volume that extraction writes to.
+//! Free space on the volume that extraction or an archive write goes to.
 //!
-//! Work the user starts and can cancel, such as Extract, has no size limit.
-//! What keeps a decompression bomb from filling the disk is this check: a
-//! write stops while the volume's reserve is still free.
+//! Work the user starts and can cancel, such as Extract or a ZIP save with
+//! No Limits, has no size limit. What keeps a decompression bomb or a very
+//! large write from filling the disk is this check: a write stops while the
+//! volume's reserve is still free.
 
-use std::io;
+use std::io::{self, Seek, SeekFrom, Write};
 
 use super::ArchiveError;
 
@@ -121,6 +122,69 @@ impl io::Write for SpaceGuard<'_> {
 
     fn flush(&mut self) -> io::Result<()> {
         self.inner.flush()
+    }
+}
+
+/// A handle whose volume [`volume_space`] can ask about.
+#[cfg(unix)]
+pub(crate) trait OnVolume: std::os::fd::AsFd {}
+#[cfg(unix)]
+impl<T: std::os::fd::AsFd> OnVolume for T {}
+#[cfg(windows)]
+pub(crate) trait OnVolume: std::os::windows::io::AsHandle {}
+#[cfg(windows)]
+impl<T: std::os::windows::io::AsHandle> OnVolume for T {}
+
+/// A stage file that keeps the free-space reserve of its volume: every
+/// [`CHECK_INTERVAL`] bytes it checks the space left before writing more.
+/// A TAR or ZIP write that has no size limit stops there instead of filling
+/// the disk.
+pub(crate) struct SpaceChecked<F = std::fs::File> {
+    file: F,
+    unchecked: u64,
+}
+
+impl<F> SpaceChecked<F> {
+    pub(crate) fn new(file: F) -> Self {
+        Self {
+            file,
+            // The first write queries.
+            unchecked: CHECK_INTERVAL,
+        }
+    }
+
+    pub(crate) fn get_mut(&mut self) -> &mut F {
+        &mut self.file
+    }
+
+    pub(crate) fn finish(self) -> Result<F, ArchiveError> {
+        Ok(self.file)
+    }
+}
+
+impl<F: Write + OnVolume> Write for SpaceChecked<F> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.unchecked >= CHECK_INTERVAL {
+            self.unchecked = 0;
+            if let Some(space) = volume_space(&self.file)
+                && space.available < space.reserve.saturating_add(bytes.len() as u64)
+            {
+                return Err(io::Error::other(space.shortage(None)));
+            }
+        }
+        let written = self.file.write(bytes)?;
+        self.unchecked = self.unchecked.saturating_add(written as u64);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl<F: Seek> Seek for SpaceChecked<F> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.file.seek(position)
     }
 }
 

@@ -395,8 +395,8 @@ impl NewArchive {
 
     fn offer(&self, appearance: Appearance, scroll: bool) -> Option<(NativeAlert, Vec<Choice>)> {
         if self.step == Step::WriteLimits {
-            let (alert, alternative) = write_limits_alert(self.write_profile, appearance);
-            return Some((alert, vec![Choice::UseLimits(alternative)]));
+            let (alert, alternatives) = write_limits_alert(self.write_profile, appearance);
+            return Some((alert, alternatives.map(Choice::UseLimits).into()));
         }
         let mut details = None;
         let mut warning = false;
@@ -1798,7 +1798,7 @@ mod tests {
             .unwrap()
             .offer(workspace.appearance, true)
             .unwrap();
-        assert!(alert.detail.contains("Standard · 1 GiB per entry"));
+        assert!(alert.detail.contains("ZIP write limits · No Limits"));
         assert!(
             alert
                 .actions
@@ -1820,6 +1820,9 @@ mod tests {
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
         workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        // Standard, chosen explicitly, skips an input over 1 GiB.
+        choose(&mut workspace, &context, "ZIP Write Limits…");
+        choose(&mut workspace, &context, "Use Standard");
         choose(&mut workspace, &context, "Add Files…");
         workspace.native_picker_request.take().unwrap();
         workspace.creation_sources_picked(Some(vec![source]));

@@ -156,7 +156,7 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Pro
 | raw_extract | partial |  | Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. |
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
 | test | partial |  | Checks entry sizes, recorded CRCs, and completed compression blocks. |
-| create | partial |  | Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one. |
+| create | partial |  | Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume. |
 | rewrite | planned | #78 | Rewriting requires a preservation contract for blocks and metadata. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 

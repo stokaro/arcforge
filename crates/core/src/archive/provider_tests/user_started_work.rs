@@ -1,14 +1,14 @@
 //! Work the user starts on an opened archive (a filename review, a UTF-8
 //! conversion check, a listing export, a cleanup review, staged renames and
-//! a save with the Large Archives profile) has no entry, size or time
-//! limit, reports its progress and stops when canceled, leaving the source
-//! and the destination as they were (#458).
+//! a save with the default ZIP write profile, No Limits) has no entry, size
+//! or time limit, reports its progress and stops when canceled, leaving the
+//! source and the destination as they were (#458).
 
 use std::sync::{Arc, Mutex};
 
 use super::add_files::no_edits;
 use super::*;
-use crate::settings::ZipWriteProfile;
+use crate::settings::{Settings, ZipWriteProfile};
 
 use super::user_started::many_entries::{
     many_entries_name, write_many_entries, write_named_entries,
@@ -210,7 +210,7 @@ fn deep_name(index: u32) -> String {
 }
 
 #[test]
-fn renaming_the_top_folder_of_a_large_archive_saves_with_large_archives() {
+fn renaming_the_top_folder_of_a_large_archive_saves_with_default_settings() {
     let file = TempArchive::new(b"");
     write_named_entries(&file.path, COUNT, 0, deep_name).unwrap();
     let original = fs::read(&file.path).unwrap();
@@ -249,8 +249,9 @@ fn renaming_the_top_folder_of_a_large_archive_saves_with_large_archives() {
     ));
     assert_eq!(left_in(&file.directory), ["fixture.zip"]);
 
-    let output = file.directory.join("large.zip");
-    let large = ZipWriteProfile::LargeArchives.limits();
+    // Settings without a saved profile, as on a first start, give No Limits.
+    let output = file.directory.join("default.zip");
+    let unlimited = Settings::default().zip_write_profile().limits();
     // The review the desktop shows before it publishes lists every entry,
     // more than the 32 MiB its rows were once limited to.
     let reviewed = std::cell::Cell::new(0);
@@ -259,7 +260,7 @@ fn renaming_the_top_folder_of_a_large_archive_saves_with_large_archives() {
         &snapshot,
         edits,
         SaveTarget::NewFile(&output),
-        &large,
+        &unlimited,
         &cancel,
         &|preview| {
             reviewed.set(preview.entries.len());
@@ -309,7 +310,56 @@ fn renaming_the_top_folder_of_a_large_archive_saves_with_large_archives() {
         deep_name(COUNT - 1).replacen("top/", "renamed-top/", 1)
     );
     assert_eq!(fs::read(&file.path).unwrap(), original);
-    assert_eq!(left_in(&file.directory), ["fixture.zip", "large.zip"]);
+    assert_eq!(left_in(&file.directory), ["default.zip", "fixture.zip"]);
+}
+
+/// With No Limits nothing else bounds a ZIP write, so its stage keeps the
+/// free-space reserve of its volume, as extraction does. A create or a save
+/// that would go below it is refused and leaves nothing behind.
+#[test]
+fn a_zip_create_and_a_zip_save_keep_the_free_space_reserve() {
+    let file = TempArchive::new(b"");
+    write_many_entries(&file.path, 3, 0).unwrap();
+    let original = fs::read(&file.path).unwrap();
+    let snapshot = open_user_started(&file.path);
+    let inputs = file.directory.join("in");
+    fs::create_dir(&inputs).unwrap();
+    fs::write(inputs.join("a.txt"), b"a").unwrap();
+    let cancel = CancellationToken::new();
+    let unlimited = ZipWriteProfile::default().limits();
+    let plan = plan_new_archive_inputs(&[inputs], &InputLimits::from(&unlimited), &cancel).unwrap();
+    let none = BTreeSet::new();
+    let removed = BTreeSet::from([0]);
+    let edits = ArchiveEdits {
+        removed: &removed,
+        ..no_edits(&none, &NO_STAGED_FILES)
+    };
+
+    let _space = crate::archive::free_space::test_space::set(crate::archive::FREE_SPACE_RESERVE);
+    let created = create_archive(
+        &plan,
+        &file.directory.join("created.zip"),
+        &CreateOptions::default(),
+        &unlimited,
+        &cancel,
+        &mut |_| {},
+    );
+    assert!(
+        matches!(created, Err(ArchiveError::InsufficientSpace { .. })),
+        "{created:?}"
+    );
+    for target in [
+        SaveTarget::NewFile(&file.directory.join("saved.zip")),
+        SaveTarget::ReplaceSource,
+    ] {
+        let saved = save_archive(&snapshot, edits, target, &unlimited, &cancel);
+        assert!(
+            matches!(saved, Err(ArchiveError::InsufficientSpace { .. })),
+            "{saved:?}"
+        );
+    }
+    assert_eq!(fs::read(&file.path).unwrap(), original);
+    assert_eq!(left_in(&file.directory), ["fixture.zip", "in"]);
 }
 
 #[test]
@@ -507,4 +557,42 @@ fn canceling_user_started_work_leaves_the_source_the_destination_and_no_temporar
             assert_eq!(left_in(&file.directory), ["fixture.zip"], "{delay} ms");
         }
     }
+}
+
+/// A 7z create has no size limit unless the caller sets one, so its stage
+/// keeps the free-space reserve of its volume, and a create that reaches
+/// it publishes nothing and leaves no stage.
+#[test]
+fn a_7z_create_keeps_the_free_space_reserve() {
+    let file = TempArchive::new(b"");
+    let inputs = file.directory.join("in");
+    fs::create_dir(&inputs).unwrap();
+    fs::write(inputs.join("a.txt"), b"a").unwrap();
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::user_started();
+    let plan = plan_new_archive_inputs(&[inputs], &InputLimits::from(&limits), &cancel).unwrap();
+    let options = CreateOptions {
+        format: CreateFormat::SevenZip(crate::archive::sevenz::SevenZipWriteOptions { level: 5 }),
+        ..CreateOptions::default()
+    };
+
+    let _space = crate::archive::free_space::test_space::set(crate::archive::FREE_SPACE_RESERVE);
+    let created = create_archive(
+        &plan,
+        &file.directory.join("created.7z"),
+        &options,
+        &limits,
+        &cancel,
+        &mut |_| {},
+    );
+    assert!(
+        matches!(created, Err(ArchiveError::InsufficientSpace { .. })),
+        "{created:?}"
+    );
+    let mut left: Vec<_> = fs::read_dir(&file.directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["fixture.zip", "in"]);
 }

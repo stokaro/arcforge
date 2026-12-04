@@ -264,19 +264,26 @@ impl Appearance {
     }
 }
 
-/// The user's limits for creating and rewriting ZIP archives in the desktop.
-/// Standard keeps the documented short limits; Large Archives raises the
-/// sizes and the time and has no entry count.
+/// The user's limits for creating and rewriting ZIP archives. No Limits,
+/// the default, has no entry count, size, read or time limit: the user
+/// started the write, sees its progress and can stop it, and the stage still
+/// keeps the free-space reserve of its volume. Standard keeps the documented
+/// short limits; Large Archives raises the sizes and the time and has no
+/// entry count.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ZipWriteProfile {
     #[default]
+    NoLimits,
     Standard,
     LargeArchives,
 }
 
 impl ZipWriteProfile {
+    pub const ALL: [Self; 3] = [Self::NoLimits, Self::Standard, Self::LargeArchives];
+
     fn key(self) -> &'static str {
         match self {
+            Self::NoLimits => "no_limits",
             Self::Standard => "standard",
             Self::LargeArchives => "large_archives",
         }
@@ -286,6 +293,7 @@ impl ZipWriteProfile {
         const GIB: u64 = 1024 * 1024 * 1024;
         let standard = StreamLimits::default();
         match self {
+            Self::NoLimits => StreamLimits::user_started(),
             Self::Standard => standard,
             Self::LargeArchives => StreamLimits {
                 max_entries: u64::MAX,
@@ -397,10 +405,18 @@ impl Settings {
             .insert(DESKTOP_TOOLBAR.into(), Value::Object(previous));
     }
 
+    /// The saved ZIP write profile. Only a choice the user makes writes it,
+    /// and Reset Settings removes it, so a saved `standard` is the user's own
+    /// choice and stays, and no saved value is the default, No Limits. A
+    /// value this version does not know, which a newer ArcForge may have
+    /// written, keeps the Standard limits until the user chooses again.
     pub fn zip_write_profile(&self) -> ZipWriteProfile {
-        match self.values.get(ZIP_WRITE_PROFILE).and_then(Value::as_str) {
-            Some("large_archives") => ZipWriteProfile::LargeArchives,
-            _ => ZipWriteProfile::Standard,
+        match self.values.get(ZIP_WRITE_PROFILE) {
+            None => ZipWriteProfile::default(),
+            Some(value) => ZipWriteProfile::ALL
+                .into_iter()
+                .find(|profile| value.as_str() == Some(profile.key()))
+                .unwrap_or(ZipWriteProfile::Standard),
         }
     }
 
@@ -937,6 +953,40 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn no_saved_zip_write_profile_has_no_limits_and_a_saved_choice_stays() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        let fresh = Settings::load(&path).unwrap();
+        assert_eq!(fresh.zip_write_profile(), ZipWriteProfile::NoLimits);
+        let limits = fresh.zip_write_profile().limits();
+        let unlimited = StreamLimits::user_started();
+        assert_eq!(limits.max_entries, unlimited.max_entries);
+        assert_eq!(limits.max_entry_bytes, unlimited.max_entry_bytes);
+        assert_eq!(limits.max_total_bytes, unlimited.max_total_bytes);
+        assert_eq!(limits.max_read_bytes, unlimited.max_read_bytes);
+        assert_eq!(limits.operation_timeout, unlimited.operation_timeout);
+        // A file an earlier version wrote names the user's own choice.
+        for (saved, profile) in [
+            ("standard", ZipWriteProfile::Standard),
+            ("large_archives", ZipWriteProfile::LargeArchives),
+            ("no_limits", ZipWriteProfile::NoLimits),
+        ] {
+            fs::write(&path, format!(r#"{{"zip_write_profile":"{saved}"}}"#)).unwrap();
+            assert_eq!(Settings::load(&path).unwrap().zip_write_profile(), profile);
+        }
+        for profile in ZipWriteProfile::ALL {
+            let saved = update(&path, |settings| settings.set_zip_write_profile(profile)).unwrap();
+            assert_eq!(saved.zip_write_profile(), profile);
+            assert_eq!(Settings::load(&path).unwrap().zip_write_profile(), profile);
+        }
+        // Reset Settings goes back to the default.
+        let reset = update(&path, Settings::reset_owned).unwrap();
+        assert_eq!(reset.zip_write_profile(), ZipWriteProfile::NoLimits);
+        let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(values.get("zip_write_profile").is_none());
     }
 
     #[test]

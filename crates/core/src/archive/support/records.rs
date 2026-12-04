@@ -977,7 +977,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Create,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one.",
+                "Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume.",
             ),
             not_offered(
                 O::Rewrite,

@@ -15,6 +15,7 @@ use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
+use super::super::free_space::SpaceChecked;
 use super::super::zip_metadata::policy::REWRITE_POLICY;
 use super::super::zip_metadata::{EntryTime, ZipReplacementMetadata, ZipReplacementPermissions};
 use super::super::{
@@ -693,7 +694,9 @@ fn rewrite_from_reader(
     if let Some(existing) = &existing {
         existing.check_owner(&file.try_clone()?.into_std().metadata()?, &target)?;
     }
-    let mut writer = BufWriter::new(file);
+    // With No Limits nothing else bounds the write: the stage keeps the
+    // free-space reserve of its volume, as extraction does.
+    let mut writer = BufWriter::new(SpaceChecked::new(file));
     let mut directory_offset = 0_u64;
     let mut new_offsets = vec![None; regions.len()];
     let mut replaced_data = vec![None; regions.len()];
@@ -962,7 +965,7 @@ fn rewrite_from_reader(
         let mut signature = [0; 4];
         reader.account_archive_reads(signature.len() as u64)?;
         writer.seek(SeekFrom::Start(central_end - 20))?;
-        writer.get_mut().read_exact(&mut signature)?;
+        writer.get_mut().get_mut().read_exact(&mut signature)?;
         writer.seek(SeekFrom::Start(central_end))?;
         signature == *b"PK\x06\x07"
     } else {
@@ -988,23 +991,26 @@ fn rewrite_from_reader(
         }
     }
     writer.write_all(&footer)?;
-    writer.flush()?;
+    let writer = writer
+        .into_inner()
+        .map_err(|error| ArchiveError::from(error.into_error()))?
+        .finish()?;
     // A file stored after a larger compressed attempt can leave bytes past
     // the end record.
-    writer.get_ref().set_len(checked_write_end(
+    writer.set_len(checked_write_end(
         checked_write_end(directory_offset, directory_size)?,
         footer.len() as u64,
     )?)?;
     let staged_path = staging.path();
     let mut metadata_warnings = carry_file_metadata(
-        writer.get_ref(),
+        &writer,
         &staged_path,
         &target,
         existing.as_ref(),
         (source.identity.as_file(), &source.path),
     )?;
-    crate::durable::sync_all(writer.get_ref())?;
-    let bytes_written = writer.get_ref().metadata()?.len();
+    crate::durable::sync_all(&writer)?;
+    let bytes_written = writer.metadata()?.len();
     // Bind approval to the stage we will verify, including metadata changes
     // that do not advance the ordinary last-write time.
     let reviewed_stage = request

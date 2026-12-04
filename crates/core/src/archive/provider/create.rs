@@ -11,6 +11,7 @@ use zip::write::FullFileOptions;
 use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use super::super::destination::DestinationParent;
+use super::super::free_space::SpaceChecked;
 use super::super::zip_metadata::EntryTime;
 use super::super::zip_metadata::policy::CREATE_POLICY;
 use super::super::{
@@ -68,7 +69,9 @@ pub(in crate::archive) fn create_zip_at(
     // Data descriptors carry the actual compressed sizes. Auto can choose a
     // wide descriptor after compression without reserving a ZIP64 header
     // for a file whose actual sizes both fit the classic fields.
-    let writer = ZipWriter::new_stream(BufWriter::new(file));
+    // With No Limits nothing else bounds the write: the stage keeps the
+    // free-space reserve of its volume, as extraction does.
+    let writer = ZipWriter::new_stream(BufWriter::new(SpaceChecked::new(file)));
     let auto_zip64 = options.size_mode == ZipSizeMode::AllowZip64;
     let mut writer = if auto_zip64 {
         let mut writer = writer.set_auto_large_file();
@@ -120,19 +123,24 @@ pub(in crate::archive) fn create_zip_at(
     }
     cancel.check()?;
     remaining_time(started, limits)?;
-    let mut file = writer.finish().map_err(zip_error)?.into_inner();
-    file.flush()?;
+    let mut file = writer
+        .finish()
+        .map_err(zip_error)?
+        .into_inner()
+        .into_inner()
+        .map_err(|error| ArchiveError::from(error.into_error()))?
+        .finish()?;
     let mut remaining_reads = limits.max_read_bytes;
-    let written_len = file.get_ref().metadata()?.len();
+    let written_len = file.metadata()?.len();
     let bytes_written = if auto_zip64 {
         let (length, reads) = normalize_creation_footer(
-            file.get_mut(),
+            &mut file,
             written_len,
             entries.len() as u64,
             remaining_reads,
         )?;
         remaining_reads = verification_remaining(remaining_reads, reads)?;
-        file.get_ref().set_len(length)?;
+        file.set_len(length)?;
         length
     } else if written_len > MAX_CLASSIC_FILE_BYTES {
         return Err(ArchiveError::LimitExceeded(
@@ -141,7 +149,7 @@ pub(in crate::archive) fn create_zip_at(
     } else {
         written_len
     };
-    crate::durable::sync_all(file.get_ref())?;
+    crate::durable::sync_all(&file)?;
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {
         return Err(ArchiveError::DestinationChanged);

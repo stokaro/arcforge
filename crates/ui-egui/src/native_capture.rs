@@ -2016,10 +2016,14 @@ impl ArchiveWorkspace {
         let Some(alert) = self.capture_write_limits_alert() else {
             return Ok(None);
         };
+        let labels: Vec<_> = alert
+            .actions
+            .iter()
+            .map(|action| action.label.as_ref())
+            .collect();
         if alert.question != "ZIP Write Limits"
-            || !alert.detail.contains("Active · Standard")
-            || alert.actions.first().map(|action| action.label.as_ref())
-                != Some("Use Large Archives")
+            || !alert.detail.contains("Active · No Limits")
+            || labels != ["Use Standard", "Use Large Archives"]
         {
             return Err("ZIP Write Limits capture has the wrong active profile or action".into());
         }

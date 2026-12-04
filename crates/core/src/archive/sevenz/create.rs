@@ -12,6 +12,7 @@ use sevenz_rust2::encoder_options::Lzma2Options;
 use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, NtTime};
 
 use super::super::destination::DestinationParent;
+use super::super::free_space::SpaceChecked;
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
 use super::super::registry::snapshot_id;
 use super::super::{
@@ -183,7 +184,10 @@ pub(in crate::archive) fn create_archive(
     let target = new_destination(destination)?;
     let stage = StagingZip::new(&target)?;
     let (file, identity) = stage.create_file()?;
-    let mut writer = ArchiveWriter::new(file.into_std()).map_err(header_error)?;
+    // With no limit set nothing else bounds the write: the stage keeps the
+    // free-space reserve of its volume, as extraction does.
+    let mut writer =
+        ArchiveWriter::new(SpaceChecked::new(file.into_std())).map_err(header_error)?;
     let summary = inputs.preview().summary();
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
@@ -251,7 +255,7 @@ pub(in crate::archive) fn create_archive(
         progress(sample);
     }
     control()?;
-    let file = writer.finish()?;
+    let file = writer.finish()?.finish()?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
     drop(file);

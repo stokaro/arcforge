@@ -271,6 +271,75 @@ fn listing_filename_and_cleanup_commands_have_no_default_limit() {
     assert_eq!(left, ["listing.csv", "many.zip", "sample.zip"]);
 }
 
+/// A ZIP create and a ZIP save need no option for more than 100,000
+/// entries: like the desktop's default No Limits profile they have no entry,
+/// size, read or time limit. `--zip-write-limits standard` still applies the
+/// Standard limits, refusing the same create and save and leaving nothing
+/// behind (#458).
+#[test]
+fn a_zip_create_and_save_of_many_entries_need_no_option_and_standard_refuses_them() {
+    let fixture = Fixture::new();
+    let inputs = fixture.0.join("in");
+    // 100 folders of 1,001 empty files: 100,201 entries with the folders.
+    for folder in 0..100 {
+        let folder = inputs.join(format!("d{folder:03}"));
+        fs::create_dir_all(&folder).unwrap();
+        for index in 0..1001 {
+            fs::File::create(folder.join(format!("f{index:04}"))).unwrap();
+        }
+    }
+    let create = |output: &Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(["create", "--json", "--compression", "stored"])
+            .args(args)
+            .arg("--output")
+            .arg(output)
+            .arg("--")
+            .arg(&inputs)
+            .output()
+            .unwrap()
+    };
+
+    let created = fixture.0.join("created.zip");
+    let report = success(create(&created, &[]));
+    assert_eq!(report["data"]["report"]["files"], 100_100);
+    assert!(report["data"]["report"]["folders"].as_u64().unwrap() >= 100);
+    let standard = fixture.0.join("standard.zip");
+    let refused = archive_failure(create(&standard, &["--zip-write-limits", "standard"]));
+    assert_eq!(refused["data"]["error"]["kind"], "limit_exceeded");
+    assert!(!standard.exists());
+
+    let original = fs::read(&created).unwrap();
+    let rename = |output: &Path, args: &[&str]| {
+        let output = output.to_str().unwrap();
+        cli(
+            "rename",
+            &created,
+            &[
+                &[
+                    "--json", "--folder", "in", "--name", "renamed", "--output", output,
+                ][..],
+                args,
+            ]
+            .concat(),
+        )
+    };
+    let renamed = fixture.0.join("renamed.zip");
+    let saved = success(rename(&renamed, &[]));
+    assert!(saved["data"]["entries_renamed"].as_u64().unwrap() > 100_000);
+    let refused = archive_failure(rename(&standard, &["--zip-write-limits", "standard"]));
+    assert_eq!(refused["data"]["error"]["kind"], "limit_exceeded");
+    assert!(!standard.exists());
+    assert_eq!(fs::read(&created).unwrap(), original);
+
+    let mut left: Vec<_> = fs::read_dir(&fixture.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["created.zip", "in", "renamed.zip", "sample.zip"]);
+}
+
 /// Ctrl+C stops a command that runs without a limit by itself: an export
 /// over an `--inner` archive removes its private stage, publishes nothing
 /// and reports that it was canceled; the command then removes the private

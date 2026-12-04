@@ -48,6 +48,7 @@ fn desktop_large_replacement_can_be_saved_after_a_standard_limit_failure() {
     fs::File::create(&source).unwrap().set_len(size).unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_zip_write_profile(ZipWriteProfile::Standard, &context);
     let command = WorkspaceCommand::AddFiles(UpdateMode::AddReplace);
     choose_inputs(
         &mut workspace,

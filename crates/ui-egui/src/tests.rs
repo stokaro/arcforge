@@ -8550,9 +8550,12 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     let fixture = Fixture::new(b"unused.txt");
     let path = fixture.directory.join("settings.json");
     let context = egui::Context::default();
+    // Without a saved profile the desktop starts with No Limits; Use
+    // Standard saves the user's explicit choice.
     let (mut workspace, asked) =
         workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(0));
     workspace.load_settings(path.clone(), &context);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::NoLimits);
     workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
     assert!(!workspace.toolbar_state().can_save);
     assert!(workspace.hold_window_close());
@@ -8561,16 +8564,46 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     workspace.service_write_limits(&NoNativeParent, &context);
     assert!(workspace.has_staged_edits());
     assert!(workspace.toolbar_state().can_save);
-    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::LargeArchives);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::Standard);
     let alerts = asked.lock().unwrap();
     let detail = &alerts[0].detail;
-    assert!(
-        detail.contains("Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes")
+    assert!(detail.contains("Active · No Limits · no entry, size, read or time limit."));
+    assert!(detail.contains(
+        "Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries."
+    ));
+    assert!(detail.contains(
+        "Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries."
+    ));
+    let labels: Vec<_> = alerts[0]
+        .actions
+        .iter()
+        .map(|action| &*action.label)
+        .collect();
+    assert_eq!(labels, ["Use Standard", "Use Large Archives"]);
+    drop(alerts);
+    drop(workspace);
+    assert_eq!(
+        Settings::load(&path).unwrap().zip_write_profile(),
+        ZipWriteProfile::Standard
     );
-    assert!(
-        detail
-            .contains("Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes")
-    );
+
+    // The saved Standard stays after a restart; the second action chooses
+    // Large Archives.
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(1));
+    workspace.load_settings(path.clone(), &context);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::Standard);
+    workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
+    workspace.service_write_limits(&NoNativeParent, &context);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::LargeArchives);
+    let alerts = asked.lock().unwrap();
+    assert!(alerts[0].detail.contains("Active · Standard"));
+    let labels: Vec<_> = alerts[0]
+        .actions
+        .iter()
+        .map(|action| &*action.label)
+        .collect();
+    assert_eq!(labels, ["Remove Limits", "Use Large Archives"]);
     drop(alerts);
     drop(workspace);
     assert_eq!(
@@ -8594,6 +8627,26 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     assert_eq!(
         Settings::load(&path).unwrap().zip_write_profile(),
         ZipWriteProfile::LargeArchives
+    );
+
+    // Remove Limits goes back to No Limits.
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(0));
+    workspace.load_settings(path.clone(), &context);
+    workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
+    workspace.service_write_limits(&NoNativeParent, &context);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::NoLimits);
+    let labels: Vec<_> = asked.lock().unwrap()[0]
+        .actions
+        .iter()
+        .map(|action| action.label.to_string())
+        .collect();
+    assert_eq!(labels, ["Remove Limits", "Use Standard"]);
+    assert_eq!(workspace.status, "ZIP write limits · No Limits");
+    drop(workspace);
+    assert_eq!(
+        Settings::load(&path).unwrap().zip_write_profile(),
+        ZipWriteProfile::NoLimits
     );
 }
 
@@ -8738,8 +8791,9 @@ fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
         .capture_pending_alert()
         .expect("the capture observer must see the presented system alert");
     assert_eq!(alert.question, "ZIP Write Limits");
-    assert!(alert.detail.contains("Active · Standard"));
-    assert_eq!(alert.actions[0].label, "Use Large Archives");
+    assert!(alert.detail.contains("Active · No Limits"));
+    assert_eq!(alert.actions[0].label, "Use Standard");
+    assert_eq!(alert.actions[1].label, "Use Large Archives");
 }
 
 #[test]

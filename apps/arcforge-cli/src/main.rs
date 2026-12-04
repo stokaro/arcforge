@@ -31,6 +31,7 @@ use arcforge_core::archive::{
     preview_archive_rewrite, preview_entry, preview_extraction, scan_entries_with_progress,
     supports_zip_removal, write_archive_inventory,
 };
+use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
 };
@@ -125,20 +126,21 @@ Options:
   --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, extract, export-entry)
   --max-read-bytes N         Maximum physical archive read bytes of the whole command
   --time-limit-seconds N     Cooperative deadline of the whole command
-                             Without these options, opening an archive, list, info,
-                             export-listing, filename-preview, the convert-filenames and
-                             portable-cleanup reviews, extract, export-entry and a RAR,
-                             TAR or stream create have no entry, size, read or time
-                             limit; test and hash read at most four times the archive
-                             plus 8 GiB. Ctrl+C stops a command. A ZIP create and the
-                             save of a ZIP edit keep the Standard limits: 100,000
-                             entries, 1 GiB per entry, 4 GiB in total, 8 GiB of reads
-                             and five minutes. A RAR or TAR edit has no limit, and the
-                             five options do not apply to it. Every command that opens
-                             an archive accepts --max-entries, --max-read-bytes and
-                             --time-limit-seconds; a read or time limit is one budget
-                             for the open, with every --inner layer, and the work after
-                             it
+                             Without these options a command has no entry, size, read
+                             or time limit, a ZIP create and a ZIP save included; test
+                             and hash read at most four times the archive plus 8 GiB.
+                             Ctrl+C stops a command. A RAR or TAR edit has no limit,
+                             and the five options do not apply to it. Every command
+                             that opens an archive accepts --max-entries,
+                             --max-read-bytes and --time-limit-seconds; a read or time
+                             limit is one budget for the open, with every --inner
+                             layer, and the work after it
+  --zip-write-limits NAME    Limits of a ZIP create or save (create, edit commands,
+                             portable-cleanup): no-limits (default), standard (100,000
+                             entries, 1 GiB per entry, 4 GiB in total, 8 GiB of reads,
+                             five minutes) or large-archives (any number of entries,
+                             16 GiB per entry, 64 GiB in total, 160 GiB of reads, 30
+                             minutes); a --max-* option changes one of its values
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment); a RAR 1.5
                              to 4 comment takes ASCII only
@@ -516,6 +518,22 @@ impl ScriptBudget {
     }
 }
 
+/// The option that chooses the ZIP write profile of create and of a ZIP
+/// save, as ZIP Write Limits does in the desktop.
+pub(crate) const ZIP_WRITE_LIMITS: &str = "--zip-write-limits";
+
+/// The profile a `--zip-write-limits` value names.
+pub(crate) fn zip_write_profile(value: &OsStr) -> Result<ZipWriteProfile, String> {
+    match value.to_str() {
+        Some("no-limits") => Ok(ZipWriteProfile::NoLimits),
+        Some("standard") => Ok(ZipWriteProfile::Standard),
+        Some("large-archives") => Ok(ZipWriteProfile::LargeArchives),
+        _ => Err(format!(
+            "{ZIP_WRITE_LIMITS} must be no-limits, standard or large-archives"
+        )),
+    }
+}
+
 fn set_stream_limit(limits: &mut StreamLimits, flag: &str, value: &OsStr) -> Result<(), String> {
     let number = value
         .to_str()
@@ -617,18 +635,16 @@ fn archive_options(
     // The user started the command and can stop it, so opening the archive
     // has no entry, metadata, read or time limit unless a flag sets one.
     let mut limits = ArchiveLimits::user_started();
-    // Extraction and entry export are started and watched by the user, so
-    // they have no size or time limit unless a flag sets one; creation and
-    // editing keep the ZIP write limits.
+    // Extraction, entry export and a ZIP save are started and watched by the
+    // user, so they have no entry, size, read or time limit unless a flag
+    // sets one or --zip-write-limits chooses a profile for the save.
     let user_started = matches!(
         operation,
         ArchiveOperation::Extract | ArchiveOperation::ExportEntry
     );
-    let mut stream_limits = if user_started {
-        StreamLimits::user_started()
-    } else {
-        StreamLimits::default()
-    };
+    let mut stream_limits = StreamLimits::user_started();
+    let mut zip_profile = None;
+    let mut limit_values = Vec::new();
     let mut format = ListingFormat::default();
     let mut expected_sha256 = None;
     let mut filename_profile = None;
@@ -743,7 +759,14 @@ fn archive_options(
                 let value = args
                     .next()
                     .ok_or_else(|| format!("{option} requires a value"))?;
-                set_stream_limit(&mut stream_limits, option, value)?;
+                limit_values.push((option, value));
+                continue;
+            }
+            if option == ZIP_WRITE_LIMITS {
+                let value = args
+                    .next()
+                    .ok_or_else(|| format!("{option} requires a value"))?;
+                zip_profile = Some(zip_write_profile(value)?);
                 continue;
             }
             if !matches!(
@@ -1023,6 +1046,18 @@ fn archive_options(
             | ArchiveOperation::ConvertFilenames
             | ArchiveOperation::Update
     );
+    if zip_profile.is_some() && !saves {
+        return Err(format!(
+            "{ZIP_WRITE_LIMITS} is an option of create and of the commands that save a ZIP"
+        ));
+    }
+    // The profile is the base; a limit flag changes one of its values.
+    if let Some(profile) = zip_profile {
+        stream_limits = profile.limits();
+    }
+    for (flag, value) in limit_values {
+        set_stream_limit(&mut stream_limits, flag, value)?;
+    }
     if !saves
         && !user_started
         && let Some(option) = STREAM_LIMIT_OPTIONS
