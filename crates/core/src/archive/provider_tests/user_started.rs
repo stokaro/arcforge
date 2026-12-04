@@ -370,3 +370,138 @@ fn a_zip_open_and_a_scan_say_how_many_bytes_they_read() {
     let read = scanned.bytes_read_opening().unwrap();
     assert!(read >= 2_000 * 48 && read < length, "{read} of {length}");
 }
+
+/// The spill tests look at the process session's folders, which every
+/// thread shares.
+static SPILLS: Mutex<()> = Mutex::new(());
+
+/// The private folders of the process session that hold a copy of a ZIP
+/// directory, with the names of the files in each besides its record.
+fn spill_folders() -> Vec<Vec<String>> {
+    let session = crate::archive::temporary::process_session().unwrap();
+    let mut folders = Vec::new();
+    for entry in fs::read_dir(session.path()).unwrap() {
+        let path = entry.unwrap().path();
+        let Ok(record) = fs::read_to_string(path.join("work.json")) else {
+            continue;
+        };
+        if record.contains("zip-directory") {
+            let mut files: Vec<String> = fs::read_dir(&path)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| name != "work.json")
+                .collect();
+            files.sort();
+            folders.push(files);
+        }
+    }
+    folders
+}
+
+/// Spill directories over `bytes` on this thread until the value drops.
+struct SpillAt;
+
+impl SpillAt {
+    fn set(bytes: u64) -> Self {
+        crate::archive::provider::spill_at_for_tests(Some(bytes));
+        Self
+    }
+}
+
+impl Drop for SpillAt {
+    fn drop(&mut self) {
+        crate::archive::provider::spill_at_for_tests(None);
+    }
+}
+
+#[test]
+fn a_large_directory_is_copied_to_a_private_file_gone_after_the_open() {
+    let _serial = SPILLS.lock().unwrap_or_else(|error| error.into_inner());
+    let file = TempArchive::new(b"");
+    // Larger than the part of the copy the reader holds in memory.
+    let directory = write_many_entries(&file.path, 5_000, 300).unwrap();
+    assert!(directory > 1024 * 1024);
+    let in_memory = open_user_started(&file.path).unwrap();
+    let _spill = SpillAt::set(64 * 1024);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = {
+        let seen = Arc::clone(&seen);
+        OpenProgressSink::new(move |sample| {
+            // The copy reports the bytes it has copied.
+            if sample.phase == OpenPhase::Reading && sample.total_entries.is_none() {
+                seen.lock().unwrap().push(spill_folders());
+            }
+        })
+    };
+    let spilled = open_archive_with_progress(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    )
+    .unwrap();
+    // While the directory was copied, the copy was in one private folder;
+    // on Unix the file had no name there.
+    let seen = seen.lock().unwrap();
+    assert!(!seen.is_empty());
+    let expected: Vec<Vec<String>> = if cfg!(unix) {
+        vec![vec![]]
+    } else {
+        vec![vec!["directory".into()]]
+    };
+    assert!(seen.iter().all(|folders| *folders == expected), "{seen:?}");
+    // The copy is gone with the open, and the listing is the same.
+    assert!(spill_folders().is_empty());
+    assert_eq!(spilled.metadata_revision, in_memory.metadata_revision);
+    assert_eq!(spilled.entries.len(), in_memory.entries.len());
+    for (left, right) in spilled.entries.iter().zip(&in_memory.entries) {
+        assert_eq!(left.name.display, right.name.display);
+        assert_eq!(left.raw_name_hex, right.raw_name_hex);
+        assert_eq!(left.raw_comment_hex, right.raw_comment_hex);
+        assert_eq!(left.local_header_offset, right.local_header_offset);
+    }
+}
+
+#[test]
+fn a_directory_copy_keeps_the_free_space_reserve_and_leaves_nothing() {
+    let _serial = SPILLS.lock().unwrap_or_else(|error| error.into_inner());
+    let file = TempArchive::new(b"");
+    write_many_entries(&file.path, 5_000, 0).unwrap();
+    let _spill = SpillAt::set(64 * 1024);
+    let _space = crate::archive::free_space::test_space::set(crate::archive::FREE_SPACE_RESERVE);
+    let opened = open_user_started(&file.path);
+    assert!(
+        matches!(opened, Err(ArchiveError::InsufficientSpace { .. })),
+        "{opened:?}"
+    );
+    assert!(spill_folders().is_empty());
+}
+
+#[test]
+fn canceling_while_the_directory_is_copied_removes_the_copy() {
+    let _serial = SPILLS.lock().unwrap_or_else(|error| error.into_inner());
+    let file = TempArchive::new(b"");
+    write_many_entries(&file.path, 5_000, 0).unwrap();
+    let _spill = SpillAt::set(64 * 1024);
+    let cancel = CancellationToken::new();
+    let sink = {
+        let cancel = cancel.clone();
+        OpenProgressSink::new(move |sample| {
+            if sample.phase == OpenPhase::Reading && sample.total_entries.is_none() {
+                cancel.cancel();
+            }
+        })
+    };
+    let opened = open_archive_with_progress(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &cancel,
+        None,
+        &sink,
+    );
+    assert!(matches!(opened, Err(ArchiveError::Cancelled)), "{opened:?}");
+    assert!(spill_folders().is_empty());
+}

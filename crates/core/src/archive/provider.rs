@@ -62,6 +62,8 @@ use headers::{
     u16_at, u32_at, u64_at, zip64_extra, zip64_value,
 };
 pub(super) use io::BudgetReader;
+#[cfg(test)]
+pub(super) use io::spill_at_for_tests;
 
 const CODECS: &[(u16, &str)] = &[(0, "stored"), (8, "deflate")];
 /// The codec identity of a ZIP method, as in the support records.

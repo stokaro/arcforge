@@ -1,7 +1,12 @@
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::time::Instant;
 
+#[cfg(unix)]
+use cap_std::fs::OpenOptions;
+
+use super::super::free_space::{check_needed, volume_space};
+use super::super::temporary::{PrivateFolder, Sensitivity, process_session};
 use super::super::{ArchiveError, ArchiveLimits, CancellationToken};
 
 const READ_CHUNK: usize = 64 * 1024;
@@ -9,12 +14,134 @@ const READ_CHUNK: usize = 64 * 1024;
 const FREEZE_PIECE: usize = 1024 * 1024;
 // zip 9.8.2 searches this much before the logical EOF while finding its EOCD.
 const DISCOVERY_TAIL: u64 = 22 + (1 << 16);
+/// A metadata window larger than this is copied to a private temporary
+/// file instead of memory. An open the user started has no size limit, so
+/// the copy of a directory of any size must not have to fit in memory.
+const SPILL_AT: u64 = 64 * 1024 * 1024;
+/// Bytes copied to the temporary file between two free-space queries.
+const SPACE_CHECK: u64 = 32 * 1024 * 1024;
+/// The temporary copy's bytes the reader keeps in memory at a time.
+const SPILL_WINDOW: usize = 1024 * 1024;
+const SPILL_NAME: &str = "directory";
+
+#[cfg(test)]
+thread_local! {
+    /// A lower threshold for the opens on this thread, in tests.
+    static TEST_SPILL_AT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Copy the metadata windows this thread freezes to a file once they are
+/// larger than `bytes`.
+#[cfg(test)]
+pub(in crate::archive) fn spill_at_for_tests(bytes: Option<u64>) {
+    TEST_SPILL_AT.with(|cell| cell.set(bytes));
+}
+
+fn spill_at() -> u64 {
+    #[cfg(test)]
+    if let Some(bytes) = TEST_SPILL_AT.with(std::cell::Cell::get) {
+        return bytes;
+    }
+    SPILL_AT
+}
 
 #[derive(Debug)]
 struct FrozenMetadata {
     start: u64,
-    bytes: Vec<u8>,
+    bytes: FrozenBytes,
     prefix: [u8; 4],
+}
+
+/// The immutable copy of the directory and footer that the zip crate reads.
+#[derive(Debug)]
+enum FrozenBytes {
+    Memory(Vec<u8>),
+    /// In a private folder of the session, which only this user can open,
+    /// and removed with the folder when this drops: when the open has read
+    /// the directory, and on every failure. No other handle can open it.
+    Spilled {
+        // Declared before the folder, so the file closes before the folder
+        // is removed: Windows refuses to remove an open file.
+        file: File,
+        len: u64,
+        window_start: u64,
+        window: Vec<u8>,
+        _folder: PrivateFolder,
+    },
+}
+
+/// A new file in `folder` that nothing else can open while the copy is in
+/// it: on Unix it has no name once created, and on Windows it is open
+/// without sharing and deleted when it closes.
+fn spill_file(folder: &PrivateFolder) -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        let file = folder
+            .dir()
+            .open_with(
+                SPILL_NAME,
+                OpenOptions::new().read(true).write(true).create_new(true),
+            )?
+            .into_std();
+        folder.dir().remove_file(SPILL_NAME)?;
+        Ok(file)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        /// `FILE_FLAG_DELETE_ON_CLOSE`.
+        const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .custom_flags(DELETE_ON_CLOSE)
+            .open(folder.path().join(SPILL_NAME))
+    }
+}
+
+impl FrozenBytes {
+    /// Copy up to `buffer.len()` bytes at `offset` of the copy.
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+        let outside = || {
+            io::Error::other(ArchiveError::InvalidArchive(
+                "read outside frozen metadata".into(),
+            ))
+        };
+        match self {
+            Self::Memory(bytes) => {
+                let offset = usize::try_from(offset).map_err(|_| outside())?;
+                let source = bytes.get(offset..).ok_or_else(outside)?;
+                let count = buffer.len().min(source.len());
+                buffer[..count].copy_from_slice(&source[..count]);
+                Ok(count)
+            }
+            Self::Spilled {
+                file,
+                len,
+                window_start,
+                window,
+                ..
+            } => {
+                if offset > *len {
+                    return Err(outside());
+                }
+                let held = offset >= *window_start && offset - *window_start < window.len() as u64;
+                if !held {
+                    let size = (*len - offset).min(SPILL_WINDOW as u64) as usize;
+                    window.resize(size, 0);
+                    file.seek(SeekFrom::Start(offset))?;
+                    file.read_exact(window)?;
+                    *window_start = offset;
+                }
+                let source = &window[(offset - *window_start) as usize..];
+                let count = buffer.len().min(source.len());
+                buffer[..count].copy_from_slice(&source[..count]);
+                Ok(count)
+            }
+        }
+    }
 }
 
 /// One operation owns one fresh file cursor. Cloned identity handles never read it.
@@ -89,20 +216,25 @@ impl BudgetReader {
         self.check()?;
         let discovery_start = (eocd_offset + 22).saturating_sub(DISCOVERY_TAIL);
         let start = directory_offset.min(discovery_start);
-        let size = usize::try_from(self.len - start)
-            .map_err(|_| ArchiveError::LimitExceeded("frozen metadata window".into()))?;
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(size).map_err(|_| {
-            ArchiveError::LimitExceeded("could not reserve bounded metadata window".into())
-        })?;
-        bytes.resize(size, 0);
-        self.seek(SeekFrom::Start(start))?;
-        let mut copied = 0_u64;
-        for piece in bytes.chunks_mut(FREEZE_PIECE) {
-            self.read_exact(piece)?;
-            copied += piece.len() as u64;
-            progress(copied, size as u64);
-        }
+        let bytes = if self.len - start > spill_at() {
+            self.spill(start, progress)?
+        } else {
+            let size = usize::try_from(self.len - start)
+                .map_err(|_| ArchiveError::LimitExceeded("frozen metadata window".into()))?;
+            let mut bytes = Vec::new();
+            bytes.try_reserve_exact(size).map_err(|_| {
+                ArchiveError::LimitExceeded("could not reserve bounded metadata window".into())
+            })?;
+            bytes.resize(size, 0);
+            self.seek(SeekFrom::Start(start))?;
+            let mut copied = 0_u64;
+            for piece in bytes.chunks_mut(FREEZE_PIECE) {
+                self.read_exact(piece)?;
+                copied += piece.len() as u64;
+                progress(copied, size as u64);
+            }
+            FrozenBytes::Memory(bytes)
+        };
         let mut prefix = [0; 4];
         self.read_at(0, &mut prefix)?;
         self.frozen = Some(FrozenMetadata {
@@ -111,6 +243,44 @@ impl BudgetReader {
             prefix,
         });
         Ok(())
+    }
+
+    /// Copy the window from `start` to the end of the file to a private
+    /// temporary file, keeping the volume's free-space reserve.
+    fn spill(
+        &mut self,
+        start: u64,
+        progress: &dyn Fn(u64, u64),
+    ) -> Result<FrozenBytes, ArchiveError> {
+        let size = self.len - start;
+        let folder = process_session()
+            .map_err(|error| ArchiveError::Io(error.to_string()))?
+            .private_folder("zip-directory", Sensitivity::Ordinary)?;
+        let mut file = spill_file(&folder)?;
+        check_needed(volume_space(&file), size)?;
+        self.seek(SeekFrom::Start(start))?;
+        let mut piece = vec![0; FREEZE_PIECE];
+        let mut copied = 0_u64;
+        let mut unchecked = 0_u64;
+        while copied < size {
+            let take = (size - copied).min(FREEZE_PIECE as u64) as usize;
+            self.read_exact(&mut piece[..take])?;
+            file.write_all(&piece[..take])?;
+            copied += take as u64;
+            unchecked += take as u64;
+            if unchecked >= SPACE_CHECK {
+                unchecked = 0;
+                check_needed(volume_space(&file), size - copied)?;
+            }
+            progress(copied, size);
+        }
+        Ok(FrozenBytes::Spilled {
+            file,
+            len: size,
+            window_start: 0,
+            window: Vec::new(),
+            _folder: folder,
+        })
     }
 
     /// Subsequent checks must observe the actual file, never the frozen copy.
@@ -152,28 +322,21 @@ impl Read for BudgetReader {
             .len()
             .min(READ_CHUNK)
             .min(usize::try_from(self.logical_len - self.position).unwrap_or(usize::MAX));
-        let count = if let Some(frozen) = &self.frozen {
-            let source = if self.position >= frozen.start {
-                let offset = usize::try_from(self.position - frozen.start).map_err(|_| {
-                    io::Error::other(ArchiveError::InvalidArchive(
-                        "frozen metadata offset overflow".into(),
-                    ))
-                })?;
-                frozen.bytes.get(offset..).ok_or_else(|| {
-                    io::Error::other(ArchiveError::InvalidArchive(
-                        "read outside frozen metadata".into(),
-                    ))
-                })?
+        let count = if let Some(frozen) = &mut self.frozen {
+            if self.position >= frozen.start {
+                frozen
+                    .bytes
+                    .read_at(self.position - frozen.start, &mut buffer[..count])?
             } else if self.position < 4 {
-                &frozen.prefix[self.position as usize..]
+                let source = &frozen.prefix[self.position as usize..];
+                let count = count.min(source.len());
+                buffer[..count].copy_from_slice(&source[..count]);
+                count
             } else {
                 return Err(io::Error::other(ArchiveError::InvalidArchive(
                     "dependency read outside the bounded frozen metadata window".into(),
                 )));
-            };
-            let count = count.min(source.len());
-            buffer[..count].copy_from_slice(&source[..count]);
-            count
+            }
         } else {
             let remaining = self.max_read.saturating_sub(self.bytes_read);
             if remaining == 0 {
