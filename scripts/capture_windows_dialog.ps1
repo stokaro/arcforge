@@ -667,7 +667,7 @@ namespace ArcForge.Capture
         {
             if (waitForExpiry && !alert)
                 throw new ArgumentException("Expiry observation requires a native alert.");
-            if (passwordPrompt && (!alert || waitForExpiry || !String.IsNullOrEmpty(agendaPath) ||
+            if (passwordPrompt && (!alert || waitForExpiry || !String.IsNullOrEmpty(openPath) ||
                 !String.IsNullOrEmpty(actionLabel)))
                 throw new ArgumentException("The password prompt is only observed and canceled.");
             PasswordPrompt = passwordPrompt;
