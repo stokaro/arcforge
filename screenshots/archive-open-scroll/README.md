@@ -68,5 +68,30 @@ now clicks the verified native Cancel button. The diagnostic
 runs both variants on temporary interactive desktops and restores the
 original desktop.
 
-Native replacement captures on GNOME Wayland, Plasma Wayland, macOS, and
-Windows ARM64 remain open.
+## macOS 26 ARM64
+
+The [native AppKit replay](https://github.com/stokaro/arcforge/actions/runs/47316616216)
+ran on macOS 26.7.2 ARM64 (build `25G332`) with a 1024 × 768 display.
+It used the same clean build commit `36affc7c` as the Windows replay
+and exercised a 900 × 540 pt window in light appearance. The two
+original captures are 900 × 540 px and include the actual AppKit title
+bar and toolbar.
+
+Quartz wheel input scrolled the Outline to entry 54. Command-O opened
+the owned file chooser and Escape preserved entry 54 at its observed
+position. Command-O opened the chooser again. After navigating to
+`Second.zip` and confirming it, AppKit returned to the same window and
+entry zero appeared at the original top offset. Both synthetic archives
+retained their bytes.
+
+| Original capture | Scene |
+| --- | --- |
+| [After Escape](macos-26-arm64/03-cancel-keeps-position.png) | Original ZIP and scrolled entries, with the Inspector still showing Archive Info. |
+| [After replacement](macos-26-arm64/04-replacement-starts-at-first-entry.png) | The title and path bar show the replacement ZIP. Entry zero starts above the remaining rows. |
+
+[AppKit input trace](macos-26-arm64/replay.json) ·
+[Pinned workflow](https://github.com/stokaro/arcforge/blob/f98ae7f992122a71ba362a7ab5817dcd8bff1484/.github/workflows/macos-open-scroll-probe.yml)
+
+The narrow Outline shows Name and Modified. The Files pane, command strip,
+and Inspector remain visible in both scenes. GNOME Wayland, Plasma
+Wayland, Windows ARM64, and other scale settings remain open.
