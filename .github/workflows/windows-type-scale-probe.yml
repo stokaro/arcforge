@@ -1,0 +1,98 @@
+name: Windows native scaled typography probe
+
+on:
+  push:
+    branches: [probe/windows-type-scale]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-type-scale-probe
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Observe the largest standard scale up to 200% in Display Settings
+        id: scale
+        shell: powershell
+        run: |
+          $reportPath = Join-Path $env:RUNNER_TEMP 'native-type-scale/scale.json'
+          .\scripts\probe_windows_type_scale.ps1 -Report $reportPath
+          $report = Get-Content -Raw -LiteralPath $reportPath | ConvertFrom-Json
+          if ($report.status -eq 'only-96-dpi') {
+            "**No native scaled comparison ran.** This runner only offered 96 DPI." >> $env:GITHUB_STEP_SUMMARY
+          } elseif ($report.status -in 'observed-192-dpi', 'observed-below-192-dpi') {
+            "The native comparison requested $($report.after_dpi) DPI at $($report.selected_resolution)." >> $env:GITHUB_STEP_SUMMARY
+            "dpi=$($report.after_dpi)" >> $env:GITHUB_OUTPUT
+          } else {
+            throw 'A real scaled monitor was not established.'
+          }
+      - name: Install the pinned Rust toolchain for the observed target
+        if: steps.scale.outputs.dpi != ''
+        run: |
+          rustup show active-toolchain
+          if ($LASTEXITCODE -ne 0) { throw 'The pinned Rust toolchain could not be installed.' }
+          rustup target add $env:TARGET
+          if ($LASTEXITCODE -ne 0) { throw 'The Windows target could not be installed.' }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: steps.scale.outputs.dpi != ''
+        with:
+          key: ${{ env.TARGET }}
+      - name: Build the native capture application
+        if: steps.scale.outputs.dpi != ''
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare the pinned software OpenGL driver
+        if: steps.scale.outputs.dpi != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Compare both lists and themes at the desktop scale
+        if: steps.scale.outputs.dpi != ''
+        id: compare
+        run: cargo xtask type-capture --target $env:TARGET --directory "$env:RUNNER_TEMP/native-type-scale/type-capture"
+      - name: Verify the actual scale on both lists in light and dark
+        if: ${{ !cancelled() && steps.compare.outcome == 'success' }}
+        env:
+          EXPECTED_DPI: ${{ steps.scale.outputs.dpi }}
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'native-type-scale/type-capture/desktop/comparison.json'
+          $comparison = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+          $expected = [int]$env:EXPECTED_DPI
+          foreach ($theme in 'light', 'dark') {
+            $result = $comparison.appearances.$theme
+            if ($result.native.report.dpi -ne $expected -or
+                $result.arcforge.report.native_pixels_per_point -ne ($expected / 96.0)) {
+              throw "The $theme list comparison did not occur at the measured $expected DPI."
+            }
+          }
+          if ($expected -lt 192) {
+            "**192 DPI remains open.** Both lists were measured at $expected DPI." >> $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Upload the mode inventory and original typography comparisons
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-native-type-scale-${{ matrix.target }}
+          path: ${{ runner.temp }}/native-type-scale
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
