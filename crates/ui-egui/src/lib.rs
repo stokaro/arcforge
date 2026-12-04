@@ -27,6 +27,7 @@ mod new_archive;
 mod new_folder;
 mod open_failure;
 mod open_file;
+mod open_path;
 mod open_with;
 mod password_prompt;
 mod portable_cleanup;
@@ -57,6 +58,9 @@ pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
 pub use help::{Desktop, HelpItem, TrashFile};
+pub use open_path::{
+    OpenPathAnswer, OpenPathFuture, OpenPathPresenter, OpenPathRequest, OpenPathResult,
+};
 pub use open_with::{Application, Applications, Chooser, ChooserFuture, ChooserOutcome};
 pub use preferences::settings_path;
 pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
@@ -80,7 +84,7 @@ pub use file_picker::{FilePickerFuture, FilePickerMode, FilePickerPresenter, Fil
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
@@ -232,6 +236,7 @@ pub struct ToolbarState {
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
     pub can_open: bool,
+    pub can_open_by_path: bool,
     pub can_choose_write_limits: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
@@ -468,6 +473,7 @@ pub struct ArchiveWorkspace {
     /// A drop released while the list was updating, applied when it is ready.
     /// A drop waiting for the list, and whether it copies.
     pending_drop: Option<(Arc<moving::MovePayload>, String, bool)>,
+    contents_view_generation: u64,
     visible_rows: std::ops::Range<usize>,
     reveal_keyboard_row: Option<usize>,
     icon_columns: usize,
@@ -741,8 +747,10 @@ pub struct ArchiveWorkspace {
     folder: Option<String>,
     applied_query: String,
     applied_folder: Option<String>,
-    path_input: String,
+    path_input: OsString,
     show_open_path: bool,
+    native_open_path_attached: bool,
+    open_path_dialog: open_path::OpenPathDialog,
     native_picker_request: Option<NativePickerPurpose>,
     native_picker: Option<PendingNativePicker>,
     native_picker_presenter: Option<FilePickerPresenter>,
@@ -789,6 +797,7 @@ impl ArchiveWorkspace {
             clipboard: None,
             spring: None,
             pending_drop: None,
+            contents_view_generation: 0,
             visible_rows: 0..0,
             reveal_keyboard_row: None,
             icon_columns: 1,
@@ -994,8 +1003,10 @@ impl ArchiveWorkspace {
             folder: None,
             applied_query: String::new(),
             applied_folder: None,
-            path_input: String::new(),
+            path_input: OsString::new(),
             show_open_path: false,
+            native_open_path_attached: false,
+            open_path_dialog: open_path::OpenPathDialog::default(),
             native_picker_request: None,
             native_picker: None,
             native_picker_presenter: None,
@@ -1081,6 +1092,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::Info)
                 && self.archive_selection_count() > 0,
             can_open: idle,
+            can_open_by_path: self.can_open_by_path(),
             can_choose_write_limits: self.can_choose_write_limits(),
             can_close: has_archive && idle,
             can_extract_all: can_extract
@@ -1607,7 +1619,6 @@ impl ArchiveWorkspace {
         if self.write_limits_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.modal_archive_alert_pending()
-            || self.native_open_path_draft().is_some()
         {
             return;
         }
@@ -1643,8 +1654,11 @@ impl ArchiveWorkspace {
                 self.request_transition(Transition::NewArchive, context);
             }
             WorkspaceCommand::OpenArchive => self.request_open_archive(),
-            WorkspaceCommand::OpenByPath if self.toolbar_state().can_open => {
-                self.show_open_path = true
+            WorkspaceCommand::OpenByPath if self.can_open_by_path() => {
+                self.context_menu = None;
+                self.drawn_menu = None;
+                self.open_path_dialog.fallback = false;
+                self.show_open_path = true;
             }
             WorkspaceCommand::ShowCommandAvailability => self.show_commands = true,
             WorkspaceCommand::OpenSettings | WorkspaceCommand::OpenToolbarSettings
@@ -1940,7 +1954,9 @@ impl ArchiveWorkspace {
         self.service_extraction_metadata(parent, context);
         self.service_temporary_work(parent, context);
         self.present_native_picker(parent, context);
-        self.service_open_with_chooser(AlertParent::of(parent), context);
+        let window = AlertParent::of(parent);
+        self.service_open_path_dialog(window, context);
+        self.service_open_with_chooser(window, context);
         if self.trash_request.is_some() {
             let window = parent.window_handle().ok().map(|handle| handle.as_raw());
             self.service_trash(window, context);
@@ -2544,7 +2560,6 @@ impl ArchiveWorkspace {
             .as_ref()
             .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
-            && self.native_open_path_draft().is_none()
             && !self.modal_archive_alert_pending()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
@@ -3335,7 +3350,7 @@ impl ArchiveWorkspace {
         self.document = None;
         self.rows.clear();
         self.reset_document_view();
-        self.path_input = path.to_str().unwrap_or_default().to_owned();
+        self.path_input = path.as_os_str().to_owned();
         self.submit(
             Task::Open {
                 path,
@@ -3351,10 +3366,13 @@ impl ArchiveWorkspace {
         );
     }
 
-    /// Reset selection, navigation, filters and per-document dialogs for a
+    /// Reset selection, navigation, scrolling, filters and per-document dialogs for a
     /// newly opened or reverted document.
     fn reset_document_view(&mut self) {
         self.clear_selection();
+        self.contents_view_generation = self.generation;
+        self.visible_rows = 0..0;
+        self.reveal_keyboard_row = None;
         self.view_mode = self.preferred_view;
         self.applied_view_mode = self.preferred_view;
         self.show_changes = false;
@@ -3375,6 +3393,26 @@ impl ArchiveWorkspace {
         self.applied_query.clear();
         self.applied_folder = None;
         self.source_changed = false;
+    }
+
+    fn contents_scroll_area(
+        &self,
+        ui: &egui::Ui,
+        scroll: egui::ScrollArea,
+        widget_key: &'static str,
+    ) -> egui::ScrollArea {
+        // Use the same ID as ScrollArea to reset this widget's state.
+        let id = ui.make_persistent_id(egui::IdSalt::new(widget_key));
+        let generation_id = id.with("document_generation");
+        ui.data_mut(|data| {
+            if data.get_temp::<u64>(generation_id) != Some(self.contents_view_generation) {
+                // Reset offsets and momentum the first time this view appears in
+                // the new archive. Keep the widget IDs stable across archives.
+                data.remove::<egui::scroll_area::State>(id);
+                data.insert_temp(generation_id, self.contents_view_generation);
+            }
+        });
+        scroll.id_salt(widget_key).auto_shrink([false, false])
     }
 
     fn close(&mut self, context: &egui::Context) {
@@ -4132,6 +4170,7 @@ impl ArchiveWorkspace {
         self.alert_pending()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
+            || self.native_open_path_draft().is_some()
             || self.temporary.on_screen()
     }
 
@@ -4147,7 +4186,6 @@ impl ArchiveWorkspace {
             // Revert keeps the old document visible until its reload returns.
             && self.reverting.is_none()
             && !self.native_picker_pending()
-            && self.native_open_path_draft().is_none()
             && !self.listing.preparing
             && !self.filename_review.open
             && self.add_review.is_none()
@@ -5600,7 +5638,7 @@ impl ArchiveWorkspace {
         }
         ui.menu_button("Advanced", |ui| {
             if ui
-                .add_enabled(idle, egui::Button::new("Open by path…"))
+                .add_enabled(state.can_open_by_path, egui::Button::new("Open by path…"))
                 .clicked()
             {
                 self.dispatch_command(WorkspaceCommand::OpenByPath, ui.ctx());
@@ -6842,7 +6880,7 @@ impl ArchiveWorkspace {
             let mut clicked_empty = false;
             // Trackpad momentum ends at the outline's last row (or column).
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
-            egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show_contrasted(ui, |ui| {
+            self.contents_scroll_area(ui, egui::ScrollArea::horizontal(), "contents_horizontal").show_contrasted(ui, |ui| {
                 #[cfg(target_os = "linux")]
                 let table_id = ui.unique_id();
                 #[cfg(target_os = "linux")]
@@ -6917,7 +6955,7 @@ impl ArchiveWorkspace {
                     let background = ui.painter().add(egui::Shape::Noop);
                     let mut content_origin_y = ui.cursor().top();
                     let marquee_id = ui.scope_id().with("archive_rows_marquee");
-                    let mut scrolling = egui::ScrollArea::vertical().id_salt("contents_rows").auto_shrink([false, false]);
+                    let mut scrolling = self.contents_scroll_area(ui, egui::ScrollArea::vertical(), "contents_rows");
                     if let Some(index) = self.inline_rename.as_mut().and_then(|rename| rename.reveal.take())
                         .or_else(|| self.reveal_keyboard_row.take())
                         && !self.visible_rows.contains(&index)
@@ -8471,14 +8509,26 @@ impl ArchiveWorkspace {
         ui.spacing_mut().scroll = scroll;
     }
 
-    /// The draft offered to the attached AppKit window while input is pending.
-    pub fn native_open_path_draft(&self) -> Option<&str> {
-        (self.native_toolbar_attached && self.show_open_path).then_some(&self.path_input)
+    pub fn set_native_open_path_attached(&mut self, attached: bool) {
+        self.native_open_path_attached = attached;
+    }
+
+    fn can_open_by_path(&self) -> bool {
+        self.workspace_idle() && !self.password_pending()
+    }
+
+    /// The draft offered to the native dialog while input is pending.
+    pub fn native_open_path_draft(&self) -> Option<&OsStr> {
+        (self.show_open_path
+            && (self.native_toolbar_attached
+                || self.native_open_path_attached
+                || self.open_path_dialog.uses_presenter()))
+        .then_some(self.path_input.as_os_str())
     }
 
     pub fn answer_native_open_path(
         &mut self,
-        draft: String,
+        draft: OsString,
         accepted: bool,
         context: &egui::Context,
     ) {
@@ -8486,14 +8536,26 @@ impl ArchiveWorkspace {
             return;
         }
         self.show_open_path = false;
+        let path = (accepted && !draft.is_empty()).then(|| PathBuf::from(&draft));
         self.path_input = draft;
-        if accepted && !self.path_input.is_empty() && self.workspace_idle() {
-            self.open(PathBuf::from(&self.path_input), context);
+        if let Some(path) = path
+            && self.workspace_idle()
+        {
+            self.open(path, context);
+        }
+    }
+
+    pub fn fail_native_open_path(&mut self, reason: &str) {
+        if self.native_open_path_draft().is_some() {
+            self.show_open_path = false;
+            self.error = Some(escape_display(&format!(
+                "Could not open the path dialog: {reason}"
+            )));
         }
     }
 
     fn open_path_window(&mut self, context: &egui::Context) {
-        if !self.show_open_path || self.native_toolbar_attached {
+        if !self.show_open_path || self.native_open_path_draft().is_some() {
             return;
         }
         let mut visible = true;
@@ -8506,12 +8568,16 @@ impl ArchiveWorkspace {
             .show(context, |ui| {
                 ui.set_width(480.0);
                 ui.label("Archive path:");
+                let mut display_path = self.path_input.to_string_lossy().into_owned();
                 let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.path_input)
+                    egui::TextEdit::singleline(&mut display_path)
                         .text_color_opt(appearance::editor_color(ui))
                         .desired_width(f32::INFINITY),
                 );
                 appearance::editor_outline(ui, &field);
+                if field.changed() {
+                    self.path_input = display_path.into();
+                }
                 open = ui
                     .add_enabled(!self.path_input.is_empty(), egui::Button::new("Open"))
                     .clicked()

@@ -9,6 +9,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Inspector property layout](inspector-property-layout/README.md) | Folder and staged-item properties on macOS, Windows Server, GNOME Wayland, and Plasma Wayland |
 | [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Windows and Plasma Wayland |
 | [Archive path bar](archive-path-bar/README.md) | The selected path below the contents and one-click navigation to its ancestors |
+| [Archive open scroll position](archive-open-scroll/README.md) | Escape or Cancel retain scroll on Linux X11, Windows x64, and macOS ARM64. A replacement archive returns to the first row |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Menu labels, Search, and Close Archive on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
 | [Close archive search](close-archive-search/README.md) | Clear a filter, hide Search, and reopen it with the command strip shown or hidden |
@@ -18,6 +19,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
 | [Detached Preview on Linux Wayland](wayland-detached-preview/README.md) | Native caption and resizing, AT-SPI Text and Hex actions, byte-checked clipboard, and return to the archive on GNOME and Plasma |
 | [Archive Paste and the system clipboard](archive-paste-clipboard/README.md) | Openbox X11 and Plasma Wayland Edit → Paste and Ctrl+V before and after replacing the clipboard |
+| [Open by Path on Linux](linux-open-by-path/README.md) | Owned GTK and Qt/Breeze path prompts on X11, GNOME Shell Wayland, and Plasma Wayland. Cancel and reopen the retained path |
 | [Linux Wayland archive chooser](linux-file-chooser/README.md) | GTK and KDE portal choosers, Zenity fallback, parent stacking, focus, archive selection, and KDE folder and Save flows |
 | [Linux Open With application chooser](linux-open-with/README.md) | Owned application dialogs on GNOME and Plasma Wayland, confirmed handoff, cancellation, and Stop |
 | [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, Linux X11, GNOME Wayland, and Plasma Wayland |
@@ -27,7 +29,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64 and ARM64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |
 | [Archive workspace in Plasma Wayland](plasma-wayland/README.md) | View menu, pane motion, outside-window selection, compact Outline, and detached preview clipboard replay |
-| [KDE pane motion](kde-pane-motion/README.md) | KWin window frames and divider measurements with animation enabled and disabled at startup and while ArcForge is running |
+| [KDE pane motion](kde-pane-motion/README.md) | Both pane toggles with an archive open on KWin X11 and at empty startup on Plasma Wayland, with live animation preference changes |
 | [KDE document alerts](kde-alerts/README.md) | KWin X11 document alerts, Debian Plasma Wayland extraction and guarded Save, and installed-package archive reports and fallback |
 | [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
@@ -43,6 +45,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [ZIP filename evidence](zip-name-evidence/README.md) | Verified conflict and explicit local-name selection across seven OS/architecture variants; representative macOS 26 native windows and Windows/Linux client scenes, with artifact/source/fixture provenance and the full verification matrix |
 | [ZIP filename decisions and UTF-8 copies](zip-filename-workflow/README.md) | 30 committed original PNGs from PR #131 covering ten reviewed scenes on macOS 26, Windows and Linux, including actual native Save As panels; all seven native variants have source-bound manifests and scene metadata |
 | [Open by Path on macOS](macos-open-by-path/README.md) | AppKit sheet with a long path, Escape preserving the draft, and Return opening a second archive |
+| [Open by Path on Windows](windows-open-by-path/README.md) | Owned native dialog, Unicode entry, Escape and retained draft, and Return on Windows 11 ARM64 and Server 2025 x64 |
 | [Native filename review on macOS](macos-filename-review/README.md) | AppKit encoding and UTF-8 conversion sheets, a blocked path conflict, and a focused archive outline |
 | [System file icons on macOS](macos-finder-icons/README.md) | System artwork for files and folders, including the folder icon for a directory with subfolders |
 | [ZIP Save in place](zip-save-transaction/README.md) | Save replacing the opened archive and the source-changed conflict with Reopen on macOS 26, Windows and Linux |

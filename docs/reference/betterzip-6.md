@@ -234,6 +234,9 @@ disclosure arrows the space used by icons and counts at the regular width.
 Names stay on one line and retain their full labels for hover and accessibility.
 [The archive outline](https://github.com/stokaro/arcforge/issues/272)
 stops at either end of scrolling and accepts reverse input immediately.
+Opening another archive returns the contents to the first row and column.
+Within an archive, each scroll area keeps its position when it is hidden
+by a view change and shown again. [Linux X11 capture](../../screenshots/archive-open-scroll/README.md)
 
 The [workspace screenshot gallery](../../screenshots/workspace-refinements/README.md)
 records the toolbar, compact and zoomed layouts, and file-type rendering.
@@ -255,12 +258,31 @@ settings reset use sheets owned by the Settings panel. Cancel dismisses the
 reset sheet and returns to Settings. The archive window keeps its own toolbar
 and document commands.
 
-### Open by Path on macOS — 2026-12-03
+### Open by Path
 
 `File → Open by Path…` presents an AppKit sheet attached to the archive
 window. The focused field scrolls horizontally for long paths. Return opens
 the entered path, and Escape preserves the current archive and the draft.
 [Native path sheet captures and keyboard verification](../../screenshots/macos-open-by-path/README.md)
+
+Windows presents an owned Win32 dialog with a labeled Unicode edit control,
+Open and Cancel. It uses a focused, single-line field so a pasted path can
+be submitted without navigating a file picker. The desktop stores the draft
+as a native path string across cancellation. The archive uses its ordinary
+open transition after confirmation, including the unsaved-changes decision.
+The [Windows dialog guidance](https://learn.microsoft.com/en-us/windows/win32/dlgbox/using-dialog-boxes)
+describes the system's modal behavior. The [native replay](../../scripts/check_windows_marquee.ps1)
+checks the owner, field focus, Unicode text, Escape, and Return.
+Linux provides an owned libadwaita path prompt under GNOME and an owned
+Qt/Breeze prompt when the Plasma companion is installed. Both focus the
+path field and use the same Open and Cancel behavior as the other platforms.
+Plasma can use the GTK helper when its Qt companion is unavailable. The
+workspace form remains available when the compositor cannot export an owner
+or a compatible helper is unavailable. The [Linux X11 and Wayland replays](../../screenshots/linux-open-by-path/README.md)
+cover the GTK and Qt/Breeze prompts, Escape, reopening the retained path,
+and submitting it with Return.
+See [#166](https://github.com/stokaro/arcforge/issues/166).
+
 
 ### macOS filename review — 2026-12-01
 
@@ -668,6 +690,9 @@ on Retina displays. During a divider drag or a window resize, estimating the
 width from the previous frame separates the AppKit material from the divider.
 The [KWin screenshot and timing traces](../../screenshots/kde-pane-motion/README.md)
 cover both panes and two changes made while ArcForge was open.
+The [Plasma Wayland startup replay](../../screenshots/kde-pane-motion/README.md#empty-startup-on-plasma-wayland)
+checks both panes with no archive open. It starts ArcForge with each KDE
+animation setting and verifies that the toolbar keeps following live changes.
 The [GNOME portal run](../../screenshots/desktop-pane-motion/README.md#gnome-46-on-x11-arm64)
 observes the same live transitions on GNOME 46 X11 through the public Settings
 portal. The [Windows x64 run](../../screenshots/desktop-pane-motion/README.md#windows-server-2025-x64)

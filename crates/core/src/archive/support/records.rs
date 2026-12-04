@@ -574,7 +574,7 @@ const fn sevenz_codec(id: &'static str, encode: S) -> CodecRecord {
         encode,
         evidence: None,
         pending: &[78],
-        note: "Single-coder blocks with a bounded dictionary. Filter chains need separate coverage.",
+        note: "One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded.",
     }
 }
 
@@ -775,13 +775,13 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Metadata,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Names, types, sizes, modification times, and member CRCs where recorded. Solid blocks share packed bytes.",
+                "Names, types, sizes, modification times, member CRCs, and supported filters. Solid blocks share packed bytes.",
             ),
             offered(
                 O::ReadStream,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Stored, LZMA, and LZMA2 blocks. Preview checks the member CRC and bounds both the requested output and its solid prefix.",
+                "Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead.",
             ),
             offered(
                 O::RawExtract,
@@ -827,7 +827,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::SolidStreams,
                 S::Partial,
                 &[78],
-                "Supports solid blocks that use one supported codec.",
+                "Supports one packed stream and retains decoder and filter state across members.",
             ),
             feature(
                 F::Volumes,

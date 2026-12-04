@@ -3498,9 +3498,119 @@ fn open_by_path_does_not_draw_a_second_prompt_in_the_appkit_workspace() {
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_native_toolbar_attached(true);
     workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
-    assert_eq!(workspace.native_open_path_draft(), Some(""));
+    assert_eq!(workspace.native_open_path_draft(), Some(OsStr::new("")));
     assert!(!workspace.toolbar_state().can_open);
     assert!(!frame(&mut workspace).contains("Open by path"));
+}
+
+#[test]
+fn an_attached_native_path_dialog_hides_the_client_window_and_preserves_cancel() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"first.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_open_path_attached(true);
+    workspace.set_native_context_menus(true);
+    workspace.open_context_menu(vec![MenuEntry::Separator], egui::Pos2::ZERO);
+    assert!(workspace.context_menu.is_some());
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert_eq!(
+        workspace.native_open_path_draft(),
+        Some(fixture.path.as_os_str())
+    );
+    assert!(!workspace.toolbar_state().can_open);
+    assert!(workspace.context_menu.is_none());
+    assert!(workspace.hold_window_close());
+    assert!(!frame(&mut workspace).contains("Open by path"));
+
+    workspace.answer_native_open_path("C:\\New Folder\\Next.zip".into(), false, &context);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        fixture.path
+    );
+    assert!(workspace.current.is_none());
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert_eq!(
+        workspace.native_open_path_draft(),
+        Some(OsStr::new("C:\\New Folder\\Next.zip"))
+    );
+}
+
+#[test]
+fn the_native_path_presenter_cancels_then_opens_the_retained_unicode_draft() {
+    fn present(request: OpenPathRequest, _parent: AlertParent) -> OpenPathFuture {
+        let first = Path::new(&request.draft).file_name() != Some(OsStr::new("Nový archiv.zip"));
+        Box::pin(std::future::ready(Ok(Some(OpenPathAnswer {
+            draft: PathBuf::from(request.draft)
+                .with_file_name("Nový archiv.zip")
+                .into_os_string(),
+            accepted: !first,
+        }))))
+    }
+
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"first.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    let next = fixture.directory.join("Nový archiv.zip");
+    fs::copy(&fixture.path, &next).unwrap();
+    workspace.set_open_path_presenter(present);
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert!(!workspace.toolbar_state().can_open);
+    assert!(workspace.modal_archive_alert_pending());
+    assert!(workspace.hold_window_close());
+    assert!(!frame(&mut workspace).contains("Open by path"));
+    workspace.service_open_path_dialog(AlertParent::default(), &context);
+    assert_eq!(workspace.path_input, next.as_os_str());
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        fixture.path
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    workspace.service_open_path_dialog(AlertParent::default(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), next);
+}
+
+#[test]
+fn a_missing_native_path_presenter_falls_back_for_only_that_request() {
+    fn missing(_request: OpenPathRequest, _parent: AlertParent) -> OpenPathFuture {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_open_path_presenter(missing);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    workspace.service_open_path_dialog(AlertParent::default(), &context);
+
+    assert!(workspace.show_open_path);
+    assert!(workspace.native_open_path_draft().is_none());
+    assert!(frame(&mut workspace).contains("Open by path"));
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert!(workspace.native_open_path_draft().is_some());
+}
+
+#[cfg(windows)]
+#[test]
+fn native_path_cancel_can_keep_unpaired_windows_code_units() {
+    use std::os::windows::ffi::OsStringExt;
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_open_path_attached(true);
+    let mut draft: Vec<u16> = "C:\\New Folder\\".encode_utf16().collect();
+    draft.push(0xd800);
+    draft.extend(".zip".encode_utf16());
+    let draft = OsString::from_wide(&draft);
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    workspace.answer_native_open_path(draft.clone(), false, &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert_eq!(workspace.native_open_path_draft(), Some(draft.as_os_str()));
+    assert!(workspace.current.is_none());
 }
 
 #[test]
@@ -3514,7 +3624,10 @@ fn native_open_path_keeps_the_draft_on_cancel_and_opens_it_on_accept() {
     workspace.set_native_toolbar_attached(true);
 
     workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
-    assert_eq!(workspace.native_open_path_draft(), first.path.to_str());
+    assert_eq!(
+        workspace.native_open_path_draft(),
+        Some(first.path.as_os_str())
+    );
     workspace.dispatch_command(WorkspaceCommand::OpenArchive, &context);
     assert!(!workspace.native_picker_pending());
     assert!(workspace.native_open_path_draft().is_some());
@@ -3529,7 +3642,7 @@ fn native_open_path_keeps_the_draft_on_cancel_and_opens_it_on_accept() {
     );
 
     workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
-    assert_eq!(workspace.native_open_path_draft(), Some(draft));
+    assert_eq!(workspace.native_open_path_draft(), Some(OsStr::new(draft)));
     workspace.answer_native_open_path(draft.into(), true, &context);
     finish_job(&mut workspace);
     assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), spaced);
@@ -6315,6 +6428,106 @@ fn clicking_empty_archive_space_clears_the_selected_file() {
     assert!(workspace.context_menu.is_none() && workspace.drawn_menu.is_none());
     if cfg!(target_os = "macos") {
         assert!(painted_text_rect(&output, "Archive info").is_some());
+    }
+}
+
+#[test]
+fn opening_a_replacement_archive_returns_each_view_to_its_first_entry() {
+    let fixture = Fixture::new(b"unused.txt");
+    let replacement = fixture.directory.join("replacement.zip");
+    for (path, prefix) in [(&fixture.path, "original"), (&replacement, "replacement")] {
+        let names: Vec<_> = (0..100)
+            .map(|index| format!("{prefix}-{index:02}.txt"))
+            .collect();
+        let entries: Vec<_> = names
+            .iter()
+            .map(|name| (name.as_bytes(), b"x".as_slice()))
+            .collect();
+        fs::write(path, stored_zip_entries(&entries)).unwrap();
+    }
+
+    for mode in [
+        ViewMode::Outline,
+        ViewMode::List,
+        ViewMode::FlatList,
+        ViewMode::Columns,
+        ViewMode::Icons,
+    ] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = ArchiveWorkspace {
+            preferred_view: mode,
+            ..Default::default()
+        };
+        workspace.open(fixture.path.clone(), &context);
+        finish_job(&mut workspace);
+        let size = egui::vec2(1280.0, 800.0);
+        let initial = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+        let (first, clip) =
+            painted_text_rect(&initial, "original-00.txt").expect("first entry at startup");
+        assert!(clip.contains_rect(first), "{mode:?}");
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            1,
+            vec![
+                egui::Event::PointerMoved(first.center()),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -10_000.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Trackpad,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        let scrolled = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        assert!(
+            painted_text_rect(&scrolled, "original-99.txt")
+                .is_some_and(|(rect, clip)| clip.contains_rect(rect)),
+            "{mode:?} must scroll to the end of the original archive"
+        );
+
+        // Leave the grid hidden while the second archive opens. Switching back
+        // should clear the old grid position on its first frame, too.
+        let hidden_grid = mode == ViewMode::Icons;
+        let mut frame = 3;
+        if hidden_grid {
+            workspace.dispatch_command(WorkspaceCommand::ViewOutline, &context);
+            finish_job(&mut workspace);
+            native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+            frame += 1;
+
+            workspace.dispatch_command(WorkspaceCommand::ViewIcons, &context);
+            finish_job(&mut workspace);
+            let grid = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+            assert!(
+                painted_text_rect(&grid, "original-99.txt")
+                    .is_some_and(|(rect, clip)| clip.contains_rect(rect)),
+                "the grid should keep its position within the same archive"
+            );
+            frame += 1;
+
+            workspace.dispatch_command(WorkspaceCommand::ViewOutline, &context);
+            finish_job(&mut workspace);
+        }
+
+        workspace.open(replacement.clone(), &context);
+        finish_job(&mut workspace);
+        if hidden_grid {
+            native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+            workspace.dispatch_command(WorkspaceCommand::ViewIcons, &context);
+            finish_job(&mut workspace);
+            frame += 1;
+        }
+        let opened = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        let (first_replacement, clip) = painted_text_rect(&opened, "replacement-00.txt")
+            .unwrap_or_else(|| {
+                panic!("{mode:?} should show the first entry after opening another archive")
+            });
+        assert!(clip.contains_rect(first_replacement), "{mode:?}");
+        assert_eq!(first_replacement.top(), first.top(), "{mode:?}");
     }
 }
 

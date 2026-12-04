@@ -128,6 +128,15 @@ struct AnswerSlot<T> {
     waker: Option<Waker>,
 }
 
+impl<T> Default for AnswerSlot<T> {
+    fn default() -> Self {
+        Self {
+            answer: None,
+            waker: None,
+        }
+    }
+}
+
 /// Resolves when the dialog thread answers.
 struct AnswerReply<T>(Arc<Mutex<AnswerSlot<T>>>);
 
@@ -161,35 +170,33 @@ impl<T> Answering<T> {
 
 impl<T> Drop for Answering<T> {
     fn drop(&mut self) {
-        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.answer = self.answer.take();
-        if let Some(waker) = slot.waker.take() {
+        let waker = {
+            let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+            slot.answer = self.answer.take();
+            slot.waker.take()
+        };
+        if let Some(waker) = waker {
             waker.wake();
         }
     }
 }
 
-/// Run `ask` on its own thread and resolve with its answer, or with
-/// `stopped` if the thread ends without one.
-fn on_thread<T: Send + 'static>(
+/// Run a blocking dialog on its own thread without blocking the window.
+pub(super) fn answer_on_dialog_thread<T: Send + 'static>(
     ask: impl FnOnce() -> T + Send + 'static,
-    stopped: T,
-    failed: impl FnOnce(String) -> T,
+    unavailable: impl Fn(String) -> T,
 ) -> Pin<Box<dyn Future<Output = T> + Send>> {
-    let slot = Arc::new(Mutex::new(AnswerSlot {
-        answer: None,
-        waker: None,
-    }));
+    let slot = Arc::new(Mutex::new(AnswerSlot::default()));
     let answering = Answering {
         slot: slot.clone(),
-        answer: Some(stopped),
+        answer: Some(unavailable("the dialog thread stopped".into())),
     };
     let spawned = std::thread::Builder::new()
         .name("arcforge-alert".into())
         .spawn(move || answering.finish(ask()));
     match spawned {
         Ok(_) => Box::pin(AnswerReply(slot)),
-        Err(error) => Box::pin(std::future::ready(failed(format!(
+        Err(error) => Box::pin(std::future::ready(unavailable(format!(
             "could not start the dialog thread: {error}"
         )))),
     }
@@ -221,11 +228,7 @@ fn from_callback<T: Send + 'static>(
 pub fn answer_on_thread(
     ask: impl FnOnce() -> NativeAlertAnswer + Send + 'static,
 ) -> NativeAlertFuture {
-    on_thread(
-        ask,
-        NativeAlertAnswer::Unavailable("the dialog thread stopped".into()),
-        NativeAlertAnswer::Unavailable,
-    )
+    answer_on_dialog_thread(ask, NativeAlertAnswer::Unavailable)
 }
 
 /// Adapt a main-thread system dialog's completion callback to the workspace.
@@ -244,11 +247,7 @@ pub fn password_on_thread(
     ask: impl FnOnce() -> super::password_prompt::PasswordAnswer + Send + 'static,
 ) -> super::password_prompt::PasswordFuture {
     use super::password_prompt::PasswordAnswer;
-    on_thread(
-        ask,
-        PasswordAnswer::Unavailable("the dialog thread stopped".into()),
-        PasswordAnswer::Unavailable,
-    )
+    answer_on_dialog_thread(ask, PasswordAnswer::Unavailable)
 }
 
 /// Adapt a main-thread password sheet's completion callback.
@@ -788,6 +787,9 @@ impl ArchiveWorkspace {
                     }
                     prompt.decide_native(&answer)
                 })
+            } else if cfg!(test) {
+                // Never a real alert from a test; see `present_alert`.
+                Box::pin(std::future::pending())
             } else {
                 let text = prompt.text(&name);
                 let dialog = rfd::AsyncMessageDialog::new()
@@ -906,6 +908,13 @@ pub(super) fn present_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
 ) -> Option<NativeAlertFuture> {
     if let Some(present) = presenter {
         return Some(present(alert, AlertParent::of(parent)));
+    }
+    // A test that installs no presenter must never put a real alert on the
+    // screen of the machine running it. Without a parent window, AppKit's
+    // fallback is a system notification alert that outlives the process.
+    // The test gets an alert that nobody answers instead.
+    if cfg!(test) {
+        return Some(Box::pin(std::future::pending()));
     }
     let buttons = rfd_buttons(&alert)?;
     // AppKit shows the title in bold and the description below; its alert

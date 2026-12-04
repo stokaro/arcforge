@@ -1,0 +1,17 @@
+{
+  "status": "captured",
+  "source_commit": "36affc7cb078b0c0bbf37e2cdc17169a99440b6c",
+  "cancel_input": "pointer",
+  "os_version": "10.0.26100.0",
+  "input": "SendInput wheel and toolbar click, verified native picker commands",
+  "observation": "Windows UI Automation and DWM workspace captures",
+  "dpi": 96,
+  "initial_row_y": 148.0,
+  "row_before_cancel": 25,
+  "row_y_before_cancel": 132.0,
+  "row_after_cancel": 25,
+  "row_y_after_cancel": 132.0,
+  "row_after_open": 0,
+  "row_y_after_open": 148.0,
+  "source_fixtures_unchanged": true
+}

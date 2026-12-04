@@ -186,7 +186,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Exercise Windows selection and pane transitions with native input
+      - name: Exercise Windows selection, pane transitions, and Open by Path with native input
         id: windows-marquee
         if: runner.os == 'Windows'
         # Collect the independent GUI captures before failing this job.
@@ -195,7 +195,15 @@ jobs:
         run: |
           ./scripts/check_windows_marquee.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
             -Output "$env:RUNNER_TEMP/arcforge-native-marquee-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET"
-      - name: Upload Windows selection and pane motion evidence
+      - name: Exercise Windows archive replacement with the native Open picker
+        id: windows-archive-scroll
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./scripts/check_windows_archive_open_scroll.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
+            -Output "$env:RUNNER_TEMP/arcforge-native-marquee-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET/archive-open-scroll"
+      - name: Upload Windows input, dialog, selection, pane motion, and archive replacement evidence
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -236,7 +244,7 @@ jobs:
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - name: Require the Windows native input checks
-        if: always() && steps.windows-marquee.outcome == 'failure'
+        if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure')
         run: exit 1
   macos-current-capture:
     name: Native GUI macOS 26 ARM64

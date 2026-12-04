@@ -33,6 +33,11 @@ impl FilePickerRequest {
         self,
         parent: &W,
     ) -> FilePickerFuture {
+        // A test never opens a real panel on the machine running it; it
+        // gets a picker that nobody answers.
+        if cfg!(test) {
+            return Box::pin(std::future::pending());
+        }
         let mut dialog = rfd::AsyncFileDialog::new()
             .set_parent(parent)
             .set_title(self.title);
