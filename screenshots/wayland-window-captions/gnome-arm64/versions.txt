@@ -1,0 +1,4 @@
+GNOME Shell 46.0
+gnome-session-bin	46.0-1ubuntu4
+libmutter-14-0:arm64	46.2-1ubuntu0.24.04.18
+xvfb	2:21.1.12-1ubuntu1.9
