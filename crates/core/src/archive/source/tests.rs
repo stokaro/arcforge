@@ -2291,7 +2291,11 @@ fn an_unreadable_root_is_reported_as_a_refusal() {
 
 // Measurement.
 
-/// The resident set's high-water mark, where the system reports it.
+/// Tells a measurement's child process which fixture to open. The parent
+/// builds the fixture, so the child's peak memory is that of the opens.
+const MEASURED_FIXTURE: &str = "ARCFORGE_MEASURED_FIXTURE";
+
+/// The resident set's high-water mark, where /proc reports it.
 fn peak_resident_bytes() -> Option<u64> {
     let status = fs::read_to_string("/proc/self/status").ok()?;
     let line = status.lines().find(|line| line.starts_with("VmHWM:"))?;
@@ -2306,108 +2310,230 @@ fn resident_bytes() -> Option<u64> {
     Some(kib * 1024)
 }
 
-/// Cancellation latency, peak temporary disk and memory for a nested open
-/// of a 512 MiB ZIP inside a gzip stream, which can only be decoded in
-/// order. Run alone: `cargo test -p arcforge-core --lib
-/// measure_sequential_nested_open -- --ignored --nocapture --test-threads=1`.
-#[test]
-#[ignore = "measurement; writes 512 MiB to the temporary folder"]
-fn measure_sequential_nested_open() {
-    const PAYLOAD: usize = 512 << 20;
-    let folder = Folder::new();
-    let path = folder.0.join("big.zip.gz");
-    {
-        let file = fs::File::create(&path).unwrap();
-        let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
-        let chunk = vec![0x61_u8; 1 << 20];
-        let crc = {
-            let mut hasher = crc32fast::Hasher::new();
-            for _ in 0..PAYLOAD / chunk.len() {
-                hasher.update(&chunk);
-            }
-            hasher.finalize()
-        };
-        let name = b"payload.bin";
-        let mut header = b"PK\x03\x04".to_vec();
-        for word in [20_u16, 0x800, 0, 0, 0x21] {
-            header.extend_from_slice(&word.to_le_bytes());
+/// Write a ZIP of one stored entry, `payload.bin`, of `payload` bytes of
+/// `a`, a mebibyte at a time.
+fn write_stored_zip(out: &mut impl std::io::Write, payload: usize) {
+    let chunk = vec![0x61_u8; 1 << 20];
+    let crc = {
+        let mut hasher = crc32fast::Hasher::new();
+        for _ in 0..payload / chunk.len() {
+            hasher.update(&chunk);
         }
-        for word in [crc, PAYLOAD as u32, PAYLOAD as u32] {
-            header.extend_from_slice(&word.to_le_bytes());
-        }
-        header.extend_from_slice(&(name.len() as u16).to_le_bytes());
-        header.extend_from_slice(&0_u16.to_le_bytes());
-        header.extend_from_slice(name);
-        encoder.write_all(&header).unwrap();
-        for _ in 0..PAYLOAD / chunk.len() {
-            encoder.write_all(&chunk).unwrap();
-        }
-        let mut central = b"PK\x01\x02".to_vec();
-        for word in [0x0314_u16, 20, 0x800, 0, 0, 0x21] {
-            central.extend_from_slice(&word.to_le_bytes());
-        }
-        for word in [crc, PAYLOAD as u32, PAYLOAD as u32] {
-            central.extend_from_slice(&word.to_le_bytes());
-        }
-        for word in [name.len() as u16, 0, 0, 0, 0] {
-            central.extend_from_slice(&word.to_le_bytes());
-        }
-        central.extend_from_slice(&(0o100644_u32 << 16).to_le_bytes());
-        central.extend_from_slice(&0_u32.to_le_bytes());
-        central.extend_from_slice(name);
-        let directory = (header.len() + PAYLOAD) as u32;
-        encoder.write_all(&central).unwrap();
-        let mut end = b"PK\x05\x06\0\0\0\0\x01\0\x01\0".to_vec();
-        end.extend_from_slice(&(central.len() as u32).to_le_bytes());
-        end.extend_from_slice(&directory.to_le_bytes());
-        end.extend_from_slice(&0_u16.to_le_bytes());
-        encoder.write_all(&end).unwrap();
-        encoder.finish().unwrap();
+        hasher.finalize()
+    };
+    let name = b"payload.bin";
+    let mut header = b"PK\x03\x04".to_vec();
+    for word in [20_u16, 0x800, 0, 0, 0x21] {
+        header.extend_from_slice(&word.to_le_bytes());
     }
-    let compressed = fs::metadata(&path).unwrap().len();
-    let resident_before = resident_bytes();
+    for word in [crc, payload as u32, payload as u32] {
+        header.extend_from_slice(&word.to_le_bytes());
+    }
+    header.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    header.extend_from_slice(&0_u16.to_le_bytes());
+    header.extend_from_slice(name);
+    out.write_all(&header).unwrap();
+    for _ in 0..payload / chunk.len() {
+        out.write_all(&chunk).unwrap();
+    }
+    let mut central = b"PK\x01\x02".to_vec();
+    for word in [0x0314_u16, 20, 0x800, 0, 0, 0x21] {
+        central.extend_from_slice(&word.to_le_bytes());
+    }
+    for word in [crc, payload as u32, payload as u32] {
+        central.extend_from_slice(&word.to_le_bytes());
+    }
+    for word in [name.len() as u16, 0, 0, 0, 0] {
+        central.extend_from_slice(&word.to_le_bytes());
+    }
+    central.extend_from_slice(&(0o100644_u32 << 16).to_le_bytes());
+    central.extend_from_slice(&0_u32.to_le_bytes());
+    central.extend_from_slice(name);
+    let directory = (header.len() + payload) as u32;
+    out.write_all(&central).unwrap();
+    let mut end = b"PK\x05\x06\0\0\0\0\x01\0\x01\0".to_vec();
+    end.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    end.extend_from_slice(&directory.to_le_bytes());
+    end.extend_from_slice(&0_u16.to_le_bytes());
+    out.write_all(&end).unwrap();
+    out.flush().unwrap();
+}
 
-    // A full nested open.
+/// `length` bytes of words from a vocabulary of 1,024, as in a log or a
+/// text file: RAR packs them to about a third and decodes them at the pace
+/// of real text, not of a run of zeros.
+fn write_text(out: &mut impl std::io::Write, length: usize) {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let words: Vec<Vec<u8>> = (0..1024)
+        .map(|_| {
+            let letters = 3 + next() % 7;
+            let mut word: Vec<u8> = (0..letters).map(|_| b'a' + (next() % 26) as u8).collect();
+            word.push(if next() % 9 == 0 { b'\n' } else { b' ' });
+            word
+        })
+        .collect();
+    let mut buffer = Vec::with_capacity(1 << 20);
+    let mut written = 0;
+    while written < length {
+        buffer.clear();
+        while buffer.len() < (1 << 20) - 16 {
+            buffer.extend_from_slice(&words[(next() % 1024) as usize]);
+        }
+        let take = buffer.len().min(length - written);
+        out.write_all(&buffer[..take]).unwrap();
+        written += take;
+    }
+    out.flush().unwrap();
+}
+
+/// When a measurement cancels its second open.
+#[derive(Clone, Copy)]
+enum CancelWhile {
+    /// Copying the entry: a quarter of the full open's time in.
+    Copying,
+    /// Decoding the members before the entry: halfway to the time the full
+    /// open's copy got its first byte.
+    Skipping,
+}
+
+/// Build a fixture with `build` and measure, in a child process of this
+/// test binary, a nested open of its entry `wanted`, which holds a ZIP of
+/// one `payload`-byte entry. The child reports its own peak resident set
+/// from /proc on Linux; on macOS `/usr/bin/time -l` reports it.
+fn measure_in_child(
+    test: &str,
+    wanted: &str,
+    payload: u64,
+    during: CancelWhile,
+    build: impl FnOnce(&Folder) -> PathBuf,
+) {
+    if let Some(path) = std::env::var_os(MEASURED_FIXTURE) {
+        measure_nested_open(Path::new(&path), wanted, payload, during);
+        return;
+    }
+    let folder = Folder::new();
+    let path = build(&folder);
+    println!(
+        "measure: {} is {} bytes",
+        path.file_name().unwrap().to_string_lossy(),
+        fs::metadata(&path).unwrap().len()
+    );
+    let binary = std::env::current_exe().unwrap();
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = std::process::Command::new("/usr/bin/time");
+        command.arg("-l").arg(binary);
+        command
+    } else {
+        std::process::Command::new(binary)
+    };
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let output = command
+        .arg(format!("{module}::{test}"))
+        .args(["--exact", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(MEASURED_FIXTURE, &path)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    // The child's first line follows the harness's name of the test.
+    for line in stdout
+        .lines()
+        .filter_map(|line| line.find("measure:").map(|at| &line[at..]))
+    {
+        println!("{line}");
+    }
+    if let Some(peak) = stderr
+        .lines()
+        .find(|line| line.ends_with("maximum resident set size"))
+        .and_then(|line| line.split_whitespace().next())
+    {
+        println!("measure: child process peak resident {peak} bytes");
+    }
+}
+
+/// A nested open of `id` that notes in `first_copy` when its copy writes
+/// its first byte.
+fn nested_noting_copy(
+    parent: &ArchiveSnapshot,
+    id: EntryId,
+    budget: &TraversalBudget,
+    first_copy: &Arc<std::sync::Mutex<Option<Instant>>>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let mut request = OpenRequest::new(&policy, &limits, budget);
+    let noted = Arc::clone(first_copy);
+    request.progress = OpenProgressSink::new(move |progress| {
+        if progress.phase == OpenPhase::Copying && progress.bytes > 0 {
+            noted.lock().unwrap().get_or_insert_with(Instant::now);
+        }
+    });
+    builtin_registry().open_nested(parent, id, &request)
+}
+
+/// The full nested open of `wanted`, then the same open canceled `during`
+/// one of its phases.
+fn measure_nested_open(path: &Path, wanted: &str, payload: u64, during: CancelWhile) {
+    let resident_before = resident_bytes();
     let budget = budget();
-    let parent = open(&path, &budget, None).unwrap();
+    let parent = open(path, &budget, None).unwrap();
+    let id = entry(&parent, wanted);
+    let first_copy = Arc::new(std::sync::Mutex::new(None));
     let started = Instant::now();
-    let child = nested(&parent, 0, &budget, None).unwrap();
+    let child = nested_noting_copy(&parent, id, &budget, &first_copy).unwrap();
     let full = started.elapsed();
-    assert_eq!(child.entries[0].size, PAYLOAD as u64);
+    let before_copy = first_copy.lock().unwrap().unwrap().duration_since(started);
+    assert_eq!(child.entries.len(), 1);
+    assert_eq!(child.entries[0].size, payload);
     let usage = budget.usage();
     drop(child);
+    drop(parent);
 
-    // The same open, cancelled once a quarter of the entry is decoded.
     let cancel = CancellationToken::new();
     let cancelled_budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
-    let parent = open(&path, &cancelled_budget, None).unwrap();
+    let parent = open(path, &cancelled_budget, None).unwrap();
+    let after = match during {
+        CancelWhile::Copying => full / 4,
+        CancelWhile::Skipping => before_copy / 2,
+    };
+    let first_copy = Arc::new(std::sync::Mutex::new(None));
     let canceller = {
         let cancel = cancel.clone();
-        let watched = cancelled_budget.clone();
         std::thread::spawn(move || {
-            while watched.usage().decoded_bytes < PAYLOAD as u64 / 4 {
-                std::thread::sleep(Duration::from_micros(50));
-            }
+            std::thread::sleep(after);
             let at = Instant::now();
             cancel.cancel();
             at
         })
     };
-    let outcome = nested(&parent, 0, &cancelled_budget, None);
+    let outcome = nested_noting_copy(&parent, id, &cancelled_budget, &first_copy);
     let returned = Instant::now();
     let cancelled_at = canceller.join().unwrap();
-    let Err(error) = outcome else {
-        panic!("the nested open finished before it was cancelled");
-    };
-    assert_eq!(error, ArchiveError::Cancelled);
+    assert_eq!(
+        outcome.err(),
+        Some(ArchiveError::Cancelled),
+        "the nested open finished before it was canceled"
+    );
+    let copying = first_copy
+        .lock()
+        .unwrap()
+        .is_some_and(|first| first < cancelled_at);
+    assert_eq!(copying, matches!(during, CancelWhile::Copying));
     let latency = returned.duration_since(cancelled_at);
     let cancelled_usage = cancelled_budget.usage();
     assert_eq!(cancelled_usage.temp_bytes, 0);
 
-    println!("measure: gzip {compressed} bytes holding a {PAYLOAD}-byte stored ZIP entry");
     println!(
-        "measure: full nested open {:.3} s, decoded {} bytes, read {} bytes",
+        "measure: full nested open {:.3} s, the copy's first byte {:.3} s in, decoded {} bytes, read {} bytes",
         full.as_secs_f64(),
+        before_copy.as_secs_f64(),
         usage.decoded_bytes,
         usage.read_bytes
     );
@@ -2416,18 +2542,109 @@ fn measure_sequential_nested_open() {
         usage.peak_temp_bytes, usage.peak_memory_bytes
     );
     println!(
-        "measure: cancellation latency {:.3} ms, {} bytes decoded before it, temporary disk after {} bytes",
+        "measure: canceled {:.3} s in, while {}, latency {:.3} ms, temporary disk after {} bytes",
+        after.as_secs_f64(),
+        if copying {
+            "copying"
+        } else {
+            "decoding the members before the entry"
+        },
         latency.as_secs_f64() * 1000.0,
-        cancelled_usage.decoded_bytes,
         cancelled_usage.temp_bytes
     );
     if let (Some(before), Some(peak)) = (resident_before, peak_resident_bytes()) {
-        println!(
-            "measure: resident before {} bytes, process peak {} bytes",
-            before, peak
-        );
+        println!("measure: resident before {before} bytes, process peak {peak} bytes");
     }
     assert!(latency < Duration::from_secs(1), "{latency:?}");
+}
+
+/// Cancellation latency, peak temporary disk and memory for a nested open
+/// of a 512 MiB ZIP inside a gzip stream, which can only be decoded in
+/// order. Run alone, in release: `cargo test --release -p arcforge-core --lib
+/// measure_sequential_nested_open -- --ignored --nocapture --test-threads=1`.
+#[test]
+#[ignore = "measurement; writes 512 MiB to the temporary folder"]
+fn measure_sequential_nested_open() {
+    const PAYLOAD: usize = 512 << 20;
+    measure_in_child(
+        "measure_sequential_nested_open",
+        "big.zip",
+        PAYLOAD as u64,
+        CancelWhile::Copying,
+        |folder| {
+            let path = folder.0.join("big.zip.gz");
+            let file = fs::File::create(&path).unwrap();
+            let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+            write_stored_zip(&mut encoder, PAYLOAD);
+            encoder.finish().unwrap();
+            path
+        },
+    );
+}
+
+/// The same for a 128 MiB ZIP in a solid RAR after 256 MiB of text, which
+/// the open decodes, and discards, before the ZIP. The cancel comes while
+/// it decodes the text. Run alone, in release: `cargo test --release
+/// -p arcforge-core --lib measure_solid_rar_nested_open -- --ignored
+/// --nocapture --test-threads=1`.
+#[test]
+#[ignore = "measurement; writes 384 MiB to the temporary folder"]
+fn measure_solid_rar_nested_open() {
+    const PREFIX: usize = 256 << 20;
+    const PAYLOAD: usize = 128 << 20;
+    measure_in_child(
+        "measure_solid_rar_nested_open",
+        "big.zip",
+        PAYLOAD as u64,
+        CancelWhile::Skipping,
+        |folder| {
+            use crate::archive::{
+                CreateFormat, CreateOptions, InputLimits, create_archive, plan_new_archive_inputs,
+            };
+            let prefix = folder.0.join("a.txt");
+            write_text(
+                &mut std::io::BufWriter::new(fs::File::create(&prefix).unwrap()),
+                PREFIX,
+            );
+            let inner = folder.0.join("big.zip");
+            write_stored_zip(
+                &mut std::io::BufWriter::new(fs::File::create(&inner).unwrap()),
+                PAYLOAD,
+            );
+            let inputs = plan_new_archive_inputs(
+                &[prefix.clone(), inner.clone()],
+                &InputLimits::from(&StreamLimits::user_started()),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            let destination = folder.0.join("solid.rar");
+            let started = Instant::now();
+            create_archive(
+                &inputs,
+                &destination,
+                &CreateOptions {
+                    format: CreateFormat::Rar(crate::archive::rar::RarWriteOptions {
+                        version: crate::archive::rar::RarVersion::Rar5,
+                        level: 1,
+                        solid: true,
+                        volume_size: None,
+                    }),
+                    ..CreateOptions::default()
+                },
+                &StreamLimits::user_started(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+            println!(
+                "measure: the fixture took {:.1} s to write",
+                started.elapsed().as_secs_f64()
+            );
+            fs::remove_file(prefix).unwrap();
+            fs::remove_file(inner).unwrap();
+            destination
+        },
+    );
 }
 
 // A solid RAR whose wanted entry follows a large member (#53, review
