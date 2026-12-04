@@ -2483,6 +2483,7 @@ fn preview_text(preview: &ExtractionPreview) -> String {
         }
     }
     write_metadata_policy(&mut text, preview.metadata_policy);
+    text.push_str(&warning_lines(&preview.warnings));
     if preview.blocked == 0 {
         text.push_str("Nothing is blocked; extraction can run with these options.\n");
     } else {
@@ -2520,6 +2521,7 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::UnknownType => "the entry type has no file to create",
         R::LinkUnresolved => "the hard link names no file in the archive",
         R::Superseded => "a later entry has the same path",
+        R::StageUnavailable => "no protected staging folder on this file system",
     }
 }
 

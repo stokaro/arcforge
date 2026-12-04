@@ -154,8 +154,9 @@ fn zip_bytes(entries: &[Entry<'_>]) -> Vec<u8> {
 fn entry_export_publication_cannot_overwrite_a_late_destination() {
     let fixture = Fixture::new(&[Entry::file("file", b"bytes")]);
     let target = DestinationParent::open_file(&fixture.output(), "new file").unwrap();
-    let parent_path = target.parent_path.to_string_lossy();
-    let (stage, mut file) = ReplacementStage::new(&target.parent, &parent_path, true).unwrap();
+    let homes = StageHomes::new(&target.parent_path);
+    let (stage, mut file) =
+        ReplacementStage::new(&target.parent, &target.parent_path, &homes, true).unwrap();
     io::Write::write_all(&mut file, b"bytes").unwrap();
     file.sync_all().unwrap();
     fs::write(&target.path, b"concurrent writer").unwrap();
@@ -164,14 +165,7 @@ fn entry_export_publication_cannot_overwrite_a_late_destination() {
     let error = publish_export(&target, directory, leaf, &file).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     let mut warnings = Vec::new();
-    finish_replacement_stage(
-        &stage,
-        &target.parent,
-        &file,
-        true,
-        &parent_path,
-        &mut warnings,
-    );
+    finish_replacement_stage(&stage, &target.parent, &file, true, &mut warnings);
     drop(file);
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(fs::read(&target.path).unwrap(), b"concurrent writer");
@@ -1218,6 +1212,9 @@ fn oversized_darwin_download_mark_stops_review_and_extraction_before_writing() {
 mod mc_temporary;
 #[path = "extraction_tests/placement.rs"]
 mod placement;
+#[cfg(unix)]
+#[path = "extraction_tests/stage_homes.rs"]
+mod stage_homes;
 
 #[test]
 fn metadata_order_keeps_each_folder_together_and_archive_order_among_siblings() {

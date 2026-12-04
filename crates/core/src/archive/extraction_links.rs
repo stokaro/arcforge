@@ -1218,8 +1218,18 @@ impl<'p> Output<'_, 'p> {
         };
         #[cfg(unix)]
         {
-            const STAGED: &str = "link";
-            let stage = super::PrivateStage::new(directory, _parent_actual, ".arcforge-link-")?;
+            const STAGED: &str = super::stage::LINK;
+            let homes = &self.placer.homes;
+            let folder = homes.absolute(_parent_actual);
+            let stage = match super::PrivateStage::new(directory, &folder, ".arcforge-link-", homes)
+            {
+                Ok(stage) => stage,
+                Err(super::StageError::Unavailable(message)) => {
+                    homes.note_unavailable(&folder, &message);
+                    return Ok(Placed::Skipped(SkipReason::StageUnavailable));
+                }
+                Err(super::StageError::Io(error)) => return Err(error.into()),
+            };
             let result = (|| {
                 if let Err(error) = create(&stage.directory, STAGED) {
                     return Ok(Placed::Failed(error));

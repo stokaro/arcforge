@@ -150,6 +150,10 @@ pub enum SkipReason {
     /// TAR appended to with `tar -r`, has the same path. The later entry
     /// is extracted, as `tar` does.
     Superseded,
+    /// Replacing the existing item needs a private stage on the
+    /// destination's mount, and no folder there can hold one safely. A
+    /// warning names the folder and why each candidate was refused.
+    StageUnavailable,
 }
 
 /// Why an output stops the extraction until it gets another choice.

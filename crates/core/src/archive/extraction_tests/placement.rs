@@ -77,7 +77,7 @@ fn private_to_owner(_folder: &Path) {
     }
 }
 
-fn completed(report: ExtractionReport) -> ExtractionReport {
+pub(super) fn completed(report: ExtractionReport) -> ExtractionReport {
     assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
     report
 }
@@ -123,8 +123,10 @@ fn staging_on_procfs_fails_at_the_permissions_check() {
         eprintln!("skipped: /proc is not procfs");
         return;
     }
-    let error = PrivateStage::new(&procfs, "proc", ".arcforge-extract-")
+    let proc = Path::new("/proc");
+    let error = PrivateStage::new(&procfs, proc, ".arcforge-extract-", &StageHomes::new(proc))
         .map(|_| ())
+        .map_err(io::Error::from)
         .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::Unsupported);
     let error = ArchiveError::from(error);
@@ -132,6 +134,12 @@ fn staging_on_procfs_fails_at_the_permissions_check() {
         error,
         ArchiveError::Unsupported(message) if message.contains("privacy")
     ));
+}
+
+/// Whether other accounts are kept from renaming entries in `parent`.
+#[cfg(unix)]
+fn private_cleanup_parent(parent: &Dir) -> io::Result<bool> {
+    Ok(stage::exposure(parent)?.is_none())
 }
 
 fn action(preview: &ExtractionPreview, path: &str) -> OutputAction {
@@ -170,7 +178,7 @@ fn staged_replacement(parent: &Path) -> PathBuf {
     #[cfg(unix)]
     {
         assert!(stage.file_type().unwrap().is_dir());
-        stage.path().join(ReplacementStage::PAYLOAD)
+        stage.path().join(stage::PAYLOAD)
     }
     #[cfg(not(unix))]
     {
@@ -183,7 +191,7 @@ fn keep_both(name: &str, number: u32) -> String {
 }
 
 /// An extended timestamp (0x5455) extra field with a modification time.
-fn extended_time(seconds: u32) -> Vec<u8> {
+pub(super) fn extended_time(seconds: u32) -> Vec<u8> {
     let mut extra = vec![0x55, 0x54, 5, 0, 1];
     extra.extend_from_slice(&seconds.to_le_bytes());
     extra
@@ -505,7 +513,8 @@ fn preserve_metadata_publishes_folders_exclusively_and_preserves_keep_both_metad
     let old_time = fs::metadata(old_dir).unwrap().modified().unwrap();
     let root = Dir::open_ambient_dir(fixture.output(), ambient_authority()).unwrap();
     let mut warnings = Vec::new();
-    let error = match create_output_directory(&root, "", "docs", true, &mut warnings) {
+    let homes = StageHomes::new(&fixture.output());
+    let error = match create_output_directory(&root, ("", "docs"), true, &homes, &mut warnings) {
         Ok(_) => panic!("an existing folder was overwritten"),
         Err(error) => error,
     };
@@ -557,8 +566,9 @@ fn metadata_directory_creation_refuses_existing_files_and_junctions() {
     fs::remove_dir(&missing).unwrap();
     let root = Dir::open_ambient_dir(&output, ambient_authority()).unwrap();
     let mut warnings = Vec::new();
+    let homes = StageHomes::new(&output);
     for name in ["file", "junction", "dangling"] {
-        let error = create_output_directory(&root, "", name, true, &mut warnings)
+        let error = create_output_directory(&root, ("", name), true, &homes, &mut warnings)
             .map(|_| ())
             .unwrap_err();
         assert_eq!(
@@ -1005,10 +1015,16 @@ fn failed_staging_setup_reports_the_retained_directory() {
     let fixture = Fixture::new(&[]);
     let root = fixture.existing_root();
     let parent = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
-    let stage = PrivateStage::new(&parent, "docs", ".arcforge-extract-").unwrap();
+    let homes = StageHomes::new(&root);
+    let stage = PrivateStage::new(&parent, &root, ".arcforge-extract-", &homes).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o777)).unwrap();
     let setup = stage.setup_error(&parent, io::Error::other("fixture setup failed"));
-    assert!(setup.to_string().contains(&format!("docs/{}", stage.leaf)));
+    let absolute = root.join(&stage.leaf);
+    assert!(
+        setup
+            .to_string()
+            .contains(&format!("{:?}", absolute.to_string_lossy()))
+    );
     assert!(setup.to_string().contains("fixture setup failed"));
     assert!(root.join(&stage.leaf).is_dir());
 }
@@ -1147,7 +1163,13 @@ fn replacement_keeps_staged_data_inside_a_private_directory() {
                     .unwrap();
                 assert!(temporary.file_type()?.is_dir());
                 assert_eq!(temporary.metadata()?.permissions().mode() & 0o077, 0);
-                let staged = fs::read_dir(temporary.path())?.next().unwrap()?.path();
+                let mut held: Vec<_> = fs::read_dir(temporary.path())?
+                    .map(|entry| entry.unwrap().file_name())
+                    .collect();
+                held.sort();
+                // The lock tells a later run that this stage is in use.
+                assert_eq!(held, ["lock", stage::PAYLOAD]);
+                let staged = temporary.path().join(stage::PAYLOAD);
                 assert_eq!(fs::read(staged)?, b"verified replacement");
                 assert_eq!(fs::read(&destination)?, b"old destination");
                 inspected.set(true);
@@ -1241,7 +1263,7 @@ fn replacement_refuses_a_replaced_stage_directory_and_preserves_unrelated_data()
         report
             .warnings
             .iter()
-            .all(|warning| !warning.contains("Retained extraction staging"))
+            .all(|warning| !warning.contains("Could not remove extraction staging"))
     );
 }
 
