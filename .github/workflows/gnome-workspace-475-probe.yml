@@ -9,42 +9,49 @@ permissions:
   contents: read
 
 env:
-  SOURCE: 0adc1ee12e8ae55ed121ffc1012001b15a324184
-  PACKAGE_RUN: 47330331935
+  SOURCE: 91e5cacf1c4e82c7eef5c6e3913b8a605b86f036
   FIXTURE_SHA256: eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e
 
 jobs:
   gnome-shell:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 18
+    timeout-minutes: 34
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Fetch and verify the source-bound development package
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          dist="$RUNNER_TEMP/package"
-          output="$RUNNER_TEMP/gnome-workspace"
-          target=aarch64-unknown-linux-gnu
-          bundle="arcforge-0.1.0-dev-$target"
-          mkdir -p "$dist" "$output"
-          test "$(gh run view "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$SOURCE"
-          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$target" -D "$dist"
-          cd "$dist"
-          sha256sum -c "$bundle.tar.gz.sha256"
-          tar -xzf "$bundle.tar.gz"
-          test "$(jq -er --arg target "$target" 'select(.target == $target and .source_dirty == false).source_commit' "$bundle/BUILD-INFO.json")" = "$SOURCE"
-          cp "$bundle/BUILD-INFO.json" "$output/build-info.json"
-          printf 'WORKSPACE_APP=%s/%s/arcforge\n' "$dist" "$bundle" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: product
+          persist-credentials: false
       - name: Install a disposable GNOME desktop
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
             gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
-            python3-gi python3-pyatspi at-spi2-core tesseract-ocr tesseract-ocr-eng fonts-cantarell
+            python3-gi python3-pyatspi at-spi2-core tesseract-ocr tesseract-ocr-eng fonts-cantarell \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev \
+            libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: product
+      - name: Build and verify the exact ArcForge candidate
+        working-directory: product
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/gnome-workspace"
+          mkdir -p "$output"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          cargo build --locked -p arcforge
+          digest=$(sha256sum target/debug/arcforge | cut -d' ' -f1)
+          jq -n --arg source "$SOURCE" --arg digest "$digest" \
+            '{source_commit:$source, source_dirty:false, profile:"debug", binary_sha256:$digest}' \
+            > "$output/build-info.json"
+          printf 'WORKSPACE_APP=%s/target/debug/arcforge\n' "$PWD" >> "$GITHUB_ENV"
       - name: Replay the compact command strip on GNOME Wayland
         run: |
           set -euo pipefail

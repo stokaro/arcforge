@@ -130,7 +130,48 @@ def run(app, fixture, output, appearance, report):
                     capture(output, frame)
                     assert set(entries) == labels, report
                     assert all(value["enabled"] for value in report[frame].values()), report
-                    xdotool("key", "Escape")
+                    if name == "Extract":
+                        xdotool("key", "Escape")
+
+                def visible_menu_row(label):
+                    node = nodes(root, MENU_ROLES, {label}).get(label)
+                    if node:
+                        x, y, width, height = bounds(node, pyatspi.WINDOW_COORDS)
+                        if 0 <= x < x + width <= 900 and 0 <= y < y + height <= 660:
+                            return node
+                    return None
+
+                last = "Customize toolbar…"
+                assert visible_menu_row(last) is None, "Tall popup unexpectedly fits without scrolling"
+                outline = wait("the first View command", lambda: visible_menu_row("Outline"))
+                outline_x, outline_y, outline_width, outline_height = bounds(outline, pyatspi.WINDOW_COORDS)
+
+                def view_scrollbar():
+                    for node in walk(root):
+                        if node.getRoleName() == "scroll bar":
+                            x, y, width, height = bounds(node, pyatspi.WINDOW_COORDS)
+                            if (0 <= x - outline_x - outline_width <= 35 and abs(y - outline_y) <= 35
+                                    and 0 < width <= 30 and height >= 4 * outline_height):
+                                return [x, y, width, height]
+
+                bar_x, bar_y, bar_width, bar_height = wait("the View popup scrollbar", view_scrollbar)
+                click((269 + bar_x + bar_width // 2, 124 + bar_y + bar_height - 8))
+                final_row = wait("the last View item after clicking the scroll track", lambda: visible_menu_row(last))
+                report["pointer_scrolled_last"] = state(final_row)
+                capture(output, "06-pointer-scrolled-bottom")
+
+                x, y, width, height = bounds(final_row, pyatspi.WINDOW_COORDS)
+                xdotool("mousemove", str(269 + x + width // 2), str(124 + y + height // 2))
+                xdotool("key", "Down")
+                wait("Down wraps focus from the last item to Outline", lambda: visible_menu_row("Outline"))
+                xdotool("key", "Up")
+                wait("Up returns focus to the last item", lambda: visible_menu_row(last))
+                capture(output, "07-keyboard-revealed-last")
+                xdotool("key", "Return")
+                report["keyboard_dispatched_last"] = wait("the owned Settings window", lambda: next((window
+                    for name, window in window_state(trace).items()
+                    if name == "ArcForge Settings" and window["keyboard_focus"]), None))
+                capture(output, "08-toolbar-settings-opened")
             native = trace.read_text(errors="replace")
             assert re.search(r"wl_keyboard[@#]\d+\.key\(", native), "No native Wayland keystrokes"
             assert re.search(r"wl_pointer[@#]\d+\.button\(", native), "No native Wayland pointer click"
