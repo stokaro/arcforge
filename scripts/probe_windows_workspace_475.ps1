@@ -105,12 +105,24 @@ public static class WorkspaceReplay
         Send(window, input);
     }
 
-    public static void ScrollRight(IntPtr window)
+    public static void ControlShortcut(IntPtr window, ushort code)
     {
-        var input = new Input { Type = 0, Data = new InputData {
-            Mouse = new MouseInput { Flags = 0x01000, Data = 120 },
+        var control = new Input { Type = 1, Data = new InputData {
+            Keyboard = new KeyboardInput { Key = 0x11 },
         }};
-        Send(window, input);
+        Send(window, control);
+        try {
+            var key = new Input { Type = 1, Data = new InputData {
+                Keyboard = new KeyboardInput { Key = code },
+            }};
+            Send(window, key);
+            Thread.Sleep(45);
+            key.Data.Keyboard.Flags = 2;
+            Send(window, key);
+        } finally {
+            control.Data.Keyboard.Flags = 2;
+            Send(window, control);
+        }
     }
 
     public static void Click(IntPtr window, int x, int y)
@@ -171,66 +183,87 @@ function Read-VisibleControls([IntPtr]$Window) {
                 row = $info.ControlType -eq [System.Windows.Automation.ControlType]::DataItem
                 enabled = $info.IsEnabled
                 role = $info.ControlType.ProgrammaticName
+                left = $bounds.Left - $frame.Left; top = $bounds.Top - $frame.Top
+                right = $bounds.Right - $frame.Left; bottom = $bounds.Bottom - $frame.Top
+                width = $bounds.Width; height = $bounds.Height
             }
         }
     }
 }
 
-function Test-CompactCommands([IntPtr]$Window, [int]$ProcessId, [string]$Scene, [string]$Folder, $Case) {
-    $keys = @('files', 'open', 'addfiles', 'extract', 'savechanges', 'deleteselected', 'view', 'searcharchive', 'inspector')
-    $toolbar = @(Wait-For 'all nine default command-strip controls' {
-        $candidates = @(Read-VisibleControls $Window | Where-Object {
-            $_.key -in $keys -and $_.y -lt 0.18 -and $_.role -in @('ControlType.Button', 'ControlType.CheckBox')
-        })
-        $files = $candidates | Where-Object key -eq 'files' | Select-Object -First 1
-        if ($null -ne $files) {
-            # The separate menu bar exposes another View button above this row.
-            $found = @($candidates | Where-Object { [Math]::Abs($_.y - $files.y) -lt 0.015 })
-            if (($found.Count -eq $keys.Count) -and
-                (@($found | ForEach-Object key | Sort-Object -Unique).Count -eq $keys.Count)) { $found }
-        }
-    })
-    $Case.toolbar = @($toolbar | Select-Object name, enabled, role, x, y)
-    foreach ($control in $toolbar) {
-        $offAtStartup = $control.key -in @('addfiles', 'extract', 'savechanges', 'deleteselected', 'searcharchive')
-        if ($Scene -eq 'empty' -and $control.enabled -eq $offAtStartup) {
-            throw "Unexpected startup state for $($control.name)."
-        }
+function Test-CompactFilesFooter([IntPtr]$Window, [int]$ProcessId, [string]$Scene, [string]$Folder, $Case) {
+    $before = Wait-For 'the regular Files controls and status strip' {
+        $controls = @(Read-VisibleControls $Window)
+        $refresh = $controls | Where-Object { $_.key -eq 'refreshfolder' -and $_.x -lt 0.3 } | Select-Object -First 1
+        $search = $controls | Where-Object { $_.key -eq 'searchfiles' -and $_.x -lt 0.3 } | Select-Object -First 1
+        $version = $controls | Where-Object { $_.key -match '^arcforge010' -and $_.y -gt 0.86 } | Select-Object -First 1
+        if ($refresh -and $search -and $version) { @{refresh = $refresh; search = $search; version = $version} }
+    }
+    [WorkspaceReplay]::Capture($Window, (Join-Path $Folder '01-default-zoom.png'))
+    for ($step = 0; $step -lt 14; $step++) {
+        # Ctrl+= is egui's standard secondary Zoom In shortcut on Windows.
+        [WorkspaceReplay]::ControlShortcut($Window, 0xBB)
+        Start-Sleep -Milliseconds 110
     }
 
-    $menus = [ordered]@{
-        extract = @('Extract selected…', 'Extract all…')
-        view = @('Outline', 'Full paths', 'Flat list', 'Columns', 'Icons', 'Files pane', 'Info and preview')
-    }
-    $Case.native_menus = [ordered]@{}
-    foreach ($name in $menus.Keys) {
-        $control = $toolbar | Where-Object key -eq $name | Select-Object -First 1
-        if (-not $control.enabled) { continue }
-        $frame = [WorkspaceReplay]::Frame($Window)
-        [WorkspaceReplay]::Click($Window, [int]($frame.Left + $control.x * $frame.Width),
-            [int]($frame.Top + $control.y * $frame.Height))
-        try {
-            $captureScript = Join-Path $PSScriptRoot 'capture_windows_menu.ps1'
-            $popup = Join-Path $Folder "$name-menu.png"
-            $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $captureScript `
-                -AppProcessId $ProcessId -Output $popup
-            if ($LASTEXITCODE -ne 0) { throw "Could not capture ArcForge's $name menu: $output" }
-            $menu = $output | ConvertFrom-Json
-            $Case.native_menus[$name] = $menu
-            if (-not $menu.ownership_verified -or $menu.capture_mode -ne 'desktop-copy') {
-                throw "The $name menu was not an unobscured, ArcForge-owned native popup."
-            }
-            for ($index = 0; $index -lt $menus[$name].Count; $index++) {
-                $label = $menus[$name][$index]
-                $position = [Array]::IndexOf($menu.menu_items, $label)
-                $enabled = $Scene -eq 'archive' -or $label -in @('Files pane', 'Info and preview')
-                if ($position -lt 0 -or $menu.menu_items_enabled[$position] -ne $enabled) {
-                    throw "Unexpected $name menu state for $label."
-                }
-            }
-        } finally {
-            [WorkspaceReplay]::Key($Window, 0x1B)
+    $statusPattern = if ($Scene -eq 'archive') { '^previewed7782bytes' } else { '^openanarchiveordroponefile' }
+    $after = Wait-For 'the visible Files menu, first location, and status labels' {
+        $controls = @(Read-VisibleControls $Window)
+        $actions = $controls | Where-Object { $_.key -eq 'filesactions' -and $_.x -lt 0.25 } | Select-Object -First 1
+        $search = $controls | Where-Object { $_.key -eq 'searchfiles' -and $_.x -lt 0.25 } | Select-Object -First 1
+        $location = $controls | Where-Object { $_.key -match '^(home|desktop)([0-9]+)?$' -and $_.x -lt 0.25 } |
+            Sort-Object top | Select-Object -First 1
+        $status = $controls | Where-Object { $_.key -match $statusPattern -and $_.x -lt 0.7 -and $_.y -gt 0.86 } | Select-Object -First 1
+        $version = $controls | Where-Object { $_.key -match '^arcforge010' -and $_.y -gt 0.86 } | Select-Object -First 1
+        if ($actions -and $search -and $location -and $status -and $version) {
+            @{actions = $actions; search = $search; location = $location; status = $status; version = $version}
         }
+    }
+    $frame = [WorkspaceReplay]::Frame($Window)
+    $Case.bounds = $after
+    $Case.default_refresh_enabled = $before.refresh.enabled
+    $Case.search_height_ratio = [Math]::Round($after.search.height / $before.search.height, 3)
+    if ([Math]::Abs($Case.search_height_ratio - 2.4) -gt 0.25) {
+        throw "The Files editor height ratio was $($Case.search_height_ratio), expected about 2.4."
+    }
+    if ($after.location.bottom -gt ($after.search.top + 2) -or $after.search.bottom -gt ($after.actions.top + 2) -or
+        $after.actions.bottom -gt $after.status.top -or [Math]::Abs($after.status.top - $after.version.top) -gt 4 -or
+        $after.status.right -gt ($after.version.left + 2) -or $after.version.right -gt $frame.Width -or
+        $after.status.bottom -gt $frame.Height -or ($frame.Height - $after.status.bottom) -gt 50) {
+        throw 'Files and the status strip overlap, or one of them extends outside the window.'
+    }
+    [WorkspaceReplay]::Capture($Window, (Join-Path $Folder '02-compact-files-and-status.png'))
+    $expected = [ordered]@{
+        'Refresh Folder' = $before.refresh.enabled
+        'Pin Folder to Sidebar' = $true
+        'Unpin Folder' = $false
+        'Rename Pinned Folder' = $false
+        'Move Location Up' = $false
+        'Move Location Down' = $false
+    }
+    $x = [int]($frame.Left + $after.actions.x * $frame.Width)
+    $y = [int]($frame.Top + $after.actions.y * $frame.Height)
+    $Case.files_actions_click = @($x, $y)
+    [WorkspaceReplay]::Click($Window, $x, $y)
+    try {
+        $captureScript = Join-Path $PSScriptRoot 'capture_windows_menu.ps1'
+        $popup = Join-Path $Folder '03-files-actions.png'
+        $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $captureScript `
+            -AppProcessId $ProcessId -Output $popup
+        if ($LASTEXITCODE -ne 0) { throw "Could not capture ArcForge's Files actions menu: $output" }
+        $menu = $output | ConvertFrom-Json
+        $Case.native_menu = $menu
+        if (-not $menu.ownership_verified -or $menu.capture_mode -ne 'desktop-copy') {
+            throw 'The Files actions popup was not an unobscured, ArcForge-owned native menu.'
+        }
+        foreach ($label in $expected.Keys) {
+            $position = [Array]::IndexOf($menu.menu_items, $label)
+            if ($position -lt 0 -or $menu.menu_items_enabled[$position] -ne $expected[$label]) {
+                throw "Unexpected Files menu state for $label."
+            }
+        }
+    } finally {
+        [WorkspaceReplay]::Key($Window, 0x1B)
     }
 }
 
@@ -272,8 +305,7 @@ function Start-WorkspaceScene([string]$Appearance, [int]$Width, [int]$Height,
                 $names = @(Read-VisibleControls $window | ForEach-Object key)
                 $names -contains 'openarchive' -and $names -contains 'newarchive'
             }
-            [WorkspaceReplay]::Capture($window, (Join-Path $folder '01-empty-workspace.png'))
-            Test-CompactCommands $window $process.Id $Scene $folder $Case
+            Test-CompactFilesFooter $window $process.Id $Scene $folder $Case
             return
         }
         $photos = Wait-For 'the Photos outline row' {
@@ -284,37 +316,14 @@ function Start-WorkspaceScene([string]$Appearance, [int]$Width, [int]$Height,
             [WorkspaceReplay]::Key($window, $code)
             Start-Sleep -Milliseconds 240
         }
-        $controls = @(Wait-For 'the verified PNG preview' {
+        $null = Wait-For 'the verified PNG preview' {
             $observed = @(Read-VisibleControls $window)
             if (($observed | Where-Object { $_.key -match '7782bytes.*crc32verified' }) -and
                 ($observed | Where-Object { $_.key -eq 'colorstudypng' -and $_.x -gt 0.6 -and -not $_.row })) {
                 $observed
             }
-        })
-        [WorkspaceReplay]::Capture($window, (Join-Path $folder '02-image-inspector.png'))
-        $Case.metadata_disclosure_visible = $controls.key -contains 'filenameandarchivemetadata'
-        $Case.initial_columns = @($controls | Where-Object {
-            $_.x -lt 0.72 -and $_.y -lt ($photos.y - 0.05) -and $_.key -in @('name', 'modified', 'size', 'kind', 'ratio')
-        } | ForEach-Object name)
-        if ($Width -eq 900 -and $Case.initial_columns -notcontains 'Ratio') {
-            $x = $frame.Left + [int]($frame.Width * 0.37)
-            $y = $frame.Top + [int]($frame.Height * 0.55)
-            [WorkspaceReplay]::Move($x, $y)
-            Start-Sleep -Milliseconds 100
-            for ($tick = 0; $tick -lt 12; $tick++) {
-                [WorkspaceReplay]::ScrollRight($window)
-                Start-Sleep -Milliseconds 55
-            }
-            [WorkspaceReplay]::Move(2, 2)
-            $trailing = Wait-For 'the Ratio header after horizontal wheel input' {
-                Read-VisibleControls $window | Where-Object {
-                    $_.key -eq 'ratio' -and $_.x -lt 0.65 -and $_.y -lt ($photos.y - 0.05)
-                } | Select-Object -First 1
-            }
-            $Case.ratio_after_horizontal_input = @($trailing.x, $trailing.y)
-            [WorkspaceReplay]::Capture($window, (Join-Path $folder '03-trailing-column.png'))
         }
-        Test-CompactCommands $window $process.Id $Scene $folder $Case
+        Test-CompactFilesFooter $window $process.Id $Scene $folder $Case
     } catch {
         if ($window -ne [IntPtr]::Zero -and [WorkspaceReplay]::GetForegroundWindow() -eq $window) {
             [WorkspaceReplay]::Capture($window, (Join-Path $folder 'failure.png'))
@@ -336,6 +345,7 @@ $original = (Get-FileHash -LiteralPath $fixture).Hash
 $report = [ordered]@{
     source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+    requested_app_zoom = 2.4
     capture = 'Composed ArcForge window via DWM frame and Desktop CopyFromScreen'
     cases = [ordered]@{}
 }

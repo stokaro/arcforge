@@ -1,16 +1,16 @@
-name: Windows 11 compact commands probe
+name: Windows 11 compact Files footer probe
 
 on:
   push:
-    branches: [probe/windows-compact-commands-475]
+    branches: [probe/windows-files-footer-475]
 
 permissions:
   actions: read
   contents: read
 
 env:
-  SOURCE: 0adc1ee12e8ae55ed121ffc1012001b15a324184
-  PACKAGE_RUN: 47330331935
+  SOURCE: 2f263f889376bf879ce88ad8469ac9d92a25f218
+  PACKAGE_RUN: 47362427033
   FIXTURE_SHA256: eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e
 
 jobs:
@@ -32,7 +32,7 @@ jobs:
           retention-days: 7
 
   windows:
-    if: github.ref_name == 'probe/windows-compact-commands-475'
+    if: github.ref_name == 'probe/windows-files-footer-475'
     needs: fixture
     runs-on: windows-11-arm
     timeout-minutes: 15
@@ -85,7 +85,7 @@ jobs:
             throw 'Windows did not apply 120 DPI to a new per-monitor window.'
           }
           Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }
-      - name: Replay the compact Windows 11 command strip and native menus at 120 DPI
+      - name: Replay Files and status in four Windows 11 high-zoom scenes
         run: ./scripts/probe_windows_workspace_475_display.ps1
       - name: Restore the original Windows scale
         if: always()
