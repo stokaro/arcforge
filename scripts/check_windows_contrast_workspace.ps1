@@ -188,9 +188,18 @@ $null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
 $fixture = Join-Path $Output 'ContrastDemo.zip'
 $archive = [IO.Compression.ZipFile]::Open($fixture, [IO.Compression.ZipArchiveMode]::Create)
 try {
-    $entry = $archive.CreateEntry('Guide.txt')
-    $writer = [IO.StreamWriter]::new($entry.Open())
-    try { $writer.WriteLine('ArcForge contrast theme guide.') } finally { $writer.Dispose() }
+    $files = [ordered]@{
+        'Guide.txt' = "ArcForge detached preview guide.`nUse Space to open Preview.`n"
+        'Notes.txt' = "Next archive row.`n"
+    }
+    foreach ($item in $files.GetEnumerator()) {
+        $entry = $archive.CreateEntry($item.Key, [IO.Compression.CompressionLevel]::NoCompression)
+        $stream = $entry.Open()
+        try {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($item.Value)
+            $stream.Write($bytes, 0, $bytes.Length)
+        } finally { $stream.Dispose() }
+    }
 } finally { $archive.Dispose() }
 
 $original = [ContrastDesktop]::Enabled()
@@ -234,6 +243,7 @@ function Capture([IntPtr]$Window, [string]$Name) {
 }
 
 $process = $null
+$window = [IntPtr]::Zero
 try {
     if ($original) { [ContrastDesktop]::SetContrast($false) }
     $process = Start-Process -FilePath $Application -ArgumentList "`"$fixture`"" -PassThru
@@ -242,10 +252,12 @@ try {
         if ($handle -ne [IntPtr]::Zero -and [ContrastDesktop]::GetForegroundWindow() -eq $handle) { $handle }
     }
     [ContrastDesktop]::MoveWorkspaceIntoCaptureArea($window)
-    $null = Wait-For 'the guide archive row' { Find-Control $window 'Guide.txt' }
+    $null = Wait-For 'both archive rows' {
+        (Find-Control $window 'Guide.txt') -and (Find-Control $window 'Notes.txt')
+    }
     [ContrastDesktop]::Key($window, 0x28, 0)
     $null = Wait-For 'one selected row and its preview' {
-        (Find-Control $window '1 selected') -and (Find-Control $window 'ArcForge contrast theme guide.')
+        (Find-Control $window '1 selected') -and (Find-Control $window 'ArcForge detached preview guide.')
     }
     Capture $window '01-standard'
     [ContrastDesktop]::SetContrast($true)
@@ -262,6 +274,12 @@ try {
     $report.status = 'observed'
 } catch {
     $report.reason = $_.Exception.Message
+    if ($window -ne [IntPtr]::Zero -and [ContrastDesktop]::FrameReady($window)) {
+        [ContrastDesktop]::Capture($window, (Join-Path $Output 'failure.png'))
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+        $report.names = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+    }
     throw
 } finally {
     try {
