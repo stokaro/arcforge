@@ -191,6 +191,47 @@ fn a_recovery_volume_exits_7_and_a_missing_volume_is_named_beside_them() {
     }
 }
 
+/// A name shows a layout only with another file of the set beside it. A
+/// lone `game.z64`, a `snapshot.z80`, a text file named `changes.rev` that
+/// ends as a RAR 3 recovery volume does, and a RAR 3 recovery volume
+/// without its set exit 6 as not an archive; a `game.z64` beside a ZIP of
+/// one disk named `game.zip` is not taken for a split ZIP either.
+#[test]
+fn a_lone_file_named_like_a_split_zip_or_recovery_volume_exits_6() {
+    let fixture = Fixture::new();
+    recovery_sets(&fixture);
+    let alone = fixture.0.join("alone");
+    fs::create_dir(&alone).unwrap();
+    let rom = alone.join("game.z64");
+    fs::write(&rom, b"\x80\x37\x12\x40 a cartridge image").unwrap();
+    fs::copy(fixture.path(), alone.join("game.zip")).unwrap();
+    let snapshot = alone.join("snapshot.z80");
+    fs::write(&snapshot, b"a ZX Spectrum snapshot").unwrap();
+    let notes = alone.join("changes.rev");
+    fs::write(&notes, "Release notes\nFixed the layout rules. AB0done").unwrap();
+    let recovery = alone.join("rev3.part1.rev");
+    fs::copy(fixture.0.join("rev3.part1.rev"), &recovery).unwrap();
+    for path in [&rom, &snapshot, &notes, &recovery] {
+        let output = cli("list", path, &["--json"]);
+        assert_eq!(
+            output.status.code(),
+            Some(6),
+            "{}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(value["data"]["open_failure"]["kind"], "not_archive");
+    }
+    // Beside a volume of its set, the recovery volume says what it is.
+    fs::copy(
+        fixture.0.join("rev3.part1.rar"),
+        alone.join("rev3.part1.rar"),
+    )
+    .unwrap();
+    refused(&recovery, &[], "rar_recovery_volume");
+}
+
 /// One volume of a RAR set inside a ZIP exits 7 with `--inner`: a set
 /// opens only from its own files in a folder.
 #[test]

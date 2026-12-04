@@ -698,7 +698,11 @@ volumes, encrypted and solid sets preview, test and extract. Info lists the
 volumes with their sizes, the size of all of them and the volume that was
 opened; a file's Info says which volume or volumes hold it. A set inside
 another archive is not opened, and recovery volumes (`.rev`) are not used to
-rebuild a missing volume. At most 32 volumes are held open at once; the
+rebuild a missing volume. A recovery volume opened on its own is refused as
+one (exit code 7): a RAR 5 one by its signature, a RAR 3 one by its trailer
+or old-style name `name_V_R_F.rev` when a volume of its set is beside it.
+Many other files are named `.rev`, so a RAR 3 recovery volume alone, like
+them, is not an archive (exit code 6). At most 32 volumes are held open at once; the
 others are opened again when they are read, and each must still be the file
 that was checked.
 
@@ -776,7 +780,11 @@ Joining is not repair. A split ZIP (`name.z01` …
 `name.zip`, #491) stays unavailable: each of its files, and its files joined,
 is refused as a split ZIP (exit code 7, `unsupported_layout`), whether the
 first file's spanning signature without an end record, the end record or
-the ZIP64 locator naming another disk, or a `.zNN` name shows it. A disk
+the ZIP64 locator naming another disk, or a `.zNN` name shows it. A name
+counts only with another file of the set beside it: another `.zNN` of the
+same name, or a `.zip` whose end record names another disk. A lone
+`game.z64` or `snapshot.z80`, or one beside a ZIP of one disk, is not an
+archive (exit code 6). A disk
 number names another disk when it is neither 0 nor the ZIP64 placeholder
 0xFFFF, and a ZIP64 locator when it counts more than one disk; a count of 0,
 which some writers store, is one file. A ZIP64 archive is read as one file.

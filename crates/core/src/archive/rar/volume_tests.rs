@@ -1823,6 +1823,58 @@ fn a_recovery_volume_is_refused_with_its_reason_and_the_set_still_opens() {
     }
 }
 
+/// A RAR 3 recovery volume is known by its trailer or its old-style name,
+/// which many other files named `.rev` pass too, so it is refused as one
+/// only with a volume of its set beside it. Alone, it and a text file named
+/// `.rev` are not archives (exit code 6). A RAR 5 recovery volume says what
+/// it is by its signature, alone or not.
+#[test]
+fn a_rar3_recovery_volume_is_recognized_only_beside_a_volume_of_its_set() {
+    let scratch = Scratch::new();
+    recovery_volume_sets(&scratch);
+    let alone = scratch.0.join("alone");
+    fs::create_dir(&alone).unwrap();
+    for file in ["rev3.part1.rev", "rev5.part1.rev"] {
+        fs::copy(scratch.0.join(file), alone.join(file)).unwrap();
+    }
+    // It ends with counts RAR could write: 66 data volumes and 67
+    // recovery volumes, of which this is number 48.
+    let notes = alone.join("changes.rev");
+    fs::write(&notes, "Release notes\nFixed the layout rules. AB0done").unwrap();
+    let not_archive = |file: &Path| {
+        let error = open(file).unwrap_err();
+        let failure = diagnose_open(file, &error).failure;
+        assert!(
+            matches!(failure, OpenFailure::NotArchive { .. }),
+            "{}: {failure:?}",
+            name(file)
+        );
+        assert_eq!(failure.exit_code(), 6, "{}", name(file));
+    };
+    let recovery = |file: &Path| {
+        assert!(
+            matches!(
+                open(file).unwrap_err(),
+                ArchiveError::UnsupportedLayout(UnsupportedLayout::RarRecoveryVolume)
+            ),
+            "{}",
+            name(file)
+        );
+    };
+    not_archive(&alone.join("rev3.part1.rev"));
+    not_archive(&notes);
+    recovery(&alone.join("rev5.part1.rev"));
+    // Beside a volume of its set, the RAR 3 recovery volume is one. No
+    // set named "changes" is there, so the text file is still not.
+    fs::copy(
+        scratch.0.join("rev3.part3.rar"),
+        alone.join("rev3.part3.rar"),
+    )
+    .unwrap();
+    recovery(&alone.join("rev3.part1.rev"));
+    not_archive(&notes);
+}
+
 /// A set missing a volume still names that volume with recovery volumes
 /// beside it: ArcForge does not rebuild it from them (#83), and a recovery
 /// volume renamed to the missing volume's name is not read as it.

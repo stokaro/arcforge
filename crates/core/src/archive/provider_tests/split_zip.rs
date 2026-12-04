@@ -193,6 +193,50 @@ fn an_end_record_or_zip64_locator_naming_another_disk_is_refused_as_a_split_zip(
     }
 }
 
+fn not_an_archive(path: &Path) {
+    let name = path.file_name().unwrap().to_string_lossy();
+    let failure = diagnose(path);
+    assert!(
+        matches!(failure, OpenFailure::NotArchive { .. }),
+        "{name}: {failure:?}"
+    );
+    assert_eq!(failure.exit_code(), 6, "{name}");
+}
+
+/// A `.zNN` name shows a split ZIP only beside another file of the set:
+/// another `.zNN` of the same name, or a `.zip` whose end record names
+/// another disk. A lone `game.z64` or `snapshot.z80`, or a `game.z64`
+/// beside a ZIP of one disk of the same name, is not an archive; so is the
+/// middle file of a split ZIP alone, which neither starts nor ends as one.
+#[test]
+fn a_z_number_name_shows_a_split_zip_only_beside_another_file_of_the_set() {
+    let file = TempArchive::new(b"");
+    let rom = file.directory.join("game.z64");
+    fs::write(&rom, b"\x80\x37\x12\x40 a cartridge image").unwrap();
+    let snapshot = file.directory.join("snapshot.z80");
+    fs::write(&snapshot, b"a ZX Spectrum snapshot").unwrap();
+    not_an_archive(&rom);
+    not_an_archive(&snapshot);
+    let one_disk = zip_fixture(&[EntryFixture::stored(b"game.z64", b"cartridge")], b"");
+    fs::write(file.directory.join("game.zip"), &one_disk.bytes).unwrap();
+    not_an_archive(&rom);
+
+    let set = file.directory.join("set");
+    fs::create_dir(&set).unwrap();
+    let [first, middle, last] = split_zip_set(&set);
+    let (first_bytes, last_bytes) = (fs::read(&first).unwrap(), fs::read(&last).unwrap());
+    fs::remove_file(&first).unwrap();
+    refused_as_split_zip(&middle);
+    fs::remove_file(&last).unwrap();
+    fs::write(&first, &first_bytes).unwrap();
+    refused_as_split_zip(&middle);
+    fs::remove_file(&first).unwrap();
+    not_an_archive(&middle);
+    // The last file is found by its name in any case.
+    fs::write(set.join("NOTES.ZIP"), &last_bytes).unwrap();
+    refused_as_split_zip(&middle);
+}
+
 /// A ZIP64 archive whose locator counts no disks, as some writers store
 /// it, is one file, and it opens as in Python's zipfile and 7-Zip.
 #[test]

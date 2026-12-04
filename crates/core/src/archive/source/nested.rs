@@ -449,11 +449,20 @@ pub(in crate::archive) fn open_detected(
     let detection = detect(registry, &source, name, request.budget, request.limits)?;
     // A file no format claims may belong to a layout ArcForge recognizes
     // and does not read, such as a split ZIP: say so, rather than that it
-    // is not an archive.
-    if detection.interpretations.is_empty()
-        && let Some(layout) = super::layout::recognize(&source, name, request.budget)?
-    {
-        return Err(ArchiveError::UnsupportedLayout(layout));
+    // is not an archive. The selected file, or the parts of a split joined,
+    // has the selected file's folder beside it; an entry has none.
+    if detection.interpretations.is_empty() {
+        let folder = parent.is_none().then(|| {
+            request
+                .sidecars
+                .cloned()
+                .unwrap_or_else(|| SidecarPolicy::siblings_of(selected))
+        });
+        if let Some(layout) =
+            super::layout::recognize(&source, name, folder.as_ref(), request.budget)?
+        {
+            return Err(ArchiveError::UnsupportedLayout(layout));
+        }
     }
     let chosen = choose(&detection, request.open_as)?.clone();
     // What a compressed stream holds opens by default. When its start
