@@ -238,6 +238,27 @@ fn var_tmp_comes_before_the_user_cache_and_a_shared_one_is_passed_over() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 }
 
+/// The work folders of this process's session that hold a stage with
+/// `contents`. Other tests of this process may stage in the same session.
+fn session_stages_holding(contents: &[u8]) -> Vec<PathBuf> {
+    let session = crate::archive::temporary::process_session().unwrap();
+    fs::read_dir(session.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("work-")
+        })
+        .filter(|path| {
+            stages(path).iter().any(|name| {
+                fs::read(path.join(name).join(stage::PAYLOAD)).is_ok_and(|data| data == contents)
+            })
+        })
+        .collect()
+}
+
 #[test]
 fn the_session_folder_holds_stages_and_goes_with_the_operation() {
     let contents = b"staged in the session folder";
@@ -251,28 +272,62 @@ fn the_session_folder_holds_stages_and_goes_with_the_operation() {
     let work = RefCell::new(None);
     replace_target(&fixture, &folder, || {
         assert_eq!(stages(&folder), Vec::<String>::new());
-        // Other tests of this process may stage in the same session.
+        let found = session_stages_holding(contents);
+        assert_eq!(found.len(), 1, "{found:?}");
+        // Ending the session, as a command that ends and a desktop that
+        // quits do, keeps a session that holds a live stage, and the stage.
         let session = crate::archive::temporary::process_session().unwrap();
-        let found = fs::read_dir(session.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| {
-                path.file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .starts_with("work-")
-            })
-            .find(|path| {
-                stages(path).iter().any(|name| {
-                    fs::read(path.join(name).join(stage::PAYLOAD))
-                        .is_ok_and(|data| data == contents)
-                })
-            });
-        work.replace(found);
+        assert!(!session.end());
+        assert!(!session.has_ended());
+        assert!(found[0].is_dir());
+        work.replace(found.into_iter().next());
     });
     let work = work.into_inner().expect("the stage is in a session folder");
     assert!(!work.exists(), "{work:?}");
     assert_eq!(fs::read(folder.join("target")).unwrap(), contents);
+}
+
+/// A CLI that ends on Ctrl+C removes the private copies it lists before it
+/// ends its session. A stage in the session folder is listed with them, so
+/// it goes too and does not keep the session folder.
+#[test]
+fn a_stage_in_the_session_folder_is_removed_with_the_private_copies() {
+    let contents = b"staged when the signal came";
+    let fixture = Fixture::new(&[Entry::file("target", contents)]);
+    let folder = destination(&fixture, 0o777);
+    let _homes = Homes::only(stage::Sources {
+        session: true,
+        temporary: Some(std::env::temp_dir()),
+        ..stage::Sources::default()
+    });
+    let removed = RefCell::new(Vec::new());
+    let result = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &folder,
+        &replace(false),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                for work in session_stages_holding(contents) {
+                    // What remove_private_copies does, limited to this
+                    // test's folder.
+                    let listed = crate::archive::source::remove_listed_at(&work);
+                    removed.borrow_mut().push((listed, work.exists()));
+                }
+            }
+            Ok(())
+        }),
+    );
+    let report = result.unwrap();
+    assert_eq!(*removed.borrow(), [(true, false)], "{report:?}");
+    // The replacement went with its stage; the old file stays.
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.error, Some(ArchiveError::DestinationChanged));
+    assert_eq!(fs::read(folder.join("target")).unwrap(), OLD);
+    assert_eq!(stages(&folder), Vec::<String>::new());
 }
 
 #[test]

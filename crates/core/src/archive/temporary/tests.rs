@@ -1165,3 +1165,33 @@ fn stale_spool_folders_of_earlier_builds_are_found_and_deleted_safely() {
     assert!(spool(&"c".repeat(24)).is_file());
     assert_eq!(fs::read(outside.join("keep.txt")).unwrap(), b"user data");
 }
+
+#[test]
+fn a_later_run_clears_sessions_that_left_only_private_work() {
+    let scratch = Scratch::new();
+    let root = scratch.root();
+    let session = Session::start(&root).unwrap();
+    let archive = scratch.0.join("source.zip");
+    zip_with(&archive, &[("docs/notes.txt", b"saved")]);
+    // A killed run that was staging an extraction in its session.
+    let (staged, _) = fake_session(&root, &"a".repeat(32), &user(), false);
+    let stage = staged
+        .join("work-1")
+        .join(format!(".arcforge-extract-{}", "0".repeat(32)));
+    fs::create_dir_all(&stage).unwrap();
+    fs::write(stage.join("payload.part"), b"partial").unwrap();
+    // Copies stay for the recovery offer, even one that may be unchanged.
+    let (with_copies, _) = fake_session(&root, &"b".repeat(32), &user(), false);
+    fs::create_dir_all(with_copies.join("work-1")).unwrap();
+    fake_copy(&with_copies, 1, &archive, b"saved", None);
+    // A running process holds its lock.
+    let (running, _lock) = fake_session(&root, &"c".repeat(32), &user(), true);
+    fs::create_dir_all(running.join("work-1")).unwrap();
+
+    assert_eq!(session.clear_abandoned_work(), 1);
+    assert!(!staged.exists());
+    assert_eq!(copy_folders(&with_copies).len(), 1);
+    assert!(with_copies.join("work-1").is_dir());
+    assert!(running.join("work-1").is_dir());
+    assert!(session.path().is_dir());
+}

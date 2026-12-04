@@ -240,6 +240,32 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Remove the sessions of this user that ended and left only private
+    /// folders of other components, such as extraction stages or spools.
+    /// A session with a copy worth keeping stays for the desktop's recovery
+    /// offer: copies are not compared with their records here, so any copy
+    /// that might have changed counts. Running sessions and sessions the
+    /// desktop is asking about are locked and left alone. Returns how many
+    /// were removed. Blocking, within a short scan.
+    pub fn clear_abandoned_work(&self) -> usize {
+        let limits = ScanLimits {
+            hash_bytes: 0,
+            time: Duration::from_secs(2),
+            ..ScanLimits::default()
+        };
+        let scan = self.scan(&limits, &CancellationToken::new());
+        let mut cleared = scan.cleared;
+        for session in scan.sessions {
+            // Dropping the others unlocks them and changes nothing.
+            if session.copies.is_empty() && session.discard().is_ok() {
+                cleared += 1;
+            }
+        }
+        cleared
+    }
+}
+
 /// The ID in a session folder's name: 32 lowercase hexadecimal digits.
 fn session_id(name: &str) -> Option<&str> {
     let id = name.strip_prefix(SESSION_PREFIX)?;

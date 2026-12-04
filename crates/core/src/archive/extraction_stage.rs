@@ -29,7 +29,9 @@ use super::ArchiveError;
 #[cfg(unix)]
 use super::private_directory_builder;
 #[cfg(unix)]
-use crate::archive::temporary::{PrivateFolder, Sensitivity, process_session};
+use crate::archive::source::ListedFolder;
+#[cfg(unix)]
+use crate::archive::temporary::Sensitivity;
 
 /// The staged copy of a replacement file inside its stage.
 #[cfg(unix)]
@@ -175,9 +177,11 @@ pub(super) struct StageHome {
     pub dir: Dir,
     pub path: PathBuf,
     /// The session folder that is the home, removed with everything in it
-    /// when the operation and its last stage are done with it. After a crash
-    /// the next start offers to delete it.
-    folder: Option<PrivateFolder>,
+    /// when the operation and its last stage are done with it. It is listed
+    /// with the private copies, so a CLI that ends on a signal removes it
+    /// first and can then remove its session folder. After a crash the next
+    /// process that stages in a session removes it.
+    folder: Option<ListedFolder>,
 }
 
 #[cfg(unix)]
@@ -679,12 +683,32 @@ fn refusal(dir: &Dir, volume: &Volume, above: bool) -> Option<String> {
 
 #[cfg(unix)]
 fn session_home() -> io::Result<StageHome> {
-    let session = process_session().map_err(io::Error::other)?;
-    // A stage may hold an entry decrypted from an encrypted archive.
-    let folder = session.private_folder("stage", Sensitivity::Sensitive)?;
+    static CLEARED: std::sync::Once = std::sync::Once::new();
+    // A stage may hold an entry decrypted from an encrypted archive. The
+    // folder is made, and the session started if need be, under the lock of
+    // the listed folders: once a CLI that ends on a signal has removed them
+    // and holds that lock, neither a stage nor a new session can be made,
+    // so it leaves neither in the recovery root.
+    let (folder, (dir, path, session)) =
+        ListedFolder::create("stage", Sensitivity::Sensitive, |folder| {
+            Ok((
+                folder.dir().try_clone()?,
+                folder.path().to_owned(),
+                Arc::clone(folder.session()),
+            ))
+        })
+        .map_err(io::Error::other)?;
+    // A run that ended without cleaning up, such as a CLI run that was
+    // killed, left its stages in its own session folder, where no sweep
+    // looks. The first stage of this process in a session clears such
+    // sessions when they hold nothing but private work folders. The scan
+    // passes over this process's own session.
+    CLEARED.call_once(|| {
+        session.clear_abandoned_work();
+    });
     Ok(StageHome {
-        dir: folder.dir().try_clone()?,
-        path: folder.path().to_owned(),
+        dir,
+        path,
         folder: Some(folder),
     })
 }

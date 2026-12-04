@@ -361,7 +361,7 @@ fn a_program_with_a_zip_opens_read_only_and_other_content_needs_open_as() {
 /// data left as a hole in a sparse file. Its CRC is not computed: the test
 /// that uses it ends the command before the entry is read to its end.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn sparse_zip(path: &Path, name: &str, length: u32) {
+pub(super) fn sparse_zip(path: &Path, name: &str, length: u32) {
     use std::io::{Seek as _, SeekFrom, Write as _};
     let mut local = Vec::new();
     local.extend_from_slice(b"PK\x03\x04");
@@ -403,7 +403,7 @@ fn sparse_zip(path: &Path, name: &str, length: u32) {
 /// The folders of the temporary sessions under `temporary`, a `TMPDIR` of
 /// the test's own: `<TMPDIR>/arcforge-<uid>/session-<id>`. Every one there
 /// belongs to the command the test ran.
-fn session_folders(temporary: &Path) -> Vec<PathBuf> {
+pub(super) fn session_folders(temporary: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for root in fs::read_dir(temporary).unwrap().flatten() {
         for session in fs::read_dir(root.path()).into_iter().flatten().flatten() {
@@ -416,7 +416,7 @@ fn session_folders(temporary: &Path) -> Vec<PathBuf> {
 /// The private folders of those sessions, where a copy lives:
 /// `<session>/work-<n>/inner.zip`.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn work_folders(temporary: &Path) -> Vec<PathBuf> {
+pub(super) fn work_folders(temporary: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for session in session_folders(temporary) {
         for folder in fs::read_dir(session).into_iter().flatten().flatten() {
