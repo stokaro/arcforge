@@ -113,24 +113,23 @@ func captureWorkspace() throws {
     let frame = CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue)
     let region = [x, y, width, height].map { String(Int($0.doubleValue.rounded())) }.joined(separator: ",")
     let check = output.appendingPathComponent("selection-check.png")
-    try click("Documents", frame: frame, image: check, region: region, disclosure: true)
-    try click("Guide.txt", frame: frame, image: check, region: region)
+    try click("Photos", frame: frame, image: check, region: region, disclosure: true)
+    try click("Color-study.png", frame: frame, image: check, region: region)
     CGWarpMouseCursorPosition(CGPoint(x: frame.midX, y: frame.maxY + 4))
     pause(0.5)
-    let destination = output.appendingPathComponent("01-text-preview.png")
+    let destination = output.appendingPathComponent("01-image-preview.png")
     try capture(destination, region: region)
     let previewText = try recognized(destination).filter { $0.boundingBox.midX > 0.70 }
         .compactMap { $0.topCandidates(1).first?.string }.joined()
     let normalized = previewText.lowercased().filter { $0.isLetter || $0.isNumber }
-    try require(normalized.contains("guidetxt") && normalized.contains("crc32verified")
-                    && normalized.contains("thesourcearchivestaysunchanged"),
-                "Missing the text preview in the rendered inspector: \(previewText)")
+    try require(normalized.contains("colorstudypng") && normalized.contains("pngimage"),
+                "Missing the image properties in the rendered inspector: \(previewText)")
     try FileManager.default.removeItem(at: check)
     let report: [String: Any] = [
         "platform": ProcessInfo.processInfo.operatingSystemVersionString, "appearance": "Light",
         "backing_scale": NSScreen.main?.backingScaleFactor ?? 1, "window_points": [width, height],
         "capture": "Composed display region, screencapture -x -R", "backdrop": "Neutral AppKit window below ArcForge", "archive": "workspace-demo.zip",
-        "entry": "Documents/Guide.txt", "reduce_transparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+        "entry": "Photos/Color-study.png", "reduce_transparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
     ]
     try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         .write(to: output.appendingPathComponent("capture.json"))
