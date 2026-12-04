@@ -436,22 +436,29 @@ fn unrar_accepts_with(path: &Path, password: &str) -> Option<bool> {
     use std::process::{Command, Stdio};
 
     let unrar = std::env::var_os("ARCFORGE_UNRAR")?;
-    // `-p` without a value makes UnRAR ask; it reads the answer from its
-    // standard input when that is not a terminal.
-    let mut child = Command::new(unrar)
-        .args(["t", "-idq", "-p"])
+    let mut command = Command::new(unrar);
+    command.args(["t", "-idq"]);
+    // On Windows UnRAR reads a password from a pipe in the console code
+    // page, so a non-ASCII password arrives changed; the command line is
+    // UTF-16 and keeps it. Elsewhere `-p` without a value makes UnRAR ask,
+    // and it reads the answer from its standard input as UTF-8.
+    if cfg!(windows) {
+        command.arg(format!("-p{password}"));
+    } else {
+        command.arg("-p");
+    }
+    let mut child = command
         .arg(path)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .expect("run UnRAR");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(format!("{password}\n").as_bytes())
-        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    if !cfg!(windows) {
+        stdin.write_all(format!("{password}\n").as_bytes()).unwrap();
+    }
+    drop(stdin);
     Some(child.wait().unwrap().success())
 }
 
