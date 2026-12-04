@@ -142,7 +142,7 @@ A save stages its new archive beside the target, not in the recovery root (see [
 
 ArcForge keeps archives inside the recovery root out of its recent archives, and it keeps no thumbnails on disk. The system and the other app may still record a decrypted copy: macOS Quick Look and the Recent Items list, the app's own recent documents, Windows Recent Items and jump lists, and Linux `recently-used.xbel`. The copy keeps its entry's name inside the private folder so the app can recognize its type. On Linux `/tmp` may be a tmpfs that a restart clears, and recovery then finds nothing. On Windows an elevated ArcForge creates folders owned by the Administrators group; the owner check accepts the user or the process's default owner, so an unelevated session leaves those folders alone. Another process of the same user can still race the path-based steps, as with extraction.
 
-Open, indexing, search, reinterpretation, and preview use one worker with bounded request/result channels and at most one latest pending request. Each result carries a document generation and request identity; the UI applies it only if both are current. Superseded/cancelled work cannot replace a newer view or preview. Preview and filename/search preparation run off the UI thread. Extract All/Selected uses the same worker, progress, and core validation as the CLI. Extraction and Save As keep their operation ticket through the terminal result.
+Open, indexing, search, reinterpretation, and preview use one worker with bounded request/result channels and at most one latest pending request. Each result carries a document generation and request identity; the UI applies it only if both are current. Superseded/cancelled work cannot replace a newer view or preview. Preview and filename/search preparation run off the UI thread. While an archive opens, the empty window shows **Opening archive…** with what the worker is doing under it, and the status bar repeats it beside **Stop**: reading the directory (bytes of the directory, or how far into the file a RAR or a scan has come), checking and then verifying the entry headers (entries of the count the archive records), reading the names, and preparing the list. Reports come at most every 100 ms. **Stop**, or **Cancel Operation** in the menu, cancels the open at the next check in any of those steps, including while rars reads RAR headers; the window keeps the archive it had, or none, and opening writes no temporary file. Extract All/Selected uses the same worker, progress, and core validation as the CLI. Extraction and Save As keep their operation ticket through the terminal result.
 
 ### Move, rename or trash the archive file
 
@@ -180,14 +180,14 @@ signatures in order and takes the first one where an archive whose headers
 check out starts. A RAR 1.3 archive, whose headers have no checksum, counts
 only after the `RSFX` marker of RAR 1.4's self-extractor. A program without
 such an archive, or with a damaged one, is reported as a program. The search
-reads at most 8 MiB in 1 MiB pieces, counts against the open's read limit,
-and can be canceled. An archive further into the file is not found.
+reads at most 8 MiB in 1 MiB pieces, counts against the open's read limit
+when a script sets one, and can be canceled. An archive further into the file is not found.
 
 **Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 
 Show in Finder is **Open file location** on Windows and **Show in Folder** on Linux; Windows writes the other buttons in sentence case. Every alert ends with Cancel. When nothing but Cancel would be left, for example in a build without a file manager hand-off, there is no alert, and the window says the same. The status bar repeats the question, and the error bar keeps the technical reason for a bug report; on Windows it is also under the task dialog's **See details**. A helper for more formats (#144) is not offered yet.
 
-**Scan for Entries** reads the entries from the local header in front of each one, starting at the beginning of the file. It stops at the central directory, at the first byte that is not a header, or at a limit, and the window says where. It never writes to the file. The listing is read-only: it can be browsed, previewed, tested and extracted, but not edited or saved. Every entry carries the warning that it was recovered from its local header and that the archive's directory does not confirm it. Stored and Deflate entries that are not encrypted are read, and each is checked against its size and CRC as it is read; an entry cut off by the end of the file is listed but cannot be read. Names, sizes and dates come from the local headers, sizes stored after the data come from the entry's data descriptor (with its signature, or without one when the next ZIP record or the end of the file follows and the data matches the descriptor's size and CRC; an encrypted entry or one in a method ArcForge does not read cannot be decoded for that comparison, so its descriptor is taken as written and the entry stays unreadable), and links and Unix permissions, which only the directory records, are not restored. The scan uses the same entry and metadata limits as opening an archive. Finding an entry whose sizes are written after its data means reading that data, as Finder and many other writers record every entry, so the scan may read the whole file: its read limit is the usual one plus twice the file's length, and its time limit the usual 15 seconds plus one second for every 32 MiB. The search for each entry's end starts with a 512-byte read and doubles, so small entries cost small reads. The scan can be cancelled, and the reads stop if the file changes.
+**Scan for Entries** reads the entries from the local header in front of each one, starting at the beginning of the file. It stops at the central directory, at the first byte that is not a header, or at a limit, and the window says where. It never writes to the file. The listing is read-only: it can be browsed, previewed, tested and extracted, but not edited or saved. Every entry carries the warning that it was recovered from its local header and that the archive's directory does not confirm it. Stored and Deflate entries that are not encrypted are read, and each is checked against its size and CRC as it is read; an entry cut off by the end of the file is listed but cannot be read. Names, sizes and dates come from the local headers, sizes stored after the data come from the entry's data descriptor (with its signature, or without one when the next ZIP record or the end of the file follows and the data matches the descriptor's size and CRC; an encrypted entry or one in a method ArcForge does not read cannot be decoded for that comparison, so its descriptor is taken as written and the entry stays unreadable), and links and Unix permissions, which only the directory records, are not restored. The user starts the scan and can stop it, so like opening an archive it has no entry, metadata, read or time limit, and it shows how far into the file it has come. Finding an entry whose sizes are written after its data means reading that data, as Finder and many other writers record every entry, so the scan may read the whole file: when a script sets limits, the read limit is the one given plus twice the file's length, and the time limit the one given plus one second for every 32 MiB. The search for each entry's end starts with a 512-byte read and doubles, so small entries cost small reads. The scan can be cancelled, and the reads stop if the file changes.
 
 ### Encrypted RAR archives
 
@@ -718,7 +718,7 @@ platforms, actual offsets, and source-preservation evidence.
 
 A symbolic link's target is its data, so a test reads it like a file's, with the same CRC check; extraction reads the target to check it and never writes a link as a file. A hard link or RAR file copy is tested by reading the file it names; when the same test reads that file, the link takes its result. The report's `outcome` is `verified` only when every selected entry was verified; `damaged` when one is damaged or unreadable; `incomplete` when a limit stopped the test; and `unverified` otherwise, which includes a listing from `--scan-entries`: no directory confirms that archive, however its entries read. The exit code follows the outcome: 0, 10 damaged, 11 unverified, 12 incomplete. The report goes to stdout for every outcome, as JSON with `--json` and otherwise as one line per entry that did not pass and a closing line. A cancellation or a changed source fails the whole test with exit 4.
 
-A read or time limit never discards what was found: the entries not reached are `not_tested`, the outcome is `incomplete` (or `damaged`, if damage was found first), and the file is still checked against the opened archive before the report, with the read and time allowance of opening an archive. `bytes_verified` counts only entries that verified.
+A read or time limit never discards what was found: the entries not reached are `not_tested`, the outcome is `incomplete` (or `damaged`, if damage was found first), and the file is still checked against the opened archive before the report, with no read or time limit, as for opening the archive. `bytes_verified` counts only entries that verified.
 
 With `--json` every entry has `entry_id`, `name` and `result` from the table. A verified entry adds `bytes`, the bytes checked; `damaged`, `unreadable`, `unsupported` and `skipped` add a `reason`. These fields replace the earlier `crc32_verified` and `bytes_verified` of each entry, so a script should test `result == "verified"`, or the report's `outcome`.
 
@@ -805,20 +805,31 @@ An opened snapshot retains a file-identity handle, native path, length/modified 
 
 ## Bounded format support
 
-| Bound | Default |
-| --- | --- |
-| Entry count | 100,000 |
-| Original central directory | 32 MiB |
-| Original directory, archive comment and all local fixed headers/names/extras (`max_metadata_bytes`) | 32 MiB |
-| Reads per operation | 256 MiB |
-| Complete preview output | 25 MiB on desktop. CLI defaults to 256 KiB and accepts 1 byte–1 MiB. |
-| Compressed input for one preview | 26 MiB on desktop. 16 MiB on CLI. |
-| Operation time | 15 seconds, cooperative checks |
-| ZIP64 extensible sector | 64 KiB |
-| Prepared desktop search keys | 64 MiB |
-| Desktop folder view | 10,000 paths / 8 MiB; remaining entries stay in list/search |
+Opening an archive the user chose has no entry, size, read or time limit: in the desktop, with `arcforge-cli` and in Midnight Commander the user waits for it, sees its progress and can stop it. Reopening it (Revert to Saved, the final check of a test) is the same, and reading a saved archive back is bound only by the save's own limits. Work the user did not start, and is not waiting for, keeps the short budget in the second column, such as the automatic preview of the selected entry. A preview rechecks the whole directory and every local header (see above), so in an archive over that budget the desktop does not load it when a file is selected: the inspector says the archive has more entries than a preview loads automatically and offers **Load Preview**, which the user asks for and which has no entry, read or time limit. `arcforge-cli` sets a limit on opening only when a script asks for one: `--max-entries`, `--max-read-bytes` and `--time-limit-seconds` bound the open as well as the operation, and `list` and `info` accept them for that alone. While an archive opens, `arcforge-cli` rewrites one progress line on standard error, only when standard error is a terminal and the open takes longer than 300 ms. The ZIP write profiles below still bound a save.
 
-Lengths and offsets remain checked `u64` until bounded allocation. The combined metadata limit covers original directory/comment and local-header input bytes; immutable discovery data, parsed records, hexadecimal representations, strings, and views add bounded overhead. There is no whole-file 512 MiB limit in the application provider; sparse ZIP64 beyond 4 GiB is covered by a low-read-budget regression. The development-bundle validator has separate, stricter layout and size limits.
+| Bound | Opening an archive the user chose | Automatic preview and other background reads |
+| --- | --- | --- |
+| Entry count | None | 100,000 |
+| Original central directory | None | 32 MiB |
+| Original directory, archive comment and all local fixed headers/names/extras (`max_metadata_bytes`) | None | 32 MiB |
+| Reads per operation | None | 256 MiB |
+| Operation time | None; Stop ends it | 15 seconds, cooperative checks |
+| Complete preview output | — | 25 MiB on desktop. CLI defaults to 256 KiB and accepts 1 byte–1 MiB. |
+| Compressed input for one preview | — | 26 MiB on desktop. 16 MiB on CLI. |
+| ZIP64 extensible sector | 64 KiB | 64 KiB |
+| Desktop folder view | 10,000 paths / 8 MiB; remaining entries stay in list/search | — |
+
+The memory of a listing grows with its entries. Measured on an Apple M3 Pro with 36 GB (macOS 27.2, release build) with store-only ZIP64 archives written for the test, one-byte entries named like `d0123/f0123456.txt`; the desktop figures come from the worker's open job and the first frames, and times vary with other work on the machine:
+
+| Archive | Desktop open | Desktop memory after open | `arcforge-cli list` | Its peak memory |
+| --- | --- | --- | --- | --- |
+| 100,000 entries, 6.4 MB directory | 1.1 s | 185 MiB | 1.1–2.9 s | 168 MiB |
+| 100,001 entries with 300-byte entry comments, 36.4 MB directory | 1.4 s | 337 MiB | 2.9–6.1 s | 321 MiB |
+| 1,000,000 entries, 64 MB directory | 10.7 s | 1,387 MiB (1,588 MiB at most while opening) | 8.3–9.3 s | 1,613 MiB |
+
+The opened snapshot keeps about 1.1 KB of heap for each of these entries (1,059 MiB for the million). About half is the public entry model, which also holds each name and comment in hexadecimal; the rest is the ZIP provider's retained records, which a preview, a test, an extraction and a save recheck. `arcforge-cli list --json` and `info --json` write the entries as they serialize them, with the same peak as `list`; building the whole document first had held the million entries in about 10 GiB and 6 GiB.
+
+Lengths and offsets remain checked `u64` until bounded allocation. The combined metadata limit covers original directory/comment and local-header input bytes; immutable discovery data, parsed records, hexadecimal representations, strings, and views add overhead in proportion to the entries. There is no whole-file 512 MiB limit in the application provider; sparse ZIP64 beyond 4 GiB is covered by a low-read-budget regression. The development-bundle validator has separate, stricter layout and size limits.
 
 Cancellation/deadline checks run between bounded reads and metadata records; they cannot interrupt an OS-blocked read. The provider preflights EOCD/ZIP64 ranges and allocations, then validates a bounded immutable copy of directory/footer/discovery data before dependency parsing. The dependency cannot reread changed allocation headers from the live file. Comment-embedded end signatures cannot select a different unchecked footer. After the immutable central discovery pass, bounded local fixed headers, names and extras are read from the live source under the remaining combined metadata allowance. Final source checks recheck both central and local evidence on the live file.
 
@@ -1292,7 +1303,7 @@ Extraction is started and watched by the user, who can stop it, so it has no siz
 | Path depth | 64 components |
 | Resolved path / component length | 4096 / 255 UTF-8 bytes |
 
-The plan is built from the opened listing, so its memory grows with the listing that opening already accepted (currently at most 100,000 entries; see [bounded format support](#bounded-format-support)). The path depth and length limits refuse names that no file system takes. The shared extraction operation accepts explicit limits: `arcforge-cli extract` and `export-entry` take `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes` and `--time-limit-seconds` for a script that processes files it does not trust. A recorded size over such a limit is refused before the destination is created. The desktop and Midnight Commander use the defaults. The CLI supports the opt-in restoration described above. Encrypted payloads, other compression methods, and independent queued jobs remain planned.
+The plan is built from the opened listing, so its memory grows with the listing that opening already holds (opening has no entry limit; see [bounded format support](#bounded-format-support)). The path depth and length limits refuse names that no file system takes. The shared extraction operation accepts explicit limits: `arcforge-cli extract` and `export-entry` take `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes` and `--time-limit-seconds` for a script that processes files it does not trust. A recorded size over such a limit is refused before the destination is created. The desktop and Midnight Commander use the defaults. The CLI supports the opt-in restoration described above. Encrypted payloads, other compression methods, and independent queued jobs remain planned.
 
 ## Verification
 
