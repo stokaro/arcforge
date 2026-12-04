@@ -1,0 +1,141 @@
+name: Native workspace layout probe for issue 475
+
+on:
+  push:
+    branches: [probe/workspace-acceptance-475-desktop]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: 0adc1ee12e8ae55ed121ffc1012001b15a324184
+  PACKAGE_RUN: '47330331935'
+  FIXTURE_SHA256: eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e
+
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Produce the identical fixture for both native jobs
+        run: |
+          python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
+          printf '%s  %s\n' "$FIXTURE_SHA256" "$RUNNER_TEMP/workspace-demo.zip" | sha256sum -c
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: workspace-fixture
+          path: ${{ runner.temp }}/workspace-demo.zip
+          retention-days: 7
+
+  macos:
+    needs: fixture
+    runs-on: macos-26
+    timeout-minutes: 12
+    env:
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the source-bound macOS bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/workspace-layout-macos"
+          dist="$RUNNER_TEMP/package"
+          mkdir -p "$output" "$dist"
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n workspace-fixture -D "$RUNNER_TEMP"
+          printf '%s  %s\n' "$FIXTURE_SHA256" "$RUNNER_TEMP/workspace-demo.zip" | shasum -c
+          test "$(gh run view "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$SOURCE"
+          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist"
+          cd "$dist"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          shasum -c "$bundle.zip.sha256"
+          ditto -x -k "$bundle.zip" .
+          test "$(jq -er --arg target "$TARGET" 'select(.target == $target and .source_dirty == false).source_commit' "$bundle/BUILD-INFO.json")" = "$SOURCE"
+          cp "$bundle/BUILD-INFO.json" "$output/build-info.json"
+          printf 'WORKSPACE_APP=%s/%s/ArcForge.app/Contents/MacOS/arcforge\n' "$dist" "$bundle" >> "$GITHUB_ENV"
+      - name: Replay the four macOS workspace sizes and appearances
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          output="$RUNNER_TEMP/workspace-layout-macos"
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/capture-macos-window"
+          "$RUNNER_TEMP/capture-macos-window" --fit-desktop > "$output/display.json"
+          swiftc scripts/probe_macos_workspace_475.swift -o "$RUNNER_TEMP/probe-macos-workspace"
+          "$RUNNER_TEMP/probe-macos-workspace" "$WORKSPACE_APP" "$RUNNER_TEMP/workspace-demo.zip" "$output"
+      - name: Upload the native macOS frames and checks
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: workspace-layout-macos
+          path: |
+            ${{ runner.temp }}/workspace-layout-macos/**/*.png
+            ${{ runner.temp }}/workspace-layout-macos/**/replay.json
+            ${{ runner.temp }}/workspace-layout-macos/build-info.json
+            ${{ runner.temp }}/workspace-layout-macos/display.json
+          retention-days: 7
+
+  windows:
+    needs: fixture
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the source-bound Windows 11 bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:GITHUB_RUN_ID -R $env:GITHUB_REPOSITORY -n workspace-fixture -D $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash (Join-Path $env:RUNNER_TEMP 'workspace-demo.zip')).Hash -ne $env:FIXTURE_SHA256) {
+            throw 'The downloaded fixture failed checksum verification.'
+          }
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download $env:PACKAGE_RUN -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the build.' }
+          $zip = Join-Path $dist "$bundle.zip"
+          $evidencePath = Join-Path $dist "$bundle.evidence.json"
+          $evidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
+              $evidence.build.source_commit -ne $env:SOURCE -or $evidence.build.source_dirty -or
+              $evidence.build.target -ne $env:TARGET) {
+            throw 'The package does not match the clean pinned build.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $captureDirectory = Join-Path $target 'debug'
+          Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination $captureDirectory
+          "WORKSPACE_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay the four Windows 11 workspace sizes and appearances
+        run: ./scripts/probe_windows_workspace_475_display.ps1
+      - name: Upload the native Windows frames and checks
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: workspace-layout-windows
+          path: |
+            ${{ runner.temp }}/workspace-layout-windows/**/*.png
+            ${{ runner.temp }}/workspace-layout-windows/**/replay.json
+            ${{ runner.temp }}/workspace-layout-windows/*.log
+            ${{ runner.temp }}/workspace-layout-display.json
+            ${{ runner.temp }}/package/*.evidence.json
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
