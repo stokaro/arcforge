@@ -228,3 +228,9 @@ Windows caption and menu bar above the command strip.
 | --- | --- |
 | [1280 × 800 client](windows-server-2022-default-columns/01-wide-outline.png) | `01-text-preview`. Both side panes are open. All five headings and their values, including Ratio, are legible. The composed PNG measures 1282 × 852 pixels. |
 | [900 × 800 client](windows-server-2022-default-columns/02-compact-outline.png) | `61-compact-toolbar`. Short names and the beginning of Modified fit. Guide.txt remains selected and its text preview is readable. Longer filenames can truncate. The composed PNG measures 902 × 852 pixels. |
+
+## Windows 11 at 125 percent
+
+The [Windows 11 ARM64 layout replay at 120 DPI](windows-11-layout-125/README.md)
+shows startup, the selected image, and horizontal access to Ratio in both
+appearances. The replay measured the DPI of each ArcForge window.
