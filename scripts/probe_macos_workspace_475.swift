@@ -15,14 +15,18 @@ func pause(_ seconds: TimeInterval) {
     RunLoop.current.run(until: Date().addingTimeInterval(seconds))
 }
 
-func capture(_ url: URL, frame: CGRect) throws {
+func capture(_ url: URL, frame: CGRect, window: CGWindowID? = nil) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    let region = [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0.rounded())) }
-    process.arguments = ["-x", "-R", region.joined(separator: ","), url.path]
+    if let window {
+        process.arguments = ["-x", "-o", "-l", String(window), url.path]
+    } else {
+        let region = [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0.rounded())) }
+        process.arguments = ["-x", "-R", region.joined(separator: ","), url.path]
+    }
     try process.run()
     process.waitUntilExit()
-    try require(process.terminationStatus == 0, "Display region capture failed")
+    try require(process.terminationStatus == 0, "Capture failed for \(url.lastPathComponent)")
 }
 
 struct Label {
@@ -69,7 +73,7 @@ func press(_ virtualKey: CGKeyCode) {
     pause(0.24)
 }
 
-func windowFrame(for application: Process, size: CGSize, display: CGRect) throws -> CGRect {
+func windowFrame(for application: Process, size: CGSize, display: CGRect) throws -> (CGRect, CGWindowID) {
     let app = AXUIElementCreateApplication(application.processIdentifier)
     var value: CFTypeRef?
     let deadline = Date().addingTimeInterval(12)
@@ -96,14 +100,15 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
     guard let info = windows.first(where: {
         $0[kCGWindowOwnerPID as String] as? Int32 == application.processIdentifier &&
         $0[kCGWindowLayer as String] as? Int == 0
-    }), let bounds = info[kCGWindowBounds as String] as? [String: NSNumber],
+    }), let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+        let bounds = info[kCGWindowBounds as String] as? [String: NSNumber],
         let x = bounds["X"], let y = bounds["Y"], let width = bounds["Width"], let height = bounds["Height"] else {
         throw ProbeError(description: "Cannot resolve the visible ArcForge window bounds")
     }
     try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier &&
                 abs(width.doubleValue - size.width) <= 2 && abs(height.doubleValue - size.height) <= 2,
                 "The focused window did not take the requested size (\(width) × \(height))")
-    return CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue)
+    return (CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue), id)
 }
 
 func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
@@ -128,7 +133,7 @@ func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
         if application.isRunning { application.terminate() }
         application.waitUntilExit()
     }
-    let frame = try windowFrame(for: application, size: size, display: display)
+    let (frame, window) = try windowFrame(for: application, size: size, display: display)
     let outside = CGPoint(x: frame.midX, y: frame.maxY + 5)
     CGWarpMouseCursorPosition(outside)
     let readiness = output.appendingPathComponent("readiness.png")
@@ -147,11 +152,19 @@ func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
     // Data, Documents, and Photos start in that order. Right expands Photos.
     for key: CGKeyCode in [125, 125, 125, 124, 125] { press(key) }
     let inspector = output.appendingPathComponent("02-image-inspector.png")
-    let selected = try waitForFrame(inspector, frame: frame) {
-        let details = $0.filter { $0.box.midX > 0.63 }.map(\.normalized)
-        return details.contains(where: { $0.contains("colorstudypng") }) &&
-               details.contains(where: { $0.contains("pngimage") }) &&
-               details.contains(where: { $0.contains("7782bytes") })
+    let selected: [Label]
+    do {
+        selected = try waitForFrame(inspector, frame: frame) {
+            let details = $0.filter { $0.box.midX > 0.63 }.map(\.normalized)
+            return details.contains(where: { $0.contains("colorstudypng") }) &&
+                   details.contains(where: { $0.contains("pngimage") }) &&
+                   details.contains(where: { $0.contains("7782bytes") })
+        }
+    } catch {
+        // Compare both capture paths while ArcForge remains on the same frame.
+        try capture(output.appendingPathComponent("04-window-diagnostic.png"), frame: frame, window: window)
+        try capture(output.appendingPathComponent("05-display-diagnostic.png"), frame: display)
+        throw error
     }
     report["metadata_disclosure_visible"] = selected.contains { $0.normalized.contains("filenameandarchivemetadata") }
     let headings = ["name", "modified", "size", "kind", "ratio"]
