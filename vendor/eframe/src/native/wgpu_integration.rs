@@ -276,7 +276,7 @@ impl<'app> WgpuWinitApp<'app> {
         #[cfg(target_os = "macos")]
         if matches!(
             std::env::var("ARCFORGE_PROBE_RENDERER").as_deref(),
-            Ok("metal" | "transaction")
+            Ok("metal" | "transaction" | "atomic")
         ) {
             let backend = wgpu_render_state
                 .as_ref()
@@ -1480,5 +1480,8 @@ fn initialize_or_update_viewport<'a>(
 fn pane_transaction_probe(viewport_id: ViewportId) -> bool {
     cfg!(target_os = "macos")
         && viewport_id == ViewportId::ROOT
-        && std::env::var("ARCFORGE_PROBE_RENDERER").as_deref() == Ok("transaction")
+        && matches!(
+            std::env::var("ARCFORGE_PROBE_RENDERER").as_deref(),
+            Ok("transaction" | "atomic")
+        )
 }

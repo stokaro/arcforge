@@ -2961,10 +2961,27 @@ impl NativeShell {
                 ),
                 NSSize::new((inspector_bounds.size.width - 20.0).max(60.0), 28.0),
             );
-            self.inspector_tabs.setFrame(
-                self.render_view
-                    .convertRect_fromView(tabs_rect, Some(&inspector_view)),
-            );
+            let mut tabs_frame = self
+                .render_view
+                .convertRect_fromView(tabs_rect, Some(&inspector_view));
+            if std::env::var("ARCFORGE_PROBE_RENDERER").as_deref() == Ok("atomic") {
+                // Set horizontal geometry from the measured renderer width and
+                // flush the control's layout inside the same AppKit update.
+                tabs_frame.origin.x = bounds.origin.x + bounds.size.width - inspector_width + 10.0;
+                tabs_frame.size.width = (inspector_width - 20.0).max(60.0);
+                if self.inspector_tabs.frame() != tabs_frame {
+                    use objc2_app_kit::NSAnimationContext;
+                    NSAnimationContext::beginGrouping();
+                    let animation = NSAnimationContext::currentContext();
+                    animation.setDuration(0.0);
+                    animation.setAllowsImplicitAnimation(false);
+                    self.inspector_tabs.setFrame(tabs_frame);
+                    self.inspector_tabs.layoutSubtreeIfNeeded();
+                    NSAnimationContext::endGrouping();
+                }
+            } else {
+                self.inspector_tabs.setFrame(tabs_frame);
+            }
             let tab = state.inspector_tab.min(2);
             // AppKit sets the segment while tracking the press and sends the
             // action on release. Ordinary workspace repaints must leave that

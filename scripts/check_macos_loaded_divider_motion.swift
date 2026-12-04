@@ -356,10 +356,114 @@ struct Driver {
         try encoder.encode(report).write(to: out.appendingPathComponent("motion.json"))
         diagnostic(state("after drag"))
         try checkFrame("after drag")
+        if env["ARCFORGE_PROBE_AUXILIARY_WINDOWS"] == "1" {
+            try await exerciseAuxiliaryWindows(app: app, mainWindow: id, output: out)
+        }
         for (pane, edge) in [("files", \Frame.filesBodyEdge), ("inspector", \Frame.inspectorBodyEdge)] {
             let samples = frames.compactMap { $0[keyPath: edge] }
             try require(samples.count >= 30, "Too few composed ArcForge frames exposed the \(pane) divider")
             try require((samples.max() ?? 0) - (samples.min() ?? 0) > 30, "The \(pane) divider did not visibly resize")
         }
     }
+}
+
+// Exercise the real key equivalents and inspect the focused native windows
+// after the motion trace. This also exposes any loss of Preview accessibility.
+@MainActor
+func exerciseAuxiliaryWindows(app: Process, mainWindow: CGWindowID, output: URL) async throws {
+    let target = AXUIElementCreateApplication(app.processIdentifier)
+    func key(_ code: CGKeyCode, modifiers: CGEventFlags = []) async throws {
+        try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+                    "ArcForge is not the foreground owner for keyboard input")
+        for down in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+                throw ProbeFailure(description: "Could not make a Quartz keyboard event")
+            }
+            event.flags = modifiers
+            event.post(tap: .cghidEventTap)
+            if down { try await Task.sleep(for: .milliseconds(45)) }
+        }
+        try await Task.sleep(for: .milliseconds(190))
+    }
+    func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var object: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &object) == .success else { return nil }
+        return object
+    }
+    func visibleWindows() -> [(id: CGWindowID, title: String)] {
+        let values = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        return values.compactMap { info in
+            guard (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier,
+                  let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                  let title = info[kCGWindowName as String] as? String else { return nil }
+            return (id, title)
+        }
+    }
+    func waitForWindow(_ matches: (String) -> Bool) async throws -> (CGWindowID, String) {
+        for _ in 0..<90 {
+            if let window = visibleWindows().first(where: { $0.id != mainWindow && matches($0.title) }) {
+                return (window.id, window.title)
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw ProbeFailure(description: "Expected ArcForge child window did not appear. Owned titles: \(visibleWindows().map(\.title))")
+    }
+    func focusedTitle() -> String? {
+        guard let focused = attribute(target, "AXFocusedWindow"), CFGetTypeID(focused) == AXUIElementGetTypeID() else {
+            return nil
+        }
+        return attribute(focused as! AXUIElement, "AXTitle") as? String
+    }
+    func waitForArchive() async throws {
+        for _ in 0..<90 {
+            if visibleWindows().contains(where: { $0.id == mainWindow }),
+               focusedTitle()?.contains("workspace-demo.zip") == true { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw ProbeFailure(description: "Keyboard focus did not return to the archive")
+    }
+    func capture(_ id: CGWindowID, into name: String) throws {
+        let tool = Process()
+        tool.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        tool.arguments = ["-x", "-o", "-l", String(id), output.appendingPathComponent(name).path]
+        try tool.run()
+        tool.waitUntilExit()
+        try require(tool.terminationStatus == 0, "Could not capture \(name)")
+    }
+    func textDescendants(_ element: AXUIElement, depth: Int) -> [String] {
+        guard depth > 0 else { return [] }
+        let words = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(element, $0) as? String }
+        let children = attribute(element, "AXChildren") as? [AXUIElement] ?? []
+        return words + children.prefix(100).flatMap { textDescendants($0, depth: depth - 1) }
+    }
+
+    try await key(43, modifiers: .maskCommand)  // Cmd+comma
+    let settings = try await waitForWindow { $0 == "ArcForge Settings" }
+    let settingsFocus = focusedTitle() == settings.1
+    try capture(settings.0, into: "native-settings.png")
+    try await key(53)  // Escape
+    try await waitForArchive()
+    for _ in 0..<4 { try await key(125) }  // Down through Data, Documents, Photos, README
+    try await key(49)  // Space opens the detached preview
+    let preview = try await waitForWindow { $0.contains("README.txt") && $0.contains("Preview") }
+    try await Task.sleep(for: .milliseconds(240))
+    try capture(preview.0, into: "detached-preview.png")
+    let previewFocus = focusedTitle() == preview.1
+    let attributes: [String]
+    if let focused = attribute(target, "AXFocusedWindow"), CFGetTypeID(focused) == AXUIElementGetTypeID() {
+        attributes = textDescendants(focused as! AXUIElement, depth: 8)
+    } else {
+        attributes = []
+    }
+    try await key(53)
+    try await waitForArchive()
+    let report: [String: Any] = [
+        "settingsFocused": settingsFocus,
+        "previewFocused": previewFocus,
+        "previewAccessibility": attributes,
+        "archiveFocusRestored": true,
+    ]
+    let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+    try data.write(to: output.appendingPathComponent("auxiliary-windows.json"))
 }

@@ -1612,7 +1612,7 @@ pub(crate) fn native_options(
         #[cfg(target_os = "macos")]
         renderer: if matches!(
             std::env::var("ARCFORGE_PROBE_RENDERER").as_deref(),
-            Ok("metal" | "transaction")
+            Ok("metal" | "transaction" | "atomic")
         ) {
             eframe::Renderer::Wgpu
         } else {
