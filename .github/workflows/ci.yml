@@ -45,7 +45,8 @@ jobs:
     name: Native ${{ matrix.target }}
     needs: matrix
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # A cold Intel macOS build can use nearly 45 minutes before cache upload.
+    timeout-minutes: ${{ matrix.target == 'x86_64-apple-darwin' && 60 || 45 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}

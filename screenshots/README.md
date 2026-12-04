@@ -5,9 +5,9 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | Topic | Evidence |
 | --- | --- |
 | [Empty archive workspace](empty-workspace/README.md) | Empty Inspector and startup Open control, with native macOS keyboard focus, file picker, and Archive Info after opening |
-| [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows title band and Windows Server 2025 clean-start Files toggle, and Linux light and dark client scenes |
+| [Desktop workspace controls](desktop-workspace/README.md) | README workspace gallery on macOS, Windows, and Plasma Wayland, plus window controls, compact layout, and file drag evidence |
 | [Inspector property layout](inspector-property-layout/README.md) | Folder and staged-item properties on macOS, Windows Server, GNOME Wayland, and Plasma Wayland |
-| [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Plasma Wayland |
+| [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Windows and Plasma Wayland |
 | [Archive path bar](archive-path-bar/README.md) | The selected path below the contents and one-click navigation to its ancestors |
 | [Archive open scroll position](archive-open-scroll/README.md) | Escape or Cancel retain scroll on Linux X11, Windows x64, and macOS ARM64. A replacement archive returns to the first row |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |

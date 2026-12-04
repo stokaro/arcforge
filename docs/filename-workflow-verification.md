@@ -34,7 +34,7 @@ cargo test --locked -p arcforge-cli --test filename_workflows
 cargo test --locked -p arcforge-ui-egui --lib
 ```
 
-Before publishing executable changes, run `cargo xtask check`. Its normal core/CLI/UI suites include these regressions on all six supported native targets. The full job timeout is 45 minutes; individual operations retain the core's read/output/time limits.
+Before publishing executable changes, run `cargo xtask check`. Its normal core/CLI/UI suites include these regressions on all six supported native targets. The full job timeout is 45 minutes on most runners and 60 minutes on Intel macOS to accommodate cold builds and cache upload. Individual operations retain the core's read, output, and time limits.
 
 The independent suite is headless:
 

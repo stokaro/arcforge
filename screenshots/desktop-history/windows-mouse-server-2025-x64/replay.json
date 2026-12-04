@@ -1,0 +1,46 @@
+{
+  "status": "passed",
+  "source": "3744ed44ba6e87b4fab0075efe4c2fccf1ecaee1",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "input": "Win32 SendInput MOUSEEVENTF_XDOWN and MOUSEEVENTF_XUP",
+  "binary_sha256": "72C245D22EE5B474A5FEFED6D10589260267C3F09592F76ECB4E4F57E09E766E",
+  "fixture_sha256": "118C56FCF77B77EB1A3844DE3BF9F6970AD97D6DDBBACB9BD602065093A9D4E4",
+  "stages": [
+    {
+      "held_with_window_capture_ms": 662,
+      "before": "Beta-Marker.txt",
+      "after": "Alpha-Marker.txt",
+      "input": "02-back-to-alpha",
+      "button": 1
+    },
+    {
+      "held_with_window_capture_ms": 642,
+      "before": "Alpha-Marker.txt",
+      "after": "Root-Marker.txt",
+      "input": "03-back-to-root",
+      "button": 1
+    },
+    {
+      "held_with_window_capture_ms": 626,
+      "before": "Root-Marker.txt",
+      "after": "Alpha-Marker.txt",
+      "input": "04-forward-to-alpha",
+      "button": 2
+    },
+    {
+      "held_with_window_capture_ms": 650,
+      "before": "Alpha-Marker.txt",
+      "after": "Beta-Marker.txt",
+      "input": "05-forward-to-beta",
+      "button": 2
+    }
+  ],
+  "reason": null,
+  "pixel_dimensions": [
+    922,
+    611
+  ],
+  "dpi": 96,
+  "archive_unchanged": true
+}

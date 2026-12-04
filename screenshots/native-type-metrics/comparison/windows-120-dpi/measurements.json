@@ -1,0 +1,275 @@
+{
+  "source_commit": "f00568ea7ee7466d0b18c5192f06ac212129ab99",
+  "runs": [
+    {
+      "system": "Windows Server 2025 x64",
+      "target": "x86_64-pc-windows-msvc",
+      "ci_artifact": "15829956189",
+      "binary_sha256": "eb9dd0356b610adb3c8e583a5748ebdd670bea10c0f0002ed40a35ee77f9f68c",
+      "fixture": {
+        "file": "type-demo.zip",
+        "generator": "scripts/generate_ui_fixture.py",
+        "sha256": "ab3ff6096cad427fe9ad48d7b829717f127a2e837464a4893c81f312405f4949"
+      },
+      "display": {
+        "status": "observed-below-192-dpi",
+        "os_build": "10.0.26100.0",
+        "source_commit": "f00568ea7ee7466d0b18c5192f06ac212129ab99",
+        "before_dpi": 96,
+        "after_dpi": 120,
+        "selected_percent": 125,
+        "selected_resolution": "1024 x 768",
+        "available_modes": [
+          "1600 x 1200",
+          "1920 x 1080"
+        ],
+        "mode_trials": [
+          {
+            "resolution": "1600 x 1200",
+            "refresh_hz": 64,
+            "scale_options": [
+              "100% (Recommended)",
+              "125%"
+            ]
+          },
+          {
+            "resolution": "1920 x 1080",
+            "refresh_hz": 64,
+            "scale_options": [
+              "100% (Recommended)",
+              "125%"
+            ]
+          }
+        ],
+        "initial_resolution": "1024 x 768",
+        "initial_scale_options": [
+          "100% (Recommended)",
+          "125%"
+        ]
+      },
+      "appearances": {
+        "light": {
+          "arcforge": {
+            "background_luma": 244.0,
+            "cap_height_px": 9.46,
+            "cap_rows": 11,
+            "edge_px": 0.0,
+            "glyph_box": [
+              64,
+              225,
+              9,
+              11
+            ],
+            "stem": 0.62,
+            "word_columns": [
+              64,
+              138
+            ],
+            "word_width_px": 74
+          },
+          "native": {
+            "background_luma": 255.0,
+            "cap_height_px": 10.09,
+            "cap_rows": 11,
+            "edge_px": 1.0,
+            "glyph_box": [
+              8,
+              7,
+              9,
+              11
+            ],
+            "stem": 0.66,
+            "word_columns": [
+              8,
+              80
+            ],
+            "word_width_px": 72
+          },
+          "arcforge_scale": 1.25,
+          "native_dpi": 120,
+          "arcforge_capture": "egui::Context::request_screenshot",
+          "native_capture": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area",
+          "failure": "word width 74 px against 72 px"
+        },
+        "dark": {
+          "arcforge": {
+            "background_luma": 38.0,
+            "cap_height_px": 10.62,
+            "cap_rows": 11,
+            "edge_px": 0.0,
+            "glyph_box": [
+              64,
+              225,
+              9,
+              11
+            ],
+            "stem": 0.86,
+            "word_columns": [
+              64,
+              138
+            ],
+            "word_width_px": 74
+          },
+          "native": {
+            "background_luma": 25.0,
+            "cap_height_px": 10.36,
+            "cap_rows": 11,
+            "edge_px": 1.0,
+            "glyph_box": [
+              8,
+              7,
+              9,
+              11
+            ],
+            "stem": 0.74,
+            "word_columns": [
+              8,
+              81
+            ],
+            "word_width_px": 73
+          },
+          "arcforge_scale": 1.25,
+          "native_dpi": 120,
+          "arcforge_capture": "egui::Context::request_screenshot",
+          "native_capture": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area",
+          "failure": null
+        }
+      }
+    },
+    {
+      "system": "Windows 11 ARM64",
+      "target": "aarch64-pc-windows-msvc",
+      "ci_artifact": "15830003200",
+      "binary_sha256": "a19955d79caee4306f5ea303bb981d0abbd9c2598452e9b2b0c8b693b01b9edc",
+      "fixture": {
+        "file": "type-demo.zip",
+        "generator": "scripts/generate_ui_fixture.py",
+        "sha256": "ab3ff6096cad427fe9ad48d7b829717f127a2e837464a4893c81f312405f4949"
+      },
+      "display": {
+        "status": "observed-below-192-dpi",
+        "os_build": "10.0.26200.0",
+        "source_commit": "f00568ea7ee7466d0b18c5192f06ac212129ab99",
+        "before_dpi": 96,
+        "after_dpi": 120,
+        "selected_percent": 125,
+        "selected_resolution": "1024 x 768",
+        "available_modes": [
+          "1600 x 1200",
+          "1920 x 1080"
+        ],
+        "mode_trials": [
+          {
+            "resolution": "1600 x 1200",
+            "refresh_hz": 64,
+            "scale_options": [
+              "100% (Recommended)",
+              "125%"
+            ]
+          },
+          {
+            "resolution": "1920 x 1080",
+            "refresh_hz": 64,
+            "scale_options": [
+              "100% (Recommended)",
+              "125%"
+            ]
+          }
+        ],
+        "initial_resolution": "1024 x 768",
+        "initial_scale_options": [
+          "100% (Recommended)",
+          "125%"
+        ]
+      },
+      "appearances": {
+        "light": {
+          "arcforge": {
+            "background_luma": 244.0,
+            "cap_height_px": 9.46,
+            "cap_rows": 11,
+            "edge_px": 0.0,
+            "glyph_box": [
+              64,
+              225,
+              9,
+              11
+            ],
+            "stem": 0.62,
+            "word_columns": [
+              64,
+              138
+            ],
+            "word_width_px": 74
+          },
+          "native": {
+            "background_luma": 255.0,
+            "cap_height_px": 10.09,
+            "cap_rows": 11,
+            "edge_px": 1.0,
+            "glyph_box": [
+              8,
+              7,
+              9,
+              11
+            ],
+            "stem": 0.66,
+            "word_columns": [
+              8,
+              80
+            ],
+            "word_width_px": 72
+          },
+          "arcforge_scale": 1.25,
+          "native_dpi": 120,
+          "arcforge_capture": "egui::Context::request_screenshot",
+          "native_capture": "PrintWindow (PW_CLIENTONLY | PW_RENDERFULLCONTENT) of the form",
+          "failure": "word width 74 px against 72 px"
+        },
+        "dark": {
+          "arcforge": {
+            "background_luma": 38.0,
+            "cap_height_px": 10.62,
+            "cap_rows": 11,
+            "edge_px": 0.0,
+            "glyph_box": [
+              64,
+              225,
+              9,
+              11
+            ],
+            "stem": 0.86,
+            "word_columns": [
+              64,
+              138
+            ],
+            "word_width_px": 74
+          },
+          "native": {
+            "background_luma": 25.0,
+            "cap_height_px": 10.36,
+            "cap_rows": 11,
+            "edge_px": 1.0,
+            "glyph_box": [
+              8,
+              7,
+              9,
+              11
+            ],
+            "stem": 0.74,
+            "word_columns": [
+              8,
+              81
+            ],
+            "word_width_px": 73
+          },
+          "arcforge_scale": 1.25,
+          "native_dpi": 120,
+          "arcforge_capture": "egui::Context::request_screenshot",
+          "native_capture": "PrintWindow (PW_CLIENTONLY | PW_RENDERFULLCONTENT) of the form",
+          "failure": null
+        }
+      }
+    }
+  ]
+}

@@ -645,6 +645,13 @@ use a quarter-second motion with immediate layout changes under the platform's
 reduced-motion setting. Plasma can disable the transition through the XDG
 Settings portal or its native zero animation-duration factor on older releases.
 
+The checksum control pairs the recorded CRC32 with an on-demand SHA-256
+calculation for one saved member. The popup uses AppKit and Win32 menus on
+their native shells. The Linux winit workspace uses ArcForge's shared menu
+renderer on X11 and Wayland. The worker streams the member's uncompressed
+bytes, and Info keeps the digest tied to the selected entry and its verified
+source. [Checksum workflow](../zip-browser.md#copy-a-files-sha-256)
+
 #### Sidebar resize and macOS Files scrollbars
 
 On macOS, each divider follows the pointer down to its usable minimum.
