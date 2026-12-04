@@ -366,7 +366,14 @@ fn changed_folders(workspace: &ArchiveWorkspace) -> Vec<(String, String)> {
 }
 
 fn open_all(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
-    let folders = workspace.document.as_ref().unwrap().folders.clone();
+    let folders: Vec<String> = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .folders
+        .iter()
+        .map(str::to_owned)
+        .collect();
     for folder in folders {
         if !workspace.expanded_folders.contains(&folder) {
             workspace.toggle_folder(folder, context);

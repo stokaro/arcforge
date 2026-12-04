@@ -482,7 +482,7 @@ impl ArchiveWorkspace {
             folder.filter(|_| response.double_clicked() || (!grid && modifiers.is_none()))
         {
             self.select_row(index, Modifiers::NONE);
-            self.navigate(Some(folder.clone()), ui.ctx());
+            self.navigate(Some(folder.to_owned()), ui.ctx());
         } else if let Some(entry) = entry.filter(|entry| {
             response.double_clicked() && !entry.is_directory && !matches!(key, RowKey::Staged(_))
         }) {
@@ -660,7 +660,7 @@ impl ArchiveWorkspace {
             let folder = folder?;
             if self.applied_view_mode == ViewMode::Outline {
                 if !self.expanded_folders.contains(folder) && !self.outline_all_open() {
-                    self.toggle_folder(folder.clone(), context);
+                    self.toggle_folder(folder.to_owned(), context);
                 } else if self
                     .rows
                     .get(index + 1)
@@ -679,9 +679,9 @@ impl ArchiveWorkspace {
                         .iter()
                         .position(|row| row.column == Some(column + 1));
                 }
-                self.navigate(Some(folder.clone()), context);
+                self.navigate(Some(folder.to_owned()), context);
             } else {
-                self.navigate(Some(folder.clone()), context);
+                self.navigate(Some(folder.to_owned()), context);
             }
             return None;
         }
@@ -690,7 +690,7 @@ impl ArchiveWorkspace {
                 && self.expanded_folders.contains(folder)
                 && !self.outline_all_open()
             {
-                self.toggle_folder(folder.clone(), context);
+                self.toggle_folder(folder.to_owned(), context);
                 return None;
             }
             if row.depth != 0 {
@@ -706,7 +706,7 @@ impl ArchiveWorkspace {
             let parent = lanes[column];
             return self.rows.iter().position(|row| {
                 row.folder
-                    .is_some_and(|folder| document.folders[folder] == parent)
+                    .is_some_and(|folder| &document.folders[folder] == parent)
             });
         }
         if let Some(folder) = self.applied_folder.as_deref() {

@@ -29,7 +29,7 @@ fn select_docs(workspace: &mut ArchiveWorkspace) {
         .iter()
         .position(|row| {
             row.folder
-                .is_some_and(|folder| document.folders[folder] == "Docs/")
+                .is_some_and(|folder| &document.folders[folder] == "Docs/")
         })
         .expect("Docs folder");
     workspace.select_row(index, egui::Modifiers::NONE);
@@ -250,7 +250,7 @@ fn an_added_empty_disk_folder_has_a_row_in_both_views_and_the_change_filter() {
                 .unwrap();
             assert!(rows.iter().any(|row| {
                 row.folder
-                    .is_some_and(|folder| document.folders[folder] == "Empty disk folder/")
+                    .is_some_and(|folder| &document.folders[folder] == "Empty disk folder/")
             }));
         }
     }

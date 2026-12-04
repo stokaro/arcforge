@@ -4488,7 +4488,10 @@ fn assert_extraction_review_preserves_native_paths(
 fn prepared_views_search_full_names_and_include_implicit_directories() {
     let fixture = Fixture::new(b"outer/inner/Report.txt");
     let document = fixture.document();
-    assert_eq!(document.folders, ["outer/", "outer/inner/"]);
+    assert_eq!(
+        document.folders.iter().collect::<Vec<_>>(),
+        ["outer/", "outer/inner/"]
+    );
     let cancel = CancellationToken::new();
     assert_eq!(
         document
@@ -4696,7 +4699,7 @@ fn folder_totals_include_each_nested_payload_once_for_explicit_and_implicit_fold
     ] {
         let folder = document
             .folders
-            .binary_search(&path.to_owned())
+            .binary_search(path)
             .expect("prepared folder");
         assert_eq!(document.folder_has_subfolders(folder), subfolders, "{path}");
         assert_eq!(
@@ -8487,6 +8490,7 @@ mod staged_changes;
 mod support;
 mod temporary_copies;
 mod testing;
+mod user_started_work;
 
 /// A parent without native handles, as in a headless test.
 pub(crate) struct NoNativeParent;

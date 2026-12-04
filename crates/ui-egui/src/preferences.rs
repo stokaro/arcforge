@@ -235,14 +235,18 @@ pub(super) fn write_limits_alert(
     fn describe(profile: ZipWriteProfile) -> String {
         let limits = profile.limits();
         let gib = 1024 * 1024 * 1024;
+        let entries = if limits.max_entries == u64::MAX {
+            "any number of entries".to_owned()
+        } else {
+            format!("up to {} entries", limits.max_entries)
+        };
         format!(
-            "{} · {} GiB per entry, {} GiB total, {} GiB read, {} minutes, up to {} entries.",
+            "{} · {} GiB per entry, {} GiB total, {} GiB read, {} minutes, {entries}.",
             profile_name(profile),
             limits.max_entry_bytes / gib,
             limits.max_total_bytes / gib,
             limits.max_read_bytes / gib,
             limits.operation_timeout.as_secs() / 60,
-            limits.max_entries,
         )
     }
     let (alternative, action) = match current {

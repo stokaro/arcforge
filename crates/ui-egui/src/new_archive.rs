@@ -2136,7 +2136,13 @@ mod tests {
         // Several inputs cannot become a stream, but they can become a RAR.
         assert_eq!(
             names(&workspace),
-            ["Deflate…", "Store", "RAR Archive…", "7z Archive…", "TAR Archive…"]
+            [
+                "Deflate…",
+                "Store",
+                "RAR Archive…",
+                "7z Archive…",
+                "TAR Archive…"
+            ]
         );
         choose(&mut workspace, &context, "RAR Archive…");
         assert_eq!(names(&workspace), ["RAR 5…", "RAR 4…"]);

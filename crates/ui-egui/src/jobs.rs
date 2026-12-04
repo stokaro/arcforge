@@ -16,9 +16,10 @@ use arcforge_core::archive::{
     InputPlan, InputRequest, IntegrityMode, ListingFormat, ListingLimits, ListingReport,
     ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState, NewFolders,
     OpenProgress, OpenProgressSink, PlanSummary, RenameTarget, SaveTarget, StagedFiles,
-    StreamLimits, archive_properties, check_create_batch_options, check_creation_options,
-    check_staged_files, create_archive_batch, export_listing, extract_archive_with, plan_copy,
-    plan_create_batch, plan_inputs, plan_move, plan_new_archive_inputs, plan_new_folder,
+    StreamLimits, WorkProgress, WorkProgressSink, archive_properties, check_create_batch_options,
+    check_creation_options, check_staged_files, create_archive_batch, export_listing_with_progress,
+    extract_archive_with, plan_copy, plan_create_batch, plan_inputs, plan_move,
+    plan_new_archive_inputs, plan_new_folder, plan_portable_cleanup_with_progress,
     plan_rename_with_edits, preview_entry_payload, preview_extraction, project_names, reinterpret,
     revalidate_archive_with_progress, save_archive_reviewed, test_archive, test_limits,
     validate_archive_comment,
@@ -27,10 +28,9 @@ use arcforge_core::archive::{
 use super::RowKey;
 use super::columns::{AUTO_SIZE_SAMPLE_ROWS, MetadataSamples};
 use super::edits::{EditAction, EditHistory, FolderRelocation};
+use super::folder_list::{FolderList, FolderListBuilder};
 use super::new_archive::CreationPlan;
 
-const MAX_FOLDER_BYTES: usize = 8 * 1024 * 1024;
-const MAX_FOLDERS: usize = 10_000;
 pub(super) const DESKTOP_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
 pub(super) const EXTENDED_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -162,9 +162,8 @@ pub(super) struct PreparedDocument {
     pub filename_preferences: super::filename_review::PreferenceState,
     pub totals: FolderTotals,
     pub properties: ArchiveProperties,
-    pub folders: Vec<String>,
+    pub folders: FolderList,
     pub folder_totals: Vec<FolderTotals>,
-    pub folders_limited: bool,
     /// Rows for staged copies and disk inputs. Their row indices follow the
     /// snapshot's entries. Only saved snapshot entries reach providers.
     pub staged: Vec<ArchiveEntry>,
@@ -259,7 +258,7 @@ impl PreparedDocument {
         };
         let companion = format!("__MACOSX/{parent}._{name}");
         let row_path = |row: &ViewRow| match row.folder {
-            Some(folder) => self.folders[folder].as_str(),
+            Some(folder) => &self.folders[folder],
             None => row
                 .entry
                 .map_or("", |index| self.row_entry(index).name.display.as_str()),
@@ -308,14 +307,14 @@ impl PreparedDocument {
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         let snapshot = project_names(&source, edits.changes(), cancel)?;
-        let mut folders = BTreeSet::new();
-        let mut folder_bytes = 0;
-        let mut folders_limited = false;
+        // Every folder of the names: their number and size have no limit,
+        // and the list grows with the listing (see `FolderList`).
+        let mut folders = FolderListBuilder::new(&snapshot);
         let mut search_keys = Vec::with_capacity(snapshot.entries.len());
         let mut totals = FolderTotals::default();
         let mut renamed_count = 0;
         let mut unresolved_names = 0;
-        for entry in &snapshot.entries {
+        for (index, entry) in snapshot.entries.iter().enumerate() {
             check_cancel(cancel)?;
             if edits.removed.contains(&entry.id) {
                 search_keys.push(String::new());
@@ -328,23 +327,8 @@ impl PreparedDocument {
             renamed_count += usize::from(edits.changes().renamed.contains_key(&entry.id));
             unresolved_names +=
                 usize::from(entry.name.state != arcforge_core::archive::NameState::Resolved);
-            let name = &entry.name.display;
-            search_keys.push(name.to_lowercase());
-            for (offset, character) in name.char_indices() {
-                if character != '/' || offset == 0 {
-                    continue;
-                }
-                let folder = &name[..=offset];
-                if folders.contains(folder) {
-                    continue;
-                }
-                if folders.len() == MAX_FOLDERS || folder.len() > MAX_FOLDER_BYTES - folder_bytes {
-                    folders_limited = true;
-                    break;
-                }
-                folder_bytes += folder.len();
-                folders.insert(folder.to_owned());
-            }
+            search_keys.push(entry.name.display.to_lowercase());
+            folders.add_entry(index, cancel)?;
         }
         let mut staged = Vec::new();
         let mut staged_folders = Vec::new();
@@ -383,29 +367,18 @@ impl PreparedDocument {
             .map(|path| &path[..path.rfind('/').map_or(0, |end| end + 1)])
             .filter(|parent| !parent.is_empty())
             .collect::<Vec<_>>();
-        'new_folders: for folder in edits
+        for folder in edits
             .new_folders()
             .iter()
             .map(|folder| &**folder)
             .chain(staged_folders.iter().map(|folder| &**folder))
             .chain(staged_paths)
         {
-            for (offset, _) in folder.match_indices('/') {
-                let folder = &folder[..=offset];
-                if folders.contains(folder) {
-                    continue;
-                }
-                if folders.len() == MAX_FOLDERS || folder.len() > MAX_FOLDER_BYTES - folder_bytes {
-                    folders_limited = true;
-                    break 'new_folders;
-                }
-                folder_bytes += folder.len();
-                folders.insert(folder.to_owned());
-            }
+            folders.add_staged(folder, cancel)?;
         }
-        let folders: Vec<_> = folders.into_iter().collect();
-        // One accumulator per cached folder (at most MAX_FOLDERS), rather
-        // than storing a descendant list or walking every ancestor per file.
+        let folders = folders.finish();
+        // One accumulator per folder, rather than storing a descendant list
+        // or walking every ancestor per file.
         let mut folder_totals = vec![FolderTotals::default(); folders.len()];
         for entry in &snapshot.entries {
             check_cancel(cancel)?;
@@ -494,9 +467,14 @@ impl PreparedDocument {
                     .count(),
             });
         }
+        // Stop asks the sort to end: each comparison then costs nothing,
+        // and the result is discarded below.
         outline.sort_by(|left, right| {
+            if cancel.is_cancelled() {
+                return std::cmp::Ordering::Equal;
+            }
             let path = |row: &ViewRow| match row.folder {
-                Some(folder) => folders[folder].as_str(),
+                Some(folder) => &folders[folder],
                 None => {
                     let index = row.entry.expect("entry row");
                     snapshot
@@ -512,6 +490,7 @@ impl PreparedDocument {
                 .cmp(path(right))
                 .then_with(|| right.folder.is_some().cmp(&left.folder.is_some()))
         });
+        check_cancel(cancel)?;
         let properties = archive_properties(&snapshot, &edits.removed, &BTreeSet::new(), cancel)?;
         let changes =
             super::changes::Changes::compute(&source, &snapshot, &edits, &staged, cancel)?;
@@ -527,7 +506,6 @@ impl PreparedDocument {
             totals,
             folders,
             folder_totals,
-            folders_limited,
             staged,
             search_keys,
             outline,
@@ -759,9 +737,7 @@ impl PreparedDocument {
             check_cancel(cancel)?;
             if folder.is_none_or(|prefix| new_folder.starts_with(prefix) && new_folder != prefix)
                 && new_folder.to_lowercase().contains(&lowered)
-                && let Ok(index) = self
-                    .folders
-                    .binary_search_by(|candidate| candidate.as_str().cmp(new_folder))
+                && let Ok(index) = self.folders.binary_search(new_folder)
                 && seen_folders.insert(index)
             {
                 new_folders.push((new_folder, index));
@@ -788,10 +764,7 @@ impl PreparedDocument {
         let mut folders = vec![false; self.folders.len()];
         for (new_folder, _) in new_folders {
             for (offset, _) in new_folder.match_indices('/') {
-                if let Ok(index) = self
-                    .folders
-                    .binary_search_by(|candidate| candidate.as_str().cmp(&new_folder[..=offset]))
-                {
+                if let Ok(index) = self.folders.binary_search(&new_folder[..=offset]) {
                     folders[index] = true;
                 }
             }
@@ -801,9 +774,7 @@ impl PreparedDocument {
             let name = &self.row_entry(index).name.display;
             for (offset, character) in name.char_indices() {
                 if character == '/'
-                    && let Ok(folder) = self
-                        .folders
-                        .binary_search_by(|candidate| candidate.as_str().cmp(&name[..=offset]))
+                    && let Ok(folder) = self.folders.binary_search(&name[..=offset])
                 {
                     folders[folder] = true;
                 }
@@ -814,7 +785,7 @@ impl PreparedDocument {
         for row in &self.outline {
             check_cancel(cancel)?;
             let path = match row.folder {
-                Some(index) if folders[index] => self.folders[index].as_str(),
+                Some(index) if folders[index] => &self.folders[index],
                 Some(_) => continue,
                 None if row.entry.is_some_and(|entry| entries[entry]) => self
                     .row_entry(row.entry.expect("entry row"))
@@ -837,10 +808,7 @@ impl PreparedDocument {
                     if folder.is_some_and(|base| prefix.len() <= base.len()) {
                         return false;
                     }
-                    self.folders
-                        .binary_search_by(|candidate| candidate.as_str().cmp(prefix))
-                        .is_ok()
-                        && !expanded.contains(prefix)
+                    self.folders.binary_search(prefix).is_ok() && !expanded.contains(prefix)
                 });
             let depth = row.depth.saturating_sub(base_depth);
             let visible_in_grid =
@@ -868,7 +836,7 @@ impl PreparedDocument {
                         .display
                         .as_str()
                 },
-                |index| self.folders[index].as_str(),
+                |index| &self.folders[index],
             );
             let parent = path
                 .trim_end_matches('/')
@@ -929,14 +897,13 @@ fn targets<'a>(
 }
 
 fn nearest_folder(
-    folders: &[String],
+    folders: &FolderList,
     name: &str,
     cancel: &CancellationToken,
 ) -> Result<Option<usize>, ArchiveError> {
     for (offset, _) in name.rmatch_indices('/') {
         check_cancel(cancel)?;
-        if let Ok(index) = folders.binary_search_by(|folder| folder.as_str().cmp(&name[..=offset]))
-        {
+        if let Ok(index) = folders.binary_search(&name[..=offset]) {
             return Ok(Some(index));
         }
     }
@@ -1402,6 +1369,13 @@ pub(super) enum JobProgress {
     Open(OpenProgress),
     /// The archive is read; its list of this many entries is being prepared.
     PreparingList(usize),
+    /// How far user-started work over the opened archive has come, such
+    /// as a filename review or a listing export. `action` names it for
+    /// the status line, as in "Exporting the listing".
+    Work {
+        action: &'static str,
+        progress: WorkProgress,
+    },
 }
 
 /// Where a job reports progress. A reader that a library keeps may hold it,
@@ -1413,6 +1387,23 @@ fn open_progress(progress: &ReportProgress) -> OpenProgressSink {
     let progress = Arc::clone(progress);
     OpenProgressSink::new(move |sample| progress(JobProgress::Open(sample)))
 }
+
+/// A sink for the progress of user-started work named `action`, which
+/// reports through the job's channel.
+pub(super) fn work_progress(progress: &ReportProgress, action: &'static str) -> WorkProgressSink {
+    let progress = Arc::clone(progress);
+    WorkProgressSink::new(move |sample| {
+        progress(JobProgress::Work {
+            action,
+            progress: sample,
+        })
+    })
+}
+
+/// Status-line actions of the user-started work that reports progress.
+/// Each matches the status the job starts with.
+pub(super) const CLEANUP_ACTION: &str = "Checking metadata artifacts";
+pub(super) const EXPORT_ACTION: &str = "Exporting archive listing";
 
 pub(super) struct Worker {
     requests: SyncSender<Request>,
@@ -1584,11 +1575,14 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
     check_cancel(&request.cancel)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
-        Task::PlanCleanup { document } => arcforge_core::archive::plan_portable_cleanup(
+        // The user asked for the review and can stop it: it has no entry,
+        // read or time limit.
+        Task::PlanCleanup { document } => plan_portable_cleanup_with_progress(
             &document.source,
             document.edits.changes(),
-            &StreamLimits::default(),
+            &StreamLimits::user_started(),
             &request.cancel,
+            &work_progress(progress, CLEANUP_ACTION),
         )
         .map(Completed::CleanupPlanned),
         Task::PlanCreation {
@@ -1678,7 +1672,11 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                 view,
             });
         }
-        Task::Filenames(task) => return task.execute(&request.cancel).map(Completed::Filenames),
+        Task::Filenames(task) => {
+            return task
+                .execute(&request.cancel, progress)
+                .map(Completed::Filenames);
+        }
         Task::ListingDetails {
             document,
             rows,
@@ -1703,13 +1701,16 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             format,
             destination,
         } => {
-            return export_listing(
+            // The user asked for the listing and can stop it: it has no
+            // entry, size or time limit.
+            return export_listing_with_progress(
                 &document.snapshot,
                 listing,
                 *format,
                 destination,
-                &ListingLimits::default(),
+                &ListingLimits::user_started(),
                 &request.cancel,
+                &work_progress(progress, EXPORT_ACTION),
             )
             .map(Completed::ListingExported);
         }
@@ -2025,11 +2026,12 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                     None
                 }
                 EditAction::PortableCleanup(approved) => {
-                    let plan = arcforge_core::archive::plan_portable_cleanup(
+                    let plan = plan_portable_cleanup_with_progress(
                         &document.source,
                         edits.changes(),
-                        &StreamLimits::default(),
+                        &StreamLimits::user_started(),
                         &request.cancel,
+                        &work_progress(progress, CLEANUP_ACTION),
                     )?;
                     if &plan.id != approved {
                         return Err(ArchiveError::SourceChanged);
@@ -2061,6 +2063,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                     None
                 }
             };
+            progress(JobProgress::PreparingList(source.entries.len()));
             let mut updated = PreparedDocument::with_edits(source, edits, &request.cancel)?;
             updated.filename_preferences = document.filename_preferences.clone();
             let updated = Arc::new(updated);

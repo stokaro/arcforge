@@ -14,13 +14,22 @@ use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, EntryId,
     FilenameChoice, FilenameDecisionLimits, FilenameDecisionPreview, FilenameDecisionScope,
     FilenameEncoding, NameState, Utf8ConversionPlan, apply_filename_decision,
-    forget_filename_policy, load_remembered_filename_policy, plan_utf8_conversion,
-    preview_filename_decision, preview_filename_policy, reinterpret, remember_filename_policy,
+    forget_filename_policy, load_remembered_filename_policy, plan_utf8_conversion_with,
+    preview_filename_decision_with_progress, preview_filename_policy_with_progress, reinterpret,
+    remember_filename_policy,
 };
 
 use super::appearance::ContrastScroll as _;
-use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow, check_cancel};
+use super::jobs::{
+    JobProgress, PreparedDocument, ReportProgress, Task, ViewMode, ViewRow, check_cancel,
+    work_progress,
+};
 use super::{ArchiveWorkspace, ExtractionScope, NativePickerPurpose, appearance, encoding_picker};
+
+/// Status-line actions of the review's progress, matching the status each
+/// task starts with.
+const REVIEW_ACTION: &str = "Preparing filename changes for review";
+const APPLY_ACTION: &str = "Applying the reviewed filenames";
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct PreferenceState {
@@ -197,7 +206,14 @@ impl FilenameTask {
         matches!(self, Self::Apply { .. } | Self::Forget { .. })
     }
 
-    pub fn execute(&self, cancel: &CancellationToken) -> Result<FilenameCompleted, ArchiveError> {
+    /// Run the task. A review and its apply are work the user started and
+    /// can stop, so they have no entry, size, read or time limit and report
+    /// their progress.
+    pub fn execute(
+        &self,
+        cancel: &CancellationToken,
+        progress: &ReportProgress,
+    ) -> Result<FilenameCompleted, ArchiveError> {
         match self {
             Self::Preview {
                 document,
@@ -232,33 +248,40 @@ impl FilenameTask {
                         } else {
                             FilenameDecisionScope::Entries(selected.clone())
                         };
+                        let sink = work_progress(progress, REVIEW_ACTION);
                         PreparedChange::Interpretation(if *use_current_policy {
-                            preview_filename_policy(
+                            preview_filename_policy_with_progress(
                                 &document.source,
                                 document.edits.changes(),
                                 &scope,
                                 &document.source.policy,
-                                &FilenameDecisionLimits::default(),
+                                &FilenameDecisionLimits::user_started(),
                                 cancel,
+                                &sink,
                             )?
                         } else {
-                            preview_filename_decision(
+                            preview_filename_decision_with_progress(
                                 &document.source,
                                 document.edits.changes(),
                                 &scope,
                                 *choice,
-                                &FilenameDecisionLimits::default(),
+                                &FilenameDecisionLimits::user_started(),
                                 cancel,
+                                &sink,
                             )?
                         })
                     }
-                    ReviewPurpose::Conversion => PreparedChange::Conversion(plan_utf8_conversion(
-                        &document.source,
-                        document.edits.changes(),
-                        &selected,
-                        *comment_choice,
-                        cancel,
-                    )?),
+                    ReviewPurpose::Conversion => {
+                        PreparedChange::Conversion(plan_utf8_conversion_with(
+                            &document.source,
+                            document.edits.changes(),
+                            &selected,
+                            *comment_choice,
+                            &ArchiveLimits::user_started(),
+                            cancel,
+                            &work_progress(progress, REVIEW_ACTION),
+                        )?)
+                    }
                 };
                 check_cancel(cancel)?;
                 Ok(FilenameCompleted::Preview(Arc::new(
@@ -296,12 +319,14 @@ impl FilenameTask {
                         false,
                     ),
                     PreparedChange::Conversion(preview) => {
-                        let fresh = plan_utf8_conversion(
+                        let fresh = plan_utf8_conversion_with(
                             &document.source,
                             edits.changes(),
                             &prepared.selected,
                             prepared.comment_choice,
+                            &ArchiveLimits::user_started(),
                             cancel,
+                            &work_progress(progress, APPLY_ACTION),
                         )?;
                         if fresh.conversions != preview.conversions {
                             return Err(ArchiveError::SourceChanged);
@@ -315,6 +340,7 @@ impl FilenameTask {
                     view.selection.folders.clone(),
                     cancel,
                 )?;
+                progress(JobProgress::PreparingList(source.entries.len()));
                 let mut updated = PreparedDocument::with_edits(source, edits, cancel)?;
                 updated.filename_preferences = document.filename_preferences.clone();
                 if updated.source.policy != document.source.policy {

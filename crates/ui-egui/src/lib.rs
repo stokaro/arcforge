@@ -14,6 +14,7 @@ mod file_icons;
 mod file_picker;
 mod filename_review;
 mod filesystem;
+mod folder_list;
 pub mod gtk_alert;
 mod help;
 mod jobs;
@@ -4665,6 +4666,14 @@ impl ArchiveWorkspace {
                 self.status = format!("Preparing the list of {entries} entries…");
                 return;
             }
+            jobs::JobProgress::Work { action, progress } => {
+                // A report sent before Stop must not hide that the job is
+                // stopping.
+                if !self.status.starts_with("Cancellation requested") {
+                    self.status = work_progress_status(action, &progress);
+                }
+                return;
+            }
             jobs::JobProgress::Extraction(sample) => sample,
         };
         if self.testing.running.is_some() {
@@ -6928,490 +6937,792 @@ impl ArchiveWorkspace {
                         .show(ui, |ui| self.portable_archive_path(ui, document));
                 });
         }
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6)).show(ui, |ui| {
-            let Some(document) = document else {
-                self.marquee = None;
-                self.empty_workspace(ui);
-                return;
-            };
-            let (row_height, icon_size) = if self.large_list_icons {
-                (36.0, 32.0)
-            } else {
-                (METRICS.list_row, METRICS.list_icon)
-            };
-            #[cfg(target_os = "linux")]
-            let row_scope = ui.make_persistent_id("archive-table-rows");
-            self.navigation_bar(ui, &document);
-            horizontal_hairline(ui);
-            if self.applied_view_mode == ViewMode::Icons
-                || (self.applied_view_mode == ViewMode::Columns
-                    && self.applied_query.is_empty() && !self.applied_show_changes)
-            {
-                self.spatial_entries(ui, &document);
-                self.finish_marquee_frame(ui, &document);
-                return;
-            }
-            let display_mode = if self.applied_view_mode == ViewMode::Columns {
-                ViewMode::List
-            } else {
-                self.applied_view_mode
-            };
-            if document.folders_limited {
-                ui.small("Outline folder cache reached its limit. Flat view and search retain every entry.");
-            }
-            let mut clicked = None;
-            let mut disclosed = None;
-            let mut entered = None;
-            let mut opened = None;
-            let mut dropped = None;
-            // Drop feedback: the folder a drag would drop into, the hovered
-            // row, the visible rows with their paths, and a collapsed folder
-            // the drag rests on.
-            let mut drop_target: Option<String> = None;
-            let mut hovered_row: Option<egui::Rect> = None;
-            let mut row_paths: Vec<(egui::Rect, String)> = Vec::new();
-            let mut spring_hover: Option<String> = None;
-            let mut spring_open = None;
-            let mut sort_click = None;
-            let mut columns_menu = None;
-            let mut clicked_empty = false;
-            // Trackpad momentum ends at the outline's last row (or column).
-            ui.spacing_mut().scroll.kinetic.rubber_band = false;
-            self.contents_scroll_area(ui, egui::ScrollArea::horizontal(), "contents_horizontal").show_contrasted(ui, |ui| {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6))
+            .show(ui, |ui| {
+                let Some(document) = document else {
+                    self.marquee = None;
+                    self.empty_workspace(ui);
+                    return;
+                };
+                let (row_height, icon_size) = if self.large_list_icons {
+                    (36.0, 32.0)
+                } else {
+                    (METRICS.list_row, METRICS.list_icon)
+                };
                 #[cfg(target_os = "linux")]
-                let table_id = ui.unique_id();
-                #[cfg(target_os = "linux")]
-                ui.ctx().accesskit_node_builder(table_id, |node| {
-                    node.set_role(if display_mode == ViewMode::Outline { egui::Role::TreeGrid } else { egui::Role::Grid });
-                    node.set_label("Archive contents");
-                    node.set_multiselectable();
-                });
-                let viewport_width = ui.available_width();
-                let mut columns = table_columns(
+                let row_scope = ui.make_persistent_id("archive-table-rows");
+                self.navigation_bar(ui, &document);
+                horizontal_hairline(ui);
+                if self.applied_view_mode == ViewMode::Icons
+                    || (self.applied_view_mode == ViewMode::Columns
+                        && self.applied_query.is_empty()
+                        && !self.applied_show_changes)
+                {
+                    self.spatial_entries(ui, &document);
+                    self.finish_marquee_frame(ui, &document);
+                    return;
+                }
+                let display_mode = if self.applied_view_mode == ViewMode::Columns {
+                    ViewMode::List
+                } else {
+                    self.applied_view_mode
+                };
+                let mut clicked = None;
+                let mut disclosed = None;
+                let mut entered = None;
+                let mut opened = None;
+                let mut dropped = None;
+                // Drop feedback: the folder a drag would drop into, the hovered
+                // row, the visible rows with their paths, and a collapsed folder
+                // the drag rests on.
+                let mut drop_target: Option<String> = None;
+                let mut hovered_row: Option<egui::Rect> = None;
+                let mut row_paths: Vec<(egui::Rect, String)> = Vec::new();
+                let mut spring_hover: Option<String> = None;
+                let mut spring_open = None;
+                let mut sort_click = None;
+                let mut columns_menu = None;
+                let mut clicked_empty = false;
+                // Trackpad momentum ends at the outline's last row (or column).
+                ui.spacing_mut().scroll.kinetic.rubber_band = false;
+                self.contents_scroll_area(
                     ui,
-                    &document,
-                    &self.rows,
-                    self.column_mask,
-                    self.auto_size_columns,
-                    (self.generation, self.request, self.current.is_some()),
-                    (display_mode == ViewMode::List).then_some(icon_size),
-                );
-                if !self.auto_size_columns {
-                    for (column, width) in &mut columns {
-                        let saved = self.column_widths[*column as usize];
-                        if saved != 0 {
-                            *width = f32::from(columns::manual_width(*column, f32::from(saved)));
+                    egui::ScrollArea::horizontal(),
+                    "contents_horizontal",
+                )
+                .show_contrasted(ui, |ui| {
+                    #[cfg(target_os = "linux")]
+                    let table_id = ui.unique_id();
+                    #[cfg(target_os = "linux")]
+                    ui.ctx().accesskit_node_builder(table_id, |node| {
+                        node.set_role(if display_mode == ViewMode::Outline {
+                            egui::Role::TreeGrid
+                        } else {
+                            egui::Role::Grid
+                        });
+                        node.set_label("Archive contents");
+                        node.set_multiselectable();
+                    });
+                    let viewport_width = ui.available_width();
+                    let mut columns = table_columns(
+                        ui,
+                        &document,
+                        &self.rows,
+                        self.column_mask,
+                        self.auto_size_columns,
+                        (self.generation, self.request, self.current.is_some()),
+                        (display_mode == ViewMode::List).then_some(icon_size),
+                    );
+                    if !self.auto_size_columns {
+                        for (column, width) in &mut columns {
+                            let saved = self.column_widths[*column as usize];
+                            if saved != 0 {
+                                *width =
+                                    f32::from(columns::manual_width(*column, f32::from(saved)));
+                            }
                         }
                     }
-                }
-                let width = columns.iter().map(|(_, width)| width).sum::<f32>().max(viewport_width);
-                ui.set_min_width(width);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let (header, _) = ui.allocate_exact_size(egui::vec2(width, 27.0), egui::Sense::hover());
-                ui.painter().rect_filled(header, 0, chrome_color(ui));
-                let mut x = header.left();
-                const RESIZE_HANDLE: f32 = 4.0;
-                for (index, &(column, cell_width)) in columns.iter().enumerate() {
-                    let rect = egui::Rect::from_min_size(egui::pos2(x, header.top()), egui::vec2(cell_width, header.height()));
-                    let sort = self.applied_list_order.sort.filter(|sort| sort.column == column);
-                    let mut sort_rect = rect;
-                    sort_rect.min.x += if index == 0 { 0.0 } else { RESIZE_HANDLE };
-                    sort_rect.max.x -= RESIZE_HANDLE;
-                    let response = ui.interact(sort_rect, ui.scope_id().with(("archive-column", column as u8)), egui::Sense::click());
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColumnHeader, true, column.title()));
-                    paint_header_cell(ui, rect, column, sort);
-                    if response.clicked() && !self.blocks_selection && self.workspace_idle() {
-                        sort_click = Some(column);
+                    let width = columns
+                        .iter()
+                        .map(|(_, width)| width)
+                        .sum::<f32>()
+                        .max(viewport_width);
+                    ui.set_min_width(width);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let (header, _) =
+                        ui.allocate_exact_size(egui::vec2(width, 27.0), egui::Sense::hover());
+                    ui.painter().rect_filled(header, 0, chrome_color(ui));
+                    let mut x = header.left();
+                    const RESIZE_HANDLE: f32 = 4.0;
+                    for (index, &(column, cell_width)) in columns.iter().enumerate() {
+                        let rect = egui::Rect::from_min_size(
+                            egui::pos2(x, header.top()),
+                            egui::vec2(cell_width, header.height()),
+                        );
+                        let sort = self
+                            .applied_list_order
+                            .sort
+                            .filter(|sort| sort.column == column);
+                        let mut sort_rect = rect;
+                        sort_rect.min.x += if index == 0 { 0.0 } else { RESIZE_HANDLE };
+                        sort_rect.max.x -= RESIZE_HANDLE;
+                        let response = ui.interact(
+                            sort_rect,
+                            ui.scope_id().with(("archive-column", column as u8)),
+                            egui::Sense::click(),
+                        );
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::ColumnHeader,
+                                true,
+                                column.title(),
+                            )
+                        });
+                        paint_header_cell(ui, rect, column, sort);
+                        if response.clicked() && !self.blocks_selection && self.workspace_idle() {
+                            sort_click = Some(column);
+                        }
+                        if response.secondary_clicked() {
+                            columns_menu = response.interact_pointer_pos();
+                        }
+                        x += cell_width;
+                        let divider = egui::Rect::from_x_y_ranges(
+                            (x - RESIZE_HANDLE)..=(x + RESIZE_HANDLE),
+                            header.y_range(),
+                        );
+                        let resize = ui
+                            .interact(
+                                divider,
+                                ui.scope_id().with(("archive-column-divider", column as u8)),
+                                egui::Sense::click_and_drag(),
+                            )
+                            .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
+                        if resize.secondary_clicked() {
+                            columns_menu = resize.interact_pointer_pos();
+                        }
+                        self.resize_archive_column(column, cell_width, &columns, &resize);
+                        side_pane::paint_vertical_hairline(
+                            ui,
+                            x,
+                            ((header.top() + 5.0)..=(header.bottom() - 5.0)).into(),
+                            true,
+                        );
                     }
-                    if response.secondary_clicked() {
-                        columns_menu = response.interact_pointer_pos();
+                    if self.rows.is_empty() {
+                        ui.add_space(12.0);
+                        ui.weak(if document.totals.entries == 0 {
+                            "Archive is empty"
+                        } else {
+                            "No matching entries"
+                        });
                     }
-                    x += cell_width;
-                    let divider = egui::Rect::from_x_y_ranges(
-                        (x - RESIZE_HANDLE)..=(x + RESIZE_HANDLE), header.y_range(),
-                    );
-                    let resize = ui.interact(
-                        divider, ui.scope_id().with(("archive-column-divider", column as u8)), egui::Sense::click_and_drag(),
-                    ).on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
-                    if resize.secondary_clicked() {
-                        columns_menu = resize.interact_pointer_pos();
-                    }
-                    self.resize_archive_column(column, cell_width, &columns, &resize);
-                    side_pane::paint_vertical_hairline(
-                        ui,
-                        x,
-                        ((header.top() + 5.0)..=(header.bottom() - 5.0)).into(),
-                        true,
-                    );
-                }
-                if self.rows.is_empty() {
-                    ui.add_space(12.0);
-                    ui.weak(if document.totals.entries == 0 { "Archive is empty" } else { "No matching entries" });
-                }
-                ui.add_enabled_ui(!self.blocks_selection && self.workspace_idle(), |ui| {
-                    let background = ui.painter().add(egui::Shape::Noop);
-                    let mut content_origin_y = ui.cursor().top();
-                    let marquee_id = ui.scope_id().with("archive_rows_marquee");
-                    let mut scrolling = self.contents_scroll_area(ui, egui::ScrollArea::vertical(), "contents_rows");
-                    if let Some(index) = self.inline_rename.as_mut().and_then(|rename| rename.reveal.take())
-                        .or_else(|| self.reveal_keyboard_row.take())
-                        && !self.visible_rows.contains(&index)
-                    {
-                        scrolling = scrolling.vertical_scroll_offset(index.saturating_sub(3) as f32 * row_height);
-                    }
-                    let scrolling = scrolling.show_rows_contrasted(ui, row_height, self.rows.len(), |ui, range| {
-                            self.visible_rows = range.clone();
-                            content_origin_y = ui.max_rect().top() - range.start as f32 * row_height;
-                            self.track_marquee_lane(ui, marquee::Lane::new(
-                                ui, marquee_id, range.start, 0..self.rows.len(), egui::vec2(width, row_height), 1,
-                            ));
-                            // A drag held at the top or bottom edge scrolls the
-                            // list while there is more of it that way.
-                            if egui::DragAndDrop::has_payload_of_type::<moving::MovePayload>(ui.ctx())
-                                && let Some(pointer) = ui.ctx().pointer_latest_pos()
-                                && ui.clip_rect().x_range().contains(pointer.x)
-                            {
-                                let clip = ui.clip_rect();
-                                let dt = ui.input(|input| input.stable_dt);
-                                let origin = ui.input(|input| input.pointer.press_origin()).map(|origin| origin.y);
-                                let delta = moving::edge_delta(pointer.y, origin, clip.top(), clip.bottom(), dt);
-                                let offset = clip.top() - content_origin_y;
-                                let max_offset = (self.rows.len() as f32 * row_height - clip.height()).max(0.0);
-                                let room = if delta > 0.0 { offset > 0.5 } else { offset < max_offset - 0.5 };
-                                if delta != 0.0 && room {
-                                    // No animation, so scrolling stops as soon as the
-                                    // pointer leaves the edge.
-                                    ui.scroll_with_delta_animation(egui::vec2(0.0, delta), egui::style::ScrollAnimation::none());
-                                    ui.ctx().request_repaint();
-                                }
-                            }
-                            // Group the rows with their column headers for assistive
-                            // technology across the virtualized viewport's scroll pane.
-                            #[cfg(target_os = "linux")]
-                            let row_widgets = ui.new_child(egui::UiBuilder::new().accessibility_parent(table_id));
-                            for index in range {
-                                let row = self.rows[index];
-                                let key = row_key(&document, row);
-                                let selected = self.row_selected(&key);
-                                let name = row_display_name(&document, row, display_mode);
-                                let mark = row_mark(&document, row, self.row_collapsed(&document, row));
-                                #[cfg(target_os = "linux")]
-                                let (rect, response) = {
-                                    let (_, rect) = ui.allocate_space(egui::vec2(width, row_height));
-                                    let id = row_scope.with((self.generation, &key));
-                                    (rect, row_widgets.interact(rect, id, egui::Sense::click_and_drag()))
-                                };
-                                #[cfg(not(target_os = "linux"))]
-                                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, row_height), egui::Sense::click_and_drag());
-                                response.widget_info(|| {
-                                    let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {}", mark.text));
-                                    if cfg!(target_os = "linux") {
-                                        egui::WidgetInfo::labeled(egui::Role::Row, ui.is_enabled(), label)
-                                    } else {
-                                        // These bridges rely on the toggle for activating a Row.
-                                        egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
-                                    }
-                                });
-                                #[cfg(target_os = "linux")]
-                                ui.ctx().accesskit_node_builder(response.id, |node| {
-                                    node.set_selected(selected);
-                                    if display_mode == ViewMode::Outline {
-                                        node.set_level(row.depth);
-                                    }
-                                });
-                                let native_colors = self.native_workspace_colors.as_ref();
-                                let fill = if selected {
-                                    native_colors.map_or_else(|| workspace_selection_color(ui), |colors| colors.selected_background)
-                                } else if index % 2 == 1 {
-                                    stripe_color(ui)
-                                } else {
-                                    content_color(ui)
-                                };
-                                // A selected row can extend beyond the viewport in a
-                                // narrow Outline. Clip its fill geometry as well as
-                                // the painter's scissor to keep it visible on macOS.
-                                let fill_rect = if selected {
-                                    rect.intersect(ui.clip_rect())
-                                } else {
-                                    rect
-                                };
-                                ui.painter().rect_filled(fill_rect, 0, fill);
-                                // The row a macOS context menu acts on without
-                                // selecting it, ringed as NSTableView rings its
-                                // clicked row.
-                                if self.menu_target() == Some(&key) {
-                                    ui.painter().rect_stroke(rect.shrink(1.0), 4, egui::Stroke::new(2.0, workspace_selection_color(ui)), egui::StrokeKind::Inside);
-                                }
-                                let color = if selected {
-                                    let foreground = appearance::system_contrast(ui.ctx())
-                                        .map_or(egui::Color32::WHITE, |colors| colors.selected_text);
-                                    native_colors.map_or(foreground, |colors| colors.selected_text)
-                                } else {
-                                    ui.visuals().text_color()
-                                };
-                                let name_gutter = 4.0 + DISCLOSURE_WIDTH + 2.0 + icon_size + LABEL_GAP + CELL_HORIZONTAL_INSET;
-                                let indent = ((row.depth.min(12) as f32) * METRICS.indent)
-                                    .min((columns[0].1 - name_gutter).max(0.0));
-                                let disclosure_rect = egui::Rect::from_center_size(
-                                    egui::pos2(rect.left() + 4.0 + indent + DISCLOSURE_WIDTH / 2.0, rect.center().y),
-                                    egui::vec2(DISCLOSURE_WIDTH, rect.height()),
+                    ui.add_enabled_ui(!self.blocks_selection && self.workspace_idle(), |ui| {
+                        let background = ui.painter().add(egui::Shape::Noop);
+                        let mut content_origin_y = ui.cursor().top();
+                        let marquee_id = ui.scope_id().with("archive_rows_marquee");
+                        let mut scrolling = self.contents_scroll_area(
+                            ui,
+                            egui::ScrollArea::vertical(),
+                            "contents_rows",
+                        );
+                        if let Some(index) = self
+                            .inline_rename
+                            .as_mut()
+                            .and_then(|rename| rename.reveal.take())
+                            .or_else(|| self.reveal_keyboard_row.take())
+                            && !self.visible_rows.contains(&index)
+                        {
+                            scrolling = scrolling.vertical_scroll_offset(
+                                index.saturating_sub(3) as f32 * row_height,
+                            );
+                        }
+                        let scrolling = scrolling.show_rows_contrasted(
+                            ui,
+                            row_height,
+                            self.rows.len(),
+                            |ui, range| {
+                                self.visible_rows = range.clone();
+                                content_origin_y =
+                                    ui.max_rect().top() - range.start as f32 * row_height;
+                                self.track_marquee_lane(
+                                    ui,
+                                    marquee::Lane::new(
+                                        ui,
+                                        marquee_id,
+                                        range.start,
+                                        0..self.rows.len(),
+                                        egui::vec2(width, row_height),
+                                        1,
+                                    ),
                                 );
-                                let mut disclosure_clicked = false;
-                                if let Some(folder) = row.folder
-                                    && self.view_mode == ViewMode::Outline
+                                // A drag held at the top or bottom edge scrolls the
+                                // list while there is more of it that way.
+                                if egui::DragAndDrop::has_payload_of_type::<moving::MovePayload>(
+                                    ui.ctx(),
+                                ) && let Some(pointer) = ui.ctx().pointer_latest_pos()
+                                    && ui.clip_rect().x_range().contains(pointer.x)
                                 {
+                                    let clip = ui.clip_rect();
+                                    let dt = ui.input(|input| input.stable_dt);
+                                    let origin = ui
+                                        .input(|input| input.pointer.press_origin())
+                                        .map(|origin| origin.y);
+                                    let delta = moving::edge_delta(
+                                        pointer.y,
+                                        origin,
+                                        clip.top(),
+                                        clip.bottom(),
+                                        dt,
+                                    );
+                                    let offset = clip.top() - content_origin_y;
+                                    let max_offset = (self.rows.len() as f32 * row_height
+                                        - clip.height())
+                                    .max(0.0);
+                                    let room = if delta > 0.0 {
+                                        offset > 0.5
+                                    } else {
+                                        offset < max_offset - 0.5
+                                    };
+                                    if delta != 0.0 && room {
+                                        // No animation, so scrolling stops as soon as the
+                                        // pointer leaves the edge.
+                                        ui.scroll_with_delta_animation(
+                                            egui::vec2(0.0, delta),
+                                            egui::style::ScrollAnimation::none(),
+                                        );
+                                        ui.ctx().request_repaint();
+                                    }
+                                }
+                                // Group the rows with their column headers for assistive
+                                // technology across the virtualized viewport's scroll pane.
+                                #[cfg(target_os = "linux")]
+                                let row_widgets = ui.new_child(
+                                    egui::UiBuilder::new().accessibility_parent(table_id),
+                                );
+                                for index in range {
+                                    let row = self.rows[index];
+                                    let key = row_key(&document, row);
+                                    let selected = self.row_selected(&key);
+                                    let name = row_display_name(&document, row, display_mode);
+                                    let mark = row_mark(
+                                        &document,
+                                        row,
+                                        self.row_collapsed(&document, row),
+                                    );
                                     #[cfg(target_os = "linux")]
-                                    use egui::accesskit::Action;
-                                    let path = &document.folders[folder];
-                                    let always_open = self.outline_all_open();
-                                    let expanded = always_open || self.expanded_folders.contains(path);
-                                    #[cfg(target_os = "linux")]
-                                    let action = if expanded { Action::Collapse } else { Action::Expand };
-                                    #[cfg(target_os = "linux")]
-                                    let can_disclose = ui.is_enabled() && !always_open;
-                                    #[cfg(target_os = "linux")]
-                                    ui.ctx().accesskit_node_builder(response.id, |node| {
-                                        // The pinned AT-SPI bridge does not export the expanded state.
-                                        node.set_description(if expanded { "Expanded" } else { "Collapsed" });
-                                        if can_disclose {
-                                            node.set_expanded(expanded);
-                                            node.add_action(action);
+                                    let (rect, response) = {
+                                        let (_, rect) =
+                                            ui.allocate_space(egui::vec2(width, row_height));
+                                        let id = row_scope.with((self.generation, &key));
+                                        (
+                                            rect,
+                                            row_widgets.interact(
+                                                rect,
+                                                id,
+                                                egui::Sense::click_and_drag(),
+                                            ),
+                                        )
+                                    };
+                                    #[cfg(not(target_os = "linux"))]
+                                    let (rect, response) = ui.allocate_exact_size(
+                                        egui::vec2(width, row_height),
+                                        egui::Sense::click_and_drag(),
+                                    );
+                                    response.widget_info(|| {
+                                        let label = mark.as_ref().map_or_else(
+                                            || name.clone(),
+                                            |mark| format!("{name}, {}", mark.text),
+                                        );
+                                        if cfg!(target_os = "linux") {
+                                            egui::WidgetInfo::labeled(
+                                                egui::Role::Row,
+                                                ui.is_enabled(),
+                                                label,
+                                            )
+                                        } else {
+                                            // These bridges rely on the toggle for activating a Row.
+                                            egui::WidgetInfo::selected(
+                                                egui::Role::Row,
+                                                ui.is_enabled(),
+                                                selected,
+                                                label,
+                                            )
                                         }
                                     });
-                                    let disclosure_color = if selected { color } else {
-                                        native_colors.map_or(color, |colors| colors.disclosure)
-                                    };
-                                    paint_disclosure(ui.painter(), disclosure_rect, expanded, disclosure_color, self.native_disclosure_icons.as_ref());
                                     #[cfg(target_os = "linux")]
-                                    if !always_open {
-                                        let disclosure = ui.interact(disclosure_rect, response.id.with("disclosure"), egui::Sense::click());
-                                        disclosure.widget_info(|| {
-                                            let label = if expanded { format!("Collapse {name}") } else { format!("Expand {name}") };
-                                            egui::WidgetInfo::labeled(egui::Role::Button, can_disclose, label)
-                                        });
-                                        disclosure_clicked = can_disclose && (disclosure.clicked()
-                                            || ui.input(|input| input.has_accesskit_action_request(response.id, action)));
-                                    }
-                                    #[cfg(not(target_os = "linux"))]
-                                    {
-                                        let disclosure = ui.interact(disclosure_rect, ui.scope_id().with(("disclosure", folder)), egui::Sense::click());
-                                        disclosure.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), if expanded { "Collapse folder" } else { "Expand folder" }));
-                                        disclosure_clicked = disclosure.clicked() && !always_open;
-                                    }
-                                }
-                                let icon_rect = egui::Rect::from_min_size(
-                                    egui::pos2(disclosure_rect.right() + 2.0, rect.center().y - icon_size / 2.0),
-                                    egui::vec2(icon_size, icon_size),
-                                );
-                                let entry = row.entry.map(|entry| document.row_entry(entry));
-                                let icon_name = entry.filter(|entry| row.folder.is_none() && !entry.is_directory)
-                                    .map(|entry| entry.name.display.as_str());
-                                let has_subfolders = row.folder.is_some_and(|folder| document.folder_has_subfolders(folder));
-                                let _native_icon = paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name, None, has_subfolders);
-                                #[cfg(feature = "native-capture")]
-                                if ui.clip_rect().contains_rect(icon_rect) && self.file_icons.as_ref()
-                                    .and_then(|icons| icons.completed(icon_rect.width(), ui.ctx().pixels_per_point(), icon_name, has_subfolders))
-                                    .is_some()
-                                {
-                                    self.capture_icon_rows.push((row_full_path(&document, row), icon_rect, _native_icon));
-                                }
-                                if let Some(mark) = &mark {
-                                    // On a selected row the list's own background rings the
-                                    // marker, so it stands apart from the selection.
-                                    let ring = if selected { content_color(ui) } else { fill };
-                                    paint_mark(ui.painter(), icon_rect, ring, palette(ui), mark.kind);
-                                }
-                                let name_rect = egui::Rect::from_min_max(egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
-                                let editing_name = self.rename_cell(ui, &key, name_rect);
-                                if !editing_name {
-                                    let visible_name = if display_mode == ViewMode::List {
-                                        fit_list_path(ui, name_rect.width() - 2.0 * CELL_HORIZONTAL_INSET, &name)
+                                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                                        node.set_selected(selected);
+                                        if display_mode == ViewMode::Outline {
+                                            node.set_level(row.depth);
+                                        }
+                                    });
+                                    let native_colors = self.native_workspace_colors.as_ref();
+                                    let fill = if selected {
+                                        native_colors.map_or_else(
+                                            || workspace_selection_color(ui),
+                                            |colors| colors.selected_background,
+                                        )
+                                    } else if index % 2 == 1 {
+                                        stripe_color(ui)
                                     } else {
-                                        Cow::Borrowed(name.as_str())
+                                        content_color(ui)
                                     };
-                                    let _text = paint_name_cell(ui, name_rect, &visible_name, color);
-                                    #[cfg(feature = "native-capture")]
-                                    self.capture_names.push((row_full_path(&document, row), _text));
-                                }
-
-                                let metadata_color = if cfg!(target_os = "macos") {
-                                    if selected { color.gamma_multiply(0.78) } else { quiet_color(ui) }
-                                } else {
-                                    color
-                                };
-                                let mut x = rect.left() + columns[0].1;
-                                for &(column, cell_width) in &columns[1..] {
-                                    let value = columns::cell(&document, row, column);
-                                    let cell = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(cell_width, rect.height()));
-                                    let _text = paint_cell(ui, cell, &value, metadata_color, column.right_aligned());
-                                    #[cfg(feature = "native-capture")]
-                                    if column == Column::Modified && entry.is_some_and(|entry| entry.name.display == "README.txt") {
-                                        let clip = cell.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0)).intersect(ui.clip_rect());
-                                        self.capture_readme_modified = Some((value.clone(), _text, clip));
+                                    // A selected row can extend beyond the viewport in a
+                                    // narrow Outline. Clip its fill geometry as well as
+                                    // the painter's scissor to keep it visible on macOS.
+                                    let fill_rect = if selected {
+                                        rect.intersect(ui.clip_rect())
+                                    } else {
+                                        rect
+                                    };
+                                    ui.painter().rect_filled(fill_rect, 0, fill);
+                                    // The row a macOS context menu acts on without
+                                    // selecting it, ringed as NSTableView rings its
+                                    // clicked row.
+                                    if self.menu_target() == Some(&key) {
+                                        ui.painter().rect_stroke(
+                                            rect.shrink(1.0),
+                                            4,
+                                            egui::Stroke::new(2.0, workspace_selection_color(ui)),
+                                            egui::StrokeKind::Inside,
+                                        );
                                     }
-                                    x += cell_width;
-                                }
-                                // No row tooltip under an open context menu, as
-                                // AppKit and Win32 menus suppress them; egui still
-                                // sees the pointer resting on the row.
-                                let menu_open = self.context_menu.is_some() || self.drawn_menu.is_some();
-                                let response = if menu_open {
-                                    response
-                                } else {
-                                    response.on_hover_text(match &mark {
-                                        Some(mark) => format!("{}\n{}", row_full_path(&document, row), mark.text),
-                                        None => row_full_path(&document, row),
-                                    })
-                                };
-                                #[cfg(feature = "native-capture")]
-                                self.capture_rows.push((row_full_path(&document, row), response.rect));
-                                row_paths.push((response.rect, row.folder.map_or_else(|| entry.map(|entry| entry.name.display.clone()).unwrap_or_default(), |folder| document.folders[folder].clone())));
-                                if editing_name {
-                                    continue;
-                                }
-                                // Only the primary button drags rows; a secondary
-                                // press opens the context menu and may slide
-                                // onto one of its items.
-                                if response.drag_started_by(egui::PointerButton::Primary)
-                                    && !self.start_marquee(&response, Some(marquee::file_grip(ui, icon_rect, name_rect, &name, false)))
-                                    && let Some(payload) = self.drag_payload(&key, index)
-                                {
-                                    response.dnd_set_drag_payload(payload);
-                                }
-                                // In the outline a file row hands a drop to its
-                                // folder; the flat list has no visible folders.
-                                let target = if self.view_mode == ViewMode::Outline {
-                                    Some(moving::row_drop_folder(&document, row))
-                                } else {
-                                    moving::row_folder(&document, row).map(str::to_owned)
-                                };
-                                if let Some(target) = target
-                                    && self.drop_hovered(&response, &target)
-                                {
+                                    let color = if selected {
+                                        let foreground = appearance::system_contrast(ui.ctx())
+                                            .map_or(egui::Color32::WHITE, |colors| {
+                                                colors.selected_text
+                                            });
+                                        native_colors
+                                            .map_or(foreground, |colors| colors.selected_text)
+                                    } else {
+                                        ui.visuals().text_color()
+                                    };
+                                    let name_gutter = 4.0
+                                        + DISCLOSURE_WIDTH
+                                        + 2.0
+                                        + icon_size
+                                        + LABEL_GAP
+                                        + CELL_HORIZONTAL_INSET;
+                                    let indent = ((row.depth.min(12) as f32) * METRICS.indent)
+                                        .min((columns[0].1 - name_gutter).max(0.0));
+                                    let disclosure_rect = egui::Rect::from_center_size(
+                                        egui::pos2(
+                                            rect.left() + 4.0 + indent + DISCLOSURE_WIDTH / 2.0,
+                                            rect.center().y,
+                                        ),
+                                        egui::vec2(DISCLOSURE_WIDTH, rect.height()),
+                                    );
+                                    let mut disclosure_clicked = false;
                                     if let Some(folder) = row.folder
                                         && self.view_mode == ViewMode::Outline
-                                        && !self.outline_all_open()
-                                        && !self.expanded_folders.contains(&document.folders[folder])
                                     {
-                                        spring_hover = Some(document.folders[folder].clone());
+                                        #[cfg(target_os = "linux")]
+                                        use egui::accesskit::Action;
+                                        let path = &document.folders[folder];
+                                        let always_open = self.outline_all_open();
+                                        let expanded =
+                                            always_open || self.expanded_folders.contains(path);
+                                        #[cfg(target_os = "linux")]
+                                        let action = if expanded {
+                                            Action::Collapse
+                                        } else {
+                                            Action::Expand
+                                        };
+                                        #[cfg(target_os = "linux")]
+                                        let can_disclose = ui.is_enabled() && !always_open;
+                                        #[cfg(target_os = "linux")]
+                                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                                            // The pinned AT-SPI bridge does not export the expanded state.
+                                            node.set_description(if expanded {
+                                                "Expanded"
+                                            } else {
+                                                "Collapsed"
+                                            });
+                                            if can_disclose {
+                                                node.set_expanded(expanded);
+                                                node.add_action(action);
+                                            }
+                                        });
+                                        let disclosure_color = if selected {
+                                            color
+                                        } else {
+                                            native_colors.map_or(color, |colors| colors.disclosure)
+                                        };
+                                        paint_disclosure(
+                                            ui.painter(),
+                                            disclosure_rect,
+                                            expanded,
+                                            disclosure_color,
+                                            self.native_disclosure_icons.as_ref(),
+                                        );
+                                        #[cfg(target_os = "linux")]
+                                        if !always_open {
+                                            let disclosure = ui.interact(
+                                                disclosure_rect,
+                                                response.id.with("disclosure"),
+                                                egui::Sense::click(),
+                                            );
+                                            disclosure.widget_info(|| {
+                                                let label = if expanded {
+                                                    format!("Collapse {name}")
+                                                } else {
+                                                    format!("Expand {name}")
+                                                };
+                                                egui::WidgetInfo::labeled(
+                                                    egui::Role::Button,
+                                                    can_disclose,
+                                                    label,
+                                                )
+                                            });
+                                            disclosure_clicked = can_disclose
+                                                && (disclosure.clicked()
+                                                    || ui.input(|input| {
+                                                        input.has_accesskit_action_request(
+                                                            response.id,
+                                                            action,
+                                                        )
+                                                    }));
+                                        }
+                                        #[cfg(not(target_os = "linux"))]
+                                        {
+                                            let disclosure = ui.interact(
+                                                disclosure_rect,
+                                                ui.scope_id().with(("disclosure", folder)),
+                                                egui::Sense::click(),
+                                            );
+                                            disclosure.widget_info(|| {
+                                                egui::WidgetInfo::labeled(
+                                                    egui::Role::Button,
+                                                    ui.is_enabled(),
+                                                    if expanded {
+                                                        "Collapse folder"
+                                                    } else {
+                                                        "Expand folder"
+                                                    },
+                                                )
+                                            });
+                                            disclosure_clicked =
+                                                disclosure.clicked() && !always_open;
+                                        }
                                     }
-                                    if let Some(drop) = self.released_drop(&response, &target) {
-                                        dropped = Some(drop);
+                                    let icon_rect = egui::Rect::from_min_size(
+                                        egui::pos2(
+                                            disclosure_rect.right() + 2.0,
+                                            rect.center().y - icon_size / 2.0,
+                                        ),
+                                        egui::vec2(icon_size, icon_size),
+                                    );
+                                    let entry = row.entry.map(|entry| document.row_entry(entry));
+                                    let icon_name = entry
+                                        .filter(|entry| row.folder.is_none() && !entry.is_directory)
+                                        .map(|entry| entry.name.display.as_str());
+                                    let has_subfolders = row.folder.is_some_and(|folder| {
+                                        document.folder_has_subfolders(folder)
+                                    });
+                                    let _native_icon = paint_file_type_icon(
+                                        &mut self.file_icons,
+                                        ui,
+                                        icon_rect,
+                                        icon_name,
+                                        None,
+                                        has_subfolders,
+                                    );
+                                    #[cfg(feature = "native-capture")]
+                                    if ui.clip_rect().contains_rect(icon_rect)
+                                        && self
+                                            .file_icons
+                                            .as_ref()
+                                            .and_then(|icons| {
+                                                icons.completed(
+                                                    icon_rect.width(),
+                                                    ui.ctx().pixels_per_point(),
+                                                    icon_name,
+                                                    has_subfolders,
+                                                )
+                                            })
+                                            .is_some()
+                                    {
+                                        self.capture_icon_rows.push((
+                                            row_full_path(&document, row),
+                                            icon_rect,
+                                            _native_icon,
+                                        ));
                                     }
-                                    hovered_row = Some(response.rect);
-                                    drop_target = Some(target);
-                                }
-                                if self.entry_context_menu(&response, &document, &key, index) {
-                                    continue;
-                                }
-                                if disclosure_clicked && let Some(folder) = row.folder {
-                                    disclosed = Some(document.folders[folder].clone());
-                                    continue;
-                                }
-                                // A staged copy has no file of its own to open
-                                // until it is saved; a double-click selects it.
-                                let staged = matches!(key, RowKey::Staged(_));
-                                if response.double_clicked() && !staged {
-                                    if let Some(folder) = row.folder {
-                                        entered = Some(document.folders[folder].clone());
-                                    } else if let Some(entry) = entry.filter(|entry| !entry.is_directory) {
-                                        opened = Some((index, entry.id));
+                                    if let Some(mark) = &mark {
+                                        // On a selected row the list's own background rings the
+                                        // marker, so it stands apart from the selection.
+                                        let ring = if selected { content_color(ui) } else { fill };
+                                        paint_mark(
+                                            ui.painter(),
+                                            icon_rect,
+                                            ring,
+                                            palette(ui),
+                                            mark.kind,
+                                        );
                                     }
-                                } else if response.clicked() || response.double_clicked() {
-                                    clicked = Some((index, ui.input(|input| input.modifiers)));
+                                    let name_rect = egui::Rect::from_min_max(
+                                        egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()),
+                                        egui::pos2(rect.left() + columns[0].1, rect.bottom()),
+                                    );
+                                    let editing_name = self.rename_cell(ui, &key, name_rect);
+                                    if !editing_name {
+                                        let visible_name = if display_mode == ViewMode::List {
+                                            fit_list_path(
+                                                ui,
+                                                name_rect.width() - 2.0 * CELL_HORIZONTAL_INSET,
+                                                &name,
+                                            )
+                                        } else {
+                                            Cow::Borrowed(name.as_str())
+                                        };
+                                        let _text =
+                                            paint_name_cell(ui, name_rect, &visible_name, color);
+                                        #[cfg(feature = "native-capture")]
+                                        self.capture_names
+                                            .push((row_full_path(&document, row), _text));
+                                    }
+
+                                    let metadata_color = if cfg!(target_os = "macos") {
+                                        if selected {
+                                            color.gamma_multiply(0.78)
+                                        } else {
+                                            quiet_color(ui)
+                                        }
+                                    } else {
+                                        color
+                                    };
+                                    let mut x = rect.left() + columns[0].1;
+                                    for &(column, cell_width) in &columns[1..] {
+                                        let value = columns::cell(&document, row, column);
+                                        let cell = egui::Rect::from_min_size(
+                                            egui::pos2(x, rect.top()),
+                                            egui::vec2(cell_width, rect.height()),
+                                        );
+                                        let _text = paint_cell(
+                                            ui,
+                                            cell,
+                                            &value,
+                                            metadata_color,
+                                            column.right_aligned(),
+                                        );
+                                        #[cfg(feature = "native-capture")]
+                                        if column == Column::Modified
+                                            && entry.is_some_and(|entry| {
+                                                entry.name.display == "README.txt"
+                                            })
+                                        {
+                                            let clip = cell
+                                                .shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0))
+                                                .intersect(ui.clip_rect());
+                                            self.capture_readme_modified =
+                                                Some((value.clone(), _text, clip));
+                                        }
+                                        x += cell_width;
+                                    }
+                                    // No row tooltip under an open context menu, as
+                                    // AppKit and Win32 menus suppress them; egui still
+                                    // sees the pointer resting on the row.
+                                    let menu_open =
+                                        self.context_menu.is_some() || self.drawn_menu.is_some();
+                                    let response = if menu_open {
+                                        response
+                                    } else {
+                                        response.on_hover_text(match &mark {
+                                            Some(mark) => format!(
+                                                "{}\n{}",
+                                                row_full_path(&document, row),
+                                                mark.text
+                                            ),
+                                            None => row_full_path(&document, row),
+                                        })
+                                    };
+                                    #[cfg(feature = "native-capture")]
+                                    self.capture_rows
+                                        .push((row_full_path(&document, row), response.rect));
+                                    row_paths.push((
+                                        response.rect,
+                                        row.folder.map_or_else(
+                                            || {
+                                                entry
+                                                    .map(|entry| entry.name.display.clone())
+                                                    .unwrap_or_default()
+                                            },
+                                            |folder| document.folders[folder].to_owned(),
+                                        ),
+                                    ));
+                                    if editing_name {
+                                        continue;
+                                    }
+                                    // Only the primary button drags rows; a secondary
+                                    // press opens the context menu and may slide
+                                    // onto one of its items.
+                                    if response.drag_started_by(egui::PointerButton::Primary)
+                                        && !self.start_marquee(
+                                            &response,
+                                            Some(marquee::file_grip(
+                                                ui, icon_rect, name_rect, &name, false,
+                                            )),
+                                        )
+                                        && let Some(payload) = self.drag_payload(&key, index)
+                                    {
+                                        response.dnd_set_drag_payload(payload);
+                                    }
+                                    // In the outline a file row hands a drop to its
+                                    // folder; the flat list has no visible folders.
+                                    let target = if self.view_mode == ViewMode::Outline {
+                                        Some(moving::row_drop_folder(&document, row))
+                                    } else {
+                                        moving::row_folder(&document, row).map(str::to_owned)
+                                    };
+                                    if let Some(target) = target
+                                        && self.drop_hovered(&response, &target)
+                                    {
+                                        if let Some(folder) = row.folder
+                                            && self.view_mode == ViewMode::Outline
+                                            && !self.outline_all_open()
+                                            && !self
+                                                .expanded_folders
+                                                .contains(&document.folders[folder])
+                                        {
+                                            spring_hover =
+                                                Some(document.folders[folder].to_owned());
+                                        }
+                                        if let Some(drop) = self.released_drop(&response, &target) {
+                                            dropped = Some(drop);
+                                        }
+                                        hovered_row = Some(response.rect);
+                                        drop_target = Some(target);
+                                    }
+                                    if self.entry_context_menu(&response, &document, &key, index) {
+                                        continue;
+                                    }
+                                    if disclosure_clicked && let Some(folder) = row.folder {
+                                        disclosed = Some(document.folders[folder].to_owned());
+                                        continue;
+                                    }
+                                    // A staged copy has no file of its own to open
+                                    // until it is saved; a double-click selects it.
+                                    let staged = matches!(key, RowKey::Staged(_));
+                                    if response.double_clicked() && !staged {
+                                        if let Some(folder) = row.folder {
+                                            entered = Some(document.folders[folder].to_owned());
+                                        } else if let Some(entry) =
+                                            entry.filter(|entry| !entry.is_directory)
+                                        {
+                                            opened = Some((index, entry.id));
+                                        }
+                                    } else if response.clicked() || response.double_clicked() {
+                                        clicked = Some((index, ui.input(|input| input.modifiers)));
+                                    }
                                 }
-                            }
-                        });
-                    ui.painter().set(background, table_stripes(ui, scrolling.inner_rect, content_origin_y, row_height));
-                    let list = scrolling.inner_rect;
-                    self.set_marquee_lane_viewport(list.intersect(ui.clip_rect()));
-                    // The empty space below the rows takes a drop into the
-                    // open folder.
-                    self.list_rect = Some(list);
-                    #[cfg(all(feature = "native-capture", target_os = "macos"))]
-                    {
-                        self.capture_outline_viewport = Some(list.intersect(ui.clip_rect()));
-                    }
-                    let rows_bottom = row_paths.last().map_or(list.top(), |(rect, _)| rect.bottom()).max(list.top());
-                    if rows_bottom < list.bottom() - 1.0 {
-                        let empty = egui::Rect::from_min_max(egui::pos2(list.left(), rows_bottom), list.max);
-                        let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::click_and_drag());
-                        self.start_marquee(&response, None);
-                        self.empty_area_context_menu(&response);
-                        let control_click = cfg!(target_os = "macos") && ui.input(|input| input.modifiers.ctrl);
-                        clicked_empty = !control_click
-                            && response.clicked_by(egui::PointerButton::Primary);
-                        let open = self.folder.clone().unwrap_or_default();
-                        if self.drop_hovered(&response, &open) {
-                            if let Some(drop) = self.released_drop(&response, &open) {
-                                dropped = Some(drop);
-                            }
-                            hovered_row = None;
-                            drop_target = Some(open);
-                        }
-                    }
-                    // Outline the destination: the folder row with its visible
-                    // rows, or the whole list for the open folder.
-                    if let Some(target) = &drop_target {
-                        let key = moving::folder_key(target);
-                        let open = moving::folder_key(self.folder.as_deref().unwrap_or_default());
-                        let group = if matches!(self.view_mode, ViewMode::List | ViewMode::FlatList) {
-                            hovered_row
-                        } else if key.is_empty() || key == open {
-                            None
-                        } else {
-                            row_paths.iter().filter(|(_, path)| path.starts_with(&key)).map(|(rect, _)| *rect).reduce(|a, b| a.union(b))
-                        };
-                        let outline = group.map_or(list, |rect| rect.intersect(list));
-                        ui.painter().rect_stroke(outline.shrink(1.0), 4, egui::Stroke::new(2.0, workspace_selection_color(ui)), egui::StrokeKind::Inside);
-                        #[cfg(feature = "native-capture")]
+                            },
+                        );
+                        ui.painter().set(
+                            background,
+                            table_stripes(ui, scrolling.inner_rect, content_origin_y, row_height),
+                        );
+                        let list = scrolling.inner_rect;
+                        self.set_marquee_lane_viewport(list.intersect(ui.clip_rect()));
+                        // The empty space below the rows takes a drop into the
+                        // open folder.
+                        self.list_rect = Some(list);
+                        #[cfg(all(feature = "native-capture", target_os = "macos"))]
                         {
-                            self.capture_drop_group = row_paths.iter().filter(|(rect, _)| outline.contains(rect.center())).map(|(_, path)| path.clone()).collect();
+                            self.capture_outline_viewport = Some(list.intersect(ui.clip_rect()));
                         }
-                    }
-                    let now = ui.input(|input| input.time);
-                    let step = moving::spring_step(self.spring.as_ref(), spring_hover.as_deref(), now);
-                    self.spring = step.next;
-                    if let Some(wait) = step.wait {
-                        ui.ctx().request_repaint_after_secs(wait as f32);
-                    }
-                    spring_open = step.open;
+                        let rows_bottom = row_paths
+                            .last()
+                            .map_or(list.top(), |(rect, _)| rect.bottom())
+                            .max(list.top());
+                        if rows_bottom < list.bottom() - 1.0 {
+                            let empty = egui::Rect::from_min_max(
+                                egui::pos2(list.left(), rows_bottom),
+                                list.max,
+                            );
+                            let response = ui.interact(
+                                empty,
+                                ui.scope_id().with("contents_empty_drop"),
+                                egui::Sense::click_and_drag(),
+                            );
+                            self.start_marquee(&response, None);
+                            self.empty_area_context_menu(&response);
+                            let control_click =
+                                cfg!(target_os = "macos") && ui.input(|input| input.modifiers.ctrl);
+                            clicked_empty =
+                                !control_click && response.clicked_by(egui::PointerButton::Primary);
+                            let open = self.folder.clone().unwrap_or_default();
+                            if self.drop_hovered(&response, &open) {
+                                if let Some(drop) = self.released_drop(&response, &open) {
+                                    dropped = Some(drop);
+                                }
+                                hovered_row = None;
+                                drop_target = Some(open);
+                            }
+                        }
+                        // Outline the destination: the folder row with its visible
+                        // rows, or the whole list for the open folder.
+                        if let Some(target) = &drop_target {
+                            let key = moving::folder_key(target);
+                            let open =
+                                moving::folder_key(self.folder.as_deref().unwrap_or_default());
+                            let group =
+                                if matches!(self.view_mode, ViewMode::List | ViewMode::FlatList) {
+                                    hovered_row
+                                } else if key.is_empty() || key == open {
+                                    None
+                                } else {
+                                    row_paths
+                                        .iter()
+                                        .filter(|(_, path)| path.starts_with(&key))
+                                        .map(|(rect, _)| *rect)
+                                        .reduce(|a, b| a.union(b))
+                                };
+                            let outline = group.map_or(list, |rect| rect.intersect(list));
+                            ui.painter().rect_stroke(
+                                outline.shrink(1.0),
+                                4,
+                                egui::Stroke::new(2.0, workspace_selection_color(ui)),
+                                egui::StrokeKind::Inside,
+                            );
+                            #[cfg(feature = "native-capture")]
+                            {
+                                self.capture_drop_group = row_paths
+                                    .iter()
+                                    .filter(|(rect, _)| outline.contains(rect.center()))
+                                    .map(|(_, path)| path.clone())
+                                    .collect();
+                            }
+                        }
+                        let now = ui.input(|input| input.time);
+                        let step =
+                            moving::spring_step(self.spring.as_ref(), spring_hover.as_deref(), now);
+                        self.spring = step.next;
+                        if let Some(wait) = step.wait {
+                            ui.ctx().request_repaint_after_secs(wait as f32);
+                        }
+                        spring_open = step.open;
+                    });
                 });
+                self.finish_marquee_frame(ui, &document);
+                if let Some(anchor) = columns_menu {
+                    self.open_context_menu(
+                        columns::menu(
+                            self.column_mask,
+                            self.auto_size_columns,
+                            self.applied_list_order.folders_first,
+                            self.can_change_folder_order(),
+                        ),
+                        anchor,
+                    );
+                }
+                if let Some(column) = sort_click {
+                    self.sort_archive_rows(column, ui.ctx());
+                }
+                if let Some((payload, folder)) = dropped {
+                    self.drop_payload(payload, folder, moving::copy_modifier(ui.ctx()), ui.ctx());
+                } else if let Some(folder) = spring_open {
+                    self.toggle_folder(folder, ui.ctx());
+                } else if let Some(folder) = entered {
+                    self.navigate(Some(folder), ui.ctx());
+                } else if let Some(folder) = disclosed {
+                    self.toggle_folder(folder, ui.ctx());
+                } else if let Some((index, entry)) = opened {
+                    if self.selected != Some(entry) || self.selection_count() != 1 {
+                        self.select_row(index, egui::Modifiers::NONE);
+                    }
+                    self.open_file(entry, ui.ctx());
+                } else if clicked_empty {
+                    self.dispatch_command(WorkspaceCommand::ClearSelection, ui.ctx());
+                } else if let Some((index, modifiers)) = clicked {
+                    let key = self.rows.get(index).map(|row| row_key(&document, *row));
+                    if self.end_inline_rename_elsewhere(ui.ctx()) {
+                        self.select_after_rename = key.map(|key| (key, modifiers));
+                    } else {
+                        self.select_row_for_browsing(index, modifiers, ui.ctx());
+                    }
+                }
             });
-            self.finish_marquee_frame(ui, &document);
-            if let Some(anchor) = columns_menu {
-                self.open_context_menu(columns::menu(
-                    self.column_mask, self.auto_size_columns, self.applied_list_order.folders_first,
-                    self.can_change_folder_order(),
-                ), anchor);
-            }
-            if let Some(column) = sort_click {
-                self.sort_archive_rows(column, ui.ctx());
-            }
-            if let Some((payload, folder)) = dropped {
-                self.drop_payload(payload, folder, moving::copy_modifier(ui.ctx()), ui.ctx());
-            } else if let Some(folder) = spring_open {
-                self.toggle_folder(folder, ui.ctx());
-            } else if let Some(folder) = entered {
-                self.navigate(Some(folder), ui.ctx());
-            } else if let Some(folder) = disclosed {
-                self.toggle_folder(folder, ui.ctx());
-            } else if let Some((index, entry)) = opened {
-                if self.selected != Some(entry) || self.selection_count() != 1 {
-                    self.select_row(index, egui::Modifiers::NONE);
-                }
-                self.open_file(entry, ui.ctx());
-            } else if clicked_empty {
-                self.dispatch_command(WorkspaceCommand::ClearSelection, ui.ctx());
-            } else if let Some((index, modifiers)) = clicked {
-                let key = self.rows.get(index).map(|row| row_key(&document, *row));
-                if self.end_inline_rename_elsewhere(ui.ctx()) {
-                    self.select_after_rename = key.map(|key| (key, modifiers));
-                } else {
-                    self.select_row_for_browsing(index, modifiers, ui.ctx());
-                }
-            }
-        });
     }
 
     fn uses_inspector_tabs(&self) -> bool {
@@ -11037,7 +11348,7 @@ fn view_status(rows: usize, entries: usize, searching: bool) -> String {
 
 fn row_key(document: &PreparedDocument, row: ViewRow) -> RowKey {
     match row.folder {
-        Some(folder) => RowKey::Folder(document.folders[folder].clone()),
+        Some(folder) => RowKey::Folder(document.folders[folder].to_owned()),
         None => {
             let index = row.entry.expect("prepared entry row");
             match document.staged_path(index) {
@@ -11057,7 +11368,7 @@ fn row_full_path(document: &PreparedDocument, row: ViewRow) -> String {
 
 fn row_display_name(document: &PreparedDocument, row: ViewRow, mode: ViewMode) -> String {
     let path = match row.folder {
-        Some(folder) => document.folders[folder].as_str(),
+        Some(folder) => &document.folders[folder],
         None => document
             .row_entry(row.entry.expect("prepared entry row"))
             .name
@@ -11161,20 +11472,20 @@ fn row_mark(document: &PreparedDocument, row: ViewRow, collapsed: bool) -> Optio
         }
     }
     let folder = &document.folders[row.folder?];
-    if document.edits.files().copied.contains_key(folder.as_str()) {
+    if document.edits.files().copied.contains_key(folder) {
         let source = copy_source(document, folder);
         return Some(RowMark {
             kind: MarkKind::Added,
             text: format!("Copy of {source}, written when you save"),
         });
     }
-    if document.edits.files().added.contains_key(folder.as_str()) {
+    if document.edits.files().added.contains_key(folder) {
         return Some(RowMark {
             kind: MarkKind::Added,
             text: "Added from disk, written when you save".into(),
         });
     }
-    if document.edits.new_folders().contains(folder.as_str()) {
+    if document.edits.new_folders().contains(folder) {
         return Some(RowMark {
             kind: MarkKind::Added,
             text: "New folder, written when you save".into(),
@@ -11347,6 +11658,19 @@ fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
         OpenPhase::Copying => format!("Copying the archive to a private file… {}", bytes()),
+    }
+}
+
+/// The status line of user-started work over the opened archive, such as
+/// "Exporting the listing… 1200 of 100001 entries".
+fn work_progress_status(action: &str, sample: &arcforge_core::archive::WorkProgress) -> String {
+    match sample.phase {
+        arcforge_core::archive::WorkPhase::Verifying => {
+            format!("{action}… verifying entry headers")
+        }
+        arcforge_core::archive::WorkPhase::Entries => {
+            format!("{action}… {} of {} entries", sample.done, sample.total)
+        }
     }
 }
 

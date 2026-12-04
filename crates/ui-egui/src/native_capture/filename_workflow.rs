@@ -494,7 +494,7 @@ impl ArchiveWorkspace {
             .iter()
             .position(|row| {
                 row.folder
-                    .is_some_and(|index| document.folders[index] == "Group/")
+                    .is_some_and(|index| &document.folders[index] == "Group/")
             })
             .ok_or("filename fixture does not show the Group folder")?;
         self.select_row(row, egui::Modifiers::NONE);

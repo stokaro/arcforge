@@ -2740,7 +2740,7 @@ fn validate_write_limits_state(value: &Value) -> Result<()> {
                 "Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.",
             )
                 && detail.contains(
-                    "Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, up to 100000 entries.",
+                    "Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries.",
                 )
                 && detail.contains("Applies to New Archive, Add and Replace, and Save.")
         })
@@ -4945,7 +4945,7 @@ mod tests {
             "archive_open": true,
             "zip_write_limits": {
                 "question": "ZIP Write Limits",
-                "detail": "Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.\n\nLarge Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, up to 100000 entries.\n\nApplies to New Archive, Add and Replace, and Save.",
+                "detail": "Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.\n\nLarge Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries.\n\nApplies to New Archive, Add and Replace, and Save.",
                 "details": null,
                 "actions": ["Use Large Archives"],
             },
