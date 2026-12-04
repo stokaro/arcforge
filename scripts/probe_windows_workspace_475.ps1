@@ -113,6 +113,18 @@ public static class WorkspaceReplay
         Send(window, input);
     }
 
+    public static void Click(IntPtr window, int x, int y)
+    {
+        Move(x, y);
+        var input = new Input { Type = 0, Data = new InputData {
+            Mouse = new MouseInput { Flags = 2 },
+        }};
+        Send(window, input);
+        Thread.Sleep(45);
+        input.Data.Mouse.Flags = 4;
+        Send(window, input);
+    }
+
     public static void Capture(IntPtr window, string output)
     {
         Rectangle frame = Frame(window);
@@ -157,7 +169,61 @@ function Read-VisibleControls([IntPtr]$Window) {
                 x = ($bounds.Left + $bounds.Width / 2 - $frame.Left) / $frame.Width
                 y = ($bounds.Top + $bounds.Height / 2 - $frame.Top) / $frame.Height
                 row = $info.ControlType -eq [System.Windows.Automation.ControlType]::DataItem
+                enabled = $info.IsEnabled
+                role = $info.ControlType.ProgrammaticName
             }
+        }
+    }
+}
+
+function Test-CompactCommands([IntPtr]$Window, [int]$ProcessId, [string]$Scene, [string]$Folder, $Case) {
+    $keys = @('files', 'open', 'addfiles', 'extract', 'savechanges', 'deleteselected', 'view', 'searcharchive', 'inspector')
+    $toolbar = @(Wait-For 'all nine default command-strip controls' {
+        $found = @(Read-VisibleControls $Window | Where-Object {
+            $_.key -in $keys -and $_.y -lt 0.18 -and $_.role -in @('ControlType.Button', 'ControlType.CheckBox')
+        })
+        if (@($found | ForEach-Object key | Sort-Object -Unique).Count -eq $keys.Count) { $found }
+    })
+    $Case.toolbar = @($toolbar | Select-Object name, enabled, role, x, y)
+    foreach ($control in $toolbar) {
+        $offAtStartup = $control.key -in @('addfiles', 'extract', 'savechanges', 'deleteselected', 'searcharchive')
+        if ($Scene -eq 'empty' -and $control.enabled -eq $offAtStartup) {
+            throw "Unexpected startup state for $($control.name)."
+        }
+    }
+
+    $menus = [ordered]@{
+        extract = @('Extract selected…', 'Extract all…')
+        view = @('Outline', 'Full paths', 'Flat list', 'Columns', 'Icons', 'Files pane', 'Info and preview')
+    }
+    $Case.native_menus = [ordered]@{}
+    foreach ($name in $menus.Keys) {
+        $control = $toolbar | Where-Object key -eq $name | Select-Object -First 1
+        if (-not $control.enabled) { continue }
+        $frame = [WorkspaceReplay]::Frame($Window)
+        [WorkspaceReplay]::Click($Window, [int]($frame.Left + $control.x * $frame.Width),
+            [int]($frame.Top + $control.y * $frame.Height))
+        try {
+            $captureScript = Join-Path $PSScriptRoot 'capture_windows_menu.ps1'
+            $popup = Join-Path $Folder "$name-menu.png"
+            $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $captureScript `
+                -AppProcessId $ProcessId -Output $popup
+            if ($LASTEXITCODE -ne 0) { throw "Could not capture ArcForge's $name menu: $output" }
+            $menu = $output | ConvertFrom-Json
+            $Case.native_menus[$name] = $menu
+            if (-not $menu.ownership_verified -or $menu.capture_mode -ne 'desktop-copy') {
+                throw "The $name menu was not an unobscured, ArcForge-owned native popup."
+            }
+            for ($index = 0; $index -lt $menus[$name].Count; $index++) {
+                $label = $menus[$name][$index]
+                $position = [Array]::IndexOf($menu.menu_items, $label)
+                $enabled = $Scene -eq 'archive' -or $label -in @('Files pane', 'Info and preview')
+                if ($position -lt 0 -or $menu.menu_items_enabled[$position] -ne $enabled) {
+                    throw "Unexpected $name menu state for $label."
+                }
+            }
+        } finally {
+            [WorkspaceReplay]::Key($Window, 0x1B)
         }
     }
 }
@@ -201,6 +267,7 @@ function Start-WorkspaceScene([string]$Appearance, [int]$Width, [int]$Height,
                 $names -contains 'openarchive' -and $names -contains 'newarchive'
             }
             [WorkspaceReplay]::Capture($window, (Join-Path $folder '01-empty-workspace.png'))
+            Test-CompactCommands $window $process.Id $Scene $folder $Case
             return
         }
         $photos = Wait-For 'the Photos outline row' {
@@ -241,6 +308,7 @@ function Start-WorkspaceScene([string]$Appearance, [int]$Width, [int]$Height,
             $Case.ratio_after_horizontal_input = @($trailing.x, $trailing.y)
             [WorkspaceReplay]::Capture($window, (Join-Path $folder '03-trailing-column.png'))
         }
+        Test-CompactCommands $window $process.Id $Scene $folder $Case
     } catch {
         if ($window -ne [IntPtr]::Zero -and [WorkspaceReplay]::GetForegroundWindow() -eq $window) {
             [WorkspaceReplay]::Capture($window, (Join-Path $folder 'failure.png'))
@@ -267,18 +335,15 @@ $report = [ordered]@{
 }
 $failed = $false
 foreach ($appearance in @('light', 'dark')) {
-    foreach ($width in @([int]$env:ARCFORGE_PROBE_WIDE_WIDTH, 900)) {
-        $height = if ($width -eq 900) { 660 } else { 780 }
-        foreach ($scene in @('empty', 'archive')) {
-            $case = [ordered]@{ status = 'failed' }
-            $report.cases["$appearance-$width-$scene"] = $case
-            try {
-                Start-WorkspaceScene $appearance $width $height $scene $fixture $case
-                $case.status = 'passed'
-            } catch {
-                $case.error = $_.Exception.Message
-                $failed = $true
-            }
+    foreach ($scene in @('empty', 'archive')) {
+        $case = [ordered]@{ status = 'failed' }
+        $report.cases["$appearance-900-$scene"] = $case
+        try {
+            Start-WorkspaceScene $appearance 900 660 $scene $fixture $case
+            $case.status = 'passed'
+        } catch {
+            $case.error = $_.Exception.Message
+            $failed = $true
         }
     }
 }

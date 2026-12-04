@@ -1,8 +1,8 @@
-name: Native workspace layout probe for issue 475
+name: Windows 11 compact commands probe
 
 on:
   push:
-    branches: [probe/windows-workspace-125]
+    branches: [probe/windows-compact-commands-475]
 
 permissions:
   actions: read
@@ -32,7 +32,7 @@ jobs:
           retention-days: 7
 
   windows:
-    if: github.ref_name == 'probe/windows-workspace-125'
+    if: github.ref_name == 'probe/windows-compact-commands-475'
     needs: fixture
     runs-on: windows-11-arm
     timeout-minutes: 15
@@ -41,7 +41,6 @@ jobs:
         shell: pwsh
     env:
       ARCFORGE_PROBE_DPI: '120'
-      ARCFORGE_PROBE_WIDE_WIDTH: '1200'
       TARGET: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -86,7 +85,7 @@ jobs:
             throw 'Windows did not apply 120 DPI to a new per-monitor window.'
           }
           Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }
-      - name: Replay the composed Windows 11 workspace at 120 DPI
+      - name: Replay the compact Windows 11 command strip and native menus at 120 DPI
         run: ./scripts/probe_windows_workspace_475_display.ps1
       - name: Restore the original Windows scale
         if: always()
