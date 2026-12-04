@@ -2427,3 +2427,22 @@ fn an_archive_cannot_write_a_folder_named_like_a_stage() {
         assert_eq!(report.files_written, 1, "{name}");
     }
 }
+
+/// A TAR goes through the same planning: a member named like a stage is
+/// refused before anything is written, as in a ZIP.
+#[test]
+fn a_tar_member_named_like_a_stage_is_refused() {
+    let stage = ".arcforge-extract-0123456789abcdef0123456789abcdef";
+    let payload = format!("{stage}/payload.part");
+    let fixture = Fixture::tar(&[(&payload, b"data the user wanted\n"), ("target", b"new")]);
+    assert_eq!(fixture.snapshot().capabilities().format.id, "tar-ustar");
+    let existing = fixture.existing("target", b"old");
+    let replace = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    let error = fixture.extract_with(&replace).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("staging")),
+        "{error:?}"
+    );
+    assert_eq!(fs::read(&existing).unwrap(), b"old");
+    assert!(!fixture.output().join(stage).exists());
+}

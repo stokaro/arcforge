@@ -287,6 +287,70 @@ fn the_session_folder_holds_stages_and_goes_with_the_operation() {
     assert_eq!(fs::read(folder.join("target")).unwrap(), contents);
 }
 
+/// A TAR replacement takes the same stage home as a ZIP one: none when no
+/// folder qualifies, so it is blocked, and otherwise a protected folder
+/// outside the shared destination.
+#[test]
+fn a_tar_replacement_takes_the_same_stage_home() {
+    let contents = b"replacement from a TAR";
+    let fixture = Fixture::tar(&[("target", contents)]);
+    assert_eq!(fixture.snapshot().capabilities().format.id, "tar-ustar");
+    let folder = destination(&fixture, 0o777);
+    {
+        let _homes = Homes::only(stage::Sources::default());
+        let preview = preview_extraction(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &folder,
+            &replace(false),
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(preview.blocked, 1);
+        assert!(
+            matches!(
+                preview.items[..],
+                [PreviewItem {
+                    action: OutputAction::Blocked {
+                        reason: BlockReason::StageUnavailable
+                    },
+                    ..
+                }]
+            ),
+            "{:?}",
+            preview.items
+        );
+        let result = extract_archive_with(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &folder,
+            &replace(false),
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::OutputConflicts { .. })),
+            "{result:?}"
+        );
+        assert_eq!(fs::read(folder.join("target")).unwrap(), OLD);
+    }
+    let _homes = Homes::only(stage::Sources {
+        session: true,
+        temporary: Some(std::env::temp_dir()),
+        ..stage::Sources::default()
+    });
+    let staged = RefCell::new(Vec::new());
+    replace_target(&fixture, &folder, || {
+        assert_eq!(stages(&folder), Vec::<String>::new());
+        staged.replace(session_stages_holding(contents));
+    });
+    assert_eq!(staged.borrow().len(), 1);
+    assert_eq!(fs::read(folder.join("target")).unwrap(), contents);
+    assert_eq!(stages(&folder), Vec::<String>::new());
+}
+
 /// A CLI that ends on Ctrl+C removes the private copies it lists before it
 /// ends its session. A stage in the session folder is listed with them, so
 /// it goes too and does not keep the session folder.

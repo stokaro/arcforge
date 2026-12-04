@@ -179,6 +179,14 @@ member, as `tar -x` leaves it, and the earlier members with that path are
 skipped with `superseded`. Selecting one copy extracts that copy. Names that
 differ only in case or Unicode normalization are still refused.
 
+Member paths and replacements follow the shared rules as well
+([preflight](zip-browser.md#preflight-and-destination),
+[staging](zip-browser.md#restoring-extraction-metadata)): a member named like
+one of ArcForge's extraction stages is refused before anything is written,
+and on macOS and Linux a replacement in a folder that other accounts can
+change is staged in a protected folder on the same mount, or blocked with
+`stage_unavailable` when there is none.
+
 ## Creating
 
 New Archive and `create --format tar|tar.gz|tar.xz|...` write files and
