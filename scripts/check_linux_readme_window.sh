@@ -36,7 +36,7 @@ xdotool mousemove "$x" "$y" click 1 mousemove 1500 270
 sleep 1
 import -window "$window" -frame -screen "$output/01-text-preview.png"
 tesseract "$output/01-text-preview.png" stdout 2>/dev/null > "$output/ocr.txt"
-rg 'workspace guide' "$output/ocr.txt"
+grep -Fq 'workspace guide' "$output/ocr.txt"
 rm "$output/selection-check.png"
 source /etc/os-release
 jq -n --arg platform "$PRETTY_NAME" --arg wm "$(dpkg-query -W -f='${Version}' xfwm4)" \

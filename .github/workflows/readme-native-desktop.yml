@@ -68,6 +68,8 @@ jobs:
       - name: Capture the visible macOS window with material behind the panes
         if: runner.os == 'macOS'
         run: |
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/capture-macos-window"
+          "$RUNNER_TEMP/capture-macos-window" --fit-desktop > "$OUTPUT/display.json"
           swiftc scripts/check_macos_readme_window.swift -o "$RUNNER_TEMP/check-macos-readme"
           "$RUNNER_TEMP/check-macos-readme" "$APP" "$OUTPUT"
       - name: Install an isolated Linux display and window manager

@@ -47,13 +47,16 @@ func recognized(_ url: URL) throws -> [VNRecognizedTextObservation] {
 func click(_ label: String, frame: CGRect, image: URL, region: String, disclosure: Bool = false) throws {
     try capture(image, region: region)
     let labels = try recognized(image)
-    guard let labelBox = labels.first(where: {
-        (0.18...0.61).contains($0.boundingBox.midX) && $0.boundingBox.midY >= 0.6
-            && $0.topCandidates(1).first?.string == label
-    })?.boundingBox else {
+    let candidates = labels.filter { (0.18...0.61).contains($0.boundingBox.midX) && $0.boundingBox.midY >= 0.6 }
+    let textBox = try candidates.lazy.compactMap { observation -> CGRect? in
+        guard let text = observation.topCandidates(1).first, text.string.hasSuffix(label),
+              let range = text.string.range(of: label, options: .backwards) else { return nil }
+        return try text.boundingBox(for: range)?.boundingBox
+    }.first
+    guard let labelBox = textBox else {
         throw CaptureFailure(description: "Cannot locate \(label) in the archive table: \(labels.compactMap { $0.topCandidates(1).first?.string })")
     }
-    let labelX = disclosure ? labelBox.minX * frame.width - 30 : labelBox.midX * frame.width
+    let labelX = disclosure ? labelBox.minX * frame.width - 32 : labelBox.midX * frame.width
     let point = CGPoint(x: frame.minX + labelX, y: frame.minY + (1 - labelBox.midY) * frame.height)
     for eventType in [CGEventType.leftMouseDown, .leftMouseUp] {
         let event = CGEvent(mouseEventSource: nil, mouseType: eventType, mouseCursorPosition: point, mouseButton: .left)
@@ -109,7 +112,7 @@ func captureWorkspace() throws {
         "platform": ProcessInfo.processInfo.operatingSystemVersionString, "appearance": "Light",
         "backing_scale": NSScreen.main?.backingScaleFactor ?? 1, "window_points": [width, height],
         "capture": "Composed display region, screencapture -x -R", "archive": "workspace-demo.zip",
-        "entry": "Documents/Guide.txt",
+        "entry": "Documents/Guide.txt", "reduce_transparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
     ]
     try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         .write(to: output.appendingPathComponent("capture.json"))
