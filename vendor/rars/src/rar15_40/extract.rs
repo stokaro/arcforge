@@ -417,6 +417,11 @@ pub fn extract_volumes_to<F>(
 where
     F: FnMut(&ExtractedEntryMeta) -> Result<Box<dyn Write>>,
 {
+    // The feed would find the same gap, but only once it reached it.
+    // Salvaging, a member split across it gets what decodes before it.
+    if !options.salvage {
+        crate::volume_order::check_set(volumes)?;
+    }
     let mut volumes = volumes.iter().cloned().map(Ok);
     let mut feed = VolumeFeed::complete(&mut volumes, options);
     crate::volume_extract::extract(&mut feed, options, &mut open, Links::Skip, None)

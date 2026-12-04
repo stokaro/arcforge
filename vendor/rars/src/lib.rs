@@ -2263,10 +2263,20 @@ pub(crate) fn extract_volumes_impl(
 
 /// The set's first volume, once the set is known not to be empty, mixed or out of order.
 pub(crate) fn check_volume_set(archives: &[Archive]) -> Result<&Archive> {
+    check_volumes(archives, true)
+}
+
+/// [`check_volume_set`], checking the order only when `order` is set.
+/// Salvaging, a member split across a missing volume still gets what decodes
+/// before the gap, as [`ArchiveReadOptions::with_salvage`] says, so the gap
+/// is found only when the volumes are read.
+fn check_volumes(archives: &[Archive], order: bool) -> Result<&Archive> {
     let Some(first) = archives.first() else {
         return Err(Error::InvalidHeader("volume set is empty"));
     };
-    volume_order::check_set(archives)?;
+    if order {
+        volume_order::check_set(archives)?;
+    }
     if archives
         .iter()
         .any(|archive| archive.family() != first.family())
@@ -2287,7 +2297,7 @@ pub(crate) fn extract_volume_set(
 ) -> Result<()> {
     let _cap = crate::parallel::ThreadCap::set(options.threads);
     options.check_cancelled()?;
-    let first = check_volume_set(archives)?;
+    let first = check_volumes(archives, !options.salvage)?;
     first.drivers().volumes(
         &mut archives[1..].iter().cloned().map(Ok),
         options,

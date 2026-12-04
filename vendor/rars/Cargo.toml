@@ -437,6 +437,10 @@ name = "volume_names"
 path = "tests/volume_names.rs"
 
 [[test]]
+name = "volume_set_order"
+path = "tests/volume_set_order.rs"
+
+[[test]]
 name = "volume_size_ceiling"
 path = "tests/volume_size_ceiling.rs"
 

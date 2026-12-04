@@ -113,8 +113,14 @@ pub(crate) trait PlacedVolume {
 impl PlacedVolume for crate::rar13::Archive {}
 
 impl PlacedVolume for crate::rar50::Archive {
+    /// The first volume of a set records no number; it is volume 0, so given
+    /// again later in a set it does not follow the one before.
     fn volume_number(&self) -> Option<VolumeNumber> {
-        self.main.volume_number.map(VolumeNumber::Absolute)
+        match self.main.volume_number {
+            Some(number) => Some(VolumeNumber::Absolute(number)),
+            None if self.main.is_volume() => Some(VolumeNumber::Absolute(0)),
+            None => None,
+        }
     }
 }
 
