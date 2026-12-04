@@ -1,4 +1,4 @@
-name: Windows native scaled typography probe
+name: Windows native text advance and smoothing probe
 
 on:
   push:
@@ -45,57 +45,61 @@ jobs:
           } else {
             throw 'A real scaled monitor was not established.'
           }
-      - name: Install the pinned Rust toolchain for the observed target
-        if: steps.scale.outputs.dpi != ''
-        run: |
-          rustup show active-toolchain
-          if ($LASTEXITCODE -ne 0) { throw 'The pinned Rust toolchain could not be installed.' }
-          rustup target add $env:TARGET
-          if ($LASTEXITCODE -ne 0) { throw 'The Windows target could not be installed.' }
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        if: steps.scale.outputs.dpi != ''
-        with:
-          key: ${{ env.TARGET }}
-      - name: Build the native capture application
-        if: steps.scale.outputs.dpi != ''
-        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
-      - name: Prepare the pinned software OpenGL driver
-        if: steps.scale.outputs.dpi != ''
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Compare rasterization candidates at the measured scale
+      - name: Measure native text advance and capture both smoothing modes
         if: steps.scale.outputs.dpi != ''
         env:
           EXPECTED_DPI: ${{ steps.scale.outputs.dpi }}
         run: |
-          $expected = [int]$env:EXPECTED_DPI
-          $base = Join-Path $env:RUNNER_TEMP 'native-type-scale'
-          $status = @()
-          foreach ($variant in 'baseline', 'unhinted', 'whole-pixel', 'unhinted-whole-pixel') {
-            $env:ARCFORGE_PROBE_TEXT_RASTER = $variant
-            $output = Join-Path $base $variant
-            cargo xtask type-capture --target $env:TARGET --directory $output
-            $comparisonExit = $LASTEXITCODE
-            $path = Join-Path $output 'desktop/comparison.json'
-            if (-not (Test-Path -LiteralPath $path)) {
-              throw "The $variant experiment did not produce both native captures."
-            }
-            $comparison = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
-            $themeFailures = @{}
-            foreach ($theme in 'light', 'dark') {
-              $result = $comparison.appearances.$theme
-              if ($result.native.report.dpi -ne $expected -or
-                  $result.arcforge.report.native_pixels_per_point -ne ($expected / 96.0)) {
-                throw "The $variant $theme comparison did not occur at $expected DPI."
-              }
-              $themeFailures[$theme] = $result.failure
-            }
-            if (($comparisonExit -eq 0) -ne (-not ($themeFailures.light -or $themeFailures.dark))) {
-              throw "The $variant exit status does not match the comparison report."
-            }
-            $status += [ordered]@{ variant = $variant; dpi = $expected; failure = $themeFailures }
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+              -not [Environment]::UserInteractive) {
+            throw 'Smoothing measurement requires a disposable interactive hosted runner.'
           }
-          $status | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $base 'variants.json')
-          exit 0
+          Add-Type -Namespace ArcForge.TypeProbe -Name Smoothing -MemberDefinition @'
+          [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+          static extern bool Read(uint action, uint uiParam, out uint value, uint flags);
+          [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+          static extern bool Write(uint action, uint uiParam, IntPtr value, uint flags);
+          public static uint GetType() {
+              if (!Read(0x200A, 0, out uint value, 0))
+                  throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+              return value;
+          }
+          public static bool Enabled() {
+              if (!Read(0x004A, 0, out uint value, 0))
+                  throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+              return value != 0;
+          }
+          public static void SetType(uint type) {
+              // Broadcast the session setting change without writing it to the profile.
+              if (!Write(0x200B, 0, new IntPtr(type), 2))
+                  throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+              if (GetType() != type)
+                  throw new InvalidOperationException("The font smoothing type did not change.");
+          }
+          '@
+          if (-not [ArcForge.TypeProbe.Smoothing]::Enabled()) { throw 'Font smoothing is disabled.' }
+          $original = [ArcForge.TypeProbe.Smoothing]::GetType()
+          $expected = [int]$env:EXPECTED_DPI
+          $out = Join-Path $env:RUNNER_TEMP 'native-type-scale'
+          try {
+            foreach ($mode in [ordered]@{ cleartype = 2; grayscale = 1 }.GetEnumerator()) {
+              [ArcForge.TypeProbe.Smoothing]::SetType($mode.Value)
+              foreach ($theme in 'light', 'dark') {
+                $prefix = Join-Path $out "$($mode.Key)-$theme"
+                $capture = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/native_list_windows.ps1 `
+                  -Output "$prefix.png" -Appearance $theme
+                if ($LASTEXITCODE -ne 0) { throw "Native capture failed: $capture" }
+                $report = $capture | ConvertFrom-Json
+                if ($report.dpi -ne $expected -or $report.font_smoothing.type -ne $mode.Value -or
+                    $report.label_layout_width_px -le 0) {
+                  throw 'The reference list did not match the measured DPI, smoothing type and advance.'
+                }
+                $capture | Set-Content -LiteralPath "$prefix.json"
+              }
+            }
+          } finally {
+            [ArcForge.TypeProbe.Smoothing]::SetType($original)
+          }
       - name: Upload the mode inventory and original typography comparisons
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -103,6 +107,3 @@ jobs:
           name: windows-native-type-scale-${{ matrix.target }}
           path: ${{ runner.temp }}/native-type-scale
           retention-days: 7
-      - name: Remove the capture driver
-        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup

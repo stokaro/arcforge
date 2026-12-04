@@ -138,6 +138,15 @@ public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint 
     $Bitmap.Dispose()
     $Dpi = [ArcForge.TypeCapture.Native]::GetDpiForWindow($List.Handle)
     $Font = $List.Font
+    # LVM_GETSTRINGWIDTHW uses the native control's current font.
+    $LabelText = [Runtime.InteropServices.Marshal]::StringToHGlobalUni($List.Items[0].Text)
+    try {
+        $LayoutWidth = [ArcForge.TypeCapture.Native]::SendMessage(
+            $List.Handle, 0x1057, [IntPtr]::Zero, $LabelText).ToInt32()
+    } finally {
+        [Runtime.InteropServices.Marshal]::FreeHGlobal($LabelText)
+    }
+    if ($LayoutWidth -le 0) { throw 'The Win32 list did not report a positive text advance.' }
     $Evidence = [ordered]@{
         status = 'captured'
         toolkit = 'Win32 ListView (SysListView32), report view'
@@ -145,6 +154,7 @@ public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint 
         theme = $Theme
         label = 'Documents'
         label_rect = @($Label.X, $Label.Y, $Label.Width, $Label.Height)
+        label_layout_width_px = $LayoutWidth
         scale = $Dpi / 96.0
         dpi = $Dpi
         font = [ordered]@{
