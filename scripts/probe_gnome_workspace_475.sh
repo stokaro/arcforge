@@ -45,10 +45,10 @@ gsettings set org.gnome.desktop.interface enable-animations false
 gsettings set org.gnome.mutter auto-maximize false
 gsettings set org.gnome.desktop.screensaver lock-enabled false
 gsettings set org.gnome.desktop.notifications show-banners false
-gnome-session --builtin --session=arcforge-test --disable-acceleration-check > "$output/gnome-session.log" 2>&1 &
+gnome-session --session=arcforge-test --disable-acceleration-check > "$output/gnome-session.log" 2>&1 &
 session=$!
 trap 'kill "$session" 2>/dev/null || true' EXIT
-timeout 45 bash -c 'until wayland-info > "$1" 2>&1; do sleep .2; done' bash "$output/wayland-info.txt"
+timeout 45 bash -c 'until wayland-info > "$1" 2>&1; do kill -0 "$2" || exit 1; sleep .2; done' bash "$output/wayland-info.txt" "$session"
 timeout 35 bash -c 'until gdbus call --session --timeout 2 --dest org.gnome.SessionManager --object-path /org/gnome/SessionManager --method org.gnome.SessionManager.IsSessionRunning 2>/dev/null | grep -q true; do sleep .2; done'
 xdotool mousemove 550 320 key Escape
 
