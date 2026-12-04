@@ -2738,7 +2738,13 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
         "56-new-archive-compression" => {
             review["question"] == "Compression Method"
                 && review["actions"]
-                    == json!(["Deflate…", "Store", "RAR Archive…", "Single-File Formats…"])
+                    == json!([
+                        "Deflate…",
+                        "Store",
+                        "RAR Archive…",
+                        "7z Archive…",
+                        "Single-File Formats…"
+                    ])
         }
         "57-new-archive-compatibility" => {
             review["question"] == "ZIP Compatibility"

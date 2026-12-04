@@ -1,7 +1,6 @@
 //! Keep the current solid block decoder alive between selected entries.
 
 use std::cell::{Cell, RefCell};
-use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
 
@@ -14,33 +13,34 @@ use super::super::{
     EntryAccess, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail,
     ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
-use super::{BlockLayout, BudgetReader, Method, Session, SourceStamp, invalid, kind, unsupported};
+use super::{
+    Binding, BlockLayout, BudgetReader, Method, Session, SourceStamp, invalid, kind, unsupported,
+};
 
 const CHUNK_BYTES: usize = 64 * 1024;
 
 impl Session {
     fn open_reader(
         &self,
+        binding: Binding<'_>,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<BudgetReader, ArchiveError> {
         cancel.check()?;
-        let file = File::open(&self.path).map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => ArchiveError::SourceChanged,
-            _ => error.into(),
-        })?;
+        let file = binding.open()?;
         if SourceStamp::read(&file)? != self.stamp
             || same_file::Handle::from_file(file.try_clone()?)? != self.identity
         {
             return Err(ArchiveError::SourceChanged);
         }
         let mut reader = BudgetReader::new(file, self.stamp.size, limits, cancel);
-        self.verify(&mut reader)?;
+        self.verify(&mut reader, binding)?;
         Ok(reader)
     }
 
     fn entries<'a>(
         &'a self,
+        binding: Binding<'a>,
         limits: &StreamLimits,
         read_limits: &ArchiveLimits,
         packed_limit: u64,
@@ -48,8 +48,13 @@ impl Session {
     ) -> Result<Entries<'a>, ArchiveError> {
         Ok(Entries {
             session: self,
+            binding,
             input: SharedInput {
-                reader: Rc::new(RefCell::new(self.open_reader(read_limits, cancel)?)),
+                reader: Rc::new(RefCell::new(self.open_reader(
+                    binding,
+                    read_limits,
+                    cancel,
+                )?)),
                 remaining: Rc::new(Cell::new(packed_limit)),
             },
             cursor: None,
@@ -59,6 +64,25 @@ impl Session {
             failure: None,
             damaged_block: None,
         })
+    }
+    pub(super) fn stream_for<'a>(
+        &'a self,
+        binding: Binding<'a>,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        let read_limits = ArchiveLimits {
+            max_read_bytes: limits.max_read_bytes,
+            operation_timeout: limits.operation_timeout,
+            ..self.limits.clone()
+        };
+        Ok(Box::new(self.entries(
+            binding,
+            limits,
+            &read_limits,
+            limits.max_read_bytes,
+            cancel,
+        )?))
     }
 }
 
@@ -108,7 +132,8 @@ impl ArchiveSession for Session {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
-        self.open_reader(limits, cancel).map(drop)
+        self.open_reader(Binding::Archive(&self.path), limits, cancel)
+            .map(drop)
     }
 
     fn preview(
@@ -128,6 +153,7 @@ impl ArchiveSession for Session {
             operation_timeout: limits.operation_timeout,
         };
         let mut entries = self.entries(
+            Binding::Archive(&self.path),
             &preview_limits,
             limits,
             limits.max_preview_compressed_bytes,
@@ -152,17 +178,7 @@ impl ArchiveSession for Session {
         limits: &StreamLimits,
         cancel: &CancellationToken,
     ) -> Result<ArchiveStream<'a>, ArchiveError> {
-        let read_limits = ArchiveLimits {
-            max_read_bytes: limits.max_read_bytes,
-            operation_timeout: limits.operation_timeout,
-            ..self.limits.clone()
-        };
-        Ok(Box::new(self.entries(
-            limits,
-            &read_limits,
-            limits.max_read_bytes,
-            cancel,
-        )?))
+        self.stream_for(Binding::Archive(&self.path), limits, cancel)
     }
 }
 
@@ -279,6 +295,7 @@ impl Cursor {
 
 struct Entries<'a> {
     session: &'a Session,
+    binding: Binding<'a>,
     input: SharedInput,
     cursor: Option<Cursor>,
     limits: StreamLimits,
@@ -512,7 +529,8 @@ impl EntryStream for Entries<'_> {
     fn finish(mut self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
         self.check()?;
         self.cursor = None;
-        self.session.verify(&mut self.input.reader.borrow_mut())?;
+        self.session
+            .verify(&mut self.input.reader.borrow_mut(), self.binding)?;
         Ok(self.totals())
     }
 }
