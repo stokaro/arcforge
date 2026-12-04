@@ -27,8 +27,6 @@ use super::source::split::{SplitName, open_split};
 use super::source::{FileKey, ReadSource, SidecarPolicy, TraversalBudget, TraversalLimits};
 use super::{ArchiveError, CancellationToken};
 
-/// The most parts a split has: four-digit part numbers.
-const MOST_PARTS: u64 = 9_999;
 const CHUNK: usize = 1 << 20;
 
 /// Bytes done of bytes to do, in the phase reported.
@@ -131,7 +129,8 @@ fn read_back(
 }
 
 /// Split `input` into parts of `part_size` bytes named `base.001`,
-/// `base.002` and on (`base.0001` on past 999 parts), beside `base`.
+/// `base.002` and on, beside `base`. As 7-Zip names them, `base.1000`
+/// follows `base.999`; the part count has no limit.
 pub fn split_file(
     input: &Path,
     base: &Path,
@@ -161,16 +160,10 @@ pub fn split_file(
             "an empty file has nothing to split".into(),
         ));
     }
-    if count > MOST_PARTS {
-        return Err(ArchiveError::Unsupported(format!(
-            "{count} parts is more than the {MOST_PARTS} that four-digit part numbers name; choose a larger part size"
-        )));
-    }
-    let width = if count > 999 { 4 } else { 3 };
     let names: Vec<PathBuf> = (1..=count)
         .map(|index| {
             let mut name = base.as_os_str().to_owned();
-            name.push(format!(".{index:0width$}"));
+            name.push(format!(".{index:03}"));
             PathBuf::from(name)
         })
         .collect();

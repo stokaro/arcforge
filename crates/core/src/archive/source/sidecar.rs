@@ -319,6 +319,32 @@ impl SidecarResolver {
         &self.policy
     }
 
+    /// The names of the files in the policy's folders, and the names the
+    /// user chose files for: to tell a set that ends from one with a part
+    /// missing in the middle. A folder that cannot be read lists nothing.
+    pub fn names(&self, budget: &TraversalBudget) -> Result<Vec<OsString>, ArchiveError> {
+        let mut names: Vec<OsString> = self
+            .policy
+            .approved
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
+        for dir in self.roots.iter().filter_map(|(_, dir)| dir.as_ref().ok()) {
+            let Ok(entries) = dir.entries() else {
+                continue;
+            };
+            for (count, entry) in entries.enumerate() {
+                if count % 4096 == 0 {
+                    budget.check()?;
+                }
+                if let Ok(entry) = entry {
+                    names.push(entry.file_name());
+                }
+            }
+        }
+        Ok(names)
+    }
+
     /// Resolve `request` under the policy. Missing files fail with
     /// `MissingSidecar` naming the folders looked in; refused ones with
     /// `SidecarDenied`, saying whether choosing the file would do.

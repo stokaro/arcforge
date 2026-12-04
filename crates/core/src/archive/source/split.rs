@@ -8,7 +8,8 @@
 //! archive they hold. A split records neither its part count nor its
 //! parts' lengths, so the set ends at the first missing number, every part
 //! but the last must be as long as the first, and the last no longer. A
-//! part missing in the middle is named when a later one exists. Joined
+//! part missing in the middle is named when any later part of the split is
+//! in the folder or was chosen. Joined
 //! bytes are only read: a split that is damaged is never "repaired", and a
 //! native multi-volume format (RAR, split ZIP) is not one of these.
 
@@ -23,42 +24,66 @@ use super::{
     TraversalBudget,
 };
 
-/// The digits a split part's number has: `.001` as splitters and 7-Zip
-/// write it, or `.0001`. A longer run of digits, such as a date, is not a
-/// part number.
+/// The fewest digits a split part's number has: `.001`, as splitters and
+/// 7-Zip write it. 7-Zip goes on past `.999` with `.1000`, and some
+/// splitters start at `.0001`, so a number may have any count from three.
 const MIN_DIGITS: usize = 3;
-const MAX_DIGITS: usize = 4;
 
 /// What a part's file name says: the joined file's name and the number.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SplitName {
     /// The joined file's name, such as `name.zip`, as raw bytes.
     joined: Vec<u8>,
-    /// The digit count of the number, which every part shares.
+    /// The digit count part 1's number has, which numbers below 10 to that
+    /// power keep with leading zeros.
     width: usize,
+    /// The digit count of this part's number, as it is named.
+    digits: usize,
     /// The part's number, from 1.
     pub index: u64,
 }
 
 impl SplitName {
-    /// `name.zip.003` is part 3 of `name.zip`. The number has three or four
-    /// digits, as splitters write it, and is at least 1.
+    /// `name.zip.003` is part 3 of `name.zip`. The number has three digits
+    /// or more and is at least 1.
     pub fn parse(path: &Path) -> Option<Self> {
         let name = path.file_name()?.as_encoded_bytes();
         let dot = name.iter().rposition(|&byte| byte == b'.')?;
         let (joined, digits) = (&name[..dot], &name[dot + 1..]);
-        if joined.is_empty()
-            || !(MIN_DIGITS..=MAX_DIGITS).contains(&digits.len())
-            || !digits.iter().all(u8::is_ascii_digit)
+        if joined.is_empty() || digits.len() < MIN_DIGITS || !digits.iter().all(u8::is_ascii_digit)
         {
             return None;
         }
         let index = std::str::from_utf8(digits).ok()?.parse::<u64>().ok()?;
         (index >= 1).then(|| Self {
             joined: joined.to_vec(),
-            width: digits.len(),
+            width: if digits[0] == b'0' {
+                digits.len()
+            } else {
+                MIN_DIGITS
+            },
+            digits: digits.len(),
             index,
         })
+    }
+
+    /// The digit counts part 1's number may have, narrowest first. A number
+    /// with a leading zero has the split's; one without may have outgrown
+    /// a narrower part 1, as 7-Zip's `.1000` follows `.999`.
+    fn widths(&self) -> std::ops::RangeInclusive<usize> {
+        if self.width == self.digits {
+            self.width..=self.width
+        } else {
+            MIN_DIGITS..=self.digits
+        }
+    }
+
+    /// The same part, in a split whose part 1 has `width` digits.
+    fn with_width(&self, width: usize) -> Self {
+        Self {
+            width,
+            ..self.clone()
+        }
     }
 
     /// The file name of part `index` of the same split.
@@ -109,7 +134,7 @@ pub(in crate::archive) fn open_split(
     let file = std::fs::File::open(selected)?;
     let key = FileKey::of(&file)?;
     let mut chain = vec![key];
-    let resolve = |index: u64, chain: &[FileKey]| {
+    let resolve = |name: &SplitName, index: u64, chain: &[FileKey]| {
         parts.resolve(
             SidecarKind::Volume { index: index - 1 },
             SidecarReference::Derived(name.part(index)),
@@ -117,8 +142,35 @@ pub(in crate::archive) fn open_split(
             budget,
         )
     };
-    for index in 1..name.index {
-        let part = resolve(index, &chain)?;
+    // Part 1 says how many digits the split's numbers have, when the
+    // selected part's number does not.
+    let mut name = name.clone();
+    if name.index > 1 {
+        let mut missing = None;
+        let mut found = None;
+        for width in name.widths() {
+            let candidate = name.with_width(width);
+            match resolve(&candidate, 1, &chain) {
+                Ok(part) => {
+                    chain.push(part.key());
+                    found = Some(candidate);
+                    break;
+                }
+                Err(error @ ArchiveError::MissingSidecar { .. }) => {
+                    missing.get_or_insert(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        name = match (found, missing) {
+            (Some(found), _) => found,
+            (None, Some(missing)) => return Err(missing),
+            (None, None) => unreachable!("a split has at least one width"),
+        };
+    }
+    for index in 2..name.index {
+        budget.check()?;
+        let part = resolve(&name, index, &chain)?;
         chain.push(part.key());
     }
     parts.push_selected(selected, file)?;
@@ -126,11 +178,11 @@ pub(in crate::archive) fn open_split(
     loop {
         budget.check()?;
         index += 1;
-        match resolve(index, &chain) {
+        match resolve(&name, index, &chain) {
             Ok(part) => chain.push(part.key()),
             Err(missing @ ArchiveError::MissingSidecar { .. }) => {
                 // The end, unless a later part shows a gap.
-                if resolve(index + 1, &chain).is_ok() {
+                if later_part(&parts, &name, index, budget)? {
                     return Err(missing);
                 }
                 break;
@@ -138,8 +190,23 @@ pub(in crate::archive) fn open_split(
             Err(error) => return Err(error),
         }
     }
-    check_lengths(&parts, name)?;
+    check_lengths(&parts, &name)?;
     JoinedSource::new(parts)
+}
+
+/// Whether a part of the split `name` after the missing part `missing` is
+/// in the folders looked in, or was chosen.
+fn later_part(
+    parts: &Parts,
+    name: &SplitName,
+    missing: u64,
+    budget: &TraversalBudget,
+) -> Result<bool, ArchiveError> {
+    Ok(parts.resolver().names(budget)?.iter().any(|found| {
+        SplitName::parse(Path::new(found)).is_some_and(|other| {
+            other.joined == name.joined && other.index > missing && name.part(other.index) == *found
+        })
+    }))
 }
 
 /// Every part but the last as long as the first, and the last no longer
@@ -186,16 +253,31 @@ mod tests {
             SplitName::parse(Path::new("disk.0001")).unwrap().part(2),
             "disk.0002"
         );
-        for name in [
-            "a.zip",
-            "a.01",
-            "a.000",
-            ".001",
-            "a.0x1",
-            "a.r00",
-            "a.20241201",
-        ] {
+        for name in ["a.zip", "a.01", "a.000", ".001", "a.0x1", "a.r00"] {
             assert_eq!(SplitName::parse(Path::new(name)), None, "{name}");
         }
+    }
+
+    /// 7-Zip numbers parts `.001` to `.999`, then `.1000` on; other
+    /// splitters start at `.0001`. A number without a leading zero may be
+    /// either.
+    #[test]
+    fn part_numbers_widen_past_their_width() {
+        let wide = SplitName::parse(Path::new("Backup.zip.1000")).unwrap();
+        assert_eq!(wide.index, 1000);
+        assert_eq!(wide.widths(), 3..=4);
+        let seven = wide.with_width(3);
+        assert_eq!(seven.part(1), "Backup.zip.001");
+        assert_eq!(seven.part(999), "Backup.zip.999");
+        assert_eq!(seven.part(1001), "Backup.zip.1001");
+        assert_eq!(seven.part(123_456), "Backup.zip.123456");
+        assert_eq!(wide.with_width(4).part(1), "Backup.zip.0001");
+        let padded = SplitName::parse(Path::new("disk.00042")).unwrap();
+        assert_eq!(padded.widths(), 5..=5);
+        assert_eq!(padded.part(1), "disk.00001");
+        assert_eq!(
+            SplitName::parse(Path::new("a.002")).unwrap().widths(),
+            3..=3
+        );
     }
 }

@@ -708,13 +708,16 @@ RAR 4 sets are not written encrypted.
 
 A numbered byte split (`name.zip.001`, `name.7z.001`, `name.001`), as file
 splitters and 7-Zip's volumes write it, opens from any part as the archive
-its parts make. Its parts are found as volumes are. A split records neither
-its part count nor its part lengths, so it ends at the first missing number;
-a gap before a later part is named, and every part but the last must be as
+its parts make. Its parts are found as volumes are. A part number has three
+digits or more: 7-Zip follows `.999` with `.1000`, and some splitters start
+at `.0001`, so a number without a leading zero is tried with each width part
+1 may have. A split records neither its part count nor its part lengths, so
+it ends at the first missing number; a missing part is named when any later
+part of the split is in the folder, and every part but the last must be as
 long as the first. A split of more than one part is copied into a private
 temporary file before its archive is opened. `arcforge-cli split FILE
---part-size SIZE` and `arcforge-cli join PART --output FILE` write parts or a
-joined file through a stage, checking every length and the SHA-256 before
+--part-size SIZE` and `arcforge-cli join PART --output FILE` write parts
+(`.001` on, with no limit on their count) or a joined file through a stage, checking every length and the SHA-256 before
 any output appears. Joining is not repair. A split ZIP (`name.z01` …
 `name.zip`) stays unavailable, and ZIP64 or concatenated archives are never
 taken for one.

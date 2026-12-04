@@ -91,6 +91,96 @@ fn a_missing_part_is_named() {
     }
 }
 
+/// Split rars's fixture into parts of `size` bytes named `Notes.rar.001`
+/// on, and return them.
+fn parts_of(scratch: &Scratch, size: u64) -> Vec<PathBuf> {
+    let input = scratch.0.join("input.rar");
+    fs::copy(fixture(SOURCE), &input).unwrap();
+    let report = split_file(
+        &input,
+        &scratch.0.join("Notes.rar"),
+        size,
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .expect("split the fixture");
+    fs::remove_file(&input).unwrap();
+    report.written.iter().map(PathBuf::from).collect()
+}
+
+/// Two parts missing together are a gap too, not the end of the split,
+/// whichever part is opened (#84).
+#[test]
+fn several_missing_parts_in_a_row_are_a_gap() {
+    let scratch = Scratch::new();
+    let length = fs::metadata(fixture(SOURCE)).unwrap().len();
+    let parts = parts_of(&scratch, length.div_ceil(7));
+    assert_eq!(parts.len(), 7);
+    for gone in &parts[3..6] {
+        fs::remove_file(gone).unwrap();
+    }
+    for opened in [&parts[0], &parts[2], &parts[6]] {
+        match open(opened) {
+            Err(ArchiveError::MissingSidecar { reference, .. }) => {
+                assert_eq!(reference, "Notes.rar.004", "{}", opened.display());
+            }
+            other => panic!("{}: {other:?}", opened.display()),
+        }
+    }
+}
+
+/// Past part 999 the numbers widen, as 7-Zip writes them: `.999`, then
+/// `.1000`. Such a split is written, opened from any part and joined, and
+/// a split numbered from `.0001` opens too (#84).
+#[test]
+fn part_numbers_past_999_widen_as_7_zip_writes_them() {
+    let scratch = Scratch::new();
+    let length = fs::metadata(fixture(SOURCE)).unwrap().len();
+    let parts = parts_of(&scratch, length.div_ceil(1_002));
+    assert!(parts.len() > 1_000, "{}", parts.len());
+    let name = |index: usize| {
+        parts[index]
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    };
+    assert_eq!(name(0), "Notes.rar.001");
+    assert_eq!(name(998), "Notes.rar.999");
+    assert_eq!(name(999), "Notes.rar.1000");
+    let expected = entry_names(&parts[0]);
+    for opened in [&parts[1], &parts[999], parts.last().unwrap()] {
+        assert_eq!(entry_names(opened), expected, "{}", opened.display());
+    }
+    let joined = scratch.0.join("joined.rar");
+    join_parts(
+        &parts[1_000],
+        &joined,
+        None,
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read(&joined).unwrap(),
+        fs::read(fixture(SOURCE)).unwrap()
+    );
+
+    // The same parts numbered from `.0001`.
+    let other = Scratch::new();
+    let renamed: Vec<PathBuf> = (1..=parts.len())
+        .zip(&parts)
+        .map(|(index, part)| {
+            let to = other.0.join(format!("Notes.rar.{index:04}"));
+            fs::copy(part, &to).unwrap();
+            to
+        })
+        .collect();
+    for opened in [&renamed[1], &renamed[999], renamed.last().unwrap()] {
+        assert_eq!(entry_names(opened), expected, "{}", opened.display());
+    }
+}
+
 #[test]
 fn a_cut_swapped_or_duplicated_part_does_not_open() {
     let scratch = Scratch::new();
