@@ -893,6 +893,10 @@ fn spool_window(
     let mut cursor = SourceCursor::new(Arc::clone(&slice), budget);
     let _memory = budget.reserve_memory(super::READ_CHUNK as u64)?;
     std::io::copy(&mut cursor, &mut writer)?;
+    // A file replaced while it was copied, such as a part of a split
+    // renamed over, still read as it was through the handle; the copy is
+    // of a file that is no longer there, so it is dropped, and removed.
+    source.check_unchanged()?;
     let spool = writer.finish(slice.identity().clone(), Some(Arc::clone(source)))?;
     Ok(Arc::new(spool))
 }

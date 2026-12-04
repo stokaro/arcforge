@@ -776,3 +776,150 @@ fn a_chosen_part_wins_over_a_wrong_file_beside_and_a_wrong_choice_is_refused() {
         other => panic!("{other:?}"),
     }
 }
+
+/// How a part is put out of step with what was resolved: another file
+/// renamed over its name, or new bytes written into it in place, keeping
+/// its length.
+#[derive(Clone, Copy, Debug)]
+enum Replacement {
+    RenamedOver,
+    RewrittenInPlace,
+}
+
+impl Replacement {
+    /// Replace `part`, or say why it could not be: Windows may refuse to
+    /// write a file another handle reads, which keeps it as it was.
+    fn apply(self, part: &Path) -> bool {
+        use std::io::Write as _;
+        let mut bytes = fs::read(part).unwrap();
+        for byte in &mut bytes[..16] {
+            *byte ^= 0x5a;
+        }
+        match self {
+            Self::RenamedOver => {
+                let other = part.with_extension("replacement");
+                fs::write(&other, &bytes).unwrap();
+                match fs::rename(&other, part) {
+                    Ok(()) => true,
+                    Err(_) if cfg!(windows) => {
+                        fs::remove_file(&other).unwrap();
+                        false
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            Self::RewrittenInPlace => match fs::OpenOptions::new().write(true).open(part) {
+                Ok(mut file) => {
+                    file.write_all(&bytes[..16]).unwrap();
+                    file.sync_all().unwrap();
+                    true
+                }
+                Err(_) if cfg!(windows) => false,
+                Err(error) => panic!("{error}"),
+            },
+        }
+    }
+}
+
+/// A part replaced while the open copies the parts into its private file
+/// fails the open with `SourceChanged`, and the copy is removed: the
+/// archive never opens from a mix of two files (#84).
+#[test]
+fn a_part_replaced_while_the_open_copies_the_split_opens_nothing() {
+    use super::super::{
+        ArchiveLimits, FilenamePolicy, OpenPhase, OpenProgressSink, builtin_registry,
+        temporary::process_session,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    for replacement in [Replacement::RenamedOver, Replacement::RewrittenInPlace] {
+        let scratch = Scratch::new();
+        // A name of its own, to find the open's copy among the session's.
+        let base = format!("Copied-{}-{replacement:?}.rar", std::process::id());
+        let parts = three_parts(&scratch, &base);
+        let session = process_session().unwrap();
+        let copy: Arc<Mutex<Option<PathBuf>>> = Arc::default();
+        let replaced = Arc::new(AtomicBool::new(false));
+        let sink = {
+            let (copy, replaced) = (Arc::clone(&copy), Arc::clone(&replaced));
+            let (second, root, base) = (parts[1].clone(), session.path().to_owned(), base.clone());
+            OpenProgressSink::new(move |sample| {
+                if sample.phase != OpenPhase::Copying {
+                    return;
+                }
+                let mut copy = copy.lock().unwrap();
+                if copy.is_none() {
+                    *copy = fs::read_dir(&root)
+                        .unwrap()
+                        .filter_map(|folder| Some(folder.ok()?.path().join(&base)))
+                        .find(|file| file.exists());
+                    replaced.store(replacement.apply(&second), Ordering::SeqCst);
+                }
+            })
+        };
+        let opened = builtin_registry().open_with_progress(
+            &parts[0],
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            &CancellationToken::new(),
+            None,
+            &sink,
+        );
+        let copy = copy.lock().unwrap().clone().expect("the open made a copy");
+        if replaced.load(Ordering::SeqCst) {
+            assert_eq!(
+                opened.map(|snapshot| snapshot.entries.len()).unwrap_err(),
+                ArchiveError::SourceChanged,
+                "{replacement:?}"
+            );
+            assert!(!copy.exists(), "{replacement:?}: {}", copy.display());
+        } else {
+            assert!(opened.is_ok(), "{replacement:?}");
+        }
+    }
+}
+
+/// A part replaced while `join` reads it fails the join with
+/// `SourceChanged`, and neither the joined file nor its stage is left
+/// (#84).
+#[test]
+fn a_part_replaced_while_it_is_joined_writes_nothing() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for replacement in [Replacement::RenamedOver, Replacement::RewrittenInPlace] {
+        let scratch = Scratch::new();
+        let parts = three_parts(&scratch, "Notes.rar");
+        let joined = scratch.0.join("Joined.rar");
+        let started = Arc::new(AtomicBool::new(false));
+        let replaced = Arc::new(AtomicBool::new(false));
+        let sink = {
+            let (started, replaced) = (Arc::clone(&started), Arc::clone(&replaced));
+            let second = parts[1].clone();
+            WorkProgressSink::new(move |_| {
+                if !started.swap(true, Ordering::SeqCst) {
+                    replaced.store(replacement.apply(&second), Ordering::SeqCst);
+                }
+            })
+        };
+        let result = join_parts(&parts[0], &joined, None, &CancellationToken::new(), &sink);
+        if !replaced.load(Ordering::SeqCst) {
+            assert!(result.is_ok(), "{replacement:?}");
+            continue;
+        }
+        assert_eq!(
+            result.unwrap_err(),
+            ArchiveError::SourceChanged,
+            "{replacement:?}"
+        );
+        let mut left: Vec<_> = fs::read_dir(&scratch.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            ["Notes.rar.001", "Notes.rar.002", "Notes.rar.003"],
+            "{replacement:?}"
+        );
+    }
+}

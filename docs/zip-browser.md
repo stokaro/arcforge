@@ -748,7 +748,9 @@ default read and time limits do not hold it. Limits a script sets with
 `--max-read-bytes` or `--time-limit-seconds` do, since the command's one
 budget covers everything it reads. Either way what the open read counts the
 copy, so the operation after it gets what is left. The copy is listed with
-the private copies, so an interrupted CLI removes it. An archive joined from several parts
+the private copies, so an interrupted CLI removes it. A part renamed over
+or rewritten while it is copied fails the open as a changed file, and the
+copy is removed; `join` does the same with its stage. An archive joined from several parts
 saves only as a new file: Save As writes the whole archive, and Save, which
 would write one file over the first part, is turned off with that reason. `arcforge-cli split FILE
 --part-size SIZE` and `arcforge-cli join PART --output FILE` write parts
