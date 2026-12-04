@@ -108,6 +108,7 @@ try {
     $report.scene_panes = $scene.pane_widths_points
     if ($scene.pixel_dimensions[0] -ne 1280 -or $scene.pixels_per_point -ne 1 -or
         $scene.pane_widths_points[0] -le 0 -or $scene.pane_widths_points[2] -le 0 -or
+        $scene.selected_entry_name -ne 'Photos/Color-study.png' -or $scene.window_title.StartsWith('*') -or
         $scene.preview_image_size[0] -ne 960 -or $scene.preview_image_size[1] -ne 640 -or
         -not (Test-Path -LiteralPath (Join-Path $capture '02-image-preview-native-window.png'))) {
         throw 'The capture did not establish a composed 1280-point window with both panes open.'

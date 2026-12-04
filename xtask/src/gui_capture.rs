@@ -19,6 +19,7 @@ mod outline_scroll;
 pub(crate) mod type_capture;
 
 const SCENES: &[(&str, Option<&str>)] = &[
+    ("02-image-preview", Some("Photos/Color-study.png")),
     ("01-text-preview", Some("Documents/Guide.txt")),
     ("61-compact-toolbar", Some("Documents/Guide.txt")),
     ("62-zoomed-workspace", Some("Documents/Guide.txt")),
@@ -32,7 +33,6 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("12-rename-editor", None),
     ("13-staged-rename", None),
     ("10-open-in-default-app", Some("Documents/Handbook.txt")),
-    ("02-image-preview", Some("Photos/Color-study.png")),
     ("05-staged-delete", None),
     ("06-discard-prompt", None),
     #[cfg(target_os = "macos")]
