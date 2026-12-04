@@ -1111,6 +1111,14 @@ pub(super) fn validate_portable_path(
     Ok(())
 }
 
+/// Whether `name` is one ArcForge keeps for its extraction stages: a stage
+/// folder's, or a Windows replacement's with `.part`. A later extraction
+/// removes a folder with such a name that looks like a stage a crash left,
+/// so no file ArcForge writes takes one.
+pub(in crate::archive) fn reserved_stage_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str().is_some_and(stage::reserved_name)
+}
+
 pub(in crate::archive) fn reserved_device_name(component: &str) -> bool {
     let base = component
         .split('.')

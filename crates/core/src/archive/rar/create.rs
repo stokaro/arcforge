@@ -314,6 +314,7 @@ pub(in crate::archive) fn new_rar_destination(
     if options.volume_size.is_some() {
         check_volume_names(&target, options.version)?;
     } else {
+        target.refuse_stage_name(&target.leaf)?;
         check_zip_destination(&target)?;
     }
     Ok(target)
@@ -342,6 +343,16 @@ fn check_volume_names(target: &DestinationParent, version: RarVersion) -> Result
         Vec::new()
     };
     let first = volume_name::for_writing(&target.path, naming, 0, 10).ok_or_else(no_name)?;
+    // No volume takes a name ArcForge keeps for its extraction stages. The
+    // numbering gives each an extension a stage's name lacks, so this holds
+    // the rule should the naming change.
+    for name in old
+        .iter()
+        .map(std::ffi::OsString::as_os_str)
+        .chain(first.file_name())
+    {
+        target.refuse_stage_name(name)?;
+    }
     let ours = volume_name::parse(&first);
     if naming != VolumeNaming::Old && ours.is_none() {
         return Err(no_name());

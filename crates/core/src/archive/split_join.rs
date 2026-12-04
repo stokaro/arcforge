@@ -167,11 +167,17 @@ pub fn split_file(
         })
         .collect();
     let target = DestinationParent::open_file(&names[0], "choose where the parts go")?;
-    free_space::check_needed(free_space::volume_space(&target.parent), total)?;
     let leaves: Vec<PathBuf> = names
         .iter()
         .map(|name| PathBuf::from(name.file_name().unwrap_or_default()))
         .collect();
+    // No part takes a name ArcForge keeps for its extraction stages. The
+    // number after the name already rules one out; this holds the rule
+    // should the naming change.
+    for leaf in &leaves {
+        target.refuse_stage_name(leaf.as_os_str())?;
+    }
+    free_space::check_needed(free_space::volume_space(&target.parent), total)?;
     let staging = StagingZip::new(&target)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; CHUNK];
@@ -324,6 +330,7 @@ pub fn join_parts(
     let parts_read = |done: u64| ends.iter().take_while(|end| **end <= done).count() as u64;
     let target =
         DestinationParent::open_file(destination, "choose a new file for the joined parts")?;
+    target.refuse_stage_name(&target.leaf)?;
     free_space::check_needed(free_space::volume_space(&target.parent), total)?;
     let leaf = PathBuf::from(target.leaf.clone());
     let staging = StagingZip::new(&target)?;

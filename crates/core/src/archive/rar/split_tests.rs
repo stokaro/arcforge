@@ -604,3 +604,59 @@ fn an_input_rewritten_in_place_while_it_is_split_writes_no_part() {
     assert_eq!(split.unwrap_err(), ArchiveError::SourceChanged);
     assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
 }
+
+/// A joined file or a new RAR archive is never written under a name
+/// ArcForge keeps for its extraction stages, which a later extraction
+/// could take for a stage a crash left. A split's parts and a set's
+/// volumes cannot take one: their numbers rule it out, so a stage-like
+/// base name splits as usual (#84).
+#[test]
+fn a_file_named_like_an_extraction_stage_is_refused() {
+    use super::super::{CreateFormat, CreateOptions, StreamLimits};
+    let scratch = Scratch::new();
+    let parts = three_parts(&scratch, "Notes.rar");
+    let stage = format!(".arcforge-extract-{}", "0123456789abcdef".repeat(2));
+    for name in [stage.clone(), format!("{stage}.part")] {
+        let joined = join_parts(
+            &parts[0],
+            &scratch.0.join(&name),
+            None,
+            &CancellationToken::new(),
+            &WorkProgressSink::default(),
+        );
+        assert!(
+            matches!(&joined, Err(ArchiveError::InvalidDestination(reason)) if reason.contains("extraction stages")),
+            "{name}: {joined:?}"
+        );
+        assert!(!scratch.0.join(&name).exists());
+    }
+    let created = super::super::create_archive(
+        &super::tests::plan(&[parts[0].clone()]),
+        &scratch.0.join(&stage),
+        &CreateOptions {
+            format: CreateFormat::Rar(super::RarWriteOptions::default()),
+            ..CreateOptions::default()
+        },
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(
+        matches!(&created, Err(ArchiveError::InvalidDestination(_))),
+        "{:?}",
+        created.as_ref().map(|created| &created.report)
+    );
+    // Parts of a stage-like base end in their numbers.
+    let input = scratch.0.join("input.rar");
+    fs::copy(fixture(SOURCE), &input).unwrap();
+    let report = split_file(
+        &input,
+        &scratch.0.join(&stage),
+        100_000,
+        &CancellationToken::new(),
+        &WorkProgressSink::default(),
+    )
+    .unwrap();
+    assert_eq!(report.written, [scratch.0.join(format!("{stage}.001"))]);
+    assert!(!scratch.0.join(&stage).exists());
+}
