@@ -80,6 +80,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Copy items inside the archive](zip-copy-entries/README.md) | A staged copy with its marker, selected, with the platform copy name on macOS 26, Windows and Linux |
 | [Format support records in the inspector](format-support/README.md) | A scanned archive's Info tab with the provider's implementation and the reason saving is off, on macOS 26, Windows and Linux |
 | [Browse, create and edit RAR archives](rar-support/README.md) | RAR entry details and Info, the solid RAR 4 warning and review, the encrypted-archive alert, a staged deletion and rename, the canceled Replace review and the saved copy, on macOS 26, Windows and Linux |
+| [Open an archive inside another file](open-as/README.md) | The native question for an image with a ZIP inside, naming the ZIP at byte 1,024 and offering Open as ZIP first: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Add or update a scene
