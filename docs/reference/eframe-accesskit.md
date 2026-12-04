@@ -28,6 +28,8 @@ sidebar's native material and the content in the fixed-size window update
 together. The renderer releases that transaction after the final changed
 frame. Ordinary native window resize events retain eframe's resize lifecycle.
 The web integration retains the upstream implementation.
+The [native drag and auxiliary-window replay](../../screenshots/macos-transactional-workspace/README.md)
+records the actual release-profile macOS behavior.
 
 The [before replay](https://github.com/stokaro/arcforge/actions/runs/47216327448)
 shows the Windows root window exposing controls while the secondary Settings
