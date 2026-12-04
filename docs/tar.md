@@ -229,23 +229,26 @@ use the same operations.
 
 ## Measurements
 
-Release CLI, Debian bookworm container (Rust 1.100.1) on a 6-core Xeon
-E-2276G with 15 GiB of memory, 2026-12-04. The archive came from Python's
-`tarfile` through `gzip -6`: 300,000 small files, one 512 MiB file of
-text, then 300,000 more small files. It is 232,627,521 bytes compressed and
-1,151,272,960 bytes decoded, with 600,001 members (a USTAR archive, since
-no member needed PAX records). Each command opens the archive itself, so
-both extractions include a full listing. Disk writes are the process's
+Release CLI built from commit `a53e73af`, in a Debian bookworm container
+(Rust 1.100.1, limited to 6 CPUs) on a 6-core Intel Xeon E-2276G with
+15 GiB of memory and a Linux 7.0 kernel, 2026-12-04. The archive came from
+Python's `tarfile` through `gzip -6`: 300,000 small files, one 512 MiB file
+of text, then 300,000 more small files. It is 232,627,521 bytes compressed
+and 1,151,272,960 bytes decoded, with 600,001 members (a USTAR archive,
+since no member needed PAX records). Each command opens the archive
+itself, so both extractions include a full listing. Each command ran four
+times; the table gives the median wall time and the range. Peak memory
+varied by less than 2 MiB. Disk writes are the process's
 `File system outputs` from `/usr/bin/time -v`, less its standard output.
 
 | Command | Wall time | Peak memory | Bytes decoded | Temporary disk |
 | --- | --- | --- | --- | --- |
-| `list --csv` | 13.2 s | 619 MiB | 1,151,272,960 (one pass) | 348 MB index file |
-| `extract --entry` the first member after the 512 MiB file | 14.5 s | 619 MiB | listing, then 844,072,448 to the end of the member | 348 MB index file |
-| `extract --entry` the last member | 15.2 s | 620 MiB | listing, then the whole stream | 348 MB index file |
+| `list --csv` | 11.5 s (10.9 to 12.0) | 621 MiB | 1,151,272,960 (one pass) | 437 MB index file |
+| `extract --entry` the first member after the 512 MiB file | 13.3 s (13.0 to 13.8) | 621 MiB | listing, then 844,072,448 to the end of the member | 437 MB index file |
+| `extract --entry` the last member | 13.3 s (12.5 to 13.8) | 621 MiB | listing, then the whole stream | 437 MB index file |
 
 The member index went past 64 MiB and was kept in its temporary file
-(about 580 bytes a member). Nothing decoded was written to disk; the only
+(about 730 bytes a member). Nothing decoded was written to disk; the only
 other output was the extracted file. Most of the peak memory is the
 document's entry list, which every format keeps in memory (about 1 KB an
 entry for 600,001 entries), not the TAR index.
