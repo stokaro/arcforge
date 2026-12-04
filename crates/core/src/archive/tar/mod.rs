@@ -533,6 +533,8 @@ fn finish_open(
         listing,
         members: built.members,
         data: built.data,
+        targets: built.targets,
+        skips: built.skips,
         revision: revision.clone(),
         edit_blocker: None,
         legacy_names,

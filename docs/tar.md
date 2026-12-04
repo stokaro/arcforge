@@ -92,12 +92,31 @@ archive. Devices and FIFOs are never created.
 
 ## Links and collisions
 
-Symbolic links, hard links and names that collide by path, case or Unicode
+Symbolic links, hard links and names that collide by case or Unicode
 normalization go through the shared extraction policy, the same as for ZIP
 and RAR ([link rules](zip-browser.md#links)): a symbolic link is created
 only when its target stays inside the destination, after the files; a hard
 link links to its file from the same extraction or is written as a copy;
 nothing is written below a link, and no outside file is touched.
+
+A hard link names the latest earlier member with its name or, when there is
+none, the latest later one: GNU tar and bsdtar fail on such a link, and
+ArcForge writes it after its file. A hard link may name another hard link.
+A hard link to a symbolic link, which GNU tar stores for `ln sym hard` on
+Linux, is extracted as a symbolic link with the same target, which is what
+such a link is. A hard link to a folder, a device, itself or nothing in the
+archive is listed with a warning and skipped with `link_unresolved`. A
+member of a type that has nothing to create, such as a Solaris ACL (`A`), a
+GNU multi-volume continuation (`M`) or old names member (`N`), or a vendor
+type, is skipped with `unknown_type`, as devices and FIFOs are skipped with
+`special_file`. When several hard links name a file the extraction leaves
+out, the first is read from the archive and the others are made from it, so
+a compressed TAR is decoded once.
+
+A path that `tar -r` or `tar -u` appended again is extracted from its latest
+member, as `tar -x` leaves it, and the earlier members with that path are
+skipped with `superseded`. Selecting one copy extracts that copy. Names that
+differ only in case or Unicode normalization are still refused.
 
 ## Creating
 
@@ -117,9 +136,9 @@ Delete and rename are saved as a new file (Save As) or in place (Save),
 through the same verified publication as ZIP and RAR. Each kept member's
 header records and data are copied byte for byte; the save checks each
 copied header against the listing and refuses a source that changed. A
-renamed member keeps every field but its name. Deleting a file that a kept
-hard link takes its data from is refused; a hard link to a renamed file
-follows it. A rename that the archive's headers cannot hold is refused
+renamed member keeps every field but its name. Deleting a member that a
+kept hard link names, a file or a symbolic link, before or after the link,
+is refused; a hard link to a renamed file follows it. A rename that the archive's headers cannot hold is refused
 before anything is written: a USTAR name over 255 bytes, a renamed file
 whose hard links would need a target over 100 bytes in USTAR or V7, or a
 non-ASCII name in an archive whose names are in a legacy encoding (PAX

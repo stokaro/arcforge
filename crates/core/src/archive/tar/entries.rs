@@ -1,14 +1,14 @@
 //! The entries a TAR listing shows: names decoded under the filename
 //! policy, kinds, links and the facts Info shows for each member.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use super::super::stream::StreamFormat;
 use super::super::{
     ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, EntryKind, EntryLink,
     FilenameChoice, FilenameEncoding, FilenamePolicy, FormatDetail, ModifiedTime, NameProvenance,
-    NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink,
+    NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink, SkipReason,
 };
 use super::TarVariant;
 use super::header::HeaderFormat;
@@ -23,6 +23,11 @@ pub(super) struct Built {
     /// The member whose data each entry reads: a hard link without data
     /// reads the file it links to.
     pub data: Vec<usize>,
+    /// The member each hard link without data names, which a save keeps:
+    /// a rename of it changes the link, and it cannot be deleted alone.
+    pub targets: HashMap<EntryId, usize>,
+    /// Entries with nothing to create, and why extraction skips them.
+    pub skips: HashMap<EntryId, SkipReason>,
     pub warnings: Vec<String>,
     /// Some name is neither UTF-8 nor declared UTF-8.
     pub legacy_names: bool,
@@ -214,6 +219,9 @@ pub(super) fn build(
     let mut legacy_names = false;
     // The latest entry with each stored name, for hard links.
     let mut by_name: HashMap<Vec<u8>, EntryId> = HashMap::new();
+    // Hard links without data, resolved once every entry is known.
+    let mut links: Vec<HardLink> = Vec::new();
+    let mut skips = HashMap::new();
     let mut displays: HashMap<String, EntryId> = HashMap::new();
     let mut folded: HashMap<String, EntryId> = HashMap::new();
     let codec = outer.map_or("stored", StreamFormat::codec);
@@ -267,29 +275,27 @@ pub(super) fn build(
                 // A hard link that carries data is read as a file.
                 (EntryKind::File, None)
             }
-            MemberKind::HardLink => match by_name.get(trim_current(&member.link)) {
-                Some(&source)
-                    if entries[source as usize].kind == EntryKind::File
-                        && entries[source as usize].link.is_none() =>
-                {
-                    (EntryKind::File, Some(EntryLink::HardLink { source }))
-                }
-                _ => {
-                    entry_warnings.push(format!(
-                        "A hard link to {}, which is not a file earlier in the archive.",
-                        String::from_utf8_lossy(&member.link)
-                    ));
-                    (EntryKind::Special, None)
-                }
-            },
+            MemberKind::HardLink => {
+                let earlier = by_name.get(trim_current(&member.link)).copied();
+                links.push(HardLink {
+                    id,
+                    named: earlier,
+                    link: earlier
+                        .is_none()
+                        .then(|| trim_current(&member.link).to_vec()),
+                    mode: member.mode,
+                });
+                (EntryKind::Special, None)
+            }
             MemberKind::CharDevice | MemberKind::BlockDevice | MemberKind::Fifo => {
                 (EntryKind::Special, None)
             }
             MemberKind::Other(flag) => {
                 entry_warnings.push(format!(
-                    "Member type '{}' is not read.",
+                    "Member type '{}' is not read, and extraction skips it.",
                     char::from(flag).escape_default()
                 ));
+                skips.insert(id, SkipReason::UnknownType);
                 (EntryKind::Special, None)
             }
         };
@@ -360,6 +366,13 @@ pub(super) fn build(
         members.push(index);
         Ok(())
     })?;
+    cancel.check()?;
+    let targets = resolve_links(
+        links,
+        &by_name,
+        (&mut entries, &mut data, &mut skips),
+        &members,
+    );
     progress.finish(OpenProgress::entries(
         OpenPhase::Listing,
         total,
@@ -369,9 +382,146 @@ pub(super) fn build(
         entries,
         members,
         data,
+        targets,
+        skips,
         warnings,
         legacy_names,
     })
+}
+
+/// A hard link without data, as the listing found it.
+struct HardLink {
+    id: EntryId,
+    /// The latest earlier entry with the name it links to.
+    named: Option<EntryId>,
+    /// The name, kept when no earlier entry has it.
+    link: Option<Vec<u8>>,
+    mode: Option<u32>,
+}
+
+/// What a chain of hard links ends at.
+#[derive(Clone)]
+enum Terminal {
+    /// A file, and the member whose data it reads.
+    File(usize),
+    /// A symbolic link and its target: a hard link to it is the same link.
+    Symbolic(String),
+    Unresolved,
+}
+
+/// Resolve the hard links without data. A link names the latest earlier
+/// entry with its name, else the latest later one (a link stored before its
+/// file), and may name another hard link. A link to a symbolic link becomes
+/// a symbolic link with the same target, which is what a hard link to one
+/// is. A link to a folder, a device, itself or nothing in the archive stays
+/// a special entry that extraction reports and skips. Returns the member
+/// each link names.
+fn resolve_links(
+    links: Vec<HardLink>,
+    by_name: &HashMap<Vec<u8>, EntryId>,
+    (entries, data, skips): (
+        &mut [ArchiveEntry],
+        &mut [usize],
+        &mut HashMap<EntryId, SkipReason>,
+    ),
+    members: &[usize],
+) -> HashMap<EntryId, usize> {
+    let named: HashMap<EntryId, Option<EntryId>> = links
+        .iter()
+        .map(|link| {
+            let named = link.named.or_else(|| {
+                let name = link.link.as_deref()?;
+                by_name.get(name).copied().filter(|&found| found != link.id)
+            });
+            (link.id, named)
+        })
+        .collect();
+    let mut terminals: HashMap<EntryId, Terminal> = HashMap::new();
+    for link in &links {
+        // Follow the chain to an entry that is not a link without data;
+        // every link on the way ends at the same place.
+        let mut walk = vec![link.id];
+        let mut seen = HashSet::from([link.id]);
+        let terminal = loop {
+            let last = *walk.last().expect("starts with the link");
+            if let Some(known) = terminals.get(&last) {
+                break known.clone();
+            }
+            let Some(next) = named[&last] else {
+                break Terminal::Unresolved;
+            };
+            if named.contains_key(&next) {
+                if !seen.insert(next) {
+                    break Terminal::Unresolved;
+                }
+                walk.push(next);
+                continue;
+            }
+            let entry = &entries[next as usize];
+            break match (&entry.kind, &entry.link) {
+                (EntryKind::File, _) => Terminal::File(data[next as usize]),
+                (
+                    EntryKind::Symlink,
+                    Some(EntryLink::Symbolic {
+                        target: Some(target),
+                        ..
+                    }),
+                ) => Terminal::Symbolic(target.clone()),
+                _ => Terminal::Unresolved,
+            };
+        };
+        for id in walk {
+            terminals.entry(id).or_insert_with(|| terminal.clone());
+        }
+    }
+    let mut targets = HashMap::new();
+    for link in links {
+        let id = link.id as usize;
+        let source = named[&link.id];
+        if let Some(source) = source {
+            targets.insert(link.id, members[source as usize]);
+        }
+        let shown = |entries: &[ArchiveEntry]| match source {
+            Some(source) => entries[source as usize].name.display.clone(),
+            None => link
+                .link
+                .as_deref()
+                .map(|name| String::from_utf8_lossy(name).into_owned())
+                .unwrap_or_default(),
+        };
+        let mode = link.mode.unwrap_or(0);
+        match (terminals[&link.id].clone(), source) {
+            (Terminal::File(member), Some(source)) => {
+                let entry = &mut entries[id];
+                entry.kind = EntryKind::File;
+                entry.link = Some(EntryLink::HardLink { source });
+                entry.posix_permissions = link.mode;
+                data[id] = member;
+            }
+            (Terminal::Symbolic(target), _) => {
+                let name = shown(entries);
+                let entry = &mut entries[id];
+                entry.kind = EntryKind::Symlink;
+                entry.link = Some(EntryLink::Symbolic {
+                    target: Some(target),
+                    directory: None,
+                    junction: false,
+                });
+                entry.unix_mode = Some(type_bits(MemberKind::Symlink) | mode);
+                entry.warnings.push(format!(
+                    "A hard link to the symbolic link {name}: it is extracted as a symbolic link with the same target."
+                ));
+            }
+            _ => {
+                let name = shown(entries);
+                entries[id].warnings.push(format!(
+                    "A hard link to {name}, which is not a file or symbolic link in the archive: it is not extracted."
+                ));
+                skips.insert(link.id, SkipReason::LinkUnresolved);
+            }
+        }
+    }
+    targets
 }
 
 /// The items Info shows, and how many records came after them.

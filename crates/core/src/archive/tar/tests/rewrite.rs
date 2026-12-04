@@ -253,3 +253,47 @@ fn a_star_member_that_uses_its_prefix_renames() {
     );
     assert!(!target.exists());
 }
+
+#[test]
+fn hard_links_in_any_order_follow_a_rename_and_keep_what_they_name() {
+    use super::super::super::{EntryKind, EntryLink};
+
+    let mut raw = Raw::default();
+    raw.link(b'1', "early", "late")
+        .file(Magic::Ustar, "late", b"late\n")
+        .link(b'2', "sym", "late")
+        .link(b'1', "hard-sym", "sym");
+    let folder = Folder::new();
+    let source = open(&folder.write("links.tar", &raw.end())).unwrap();
+    // Deleting the file a link stored before it names, or the symbolic
+    // link a hard link names, would leave the link with nothing.
+    for name in ["late", "sym"] {
+        let id = source
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap()
+            .id;
+        let target = folder.path(&format!("without-{name}.tar"));
+        let error = save(&source, &BTreeSet::from([id]), &Renames::new(), &target).unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::Unsupported(message) if message.contains("hard link")),
+            "{name}: {error:?}"
+        );
+        assert!(!target.exists());
+    }
+    // Renaming the file changes the link stored before it.
+    let renamed = Renames::from([(1, Arc::<str>::from("renamed"))]);
+    let target = folder.path("links-renamed.tar");
+    let saved = save(&source, &BTreeSet::new(), &renamed, &target).unwrap();
+    assert_eq!(
+        names(&saved.snapshot),
+        ["early", "renamed", "sym", "hard-sym"]
+    );
+    let reopened = open(&target).unwrap();
+    assert!(matches!(
+        reopened.entries[0].link,
+        Some(EntryLink::HardLink { source: 1 })
+    ));
+    assert_eq!(reopened.entries[3].kind, EntryKind::Symlink);
+}

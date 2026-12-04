@@ -2517,6 +2517,9 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::LinkTargetUnsupported => "link target cannot be written safely",
         R::LinkNotCreated => "the system did not create the link",
         R::SpecialFile => "devices and FIFOs are not created",
+        R::UnknownType => "the entry type has no file to create",
+        R::LinkUnresolved => "the hard link names no file in the archive",
+        R::Superseded => "a later entry has the same path",
     }
 }
 

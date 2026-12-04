@@ -18,7 +18,9 @@
 //! A hard link or copy whose source this extraction wrote is made from that
 //! file, after checking that its name still holds the file written. A hard
 //! link the file system refuses becomes a copy, with a warning. Without a
-//! written source, the provider reads the source's data from the archive.
+//! written source, the provider reads the source's data from the archive:
+//! for the first of the links to one file the extraction leaves out, which
+//! then stands in as the file for the others, so its data is decoded once.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Read as _};
@@ -384,6 +386,8 @@ impl<'p> Links<'p> {
         let mut references = HashMap::new();
         let mut sources = HashSet::new();
         let mut symbolic = false;
+        // The first link to each file the extraction leaves out.
+        let mut stand_ins: HashMap<EntryId, EntryId> = HashMap::new();
         for planned_entry in &plan.entries {
             let Some(entry) = snapshot.entry(planned_entry.entry_id) else {
                 continue;
@@ -391,11 +395,24 @@ impl<'p> Links<'p> {
             match &entry.link {
                 Some(EntryLink::Symbolic { .. }) => symbolic = true,
                 Some(EntryLink::HardLink { .. } | EntryLink::Copy { .. }) => {
-                    let chain = chain(snapshot, entry);
+                    let mut chain = chain(snapshot, entry);
+                    let hard = matches!(entry.link, Some(EntryLink::HardLink { .. }));
                     if chain.iter().any(|id| planned.contains(id)) {
                         sources.extend(chain.iter().filter(|id| planned.contains(id)));
-                        let hard = matches!(entry.link, Some(EntryLink::HardLink { .. }));
                         references.insert(entry.id, (hard, chain));
+                    } else if let Some(&file) = chain.last() {
+                        // The file is left out: the first link to it is read
+                        // from the archive and the others are made from it.
+                        match stand_ins.get(&file) {
+                            Some(&first) => {
+                                sources.insert(first);
+                                chain.insert(0, first);
+                                references.insert(entry.id, (hard, chain));
+                            }
+                            None => {
+                                stand_ins.insert(file, entry.id);
+                            }
+                        }
                     }
                 }
                 None => {}

@@ -21,8 +21,8 @@ use super::super::stream::{Decoded, StreamFacts, StreamFailure, StreamFormat};
 use super::super::{
     ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
     CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy, FormatDetail,
-    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, StreamLimits,
-    StreamProgress, StreamTotals, StreamedEntry,
+    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, SkipReason,
+    StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::TarVariant;
 use super::entries::{is_v7, member_details};
@@ -77,6 +77,10 @@ pub(super) struct TarSession {
     pub members: Vec<usize>,
     /// The member whose data each entry reads, by entry ID.
     pub data: Vec<usize>,
+    /// The member each hard link without data names.
+    pub targets: std::collections::HashMap<EntryId, usize>,
+    /// Entries with nothing to create, and why.
+    pub skips: std::collections::HashMap<EntryId, SkipReason>,
     pub revision: String,
     /// Why a save cannot keep everything the archive holds.
     pub edit_blocker: Option<String>,
@@ -96,20 +100,20 @@ impl TarSession {
         self.listing.members.get(*index)
     }
 
-    /// The member whose data an entry reads: a hard link without data reads
-    /// the file it links to.
-    fn data_member(&self, id: EntryId) -> Result<Cow<'_, Member>, ArchiveError> {
+    /// The member whose data an entry reads: its own for a file, the file's
+    /// for a hard link without data, and none for a folder, a link or a hard
+    /// link whose file is not in the archive.
+    fn content_member(&self, id: EntryId) -> Result<Option<Cow<'_, Member>>, ArchiveError> {
         let index = usize::try_from(id)
             .ok()
             .and_then(|id| self.data.get(id))
             .ok_or(ArchiveError::EntryNotFound(id))?;
         let member = self.listing.members.get(*index)?;
-        if member.kind == MemberKind::HardLink && member.stored_size == 0 {
-            return Err(ArchiveError::Unsupported(
-                "the hard link's file is not in the archive".into(),
-            ));
-        }
-        Ok(member)
+        Ok(match member.kind {
+            MemberKind::File => Some(member),
+            MemberKind::HardLink if member.stored_size > 0 => Some(member),
+            _ => None,
+        })
     }
 
     pub(super) fn check_unchanged(&self, file: &File) -> Result<(), ArchiveError> {
@@ -292,6 +296,16 @@ impl ArchiveSession for TarSession {
         super::rewrite::check_rename(self, entry, name)
     }
 
+    fn extraction_skip(&self, entry: EntryId) -> Option<SkipReason> {
+        self.skips.get(&entry).copied()
+    }
+
+    /// `tar -r` and `tar -u` append members; extracting writes each over
+    /// the earlier ones with its name.
+    fn later_entries_replace(&self) -> bool {
+        true
+    }
+
     fn damage(&self) -> Option<String> {
         self.listing.damage.as_ref().map(|damage| {
             format!(
@@ -387,12 +401,11 @@ impl ArchiveSession for TarSession {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, ArchiveError> {
-        let member = self.data_member(entry)?;
-        if !matches!(member.kind, MemberKind::File | MemberKind::HardLink) {
+        let Some(member) = self.content_member(entry)? else {
             return Err(ArchiveError::Unsupported(
                 "only files have a preview".into(),
             ));
-        }
+        };
         if member.size > limits.max_preview_bytes {
             return Err(ArchiveError::LimitExceeded(format!(
                 "entry needs {} bytes; whole-entry preview limit is {} bytes",
@@ -523,14 +536,12 @@ impl TarEntries<'_> {
             return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
         }
         let session = self.session;
-        let listed = session.member(entry)?;
         // Only files carry data an output gets; a folder or link is read for
         // its header records.
-        let member = match listed.kind {
-            MemberKind::File | MemberKind::HardLink => session.data_member(entry)?,
-            _ => listed,
+        let (member, content) = match session.content_member(entry)? {
+            Some(member) => (member, true),
+            None => (session.member(entry)?, false),
         };
-        let content = matches!(member.kind, MemberKind::File | MemberKind::HardLink);
         if content {
             self.size_fits(member.size)?;
         }

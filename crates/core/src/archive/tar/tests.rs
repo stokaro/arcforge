@@ -6,6 +6,7 @@ mod fixtures;
 mod headers;
 mod interop;
 mod large;
+mod links;
 mod read;
 mod rewrite;
 mod write;

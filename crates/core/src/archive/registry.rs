@@ -14,7 +14,7 @@ use super::{
     ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CommentChoice,
     DownloadMark, EditReport, EntryId, EntryPreview, EntryPreviewPayload, FilenamePolicy,
     OpenProgressSink, PasswordStatus, ProviderDescriptor, Publication, Renames, ReviewRewrite,
-    RewriteMetadataPreview, SavedArchive, StreamLimits, StreamProgress, StreamTotals,
+    RewriteMetadataPreview, SavedArchive, SkipReason, StreamLimits, StreamProgress, StreamTotals,
     StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
 };
 
@@ -398,6 +398,19 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// whole archive reports: the entries before it were read.
     fn damage(&self) -> Option<String> {
         None
+    }
+
+    /// Why extraction leaves out `entry`, which has nothing to create, when
+    /// the provider knows more than the entry's kind says.
+    fn extraction_skip(&self, _entry: EntryId) -> Option<SkipReason> {
+        None
+    }
+
+    /// Whether a later entry with the same path replaces an earlier one, as
+    /// in a TAR that `tar -r` appended to: extraction then writes the later
+    /// entry and reports the earlier as superseded.
+    fn later_entries_replace(&self) -> bool {
+        false
     }
 
     /// Why this archive turned off `capability`, which its format declares,

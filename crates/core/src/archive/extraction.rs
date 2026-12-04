@@ -706,6 +706,31 @@ fn selected_ids(
     Ok(ids)
 }
 
+/// The selected entries a later selected entry with the same path replaces,
+/// in an archive whose later entries replace earlier ones.
+fn superseded(
+    snapshot: &ArchiveSnapshot,
+    ids: &BTreeSet<EntryId>,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+) -> Result<HashSet<EntryId>, ArchiveError> {
+    let mut superseded = HashSet::new();
+    if !snapshot.session.later_entries_replace() {
+        return Ok(superseded);
+    }
+    let mut latest = HashMap::<&str, EntryId>::new();
+    for &id in ids {
+        check_job(started, limits, cancel)?;
+        let entry = entry_by_id(snapshot, id)?;
+        let path = entry.name.display.trim_end_matches('/');
+        if let Some(earlier) = latest.insert(path, id) {
+            superseded.insert(earlier);
+        }
+    }
+    Ok(superseded)
+}
+
 fn entry_by_id(snapshot: &ArchiveSnapshot, id: EntryId) -> Result<&ArchiveEntry, ArchiveError> {
     snapshot.entry(id).ok_or(ArchiveError::EntryNotFound(id))
 }
@@ -771,9 +796,26 @@ fn prepare_plan(
     };
     let mut nodes = BTreeMap::<String, PathNode>::new();
     let mut plan_bytes = 0usize;
+    let superseded = superseded(snapshot, &ids, limits, cancel, started)?;
     for id in ids {
         check_job(started, limits, cancel)?;
         let entry = entry_by_id(snapshot, id)?;
+        if superseded.contains(&id) {
+            plan.skipped.push(SkippedOutput {
+                entry_id: Some(id),
+                path: entry.name.display.clone(),
+                reason: SkipReason::Superseded,
+            });
+            continue;
+        }
+        if let Some(reason) = snapshot.session.extraction_skip(id) {
+            plan.skipped.push(SkippedOutput {
+                entry_id: Some(id),
+                path: entry.name.display.clone(),
+                reason,
+            });
+            continue;
+        }
         // A link is extracted only when the provider says what it refers
         // to; its target is checked when it is created.
         let link = entry.kind == EntryKind::Symlink

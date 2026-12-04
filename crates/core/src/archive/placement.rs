@@ -140,6 +140,16 @@ pub enum SkipReason {
     LinkNotCreated,
     /// A device, FIFO or socket, which extraction never creates.
     SpecialFile,
+    /// An entry of a type that has no file to create, such as a Solaris
+    /// ACL or a GNU volume header in a TAR.
+    UnknownType,
+    /// A hard link whose file is not in the archive, or names a folder or
+    /// a device.
+    LinkUnresolved,
+    /// A later entry of an archive that replaces earlier copies, such as a
+    /// TAR appended to with `tar -r`, has the same path. The later entry
+    /// is extracted, as `tar` does.
+    Superseded,
 }
 
 /// Why an output stops the extraction until it gets another choice.

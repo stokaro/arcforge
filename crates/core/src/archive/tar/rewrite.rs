@@ -2,24 +2,28 @@
 //!
 //! The source is read once, from its start, through the stream decoder
 //! when it is compressed. Each retained member's header records and data
-//! are copied byte for byte, so everything a member carries is kept:
-//! owners, times, permissions, extended attributes, ACLs, sparse maps and
-//! PAX records this reader does not interpret. A renamed member gets new
-//! name records in the place its name was stored (the header fields, a PAX
-//! `path` or `GNU.sparse.name` record, or a GNU long-name record) and keeps
-//! every other byte of its headers. A hard link follows its file when the
-//! file is renamed, and deleting a file that a remaining hard link takes its
-//! data from is refused. The headers of every member read are checked
-//! against the listing, and a compressed source must pass its own check, so
-//! a changed or damaged source is never written out.
+//! are copied byte for byte as they are read, so everything a member
+//! carries is kept: owners, times, permissions, extended attributes, ACLs,
+//! sparse maps and PAX records this reader does not interpret. A renamed
+//! member gets new name records in the place its name was stored (the
+//! header fields, a PAX `path` or `GNU.sparse.name` record in its last
+//! extended header, the only one GNU tar reads, or a GNU long-name record)
+//! and keeps every other byte of its headers; an extended header past
+//! 16 MiB is rewritten through a file in a private folder of the session.
+//! A deleted member's global headers stay, as the members after it need
+//! them. A hard link follows its file when the file is renamed, and
+//! deleting a member that a remaining hard link names is refused. The
+//! headers of every member read are checked against the listing, and a
+//! compressed source must pass its own check, so a changed or damaged
+//! source is never written out.
 //!
 //! The output goes into the same private stage beside the destination as a
 //! ZIP or RAR save, compressed again with the source's format at its
 //! default level; a gzip stream keeps its stored name, time and comment.
 //! Before publication the stage is read back member by member: copied
-//! members must have the same header bytes, renamed ones the planned names
-//! and the same other fields, and every member the CRC-32 of its data from
-//! the source. The stage is then published as a ZIP save is: an exclusive
+//! members must have the same header bytes, renamed ones the planned names,
+//! every member the same fields with the same global records applied, and
+//! the CRC-32 of its data from the source. The stage is then published as a ZIP save is: an exclusive
 //! hard link for a new file, one atomic rename over a file being replaced.
 //!
 //! As for creating a TAR, the ZIP write limits do not apply: the work has
@@ -91,7 +95,7 @@ const REWRITE_RULES: &[MetadataRule] = &[
     MetadataRule {
         field: MetadataField::LinksAndSpecialFiles,
         action: MetadataAction::Preserve,
-        description: "Links, devices and FIFOs are kept. A hard link follows its file when the file is renamed; deleting a file a remaining hard link takes its data from is refused.",
+        description: "Links, devices and FIFOs are kept. A hard link follows its file when the file is renamed; deleting a member a remaining hard link names is refused.",
     },
 ];
 
@@ -349,26 +353,29 @@ impl Plan {
                 )
             })
             .collect();
-        // A hard link takes its data from the file it names.
-        for (id, (&index, &data)) in session.members.iter().zip(&session.data).enumerate() {
-            if data == index {
-                continue;
-            }
+        // A hard link names a member, which may come before or after it.
+        let mut links: Vec<(EntryId, usize)> = session
+            .targets
+            .iter()
+            .map(|(&id, &target)| (id, target))
+            .collect();
+        links.sort_unstable();
+        for (id, target) in links {
             cancel.check()?;
-            let id = id as EntryId;
+            let index = session.members[id as usize];
             if removed.contains(&id) {
                 continue;
             }
-            if removed_members.contains(&data) {
+            if removed_members.contains(&target) {
                 let link = session.member(id)?;
-                let file = session.listing.members.get(data)?;
+                let file = session.listing.members.get(target)?;
                 return Err(ArchiveError::Unsupported(format!(
-                    "{} cannot be deleted: {} is a hard link to it and takes its data from it; delete both or neither",
+                    "{} cannot be deleted: {} is a hard link to it and needs it; delete both or neither",
                     String::from_utf8_lossy(trim_current(&file.name)),
                     String::from_utf8_lossy(trim_current(&link.name)),
                 )));
             }
-            if let Some(target) = names.get(&data) {
+            if let Some(target) = names.get(&target) {
                 let link = session.member(id)?;
                 let current = trim_current(&link.link);
                 let mut bytes = link.link[..link.link.len() - current.len()].to_vec();
