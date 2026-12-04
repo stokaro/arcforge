@@ -9412,6 +9412,43 @@ fn the_windows_capture_window_shows_several_preview_lines_and_the_metadata_heade
 
 #[cfg(target_os = "macos")]
 #[test]
+fn narrow_native_inspector_preserves_the_open_preview_control() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.can_open_preview_window());
+    let entry = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .entry(0)
+        .unwrap()
+        .clone();
+    let frame = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(80.0, 100.0));
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(frame),
+            ..Default::default()
+        },
+        |ui| workspace.inspector_file_heading(ui, &entry, true),
+    );
+    output.textures_delta.clear();
+    let control = workspace
+        .native_preview_control()
+        .expect("compact inspector reserves its AppKit Preview button");
+    assert!(
+        frame.contains_rect(control),
+        "{control:?} outside {frame:?}"
+    );
+    assert!(painted_text_rect(&output, "Open Preview Window").is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn inspector_reserves_half_for_preview_and_scrolls_expanded_metadata() {
     let fixture = Fixture::new(b"preview.txt");
     let text = (0..100)

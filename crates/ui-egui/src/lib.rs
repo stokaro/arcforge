@@ -3960,7 +3960,18 @@ impl ArchiveWorkspace {
         let title = display_basename(entry);
         let native = self.uses_native_inspector_tabs();
         let width = ui.available_width();
-        if can_preview && !native && width < 175.0 {
+        if can_preview && native && width < 112.0 {
+            ui.vertical_centered(|ui| {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(&title).font(typography::semibold(METRICS.heading)),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(&title);
+                self.reserve_native_preview_control(ui, egui::vec2(28.0, 24.0));
+            });
+        } else if can_preview && !native && width < 175.0 {
             ui.horizontal(|ui| {
                 let name_width = (width - 29.0 - ui.spacing().item_spacing.x).max(0.0);
                 ui.add_sized(
@@ -4004,18 +4015,13 @@ impl ArchiveWorkspace {
                             centered_heading(ui, &title);
                         },
                     );
-                    let enabled = self.can_open_preview_window();
                     if native {
-                        let (bounds, _) =
-                            ui.allocate_exact_size(control_size, egui::Sense::hover());
-                        if enabled && ui.clip_rect().contains_rect(bounds) {
-                            self.native_preview_control = Some(bounds);
-                        }
+                        self.reserve_native_preview_control(ui, control_size);
                     } else if icon_button(
                         ui,
                         LineIcon::OpenPreview,
                         "Open Preview Window (Space)",
-                        enabled,
+                        self.can_open_preview_window(),
                         false,
                     )
                     .clicked()
@@ -4029,6 +4035,13 @@ impl ArchiveWorkspace {
             if can_preview {
                 self.preview_window_button(ui);
             }
+        }
+    }
+
+    fn reserve_native_preview_control(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
+        let (bounds, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        if self.can_open_preview_window() && ui.clip_rect().contains_rect(bounds) {
+            self.native_preview_control = Some(bounds);
         }
     }
 
