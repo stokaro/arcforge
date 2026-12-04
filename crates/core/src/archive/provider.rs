@@ -378,14 +378,22 @@ fn entry_edit_error(id: EntryId, error: ArchiveError) -> ArchiveError {
     }
 }
 
-/// A file's length and modification time, to notice a change.
+/// A file's length, modification time and change time, to notice a
+/// change. The change time moves on every write, also when a tool such as
+/// `cp -p` or `rsync -t` puts the old modification time back, and it
+/// cannot be set by an application. On Unix it is the inode's ctime; on
+/// Windows it is ChangeTime, read from an open handle, so a stamp to
+/// compare against one from a handle is made with [`SourceStamp::of`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::archive) struct SourceStamp {
     len: u64,
     modified: Option<SystemTime>,
+    changed: Option<i128>,
 }
 
 impl SourceStamp {
+    /// The stamp of the file `metadata` describes. On Windows it lacks the
+    /// change time, which needs a handle.
     pub(in crate::archive) fn from_metadata(metadata: Metadata) -> Result<Self, ArchiveError> {
         if !metadata.is_file() {
             return Err(ArchiveError::Unsupported(
@@ -395,8 +403,36 @@ impl SourceStamp {
         Ok(Self {
             len: metadata.len(),
             modified: metadata.modified().ok(),
+            changed: change_time(&metadata),
         })
     }
+
+    /// The stamp of the open `file`, with its change time on every system.
+    pub(in crate::archive) fn of(file: &File) -> Result<Self, ArchiveError> {
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut stamp = Self::from_metadata(file.metadata()?)?;
+        #[cfg(windows)]
+        {
+            stamp.changed = Some(i128::from(arcforge_platform_fs::file_change_time(file)?));
+        }
+        Ok(stamp)
+    }
+
+    /// The stamp of the file at `path`, read from a handle opened for it.
+    pub(in crate::archive) fn of_path(path: &Path) -> Result<Self, ArchiveError> {
+        Self::of(&File::open(path)?)
+    }
+}
+
+#[cfg(unix)]
+fn change_time(metadata: &Metadata) -> Option<i128> {
+    use std::os::unix::fs::MetadataExt;
+    Some(i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec()))
+}
+
+#[cfg(not(unix))]
+fn change_time(_: &Metadata) -> Option<i128> {
+    None
 }
 
 struct OpenedZip {
@@ -468,7 +504,7 @@ fn read_zip_window(
     validate_policy(policy, None)?;
     let (window, meter) = window.unzip();
     let ProviderSource { path, file } = source;
-    let stamp = SourceStamp::from_metadata(file.metadata()?)?;
+    let stamp = SourceStamp::of(&file)?;
     let window = window.unwrap_or(super::source::SourceWindow::whole(stamp.len));
     if window.end() > stamp.len {
         return invalid("the archive's window ends past the file");
@@ -1350,10 +1386,8 @@ fn check_source_identity(
     stamp: &SourceStamp,
 ) -> Result<(), ArchiveError> {
     reader.check()?;
-    let current = SourceStamp::from_metadata(reader.file.metadata()?)?;
-    let path_stamp = fs::metadata(path)
-        .ok()
-        .and_then(|value| SourceStamp::from_metadata(value).ok());
+    let current = SourceStamp::of(&reader.file)?;
+    let path_stamp = SourceStamp::of_path(path).ok();
     if &current != stamp || path_stamp.as_ref() != Some(stamp) {
         return Err(ArchiveError::SourceChanged);
     }

@@ -31,9 +31,10 @@ pub use budget::{BudgetUsage, Reservation, TraversalBudget, TraversalLimits};
 pub use detect::{Confidence, Detection, Interpretation, detect};
 pub(in crate::archive) use nested::open_host;
 pub use nested::{LayerEntry, OpenRequest, SourceLayerInfo, SourceLocation, open_nested};
+pub(in crate::archive) use sidecar::HandleSlot as HeldHandle;
 pub use sidecar::{
     FileKey, ResolvedSidecar, SidecarKind, SidecarPolicy, SidecarReference, SidecarRequest,
-    SidecarResolver, validate_sidecar_name,
+    SidecarResolver, SidecarSeal, validate_sidecar_name,
 };
 
 use std::fmt;
@@ -45,7 +46,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use same_file::Handle;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use super::provider::SourceStamp;
 use super::{ArchiveError, EntryId};
@@ -159,6 +159,10 @@ pub struct HostWindow {
     pub path: PathBuf,
     pub file: File,
     pub window: SourceWindow,
+    /// The place `file` takes in the traversal's count of open handles,
+    /// when it was reopened from a resolved file beside the archive. Keep
+    /// it for as long as `file` stays open.
+    pub(in crate::archive) slot: Option<sidecar::HandleSlot>,
 }
 
 /// Where a source's bytes come from, outermost first.
@@ -219,48 +223,6 @@ impl SourceIdentity {
             _ => None,
         }
     }
-
-    /// A reproducible SHA-256 over every layer, including native paths,
-    /// for keys of caches derived from this source.
-    pub fn fingerprint(&self) -> String {
-        let mut hash = Sha256::new();
-        hash.update(b"arcforge-source-identity-v1\0");
-        for layer in &self.layers {
-            match layer {
-                SourceLayer::File { native, length, .. } => {
-                    hash.update(b"file\0");
-                    hash.update(native.as_os_str().as_encoded_bytes());
-                    hash.update(b"\0");
-                    hash.update(length.to_le_bytes());
-                }
-                SourceLayer::Slice { offset, length } => {
-                    hash.update(b"slice\0");
-                    hash.update(offset.to_le_bytes());
-                    hash.update(length.to_le_bytes());
-                }
-                SourceLayer::Entry {
-                    snapshot,
-                    metadata_revision,
-                    entry_id,
-                    provider,
-                    format,
-                    ..
-                } => {
-                    hash.update(b"entry\0");
-                    for part in [snapshot, metadata_revision, provider, format] {
-                        hash.update(part.as_bytes());
-                        hash.update(b"\0");
-                    }
-                    hash.update(entry_id.to_le_bytes());
-                }
-                SourceLayer::Spool { length } => {
-                    hash.update(b"spool\0");
-                    hash.update(length.to_le_bytes());
-                }
-            }
-        }
-        hex(&hash.finalize())
-    }
 }
 
 /// A regular file the user selected or the sidecar resolver approved.
@@ -272,7 +234,7 @@ pub struct HostFile {
     stamp: SourceStamp,
     length: u64,
     identity: SourceIdentity,
-    _slot: Option<sidecar::HandleSlot>,
+    slot: Option<sidecar::HandleSlot>,
 }
 
 impl fmt::Debug for HostFile {
@@ -305,7 +267,7 @@ impl HostFile {
             ));
         }
         let length = metadata.len();
-        let stamp = SourceStamp::from_metadata(metadata)?;
+        let stamp = SourceStamp::of(&file)?;
         let handle = Handle::from_file(file.try_clone()?)?;
         Ok(Self {
             identity: SourceIdentity::file(&path, length),
@@ -314,7 +276,7 @@ impl HostFile {
             handle,
             stamp,
             length,
-            _slot: slot,
+            slot,
         })
     }
 
@@ -327,7 +289,7 @@ impl HostFile {
     fn reopen(&self) -> Result<File, ArchiveError> {
         let file = File::open(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
         if Handle::from_file(file.try_clone()?)? != self.handle
-            || SourceStamp::from_metadata(file.metadata()?)? != self.stamp
+            || SourceStamp::of(&file)? != self.stamp
         {
             return Err(ArchiveError::SourceChanged);
         }
@@ -349,15 +311,12 @@ impl ReadSource for HostFile {
     }
 
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
-        let current = SourceStamp::from_metadata(self.file.metadata()?)
-            .map_err(|_| ArchiveError::SourceChanged)?;
+        let current = SourceStamp::of(&self.file).map_err(|_| ArchiveError::SourceChanged)?;
         if current != self.stamp {
             return Err(ArchiveError::SourceChanged);
         }
         let named = Handle::from_path(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
-        let named_stamp = std::fs::metadata(&self.path)
-            .ok()
-            .and_then(|metadata| SourceStamp::from_metadata(metadata).ok());
+        let named_stamp = SourceStamp::of_path(&self.path).ok();
         if named != self.handle || named_stamp.as_ref() != Some(&self.stamp) {
             return Err(ArchiveError::SourceChanged);
         }
@@ -365,11 +324,21 @@ impl ReadSource for HostFile {
     }
 
     fn host_window(&self) -> Option<Result<HostWindow, ArchiveError>> {
-        Some(self.reopen().map(|file| HostWindow {
-            path: self.path.clone(),
-            file,
-            window: SourceWindow::whole(self.length),
-        }))
+        let window = || -> Result<HostWindow, ArchiveError> {
+            // A second handle to a counted file is counted too.
+            let slot = self
+                .slot
+                .as_ref()
+                .map(sidecar::HandleSlot::another)
+                .transpose()?;
+            Ok(HostWindow {
+                path: self.path.clone(),
+                file: self.reopen()?,
+                window: SourceWindow::whole(self.length),
+                slot,
+            })
+        };
+        Some(window())
     }
 }
 
@@ -581,7 +550,7 @@ impl SpoolWriter {
         if metadata.len() != self.written {
             return Err(ArchiveError::SourceChanged);
         }
-        let stamp = SourceStamp::from_metadata(metadata)?;
+        let stamp = SourceStamp::of(&file)?;
         let handle = Handle::from_file(file.try_clone()?)?;
         let held = std::mem::replace(&mut self.held, self.budget.reserve_temp(0)?);
         let directory = std::mem::take(&mut self.directory);
@@ -671,8 +640,7 @@ impl ReadSource for Spool {
     }
 
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
-        let current = SourceStamp::from_metadata(self.file.metadata()?)
-            .map_err(|_| ArchiveError::SourceChanged)?;
+        let current = SourceStamp::of(&self.file).map_err(|_| ArchiveError::SourceChanged)?;
         let named = Handle::from_path(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
         if current != self.stamp || named != self.handle {
             return Err(ArchiveError::SourceChanged);
@@ -687,7 +655,7 @@ impl ReadSource for Spool {
         let reopen = || -> Result<HostWindow, ArchiveError> {
             let file = File::open(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
             if Handle::from_file(file.try_clone()?)? != self.handle
-                || SourceStamp::from_metadata(file.metadata()?)? != self.stamp
+                || SourceStamp::of(&file)? != self.stamp
             {
                 return Err(ArchiveError::SourceChanged);
             }
@@ -695,6 +663,7 @@ impl ReadSource for Spool {
                 path: self.path.clone(),
                 file,
                 window: SourceWindow::whole(self.length),
+                slot: None,
             })
         };
         Some(reopen())

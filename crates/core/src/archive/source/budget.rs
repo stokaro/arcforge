@@ -9,7 +9,7 @@
 //! a retry draws on what is left rather than on a fresh allowance.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -77,6 +77,9 @@ struct BudgetState {
     peak_memory: AtomicU64,
     temp: AtomicU64,
     peak_temp: AtomicU64,
+    /// Handles of files beside the archive held open, and the handles
+    /// reopened from them.
+    file_handles: Arc<AtomicUsize>,
 }
 
 /// The session-owned budget of one traversal. Clones share it.
@@ -117,8 +120,24 @@ impl TraversalBudget {
                 peak_memory: AtomicU64::new(0),
                 temp: AtomicU64::new(0),
                 peak_temp: AtomicU64::new(0),
+                file_handles: Arc::default(),
             }),
         }
+    }
+
+    /// The handles of files beside the archive, such as other volumes,
+    /// that every layer of the traversal holds open now, including the
+    /// handles providers reopened from them.
+    pub fn open_file_handles(&self) -> usize {
+        self.state.file_handles.load(Ordering::Acquire)
+    }
+
+    /// A place for one more such handle, refused when `max` are open.
+    pub(in crate::archive) fn take_file_handle(
+        &self,
+        max: usize,
+    ) -> Result<super::sidecar::HandleSlot, ArchiveError> {
+        super::sidecar::HandleSlot::take(&self.state.file_handles, max)
     }
 
     pub fn limits(&self) -> &TraversalLimits {

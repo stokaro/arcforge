@@ -15,9 +15,14 @@
 //! link in any component. A name with a folder, `..`, an absolute, drive
 //! or device path, an alternate stream or a reserved device name is
 //! refused before anything is opened. A file that is already part of the
-//! chain that referred to it is refused as a cycle. Each resolved file
-//! keeps an identity that a later resolution can be required to match, and
-//! the number of files held open at once is bounded.
+//! chain that referred to it is refused as a cycle. A name found in a root
+//! must be a regular file with one link: another name for a file elsewhere
+//! needs the user's choice, as a symbolic link does. Files are opened
+//! without blocking, so a FIFO or a device named like a volume cannot
+//! stall the open. Each resolved file keeps a seal, its identity and stamp,
+//! that a later resolution can be required to match. The files held open
+//! at once, including the handles providers reopen from them, are bounded
+//! per traversal through its budget.
 
 use std::ffi::OsString;
 use std::io;
@@ -31,6 +36,7 @@ use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
 
 use super::super::ArchiveError;
+use super::super::provider::SourceStamp;
 use super::{HostFile, ReadSource, TraversalBudget};
 
 /// What a sidecar file is to the archive that needs it.
@@ -206,9 +212,18 @@ pub struct SidecarRequest<'a> {
     /// The identities of the referring file and of every file that led to
     /// it. The resolved file must not be one of them.
     pub chain: &'a [FileKey],
-    /// The identity the file had when it was resolved before. A different
-    /// file at the name fails with `SourceChanged`.
-    pub expect: Option<FileKey>,
+    /// The seal the file had when it was resolved before. A different
+    /// file at the name, or the same file changed, fails with
+    /// `SourceChanged`.
+    pub expect: Option<SidecarSeal>,
+}
+
+/// A resolved file's identity and its length, modification and change
+/// times, to require that a later resolution finds it unchanged.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SidecarSeal {
+    key: FileKey,
+    stamp: SourceStamp,
 }
 
 /// A resolved sidecar: its native path, identity and an open source.
@@ -216,6 +231,7 @@ pub struct SidecarRequest<'a> {
 pub struct ResolvedSidecar {
     pub path: PathBuf,
     pub key: FileKey,
+    pub seal: SidecarSeal,
     source: Arc<HostFile>,
 }
 
@@ -229,13 +245,44 @@ impl ResolvedSidecar {
     }
 }
 
-/// Counts a resolved file held open; dropping it frees the place.
+/// Counts one handle of a resolved file held open, in the traversal's
+/// count; dropping it frees the place.
 #[derive(Debug)]
-pub(in crate::archive) struct HandleSlot(Arc<AtomicUsize>);
+pub(in crate::archive) struct HandleSlot {
+    open: Arc<AtomicUsize>,
+    max: usize,
+}
+
+impl HandleSlot {
+    /// A place in `open`, refused when `max` handles are already open.
+    pub(in crate::archive) fn take(
+        open: &Arc<AtomicUsize>,
+        max: usize,
+    ) -> Result<Self, ArchiveError> {
+        open.try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            (count < max).then_some(count + 1)
+        })
+        .map_err(|_| {
+            ArchiveError::LimitExceeded(format!(
+                "more than {max} files beside the archive open at once"
+            ))
+        })?;
+        Ok(Self {
+            open: Arc::clone(open),
+            max,
+        })
+    }
+
+    /// Another place under the same bound, for a second handle to the
+    /// same file.
+    pub(in crate::archive) fn another(&self) -> Result<Self, ArchiveError> {
+        Self::take(&self.open, self.max)
+    }
+}
 
 impl Drop for HandleSlot {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        self.open.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -243,13 +290,17 @@ impl Drop for HandleSlot {
 #[derive(Debug)]
 pub struct SidecarResolver {
     policy: SidecarPolicy,
-    roots: Vec<(PathBuf, Option<Dir>)>,
-    open: Arc<AtomicUsize>,
+    /// Each root, opened when the resolver was made, or why it could not
+    /// be.
+    roots: Vec<(PathBuf, Result<Dir, io::ErrorKind>)>,
 }
 
 impl SidecarResolver {
     /// Open the policy's roots now, so a root replaced later is not
-    /// followed. A root that cannot be opened provides nothing.
+    /// followed. A root that cannot be opened provides nothing; one that
+    /// exists but may not be read, as when macOS privacy settings or
+    /// permissions deny it, is reported as a refusal rather than as a
+    /// missing file.
     pub fn new(policy: SidecarPolicy) -> Self {
         let roots = policy
             .roots
@@ -257,24 +308,15 @@ impl SidecarResolver {
             .map(|root| {
                 (
                     root.clone(),
-                    Dir::open_ambient_dir(root, ambient_authority()).ok(),
+                    Dir::open_ambient_dir(root, ambient_authority()).map_err(|error| error.kind()),
                 )
             })
             .collect();
-        Self {
-            policy,
-            roots,
-            open: Arc::default(),
-        }
+        Self { policy, roots }
     }
 
     pub fn policy(&self) -> &SidecarPolicy {
         &self.policy
-    }
-
-    /// The number of resolved files held open now.
-    pub fn open_handles(&self) -> usize {
-        self.open.load(Ordering::Acquire)
     }
 
     /// Resolve `request` under the policy. Missing files fail with
@@ -300,14 +342,15 @@ impl SidecarResolver {
             .iter()
             .find(|(approved, _)| approved == &name)
         {
-            // The user chose this file; the choice is followed as made.
-            let file = std::fs::File::open(path).map_err(|error| {
+            // The user chose this file; the choice is followed as made, but
+            // it must still be a regular file.
+            let file = open_chosen(path).map_err(|error| {
                 deny(
                     format!("the chosen file could not be opened: {error}"),
                     true,
                 )
             })?;
-            return self.finish(request, path.clone(), file, &deny);
+            return self.finish(request, path.clone(), file, budget, &deny);
         }
         let components =
             check_reference(&request.reference).map_err(|reason| deny(reason, false))?;
@@ -321,21 +364,37 @@ impl SidecarResolver {
             ));
         }
         let mut searched = Vec::new();
+        let mut unreadable = Vec::new();
         for (root, dir) in &self.roots {
             budget.check()?;
             searched.push(root.to_string_lossy().into_owned());
-            let Some(dir) = dir else { continue };
+            let dir = match dir {
+                Ok(dir) => dir,
+                Err(io::ErrorKind::NotFound) => continue,
+                Err(_) => {
+                    unreadable.push(root.to_string_lossy().into_owned());
+                    continue;
+                }
+            };
             match open_no_follow(dir, &components) {
                 Ok(Some(file)) => {
                     let path = components
                         .iter()
                         .fold(root.clone(), |path, part| path.join(part));
-                    return self.finish(request, path, file.into_std(), &deny);
+                    return self.finish(request, path, file.into_std(), budget, &deny);
                 }
                 Ok(None) => {}
                 Err(Refusal::Link) => {
                     return Err(deny(
                         "it is a link, and ArcForge does not follow links to the files an archive needs; choose the file itself".into(),
+                        true,
+                    ));
+                }
+                Err(Refusal::HardLink(links)) => {
+                    return Err(deny(
+                        format!(
+                            "the file has {links} names, so it may be a file from another folder; choose the file itself"
+                        ),
                         true,
                     ));
                 }
@@ -346,6 +405,19 @@ impl SidecarResolver {
                     return Err(deny(format!("it could not be opened: {error}"), true));
                 }
             }
+        }
+        if !unreadable.is_empty() {
+            return Err(deny(
+                format!(
+                    "ArcForge may not read the folder {}; allow access to it, or choose the file",
+                    unreadable
+                        .iter()
+                        .map(|root| format!("“{root}”"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                true,
+            ));
         }
         Err(ArchiveError::MissingSidecar {
             kind: request.kind.label(),
@@ -359,6 +431,7 @@ impl SidecarResolver {
         request: &SidecarRequest<'_>,
         path: PathBuf,
         file: std::fs::File,
+        budget: &TraversalBudget,
         deny: &dyn Fn(String, bool) -> ArchiveError,
     ) -> Result<ResolvedSidecar, ArchiveError> {
         if !file.metadata()?.is_file() {
@@ -371,35 +444,65 @@ impl SidecarResolver {
                 false,
             ));
         }
-        if request.expect.is_some_and(|expected| expected != key) {
+        let seal = SidecarSeal {
+            key,
+            stamp: SourceStamp::of(&file)?,
+        };
+        if request
+            .expect
+            .as_ref()
+            .is_some_and(|expected| *expected != seal)
+        {
             return Err(ArchiveError::SourceChanged);
         }
-        let slot = self.take_slot()?;
+        let slot = budget.take_file_handle(self.policy.max_open_handles)?;
         let source = HostFile::from_open(path.clone(), file, Some(slot))?;
         Ok(ResolvedSidecar {
             path,
             key,
+            seal,
             source: Arc::new(source),
         })
-    }
-
-    fn take_slot(&self) -> Result<HandleSlot, ArchiveError> {
-        let max = self.policy.max_open_handles;
-        self.open
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |open| {
-                (open < max).then_some(open + 1)
-            })
-            .map_err(|_| {
-                ArchiveError::LimitExceeded(format!("more than {max} sidecar files open at once"))
-            })?;
-        Ok(HandleSlot(Arc::clone(&self.open)))
     }
 }
 
 enum Refusal {
     Link,
+    HardLink(u64),
     NotFile,
     Io(io::Error),
+}
+
+/// The open flags that keep opening a FIFO or a device from waiting for a
+/// writer or for hardware. They are cleared again once the file is known to
+/// be regular.
+#[cfg(unix)]
+fn nonblocking() -> i32 {
+    rustix::fs::OFlags::NONBLOCK.bits() as i32
+}
+
+/// Make reads of a regular file opened with [`nonblocking`] blocking again.
+#[cfg(unix)]
+fn clear_nonblocking(file: &impl std::os::fd::AsFd) -> io::Result<()> {
+    let flags = rustix::fs::fcntl_getfl(file)?;
+    rustix::fs::fcntl_setfl(file, flags - rustix::fs::OFlags::NONBLOCK)?;
+    Ok(())
+}
+
+/// Open a file the user chose, without waiting on a FIFO or a device, and
+/// refuse anything but a regular file.
+fn open_chosen(path: &Path) -> io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, nonblocking());
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("it is not a regular file"));
+    }
+    #[cfg(unix)]
+    clear_nonblocking(&file)?;
+    Ok(file)
 }
 
 /// Open `components` under `dir` without following a link in any of
@@ -433,14 +536,21 @@ fn open_no_follow(
     }
     let mut options = OpenOptions::new();
     options.read(true).follow(FollowSymlinks::No);
+    #[cfg(unix)]
+    cap_std::fs::OpenOptionsExt::custom_flags(&mut options, nonblocking());
     match parent.open_with(last, &options) {
         Ok(file) => {
             let metadata = file.metadata().map_err(Refusal::Io)?;
+            let links = cap_fs_ext::MetadataExt::nlink(&metadata);
             if metadata.is_symlink() {
                 Err(Refusal::Link)
             } else if !metadata.is_file() {
                 Err(Refusal::NotFile)
+            } else if links > 1 {
+                Err(Refusal::HardLink(links))
             } else {
+                #[cfg(unix)]
+                clear_nonblocking(&file).map_err(Refusal::Io)?;
                 Ok(Some(file))
             }
         }

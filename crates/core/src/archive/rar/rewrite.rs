@@ -446,7 +446,7 @@ impl Plan {
             Handle::from_file(file.try_clone()?)?
         };
         session.check_unchanged()?;
-        let source_stamp = SourceStamp::from_metadata(source.as_file().metadata()?)?;
+        let source_stamp = SourceStamp::of(source.as_file())?;
         let existing = if publication == Publication::NewFile {
             match target.parent.symlink_metadata(&target.leaf) {
                 Ok(_) => return Err(target.exists_error()),
@@ -867,7 +867,7 @@ pub(super) fn save(
         copy_check,
         cancel,
     )?;
-    let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
+    let stamp = SourceStamp::of(&staged)?;
 
     // Open the verified stage under its new name before publishing, so
     // nothing after publication can fail or be canceled. Entry IDs follow

@@ -2005,7 +2005,7 @@ impl<'a> StagingZip<'a> {
         expected_stamp: &SourceStamp,
     ) -> Result<(), ArchiveError> {
         let staged = self.open_file()?;
-        let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
+        let stamp = SourceStamp::of(&staged)?;
         if Handle::from_file(staged)? != *identity || stamp != *expected_stamp {
             return Err(ArchiveError::DestinationChanged);
         }
@@ -2019,7 +2019,7 @@ impl<'a> StagingZip<'a> {
     ) -> Result<Handle, ArchiveError> {
         self.verify()?;
         let file = open_regular_nofollow_with_write(&self.directory, Path::new(STAGED_FILE), true)?;
-        let stamp = SourceStamp::from_metadata(file.metadata()?)?;
+        let stamp = SourceStamp::of(&file)?;
         let handle = Handle::from_file(file)?;
         if handle != *identity || stamp != *expected_stamp {
             return Err(ArchiveError::DestinationChanged);
@@ -2034,6 +2034,14 @@ impl<'a> StagingZip<'a> {
     ) -> Option<String> {
         let target = self.cleanup.target;
         source.path.clone_from(&target.path);
+        // Linking the file under its name, renaming it there and removing
+        // the staging name each move its change time. Remove the staging
+        // name now, which dropping the stage would do anyway, and stamp the
+        // file afterwards, so the document checks the file as published.
+        let _ = self.directory.remove_file(STAGED_FILE);
+        if let Ok(stamp) = SourceStamp::of(identity.as_file()) {
+            source.stamp = stamp;
+        }
         let warning = target.sync_parent().err().map(|error| {
             format!("the new archive is published, but flushing its folder entry failed: {error}")
         });

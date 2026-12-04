@@ -230,6 +230,9 @@ pub struct ArchiveSnapshot {
 struct Origin {
     source: Arc<dyn source::ReadSource>,
     checked: bool,
+    /// The place in the traversal's count of the handle the provider
+    /// reopened, held while any view of the document can use it.
+    _held: Option<Arc<source::HeldHandle>>,
     /// Bytes of files the whole open read, with the opens of the archives
     /// this one is inside.
     opened_read: Option<u64>,
@@ -276,11 +279,13 @@ impl ArchiveSnapshot {
         location: SourceLocation,
         origin: Arc<dyn source::ReadSource>,
         checked: bool,
+        held: Option<source::HeldHandle>,
     ) -> Self {
         self.location = Some(location);
         self.origin = Some(Origin {
             source: origin,
             checked,
+            _held: held.map(Arc::new),
             opened_read: None,
         });
         self

@@ -742,6 +742,24 @@ fn replacing_the_selected_file_mid_read_fails_with_source_changed() {
     assert_eq!(spool.check_unchanged(), Err(ArchiveError::SourceChanged));
 }
 
+/// A rewrite in place that keeps the length and puts the modification time
+/// back, as `cp -p` or `rsync -t` do, still changes the change time.
+#[test]
+fn a_same_size_rewrite_with_the_old_modification_time_is_a_change() {
+    let folder = Folder::new();
+    let path = folder.write("same.bin", b"AAAA");
+    let host = HostFile::open_selected(&path).unwrap();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    (&file).write_all(b"BBBB").unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
+    assert_eq!(fs::metadata(&path).unwrap().len(), 4);
+    assert_eq!(host.check_unchanged(), Err(ArchiveError::SourceChanged));
+}
+
 // Spools.
 
 #[test]
@@ -1025,10 +1043,29 @@ fn changing_the_enclosing_file_invalidates_nested_snapshots() {
         read_entry(&child, 0).unwrap_err(),
         ArchiveError::SourceChanged
     );
+    // Asking whether an entry can be read uses only retained metadata, so
+    // an interface can ask while drawing; the operations that read find
+    // the change when they start.
+    child
+        .check_entry(crate::archive::EntryAccess::Extract, 0)
+        .unwrap();
+    child
+        .check_entry(crate::archive::EntryAccess::Preview, 0)
+        .unwrap();
     assert_eq!(
-        child
-            .check_entry(crate::archive::EntryAccess::Extract, 0)
-            .unwrap_err(),
+        crate::archive::preview_entry(
+            &child,
+            0,
+            &ArchiveLimits::default(),
+            &CancellationToken::new()
+        )
+        .unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+    assert_eq!(
+        begin_stream(&child, &StreamLimits::default(), &CancellationToken::new())
+            .err()
+            .unwrap(),
         ArchiveError::SourceChanged
     );
     assert_eq!(
@@ -1113,7 +1150,7 @@ fn sidecars_resolve_plain_names_beside_the_selected_file_only() {
         kind: volume,
         reference: SidecarReference::Derived("set.part2.rar".into()),
         chain: &[],
-        expect: Some(resolved.key),
+        expect: Some(resolved.seal.clone()),
     };
     assert_eq!(
         resolver.resolve(&derived, &budget).unwrap().key,
@@ -1271,7 +1308,7 @@ fn backing_files_cycles_and_replaced_sidecars_are_refused() {
     ));
 
     // A sidecar replaced since it was first resolved no longer matches.
-    let expected = base.key;
+    let expected = base.seal.clone();
     drop(base);
     replace(&folder.0.join("base.vhd"), b"other base");
     let again = SidecarRequest {
@@ -1300,7 +1337,7 @@ fn open_sidecar_handles_are_bounded() {
             &budget,
         )
         .unwrap();
-    assert_eq!(resolver.open_handles(), 1);
+    assert_eq!(budget.open_file_handles(), 1);
     assert!(matches!(
         resolver.resolve(
             &request(SidecarKind::Volume { index: 2 }, "v.r01", &[]),
@@ -1309,13 +1346,175 @@ fn open_sidecar_handles_are_bounded() {
         Err(ArchiveError::LimitExceeded(_))
     ));
     drop(held);
-    assert_eq!(resolver.open_handles(), 0);
+    assert_eq!(budget.open_file_handles(), 0);
     resolver
         .resolve(
             &request(SidecarKind::Volume { index: 2 }, "v.r01", &[]),
             &budget,
         )
         .unwrap();
+
+    // The bound belongs to the traversal, and a handle reopened from a
+    // resolved file takes a place too: another resolver under the same
+    // budget gets no fresh allowance.
+    let mut policy = SidecarPolicy::siblings_of(&first);
+    policy.max_open_handles = 2;
+    let second = SidecarResolver::new(policy);
+    let held = second
+        .resolve(
+            &request(SidecarKind::Volume { index: 1 }, "v.r00", &[]),
+            &budget,
+        )
+        .unwrap();
+    let window = held.source().host_window().unwrap().unwrap();
+    assert_eq!(budget.open_file_handles(), 2);
+    for resolving in [&resolver, &second] {
+        assert!(matches!(
+            resolving.resolve(
+                &request(SidecarKind::Volume { index: 2 }, "v.r01", &[]),
+                &budget
+            ),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+    }
+    assert!(matches!(
+        held.source().host_window().unwrap(),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    drop(window);
+    assert_eq!(budget.open_file_handles(), 1);
+    drop(held);
+    assert_eq!(budget.open_file_handles(), 0);
+}
+
+/// A sidecar rewritten in place with its old length and modification time
+/// no longer matches the seal it was resolved with.
+#[test]
+fn a_sidecar_seal_covers_the_change_time() {
+    let folder = Folder::new();
+    let first = folder.write("set.part1.rar", b"first");
+    let second = folder.write("set.part2.rar", b"second");
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    let budget = budget();
+    let volume = SidecarKind::Volume { index: 1 };
+    let resolved = resolver
+        .resolve(&request(volume, "set.part2.rar", &[]), &budget)
+        .unwrap();
+    let seal = resolved.seal.clone();
+    drop(resolved);
+    let modified = fs::metadata(&second).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    let file = fs::OpenOptions::new().write(true).open(&second).unwrap();
+    (&file).write_all(b"SECOND").unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    let again = SidecarRequest {
+        expect: Some(seal),
+        ..request(volume, "set.part2.rar", &[])
+    };
+    assert_eq!(
+        resolver.resolve(&again, &budget).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}
+
+/// A FIFO, chosen or found, is refused at once instead of waiting for a
+/// writer; a second name for a file elsewhere needs the user's choice.
+#[cfg(unix)]
+#[test]
+fn sidecar_fifos_are_refused_without_blocking_and_hard_links_need_a_choice() {
+    let folder = Folder::new();
+    let outside = Folder::new();
+    let first = folder.write("set.part1.rar", b"first");
+    let fifo = folder.0.join("set.part2.rar");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let secret = outside.write("secret.bin", b"secret");
+    fs::hard_link(&secret, folder.0.join("set.part3.rar")).unwrap();
+    let budget = budget();
+    let started = Instant::now();
+    let mut policy = SidecarPolicy::siblings_of(&first);
+    let resolver = SidecarResolver::new(policy.clone());
+    assert!(matches!(
+        resolver.resolve(
+            &request(SidecarKind::Volume { index: 1 }, "set.part2.rar", &[]),
+            &budget
+        ),
+        Err(ArchiveError::SidecarDenied {
+            selectable: false,
+            ..
+        })
+    ));
+    match resolver.resolve(
+        &request(SidecarKind::Volume { index: 2 }, "set.part3.rar", &[]),
+        &budget,
+    ) {
+        Err(ArchiveError::SidecarDenied {
+            selectable, reason, ..
+        }) => {
+            assert!(selectable);
+            assert!(reason.contains("2 names"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
+    policy.approve(&SidecarReference::Stored("set.part2.rar".into()), fifo);
+    policy.approve(
+        &SidecarReference::Stored("set.part3.rar".into()),
+        folder.0.join("set.part3.rar"),
+    );
+    let resolver = SidecarResolver::new(policy);
+    assert!(matches!(
+        resolver.resolve(
+            &request(SidecarKind::Volume { index: 1 }, "set.part2.rar", &[]),
+            &budget
+        ),
+        Err(ArchiveError::SidecarDenied { .. })
+    ));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    // The user chose the linked file: it is followed.
+    let chosen = resolver
+        .resolve(
+            &request(SidecarKind::Volume { index: 2 }, "set.part3.rar", &[]),
+            &budget,
+        )
+        .unwrap();
+    assert_eq!(chosen.source().len(), 6);
+}
+
+/// A folder the resolver may not read is a refusal the user can resolve by
+/// choosing the file, not a missing file.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_root_is_reported_as_a_refusal() {
+    use std::os::unix::fs::PermissionsExt as _;
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let folder = Folder::new();
+    let locked = folder.0.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::write(locked.join("set.part2.rar"), b"second").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&locked.join("set.part1.rar")));
+    let result = resolver.resolve(
+        &request(SidecarKind::Volume { index: 1 }, "set.part2.rar", &[]),
+        &budget(),
+    );
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    match result {
+        Err(ArchiveError::SidecarDenied {
+            selectable, reason, ..
+        }) => {
+            assert!(selectable);
+            assert!(reason.contains("may not read the folder"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 // Measurement.

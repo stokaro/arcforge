@@ -240,9 +240,12 @@ fn open_interpretation(
     let mut saveable = whole && chosen.confidence != Confidence::Structure;
     // What the snapshot reads, when it is not the selected file itself.
     let mut origin: Option<Arc<dyn ReadSource>> = None;
+    // The count of the handle a provider keeps open, when it is one.
+    let mut held = None;
     let opened = match chosen.route {
         Route::AfterProgram => {
             let host = source.host_window().ok_or_else(unrecognized)??;
+            held = host.slot;
             let granted = budget.provider_limits(request.limits)?;
             let attempt = provider.adapter.open_after_program_with_progress(
                 ProviderSource {
@@ -273,6 +276,7 @@ fn open_interpretation(
             match host {
                 Some(host) if provider.adapter.reads_windows() => {
                     let window = host.window.narrow(chosen.offset, chosen.length)?;
+                    held = host.slot;
                     open_window(provider, host.path, host.file, window, request)?
                 }
                 Some(host)
@@ -281,6 +285,7 @@ fn open_interpretation(
                         && host.window.len() == host.file.metadata()?.len() =>
                 {
                     let whole_length = host.window.len();
+                    held = host.slot;
                     let granted = budget.provider_limits(request.limits)?;
                     let attempt = provider.adapter.open_with_progress(
                         ProviderSource {
@@ -397,6 +402,7 @@ fn open_interpretation(
         location,
         origin.unwrap_or_else(|| Arc::clone(source)),
         checks_origin,
+        held,
     ))
 }
 

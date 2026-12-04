@@ -852,6 +852,7 @@ pub fn preview_entry(
 ) -> Result<EntryPreview, ArchiveError> {
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
+    snapshot.check_backing()?;
     let bytes = snapshot
         .session
         .preview(entry, &snapshot.policy, limits, cancel)?;
@@ -883,6 +884,7 @@ pub fn preview_entry_payload(
 ) -> Result<EntryPreviewPayload, ArchiveError> {
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
+    snapshot.check_backing()?;
     let bytes = snapshot
         .session
         .preview(entry, &snapshot.policy, limits, cancel)?;
@@ -1235,10 +1237,13 @@ impl ArchiveSnapshot {
         self.session.password_for_reopen()
     }
 
+    /// Whether `access` to entry `id` is available, from the metadata the
+    /// document retains. It reads no file, so an interface may ask it while
+    /// drawing; the operations that read entries check that the files
+    /// behind the document are unchanged when they start.
     pub fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.require(access.capability())?;
         self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
-        self.check_backing()?;
         self.session.check_entry(access, id)
     }
 
