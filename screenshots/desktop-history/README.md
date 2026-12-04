@@ -50,6 +50,52 @@ The job used the [development bundle](https://github.com/stokaro/arcforge/action
 
 The keyboard capture run stopped at the second pointer open of Go. The completed run proved selecting the initial native popup with the mouse and reopening by mnemonic. Its focus assertion occurs before the mnemonic path, which explains the distinct query in frame 06. The attached menu-bar fallback, Windows 11 consumer edition, ARM64, and other scale settings require their own runs.
 
+## Windows Back and Forward mouse buttons
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47309228785)
+ran on Windows Server 2025 Datacenter x64 (build 26100) and Windows 11
+Enterprise ARM64 (build 26200). ArcForge used fresh portable settings,
+light appearance, and 96 DPI. The unchanged 922 × 611 px frames include
+the actual Windows caption, menu headings, Files pane, and Inspector.
+At this width the last archive column is partially visible. The pointer
+remained over the archive table, so some captures include its path tooltip.
+
+Both runners used the
+[development bundles](https://github.com/stokaro/arcforge/actions/runs/47300879574#artifacts)
+from clean build commit `3744ed44ba6e87b4fab0075efe4c2fccf1ecaee1`,
+product tree `15ecc6f17b2592cc34a221e8aa0e3eba0b7af623`. The replay
+checked each native package digest and target. The generated
+`HistoryDemo.zip` contains a unique marker at the root, in Alpha, and
+in Alpha/Beta. Its bytes were unchanged after the replay on both runners.
+
+The replay double-clicked Alpha and Beta to build the history, then sent
+Win32 `MOUSEEVENTF_XDOWN` and `MOUSEEVENTF_XUP` for XBUTTON1 (Back) and
+XBUTTON2 (Forward). It checked that the ArcForge window held pointer
+capture and that UI Automation could still see the starting marker for at
+least 600 ms. After release it checked that exactly the expected marker
+appeared and remained visible for at least 350 ms.
+
+| State | Windows Server 2025 x64 | Windows 11 ARM64 |
+| --- | --- | --- |
+| Starting location is Alpha/Beta and the visible row is Beta-Marker.txt. | [01](windows-mouse-server-2025-x64/01-beta-start.png) | [01](windows-mouse-11-arm64/01-beta-start.png) |
+| Back moves from Alpha/Beta to Alpha. | [02](windows-mouse-server-2025-x64/02-back-to-alpha.png) | [02](windows-mouse-11-arm64/02-back-to-alpha.png) |
+| Back moves from Alpha to the archive root. | [03](windows-mouse-server-2025-x64/03-back-to-root.png) | [03](windows-mouse-11-arm64/03-back-to-root.png) |
+| Forward moves from the root to Alpha. | [04](windows-mouse-server-2025-x64/04-forward-to-alpha.png) | [04](windows-mouse-11-arm64/04-forward-to-alpha.png) |
+| Forward moves from Alpha to Alpha/Beta. | [05](windows-mouse-server-2025-x64/05-forward-to-beta.png) | [05](windows-mouse-11-arm64/05-forward-to-beta.png) |
+
+[Server x64 input trace](windows-mouse-server-2025-x64/replay.json) ·
+[Windows 11 ARM64 input trace](windows-mouse-11-arm64/replay.json)
+
+To reproduce on a disposable Windows runner, dispatch the
+[pinned workflow](https://github.com/stokaro/arcforge/blob/d6983cdae0194f6d65b8866b5f72c86031b5ae9e/.github/workflows/windows-history-mouse-probe.yml)
+with the linked package run, source commit, and product tree. It runs the
+[pointer replay](https://github.com/stokaro/arcforge/blob/d6983cdae0194f6d65b8866b5f72c86031b5ae9e/scripts/check_windows_history_mouse.ps1)
+on a [temporary interactive desktop](https://github.com/stokaro/arcforge/blob/d6983cdae0194f6d65b8866b5f72c86031b5ae9e/scripts/probe_windows_history_mouse_desktop.ps1)
+and restores the original desktop afterward. This covers the Win32
+input and application route at 100% scaling. Mouse hardware and driver
+mappings, Windows 11 x64, other display scales, and other pointer
+contexts remain unverified.
+
 ## GNOME Shell and Plasma Wayland ARM64
 
 Both sessions ran the ordinary Linux ARM64 development bundle from
