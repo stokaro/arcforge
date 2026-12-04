@@ -9,7 +9,7 @@ $TargetOption = ('^{0}%($|\s*\(Recommended\)$)' -f $Percent)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-    $env:GITHUB_REF_NAME -ne 'probe/windows-compact-commands-475') {
+    $env:GITHUB_REF_NAME -ne 'probe/windows-files-footer-475') {
     throw 'The scale probe is restricted to the disposable GitHub-hosted probe branch.'
 }
 
