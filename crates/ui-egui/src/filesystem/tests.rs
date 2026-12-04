@@ -142,7 +142,7 @@ fn reads_only_immediate_entries_and_counts_observed_zip_candidates() {
 }
 
 #[test]
-fn lists_rar_archives_and_compressed_streams_with_zip_archives() {
+fn lists_supported_archives_and_compressed_streams() {
     let directory = TemporaryDirectory::new();
     for name in [
         "Field Notes.rar",
@@ -158,8 +158,7 @@ fn lists_rar_archives_and_compressed_streams_with_zip_archives() {
     }
     let listing = scan(&directory.0, ScanLimits::default());
     assert!(listing.error.is_none());
-    // 7-Zip is planned, and a DOCX is a ZIP that is not offered as an
-    // archive, so neither is listed.
+    // The DOCX candidate is a document and stays out of the archive list.
     assert_eq!(
         labels(&listing),
         [
@@ -167,10 +166,11 @@ fn lists_rar_archives_and_compressed_streams_with_zip_archives() {
             "Backup.RAR",
             "Field Notes.rar",
             "logs.tar.gz",
+            "old.7z",
             "one.zip"
         ]
     );
-    assert_eq!(listing.supported_archive_count(), Some(5));
+    assert_eq!(listing.supported_archive_count(), Some(6));
 }
 
 #[test]

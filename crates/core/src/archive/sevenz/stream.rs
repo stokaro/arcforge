@@ -1,0 +1,518 @@
+//! Keep the current solid block decoder alive between selected entries.
+
+use std::cell::{Cell, RefCell};
+use std::fs::File;
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::rc::Rc;
+
+use crc32fast::Hasher;
+use lzma_rust2::{Lzma2Reader, LzmaReader};
+use sevenz_rust2::ArchiveEntry as SevenZipEntry;
+
+use super::super::{
+    ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, DownloadMark,
+    EntryAccess, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail,
+    ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
+};
+use super::{BlockLayout, BudgetReader, Method, Session, SourceStamp, invalid, kind, unsupported};
+
+const CHUNK_BYTES: usize = 64 * 1024;
+
+impl Session {
+    fn open_reader(
+        &self,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<BudgetReader, ArchiveError> {
+        cancel.check()?;
+        let file = File::open(&self.path).map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => ArchiveError::SourceChanged,
+            _ => error.into(),
+        })?;
+        if SourceStamp::read(&file)? != self.stamp
+            || same_file::Handle::from_file(file.try_clone()?)? != self.identity
+        {
+            return Err(ArchiveError::SourceChanged);
+        }
+        let mut reader = BudgetReader::new(file, self.stamp.size, limits, cancel);
+        self.verify(&mut reader)?;
+        Ok(reader)
+    }
+
+    fn entries<'a>(
+        &'a self,
+        limits: &StreamLimits,
+        read_limits: &ArchiveLimits,
+        packed_limit: u64,
+        cancel: &CancellationToken,
+    ) -> Result<Entries<'a>, ArchiveError> {
+        Ok(Entries {
+            session: self,
+            input: SharedInput {
+                reader: Rc::new(RefCell::new(self.open_reader(read_limits, cancel)?)),
+                remaining: Rc::new(Cell::new(packed_limit)),
+            },
+            cursor: None,
+            limits: limits.clone(),
+            totals: StreamTotals::default(),
+            decoded: 0,
+            failure: None,
+            damaged_block: None,
+        })
+    }
+}
+
+impl ArchiveSession for Session {
+    fn metadata_properties(&self, _entry: Option<EntryId>) -> ProviderMetadataProperties {
+        ProviderMetadataProperties {
+            header_encrypted: Some(false),
+            volume_count: Some(1),
+            format_details: vec![
+                FormatDetail {
+                    label: "Solid",
+                    value: if self.archive.is_solid { "Yes" } else { "No" }.into(),
+                },
+                FormatDetail {
+                    label: "Compression blocks",
+                    value: self.blocks.len().to_string(),
+                },
+            ],
+            ..ProviderMetadataProperties::default()
+        }
+    }
+
+    fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        let (index, record) = self.entry(id)?;
+        match (access, kind(record)) {
+            (_, EntryKind::Special | EntryKind::Symlink) => {
+                return Err(unsupported("links, anti-items, and special files"));
+            }
+            (EntryAccess::Preview, EntryKind::Directory) => {
+                return Err(unsupported("folder preview"));
+            }
+            _ => {}
+        }
+        if record.has_stream {
+            self.archive.stream_map.file_block_index[index]
+                .map(|block| self.blocks[block].method.clone())
+                .ok_or_else(|| invalid("entry has no compression block"))??;
+            if access == EntryAccess::Preview && !record.has_crc {
+                return Err(unsupported("preview needs a recorded entry checksum"));
+            }
+        }
+        Ok(())
+    }
+
+    fn verify_metadata(
+        &self,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        self.open_reader(limits, cancel).map(drop)
+    }
+
+    fn preview(
+        &self,
+        id: EntryId,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        self.check_entry(EntryAccess::Preview, id)?;
+        let (_, record) = self.entry(id)?;
+        let preview_limits = StreamLimits {
+            max_entries: 1,
+            max_entry_bytes: limits.max_preview_bytes,
+            max_total_bytes: limits.max_preview_bytes,
+            max_read_bytes: limits.max_read_bytes,
+            operation_timeout: limits.operation_timeout,
+        };
+        let mut entries = self.entries(
+            &preview_limits,
+            limits,
+            limits.max_preview_compressed_bytes,
+            cancel,
+        )?;
+        let count = usize::try_from(record.size)
+            .ok()
+            .filter(|&size| size as u64 <= limits.max_preview_bytes)
+            .ok_or_else(|| ArchiveError::LimitExceeded("7z preview entry bytes".into()))?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(count)
+            .map_err(|_| ArchiveError::LimitExceeded("7z preview allocation".into()))?;
+        entries.copy_entry(id, &mut bytes, &mut |_| {})?;
+        Box::new(entries).finish()?;
+        Ok(bytes)
+    }
+
+    fn begin_stream<'a>(
+        &'a self,
+        _policy: &'a FilenamePolicy,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        let read_limits = ArchiveLimits {
+            max_read_bytes: limits.max_read_bytes,
+            operation_timeout: limits.operation_timeout,
+            ..self.limits.clone()
+        };
+        Ok(Box::new(self.entries(
+            limits,
+            &read_limits,
+            limits.max_read_bytes,
+            cancel,
+        )?))
+    }
+}
+
+#[derive(Clone)]
+struct SharedInput {
+    reader: Rc<RefCell<BudgetReader>>,
+    remaining: Rc<Cell<u64>>,
+}
+
+impl Read for SharedInput {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if output.is_empty() {
+            return Ok(0);
+        }
+        let remaining = self.remaining.get();
+        if remaining == 0 {
+            return Err(io::Error::other(ArchiveError::LimitExceeded(
+                "7z packed payload bytes".into(),
+            )));
+        }
+        let length = output
+            .len()
+            .min(usize::try_from(remaining).unwrap_or(usize::MAX));
+        let count = self.reader.borrow_mut().read(&mut output[..length])?;
+        self.remaining.set(remaining - count as u64);
+        Ok(count)
+    }
+}
+
+type Packed = BufReader<io::Take<SharedInput>>;
+
+enum Decoder {
+    Stored(Packed),
+    Lzma(Box<LzmaReader<Packed>>),
+    Lzma2(Box<Lzma2Reader<Packed>>),
+}
+
+impl Decoder {
+    fn finish(mut self) -> Result<(), ArchiveError> {
+        if self.read(&mut [0]).map_err(super::decoder_error)? != 0 {
+            return Err(invalid("surplus bytes at the end of a block"));
+        }
+        let input = match self {
+            Self::Stored(input) => input,
+            Self::Lzma(reader) => {
+                let (input, unread) = reader.into_parts();
+                if !unread.is_empty() {
+                    return Err(invalid("unconsumed packed LZMA bytes"));
+                }
+                input
+            }
+            Self::Lzma2(reader) => reader.into_inner(),
+        };
+        if !input.buffer().is_empty() || input.get_ref().limit() != 0 {
+            return Err(invalid("compressed data does not fill the packed block"));
+        }
+        Ok(())
+    }
+}
+
+impl Read for Decoder {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Stored(reader) => reader.read(output),
+            Self::Lzma(reader) => reader.read(output),
+            Self::Lzma2(reader) => reader.read(output),
+        }
+    }
+}
+
+struct Cursor {
+    block: usize,
+    next_entry: usize,
+    decoder: Decoder,
+    block_crc: Hasher,
+}
+
+impl Cursor {
+    fn start(
+        block_index: usize,
+        layout: &BlockLayout,
+        input: &SharedInput,
+    ) -> Result<Self, ArchiveError> {
+        let method = layout.method.clone()?;
+        input
+            .reader
+            .borrow_mut()
+            .seek(SeekFrom::Start(layout.start))?;
+        let input = BufReader::with_capacity(CHUNK_BYTES, input.clone().take(layout.packed_size));
+        let decoder = match method {
+            Method::Stored => Decoder::Stored(input),
+            Method::Lzma {
+                dictionary,
+                properties,
+            } => {
+                let mut reader =
+                    LzmaReader::new_with_props(input, layout.size, properties, dictionary, None)
+                        .map_err(super::decoder_error)?;
+                reader.set_relaxed_end_condition(false);
+                Decoder::Lzma(Box::new(reader))
+            }
+            Method::Lzma2 { dictionary } => {
+                Decoder::Lzma2(Box::new(Lzma2Reader::new(input, dictionary, None)))
+            }
+        };
+        Ok(Self {
+            block: block_index,
+            next_entry: layout.first_entry,
+            decoder,
+            block_crc: Hasher::new(),
+        })
+    }
+}
+
+struct Entries<'a> {
+    session: &'a Session,
+    input: SharedInput,
+    cursor: Option<Cursor>,
+    limits: StreamLimits,
+    totals: StreamTotals,
+    decoded: u64,
+    failure: Option<ArchiveError>,
+    // Test continues at the next block after damage instead of decoding this
+    // block's prefix again for every remaining entry.
+    damaged_block: Option<usize>,
+}
+
+impl Entries<'_> {
+    fn check(&self) -> Result<(), ArchiveError> {
+        if let Some(error) = &self.failure {
+            return Err(error.clone());
+        }
+        self.input.reader.borrow().check()
+    }
+
+    fn selection_fits(&self, count: u64, size: u64) -> Result<(), ArchiveError> {
+        if count <= self.limits.max_entries && size <= self.limits.max_total_bytes {
+            Ok(())
+        } else {
+            Err(ArchiveError::LimitExceeded(
+                "7z selected entry count or bytes".into(),
+            ))
+        }
+    }
+
+    fn copy(
+        &mut self,
+        id: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        self.check()?;
+        self.session.check_entry(EntryAccess::Extract, id)?;
+        let (index, entry) = self.session.entry(id)?;
+        self.selection_fits(
+            self.totals.entries.saturating_add(1),
+            self.totals.bytes_written.saturating_add(entry.size),
+        )?;
+        if entry.size > self.limits.max_entry_bytes {
+            return Err(ArchiveError::LimitExceeded("7z entry bytes".into()));
+        }
+        let before = self.totals.bytes_written;
+        let verified = if entry.has_stream {
+            let block = self.session.archive.stream_map.file_block_index[index]
+                .ok_or_else(|| invalid("entry has no compression block"))?;
+            if self.damaged_block == Some(block) {
+                return Err(unsupported("entry follows damage in its solid block"));
+            }
+            let layout = &self.session.blocks[block];
+            let mut cursor = match self.cursor.take() {
+                Some(cursor) if cursor.block == block && cursor.next_entry <= index => cursor,
+                _ => Cursor::start(block, layout, &self.input)?,
+            };
+            for previous in cursor.next_entry..index {
+                self.read_member(
+                    &mut cursor,
+                    &self.session.archive.files[previous],
+                    |_, _| Ok(()),
+                )?;
+            }
+            self.read_member(&mut cursor, entry, |chunk, total| {
+                write_output(sink, chunk, total, |total| {
+                    progress(StreamProgress {
+                        entry_id: id,
+                        entry_bytes_written: total - before,
+                        total_bytes_written: total,
+                        entry_size: entry.size,
+                    })
+                })
+            })?;
+            cursor.next_entry = index + 1;
+            if cursor.next_entry == layout.end_entry {
+                self.check()?;
+                cursor.decoder.finish()?;
+                let actual = cursor.block_crc.finalize();
+                if layout.crc.is_some_and(|expected| actual != expected) {
+                    return Err(invalid("block CRC-32 mismatch"));
+                }
+                entry.has_crc || (layout.first_entry == index && layout.crc.is_some())
+            } else {
+                self.cursor = Some(cursor);
+                entry.has_crc
+            }
+        } else {
+            true
+        };
+        self.totals.entries += 1;
+        Ok(StreamedEntry {
+            entry_id: id,
+            bytes_written: self.totals.bytes_written - before,
+            crc32_verified: verified,
+        })
+    }
+
+    fn read_member(
+        &mut self,
+        cursor: &mut Cursor,
+        entry: &SevenZipEntry,
+        mut output: impl FnMut(&[u8], &mut u64) -> Result<(), ArchiveError>,
+    ) -> Result<(), ArchiveError> {
+        self.check()?;
+        let end = self
+            .decoded
+            .checked_add(entry.size)
+            .filter(|&size| size <= self.limits.max_total_bytes)
+            .ok_or_else(|| {
+                ArchiveError::LimitExceeded("7z decoded bytes, including solid prefix".into())
+            })?;
+        let mut crc = Hasher::new();
+        let mut buffer = [0; CHUNK_BYTES];
+        while self.decoded < end {
+            self.check()?;
+            let count = (end - self.decoded).min(CHUNK_BYTES as u64) as usize;
+            let count = cursor
+                .decoder
+                .read(&mut buffer[..count])
+                .map_err(super::decoder_error)?;
+            if count == 0 {
+                return Err(invalid("truncated entry payload"));
+            }
+            self.decoded += count as u64;
+            let chunk = &buffer[..count];
+            crc.update(chunk);
+            cursor.block_crc.update(chunk);
+            output(chunk, &mut self.totals.bytes_written)?;
+        }
+        if entry.has_crc && crc.finalize() != entry.crc as u32 {
+            return Err(invalid("entry CRC-32 mismatch"));
+        }
+        Ok(())
+    }
+}
+
+fn write_output(
+    sink: &mut dyn Write,
+    mut bytes: &[u8],
+    total: &mut u64,
+    mut progress: impl FnMut(u64),
+) -> Result<(), ArchiveError> {
+    while !bytes.is_empty() {
+        let count = match sink.write(bytes) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
+        *total += count as u64;
+        bytes = &bytes[count..];
+        progress(*total);
+    }
+    Ok(())
+}
+
+impl EntryStream for Entries<'_> {
+    fn preflight_entries(
+        &mut self,
+        entries: &mut dyn Iterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError> {
+        let result = (|| {
+            self.check()?;
+            let mut count = 0_u64;
+            let mut size = 0_u64;
+            for id in entries {
+                self.check()?;
+                self.session.check_entry(EntryAccess::Extract, id)?;
+                let (_, entry) = self.session.entry(id)?;
+                if entry.size > self.limits.max_entry_bytes {
+                    return Err(ArchiveError::LimitExceeded("7z entry bytes".into()));
+                }
+                size = size
+                    .checked_add(entry.size)
+                    .ok_or_else(|| ArchiveError::LimitExceeded("7z selected entry bytes".into()))?;
+                count += 1;
+                self.selection_fits(count, size)?;
+            }
+            Ok(())
+        })();
+        self.failure = result.as_ref().err().cloned();
+        result
+    }
+
+    fn copy_entry(
+        &mut self,
+        id: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        let result = self.copy(id, sink, progress);
+        if matches!(&result, Err(ArchiveError::InvalidArchive(_))) {
+            self.damaged_block = self
+                .session
+                .entry(id)
+                .ok()
+                .and_then(|(index, _)| self.session.archive.stream_map.file_block_index[index]);
+        }
+        self.failure = result.as_ref().err().cloned();
+        result
+    }
+
+    fn resume_after_entry_error(&mut self) -> bool {
+        if matches!(
+            self.failure,
+            Some(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_))
+        ) {
+            self.cursor = None;
+            self.failure = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn totals(&self) -> StreamTotals {
+        StreamTotals {
+            bytes_read: self.input.reader.borrow().bytes_read(),
+            ..self.totals
+        }
+    }
+
+    fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
+        Ok(DownloadMark::read(
+            &self.input.reader.borrow().file,
+            &self.session.path,
+        )?)
+    }
+
+    fn finish(mut self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
+        self.check()?;
+        self.cursor = None;
+        self.session.verify(&mut self.input.reader.borrow_mut())?;
+        Ok(self.totals())
+    }
+}

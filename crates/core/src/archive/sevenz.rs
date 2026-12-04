@@ -1,0 +1,564 @@
+//! The in-process 7z reader. Metadata comes from sevenz-rust2; entry I/O
+//! uses one bounded decoder cursor so consecutive solid members cost one pass.
+
+mod stream;
+
+use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use same_file::Handle;
+use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, Block, EncoderMethod, Password};
+use sha2::{Digest, Sha256};
+
+use super::provider::BudgetReader;
+use super::{
+    ArchiveCapability, ArchiveContents, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProvider,
+    CancellationToken, EntryChecksum, EntryFacts, EntryId, EntryKind, FilenamePolicy,
+    FormatCapabilities, MetadataAction, MetadataField, MetadataOperation, MetadataPolicy,
+    MetadataRule, MetadataRuleGroup, MetadataScope, ModifiedTime, NameProvenance, NameResolution,
+    NameState, OpenedArchive, ProviderDescriptor, ProviderSource,
+};
+
+pub(super) const PROVIDER: &str = "sevenz-rust2";
+pub(super) const VERSION: &str = "0.27.0";
+const CODECS: &[&str] = &["stored", "lzma", "lzma2"];
+const HEADER_BYTES: u64 = 32;
+// The metadata parser allocates record arrays in proportion to the decoded
+// header. Keep its header allowance distinct from the larger payload dictionary.
+const HEADER_MEMORY_KIB: usize = 2 * 1024;
+const DICTIONARY_BYTES: u32 = 128 * 1024 * 1024;
+
+const EXTRACT: MetadataPolicy = MetadataPolicy::new(
+    MetadataOperation::Extract,
+    "Extract regular data and folders using the destination defaults.",
+    &[],
+);
+const EXTRACT_WITH_METADATA: MetadataPolicy = MetadataPolicy::new(
+    MetadataOperation::ExtractWithMetadata,
+    "Restore recorded modification times on verified files and folders.",
+    &[MetadataRuleGroup {
+        scope: MetadataScope::ExtractionOutputs,
+        rules: &[MetadataRule {
+            field: MetadataField::ModificationTime,
+            action: MetadataAction::Preserve,
+            description: "Restore the recorded UTC modification time after verification.",
+        }],
+    }],
+);
+
+pub(super) struct SevenZipProvider;
+
+impl ArchiveProvider for SevenZipProvider {
+    fn descriptor(&self) -> ProviderDescriptor {
+        let codecs: Vec<_> = CODECS.iter().map(|codec| (*codec).to_owned()).collect();
+        ProviderDescriptor {
+            id: PROVIDER.into(),
+            version: VERSION.into(),
+            variants: vec![FormatCapabilities {
+                id: "7z".into(),
+                label: "7z".into(),
+                extension: "7z".into(),
+                operations: vec![
+                    ArchiveCapability::List,
+                    ArchiveCapability::Info,
+                    ArchiveCapability::Preview,
+                    ArchiveCapability::Extract,
+                    ArchiveCapability::Test,
+                    ArchiveCapability::Hash,
+                ],
+                preview_compression: codecs.clone(),
+                extraction_compression: codecs,
+                write_compression: Vec::new(),
+                encrypted_content: false,
+                multi_disk: false,
+                solid_streams: true,
+                metadata_policies: vec![EXTRACT, EXTRACT_WITH_METADATA],
+                write: false,
+            }],
+        }
+    }
+
+    fn recognizes(&self, prefix: &[u8]) -> bool {
+        prefix.starts_with(b"7z\xbc\xaf\x27\x1c")
+    }
+
+    fn open(
+        &self,
+        source: ProviderSource,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let ProviderSource { path, file } = source;
+        let stamp = SourceStamp::read(&file)?;
+        let identity = Handle::from_file(file.try_clone()?)?;
+        let mut reader = BudgetReader::new(file, stamp.size, limits, cancel);
+        let (archive, metadata) = read_header(&mut reader, limits)?;
+        let entry_limit = limits.max_entries;
+        if archive.files.len() as u64 > entry_limit {
+            return Err(ArchiveError::LimitExceeded("7z entry count".into()));
+        }
+        let blocks = layout(&archive, metadata.data_end)?;
+        let mut entries = Vec::with_capacity(archive.files.len());
+        let mut uncompressed_size = 0_u64;
+        for (index, record) in archive.files.iter().enumerate() {
+            reader.check()?;
+            uncompressed_size = uncompressed_size
+                .checked_add(record.size)
+                .ok_or_else(|| invalid("total entry size overflows"))?;
+            entries.push(entry_at(&archive, &blocks, index, record));
+        }
+        if SourceStamp::read(&reader.file)? != stamp || Handle::from_path(&path)? != identity {
+            return Err(ArchiveError::SourceChanged);
+        }
+        let compressed_size = blocks.iter().map(|block| block.packed_size).sum();
+        Ok(OpenedArchive {
+            format: "7z".into(),
+            metadata_revision: format!("{:x}", metadata.revision),
+            contents: ArchiveContents {
+                entries,
+                compressed_size,
+                uncompressed_size,
+                comment_hex: String::new(),
+                warnings: Vec::new(),
+            },
+            disabled: Vec::new(),
+            session: Arc::new(Session {
+                archive,
+                blocks,
+                path,
+                identity,
+                stamp,
+                limits: limits.clone(),
+                metadata,
+            }),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct SourceStamp {
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+impl SourceStamp {
+    fn read(file: &File) -> io::Result<Self> {
+        let metadata = file.metadata()?;
+        Ok(Self {
+            size: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Header {
+    revision: sha2::digest::Output<Sha256>,
+    data_end: u64,
+}
+
+/// Hash the actual bytes consumed by metadata parsing, including the packed
+/// header when the writer stored it away from the final header descriptor.
+struct HeaderReader<'a> {
+    input: &'a mut BudgetReader,
+    digest: Sha256,
+}
+
+impl Read for HeaderReader<'_> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        let n = self.input.read(output)?;
+        self.digest.update(&output[..n]);
+        Ok(n)
+    }
+}
+
+impl Seek for HeaderReader<'_> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        let offset = self.input.seek(position)?;
+        self.digest.update(offset.to_le_bytes());
+        Ok(offset)
+    }
+}
+
+fn read_header(
+    reader: &mut BudgetReader,
+    limits: &ArchiveLimits,
+) -> Result<(Archive, Header), ArchiveError> {
+    let source_len = reader.seek(SeekFrom::End(0))?;
+    reader.rewind()?;
+    let mut signature = [0; HEADER_BYTES as usize];
+    reader.read_exact(&mut signature)?;
+    if !SevenZipProvider.recognizes(&signature) {
+        return Err(invalid("missing the 7z signature"));
+    }
+    if signature[6] != 0 {
+        return Err(unsupported("major version"));
+    }
+    if crc32fast::hash(&signature[12..]) != u32_field(&signature[8..12]) {
+        return Err(invalid("start header checksum mismatch"));
+    }
+    let data_end = HEADER_BYTES
+        .checked_add(u64_field(&signature[12..20]))
+        .ok_or_else(|| invalid("next header offset overflows"))?;
+    let header_size = u64_field(&signature[20..28]);
+    data_end
+        .checked_add(header_size)
+        .filter(|&end| end <= source_len)
+        .ok_or_else(|| invalid("next header lies outside the source file"))?;
+    let memory_kib = (limits
+        .max_central_directory_bytes
+        .min(limits.max_metadata_bytes)
+        / 1024)
+        .min(HEADER_MEMORY_KIB as u64) as usize;
+    if header_size > memory_kib as u64 * 1024 {
+        return Err(ArchiveError::LimitExceeded("7z header bytes".into()));
+    }
+    let mut hashed = HeaderReader {
+        input: reader,
+        digest: Sha256::new(),
+    };
+    hashed.digest.update(source_len.to_le_bytes());
+    hashed.digest.update(signature);
+    // A reference empty 7z has no next header. There is nothing to parse.
+    let archive = if header_size == 0 {
+        if data_end != HEADER_BYTES || u32_field(&signature[28..32]) != 0 {
+            return Err(invalid("inconsistent empty next header"));
+        }
+        Archive::default()
+    } else {
+        Archive::read_with_memory_limit(&mut hashed, &Password::empty(), memory_kib)
+            .map_err(header_error)?
+    };
+    hashed.input.check()?;
+    Ok((
+        archive,
+        Header {
+            revision: hashed.digest.finalize(),
+            data_end,
+        },
+    ))
+}
+
+fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
+    use sevenz_rust2::Error;
+    match error {
+        Error::Io(error, _) => decoder_error(error),
+        Error::MaxMemLimited { .. } => ArchiveError::LimitExceeded("7z header memory".into()),
+        Error::PasswordRequired => unsupported("encrypted 7z headers"),
+        error @ (Error::UnsupportedCompressionMethod(_)
+        | Error::UnsupportedVersion { .. }
+        | Error::ExternalUnsupported
+        | Error::Unsupported(_)) => unsupported(&error.to_string()),
+        error => invalid(&error.to_string()),
+    }
+}
+
+fn decoder_error(error: io::Error) -> ArchiveError {
+    if error.kind() == io::ErrorKind::InvalidInput {
+        invalid(&error.to_string())
+    } else {
+        error.into()
+    }
+}
+
+fn invalid(reason: &str) -> ArchiveError {
+    ArchiveError::InvalidArchive(format!("7z: {reason}"))
+}
+
+fn unsupported(reason: &str) -> ArchiveError {
+    ArchiveError::Unsupported(format!("7z: {reason}"))
+}
+
+fn u32_field(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes(bytes.try_into().expect("fixed 7z field"))
+}
+
+fn u64_field(bytes: &[u8]) -> u64 {
+    u64::from_le_bytes(bytes.try_into().expect("fixed 7z field"))
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Method {
+    Stored,
+    Lzma { dictionary: u32, properties: u8 },
+    Lzma2 { dictionary: u32 },
+}
+
+impl Method {
+    fn of(block: &Block) -> Result<Self, ArchiveError> {
+        let [coder] = block.coders.as_slice() else {
+            return Err(unsupported("filter chains and multi-coder blocks"));
+        };
+        let method = match (coder.encoder_method_id(), coder.properties()) {
+            (EncoderMethod::ID_COPY, []) => Self::Stored,
+            (EncoderMethod::ID_LZMA, [properties, size @ ..]) if size.len() == 4 => {
+                let size = u32_field(size);
+                Self::Lzma {
+                    dictionary: size,
+                    properties: *properties,
+                }
+            }
+            (EncoderMethod::ID_LZMA2, [property @ 0..=39]) => {
+                let property = u32::from(*property);
+                let size = (2 | (property & 1)) << (property / 2 + 11);
+                Self::Lzma2 { dictionary: size }
+            }
+            (EncoderMethod::ID_LZMA2, [40]) => {
+                return Err(ArchiveError::LimitExceeded("7z decoder dictionary".into()));
+            }
+            (EncoderMethod::ID_AES256_SHA256, _) => return Err(unsupported("encrypted entries")),
+            (EncoderMethod::ID_LZMA | EncoderMethod::ID_LZMA2 | EncoderMethod::ID_COPY, _) => {
+                return Err(invalid("invalid compression properties"));
+            }
+            _ => return Err(unsupported("compression method")),
+        };
+        if matches!(method, Self::Lzma { dictionary, .. } | Self::Lzma2 { dictionary } if dictionary > DICTIONARY_BYTES)
+        {
+            return Err(ArchiveError::LimitExceeded("7z decoder dictionary".into()));
+        }
+        Ok(method)
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Stored => "stored",
+            Self::Lzma { .. } => "lzma",
+            Self::Lzma2 { .. } => "lzma2",
+        }
+    }
+}
+
+#[derive(Debug)]
+struct BlockLayout {
+    first_entry: usize,
+    end_entry: usize,
+    start: u64,
+    packed_size: u64,
+    size: u64,
+    method: Result<Method, ArchiveError>,
+    crc: Option<u32>,
+}
+
+fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveError> {
+    let base = HEADER_BYTES
+        .checked_add(archive.pack_pos())
+        .ok_or_else(|| invalid("packed stream offset overflows"))?;
+    let map = &archive.stream_map;
+    let starts = map.block_first_pack_stream_index();
+    let offsets = map.pack_stream_offsets();
+    let sizes = archive.pack_sizes();
+    if starts.len() != archive.blocks.len()
+        || map.block_first_file_index.len() != archive.blocks.len()
+        || map.file_block_index.len() != archive.files.len()
+        || offsets.len() != sizes.len()
+        || (starts.is_empty() && !sizes.is_empty())
+    {
+        return Err(invalid("incomplete compression block mapping"));
+    }
+    let mut end_entries = map.block_first_file_index.clone();
+    for (index, record) in archive.files.iter().enumerate() {
+        if let Some(block) = map.file_block_index[index] {
+            let end = end_entries
+                .get_mut(block)
+                .ok_or_else(|| invalid("entry refers to an unknown compression block"))?;
+            if record.has_stream {
+                *end = index + 1;
+            }
+        } else if record.has_stream {
+            return Err(invalid("entry has no compression block"));
+        }
+    }
+    if let Some((&offset, &size)) = offsets.last().zip(sizes.last()) {
+        base.checked_add(offset)
+            .and_then(|offset| offset.checked_add(size))
+            .filter(|&end| end <= data_end)
+            .ok_or_else(|| invalid("packed streams extend into the next header"))?;
+    }
+    archive
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(index, block)| {
+            let first = starts[index];
+            let end = starts.get(index + 1).copied().unwrap_or(sizes.len());
+            let packed = sizes
+                .get(first..end)
+                .ok_or_else(|| invalid("compression block has an invalid packed stream range"))?;
+            let packed_size = packed.iter().sum();
+            let first_entry = map.block_first_file_index[index];
+            let end_entry = end_entries[index];
+            let files = archive
+                .files
+                .get(first_entry..end_entry)
+                .ok_or_else(|| invalid("compression block has an invalid entry range"))?;
+            if files.is_empty() && !packed.is_empty() {
+                return Err(invalid("packed data has no corresponding entries"));
+            }
+            let size = files
+                .iter()
+                .try_fold(0_u64, |total, file| total.checked_add(file.size))
+                .ok_or_else(|| invalid("block entry sizes overflow"))?;
+            let method = if packed.len() == 1 {
+                Method::of(block)
+            } else {
+                Err(unsupported("multi-stream blocks"))
+            };
+            if method.is_ok() && size != block.get_unpack_size_at_index(0) {
+                return Err(invalid("entry sizes do not fill their compression block"));
+            }
+            Ok(BlockLayout {
+                first_entry,
+                end_entry,
+                start: base + offsets.get(first).copied().unwrap_or(0),
+                packed_size,
+                size,
+                method,
+                crc: block.has_crc.then_some(block.crc as u32),
+            })
+        })
+        .collect()
+}
+
+fn kind(record: &SevenZipEntry) -> EntryKind {
+    let mode = record.windows_attributes >> 16;
+    // p7zip and 7-Zip extend Windows attributes with Unix mode in the high
+    // word. Decline all links, reparse points, and other special objects.
+    if record.is_anti_item
+        || (record.has_windows_attributes
+            && (record.windows_attributes & 0x400 != 0
+                || !matches!(mode & 0o170000, 0 | 0o100000 | 0o040000)))
+    {
+        EntryKind::Special
+    } else if record.is_directory {
+        EntryKind::Directory
+    } else {
+        EntryKind::File
+    }
+}
+
+fn entry_at(
+    archive: &Archive,
+    blocks: &[BlockLayout],
+    index: usize,
+    record: &SevenZipEntry,
+) -> ArchiveEntry {
+    let block = archive.stream_map.file_block_index[index].map(|index| &blocks[index]);
+    let kind = kind(record);
+    let is_directory = kind == EntryKind::Directory;
+    let mut display = record.name.clone();
+    if is_directory && !display.ends_with('/') {
+        display.push('/');
+    }
+    let mut name_hex = String::new();
+    for unit in record.name.encode_utf16() {
+        for byte in unit.to_le_bytes() {
+            let _ = write!(name_hex, "{byte:02x}");
+        }
+    }
+    let utc_seconds = record
+        .has_last_modified_date
+        .then(|| (u64::from(record.last_modified_date) / 10_000_000) as i64 - 11_644_473_600);
+    let packed_size = if record.has_stream {
+        block
+            .filter(|block| block.first_entry == index && block.end_entry == index + 1)
+            .map(|block| block.packed_size)
+    } else {
+        Some(0)
+    };
+    ArchiveEntry {
+        id: index as EntryId,
+        name: NameResolution {
+            display,
+            encoding: None,
+            provenance: NameProvenance::SourceName,
+            state: NameState::Resolved,
+            diagnostics: Vec::new(),
+            candidates: Vec::new(),
+            selected_candidate: None,
+        },
+        raw_name_hex: name_hex,
+        raw_extra_hex: String::new(),
+        raw_comment_hex: String::new(),
+        flags: 0,
+        raw_local_name_hex: String::new(),
+        raw_local_extra_hex: String::new(),
+        local_flags: 0,
+        compressed_size: packed_size.unwrap_or(0),
+        size: record.size,
+        compression_method: 0,
+        crc32: record.crc as u32,
+        kind,
+        unix_mode: None,
+        posix_permissions: None,
+        is_directory,
+        encrypted: archive.is_file_encrypted(index),
+        local_header_offset: 0,
+        modified: utc_seconds
+            .and_then(|time| jiff::Timestamp::from_second(time).ok())
+            .map(|time| time.strftime("%Y-%m-%d %H:%M:%S").to_string()),
+        modified_time: ModifiedTime {
+            utc_seconds,
+            dos_seconds: None,
+        },
+        warnings: Vec::new(),
+        container: EntryFacts {
+            size: Some(record.size),
+            packed_size,
+            checksums: record
+                .has_crc
+                .then(|| EntryChecksum::crc32(record.crc as u32))
+                .into_iter()
+                .collect(),
+            codec: block
+                .and_then(|block| block.method.as_ref().ok())
+                .map(|method| method.name().to_owned()),
+        },
+        link: None,
+    }
+}
+
+#[derive(Debug)]
+struct Session {
+    archive: Archive,
+    blocks: Vec<BlockLayout>,
+    path: PathBuf,
+    identity: Handle,
+    stamp: SourceStamp,
+    limits: ArchiveLimits,
+    metadata: Header,
+}
+
+impl Session {
+    fn entry(&self, id: EntryId) -> Result<(usize, &SevenZipEntry), ArchiveError> {
+        let index = usize::try_from(id).map_err(|_| ArchiveError::EntryNotFound(id))?;
+        self.archive
+            .files
+            .get(index)
+            .map(|file| (index, file))
+            .ok_or(ArchiveError::EntryNotFound(id))
+    }
+
+    fn verify(&self, reader: &mut BudgetReader) -> Result<(), ArchiveError> {
+        let unchanged = |file: &File| -> Result<bool, ArchiveError> {
+            Ok(SourceStamp::read(file)? == self.stamp
+                && Handle::from_path(&self.path).is_ok_and(|handle| handle == self.identity))
+        };
+        if !unchanged(&reader.file)? {
+            return Err(ArchiveError::SourceChanged);
+        }
+        match read_header(reader, &self.limits) {
+            Ok((_, header)) if header == self.metadata && unchanged(&reader.file)? => Ok(()),
+            Err(
+                error @ (ArchiveError::Cancelled
+                | ArchiveError::LimitExceeded(_)
+                | ArchiveError::Io(_)),
+            ) => Err(error),
+            _ => Err(ArchiveError::SourceChanged),
+        }
+    }
+}
