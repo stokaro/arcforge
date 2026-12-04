@@ -1,0 +1,91 @@
+name: macOS native archive workflow
+
+on:
+  push:
+    branches: [probe/macos-native-archive-workflow]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: macos-native-archive-workflow
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    runs-on: macos-26
+    timeout-minutes: 18
+    env:
+      TARGET: aarch64-apple-darwin
+      REPLAY_SOURCE: a10990ea9b62ae177577384954d663757404aa16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47391932243
+          name: arcforge-aarch64-apple-darwin
+          path: ${{ runner.temp }}/package
+      - name: Replay Open, Preview and Save As on the clean main package
+        run: |
+          out="$RUNNER_TEMP/replay"
+          dist="$RUNNER_TEMP/package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$out"
+          (
+            cd "$dist"
+            shasum -c "$bundle.zip.sha256"
+            ditto -x -k "$bundle.zip" .
+          )
+          build="$dist/$bundle/BUILD-INFO.json"
+          jq -e --arg sha "$REPLAY_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$build"
+          cp "$build" "$out/build-info.json"
+          binary="$dist/$bundle/ArcForge.app/Contents/MacOS/arcforge"
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/arcforge-window-helper"
+          "$RUNNER_TEMP/arcforge-window-helper" --fit-desktop > "$out/display.json"
+          swiftc scripts/check_macos_native_archive_workflow.swift -o "$RUNNER_TEMP/arcforge-workflow-probe"
+          export ARCFORGE_REPLAY_OUTPUT="$out"
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import zipfile
+          from pathlib import Path
+
+          folder = Path(os.environ["ARCFORGE_REPLAY_OUTPUT"])
+          archive = folder / "Desktop smoke.zip"
+          with zipfile.ZipFile(archive, "x") as source:
+              source.writestr(zipfile.ZipInfo("Guide.txt", (2026, 1, 15, 10, 30, 0)), b"ArcForge native desktop smoke test.\n")
+              source.writestr(zipfile.ZipInfo("Notes.txt", (2026, 1, 15, 10, 30, 0)), b"Remove this staged entry.\n")
+          (folder / "source.sha256").write_text(hashlib.sha256(archive.read_bytes()).hexdigest())
+          PY
+          "$RUNNER_TEMP/arcforge-workflow-probe" "$binary" "$out"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import zipfile
+          from pathlib import Path
+
+          folder = Path(os.environ["ARCFORGE_REPLAY_OUTPUT"])
+          with zipfile.ZipFile(folder / "Desktop smoke edited.zip") as saved:
+              assert saved.namelist() == ["Guide.txt"] and saved.testzip() is None
+              assert saved.read("Guide.txt") == b"ArcForge native desktop smoke test.\n"
+          assert hashlib.sha256((folder / "Desktop smoke.zip").read_bytes()).hexdigest() == (folder / "source.sha256").read_text()
+          assert not list(folder.glob(".arcforge-save-*"))
+          report = folder / "replay.json"
+          data = json.loads(report.read_text())
+          data["steps"]["saved_verified_entry_bytes"] = 36
+          report.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-native-archive-workflow
+          path: |
+            ${{ runner.temp }}/replay/*.png
+            ${{ runner.temp }}/replay/*.json
+          retention-days: 7
