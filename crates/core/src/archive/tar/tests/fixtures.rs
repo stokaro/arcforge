@@ -3,7 +3,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::super::{
@@ -178,10 +177,15 @@ impl Raw {
 }
 
 /// The system's tar program, if this machine has one that can write the
-/// requested format: GNU tar on Linux, bsdtar on macOS and Windows.
+/// requested format: GNU tar on Linux, bsdtar on macOS. The interop tests
+/// that use it run on Unix only.
+#[cfg(unix)]
 pub(super) fn system_tar() -> Option<(PathBuf, bool)> {
     for candidate in ["gtar", "tar", "bsdtar"] {
-        let Ok(output) = Command::new(candidate).arg("--version").output() else {
+        let Ok(output) = std::process::Command::new(candidate)
+            .arg("--version")
+            .output()
+        else {
             continue;
         };
         if !output.status.success() {
