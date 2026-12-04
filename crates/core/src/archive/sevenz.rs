@@ -74,6 +74,7 @@ impl ArchiveProvider for SevenZipProvider {
                 extraction_compression: codecs,
                 write_compression: Vec::new(),
                 encrypted_content: false,
+                encrypted_headers: false,
                 multi_disk: false,
                 solid_streams: true,
                 metadata_policies: vec![EXTRACT, EXTRACT_WITH_METADATA],
@@ -92,6 +93,7 @@ impl ArchiveProvider for SevenZipProvider {
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let ProviderSource { path, file } = source;
         let stamp = SourceStamp::read(&file)?;
