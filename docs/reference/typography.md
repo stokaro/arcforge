@@ -156,6 +156,12 @@ dark comparison passed all measures, including word widths of 74 and
 73 px. The 192 DPI comparison remains open.
 [125% captures and measurements](../../screenshots/native-type-metrics/README.md#windows-at-a-measured-125-scale)
 
+The 120 DPI label layout widths were 75.43 px in ArcForge and 75 px in the
+Win32 list. On the same Win32 control, ClearType and grayscale changed
+the measured ink width while the layout width stayed fixed. The tested
+hinting and placement changes did not address the light comparison.
+[Controlled Windows measurements](../../screenshots/native-type-metrics/README.md#rasterization-and-layout-at-120-dpi)
+
 ## Native macOS titlebar
 
 `apps/arcforge/src/platform.rs` uses the pinned egui/eframe 0.37 viewport API

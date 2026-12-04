@@ -112,8 +112,8 @@ rendered the generated `type-demo.zip` scene with the system Segoe UI
 font using Mesa software OpenGL. The x64 helper captured the Win32 list's
 client area from the desktop. On ARM64 the helper used `PrintWindow`
 for the reference. The paired crops were byte-identical across the two
-runners. They compare text within each client and do not establish title-bar
-or window chrome appearance.
+runners. These captures cover client-area text. Native chrome requires a
+composed-window capture.
 
 | Appearance | Cap height, ArcForge / native (px) | Stem edge (px) | Stem strength | Word width (px) | Result |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -128,3 +128,29 @@ To reproduce, use the [pinned hosted workflow](https://github.com/stokaro/arcfor
 or set Windows to 125% on an interactive desktop and run
 `cargo xtask type-capture --target <native-windows-target> --directory <new-output>`.
 Check the recorded DPI on both lists before comparing the images.
+
+#### Rasterization and layout at 120 DPI
+
+The [x64 rasterization experiment](https://github.com/stokaro/arcforge/actions/runs/47313802875)
+tested the shipped settings, no font hinting, whole-pixel placement, and
+both changes together. All four measured 74 px in ArcForge and 72 px in
+Win32 in light appearance. Turning hinting off also lowered ArcForge's
+cap height to 9.05 px against 10.09 px. All four dark comparisons passed.
+The product keeps the existing rasterization settings.
+
+The [native list experiment](https://github.com/stokaro/arcforge/actions/runs/47316372614)
+used [`LVM_GETSTRINGWIDTHW`](https://learn.microsoft.com/en-us/windows/win32/controls/lvm-getstringwidth)
+to measure the layout width of `Documents`. Win32 returned 75 px in
+both appearances with either smoothing mode. ArcForge's layout rectangle
+was 75.43 px wide in both appearances. The native rendered width changed
+with smoothing even though the reference layout width stayed at 75 px.
+
+| Native smoothing | Light measured ink (px) | Dark measured ink (px) |
+| --- | ---: | ---: |
+| ClearType | [72](comparison/windows-120-dpi/win32-smoothing/cleartype-light.png) | [73](comparison/windows-120-dpi/win32-smoothing/cleartype-dark.png) |
+| Grayscale | [73](comparison/windows-120-dpi/win32-smoothing/grayscale-light.png) | [74](comparison/windows-120-dpi/win32-smoothing/grayscale-dark.png) |
+
+[Layout and pixel measurements](comparison/windows-120-dpi/win32-smoothing/measurements.json)
+
+The pixel widths use the original half-peak luminance threshold. The
+ClearType light capture still exceeds the current word-width tolerance.
