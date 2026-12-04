@@ -4,8 +4,12 @@
 //! title bar, the AppKit toolbar, sheets and menus match the content. The
 //! choice is saved in the settings file (see `preferences`).
 
+use std::ops::Range;
+use std::sync::Arc;
+
 use arcforge_core::settings::Appearance;
-use egui::{Color32, Context, Id, RichText, Stroke, Theme, Ui, Visuals};
+use egui::scroll_area::ScrollAreaOutput;
+use egui::{Color32, Context, Id, RichText, ScrollArea, Stroke, Style, Theme, Ui, Visuals};
 
 use super::ArchiveWorkspace;
 use super::preferences::Change;
@@ -21,6 +25,8 @@ pub struct SystemContrast {
     pub selected_text: Color32,
     pub disabled_text: Color32,
     pub hyperlink: Color32,
+    pub caption_text: Color32,
+    pub inactive_caption_text: Color32,
 }
 
 #[derive(Clone)]
@@ -44,12 +50,92 @@ pub(super) fn strong_color(ui: &Ui) -> Color32 {
 }
 
 pub(super) fn strong(ui: &Ui, value: impl Into<RichText>) -> RichText {
-    let text = value.into().strong();
+    window_text(ui, value.into().strong())
+}
+
+pub(super) fn window_text(ui: &Ui, value: impl Into<RichText>) -> RichText {
+    let text = value.into();
     if let Some(colors) = system_contrast(ui.ctx()) {
         text.color(colors.window_text)
     } else {
         text
     }
+}
+
+pub(super) fn editor_color(ui: &Ui) -> Option<Color32> {
+    system_contrast(ui.ctx()).map(|colors| colors.window_text)
+}
+
+/// Give the scrollbar a visible thumb on the window background. The
+/// scrollbar paints after its children, so widget colors can stay paired
+/// with their own backgrounds inside the scrolling content.
+pub(super) trait ContrastScroll {
+    fn show_contrasted<R>(
+        self,
+        ui: &mut Ui,
+        contents: impl FnOnce(&mut Ui) -> R,
+    ) -> ScrollAreaOutput<R>;
+
+    fn show_rows_contrasted<R>(
+        self,
+        ui: &mut Ui,
+        height: f32,
+        count: usize,
+        contents: impl FnOnce(&mut Ui, Range<usize>) -> R,
+    ) -> ScrollAreaOutput<R>;
+}
+
+impl ContrastScroll for ScrollArea {
+    fn show_contrasted<R>(
+        self,
+        ui: &mut Ui,
+        contents: impl FnOnce(&mut Ui) -> R,
+    ) -> ScrollAreaOutput<R> {
+        scroll_colors(ui, |ui, style| {
+            self.show(ui, |ui| {
+                if let Some(style) = style {
+                    ui.set_style(style);
+                }
+                contents(ui)
+            })
+        })
+    }
+
+    fn show_rows_contrasted<R>(
+        self,
+        ui: &mut Ui,
+        height: f32,
+        count: usize,
+        contents: impl FnOnce(&mut Ui, Range<usize>) -> R,
+    ) -> ScrollAreaOutput<R> {
+        scroll_colors(ui, |ui, style| {
+            self.show_rows(ui, height, count, |ui, range| {
+                if let Some(style) = style {
+                    ui.set_style(style);
+                }
+                contents(ui, range)
+            })
+        })
+    }
+}
+
+fn scroll_colors<R>(ui: &mut Ui, show: impl FnOnce(&mut Ui, Option<Arc<Style>>) -> R) -> R {
+    let Some(colors) = system_contrast(ui.ctx()) else {
+        return show(ui, None);
+    };
+    let style = Arc::clone(ui.style());
+    let scroll = &mut ui.spacing_mut().scroll;
+    scroll.foreground_color = false;
+    scroll.dormant_handle_opacity = 1.0;
+    scroll.active_handle_opacity = 1.0;
+    scroll.interact_handle_opacity = 1.0;
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.bg_fill = colors.window_text;
+    widgets.hovered.bg_fill = colors.selection;
+    widgets.active.bg_fill = colors.selection;
+    let result = show(ui, Some(Arc::clone(&style)));
+    ui.set_style(style);
+    result
 }
 
 /// Install the OS palette across the workspace and its secondary viewports.
@@ -105,6 +191,7 @@ fn contrast_visuals(mut visuals: Visuals, colors: SystemContrast) -> Visuals {
     visuals.window_stroke = Stroke::new(1.0, colors.window_text);
     visuals.window_shadow = egui::epaint::Shadow::NONE;
     visuals.popup_shadow = egui::epaint::Shadow::NONE;
+    visuals.collapsing_header_frame = true;
     visuals.text_cursor.stroke.color = colors.window_text;
     visuals.ime_composition.active_underline_stroke.color = colors.window_text;
     visuals.ime_composition.inactive_underline_stroke.color = colors.window_text;

@@ -368,7 +368,7 @@ impl NativeShell {
             self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
             let contrast = arcforge_platform_windows::system_contrast_colors();
             workspace.set_system_contrast(contrast.map(|colors| {
-                let rgb = |[r, g, b]| Color32::from_rgb(r, g, b);
+                let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
                 arcforge_ui_egui::SystemContrast {
                     window: rgb(colors.window),
                     window_text: rgb(colors.window_text),
@@ -378,6 +378,8 @@ impl NativeShell {
                     selected_text: rgb(colors.selected_text),
                     disabled_text: rgb(colors.disabled_text),
                     hyperlink: rgb(colors.hyperlink),
+                    caption_text: rgb(colors.caption_text),
+                    inactive_caption_text: rgb(colors.inactive_caption_text),
                 }
             }));
             let menu = if contrast.is_some() {

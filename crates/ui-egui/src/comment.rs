@@ -105,6 +105,7 @@ impl ArchiveWorkspace {
         ui.add_enabled(
             enabled,
             egui::TextEdit::multiline(&mut text)
+                .text_color_opt(appearance::editor_color(ui))
                 .id_salt("archive_comment_editor")
                 .desired_rows(4)
                 .desired_width(f32::INFINITY)

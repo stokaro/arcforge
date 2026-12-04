@@ -143,6 +143,7 @@ impl ArchiveWorkspace {
         let response = ui.place(
             rect,
             egui::TextEdit::singleline(&mut rename.text)
+                .text_color_opt(super::appearance::editor_color(ui))
                 .id(id)
                 .desired_width(rect.width())
                 .char_limit(255)

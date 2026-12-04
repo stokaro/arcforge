@@ -24,6 +24,8 @@ pub struct ContrastColors {
     pub selected_text: [u8; 3],
     pub disabled_text: [u8; 3],
     pub hyperlink: [u8; 3],
+    pub caption_text: [u8; 3],
+    pub inactive_caption_text: [u8; 3],
 }
 
 /// The task dialog's main icon. The Windows guidelines give a question no
