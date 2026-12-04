@@ -2128,6 +2128,9 @@ mod rar;
 #[path = "archive/tar.rs"]
 mod tar;
 
+#[path = "archive/volumes.rs"]
+mod volumes;
+
 #[path = "archive/passwords.rs"]
 mod passwords;
 

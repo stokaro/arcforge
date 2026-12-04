@@ -24,12 +24,12 @@ use arcforge_core::archive::{
     ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy,
     MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction,
     PasswordStatus, Placement, PlanSummary, Publication, RenameTarget, RewriteMetadataPreview,
-    SaveTarget, StagedFiles, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode,
-    archive_properties, builtin_registry, container_listing, diagnose_open, entry_properties,
-    escape_display, export_entry, export_listing_with_progress, extract_archive_with,
-    parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
-    preview_archive_rewrite, preview_entry, preview_extraction, scan_entries_with_progress,
-    supports_zip_removal, write_archive_inventory,
+    SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits, TraversalBudget,
+    TraversalLimits, UpdateMode, archive_properties, builtin_registry, container_listing,
+    diagnose_open, entry_properties, escape_display, export_entry, export_listing_with_progress,
+    extract_archive_with, parse_checksum_list, plan_copy, plan_inputs, plan_move,
+    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry, preview_extraction,
+    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
@@ -195,6 +195,9 @@ Options:
   --max-spool-bytes N        The most the private copy of one --inner entry may hold
                              (default: no limit; the copy stops while its volume keeps
                              256 MiB, or 5% of a volume under 5 GiB, free)
+  --sidecar NAME=PATH        Use the file at PATH for the file the archive needs under
+                             NAME, such as a volume of a set that is in another folder or
+                             has another name; repeat for each
   --                         End options; use before an option-like archive path
 
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
@@ -248,10 +251,10 @@ A file that does not open exits with
 report it. 14: the password is wrong; in a format without a password check, such as
 RAR 4, the decrypted data failed its checksum, which damage would also cause. 15:
 the archive or an entry needs a password and none was given. 16: the file can be
-read in more than one way; choose one with --open-as, or with --inner ID=. 17 (a
-file the archive needs beside it, such as its next volume, is missing) and 18 (a
-file the archive refers to was refused) are reserved for formats that read such
-files; none does yet.
+read in more than one way; choose one with --open-as, or with --inner ID=. 17: a file
+the archive needs beside it, such as its next volume, is missing; name it with
+--sidecar NAME=PATH. 18: a file the archive refers to was refused: outside its folder,
+a device, a link or a cycle.
 test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
 nothing is damaged but some entries could not be checked (encrypted, unsupported,
 missing from the archive, or a listing from --scan-entries, which no directory
@@ -600,6 +603,9 @@ struct ArchiveOptions {
     inner: Vec<InnerLayer>,
     /// The most one private copy of an `--inner` entry may hold.
     max_spool_bytes: Option<u64>,
+    /// Files chosen for names the archive needs beside it (`--sidecar`),
+    /// such as the volumes of a set.
+    sidecars: Vec<(String, PathBuf)>,
 }
 
 /// One `--inner ID[=INTERPRETATION]`: an entry of the archive before it,
@@ -665,6 +671,7 @@ fn archive_options(
     let mut open_as = None;
     let mut inner = Vec::new();
     let mut max_spool_bytes = None;
+    let mut sidecars: Vec<(String, PathBuf)> = Vec::new();
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -685,6 +692,7 @@ fn archive_options(
                     | "--folder"
                     | "--choice"
                     | "--inner"
+                    | "--sidecar"
             ) && !seen.insert(option)
             {
                 return Err(format!("{option} may be supplied only once"));
@@ -801,6 +809,7 @@ fn archive_options(
                     | "--open-as"
                     | "--inner"
                     | "--max-spool-bytes"
+                    | "--sidecar"
             ) {
                 return Err(format!(
                     "unrecognized argument {option:?}; use -- before an option-like archive path"
@@ -816,6 +825,16 @@ fn archive_options(
                 // Read after every argument is validated, so a misplaced
                 // option never waits on a terminal or a pipe.
                 comment_file = Some(PathBuf::from(value));
+                continue;
+            }
+            if option == "--sidecar" {
+                let (name, path) = split_sidecar(&value).ok_or(
+                    "--sidecar takes NAME=PATH: the name the archive needs, then the file to use",
+                )?;
+                if sidecars.iter().any(|(given, _)| *given == name) {
+                    return Err(format!("--sidecar names {name:?} twice"));
+                }
+                sidecars.push((name, path));
                 continue;
             }
             if option == "--check" {
@@ -1362,6 +1381,9 @@ fn archive_options(
     if max_spool_bytes.is_some() && inner.is_empty() {
         return Err("--max-spool-bytes is an --inner option".into());
     }
+    if scan_entries && !sidecars.is_empty() {
+        return Err("--scan-entries reads one ZIP file and takes no --sidecar".into());
+    }
     let checksums = checksum_file
         .map(|file| read_checksum_file(&file))
         .transpose()?;
@@ -1400,7 +1422,34 @@ fn archive_options(
         open_as,
         inner,
         max_spool_bytes,
+        sidecars,
     })
+}
+
+/// Split `--sidecar NAME=PATH` at its first `=`. The name is text, as the
+/// archive names the file; the path is the platform's own.
+fn split_sidecar(value: &OsStr) -> Option<(String, PathBuf)> {
+    #[cfg(unix)]
+    let (name, path) = {
+        use std::os::unix::ffi::OsStrExt as _;
+        let bytes = value.as_bytes();
+        let at = bytes.iter().position(|&byte| byte == b'=')?;
+        (
+            std::str::from_utf8(&bytes[..at]).ok()?.to_owned(),
+            PathBuf::from(OsStr::from_bytes(&bytes[at + 1..])),
+        )
+    };
+    #[cfg(windows)]
+    let (name, path) = {
+        use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+        let wide: Vec<u16> = value.encode_wide().collect();
+        let at = wide.iter().position(|&unit| unit == u16::from(b'='))?;
+        (
+            String::from_utf16(&wide[..at]).ok()?,
+            PathBuf::from(OsString::from_wide(&wide[at + 1..])),
+        )
+    };
+    (!name.is_empty() && !path.as_os_str().is_empty()).then_some((name, path))
 }
 
 /// Plan the inputs of `update`, and save the plan unless it is a dry run.
@@ -3042,12 +3091,18 @@ fn open_with_password(
     // It has no limit unless a script sets --max-read-bytes or
     // --time-limit-seconds; the operation then gets what the chain left.
     let budget = options.budget.traversal(&options.limits, cancel);
+    // Plain names beside the archive, and the files given for names.
+    let mut sidecars = SidecarPolicy::siblings_of(&options.path);
+    for (name, path) in &options.sidecars {
+        sidecars.approve(&SidecarReference::Derived(name.into()), path.clone());
+    }
     let snapshot = loop {
         let progress = open_progress::TerminalProgress::new();
         let mut request = OpenRequest::new(policy, &options.limits, &budget);
         request.open_as = options.open_as.as_deref();
         request.password = given.as_ref();
         request.progress = progress.sink().clone();
+        request.sidecars = Some(&sidecars);
         let opened = builtin_registry().open_request(&options.path, &request);
         progress.clear();
         match opened {
@@ -3375,6 +3430,14 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     }
     if let Some(hint) = error_hint(&error) {
         text.push_str(hint);
+    }
+    if let ArchiveError::MissingSidecar { reference, .. } = &error
+        && !reference.is_empty()
+    {
+        text.push_str(&format!(
+            "If it is elsewhere or named differently, give it with --sidecar {}=PATH.\n",
+            escape_display(reference)
+        ));
     }
     if let ArchiveError::InterpretationRequired {
         interpretations, ..

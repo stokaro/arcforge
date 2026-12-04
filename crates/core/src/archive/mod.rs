@@ -95,7 +95,8 @@ pub use registry::{
 pub use relocation::{MovedFile, move_file};
 pub use rewrite_metadata::*;
 pub use source::{
-    Detection, Interpretation, OpenRequest, SourceLocation, TraversalBudget, TraversalLimits,
+    Detection, Interpretation, OpenRequest, SidecarPolicy, SidecarReference, SourceLocation,
+    TraversalBudget, TraversalLimits,
 };
 pub use utf8::*;
 pub use work_progress::{WorkPhase, WorkProgress, WorkProgressSink};
