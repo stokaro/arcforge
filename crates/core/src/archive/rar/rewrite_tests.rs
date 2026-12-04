@@ -140,6 +140,28 @@ fn assert_decodes(path: &Path) {
     );
 }
 
+/// Each file's packed bytes in the archive at `path`, by stored name.
+fn packed_data(path: &Path) -> BTreeMap<Vec<u8>, Vec<u8>> {
+    let bytes = fs::read(path).unwrap();
+    let ranges: Vec<_> = match rars::ArchiveReader::read_path(path).unwrap() {
+        rars::Archive::Rar50Plus(archive) => archive
+            .files()
+            .filter(|file| !file.is_directory())
+            .map(|file| (file.name.clone(), file.block.data_range.clone()))
+            .collect(),
+        rars::Archive::Rar15To40(archive) => archive
+            .files()
+            .filter(|file| !file.is_directory())
+            .map(|file| (file.name.clone(), file.packed_range.clone()))
+            .collect(),
+        _ => panic!("{}: not a RAR 1.5 or later archive", path.display()),
+    };
+    ranges
+        .into_iter()
+        .map(|(name, range)| (name, bytes[range].to_vec()))
+        .collect()
+}
+
 /// A RAR archive ArcForge wrote from the sample folder, and the files in it.
 fn created(
     scratch: &Scratch,
@@ -201,7 +223,9 @@ fn deleting_a_file_keeps_every_other_file_in_each_format_and_mode() {
             source.entries.len() - 1,
             "{case}"
         );
-        assert!(saved.report.retained_crc32_verified, "{case}");
+        // A non-solid archive's files keep their packed data and are not
+        // decoded; a solid archive's are packed again and decoded.
+        assert_eq!(saved.report.retained_crc32_verified, solid, "{case}");
         assert!(saved.report.post_commit_warnings.is_empty(), "{case}");
         assert_eq!(
             saved.report.metadata_policy.map(|policy| policy.operation),
@@ -243,7 +267,67 @@ fn deleting_a_file_keeps_every_other_file_in_each_format_and_mode() {
             snapshot.entries[id(snapshot, "Field Notes/readings.csv") as usize].modified_time
         };
         assert_eq!(time(&reopened), time(&source), "{case}");
+        if !solid {
+            let mut kept = packed_data(&path);
+            kept.retain(|name, _| !name.ends_with(b"noise.bin"));
+            assert_eq!(packed_data(&output), kept, "{case}: packed data");
+        }
         assert_tests_clean(&output);
+    }
+}
+
+/// A rename or a new comment changes no file, so in a non-solid archive
+/// every file keeps its packed data.
+#[test]
+fn a_rename_or_comment_keeps_every_packed_file_of_a_non_solid_archive() {
+    for version in [RarVersion::Rar5, RarVersion::Rar4] {
+        let scratch = Scratch::new();
+        let (path, _) = created(&scratch, version, 3, false);
+        let source = open(&path).unwrap();
+        let before = packed_data(&path);
+        let renamed_output = scratch.0.join("renamed.rar");
+        let renamed = Renames::from([(
+            id(&source, "Field Notes/readings.csv"),
+            Arc::from("data.csv"),
+        )]);
+        save(
+            &source,
+            edits(&BTreeSet::new(), &renamed, None),
+            SaveTarget::NewFile(&renamed_output),
+        )
+        .unwrap();
+        let mut expected = before.clone();
+        let csv = expected
+            .remove(b"Field Notes/readings.csv".as_slice())
+            .or_else(|| expected.remove(b"Field Notes\\readings.csv".as_slice()))
+            .unwrap_or_else(|| panic!("{version:?}: the CSV in {:?}", expected.keys()));
+        let after = packed_data(&renamed_output);
+        let renamed_key = after
+            .keys()
+            .find(|name| name.ends_with(b"data.csv"))
+            .cloned()
+            .unwrap();
+        expected.insert(renamed_key, csv);
+        assert_eq!(after, expected, "{version:?}: rename");
+        assert_tests_clean(&renamed_output);
+
+        let commented_output = scratch.0.join("commented.rar");
+        save(
+            &source,
+            edits(&BTreeSet::new(), &Renames::new(), Some("A new comment")),
+            SaveTarget::NewFile(&commented_output),
+        )
+        .unwrap();
+        assert_eq!(
+            packed_data(&commented_output),
+            before,
+            "{version:?}: comment"
+        );
+        assert_eq!(
+            comment(&open(&commented_output).unwrap()).as_deref(),
+            Some("A new comment")
+        );
+        assert_tests_clean(&commented_output);
     }
 }
 
@@ -992,16 +1076,22 @@ fn hard_links_and_copies_follow_their_file_into_a_renamed_folder() {
     assert_tests_clean(&output);
 }
 
+/// A save that packs a damaged file again finds the damage and says so,
+/// rather than reporting a changed source.
 #[test]
 fn a_damaged_file_in_the_source_is_reported_as_damaged_not_as_a_changed_source() {
     let scratch = Scratch::new();
-    let (path, _) = created(&scratch, RarVersion::Rar5, 0, false);
+    let (path, _) = created(&scratch, RarVersion::Rar5, 1, true);
+    let rars::Archive::Rar50Plus(archive) = rars::ArchiveReader::read_path(&path).unwrap() else {
+        panic!("RAR 5 output");
+    };
+    let range = archive
+        .files()
+        .find(|file| file.name == b"Field Notes/readings.csv")
+        .map(|file| file.block.data_range.clone())
+        .expect("the CSV");
     let mut bytes = fs::read(&path).unwrap();
-    let at = bytes
-        .windows(10)
-        .position(|window| window == b"time,depth")
-        .expect("the stored CSV");
-    bytes[at] ^= 0x20;
+    bytes[range.start + range.len() / 2] ^= 0x20;
     fs::write(&path, &bytes).unwrap();
     let source = open(&path).unwrap();
     let removed = BTreeSet::from([id(&source, "Field Notes/days/late/README.txt")]);
@@ -1018,6 +1108,54 @@ fn a_damaged_file_in_the_source_is_reported_as_damaged_not_as_a_changed_source()
     );
     assert!(!output.exists());
     assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+/// A save of a non-solid archive decodes nothing it keeps: a damaged file
+/// it does not change keeps its packed bytes as they were, as RAR keeps
+/// them, and Test still finds the damage (#448).
+#[test]
+fn a_damaged_file_a_save_keeps_is_copied_without_decoding() {
+    for version in [RarVersion::Rar5, RarVersion::Rar4] {
+        let scratch = Scratch::new();
+        let (path, _) = created(&scratch, version, 0, false);
+        let mut bytes = fs::read(&path).unwrap();
+        let at = bytes
+            .windows(10)
+            .position(|window| window == b"time,depth")
+            .expect("the stored CSV");
+        bytes[at] ^= 0x20;
+        fs::write(&path, &bytes).unwrap();
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "Field Notes/days/late/README.txt")]);
+        let output = scratch.0.join("edited.rar");
+        let saved = save(
+            &source,
+            edits(&removed, &Renames::new(), None),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{version:?}: {error}"));
+        assert!(!saved.report.retained_crc32_verified, "{version:?}");
+        let csv = |path: &Path| {
+            packed_data(path)
+                .into_iter()
+                .find(|(name, _)| name.ends_with(b"readings.csv"))
+                .map(|(_, data)| data)
+                .unwrap()
+        };
+        assert_eq!(csv(&output), csv(&path), "{version:?}");
+        let report = test_archive(
+            &open(&output).unwrap(),
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.damaged, 1, "{version:?}: {:?}", report.entries);
+        assert_ne!(unrar_accepts(&output), Some(true), "{version:?}");
+        assert_eq!(fs::read(&path).unwrap(), bytes, "{version:?}");
+    }
 }
 
 /// A save keeps a self-extracting archive's program byte for byte in front

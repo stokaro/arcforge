@@ -4,18 +4,27 @@
 //! member with its name, times, attributes, comment and link, and the source's
 //! format, solid mode, checksum type, recovery record and quick-open setting.
 //! ArcForge applies the staged edits to that builder by member index, which is
-//! also the entry ID. The retained files are decoded from the source in one
-//! pass, each checked against its stored checksum, and packed again at the
-//! highest level the source used, with RAR's settings for that level.
+//! also the entry ID.
+//!
+//! A file of a non-solid archive keeps its packed data: rars copies it behind
+//! a header written again, as RAR does, so a save reads and writes about the
+//! archive's size once and decodes nothing it keeps (#448). The files of a
+//! solid archive, whose data depends on the files before them, are decoded
+//! from the source in one pass, each checked against its stored checksum,
+//! and packed again at the highest level the source used, with RAR's
+//! settings for that level.
 //!
 //! The output goes into the same private stage beside the destination as a
 //! ZIP save. Before publication the stage is read with rars: it must list
 //! every retained member in order with its planned name, kind, size,
 //! attributes, host system, modification time and checksums, keep the
 //! archive's version, solid mode and recovery record and hold the planned
-//! comment, and every file must decode to the
-//! size and CRC32 the source recorded, or carry the source's BLAKE2sp, which
-//! rars checks while decoding. The stage is then published as a ZIP save is:
+//! comment. A copied file must list the source's packed size, method and
+//! dictionary as well. Every file packed again must decode to the size and
+//! CRC32 the source recorded, or carry the source's BLAKE2sp, which rars
+//! checks while decoding. A copied file is not decoded: its data is the
+//! source's, and Test checks it as it checked the source. The stage is then
+//! published as a ZIP save is:
 //! an exclusive hard link for a new file, one atomic rename over a file being
 //! replaced, which keeps that file's permissions, group, extended attributes
 //! and download mark.
@@ -62,8 +71,8 @@ use super::super::{
 };
 use super::{
     ArchiveFacts, COMMENT_DICTIONARY_LIMIT, COMMENT_LIMIT, CommentRead, DICTIONARY_LIMIT,
-    MemberKind, RAR_DEFAULT_LEVEL, RarProvider, RarSession, codec_id, map_error, member_crc32,
-    member_kind, method_level, parse_at, size_text,
+    MemberKind, RAR_DEFAULT_LEVEL, RarProvider, RarSession, codec_id, dictionary_bytes, map_error,
+    member_crc32, member_kind, method_level, parse_at, size_text,
 };
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -91,7 +100,7 @@ const REWRITE_RULES: &[MetadataRule] = &[
 
 pub(super) const RAR_REWRITE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Rewrite,
-    "Save keeps each retained entry's times, attributes, comments and links, and the archive's format, solid mode, checksum type, recovery record and quick-open data. Files are packed again at the highest level the archive used, so a stored file may be compressed.",
+    "Save keeps each retained entry's times, attributes, comments and links, and the archive's format, solid mode, checksum type, recovery record and quick-open data. The files of a non-solid archive keep their packed data. The files of a solid archive are packed again at the highest level it used, so a stored file may be compressed.",
     &[MetadataRuleGroup {
         scope: MetadataScope::RetainedEntries,
         rules: REWRITE_RULES,
@@ -282,6 +291,29 @@ struct Expected {
     crc32: Option<u32>,
     blake2: Option<[u8; 32]>,
     renamed: bool,
+    /// How the file is packed, when the writer copies its packed data from
+    /// the source rather than packing it again.
+    copied: Option<Packing>,
+}
+
+/// What a copied file's header says about its packed data.
+#[derive(Debug, PartialEq, Eq)]
+struct Packing {
+    size: u64,
+    codec: &'static str,
+    level: Option<u8>,
+    dictionary: Option<u64>,
+}
+
+impl Packing {
+    fn of(member: &ArchiveMember) -> Self {
+        Self {
+            size: member.meta.packed_size,
+            codec: codec_id(member),
+            level: method_level(member),
+            dictionary: dictionary_bytes(member),
+        }
+    }
 }
 
 /// A checked save that has written nothing yet.
@@ -378,16 +410,17 @@ impl Plan {
                 )),
                 _ => rewrite_error(&error),
             })?;
+        // The files of a non-solid archive keep their packed data and have
+        // no payload; the others are decoded and packed again.
         let (builder, mut payloads) = session
             .archive
-            .rewrite_builder(
-                &[],
+            .rewrite_builder_copying(
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
-                true,
             )
             .map_err(|error| rewrite_error(&error))?;
+        let packed_again: HashSet<usize> = payloads.iter().map(|payload| payload.id).collect();
         cancel.check()?;
         // A fresh rewrite builder numbers the members in archive order, so a
         // builder ID is a member index and an entry ID.
@@ -464,6 +497,8 @@ impl Plan {
                 crc32: member_crc32(member).filter(|_| !member.meta.is_directory),
                 blake2: member_blake2(member),
                 renamed: new_names.contains_key(&index),
+                copied: (member_kind(member) == MemberKind::File && !packed_again.contains(&index))
+                    .then(|| Packing::of(member)),
             });
         }
         let comment = match archive_comment {
@@ -1010,8 +1045,9 @@ impl Write for DecodedWriter {
 }
 
 /// Read the stage with rars and compare it with the plan. Returns whether
-/// every retained file was checked by its CRC32; a file with only a BLAKE2sp
-/// is checked by that hash, which rars verifies while decoding.
+/// every retained file was decoded and checked by its CRC32; a file with
+/// only a BLAKE2sp is checked by that hash, which rars verifies while
+/// decoding, and a copied file is compared by its header alone.
 fn verify(
     staged: &File,
     expected: &[Expected],
@@ -1095,13 +1131,22 @@ fn verify(
             }
             return Err(mismatch(format!("does not keep the CRC32 of {name}")));
         }
-        if kind == MemberKind::File && planned.crc32.is_none() {
+        if let Some(packing) = &planned.copied
+            && Packing::of(member) != *packing
+        {
+            return Err(mismatch(format!(
+                "does not keep the packed data of {name} as it was"
+            )));
+        }
+        if kind == MemberKind::File && (planned.crc32.is_none() || planned.copied.is_some()) {
             all_crc32 = false;
         }
     }
 
-    // Decode every file. rars checks each against the checksum the stage
-    // records; the size and CRC32 are compared with the source's here.
+    // Decode every file packed again. rars checks each against the checksum
+    // the stage records; the size and CRC32 are compared with the source's
+    // here. A copied file is skipped, which in a non-solid archive reads
+    // nothing of it.
     let finish = |index: usize, decoded: Decoded| -> Result<(), ArchiveError> {
         let planned = &expected[index];
         if decoded.size != planned.size
@@ -1135,7 +1180,7 @@ fn verify(
             }
             let index = next;
             next += 1;
-            if member_kind(member) != MemberKind::File {
+            if member_kind(member) != MemberKind::File || expected[index].copied.is_some() {
                 return Ok(ExtractionDecision::Skip);
             }
             decoding = Some(index);
