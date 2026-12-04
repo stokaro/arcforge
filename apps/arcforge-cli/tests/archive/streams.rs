@@ -62,7 +62,7 @@ fn a_reference_gzip_lists_tests_hashes_and_extracts_as_one_file() {
     let text = String::from_utf8(text.stdout).unwrap();
     assert!(text.contains("\nStored name: text.txt\n"), "{text}");
     assert!(
-        text.contains("\nCheck: CRC-32 and size of each member\n"),
+        text.contains("\nCheck: CRC-32 and size of each gzip member\n"),
         "{text}"
     );
 

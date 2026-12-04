@@ -306,6 +306,19 @@ pub(crate) fn size_label(bytes: u64) -> String {
     }
 }
 
+/// A byte count for Info: `10.9 KiB (11,150 bytes)`, or `910 bytes` below
+/// one KiB.
+pub(crate) fn size_with_bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} bytes");
+    }
+    format!(
+        "{} ({} bytes)",
+        size_label(bytes),
+        super::source::group_digits(bytes)
+    )
+}
+
 /// Tests set the free space that queries report on this thread, on a volume
 /// large enough to keep the full reserve.
 #[cfg(test)]

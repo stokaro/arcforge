@@ -211,12 +211,12 @@ impl OpenFailure {
             Self::InterpretationRequired {
                 interpretations, ..
             } => format!(
-                "It can be read as {}. ArcForge does not choose, because the file does not start with an archive it would open by default. Open it as the one you expect.",
+                "It can be read as the {}. ArcForge does not choose, because the file does not start with an archive it would open by default. Open it as the one you expect.",
                 interpretations
                     .iter()
-                    .map(|item| format!("{} ({})", item.description(), item.id))
+                    .map(Interpretation::description)
                     .collect::<Vec<_>>()
-                    .join(", or as ")
+                    .join(", or as the ")
             ),
             Self::MissingSidecar {
                 reference,
@@ -903,7 +903,10 @@ mod tests {
             choices(2).summary("a.exe"),
             "“a.exe” can be opened in more than one way."
         );
-        assert!(choices(2).explanation().contains("(zip@1)"));
+        // Interpretation IDs are for `--open-as` and Details, not the text.
+        let explained = choices(2).explanation();
+        assert!(explained.contains(", or as the "), "{explained}");
+        assert!(!explained.contains('@'), "{explained}");
     }
 
     #[test]

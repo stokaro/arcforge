@@ -8093,6 +8093,9 @@ impl ArchiveWorkspace {
                                         },
                                     ),
                                 ]);
+                            rows.retain(|(label, _)| {
+                                general_row_applies(&document.properties, label)
+                            });
                             // Where the archive came from and how it was
                             // read, when not by the signature at the start
                             // of the selected file (#53).
@@ -8298,6 +8301,7 @@ impl ArchiveWorkspace {
                 ),
             ];
             let mut rows = rows.to_vec();
+            rows.retain(|(label, _)| general_row_applies(&document.properties, label));
             rows.extend(implementation_row(document));
             macos_inspector_card(ui, &rows);
             show_unavailable_reasons(ui, document);
@@ -8632,27 +8636,34 @@ impl ArchiveWorkspace {
                         document.properties.provider, document.properties.provider_version
                     ),
                 );
-                inspector_property(
-                    ui,
-                    "Volumes",
-                    &document
-                        .properties
-                        .volume_count
-                        .map_or_else(|| "Unknown".into(), |count| count.to_string()),
-                );
-                inspector_property(
-                    ui,
-                    "Encrypted entries",
-                    &document.properties.archive.encrypted_entries.to_string(),
-                );
-                inspector_property(
-                    ui,
-                    "Header encryption",
-                    document
-                        .properties
-                        .header_encrypted
-                        .map_or("Unknown", |value| if value { "Declared" } else { "No" }),
-                );
+                let applies = |label| general_row_applies(&document.properties, label);
+                if applies("Volumes") {
+                    inspector_property(
+                        ui,
+                        "Volumes",
+                        &document
+                            .properties
+                            .volume_count
+                            .map_or_else(|| "Unknown".into(), |count| count.to_string()),
+                    );
+                }
+                if applies("Encrypted entries") {
+                    inspector_property(
+                        ui,
+                        "Encrypted entries",
+                        &document.properties.archive.encrypted_entries.to_string(),
+                    );
+                }
+                if applies("Header encryption") {
+                    inspector_property(
+                        ui,
+                        "Header encryption",
+                        document
+                            .properties
+                            .header_encrypted
+                            .map_or("Unknown", |value| if value { "Declared" } else { "No" }),
+                    );
+                }
                 inspector_property(
                     ui,
                     "Save copy",
@@ -11956,6 +11967,37 @@ fn display_name(entry: &ArchiveEntry) -> String {
     display
 }
 
+/// Whether the general Info row `label` says anything about this archive.
+/// Volumes and encryption are left out for a format that cannot have them,
+/// such as a TAR, unless the archive has them all the same.
+fn general_row_applies(
+    properties: &arcforge_core::archive::ArchiveProperties,
+    label: &str,
+) -> bool {
+    use arcforge_core::archive::support::{SupportFeature, format_record};
+    let (feature, present) = match label {
+        "Volumes" => (
+            SupportFeature::Volumes,
+            properties.volume_count.is_some_and(|count| count > 1),
+        ),
+        "Encrypted entries" => (
+            SupportFeature::ContentEncryption,
+            properties.archive.encrypted_entries > 0,
+        ),
+        "Header encryption" => (
+            SupportFeature::HeaderEncryption,
+            properties.header_encrypted == Some(true),
+        ),
+        _ => return true,
+    };
+    present
+        || format_record(&properties.format).is_none_or(|record| {
+            record
+                .feature(feature)
+                .is_some_and(|item| item.status.offered())
+        })
+}
+
 /// The Info rows that say where an archive came from (#53): the archives
 /// it is inside, how it was read when not by the signature at the start of
 /// its file, and the other ways it could have been read.
@@ -11972,7 +12014,17 @@ fn location_rows(
     }
     if let Some(layer) = location.current() {
         if layer.interpretation.confidence != Confidence::Signature {
-            rows.push(("Opened as", layer.interpretation.description()));
+            // Detection names a TAR's variant from its first header; the
+            // provider that read the whole archive knows which it is.
+            let capabilities = snapshot.capabilities();
+            let description = if layer.interpretation.provider == capabilities.provider {
+                layer
+                    .interpretation
+                    .described_as(&capabilities.format.label)
+            } else {
+                layer.interpretation.description()
+            };
+            rows.push(("Opened as", description));
         }
         if !layer.alternatives.is_empty() {
             rows.push((

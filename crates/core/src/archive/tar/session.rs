@@ -168,7 +168,10 @@ impl TarSession {
                     push("Stored name", name.clone());
                 }
                 if let Some(decoded) = outer.decoded {
-                    push("Decoded size", decoded.bytes.to_string());
+                    push(
+                        "Decoded size",
+                        super::super::free_space::size_with_bytes(decoded.bytes),
+                    );
                 }
             }
         }

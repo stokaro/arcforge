@@ -412,9 +412,12 @@ platform's own save prompt rather than one shared layout.
   `NSAlert` gives Return to its first button and Escape to a button titled
   Cancel, so a Cancel added first got only Escape and the sheet had no
   default button. ArcForge gives that Cancel Return, which makes it the
-  window's default button with the accent fill at the trailing edge, and
-  answers Escape and Command-period in that sheet with Cancel through a
-  key monitor, since a button has one key equivalent. Capture scene 76
+  window's default button with the accent fill, and answers Escape and
+  Command-period in that sheet with Cancel through a key monitor, since a
+  button has one key equivalent. In a sheet with two buttons, macOS 26
+  still lays Cancel out at the leading edge, left of Replace File, although
+  it was added first; ArcForge keeps the layout AppKit draws rather than
+  moving the system's buttons (run 47407204713, scene 76). Capture scene 76
   presses Escape in the sheet and scene 77 checks that the save was
   canceled.
 

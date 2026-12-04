@@ -200,6 +200,8 @@ const INCOMPLETE_FIXTURE: &str = "Download.zip";
 const OPEN_AS_FIXTURE: &str = "Cover.png";
 /// Where the demo archive starts in it.
 const OPEN_AS_OFFSET: usize = 1024;
+/// [`OPEN_AS_OFFSET`] as the alert writes it.
+const OPEN_AS_OFFSET_TEXT: &str = "1,024";
 /// The demo archive with one byte of a file's data changed, for the test
 /// alert of scene 46.
 const DAMAGED_FIXTURE: &str = "Damaged.zip";
@@ -2783,7 +2785,7 @@ fn validate_write_limits_state(value: &Value) -> Result<()> {
         || !alert["detail"].as_str().is_some_and(|detail| {
             detail.contains("Active · No Limits · no entry, size, read or time limit.")
                 && detail.contains(
-                    "Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.",
+                    "Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100,000 entries.",
                 )
                 && detail.contains(
                     "Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries.",
@@ -3343,9 +3345,9 @@ fn validate_tar_state(value: &Value, scene: &str) -> Result<()> {
             == json!([
                 "TAR format: PAX",
                 "Compression: gzip stream",
-                "Check: CRC-32 and size of each member",
+                "Check: CRC-32 and size of each gzip member",
                 "Stored name: Field Notes.tar",
-                "Decoded size: 6144",
+                "Decoded size: 6 KiB (6,144 bytes)",
                 "End of archive: Two zero blocks"
             ])
         && value["implementation"] == "Native Rust, bundled"
@@ -3544,12 +3546,12 @@ fn validate_open_failure_state(value: &Value) -> Result<()> {
 
 /// Scene 82 opens the image with the demo archive appended from the empty
 /// window: the alert says the file has an archive inside it, names the ZIP
-/// by its interpretation ID and offers Open as ZIP first; nothing opens
-/// until it is chosen.
+/// by where it starts, keeps its interpretation ID for Details and offers
+/// Open as ZIP first; nothing opens until it is chosen.
 fn validate_open_as_state(value: &Value) -> Result<()> {
     let failure = &value["open_failure"];
     let actions = failure["actions"].as_array();
-    let id = format!("(zip@{OPEN_AS_OFFSET})");
+    let id = format!("the ZIP archive at byte {OPEN_AS_OFFSET_TEXT}");
     if value["archive_open"] == false
         && value["archive_name"] == OPEN_AS_FIXTURE
         && failure["question"] == format!("“{OPEN_AS_FIXTURE}” has an archive inside it.").as_str()
@@ -3562,6 +3564,8 @@ fn validate_open_as_state(value: &Value) -> Result<()> {
                 && !actions.iter().any(|action| action == "Cancel")
         })
         && value["workspace_status"] == failure["question"]
+        // The alert asks; no error bar repeats it behind the sheet.
+        && value["workspace_error"].is_null()
     {
         Ok(())
     } else {
@@ -5140,7 +5144,7 @@ mod tests {
             "archive_open": true,
             "zip_write_limits": {
                 "question": "ZIP Write Limits",
-                "detail": "Active · No Limits · no entry, size, read or time limit. The disk keeps its free-space reserve, and Stop ends the write.\n\nStandard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.\n\nLarge Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries.\n\nApplies to New Archive, Add and Replace, and Save.",
+                "detail": "Active · No Limits · no entry, size, read or time limit. The disk keeps its free-space reserve, and Stop ends the write.\n\nStandard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100,000 entries.\n\nLarge Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries.\n\nApplies to New Archive, Add and Replace, and Save.",
                 "details": null,
                 "actions": ["Use Standard", "Use Large Archives"],
             },
@@ -6783,9 +6787,9 @@ mod tests {
         value["format_details"] = json!([
             "TAR format: PAX",
             "Compression: gzip stream",
-            "Check: CRC-32 and size of each member",
+            "Check: CRC-32 and size of each gzip member",
             "Stored name: Field Notes.tar",
-            "Decoded size: 6144",
+            "Decoded size: 6 KiB (6,144 bytes)",
             "End of archive: Two zero blocks"
         ]);
         value["implementation"] = json!("Native Rust, bundled");
@@ -7321,11 +7325,12 @@ mod tests {
         asked["archive_name"] = json!(OPEN_AS_FIXTURE);
         asked["open_failure"] = json!({
             "question": "“Cover.png” has an archive inside it.",
-            "detail": "It can be read as ZIP archive at byte 1,024 (zip@1024). ArcForge does not choose, because the file does not start with an archive it would open by default. Open it as the one you expect.",
+            "detail": "It can be read as the ZIP archive at byte 1,024. ArcForge does not choose, because the file does not start with an archive it would open by default. Open it as the one you expect.",
             "actions": ["Open as ZIP", "Show in Finder"],
             "details": true,
         });
         asked["workspace_status"] = json!("“Cover.png” has an archive inside it.");
+        asked["workspace_error"] = json!(null);
         assert!(alert_scene("82-open-as-alert"));
         assert_eq!(expected_theme("82-open-as-alert"), "light");
         assert!(validate_alert_state(&asked, "82-open-as-alert").is_ok());
@@ -7338,6 +7343,10 @@ mod tests {
             ),
             ("/open_failure/actions", json!(["Open as ZIP", "Cancel"])),
             ("/workspace_status", json!("Reading archive metadata…")),
+            (
+                "/workspace_error",
+                json!("It can be read as the ZIP archive at byte 1,024."),
+            ),
         ] {
             let mut invalid = asked.clone();
             *invalid.pointer_mut(pointer).unwrap() = value;
@@ -7410,9 +7419,9 @@ mod tests {
         info["inspector_visible"] = json!(true);
         info["format_details"] = json!([
             "Version: RAR 5",
-            "Volume names: part names (name.part1.rar, name.part2.rar, …)",
+            "Volume names: Numbered parts (.part1.rar)",
             "Volume files: 1. Survey.part01.rar (2 KiB); 2. Survey.part02.rar (2 KiB); 3. Survey.part03.rar (2 KiB); 4. Survey.part04.rar (2 KiB); 5. Survey.part05.rar (2 KiB); 6. Survey.part06.rar (910 bytes)",
-            "Size of all volumes: 11150 bytes",
+            "Size of all volumes: 10.9 KiB (11,150 bytes)",
             "Opened from: volume 6 (Survey.part06.rar)",
             "Solid: Yes",
             "Recovery record: No",

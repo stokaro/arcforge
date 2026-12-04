@@ -1248,7 +1248,7 @@ pub fn read_facts(
                 }
                 Err(failure) => return Err(failure),
             }
-            facts.check = Some("CRC-32 and size of each member");
+            facts.check = Some("CRC-32 and size of each gzip member");
         }
         StreamFormat::Zlib => {
             facts.check = Some("Adler-32");
@@ -1291,7 +1291,7 @@ pub fn read_facts(
         StreamFormat::Lzip => {
             facts.header.dictionary = lzip_dictionary(&head);
             facts.window_bytes = facts.header.dictionary.map(u64::from);
-            facts.check = Some("CRC-32 and sizes of each member");
+            facts.check = Some("CRC-32 and sizes of each lzip member");
             if let Some((members, size, crc32)) = lzip_members(file, length, budget)? {
                 facts.members = Some(members);
                 facts.size = Some(size);

@@ -250,7 +250,10 @@ pub(super) fn write_limits_alert(
         let entries = if limits.max_entries == u64::MAX {
             "any number of entries".to_owned()
         } else {
-            format!("up to {} entries", limits.max_entries)
+            format!(
+                "up to {} entries",
+                super::open_failure::group_digits(limits.max_entries)
+            )
         };
         format!(
             "{} · {} GiB per entry, {} GiB total, {} GiB read, {} minutes, {entries}.",

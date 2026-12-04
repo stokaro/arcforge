@@ -651,7 +651,7 @@ fn info_shows_the_facts_each_format_records() {
         [
             "Stored name: text.txt",
             "Stored time: 2023-11-14 22:13:20 UTC",
-            "Check: CRC-32 and size of each member"
+            "Check: CRC-32 and size of each gzip member"
         ]
     );
     // lzip shrinks the dictionary to the smallest size that covers the
@@ -659,7 +659,7 @@ fn info_shows_the_facts_each_format_records() {
     assert_eq!(
         details("lzip/two-members.lz", "b.lz"),
         [
-            "Check: CRC-32 and sizes of each member",
+            "Check: CRC-32 and sizes of each lzip member",
             "Dictionary: 11 KiB",
             "Members: 2"
         ]

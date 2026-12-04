@@ -109,18 +109,23 @@ impl Interpretation {
     }
 
     pub fn description(&self) -> String {
+        self.described_as(&self.label)
+    }
+
+    /// [`Self::description`] with another format name, such as the TAR
+    /// variant the whole archive turned out to use where its first header
+    /// suggested another.
+    pub fn described_as(&self, label: &str) -> String {
         match self.confidence {
             Confidence::Signature | Confidence::Name | Confidence::Payload => {
-                format!("{} archive", self.label)
+                format!("{label} archive")
             }
             Confidence::Structure if self.offset == 0 => {
-                format!("{} archive inside the file", self.label)
+                format!("{label} archive inside the file")
             }
-            Confidence::Structure => format!(
-                "{} archive at byte {}",
-                self.label,
-                group_digits(self.offset)
-            ),
+            Confidence::Structure => {
+                format!("{label} archive at byte {}", group_digits(self.offset))
+            }
         }
     }
 }

@@ -432,7 +432,21 @@ fn a_file_with_an_archive_inside_offers_open_as_and_opens_it_read_only() {
         failed_open(&image, Some(Arc::new(Shown::default())), &context);
     let alert = alert.expect("an alert");
     assert_eq!(alert.question, "“fixture.zip” has an archive inside it.");
-    assert!(alert.detail.contains("(zip@700)"), "{}", alert.detail);
+    assert!(
+        alert.detail.contains("the ZIP archive at byte 700."),
+        "{}",
+        alert.detail
+    );
+    // The interpretation ID is in Details, and the choice is a question:
+    // no error icon and no error bar behind the alert.
+    assert!(
+        alert
+            .details
+            .as_deref()
+            .is_some_and(|details| details.contains("zip@700"))
+    );
+    assert_eq!(alert.kind, AlertKind::Question);
+    assert_eq!(workspace.error, None);
     // The image's own application still opens it as the image it starts
     // as.
     assert_eq!(

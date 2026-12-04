@@ -192,6 +192,17 @@ impl OpenFailed {
                 Some(self.diagnosis.technical.clone()),
             )
         };
+        // A file with an archive inside it asks how to read it: nothing
+        // failed, so the alert asks a question rather than reporting an
+        // error, and Windows shows it without the error icon.
+        let kind = if matches!(
+            self.diagnosis.failure,
+            OpenFailure::InterpretationRequired { .. }
+        ) {
+            AlertKind::Question
+        } else {
+            AlertKind::Error
+        };
         NativeAlert {
             question,
             detail,
@@ -200,7 +211,7 @@ impl OpenFailed {
             close_requested: None,
             loses_data: false,
             destructive: None,
-            kind: AlertKind::Error,
+            kind,
             dismiss: Dismiss::Cancel,
             appearance,
         }
@@ -242,7 +253,7 @@ pub(super) fn needs_review_sheet(has_presenter: bool, has_sheet: bool, actions: 
 }
 
 /// `value` with a comma between each group of three digits.
-fn group_digits(value: u64) -> String {
+pub(super) fn group_digits(value: u64) -> String {
     let digits = value.to_string();
     let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {
@@ -433,14 +444,18 @@ impl ArchiveWorkspace {
             files.retain(|(chosen, _)| chosen != native);
         }
         self.status = failure.summary(&failed.name());
-        self.error = Some(format!(
-            "{} Technical detail: {}",
-            failure.explanation(),
-            failed.diagnosis.technical
-        ));
-        if !self.failure_actions(&failed).is_empty()
-            && !matches!(self.open_failure, Some(Pending::Asking { .. }))
-        {
+        let asks = !self.failure_actions(&failed).is_empty();
+        // A choice of how to read the file is the alert's question, not an
+        // error: the error bar would repeat the alert behind it.
+        self.error = (!asks || !matches!(failure, OpenFailure::InterpretationRequired { .. }))
+            .then(|| {
+                format!(
+                    "{} Technical detail: {}",
+                    failure.explanation(),
+                    failed.diagnosis.technical
+                )
+            });
+        if asks && !matches!(self.open_failure, Some(Pending::Asking { .. })) {
             self.open_failure = Some(Pending::Ask(Box::new(failed)));
         }
     }

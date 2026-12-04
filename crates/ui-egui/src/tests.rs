@@ -8720,7 +8720,7 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     let detail = &alerts[0].detail;
     assert!(detail.contains("Active · No Limits · no entry, size, read or time limit."));
     assert!(detail.contains(
-        "Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries."
+        "Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100,000 entries."
     ));
     assert!(detail.contains(
         "Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries."

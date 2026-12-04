@@ -668,10 +668,7 @@ impl RarProvider {
             ));
         }
         let edit_blocker = match &set {
-            Some(_) => Some(
-                "it is a volume set, and ArcForge does not write volume sets again yet (#84)"
-                    .into(),
-            ),
+            Some(_) => Some("it is a volume set, which ArcForge reads but does not edit".into()),
             None => rewrite::editing_blocker(&archive, &members, &facts, comment_read),
         };
         let mut disabled = Vec::new();

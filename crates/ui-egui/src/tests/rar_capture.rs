@@ -754,8 +754,8 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         [
             "TAR format: PAX",
             "Compression: gzip stream",
-            "Check: CRC-32 and size of each member",
-            "Decoded size: 10240",
+            "Check: CRC-32 and size of each gzip member",
+            "Decoded size: 10 KiB (10,240 bytes)",
             "End of archive: Two zero blocks"
         ]
     );

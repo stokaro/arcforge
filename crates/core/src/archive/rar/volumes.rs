@@ -143,8 +143,8 @@ fn volume_name(first_archive: &Archive, first: &OsStr, index: usize) -> Option<O
 /// How the set names its volumes, for Info.
 fn naming_label(archive: &Archive) -> &'static str {
     match archive.volume_naming() {
-        rars::volume_name::VolumeNaming::Part => "part names (name.part1.rar, name.part2.rar, …)",
-        rars::volume_name::VolumeNaming::Old => "older names (name.rar, name.r00, name.r01, …)",
+        rars::volume_name::VolumeNaming::Part => "Numbered parts (.part1.rar)",
+        rars::volume_name::VolumeNaming::Old => "Older style (.rar, .r00, .r01)",
     }
 }
 
@@ -927,7 +927,10 @@ impl VolumeSet {
             ));
         }
         details.push(("Volume files", files.join("; ")));
-        details.push(("Size of all volumes", super::size_text(self.total_length())));
+        details.push((
+            "Size of all volumes",
+            super::super::free_space::size_with_bytes(self.total_length()),
+        ));
         if let Some(volume) = self.volumes.get(self.selected) {
             details.push((
                 "Opened from",
