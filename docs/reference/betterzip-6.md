@@ -275,8 +275,9 @@ Qt/Breeze prompt when the Plasma companion is installed. Both focus the
 path field and use the same Open and Cancel behavior as the other platforms.
 Plasma can use the GTK helper when its Qt companion is unavailable. The
 workspace form remains available when the compositor cannot export an owner
-or a compatible helper is unavailable. The [Linux X11 replay](../../screenshots/linux-open-by-path/README.md)
-covers the GTK and Qt/Breeze prompts, Escape, and reopening the retained path.
+or a compatible helper is unavailable. The [Linux X11 and Wayland replays](../../screenshots/linux-open-by-path/README.md)
+cover the GTK and Qt/Breeze prompts, Escape, reopening the retained path,
+and submitting it with Return.
 See [#166](https://github.com/stokaro/arcforge/issues/166).
 
 

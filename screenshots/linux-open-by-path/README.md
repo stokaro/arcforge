@@ -1,5 +1,7 @@
 # Open by Path on Linux
 
+## X11 on Openbox
+
 The original 1280 × 800 X11 screenshots include the ArcForge and Openbox window decorations at 96 DPI, with light appearance and Mesa software OpenGL.
 
 | Scene | Environment |
@@ -11,4 +13,24 @@ Both builds use source commit `ebbd0384e265a284d1eb82a26b5624e3c7798b6f` and the
 
 Create two ZIP files with Python's `zipfile`. Give `Původní archiv.zip` one member named `originalmarker.txt` and `replacement archive.zip` one member named `replacementmarker.txt`. Give both members the text `Archive used by the Open by Path replay.` followed by a line feed. Open the first ZIP in ArcForge and choose **File → Open by path…**. The modal should display the focused path field above the archive with its menu controls disabled. Click the File heading and confirm the modal stays open. Replace the field with the full path of the second ZIP, then press Escape. The first ZIP should remain open. Open the same command again and capture the dialog with the second path selected. Press Return and confirm the second ZIP opens in the workspace.
 
-Both X11 replays completed the sequence and checked the selected helper process. Separate native helper probes verified the X11 transient owner, starting focus, Enter, Escape with an edited field, and dismissal when the owner's input pipe closed. The selected text scrolls horizontally when the path is longer than the field. The archive table and Inspector remain visible behind the prompt. Wayland runtime verification for this command remains pending. Earlier captures cover the [macOS sheet](../macos-open-by-path/README.md). [Windows Open by Path PR](https://github.com/stokaro/arcforge/pull/461)
+Both X11 replays completed the sequence and checked the selected helper process. Separate native helper probes verified the X11 transient owner, starting focus, Enter, Escape with an edited field, and dismissal when the owner's input pipe closed. The selected text scrolls horizontally when the path is longer than the field. The archive table and Inspector remain visible behind the prompt.
+
+## Wayland on GNOME Shell and Plasma
+
+The original screenshots include native window chrome. Both runs used Linux ARM64, a light 1040 × 700 point ArcForge client, a nested Wayland desktop at 1440 × 900 and 1×, and an outer 1600 × 1000 Xvfb display at 96 DPI. Both used ArcForge and helpers from source commit `da280fe2ccc6f5dd23b3b82d97c478f7a43ff047` with the pinned Rust toolchain.
+
+| Environment | Native prompt after reopening | Second archive open | Replay report |
+| --- | --- | --- | --- |
+| Ubuntu 24.04, GNOME Shell 46.0 and Mutter 46.2, GTK 4.14.5 and libadwaita 1.5.0 | [Retained draft](gnome-wayland-arm64/04-retained-draft.png) | [Return result](gnome-wayland-arm64/05-opened.png) | [GNOME report](gnome-wayland-arm64/replay.json) |
+| Debian 13, Plasma and KWin 6.3.6, Qt 6.8.2 and Breeze 6.3.5 | [Retained draft](plasma-wayland-arm64/04-retained-draft.png) | [Return result](plasma-wayland-arm64/05-opened.png) | [Plasma report](plasma-wayland-arm64/replay.json) |
+
+Use an isolated nested session with both `DISPLAY` and `WAYLAND_DISPLAY` set. Enable the session's AT-SPI accessibility bus and install Python's `pyatspi` and PyGObject, `xdotool`, `libXtst`, ImageMagick `import`, and Tesseract. Build the matching helper as above and keep it beside ArcForge. Run the replay from the repository with a fresh output directory and the helper for the running desktop.
+
+```sh
+python3 scripts/check_wayland_open_path.py target/debug/arcforge /tmp/arcforge-open-path-gnome \
+  --source "$(git rev-parse HEAD)" --helper arcforge-alert-gtk
+```
+
+For Plasma use `--helper arcforge-alert-kde` and a fresh output directory. The script generates two ZIP fixtures and drives the File menu and keyboard through the nested compositor with XTEST. ArcForge runs with only Wayland available. The replay verifies owner export, reads the focused helper's complete path through AT-SPI, checks that the parent File menu stays closed when clicked, and verifies that Escape keeps the first archive open. The next invocation must show the edited path. Return opens the second archive, and both files must retain their original bytes.
+
+Earlier captures cover the [macOS sheet](../macos-open-by-path/README.md). [Windows Open by Path PR](https://github.com/stokaro/arcforge/pull/461)
