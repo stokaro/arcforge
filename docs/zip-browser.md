@@ -674,7 +674,11 @@ A RAR volume set opens from any of its volumes: `name.part1.rar`,
 and on (and `name.s00` past `.r99`), and sets whose first volume is a
 self-extracting program (`name.part1.exe`, `name.exe` with `name.r00`). The
 other volumes are found by name in the opened file's folder; nothing else is
-searched. Every volume is checked before any file is decoded: its recorded
+searched. Each name is tried with its extension in the opened volume's case,
+then in the other, as a set copied between systems can mix them. Of the
+names a first volume may have, the one that is the first volume of the same
+kind of set is taken, so an unrelated `name.rar` beside `name.exe` and
+`name.r00` is passed over. Every volume is checked before any file is decoded: its recorded
 number must follow the one before, it must belong to the same kind of set,
 a file it continues must be the one the volume before ended with, and it
 must not be cut short. The volume that fails is named. Files split across

@@ -827,7 +827,14 @@ fn first_volume_names_cover_widths_and_self_extracting_volumes() {
     };
     assert_eq!(
         names("set.part3.rar"),
-        ["set.part1.rar", "set.part1.exe", "set.part1.sfx"]
+        [
+            "set.part1.rar",
+            "set.part1.exe",
+            "set.part1.sfx",
+            "set.part1.RAR",
+            "set.part1.EXE",
+            "set.part1.SFX"
+        ]
     );
     assert_eq!(
         names("set.part03.rar")[..3],
@@ -837,8 +844,104 @@ fn first_volume_names_cover_widths_and_self_extracting_volumes() {
     let wide = names("set.part12.rar");
     assert!(wide.contains(&"set.part01.rar".to_owned()), "{wide:?}");
     assert!(wide.contains(&"set.part1.rar".to_owned()), "{wide:?}");
-    assert_eq!(names("old.r04"), ["old.rar", "old.exe", "old.sfx"]);
-    assert_eq!(names("OLD.R04"), ["OLD.RAR", "OLD.EXE", "OLD.SFX"]);
+    assert_eq!(names("old.r04")[..3], ["old.rar", "old.exe", "old.sfx"]);
+    // The opened volume's case first, then the other.
+    assert_eq!(
+        names("OLD.R04"),
+        [
+            "OLD.RAR", "OLD.EXE", "OLD.SFX", "OLD.rar", "OLD.exe", "OLD.sfx"
+        ]
+    );
+}
+
+/// A set whose volumes differ in the case of their extension, as one
+/// copied between systems can, opens from any volume on a file system that
+/// tells the cases apart (#84).
+#[test]
+fn volumes_named_in_another_case_are_found() {
+    let scratch = Scratch::new();
+    let copies = copy_fixtures(
+        &scratch.0,
+        &[
+            "rar50/multivol.part1.rar",
+            "rar50/multivol.part2.rar",
+            "rar50/multivol.part3.rar",
+        ],
+    );
+    let renamed: Vec<PathBuf> = ["Set.part1.rar", "Set.part2.RAR", "Set.part3.RAR"]
+        .iter()
+        .zip(&copies)
+        .map(|(name, copy)| {
+            let to = scratch.0.join(name);
+            fs::rename(copy, &to).unwrap();
+            to
+        })
+        .collect();
+    for volume in &renamed {
+        let snapshot = open(volume).unwrap_or_else(|error| panic!("{volume:?}: {error}"));
+        assert!(passed(&test_all(&snapshot)), "{volume:?}");
+    }
+}
+
+/// A file under a name the first volume may have that is not a first
+/// volume of the set, such as a whole archive `name.rar` beside the set's
+/// self-extracting first volume `name.exe`, is passed over for the next
+/// name, and stays out of the set (#84).
+#[test]
+fn an_unrelated_file_under_a_first_volume_name_is_passed_over() {
+    for (set, unrelated, first) in [
+        (
+            [
+                "rar15_40/rar300/stored_multivol_rar300.rar",
+                "rar15_40/rar300/stored_multivol_rar300.r00",
+                "rar15_40/rar300/stored_multivol_rar300.r01",
+                "rar15_40/rar300/stored_multivol_rar300.r02",
+            ]
+            .as_slice(),
+            "rar15_40/rar300/compressed_text_rar300.rar",
+            "stored_multivol_rar300.exe",
+        ),
+        (
+            [
+                "rar50/multivol.part1.rar",
+                "rar50/multivol.part2.rar",
+                "rar50/multivol.part3.rar",
+            ]
+            .as_slice(),
+            "rar50/multifile.rar",
+            "multivol.part1.exe",
+        ),
+    ] {
+        let scratch = Scratch::new();
+        let volumes = copy_fixtures(&scratch.0, set);
+        // The set's first volume becomes its self-extracting name, and an
+        // unrelated whole archive takes the plain name.
+        let plain = volumes[0].clone();
+        fs::rename(&plain, scratch.0.join(first)).unwrap();
+        fs::copy(fixture(unrelated), &plain).unwrap();
+        let last = volumes.last().unwrap();
+        let snapshot = open(last).unwrap_or_else(|error| panic!("{first}: {error}"));
+        assert!(passed(&test_all(&snapshot)), "{first}");
+        let properties = archive_properties(
+            &snapshot,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let files = properties
+            .format_details
+            .iter()
+            .find(|detail| detail.label == "Volume files")
+            .map(|detail| detail.value.clone())
+            .unwrap_or_default();
+        assert!(files.starts_with(&format!("1. {first} (")), "{files}");
+        assert_eq!(properties.volume_count, Some(set.len() as u32), "{first}");
+        // The unrelated file is not part of the set: changing it changes
+        // nothing for the open set.
+        fs::write(&plain, b"changed").unwrap();
+        assert!(passed(&test_all(&snapshot)), "{first} after the change");
+    }
 }
 
 /// A change made to a copied set: its volumes and the scratch folder.

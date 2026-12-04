@@ -173,6 +173,24 @@ impl Parts {
             .clone()
     }
 
+    /// Take `file` out of the set again, closing it: a file resolved as a
+    /// candidate that turned out not to belong to the set.
+    pub fn forget(&self, file: &Arc<PartFile>) {
+        self.files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|held| !Arc::ptr_eq(held, file));
+        let this = Arc::downgrade(file);
+        self.open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|held| !held.ptr_eq(&this));
+        file.slot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+    }
+
     /// Fail with `SourceChanged` once any part is no longer the file that
     /// was opened, or has changed.
     pub fn check_unchanged(&self) -> Result<(), ArchiveError> {

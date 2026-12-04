@@ -62,7 +62,10 @@ fn named_place(path: &Path) -> Option<NamedPlace> {
 /// The names the first volume of the set `selected` belongs to may have,
 /// most likely first: `name.part1.rar` (with as many digits as the selected
 /// volume's number, or fewer, since RAR widens the number when a set grows
-/// past it), or `name.rar`, each also as a self-extracting `.exe` or `.sfx`.
+/// past it), or `name.rar`, each also as a self-extracting `.exe` or `.sfx`,
+/// and each in the case of the selected volume's extension, then in the
+/// other case: a set copied between systems can have `name.part1.rar`
+/// beside `name.part2.RAR`, which a case-sensitive file system tells apart.
 pub(super) fn first_volume_names(selected: &Path) -> Vec<OsString> {
     let Some(name) = rars::volume_name::parse(selected) else {
         return Vec::new();
@@ -83,10 +86,10 @@ pub(super) fn first_volume_names(selected: &Path) -> Vec<OsString> {
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.starts_with(|c: char| c.is_ascii_uppercase()));
-    let suffixes: [&str; 3] = if upper {
-        ["RAR", "EXE", "SFX"]
+    let suffixes: [&str; 6] = if upper {
+        ["RAR", "EXE", "SFX", "rar", "exe", "sfx"]
     } else {
-        ["rar", "exe", "sfx"]
+        ["rar", "exe", "sfx", "RAR", "EXE", "SFX"]
     };
     if name.naming == rars::volume_name::VolumeNaming::Part {
         let number = name.index.map_or(0, |index| index.saturating_add(1));
@@ -112,6 +115,21 @@ pub(super) fn first_volume_names(selected: &Path) -> Vec<OsString> {
         }
     }
     names
+}
+
+/// `name` with its extension in the other case, when it is all lower or all
+/// upper case.
+fn other_case(name: &OsStr) -> Option<OsString> {
+    let path = Path::new(name);
+    let extension = path.extension()?.to_str()?;
+    let flipped = if extension.bytes().all(|byte| !byte.is_ascii_uppercase()) {
+        extension.to_ascii_uppercase()
+    } else if extension.bytes().all(|byte| !byte.is_ascii_lowercase()) {
+        extension.to_ascii_lowercase()
+    } else {
+        return None;
+    };
+    (flipped != extension).then(|| path.with_extension(flipped).into_os_string())
 }
 
 /// The name of volume `index` of the set whose first volume is named
@@ -356,6 +374,151 @@ struct Checked {
     start: u64,
 }
 
+/// Why a file found under a name the first volume may have is not it.
+enum Rejected {
+    /// Not a volume of this set at all: another archive, a whole archive,
+    /// a later volume or another set's first volume.
+    Unrelated(ArchiveError),
+    /// This set's first volume as far as can be told, but unreadable.
+    Damaged(ArchiveError),
+    /// Cancellation, a password, a changed file or a limit: it ends the
+    /// search rather than pass over the name.
+    Stop(ArchiveError),
+}
+
+/// Find the first volume of the set whose volume `selected` the user
+/// opened: try every name it may have and take the one that is a first
+/// volume of the same kind of set. An unrelated file under one of the
+/// names, such as a whole archive `name.rar` beside `name.exe` and
+/// `name.r00`, is passed over. When none is, a damaged candidate is
+/// reported first, then a refused one, then a missing one.
+fn find_first(
+    path: &Path,
+    selected_name: &str,
+    selected: usize,
+    identity: SetIdentity,
+    (parts, chain): (&Arc<Parts>, &mut Vec<super::super::source::FileKey>),
+    (access, read, options, limits, cancel): (
+        &SidecarAccess,
+        &Arc<AtomicU64>,
+        ArchiveReadOptions<'_>,
+        &ArchiveLimits,
+        &CancellationToken,
+    ),
+) -> Result<Checked, ArchiveError> {
+    let names = first_volume_names(path);
+    if names.is_empty() {
+        return Err(ArchiveError::InvalidArchive(format!(
+            "“{selected_name}” is volume {} of a set, and its name does not say what the first volume is called; open the first volume",
+            selected + 1
+        )));
+    }
+    let (mut damaged, mut denied, mut missing, mut unrelated) = (None, None, None, None);
+    for name in names {
+        cancel.check()?;
+        access.budget.check()?;
+        let reference = SidecarReference::Derived(name);
+        let display = reference.display();
+        let file = match parts.resolve(
+            SidecarKind::Volume { index: 0 },
+            reference,
+            chain,
+            &access.budget,
+        ) {
+            Ok(file) => file,
+            Err(error @ ArchiveError::MissingSidecar { .. }) => {
+                missing.get_or_insert(error);
+                continue;
+            }
+            Err(error @ ArchiveError::SidecarDenied { .. }) => {
+                denied.get_or_insert(error);
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        match check_first(&file, &display, identity, (read, options, limits, cancel)) {
+            Ok(checked) => {
+                chain.push(checked.file.key());
+                return Ok(checked);
+            }
+            Err(Rejected::Stop(error)) => return Err(error),
+            Err(rejected) => {
+                parts.forget(&file);
+                match rejected {
+                    Rejected::Damaged(error) => damaged.get_or_insert(error),
+                    Rejected::Unrelated(error) | Rejected::Stop(error) => {
+                        unrelated.get_or_insert(error)
+                    }
+                };
+            }
+        }
+    }
+    Err(damaged
+        .or(denied)
+        .or(missing)
+        .or(unrelated)
+        .unwrap_or(ArchiveError::InvalidArchive(
+            "no first volume was found".into(),
+        )))
+}
+
+/// Check that `file`, found as `name`, is the first volume of a set like
+/// the one `identity` describes.
+fn check_first(
+    file: &Arc<PartFile>,
+    name: &str,
+    identity: SetIdentity,
+    (read, options, limits, cancel): (
+        &Arc<AtomicU64>,
+        ArchiveReadOptions<'_>,
+        &ArchiveLimits,
+        &CancellationToken,
+    ),
+) -> Result<Checked, Rejected> {
+    let start =
+        archive_start(file, read, options, limits, cancel).map_err(|error| match error {
+            ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_) => {
+                Rejected::Unrelated(in_volume(0, name, "is not a RAR archive"))
+            }
+            other => Rejected::Stop(other),
+        })?;
+    let archive = parse_volume(file, start, options).map_err(|error| {
+        match volume_error(0, name, &error) {
+            error @ ArchiveError::InvalidArchive(_) => Rejected::Damaged(error),
+            other => Rejected::Stop(other),
+        }
+    })?;
+    if !archive.is_volume() {
+        return Err(Rejected::Unrelated(in_volume(
+            0,
+            name,
+            "is a whole archive, not a volume of a set",
+        )));
+    }
+    if archive.volume_index().is_some_and(|index| index != 0)
+        || archive.is_first_volume() == Some(false)
+    {
+        return Err(Rejected::Unrelated(in_volume(
+            0,
+            name,
+            "is not the first volume of the set: its headers say it is a later one",
+        )));
+    }
+    if identity.differs(&SetIdentity::of(&archive)).is_some() {
+        return Err(Rejected::Unrelated(in_volume(
+            0,
+            name,
+            "is the first volume of another set",
+        )));
+    }
+    Ok(Checked {
+        archive,
+        file: Arc::clone(file),
+        name: name.to_owned(),
+        start,
+    })
+}
+
 /// Open the volume set the selected file belongs to: find its first volume
 /// and every volume after it, and check each before anything is decoded.
 pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, ArchiveError> {
@@ -392,70 +555,14 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
             start,
         }
     } else {
-        let names = first_volume_names(path);
-        if names.is_empty() {
-            return Err(ArchiveError::InvalidArchive(format!(
-                "“{selected_name}” is volume {} of a set, and its name does not say what the first volume is called; open the first volume",
-                selected + 1
-            )));
-        }
-        let mut missing = None;
-        let mut found = None;
-        for name in names {
-            check_budget()?;
-            let reference = SidecarReference::Derived(name);
-            let display = reference.display();
-            match parts.resolve(
-                SidecarKind::Volume { index: 0 },
-                reference,
-                &chain,
-                &access.budget,
-            ) {
-                Ok(file) => {
-                    found = Some((display, file));
-                    break;
-                }
-                Err(error @ ArchiveError::MissingSidecar { .. }) => {
-                    missing.get_or_insert(error);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        let Some((name, file)) = found else {
-            return Err(missing.expect("at least one name was tried"));
-        };
-        let start =
-            archive_start(&file, read, options, limits, cancel).map_err(|error| match error {
-                ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_) => {
-                    in_volume(0, &name, "is not a RAR archive")
-                }
-                other => other,
-            })?;
-        let archive =
-            parse_volume(&file, start, options).map_err(|error| volume_error(0, &name, &error))?;
-        if !archive.is_volume() {
-            return Err(in_volume(
-                0,
-                &name,
-                "is a whole archive, not a volume of a set",
-            ));
-        }
-        if archive.volume_index().is_some_and(|index| index != 0)
-            || archive.is_first_volume() == Some(false)
-        {
-            return Err(in_volume(
-                0,
-                &name,
-                "is not the first volume of the set: its headers say it is a later one",
-            ));
-        }
-        chain.push(file.key());
-        Checked {
-            archive,
-            file,
-            name,
-            start,
-        }
+        find_first(
+            path,
+            &selected_name,
+            selected,
+            SetIdentity::of(&selected_archive),
+            (&parts, &mut chain),
+            (access, read, options, limits, cancel),
+        )?
     };
     let first_name: OsString = first
         .file
@@ -541,19 +648,35 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
                     index + 1
                 )));
             };
-            let reference = SidecarReference::Derived(name);
-            let display = reference.display();
             // The selected file is in the chain from the start, so a name
             // that resolves to it before its place is refused as a cycle.
-            let file = match parts.resolve(
-                SidecarKind::Volume {
-                    index: index as u64,
-                },
-                reference,
-                &chain,
-                &access.budget,
-            ) {
-                Ok(file) => file,
+            let resolve = |name: OsString| {
+                let reference = SidecarReference::Derived(name);
+                let display = reference.display();
+                parts
+                    .resolve(
+                        SidecarKind::Volume {
+                            index: index as u64,
+                        },
+                        reference,
+                        &chain,
+                        &access.budget,
+                    )
+                    .map(|file| (file, display))
+            };
+            // A set copied between systems can name a volume `.RAR` where
+            // the first volume's headers give `.rar`.
+            let found = match resolve(name.clone()) {
+                Err(missing @ ArchiveError::MissingSidecar { .. }) => {
+                    match other_case(&name).map(resolve) {
+                        Some(Err(ArchiveError::MissingSidecar { .. })) | None => Err(missing),
+                        Some(other) => other,
+                    }
+                }
+                other => other,
+            };
+            let (file, display) = match found {
+                Ok(found) => found,
                 Err(ArchiveError::MissingSidecar { .. }) if !required => break,
                 Err(error) => return Err(error),
             };
