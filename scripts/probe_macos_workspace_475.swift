@@ -159,8 +159,14 @@ func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
         }
         return report
     }
-    let initial = try waitForFrame(readiness, frame: frame) {
-        $0.contains(where: { $0.normalized == "photos" && $0.box.midX < 0.62 })
+    let initial: [Label]
+    do {
+        initial = try waitForFrame(readiness, frame: frame) {
+            $0.contains(where: { $0.normalized == "photos" && $0.box.midX < 0.62 })
+        }
+    } catch {
+        try capture(output.appendingPathComponent("04-window-diagnostic.png"), frame: frame, window: window)
+        throw ProbeError(description: "Archive before selection. Restored without AX resize: \(restoredSize). \(error)")
     }
     // Data, Documents, and Photos start in that order. Right expands Photos.
     for key: CGKeyCode in [125, 125, 125, 124, 125] { press(key) }
@@ -177,7 +183,7 @@ func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
         // Compare both capture paths while ArcForge remains on the same frame.
         try capture(output.appendingPathComponent("04-window-diagnostic.png"), frame: frame, window: window)
         try capture(output.appendingPathComponent("05-display-diagnostic.png"), frame: display)
-        throw ProbeError(description: "Restored without AX resize: \(restoredSize). \(error)")
+        throw ProbeError(description: "Image selected. Restored without AX resize: \(restoredSize). \(error)")
     }
     report["metadata_disclosure_visible"] = selected.contains { $0.normalized.contains("filenameandarchivemetadata") }
     let headings = ["name", "modified", "size", "kind", "ratio"]
@@ -188,7 +194,7 @@ func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
             .map(\.normalized).filter { headings.contains($0) }
     }
     report["initial_columns"] = columnNames(selected)
-    if size.width == 900 && !columnNames(selected).contains("ratio") {
+    if size.width <= 960 && !columnNames(selected).contains("ratio") {
         let position = row.location(in: frame)
         CGWarpMouseCursorPosition(position)
         pause(0.15)
@@ -228,8 +234,8 @@ backdrop.ignoresMouseEvents = true
 backdrop.orderFrontRegardless()
 var cases: [String: [String: Any]] = [:]
 var failed = false
-for appearance in ["light", "dark"] {
-    for (width, height) in [(1280, 780), (900, 660)] {
+for appearance in ["light"] {
+    for (width, height) in [(900, 660), (912, 660), (960, 660)] {
         let size = CGSize(width: width, height: height)
         for (scene, archive) in [("empty", nil), ("archive", fixture)] as [(String, URL?)] {
             let key = "\(appearance)-\(width)-\(scene)"
