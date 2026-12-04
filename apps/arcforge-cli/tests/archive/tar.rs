@@ -221,3 +221,36 @@ fn tar_create_options_are_checked_before_writing() {
         assert!(!archive.exists());
     }
 }
+
+#[test]
+fn hash_lists_the_digests_of_a_plain_tar_as_unconfirmed() {
+    let fixture = Fixture::new();
+    let source = sample(&fixture);
+    let archive = fixture.0.join("notes.tar");
+    success(create(
+        &[&source],
+        &[
+            "--json",
+            "--format",
+            "tar",
+            "--output",
+            archive.to_str().unwrap(),
+        ],
+    ));
+    // A plain TAR records no checksum of its data: every file's digest is
+    // listed, and the exit code says nothing confirmed them.
+    let output = cli("hash", &archive, &[]);
+    assert_eq!(output.status.code(), Some(11));
+    let list = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(list.lines().count(), 3, "{list}");
+    assert!(
+        list.contains("  Field Notes/Journal/monday.txt\n"),
+        "{list}"
+    );
+    let notes = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        notes.contains("unconfirmed: Field Notes/readings.csv"),
+        "{notes}"
+    );
+    assert!(!notes.contains("not in the list"), "{notes}");
+}

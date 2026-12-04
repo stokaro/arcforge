@@ -453,11 +453,17 @@ impl<'a> TestRun<'a> {
                 },
                 hash.map(|hash| format!("{:x}", hash.finalize())),
             )),
+            // The digest is of the data as read, which nothing in the
+            // archive confirms; the verdict says so.
             Ok(_) => Ok((
                 EntryVerdict::Unsupported {
-                    reason: "nothing in the archive checks this entry's data".into(),
+                    reason: if hash.is_some() {
+                        "the archive records no checksum of this entry's data, so its SHA-256 is of the data as read, unconfirmed".into()
+                    } else {
+                        "nothing in the archive checks this entry's data".into()
+                    },
                 },
-                None,
+                hash.map(|hash| format!("{:x}", hash.finalize())),
             )),
             Err(error) => {
                 // Damage in this entry's data leaves the stream usable for

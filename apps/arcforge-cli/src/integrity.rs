@@ -261,9 +261,18 @@ pub(crate) fn report(
             // A match is exit 0; stdout stays a list sha256sum can read.
             let mut notes = String::new();
             for entry in report.problems() {
+                // A digest nothing in the archive confirms is listed, and
+                // said to be unconfirmed.
+                let place = if entry.sha256.is_some()
+                    && !left_out.iter().any(|(path, _)| *path == entry.name)
+                {
+                    "unconfirmed"
+                } else {
+                    "not in the list"
+                };
                 let _ = writeln!(
                     notes,
-                    "arcforge-cli: not in the list: {} (entry {}): {}",
+                    "arcforge-cli: {place}: {} (entry {}): {}",
                     escape_display(&entry.name),
                     entry.entry_id,
                     escape_display(&entry.verdict.reason().unwrap_or_default()),

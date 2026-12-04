@@ -795,6 +795,66 @@ fn unix_compress(bytes: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn hash_gives_the_sha256_of_a_tar_that_records_no_checksum() {
+    use sha2::{Digest, Sha256};
+
+    use super::super::super::EntryVerdict;
+    use super::super::super::stream::{CompressWriter, StreamFormat, StreamWriteOptions};
+
+    let tar = sample();
+    let brotli = {
+        let mut writer = CompressWriter::new(
+            &StreamWriteOptions {
+                format: StreamFormat::Brotli,
+                level: StreamFormat::Brotli.default_level().unwrap(),
+            },
+            Vec::new(),
+            None,
+        )
+        .unwrap();
+        writer.write_all(&tar).unwrap();
+        writer.finish().unwrap()
+    };
+    let expected = format!("{:x}", Sha256::digest(b"hello tar\n"));
+    let folder = Folder::new();
+    for (name, bytes, checked) in [
+        ("plain.tar", tar.clone(), false),
+        ("plain.tar.br", brotli, false),
+        ("plain.tar.gz", gzip(&tar), true),
+    ] {
+        let snapshot = open(&folder.write(name, &bytes)).unwrap();
+        let report = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Sha256,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        let entry = report
+            .entries
+            .iter()
+            .find(|entry| entry.name == "docs/readme.txt")
+            .unwrap();
+        assert_eq!(entry.sha256.as_deref(), Some(expected.as_str()), "{name}");
+        if checked {
+            assert!(
+                matches!(entry.verdict, EntryVerdict::Verified { .. }),
+                "{name}"
+            );
+        } else {
+            // The digest is given, and said to be unconfirmed.
+            assert!(
+                matches!(&entry.verdict, EntryVerdict::Unsupported { reason } if reason.contains("unconfirmed")),
+                "{name}: {:?}",
+                entry.verdict
+            );
+        }
+    }
+}
+
+#[test]
 fn every_compressed_tar_suffix_opens_in_one_step() {
     use super::super::super::stream::{CompressWriter, StreamFormat, StreamWriteOptions};
 
