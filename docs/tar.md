@@ -1,0 +1,176 @@
+# TAR archives
+
+ArcForge reads, creates and edits TAR archives in the three common variants,
+raw or inside one of the [compressed streams](streams.md) (#79). The
+[decision note](decisions/tar-provider.md) records why ArcForge has its own
+reader and writer. The provider is `tar-rs` in `crates/core/src/archive/tar`.
+
+## Variants and identities
+
+USTAR (`tar-ustar`), PAX (`tar-pax`) and GNU (`tar-gnu`) are separate format
+identities in the registry. An archive is GNU when any member uses a GNU
+extension (long names, old sparse maps, multivolume or other GNU types), PAX
+when any member has PAX records or the archive has a global header, and
+USTAR otherwise, Seventh Edition headers included; Info says when every
+header is a V7 header.
+
+Raw and compressed TAR share these identities. `notes.tar` and
+`notes.tar.gz` holding the same members list the same entries with the same
+IDs, and every command means the same in both; the compression is a fact of
+the document, shown in Info. Each entry's codec is the stream's (`deflate`
+for gzip) or `stored` for a raw TAR.
+
+## Opening
+
+A file opens as a TAR when its first 512 bytes are a TAR header with a valid
+checksum. A compressed file opens as a TAR in one step when the first 512
+bytes its stream decodes to are such a header: `.tar.gz`/`.tgz`,
+`.tar.bz2`/`.tbz2`, `.tar.xz`/`.txz`, `.tar.zst`/`.tzst`, `.tar.lz`,
+`.tar.lzma`, `.tar.br`, `.tar.zz` and `.tar.Z`. A `.gz` or other stream that
+holds anything else keeps opening as a stream with one file.
+
+Opening is work the user started, so it has no entry, metadata, read or
+time limit (`ArchiveLimits::user_started()`). It reports through the shared
+open progress, as ZIP and RAR do: while the headers are read, the members
+found and how far into the file the reading has come (compressed bytes for
+a compressed TAR); then the names, while the listing is built. Stop cancels
+it between members. A raw TAR is listed from its headers, seeking past each
+member's data. A compressed TAR is decoded once, start to end, keeping only
+the member index and nothing decoded on disk. Explicit limits, as the CLI's
+limit flags or a test set them, still apply.
+
+What stays bounded:
+
+- one PAX header or GNU long name: 16 MiB; one member's sparse map: a
+  million segments;
+- the stream decoder's window or dictionary: 256 MiB, as for any stream;
+- the member index in memory: past 64 MiB of member records, the records
+  move to a file in a private folder of the process's ArcForge session, the
+  recovery root that also holds temporary copies ([temporary work](architecture.md#temporary-work-and-crash-recovery)).
+  The file is unlinked as soon as it is created on Unix and deleted when it
+  is closed on Windows; the folder goes with the document. After a crash
+  only the folder can remain, and the next start's scan offers to delete
+  it. Only the place of each record stays in memory. Writing it stops
+  before it would use the volume's free-space reserve (256 MiB, or a
+  twentieth of a volume under 5 GiB).
+
+Background work keeps short budgets: automatic previews read within the
+preview's read and time limits, and detection reads at most 512 decoded
+bytes.
+
+## Reading members
+
+Preview, Hash, Test and Extract read members through one session. In a raw
+TAR each member is a seek away. In a compressed TAR the stream is decoded
+from its start to the member; members asked for in archive order are read in
+one pass, and extraction stops after the last selected member, before the
+rest of the stream.
+
+A TAR records no checksum of a member's data, so a preview is not reported
+as CRC-checked and extraction reports members unverified. Test reads every
+member, checks headers, sizes and sparse maps, and reads a compressed
+stream to its end so the stream's own check covers the members.
+
+## Metadata by operation
+
+| Field | Info | Extract | Extract with metadata | Create | Save (rewrite) |
+| --- | --- | --- | --- | --- | --- |
+| Name (PAX path, GNU long name, USTAR prefix) | shown, with where it is stored | used through the shared name policy | same | PAX path record, GNU long name or USTAR prefix; USTAR refuses names over 255 bytes | copied; a renamed member gets new name records in the archive's own style |
+| Modification time | shown, with its fraction | filesystem time | applied | PAX to the nanosecond; USTAR and GNU whole seconds; USTAR refuses times before 1970 or after 2242 | copied |
+| Access and change times | shown | not applied | not applied | not stored | copied |
+| Mode | shown | default output permissions | safe permission bits applied; setuid, setgid and sticky never | permission bits, at most 0777 | copied |
+| Owner and group, names and IDs | shown | not applied | never applied | written as 0 without names | copied |
+| Extended attributes, ACLs | shown | not applied | never applied | not stored | copied |
+| Other PAX records | listed by key | not applied | not applied | not written | copied as they are |
+| Sparse maps | shown | holes written as zeros | same | not written | copied |
+| Symbolic and hard links | shown | through the shared link policy | same | skipped in the review | copied; a hard link follows its renamed file |
+| Devices and FIFOs | shown as not created | skipped and reported | skipped and reported | skipped in the review | copied |
+
+Nothing privileged is ever applied: owners, groups, ACLs, extended
+attributes, devices, FIFOs and setuid, setgid and sticky bits stay in the
+archive. Devices and FIFOs are never created.
+
+## Links and collisions
+
+Symbolic links, hard links and names that collide by path, case or Unicode
+normalization go through the shared extraction policy, the same as for ZIP
+and RAR ([link rules](zip-browser.md#links)): a symbolic link is created
+only when its target stays inside the destination, after the files; a hard
+link links to its file from the same extraction or is written as a copy;
+nothing is written below a link, and no outside file is touched.
+
+## Creating
+
+New Archive and `create --format tar|tar.gz|tar.xz|...` write files and
+folders in PAX (the default), GNU or USTAR, raw or in gzip, zlib, bzip2, XZ,
+Zstandard, Brotli or lzip at the stream's levels. A new TAR has no write
+limits: it shows progress and Stop cancels it. The writer reads each file
+again against the plan, stops before it would use the destination's
+free-space reserve, and reads the stage back before publishing it: names, kinds, sizes
+and the CRC-32 of each file's data, the end marker, no trailing data and the
+stream's own check to its end. A canceled, failed or out-of-space creation
+leaves no file.
+
+## Editing
+
+Delete and rename are saved as a new file (Save As) or in place (Save),
+through the same verified publication as ZIP and RAR. Each kept member's
+header records and data are copied byte for byte; the save checks each
+copied header against the listing and refuses a source that changed. A
+renamed member keeps every field but its name. Deleting a file that a kept
+hard link takes its data from is refused; a hard link to a renamed file
+follows it. A rename that the archive's headers cannot hold is refused
+before anything is written: a USTAR name over 255 bytes, a renamed file
+whose hard links would need a target over 100 bytes in USTAR or V7, or a
+non-ASCII name in an archive whose names are in a legacy encoding (PAX
+archives store any name).
+
+A compressed TAR must pass its stream's own check while it is copied, and
+it is compressed again in the same format at the format's default level;
+gzip keeps its stored name, time and comment. The stage is read back before
+it is published: every copied member's header must equal the source's, every
+renamed member's fields must equal the source's but for the name, and every
+member's data must have the CRC-32 recorded while it was copied.
+
+Editing is turned off, with the reason in Info and a warning, when a save
+could not keep everything: data after the archive's end marker or after the
+compressed stream, a stream ArcForge does not write (Unix compress, LZMA
+alone), or a stream that records no check of its data (Brotli). Adding files
+to a TAR is not offered yet.
+
+Cancellation, a full disk or a source replaced before publication leave the
+source unchanged and no stage behind.
+
+## Desktop and CLI
+
+The desktop opens, browses, previews, extracts and tests a TAR like a ZIP or
+RAR, and Save and Save As write edits. Save As suggests the source's own
+suffix (`.tar.gz`, `.tgz`) and filters the native save panel by its last
+part. New Archive offers TAR Archive in Compression Options, then TAR Format
+(PAX, GNU, USTAR), TAR Compression and the level, all through native
+alerts. The CLI's `list`, `info`, `test`, `hash`, `extract`, `delete`,
+`rename` and `create --format tar...` (with `--tar-format` and `--level`)
+use the same operations.
+
+## Measurements
+
+Release CLI, Debian bookworm container (Rust 1.100.1) on a 6-core Xeon
+E-2276G with 15 GiB of memory, 2026-12-04. The archive came from Python's
+`tarfile` through `gzip -6`: 300,000 small files, one 512 MiB file of
+text, then 300,000 more small files. It is 232,627,521 bytes compressed and
+1,151,272,960 bytes decoded, with 600,001 members (a USTAR archive, since
+no member needed PAX records). Each command opens the archive itself, so
+both extractions include a full listing. Disk writes are the process's
+`File system outputs` from `/usr/bin/time -v`, less its standard output.
+
+| Command | Wall time | Peak memory | Bytes decoded | Temporary disk |
+| --- | --- | --- | --- | --- |
+| `list --csv` | 13.2 s | 619 MiB | 1,151,272,960 (one pass) | 348 MB index file |
+| `extract --entry` the first member after the 512 MiB file | 14.5 s | 619 MiB | listing, then 844,072,448 to the end of the member | 348 MB index file |
+| `extract --entry` the last member | 15.2 s | 620 MiB | listing, then the whole stream | 348 MB index file |
+
+The member index went past 64 MiB and was kept in its temporary file
+(about 580 bytes a member). Nothing decoded was written to disk; the only
+other output was the extracted file. Most of the peak memory is the
+document's entry list, which every format keeps in memory (about 1 KB an
+entry for 600,001 entries), not the TAR index.
