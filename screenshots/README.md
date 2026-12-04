@@ -12,7 +12,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Menu labels, Search, and Close Archive on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
 | [Close archive search](close-archive-search/README.md) | Clear a filter, hide Search, and reopen it with the command strip shown or hidden |
-| [Window captions on Linux Wayland](wayland-window-captions/README.md) | Archive, Settings, and empty-window captions on GNOME Wayland, with Plasma server-side decoration verification |
+| [Window captions on Linux Wayland](wayland-window-captions/README.md) | Archive, Settings, and empty-window captions, plus pointer drag, maximize, and restore in GNOME Shell, standalone Mutter, and Plasma |
 | [Linux application menu keyboard access](desktop-menu-keyboard/README.md) | F10, Alt access keys, pointer switching, Search focus, and archive row menu priority |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
