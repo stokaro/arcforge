@@ -1641,7 +1641,13 @@ fn an_unreadable_root_is_reported_as_a_refusal() {
             selectable, reason, ..
         }) => {
             assert!(selectable);
-            assert!(reason.contains("may not read the folder"), "{reason}");
+            // macOS refuses to open the folder itself. Linux opens a handle
+            // to it without read permission and refuses the file inside.
+            assert!(
+                reason.contains("may not read the folder")
+                    || reason.contains("could not be opened: Permission denied"),
+                "{reason}"
+            );
         }
         other => panic!("{other:?}"),
     }
