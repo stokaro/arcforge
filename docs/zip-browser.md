@@ -169,7 +169,9 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | A ZIP whose directory cannot be used | “backup.zip” is damaged. | Scan for Entries, Show in Finder |
 | A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
 | An archive that does not start the file, such as a ZIP appended to an image, or more than one way to read it | “Cover.png” has an archive inside it. | Open as ZIP, Open as RAR (one button per interpretation), then Open in Default App for an image or other known content, or Show in Finder |
-| A file the archive needs beside it, such as its next volume, is missing or was refused | “set.part1.rar” needs its volume 2, which is missing. | Show in Finder |
+| A file the archive needs beside it, such as its next volume, is missing or was refused | “set.part1.rar” needs its volume 2, which is missing. | Choose File… (Choose file… on Windows), Show in Finder |
+
+Choose File… opens the platform's open panel in the archive's folder, titled with the name the archive needs. The chosen file is allowed for that name only, and the archive opens again on a background thread with every file chosen so far for it. Cancelling the panel leaves the window empty. A file that the resolver refused because choosing it would answer the question, such as a link, offers the same action; a name with a folder, an absolute path or a cycle does not. An archive whose headers are encrypted asks for its password again after a file is chosen. The CLI names a file the same way with `--sidecar NAME=PATH`, which may be repeated.
 
 <a id="self-extracting-rar-archives"></a>
 A program can carry a RAR archive. A Windows, Linux or macOS program that no
@@ -540,7 +542,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 18 | Reserved: a file the archive refers to was refused: a path with a folder or `..`, an absolute, drive or device path, a link, a file with more than one name, a folder ArcForge may not read, or a cycle (`sidecar_denied`). No shipped provider reads such files yet. |
 | 130, 143 | A signal stopped the command (`cancelled`): 130 for Ctrl+C, 143 for SIGTERM. On Unix the process then ends by the signal, and this is the status a shell reports for it; on Windows Ctrl+C, Ctrl+Break and closing the console window exit with 130. The JSON `exit_code` is the same number. |
 
-Code 16 is given by the open of the selected file and of each `--inner` archive. ArcForge resolves the files beside an archive through one resolver that accepts only plain names in the archive's folder, or a file the user chose; no shipped provider asks it for one yet, so 17 and 18 come with volume sets (#84) and disk images. Codes 5 to 9 and 13 are given only when the archive does not open; a file that cannot be read or a limit keeps 4, and a cancelled open gives 130 or 143. Codes 14 and 15 are also given when `preview`, `extract` or `export-entry` stops at an encrypted entry; `test` and `hash` report a wrong password per entry and keep 11. Before these codes, every failure to open gave 4.
+Codes 16 to 18 are given by the open of the selected file and of each `--inner` archive. ArcForge resolves the files beside an archive through one resolver that accepts only plain names in the archive's folder, or a file the user chose with Choose File… or `--sidecar NAME=PATH`; RAR volume sets and numbered byte splits (#84) use it, so their missing parts give 17 and refused ones 18. Codes 5 to 9 and 13 are given only when the archive does not open; a file that cannot be read or a limit keeps 4, and a cancelled open gives 130 or 143. Codes 14 and 15 are also given when `preview`, `extract` or `export-entry` stops at an encrypted entry; `test` and `hash` report a wrong password per entry and keep 11. Before these codes, every failure to open gave 4.
 
 ### Metadata policy
 
@@ -660,9 +662,52 @@ Each entry keeps its modification time and Unix permission bits, and the
 archive records Unix as the system that made it. RAR 5 keeps the time to the
 nanosecond; RAR 4 keeps local time in 2-second steps from 1980 to 2107 and
 leaves out a time outside that range. Ownership, other times and extended
-attributes are not stored. Volumes (#84) and recovery records are not
-offered yet. A password is offered for RAR only; see
+attributes are not stored. Recovery records are not offered. A password is
+offered for RAR only; see
 [encrypted RAR archives](#encrypted-rar-archives).
+
+<a id="rar-volume-sets"></a>
+#### RAR volume sets and byte splits
+
+A RAR volume set opens from any of its volumes: `name.part1.rar`,
+`name.part2.rar` and on with any number of digits, `name.rar` with `name.r00`
+and on (and `name.s00` past `.r99`), and sets whose first volume is a
+self-extracting program (`name.part1.exe`, `name.exe` with `name.r00`). The
+other volumes are found by name in the opened file's folder; nothing else is
+searched. Every volume is checked before any file is decoded: its recorded
+number must follow the one before, it must belong to the same kind of set,
+a file it continues must be the one the volume before ended with, and it
+must not be cut short. The volume that fails is named. Files split across
+volumes, encrypted and solid sets preview, test and extract. Info lists the
+volumes with their sizes, the size of all of them and the volume that was
+opened; a file's Info says which volume or volumes hold it. A set inside
+another archive is not opened, and recovery volumes (`.rev`) are not used to
+rebuild a missing volume. At most 32 volumes are held open at once; the
+others are opened again when they are read, and each must still be the file
+that was checked.
+
+**Volumes…** in the New Archive review of a RAR archive, or
+`create --volume-size SIZE`, writes a volume set: RAR 5 names it
+`name.part01.rar` on, RAR 4 `name.rar`, `name.r00` on. Every volume is
+written into a private stage beside the destination, the set is opened from
+its first volume with the checks above and every file decoded and compared
+with what was read from disk, and only then is each volume linked to its
+name. A file that is already there is never replaced; if one link fails, the
+volumes already linked are removed again, and cancelling leaves no volume.
+RAR 4 sets are not written encrypted.
+
+A numbered byte split (`name.zip.001`, `name.7z.001`, `name.001`), as file
+splitters and 7-Zip's volumes write it, opens from any part as the archive
+its parts make. Its parts are found as volumes are. A split records neither
+its part count nor its part lengths, so it ends at the first missing number;
+a gap before a later part is named, and every part but the last must be as
+long as the first. A split of more than one part is copied into a private
+temporary file before its archive is opened. `arcforge-cli split FILE
+--part-size SIZE` and `arcforge-cli join PART --output FILE` write parts or a
+joined file through a stage, checking every length and the SHA-256 before
+any output appears. Joining is not repair. A split ZIP (`name.z01` …
+`name.zip`) stays unavailable, and ZIP64 or concatenated archives are never
+taken for one.
 
 Names are stored in Unicode in both formats. RAR 4 gives a name outside ASCII
 the format's Unicode name field, with its UTF-8 bytes as the older name, as
@@ -1151,8 +1196,9 @@ solid archive with files packed with RAR 7 compression, which a save would
 pack again, an archive with a file packed with a method ArcForge does not
 know, and an archive holding something rars cannot write again,
 such as an unknown RAR 5 service header or a link whose target is missing.
-Volume sets do not open yet
-([#84](https://github.com/stokaro/arcforge/issues/84)).
+Volume sets are read only
+([#84](https://github.com/stokaro/arcforge/issues/84)): editing and Save As
+are turned off for them.
 
 UnRAR 6.24 tests the archives the RAR editing tests write (`unrar t`) when
 `ARCFORGE_UNRAR` names it. It reports an error for every file comment in the

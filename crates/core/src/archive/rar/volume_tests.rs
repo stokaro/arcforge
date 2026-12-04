@@ -939,3 +939,13 @@ fn a_volume_size_needs_entries_and_a_byte() {
     assert!(matches!(created, Err(ArchiveError::Unsupported(_))));
     assert_eq!(folder_names(&scratch.0), Vec::<String>::new());
 }
+
+#[test]
+fn volume_sizes_are_named_in_the_unit_that_divides_them() {
+    use super::volume_size_label as label;
+    assert_eq!(label(4_095 * 1024 * 1024), "4 GB (FAT32)");
+    assert_eq!(label(1_000_000), "1 MB");
+    assert_eq!(label(8 * 1024), "8 KiB");
+    assert_eq!(label(3 << 30), "3 GiB");
+    assert_eq!(label(1_500), "1500 bytes");
+}

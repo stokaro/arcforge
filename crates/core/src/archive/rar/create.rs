@@ -249,9 +249,26 @@ pub fn volume_size_label(size: u64) -> String {
     RAR_VOLUME_SIZES
         .iter()
         .find(|(preset, _)| *preset == size)
+        .map_or_else(|| exact_size(size), |(_, label)| (*label).to_owned())
+}
+
+/// A size in the largest unit that divides it exactly, decimal first as
+/// `rar -v` counts: "1 MB", "8 KiB", "1500 bytes".
+fn exact_size(size: u64) -> String {
+    const UNITS: [(u64, &str); 6] = [
+        (1_000_000_000, "GB"),
+        (1 << 30, "GiB"),
+        (1_000_000, "MB"),
+        (1 << 20, "MiB"),
+        (1_000, "kB"),
+        (1 << 10, "KiB"),
+    ];
+    UNITS
+        .iter()
+        .find(|(unit, _)| size.is_multiple_of(*unit))
         .map_or_else(
-            || super::super::free_space::size_label(size),
-            |(_, label)| (*label).to_owned(),
+            || format!("{size} bytes"),
+            |(unit, name)| format!("{} {name}", size / unit),
         )
 }
 
