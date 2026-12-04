@@ -912,6 +912,11 @@ menu, which scrolls when the window is short. The search field uses a full-width
 row when the toolbar lacks space. The [workspace gallery](../../screenshots/workspace-refinements/README.md)
 records the native AppKit layout and the Windows and Linux workspace evidence.
 
+**Packaged AppKit toolbar.** The macOS 26 [package captures](../../screenshots/desktop-workspace/macos-26-layout/README.md)
+exercise the release-profile toolbar in light and dark appearances. The SDK
+encoded in the executable determines AppKit's toolbar appearance on macOS 26.
+The package check verifies the SDK independently of the minimum OS version.
+
 **Filesystem path labels (#159).** The owner identified doubled Windows separators in the extraction captures. ArcForge now displays native path separators directly instead of treating an OS path as an archive entry name. The shared formatter keeps controls, bidirectional overrides and invalid native units visible as escapes; Unix literal backslashes still need escaping because they are filename characters. This retains readable Windows paths without weakening archive-name presentation. The change covers existing controls and does not introduce a custom dialog. Native visual evidence follows the source-bound capture workflow; unit and rendered-text checks do not establish appearance on an unrun OS.
 
 Record the question, the tools and documents consulted, the options seen, the chosen behavior and why. Prefer a convention users already know unless another approach is clearly better for them, and keep ArcForge's staged editing model: do not import immediate destructive editing, silent overwrite or source deletion because a reference application uses it.
