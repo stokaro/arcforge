@@ -176,26 +176,48 @@ impl Raw {
     }
 }
 
-/// The system's tar program, if this machine has one that can write the
-/// requested format: GNU tar on Linux, bsdtar on macOS. The interop tests
-/// that use it run on Unix only.
+/// The first of `candidates` whose `--version` output contains `marker`.
+/// Where none is installed, a test that needs it skips with a message, but
+/// fails in CI (where `CI` is set), so a missing reader cannot pass there.
 #[cfg(unix)]
-pub(super) fn system_tar() -> Option<(PathBuf, bool)> {
-    for candidate in ["gtar", "tar", "bsdtar"] {
-        let Ok(output) = std::process::Command::new(candidate)
+fn reader(what: &str, candidates: &[&str], marker: &str) -> Option<PathBuf> {
+    let found = candidates.iter().find(|candidate| {
+        std::process::Command::new(candidate)
             .arg("--version")
             .output()
-        else {
-            continue;
-        };
-        if !output.status.success() {
-            continue;
+            .is_ok_and(|output| {
+                output.status.success() && String::from_utf8_lossy(&output.stdout).contains(marker)
+            })
+    });
+    match found {
+        Some(found) => Some(PathBuf::from(found)),
+        None if std::env::var_os("CI").is_some() => {
+            panic!("{what} is required in CI: install it so this test runs")
         }
-        let text = String::from_utf8_lossy(&output.stdout);
-        let gnu = text.contains("GNU tar");
-        return Some((PathBuf::from(candidate), gnu));
+        None => {
+            eprintln!("skipped: {what} is not installed");
+            None
+        }
     }
-    None
+}
+
+/// GNU tar: `gtar` on macOS, `tar` on Linux.
+#[cfg(unix)]
+pub(super) fn gnu_tar() -> Option<PathBuf> {
+    reader("GNU tar", &["gtar", "tar"], "GNU tar")
+}
+
+/// bsdtar (libarchive): `tar` on macOS, `bsdtar` from libarchive-tools on
+/// Linux.
+#[cfg(unix)]
+pub(super) fn bsdtar() -> Option<PathBuf> {
+    reader("bsdtar", &["bsdtar", "tar"], "bsdtar")
+}
+
+/// Python 3, whose `tarfile` module is a third reader.
+#[cfg(unix)]
+pub(super) fn python3() -> Option<PathBuf> {
+    reader("Python 3", &["python3"], "Python 3")
 }
 
 /// Every file under `root` with its bytes, and every link with its target.

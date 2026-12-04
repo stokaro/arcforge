@@ -77,12 +77,27 @@ failure rather than as a silent difference.
 
 Tests generate their fixtures at run time. The read tests build archives
 record by record (USTAR, PAX with every sparse version, GNU long names and
-old sparse maps, V7, damaged headers) and, where a system `tar` exists,
-let it write archives that ArcForge must list and extract to the same tree.
-The write tests check that every archive ArcForge creates or saves extracts
-with the system `tar`: bsdtar 3.5.3 (libarchive 3.7.4) on macOS and GNU
-tar 1.34 in a Debian bookworm container. A PAX archive that GNU tar wrote with a
-private PAX record keeps that record through a rename and a deletion.
+old sparse maps, V7, damaged headers), and both GNU tar and bsdtar write
+archives that ArcForge must list and extract to the same tree.
+
+Three independent readers check what ArcForge writes: GNU tar, bsdtar and
+Python's `tarfile`. Every writer path is covered, as a new archive and as
+a rename saved into a copy: a USTAR name split into the prefix field, a GNU
+long-name record, a PAX path record, raw, and gzip, XZ, bzip2 and
+Zstandard written again. Both tars list and extract each file to the same
+tree, with modes and times, and Python reads every file's data. A save of
+an archive with every promised record (a global header and a private
+record nobody interprets, owner names and IDs, `SCHILY.xattr.*`,
+`SCHILY.acl.*`, access and change times, PAX 0.1, PAX 1.0 and old GNU
+sparse maps) is read back by Python, record for record, and extracted by
+both tars with `--xattrs --acls`; on Linux the extracted file must carry
+the extended attribute and the ACL entry. Archives that GNU tar and bsdtar
+wrote, one with a private global record, keep it through a rename and a
+deletion. A test whose reader is missing skips with a message on a
+developer machine and fails in CI, where the native job installs the
+readers. The runs recorded with the change used GNU tar 1.35, bsdtar 3.5.3
+(libarchive 3.7.4) and Python 3.15 on macOS, and the versions in a Debian
+container on Linux.
 
 ## Measurements
 
