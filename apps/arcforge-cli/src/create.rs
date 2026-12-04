@@ -7,6 +7,9 @@ use arcforge_core::archive::rar::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
     RarVersion, RarWriteOptions,
 };
+use arcforge_core::archive::sevenz::{
+    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions,
+};
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::{
     CancellationToken, CreateCompression, CreateFormat, CreateOptions, InputLimits,
@@ -111,6 +114,7 @@ fn combined(request: &Request, output: &Path) -> Output {
         let policy = match request.options.format {
             CreateFormat::Stream(_) => Some(STREAM_CREATE_POLICY),
             CreateFormat::Rar(_) => Some(RAR_CREATE_POLICY),
+            CreateFormat::SevenZip(_) => Some(SEVENZ_CREATE_POLICY),
             CreateFormat::Zip => plan.metadata_policy,
         };
         let zip = request.options.format == CreateFormat::Zip;
@@ -153,6 +157,9 @@ fn combined(request: &Request, output: &Path) -> Output {
             }
             if let CreateFormat::Rar(options) = request.options.format {
                 let _ = writeln!(text, "A {} archive.", options.summary());
+            }
+            if let CreateFormat::SevenZip(options) = request.options.format {
+                let _ = writeln!(text, "A 7z archive with {}.", options.summary());
             }
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
@@ -207,6 +214,14 @@ fn combined(request: &Request, output: &Path) -> Output {
                     escape_display(&report.destination),
                     stream.format.name(),
                     stream.level,
+                    report.bytes_written
+                ),
+                CreateFormat::SevenZip(sevenz) => format!(
+                    "Created {} with {} files and {} folders (7z, {}, {} bytes).\n",
+                    escape_display(&report.destination),
+                    report.files,
+                    report.folders,
+                    sevenz.summary(),
                     report.bytes_written
                 ),
                 CreateFormat::Rar(rar) => format!(
@@ -457,6 +472,24 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 }
             };
         }
+        Some(Requested::SevenZip) => {
+            if stored.is_some() || size {
+                return Err(
+                    "--compression and --size apply to ZIP only; 7z --level 0 stores".into(),
+                );
+            }
+            if matches!(output, Some(Destination::Separate(_))) {
+                return Err("--separate-into writes ZIPs only".into());
+            }
+            let level = match level {
+                None => SEVENZ_DEFAULT_LEVEL,
+                Some(level) => u8::try_from(level)
+                    .ok()
+                    .filter(|level| SEVENZ_LEVELS.contains(level))
+                    .ok_or_else(|| "7z --level must be an integer from 0 to 9".to_owned())?,
+            };
+            options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level });
+        }
         Some(Requested::Rar(version)) => {
             if stored.is_some() || size {
                 return Err(
@@ -545,14 +578,16 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
 enum Requested {
     Zip,
     Rar(RarVersion),
+    SevenZip,
     Stream(StreamFormat),
 }
 
-/// `zip`, `rar` (RAR 5), `rar4`, or a stream format this build writes.
+/// `zip`, `7z`, `rar` (RAR 5), `rar4`, or a stream format this build writes.
 fn create_format(text: Option<&str>) -> Result<Requested, String> {
     let text = text.unwrap_or_default();
     match text {
         "zip" => return Ok(Requested::Zip),
+        "7z" => return Ok(Requested::SevenZip),
         "rar" | "rar5" => return Ok(Requested::Rar(RarVersion::Rar5)),
         "rar4" => return Ok(Requested::Rar(RarVersion::Rar4)),
         _ => {}
@@ -571,7 +606,7 @@ fn create_format(text: Option<&str>) -> Result<Requested, String> {
             format.label()
         )),
         None => Err(format!(
-            "--format must be zip, rar, rar4, {}",
+            "--format must be zip, 7z, rar, rar4, {}",
             writable
                 .iter()
                 .map(|format| format.id())

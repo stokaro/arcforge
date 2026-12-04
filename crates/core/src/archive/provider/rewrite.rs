@@ -2031,13 +2031,18 @@ impl<'a> StagingZip<'a> {
         });
         // Keep the verified identity through the published name when possible.
         // A Windows handle opened through the staging link can delay its removal.
-        if let Ok(file) = open_regular_nofollow(&target.parent, &target.leaf)
-            && let Ok(published) = Handle::from_file(file)
-            && published == *identity
-        {
+        if let Some(published) = self.published_identity(identity) {
             source.identity = published;
         }
         warning
+    }
+
+    pub(in crate::archive) fn published_identity(&self, identity: &Handle) -> Option<Handle> {
+        let target = self.cleanup.target;
+        let file = open_regular_nofollow(&target.parent, &target.leaf).ok()?;
+        Handle::from_file(file)
+            .ok()
+            .filter(|published| published == identity)
     }
 
     pub(in crate::archive) fn verify(&self) -> Result<(), ArchiveError> {
