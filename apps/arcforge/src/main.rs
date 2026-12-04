@@ -130,6 +130,9 @@ fn main() -> ExitCode {
             }
             platform::install_alerts(&mut workspace);
             platform::install_file_icons(&mut workspace, &creation.egui_ctx);
+            // A private folder for copies opened in other apps, and the
+            // offer to recover what a session that ended unexpectedly left.
+            workspace.begin_temporary_session(&creation.egui_ctx);
             Ok(Box::new(DesktopApp {
                 workspace,
                 window_size: window_size::WindowSizeKeeper::new(restored),

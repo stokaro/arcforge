@@ -1781,17 +1781,17 @@ impl ArchiveWorkspace {
         let opened_copy_bytes = if scene == Scene::OpenFile {
             // Repeated opens must create independent copies that survive until
             // application exit. The capture parent observes both on disk.
-            if self.opened_files.len() < 2 {
+            if self.temporary.copies().len() < 2 {
                 self.open_file(entry.id, context);
                 return Ok(None);
             }
-            let copy = &self.opened_files[1];
-            if !copy.path.ends_with(scene.entry_name()) || !self.status.starts_with("Opened ") {
+            let copy = &self.temporary.copies()[1];
+            if !copy.path().ends_with(scene.entry_name()) || !self.status.starts_with("Opened ") {
                 return Err("file-open result does not match the selected fixture entry".into());
             }
             let expected = preview.preview.bytes.as_slice();
             let mut bytes = Vec::new();
-            std::fs::File::open(&copy.path)
+            std::fs::File::open(copy.path())
                 .and_then(|file| file.take(expected.len() as u64 + 1).read_to_end(&mut bytes))
                 .map_err(|error| format!("could not check the opened copy: {error}"))?;
             if bytes != expected {

@@ -983,7 +983,9 @@ impl ArchiveWorkspace {
             self.ask_transition(Transition::CloseWindow);
             return true;
         }
-        false
+        // Copies for other apps are released first; a changed one is
+        // asked about before ArcForge quits.
+        self.hold_exit()
     }
 
     pub(super) fn apply_save(

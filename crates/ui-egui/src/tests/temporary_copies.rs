@@ -1,0 +1,555 @@
+//! Temporary copies for other apps (#39): a decrypted copy goes with its
+//! document, every copy is released when ArcForge quits, a changed one is
+//! asked about with a native alert first, and what a crashed session left
+//! is offered for recovery without naming decrypted files.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::sync::Mutex;
+
+use super::*;
+use crate::file_picker::{FilePickerFuture, FilePickerMode, FilePickerRequest};
+use crate::open_with::{Application, Applications, ChooserFuture};
+use crate::temporary_copies::Why;
+use crate::{PasswordAnswer, Zeroizing};
+use arcforge_core::archive::temporary::{CopyOrigin, Sensitivity, Session};
+use arcforge_core::archive::{ArchivePassword, open_archive_with_password};
+
+/// An app that records the files it was handed.
+#[derive(Default)]
+struct Opener(Mutex<Vec<PathBuf>>);
+
+impl Applications for Opener {
+    fn list(&self, _: &str, _: Option<u16>) -> Result<Vec<Application>, String> {
+        Ok(Vec::new())
+    }
+
+    fn open(&self, path: &Path, _: &str, _: &Application) -> Result<(), String> {
+        self.0.lock().unwrap().push(path.to_path_buf());
+        Ok(())
+    }
+
+    fn chooser(&self, _: AlertParent) -> Option<ChooserFuture> {
+        None
+    }
+
+    fn has_chooser(&self) -> bool {
+        false
+    }
+}
+
+fn editor() -> Application {
+    Application {
+        id: "/apps/Zed".into(),
+        name: "Zed".into(),
+        default: false,
+        #[cfg(windows)]
+        windows_icon: None,
+    }
+}
+
+thread_local! {
+    static PANEL_ANSWER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static PANEL_REQUESTS: RefCell<Vec<FilePickerRequest>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The native panel: records the request and answers what the test set.
+fn panel(request: &FilePickerRequest, _: AlertParent) -> Option<FilePickerFuture> {
+    PANEL_REQUESTS.with(|requests| requests.borrow_mut().push(request.clone()));
+    let answer = PANEL_ANSWER.with(|answer| answer.borrow().clone());
+    Some(Box::pin(std::future::ready(Ok(
+        answer.map(|path| vec![path])
+    ))))
+}
+
+/// Native alerts that record each one and give the queued answers, then
+/// Cancel.
+fn script_alerts(
+    workspace: &mut ArchiveWorkspace,
+    answers: &[NativeAlertAnswer],
+) -> Arc<Mutex<Vec<NativeAlert>>> {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let recorder = asked.clone();
+    let mut answers: VecDeque<_> = answers.iter().cloned().collect();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorder.lock().unwrap().push(alert);
+        let answer = answers.pop_front().unwrap_or(NativeAlertAnswer::Cancel);
+        Box::pin(std::future::ready(answer))
+    }));
+    workspace.set_native_file_picker(panel);
+    asked
+}
+
+/// Run the worker, the background file work and the prompts until nothing
+/// is left to do.
+fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    for _ in 0..32 {
+        finish_job(workspace);
+        workspace.finish_temporary_work();
+        workspace.service_native_picker(&NoNativeParent, context);
+        if workspace.current.is_none()
+            && workspace.password_prompt.is_none()
+            && workspace.resume_after_unlock.is_none()
+            && workspace.temporary.settled()
+        {
+            return;
+        }
+    }
+    panic!("the workspace did not settle");
+}
+
+/// A copy of the AES RAR 5 fixture, whose files are encrypted with the
+/// password "password".
+fn encrypted_fixture() -> Fixture {
+    let mut fixture = Fixture::new(b"unused.txt");
+    fs::remove_file(&fixture.path).unwrap();
+    fixture.path = fixture.directory.join("files.rar");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../vendor/rars/tests/fixtures/rar50/password_aes.rar"),
+        &fixture.path,
+    )
+    .unwrap();
+    fixture
+}
+
+/// The workspace with `fixture` open, a temporary root of its own, and the
+/// password prompt answering "password".
+fn workspace_for(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
+    let mut workspace = ArchiveWorkspace::default();
+    workspace
+        .temporary
+        .set_root(fixture.directory.join("sessions"));
+    workspace.set_native_password_prompt(Box::new(|_, _| {
+        Box::pin(std::future::ready(PasswordAnswer::Typed {
+            password: Zeroizing::new("password".into()),
+            confirmation: None,
+        }))
+    }));
+    workspace.open(fixture.path.clone(), context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    workspace
+}
+
+/// Open the archive's first file in a fake app and return the copy's path.
+fn open_first_file(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> PathBuf {
+    let document = workspace.document.clone().unwrap();
+    let opener = Arc::new(Opener::default());
+    workspace.submit_open_file(
+        document,
+        0,
+        open_file::Handoff::Application(opener.clone(), editor()),
+        "Opening…",
+        context,
+    );
+    settle(workspace, context);
+    let opened = opener.0.lock().unwrap().clone();
+    let [path] = opened.as_slice() else {
+        panic!("{:?} {:?}", workspace.status, workspace.error);
+    };
+    path.clone()
+}
+
+fn first_name(workspace: &ArchiveWorkspace) -> String {
+    let document = workspace.document.as_ref().unwrap();
+    let name = &document.snapshot.entries[0].name.display;
+    Path::new(name)
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[test]
+fn a_decrypted_copy_is_removed_when_its_archive_closes() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let [copy] = workspace.temporary.copies() else {
+        panic!("the copy is owned");
+    };
+    assert_eq!(copy.sensitivity(), Sensitivity::Sensitive);
+    assert!(path.starts_with(fixture.directory.join("sessions")));
+
+    workspace.close(&context);
+    settle(&mut workspace, &context);
+    assert!(workspace.temporary.copies().is_empty());
+    assert!(!path.exists(), "removed when the archive closed");
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "an unchanged copy needs no question"
+    );
+}
+
+#[test]
+fn opening_another_archive_releases_the_decrypted_copies_of_the_first() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let other = Fixture::new(b"other.txt");
+    workspace.open(other.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert!(!path.exists());
+    assert!(workspace.temporary.copies().is_empty());
+}
+
+#[test]
+fn a_changed_decrypted_copy_is_asked_about_and_kept_where_the_user_chooses() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let name = first_name(&workspace);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let path = open_first_file(&mut workspace, &context);
+    fs::write(&path, b"edited in another app").unwrap();
+    let kept = fixture.directory.join("kept.txt");
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = Some(kept.clone()));
+
+    workspace.close(&context);
+    settle(&mut workspace, &context);
+    {
+        let asked = asked.lock().unwrap();
+        let [alert] = asked.as_slice() else {
+            panic!("one question: {asked:?}");
+        };
+        assert_eq!(
+            alert.question,
+            "Do you want to keep the changes made to a decrypted file from “files.rar”?"
+        );
+        assert!(
+            alert.detail.contains("when their archive closes"),
+            "{}",
+            alert.detail
+        );
+        // The alert's text can reach a helper process's command line.
+        assert!(!alert.question.contains(&name) && !alert.detail.contains(&name));
+        assert_eq!(alert.actions[0].label, "Keep…");
+        assert_eq!(alert.actions[1].label, "Delete");
+        assert_eq!(alert.destructive, Some(1));
+        assert_eq!(alert.dismiss, Dismiss::Cancel);
+    }
+    let requests = PANEL_REQUESTS.with(|requests| requests.borrow().clone());
+    let [request] = requests.as_slice() else {
+        panic!("{requests:?}");
+    };
+    assert!(matches!(&request.mode, FilePickerMode::Save { name: proposed } if *proposed == name));
+    assert_eq!(
+        request.directory.as_deref(),
+        Some(fixture.directory.as_path())
+    );
+    assert_eq!(fs::read(&kept).unwrap(), b"edited in another app");
+    assert!(!path.exists());
+    assert_eq!(workspace.status, "Kept “kept.txt”.");
+}
+
+#[test]
+fn delete_removes_a_changed_copy_and_cancel_keeps_it_until_quitting() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Cancel, NativeAlertAnswer::Action(1)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    fs::write(&path, b"edited").unwrap();
+
+    workspace.close(&context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert!(path.exists(), "Cancel decides later");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+
+    // Quitting asks again, for quitting, and Delete removes the copy.
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    assert!(
+        asked[1].detail.contains("when it quits"),
+        "{}",
+        asked[1].detail
+    );
+    assert!(!path.exists());
+    assert!(workspace.temporary.exit_done());
+    assert!(!workspace.hold_window_close(), "the window may close now");
+}
+
+#[test]
+fn a_forgotten_password_releases_the_decrypted_copies_of_its_document() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(1)]);
+    let path = open_first_file(&mut workspace, &context);
+    fs::write(&path, b"edited").unwrap();
+    workspace.release_sensitive_copies(workspace.document_token, Why::PasswordForgotten);
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert!(asked[0].detail.contains("forgets the archive's password"));
+    assert!(!path.exists());
+    assert!(workspace.document.is_some(), "the archive stays open");
+}
+
+#[test]
+fn an_unchanged_copy_is_removed_when_arcforge_quits() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    assert_eq!(
+        workspace.temporary.copies()[0].sensitivity(),
+        Sensitivity::Ordinary
+    );
+    // An ordinary copy outlives its document, as before.
+    workspace.close(&context);
+    settle(&mut workspace, &context);
+    assert!(path.exists());
+
+    assert!(
+        workspace.hold_window_close(),
+        "quitting waits for the release"
+    );
+    settle(&mut workspace, &context);
+    assert!(!path.exists());
+    assert!(workspace.temporary.exit_done());
+    assert!(!workspace.hold_window_close());
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn without_copies_the_window_closes_at_once() {
+    let mut workspace = ArchiveWorkspace::default();
+    assert!(!workspace.hold_window_close());
+}
+
+#[test]
+fn quitting_with_a_changed_copy_asks_and_cancel_keeps_arcforge_open() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+    let path = open_first_file(&mut workspace, &context);
+    fs::write(&path, b"changed in another app").unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    {
+        let asked = asked.lock().unwrap();
+        assert_eq!(
+            asked[0].question,
+            "Do you want to keep the changes made to “notes.txt”?"
+        );
+    }
+    assert!(!workspace.temporary.exit_done());
+    assert_eq!(fs::read(&path).unwrap(), b"changed in another app");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    assert_eq!(
+        workspace.status,
+        "Quitting was canceled. The temporary copies are kept."
+    );
+}
+
+/// Leave what a crashed session would have left in `root`: a changed copy
+/// of an encrypted entry and one of an ordinary entry, or only a private
+/// folder of another component.
+fn crashed_session(root: &Path, encrypted: &Fixture, ordinary: &Fixture, folder_only: bool) {
+    let session = Session::start(root).unwrap();
+    let cancel = CancellationToken::new();
+    if folder_only {
+        let folder = session.path().join("work-9");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("inner.zip"), b"spool").unwrap();
+    } else {
+        let snapshot = open_archive_with_password(
+            &encrypted.path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+            Some(&ArchivePassword::new("password".into()).unwrap()),
+        )
+        .unwrap();
+        let (copy, _) = session
+            .copy_entry(&snapshot, 0, CopyOrigin::default(), &cancel, |_| Ok(()))
+            .unwrap();
+        fs::write(copy.path(), b"decrypted and edited").unwrap();
+        copy.retain().unwrap();
+        let (copy, _) = session
+            .copy_entry(
+                &ordinary.document().snapshot,
+                0,
+                CopyOrigin::default(),
+                &cancel,
+                |_| Ok(()),
+            )
+            .unwrap();
+        fs::write(copy.path(), b"edited").unwrap();
+        copy.retain().unwrap();
+    }
+    // The process ends: its lock goes, its marker and work stay.
+    drop(session);
+}
+
+#[test]
+fn recovery_offers_a_crashed_sessions_changed_copies_without_naming_decrypted_files() {
+    let encrypted = encrypted_fixture();
+    let ordinary = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let root = encrypted.directory.join("sessions");
+    crashed_session(&root, &encrypted, &ordinary, false);
+    let secret = {
+        let document = workspace_for(&encrypted, &context);
+        first_name(&document)
+    };
+
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.temporary.set_root(root.clone());
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let recovered = encrypted.directory.join("recovered");
+    fs::create_dir(&recovered).unwrap();
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = Some(recovered.clone()));
+    workspace.begin_temporary_session(&context);
+    settle(&mut workspace, &context);
+    {
+        let asked = asked.lock().unwrap();
+        let [alert] = asked.as_slice() else {
+            panic!("{asked:?}");
+        };
+        assert_eq!(
+            alert.question,
+            "Do you want to recover 2 files from a session that ended unexpectedly?"
+        );
+        assert!(
+            alert.detail.contains("1 decrypted file from “files.rar”"),
+            "{}",
+            alert.detail
+        );
+        assert!(
+            alert.detail.contains("“notes.txt” from “fixture.zip”"),
+            "{}",
+            alert.detail
+        );
+        assert!(!alert.detail.contains(&secret) && !alert.question.contains(&secret));
+        assert_eq!(alert.actions[0].label, "Recover…");
+        assert_eq!(alert.actions[1].label, "Discard");
+    }
+    assert_eq!(workspace.status, "Recovered 2 files to “recovered”.");
+    let mut names: Vec<_> = fs::read_dir(&recovered)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"notes.txt".to_owned()));
+    // Only this window's own session is left in the root.
+    let sessions: Vec<_> = fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(sessions.len(), 1, "{sessions:?}");
+}
+
+#[test]
+fn a_crashed_session_s_private_folders_are_only_offered_for_deletion() {
+    let encrypted = encrypted_fixture();
+    let ordinary = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let root = encrypted.directory.join("sessions");
+    crashed_session(&root, &encrypted, &ordinary, true);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.temporary.set_root(root.clone());
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    workspace.begin_temporary_session(&context);
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    let [alert] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(
+        alert.question,
+        "Do you want to delete 1 temporary folder that ArcForge left when it ended unexpectedly?"
+    );
+    assert_eq!(alert.actions.len(), 1);
+    assert_eq!(alert.actions[0].label, "Delete");
+    assert_eq!(
+        workspace.status,
+        "Deleted the files ArcForge left when it ended unexpectedly."
+    );
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+}
+
+#[test]
+fn canceling_recovery_keeps_the_work_for_the_next_start() {
+    let encrypted = encrypted_fixture();
+    let ordinary = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let root = encrypted.directory.join("sessions");
+    crashed_session(&root, &encrypted, &ordinary, false);
+    for _ in 0..2 {
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.temporary.set_root(root.clone());
+        let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+        workspace.begin_temporary_session(&context);
+        settle(&mut workspace, &context);
+        assert_eq!(
+            asked.lock().unwrap().len(),
+            1,
+            "offered again at each start"
+        );
+    }
+}
+
+#[test]
+fn an_archive_inside_the_recovery_root_stays_out_of_recent_archives() {
+    let session = arcforge_core::archive::temporary::process_session().unwrap();
+    let folder = session
+        .private_folder("test", Sensitivity::Ordinary)
+        .unwrap();
+    let path = folder.path().join("inner.zip");
+    fs::write(&path, stored_zip(b"notes.txt", b"notes")).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some());
+    assert!(!workspace.recent_archives.contains(&path));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_copy_another_app_holds_open_is_reported_and_asked_about_when_quitting() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(1)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    // FILE_SHARE_READ only, as an editor that keeps its file open does.
+    let held = fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(&path)
+        .unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2, "Try Again, then Quit Anyway: {asked:?}");
+    assert_eq!(
+        asked[0].question,
+        "“notes.txt” is still open in another app."
+    );
+    assert_eq!(asked[0].actions[0].label, "Try Again");
+    assert_eq!(asked[0].actions[1].label, "Quit Anyway");
+    assert!(workspace.temporary.exit_done());
+    assert_eq!(workspace.temporary.blocked(), 0);
+    drop(held);
+}

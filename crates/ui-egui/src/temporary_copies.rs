@@ -1,0 +1,1175 @@
+//! Temporary copies handed to other apps (#39): when each one is removed,
+//! the native question before a changed copy is deleted, and recovery of
+//! the work a session left when it ended unexpectedly.
+//!
+//! The copies live in the session folder that `arcforge_core` keeps
+//! private. A decrypted copy is released when its document closes or its
+//! password is forgotten; every other copy when ArcForge quits. Releasing
+//! removes a copy that is as it was written. A copy that changed, or whose
+//! archive is gone, is the user's work: a native alert asks whether to keep
+//! it, through the native Save or folder panel, or delete it. File work runs
+//! on a background thread; the alerts and panels are presented here, one at
+//! a time and only while no other alert or panel is open.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::task::{Context as TaskContext, Poll, Waker};
+
+use arcforge_core::archive::temporary::{
+    AbandonedSession, FoundCopy, RecoveryScan, Released, RemoveFailure, ScanLimits, Sensitivity,
+    Session, StaleSpools, TemporaryCopy, process_session,
+};
+use arcforge_core::archive::{CancellationToken, escape_display};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+use super::file_picker::{FilePickerFuture, FilePickerMode, FilePickerRequest};
+use super::lifecycle::{
+    AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
+    NativeAlertFuture, present_alert,
+};
+use super::{ArchiveWorkspace, PickerRepaint, archive_label, counted};
+
+/// What released a group of copies.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Why {
+    /// The document of a decrypted copy closed.
+    Closed,
+    /// The document's password was forgotten.
+    PasswordForgotten,
+    /// ArcForge is quitting.
+    Exit,
+}
+
+/// Why a copy cannot simply be removed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Concern {
+    /// Another app changed it.
+    Changed,
+    /// Its archive is no longer on disk, so it is the only copy left.
+    OnlyCopy,
+}
+
+struct Question {
+    why: Why,
+    copies: Vec<(TemporaryCopy, Concern)>,
+}
+
+/// What a session that ended unexpectedly left: its copies worth keeping,
+/// and private folders of other components, which are only deleted.
+struct Recovery {
+    sessions: Vec<AbandonedSession>,
+    spools: Option<StaleSpools>,
+}
+
+impl Recovery {
+    fn copies(&self) -> impl Iterator<Item = &FoundCopy> {
+        self.sessions.iter().flat_map(|session| &session.copies)
+    }
+
+    /// Private folders: the sessions' own and stale spool folders.
+    fn folders(&self) -> usize {
+        self.sessions
+            .iter()
+            .map(|session| session.work_folders)
+            .sum::<usize>()
+            + self.spools.as_ref().map_or(0, StaleSpools::len)
+    }
+
+    fn has_copies(&self) -> bool {
+        self.copies().next().is_some()
+    }
+}
+
+enum Job {
+    Release(Why, Vec<TemporaryCopy>),
+    Remove(Why, Vec<TemporaryCopy>),
+    KeepAt(Why, (TemporaryCopy, Concern), PathBuf),
+    KeepIn(Why, Vec<(TemporaryCopy, Concern)>, PathBuf),
+    Scan(Arc<Session>),
+    Recover(Recovery, PathBuf),
+    Discard(Recovery),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Operation {
+    Release,
+    Remove,
+    Keep,
+}
+
+#[derive(Default)]
+struct Handled {
+    removed: usize,
+    kept: Vec<PathBuf>,
+    ask: Vec<(TemporaryCopy, Concern)>,
+    /// Not removed; tried again when ArcForge quits.
+    failed: Vec<(TemporaryCopy, RemoveFailure)>,
+    /// Not moved where the user chose; asked again.
+    unkept: Vec<(TemporaryCopy, Concern, RemoveFailure)>,
+}
+
+enum Reply {
+    Handled(Why, Operation, Handled),
+    Scanned(Arc<Session>, RecoveryScan),
+    Recovered {
+        moved: usize,
+        folder: PathBuf,
+        failed: Vec<String>,
+    },
+    Discarded {
+        failed: Vec<String>,
+    },
+}
+
+fn run(job: Job) -> Reply {
+    let mut handled = Handled::default();
+    let (why, operation) = match job {
+        Job::Release(why, copies) => {
+            for copy in copies {
+                match copy.release() {
+                    Released::Removed => handled.removed += 1,
+                    Released::Changed(copy) => handled.ask.push((copy, Concern::Changed)),
+                    Released::SourceMissing(copy) => handled.ask.push((copy, Concern::OnlyCopy)),
+                    Released::Unremoved(unremoved) => {
+                        handled.failed.push((unremoved.copy, unremoved.reason));
+                    }
+                }
+            }
+            (why, Operation::Release)
+        }
+        Job::Remove(why, copies) => {
+            for copy in copies {
+                match copy.remove() {
+                    Ok(()) => handled.removed += 1,
+                    Err(unremoved) => handled.failed.push((unremoved.copy, unremoved.reason)),
+                }
+            }
+            (why, Operation::Remove)
+        }
+        Job::KeepAt(why, (copy, concern), path) => {
+            match copy.keep_at(&path) {
+                Ok(path) => handled.kept.push(path),
+                Err(unkept) => handled.unkept.push((unkept.copy, concern, unkept.reason)),
+            }
+            (why, Operation::Keep)
+        }
+        Job::KeepIn(why, copies, folder) => {
+            for (copy, concern) in copies {
+                match copy.keep_in(&folder) {
+                    Ok(path) => handled.kept.push(path),
+                    Err(unkept) => handled.unkept.push((unkept.copy, concern, unkept.reason)),
+                }
+            }
+            (why, Operation::Keep)
+        }
+        Job::Scan(session) => {
+            let scan = session.scan(&ScanLimits::default(), &CancellationToken::new());
+            return Reply::Scanned(session, scan);
+        }
+        Job::Recover(recovery, folder) => {
+            let (mut moved, mut failed) = (0, Vec::new());
+            for session in recovery.sessions {
+                let recovered = session.recover_into(&folder);
+                moved += recovered.moved.len();
+                failed.extend(recovered.failed);
+            }
+            // Spool folders hold nothing to recover.
+            if let Some(spools) = recovery.spools {
+                failed.extend(spools.discard());
+            }
+            return Reply::Recovered {
+                moved,
+                folder,
+                failed,
+            };
+        }
+        Job::Discard(recovery) => {
+            let mut failed: Vec<String> = recovery
+                .sessions
+                .into_iter()
+                .filter_map(|session| session.discard().err())
+                .collect();
+            if let Some(spools) = recovery.spools {
+                failed.extend(spools.discard());
+            }
+            return Reply::Discarded { failed };
+        }
+    };
+    Reply::Handled(why, operation, handled)
+}
+
+/// What an alert or panel on screen is about.
+enum Prompt {
+    Question(Question),
+    /// Copies another app still holds, when ArcForge quits.
+    Blocked,
+    Recovery(Recovery),
+}
+
+enum OnScreen {
+    Alert {
+        prompt: Prompt,
+        future: NativeAlertFuture,
+        waker: Waker,
+    },
+    Panel {
+        prompt: Prompt,
+        future: FilePickerFuture,
+        waker: Waker,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Exit {
+    #[default]
+    Idle,
+    /// Quitting waits for work in progress, then releases every copy.
+    Requested,
+    /// Every copy was released; quitting waits for the answers.
+    Releasing,
+    /// Nothing is left: the window may close.
+    Done,
+}
+
+/// The temporary copies of one window and the prompts about them.
+pub(super) struct TemporaryWork {
+    /// The recovery root, when not the user's default.
+    root: Option<PathBuf>,
+    session: Option<Result<Arc<Session>, String>>,
+    copies: Vec<TemporaryCopy>,
+    blocked: Vec<(TemporaryCopy, RemoveFailure)>,
+    sender: Sender<Reply>,
+    replies: Receiver<Reply>,
+    running: usize,
+    questions: VecDeque<Question>,
+    recovery: Option<Recovery>,
+    on_screen: Option<OnScreen>,
+    exit: Exit,
+    repaint: Option<egui::Context>,
+}
+
+impl Default for TemporaryWork {
+    fn default() -> Self {
+        let (sender, replies) = channel();
+        // Tests share a root of their own, never the user's recovery root.
+        let root = cfg!(test).then(|| std::env::temp_dir().join("arcforge-test-sessions"));
+        Self {
+            root,
+            session: None,
+            copies: Vec::new(),
+            blocked: Vec::new(),
+            sender,
+            replies,
+            running: 0,
+            questions: VecDeque::new(),
+            recovery: None,
+            on_screen: None,
+            exit: Exit::Idle,
+            repaint: None,
+        }
+    }
+}
+
+impl TemporaryWork {
+    /// This window's session, started on first use. A session that could
+    /// not start is reported each time a copy is asked for, and nothing is
+    /// written outside a private folder.
+    pub(super) fn session(&mut self) -> Result<Arc<Session>, String> {
+        let root = &self.root;
+        self.session
+            .get_or_insert_with(|| {
+                match root {
+                    Some(root) => Session::start(root),
+                    None => process_session(),
+                }
+                .map_err(|error| error.to_string())
+            })
+            .clone()
+    }
+
+    /// Own a copy another app was given.
+    pub(super) fn adopt(&mut self, copy: TemporaryCopy) {
+        self.copies.push(copy);
+        if self.exit == Exit::Done {
+            self.exit = Exit::Idle;
+        }
+    }
+
+    #[cfg(any(test, feature = "native-capture"))]
+    pub(super) fn copies(&self) -> &[TemporaryCopy] {
+        &self.copies
+    }
+
+    /// One of this module's alerts or panels is open.
+    pub(super) fn on_screen(&self) -> bool {
+        self.on_screen.is_some()
+    }
+
+    fn spawn(&mut self, job: Job) {
+        let sender = self.sender.clone();
+        let repaint = self.repaint.clone();
+        self.running += 1;
+        let spawned = std::thread::Builder::new()
+            .name("arcforge-temporary".into())
+            .spawn(move || {
+                let _ = sender.send(run(job));
+                if let Some(context) = repaint {
+                    context.request_repaint();
+                }
+            });
+        if let Err(error) = spawned {
+            // The job's copies were dropped with it: unchanged ones are
+            // removed and changed ones kept for the next start.
+            self.running -= 1;
+            eprintln!("arcforge: temporary file work could not start: {error}");
+        }
+    }
+}
+
+/// “notes.txt”, or a decrypted file from “locked.rar” for a copy whose
+/// name came from an encrypted archive: an alert's text can reach a helper
+/// process's command line, which other users may read.
+fn copy_label(copy: &TemporaryCopy) -> String {
+    match copy.sensitivity() {
+        Sensitivity::Ordinary => format!("“{}”", archive_label(copy.path())),
+        Sensitivity::Sensitive => {
+            format!("a decrypted file from “{}”", archive_label(copy.source()))
+        }
+    }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut characters = text.chars();
+    characters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(characters).collect()
+    })
+}
+
+/// One line per archive: its ordinary files by name, its decrypted files by
+/// count only.
+#[derive(Default)]
+struct Group {
+    names: Vec<String>,
+    unnamed: usize,
+    missing: bool,
+}
+
+fn group_lines(groups: BTreeMap<String, Group>) -> String {
+    const ARCHIVES: usize = 6;
+    const NAMES: usize = 3;
+    let mut lines = String::new();
+    let total = groups.len();
+    for (archive, group) in groups.into_iter().take(ARCHIVES) {
+        let mut parts = Vec::new();
+        if !group.names.is_empty() {
+            let mut named = group
+                .names
+                .iter()
+                .take(NAMES)
+                .map(|name| format!("“{name}”"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            if group.names.len() > NAMES {
+                let _ = write!(named, " and {} more", group.names.len() - NAMES);
+            }
+            parts.push(named);
+        }
+        if group.unnamed > 0 {
+            parts.push(counted(
+                group.unnamed as u64,
+                "decrypted file",
+                "decrypted files",
+            ));
+        }
+        let _ = write!(lines, "{} from {archive}", parts.join(" and "));
+        if group.missing {
+            lines.push_str(", which is no longer on disk");
+        }
+        lines.push('\n');
+    }
+    if total > ARCHIVES {
+        let _ = writeln!(
+            lines,
+            "and {} more",
+            counted((total - ARCHIVES) as u64, "archive", "archives")
+        );
+    }
+    lines.pop();
+    lines
+}
+
+fn archive_key(source: Option<&Path>) -> String {
+    source.map_or_else(
+        || "an unknown archive".to_owned(),
+        |source| format!("“{}”", archive_label(source)),
+    )
+}
+
+impl Question {
+    fn alert(&self, appearance: arcforge_core::settings::Appearance) -> NativeAlert {
+        let why = match self.why {
+            Why::Closed => "ArcForge deletes decrypted copies when their archive closes.",
+            Why::PasswordForgotten => {
+                "ArcForge deletes decrypted copies when it forgets the archive's password."
+            }
+            Why::Exit => "ArcForge deletes its temporary copies when it quits.",
+        };
+        let (question, mut detail) = if let [(copy, concern)] = self.copies.as_slice() {
+            let label = copy_label(copy);
+            let archive = archive_label(copy.source());
+            match concern {
+                Concern::Changed => (
+                    format!("Do you want to keep the changes made to {label}?"),
+                    format!("It was opened from “{archive}” and changed in another app. {why}"),
+                ),
+                Concern::OnlyCopy => (
+                    format!("Do you want to keep {label}?"),
+                    format!(
+                        "“{archive}” is no longer where it was, so this temporary copy is the only one left. {why}"
+                    ),
+                ),
+            }
+        } else {
+            let mut groups = BTreeMap::<String, Group>::new();
+            for (copy, concern) in &self.copies {
+                let group = groups.entry(archive_key(Some(copy.source()))).or_default();
+                match copy.sensitivity() {
+                    Sensitivity::Ordinary => group.names.push(archive_label(copy.path())),
+                    Sensitivity::Sensitive => group.unnamed += 1,
+                }
+                group.missing |= *concern == Concern::OnlyCopy;
+            }
+            let count = self.copies.len() as u64;
+            let question = if self
+                .copies
+                .iter()
+                .all(|(_, concern)| *concern == Concern::Changed)
+            {
+                format!(
+                    "Do you want to keep the changes made to {}?",
+                    counted(count, "file", "files")
+                )
+            } else {
+                format!(
+                    "Do you want to keep {}?",
+                    counted(count, "temporary copy", "temporary copies")
+                )
+            };
+            (
+                question,
+                format!(
+                    "These files were changed in another app, or their archive is gone:\n\n{}\n\n{why}",
+                    group_lines(groups)
+                ),
+            )
+        };
+        detail.push_str(if self.copies.len() == 1 {
+            " Keep moves the file to a place you choose; the archive is not changed."
+        } else {
+            " Keep moves them to a folder you choose; the archives are not changed."
+        });
+        NativeAlert {
+            question,
+            detail,
+            details: None,
+            actions: vec![
+                AlertAction {
+                    label: "Keep…",
+                    access_key: 'K',
+                },
+                AlertAction {
+                    label: "Delete",
+                    access_key: 'D',
+                },
+            ],
+            loses_data: false,
+            destructive: Some(1),
+            kind: AlertKind::Warning,
+            dismiss: Dismiss::Cancel,
+            appearance,
+            close_requested: None,
+        }
+    }
+
+    fn panel(&self) -> FilePickerRequest {
+        let directory = self
+            .copies
+            .first()
+            .and_then(|(copy, _)| copy.source().parent())
+            .filter(|folder| folder.is_dir())
+            .map(Path::to_path_buf);
+        match self.copies.as_slice() {
+            [(copy, _)] => FilePickerRequest {
+                title: match copy.sensitivity() {
+                    Sensitivity::Ordinary => format!("Keep “{}”", archive_label(copy.path())),
+                    Sensitivity::Sensitive => "Keep Decrypted File".into(),
+                },
+                directory,
+                mode: FilePickerMode::Save {
+                    name: copy
+                        .path()
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                },
+                filter: None,
+            },
+            _ => FilePickerRequest {
+                title: "Choose a Folder for the Changed Files".into(),
+                directory,
+                mode: FilePickerMode::Folders { multiple: false },
+                filter: None,
+            },
+        }
+    }
+}
+
+fn blocked_alert(
+    blocked: &[(TemporaryCopy, RemoveFailure)],
+    appearance: arcforge_core::settings::Appearance,
+) -> NativeAlert {
+    let question = if let [(copy, _)] = blocked {
+        format!(
+            "{} is still open in another app.",
+            capitalized(&copy_label(copy))
+        )
+    } else {
+        format!(
+            "{} are still open in another app.",
+            counted(blocked.len() as u64, "temporary copy", "temporary copies")
+        )
+    };
+    let them = if blocked.len() == 1 { "it" } else { "them" };
+    let mut detail = format!(
+        "Close {them} in the other app and try again. If you quit now, ArcForge keeps {them} in its private temporary folder and offers {them} the next time it opens.",
+    );
+    if let Some(reason) = blocked.iter().find_map(|(_, reason)| match reason {
+        RemoveFailure::Failed(reason) => Some(reason),
+        RemoveFailure::Locked => None,
+    }) {
+        let _ = write!(detail, "\n\nThe system reported: {reason}");
+    }
+    NativeAlert {
+        question,
+        detail,
+        details: None,
+        actions: vec![
+            AlertAction {
+                label: "Try Again",
+                access_key: 'T',
+            },
+            AlertAction {
+                label: "Quit Anyway",
+                access_key: 'Q',
+            },
+        ],
+        loses_data: false,
+        destructive: None,
+        kind: AlertKind::Warning,
+        dismiss: Dismiss::Cancel,
+        appearance,
+        close_requested: None,
+    }
+}
+
+fn recovery_alert(
+    recovery: &Recovery,
+    appearance: arcforge_core::settings::Appearance,
+) -> NativeAlert {
+    let folders = recovery.folders() as u64;
+    let folder_note = counted(folders, "temporary folder", "temporary folders");
+    if !recovery.has_copies() {
+        return NativeAlert {
+            question: format!(
+                "Do you want to delete {folder_note} that ArcForge left when it ended unexpectedly?"
+            ),
+            detail: "They hold private copies of archives that were opened inside other archives, and may hold decrypted data. They hold no changes of yours.".into(),
+            details: None,
+            actions: vec![AlertAction {
+                label: "Delete",
+                access_key: 'D',
+            }],
+            loses_data: false,
+            destructive: None,
+            kind: AlertKind::Question,
+            dismiss: Dismiss::Cancel,
+            appearance,
+            close_requested: None,
+        };
+    }
+    let mut groups = BTreeMap::<String, Group>::new();
+    let mut count = 0_u64;
+    for copy in recovery.copies() {
+        count += 1;
+        let group = groups
+            .entry(archive_key(copy.source.as_deref()))
+            .or_default();
+        match copy.file_name() {
+            Some(name) => group
+                .names
+                .push(super::native_path::bounded(Path::new(name))),
+            None => group.unnamed += 1,
+        }
+        group.missing |= copy.source_missing;
+    }
+    let mut detail = format!(
+        "ArcForge ended before it could remove these temporary copies, which were changed in another app or are the only copy left:\n\n{}\n\nRecover moves them to a folder you choose. Discard deletes them.",
+        group_lines(groups)
+    );
+    if folders > 0 {
+        let _ = write!(
+            detail,
+            " Both delete {folder_note} of archives opened inside other archives, which hold no changes."
+        );
+    }
+    NativeAlert {
+        question: format!(
+            "Do you want to recover {} from a session that ended unexpectedly?",
+            counted(count, "file", "files")
+        ),
+        detail,
+        details: None,
+        actions: vec![
+            AlertAction {
+                label: "Recover…",
+                access_key: 'R',
+            },
+            AlertAction {
+                label: "Discard",
+                access_key: 'D',
+            },
+        ],
+        loses_data: false,
+        destructive: Some(1),
+        kind: AlertKind::Warning,
+        dismiss: Dismiss::Cancel,
+        appearance,
+        close_requested: None,
+    }
+}
+
+fn recovery_panel(recovery: &Recovery) -> FilePickerRequest {
+    FilePickerRequest {
+        title: "Choose a Folder for the Recovered Files".into(),
+        directory: recovery
+            .copies()
+            .find_map(|copy| copy.source.as_deref()?.parent().map(Path::to_path_buf))
+            .filter(|folder| folder.is_dir()),
+        mode: FilePickerMode::Folders { multiple: false },
+        filter: None,
+    }
+}
+
+impl ArchiveWorkspace {
+    /// Start this window's session and look for work an earlier session
+    /// left, in the background. The desktop calls this once at startup.
+    pub fn begin_temporary_session(&mut self, context: &egui::Context) {
+        self.temporary.repaint = Some(context.clone());
+        match self.temporary.session() {
+            Ok(session) => self.temporary.spawn(Job::Scan(session)),
+            Err(error) => eprintln!("arcforge: {error}"),
+        }
+    }
+
+    /// Release the decrypted copies of document `document`.
+    pub(super) fn release_sensitive_copies(&mut self, document: u64, why: Why) {
+        let (release, keep) = std::mem::take(&mut self.temporary.copies)
+            .into_iter()
+            .partition::<Vec<_>, _>(|copy| {
+                copy.sensitivity() == Sensitivity::Sensitive && copy.origin().document == document
+            });
+        self.temporary.copies = keep;
+        if !release.is_empty() {
+            self.temporary.spawn(Job::Release(why, release));
+        }
+    }
+
+    /// Whether quitting must wait: copies are being released, or a changed
+    /// copy needs an answer first. The first call starts the release.
+    pub(super) fn hold_exit(&mut self) -> bool {
+        match self.temporary.exit {
+            Exit::Done => return false,
+            Exit::Idle => self.temporary.exit = Exit::Requested,
+            Exit::Requested | Exit::Releasing => {}
+        }
+        self.poll_temporary_replies();
+        self.advance_exit();
+        self.temporary.exit != Exit::Done
+    }
+
+    /// Move the exit forward; true when it has just finished.
+    fn advance_exit(&mut self) -> bool {
+        let work = &mut self.temporary;
+        match work.exit {
+            Exit::Requested => {
+                if work.running > 0 || work.on_screen.is_some() {
+                    return false;
+                }
+                let mut copies = std::mem::take(&mut work.copies);
+                // A question not asked yet is asked once, for quitting.
+                for question in work.questions.drain(..) {
+                    copies.extend(question.copies.into_iter().map(|(copy, _)| copy));
+                }
+                copies.extend(work.blocked.drain(..).map(|(copy, _)| copy));
+                // Found work stays locked by nobody; the next start offers it.
+                work.recovery = None;
+                if copies.is_empty() {
+                    work.exit = Exit::Done;
+                    return true;
+                }
+                work.exit = Exit::Releasing;
+                work.spawn(Job::Release(Why::Exit, copies));
+                false
+            }
+            Exit::Releasing => {
+                if work.running > 0
+                    || work.on_screen.is_some()
+                    || !work.questions.is_empty()
+                    || !work.blocked.is_empty()
+                {
+                    return false;
+                }
+                if !work.copies.is_empty() {
+                    work.exit = Exit::Requested;
+                    return false;
+                }
+                work.exit = Exit::Done;
+                true
+            }
+            Exit::Idle | Exit::Done => false,
+        }
+    }
+
+    /// Wait for the background work and apply its results. Tests only.
+    #[cfg(test)]
+    pub(super) fn finish_temporary_work(&mut self) {
+        while self.temporary.running > 0 {
+            let reply = self
+                .temporary
+                .replies
+                .recv()
+                .expect("temporary work replies");
+            self.temporary.running -= 1;
+            self.apply_temporary_reply(reply);
+        }
+    }
+
+    pub(super) fn poll_temporary_replies(&mut self) {
+        while let Ok(reply) = self.temporary.replies.try_recv() {
+            self.temporary.running = self.temporary.running.saturating_sub(1);
+            self.apply_temporary_reply(reply);
+        }
+    }
+
+    fn apply_temporary_reply(&mut self, reply: Reply) {
+        match reply {
+            Reply::Handled(why, operation, handled) => {
+                self.temporary_handled(why, operation, handled)
+            }
+            Reply::Scanned(session, scan) => {
+                if scan.incomplete {
+                    eprintln!(
+                        "arcforge: the temporary folder scan stopped at its limits; the rest is checked next time"
+                    );
+                }
+                for problem in &scan.problems {
+                    eprintln!("arcforge: {problem}");
+                }
+                if let Some(problem) = scan.problems.first() {
+                    self.error = Some(format!(
+                        "ArcForge could not remove some files an earlier session left ({problem}). They stay in “{}”.",
+                        session.root().display()
+                    ));
+                }
+                if (!scan.sessions.is_empty() || scan.spools.is_some())
+                    && self.temporary.exit == Exit::Idle
+                {
+                    self.temporary.recovery = Some(Recovery {
+                        sessions: scan.sessions,
+                        spools: scan.spools,
+                    });
+                }
+            }
+            Reply::Recovered {
+                moved,
+                folder,
+                failed,
+            } => {
+                if moved > 0 {
+                    self.status = format!(
+                        "Recovered {} to “{}”.",
+                        counted(moved as u64, "file", "files"),
+                        archive_label(&folder)
+                    );
+                }
+                if let Some(first) = failed.first() {
+                    self.error = Some(format!(
+                        "{} could not be recovered: {first}. ArcForge keeps them in its private temporary folder and offers them again the next time it opens.",
+                        counted(failed.len() as u64, "file", "files")
+                    ));
+                }
+            }
+            Reply::Discarded { failed } => {
+                if let Some(first) = failed.first() {
+                    self.error = Some(format!(
+                        "Some files ArcForge left when it ended unexpectedly could not be deleted: {first}. ArcForge offers them again the next time it opens."
+                    ));
+                } else {
+                    self.status =
+                        "Deleted the files ArcForge left when it ended unexpectedly.".into();
+                }
+            }
+        }
+    }
+
+    fn temporary_handled(&mut self, why: Why, operation: Operation, handled: Handled) {
+        match (operation, handled.kept.as_slice()) {
+            (Operation::Keep, [path]) => {
+                self.status = format!("Kept “{}”.", archive_label(path));
+            }
+            (Operation::Keep, [first, ..]) => {
+                self.status = format!(
+                    "Kept {} in “{}”.",
+                    counted(handled.kept.len() as u64, "file", "files"),
+                    first.parent().map_or_else(String::new, archive_label)
+                );
+            }
+            (Operation::Remove, _) if handled.removed > 0 => {
+                self.status = format!(
+                    "Deleted {}.",
+                    counted(handled.removed as u64, "temporary copy", "temporary copies")
+                );
+            }
+            _ => {}
+        }
+        if !handled.ask.is_empty() {
+            self.temporary.questions.push_back(Question {
+                why,
+                copies: handled.ask,
+            });
+        }
+        if let Some((copy, reason)) = handled.failed.first()
+            && why != Why::Exit
+        {
+            let label = capitalized(&copy_label(copy));
+            self.error = Some(match reason {
+                RemoveFailure::Locked => format!(
+                    "{label} is open in another app, so ArcForge could not delete it. ArcForge tries again when it quits."
+                ),
+                RemoveFailure::Failed(reason) => format!(
+                    "{label} could not be deleted ({reason}). ArcForge tries again when it quits."
+                ),
+            });
+        }
+        self.temporary.blocked.extend(handled.failed);
+        if !handled.unkept.is_empty() {
+            let (copy, _, reason) = &handled.unkept[0];
+            let label = copy_label(copy);
+            self.error = Some(match reason {
+                RemoveFailure::Locked => format!(
+                    "Could not keep {label}: it is open in another app. The temporary copy is unchanged."
+                ),
+                RemoveFailure::Failed(reason) => {
+                    format!("Could not keep {label}: {reason}. The temporary copy is unchanged.")
+                }
+            });
+            self.temporary.questions.push_front(Question {
+                why,
+                copies: handled
+                    .unkept
+                    .into_iter()
+                    .map(|(copy, concern, _)| (copy, concern))
+                    .collect(),
+            });
+        }
+    }
+
+    fn temporary_prompt_allowed(&self) -> bool {
+        self.temporary.on_screen.is_none()
+            && self.password_prompt.is_none()
+            && self.workspace_idle()
+    }
+
+    /// Present, poll and answer this module's alerts and panels; called on
+    /// every frame with the window that owns them.
+    pub(super) fn service_temporary_work<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        self.temporary.repaint = Some(context.clone());
+        self.poll_temporary_replies();
+        self.poll_temporary_prompt(parent, context);
+        if self.advance_exit() {
+            context.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if !self.temporary_prompt_allowed() {
+            return;
+        }
+        let work = &mut self.temporary;
+        let prompt = if let Some(question) = work.questions.pop_front() {
+            Prompt::Question(question)
+        } else if work.exit == Exit::Releasing && work.running == 0 && !work.blocked.is_empty() {
+            Prompt::Blocked
+        } else if work.exit == Exit::Idle
+            && let Some(recovery) = work.recovery.take()
+        {
+            Prompt::Recovery(recovery)
+        } else {
+            return;
+        };
+        let alert = match &prompt {
+            Prompt::Question(question) => question.alert(self.appearance),
+            Prompt::Blocked => blocked_alert(&self.temporary.blocked, self.appearance),
+            Prompt::Recovery(recovery) => recovery_alert(recovery, self.appearance),
+        };
+        match present_alert(&mut self.native_alerts, alert, parent) {
+            Some(future) => {
+                self.temporary.on_screen = Some(OnScreen::Alert {
+                    prompt,
+                    future,
+                    waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+                });
+            }
+            None => self.temporary_unavailable(prompt, "the native alert is unavailable"),
+        }
+    }
+
+    fn poll_temporary_prompt<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(on_screen) = self.temporary.on_screen.take() else {
+            return;
+        };
+        match on_screen {
+            OnScreen::Alert {
+                prompt,
+                mut future,
+                waker,
+            } => match future.as_mut().poll(&mut TaskContext::from_waker(&waker)) {
+                Poll::Pending => {
+                    self.temporary.on_screen = Some(OnScreen::Alert {
+                        prompt,
+                        future,
+                        waker,
+                    });
+                }
+                Poll::Ready(answer) => self.answer_temporary_alert(prompt, answer, parent, context),
+            },
+            OnScreen::Panel {
+                prompt,
+                mut future,
+                waker,
+            } => match future.as_mut().poll(&mut TaskContext::from_waker(&waker)) {
+                Poll::Pending => {
+                    self.temporary.on_screen = Some(OnScreen::Panel {
+                        prompt,
+                        future,
+                        waker,
+                    });
+                }
+                Poll::Ready(answer) => self.answer_temporary_panel(prompt, answer, context),
+            },
+        }
+    }
+
+    fn answer_temporary_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        prompt: Prompt,
+        answer: NativeAlertAnswer,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        match (prompt, answer) {
+            (prompt, NativeAlertAnswer::Unavailable(reason)) => {
+                self.temporary_unavailable(prompt, &reason);
+            }
+            (Prompt::Recovery(recovery), NativeAlertAnswer::Action(0))
+                if !recovery.has_copies() =>
+            {
+                self.temporary.spawn(Job::Discard(recovery));
+            }
+            (
+                prompt @ (Prompt::Question(_) | Prompt::Recovery(_)),
+                NativeAlertAnswer::Action(0),
+            ) => {
+                let request = match &prompt {
+                    Prompt::Question(question) => question.panel(),
+                    Prompt::Recovery(recovery) => recovery_panel(recovery),
+                    Prompt::Blocked => unreachable!("Blocked has no panel"),
+                };
+                let future = self
+                    .native_picker_presenter
+                    .and_then(|present| present(&request, AlertParent::of(parent)))
+                    .unwrap_or_else(|| request.present(parent));
+                self.temporary.on_screen = Some(OnScreen::Panel {
+                    prompt,
+                    future,
+                    waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+                });
+                context.request_repaint();
+            }
+            (Prompt::Question(question), NativeAlertAnswer::Action(_)) => {
+                let copies = question.copies.into_iter().map(|(copy, _)| copy).collect();
+                self.temporary.spawn(Job::Remove(question.why, copies));
+            }
+            (Prompt::Question(question), _) => self.decide_later(question),
+            (Prompt::Blocked, NativeAlertAnswer::Action(0)) => {
+                let copies = self
+                    .temporary
+                    .blocked
+                    .drain(..)
+                    .map(|(copy, _)| copy)
+                    .collect();
+                self.temporary.spawn(Job::Release(Why::Exit, copies));
+            }
+            (Prompt::Blocked, NativeAlertAnswer::Action(_)) => {
+                // Dropped copies stay in the private folder: a changed one
+                // is marked for recovery, an unchanged one is tried once
+                // more as the session ends.
+                self.temporary.blocked.clear();
+            }
+            (Prompt::Blocked, _) => {
+                self.temporary.exit = Exit::Idle;
+                self.status = "Quitting was canceled. The temporary copies are kept.".into();
+            }
+            (Prompt::Recovery(recovery), NativeAlertAnswer::Action(_)) => {
+                self.temporary.spawn(Job::Discard(recovery));
+            }
+            (Prompt::Recovery(recovery), _) => {
+                drop(recovery);
+                self.status =
+                    "The files ArcForge left when it ended unexpectedly are kept. It asks again the next time it opens."
+                        .into();
+            }
+        }
+    }
+
+    fn answer_temporary_panel(
+        &mut self,
+        prompt: Prompt,
+        answer: Result<Option<Vec<PathBuf>>, String>,
+        context: &egui::Context,
+    ) {
+        let path = match answer {
+            Ok(paths) => paths.and_then(|paths| paths.into_iter().next()),
+            Err(error) => {
+                self.error = Some(escape_display(&format!(
+                    "Could not open the file chooser: {error}"
+                )));
+                match prompt {
+                    Prompt::Question(question) => self.decide_later(question),
+                    Prompt::Recovery(recovery) => drop(recovery),
+                    Prompt::Blocked => {}
+                }
+                return;
+            }
+        };
+        match (prompt, path) {
+            (Prompt::Question(mut question), Some(path)) => {
+                if question.copies.len() == 1 {
+                    let copy = question.copies.pop().expect("one copy");
+                    self.temporary.spawn(Job::KeepAt(question.why, copy, path));
+                } else {
+                    self.temporary
+                        .spawn(Job::KeepIn(question.why, question.copies, path));
+                }
+            }
+            // Canceling the panel goes back to the question.
+            (Prompt::Question(question), None) => self.temporary.questions.push_front(question),
+            (Prompt::Recovery(recovery), Some(folder)) => {
+                self.temporary.spawn(Job::Recover(recovery, folder));
+            }
+            (Prompt::Recovery(recovery), None) => self.temporary.recovery = Some(recovery),
+            (Prompt::Blocked, _) => {}
+        }
+        context.request_repaint();
+    }
+
+    /// Cancel on a question: keep the copies for now. When quitting, this
+    /// cancels quitting.
+    fn decide_later(&mut self, question: Question) {
+        if question.why == Why::Exit {
+            self.temporary.exit = Exit::Idle;
+            for later in std::mem::take(&mut self.temporary.questions) {
+                if later.why == Why::Exit {
+                    self.temporary
+                        .copies
+                        .extend(later.copies.into_iter().map(|(copy, _)| copy));
+                } else {
+                    self.temporary.questions.push_back(later);
+                }
+            }
+            self.status = "Quitting was canceled. The temporary copies are kept.".into();
+        } else {
+            self.status =
+                "The temporary copies are kept. ArcForge asks again when it quits.".into();
+        }
+        self.temporary
+            .copies
+            .extend(question.copies.into_iter().map(|(copy, _)| copy));
+    }
+
+    /// No alert could be shown. Nothing is deleted without an answer: the
+    /// copies are kept, and when quitting they stay in the private folder
+    /// for the next start.
+    fn temporary_unavailable(&mut self, prompt: Prompt, reason: &str) {
+        eprintln!("arcforge: temporary copy alert: {reason}");
+        match prompt {
+            Prompt::Question(question) if question.why == Why::Exit => {
+                // Dropping marks a changed copy for recovery at the next
+                // start.
+                drop(question);
+                self.error = Some(
+                    "ArcForge could not ask about the changed temporary copies, so it keeps them and offers them the next time it opens.".into(),
+                );
+            }
+            Prompt::Question(question) => {
+                self.temporary
+                    .copies
+                    .extend(question.copies.into_iter().map(|(copy, _)| copy));
+                self.error = Some(
+                    "ArcForge could not ask about the changed temporary copies, so it keeps them until it quits.".into(),
+                );
+            }
+            Prompt::Blocked => self.temporary.blocked.clear(),
+            Prompt::Recovery(recovery) => {
+                drop(recovery);
+                self.error = Some(
+                    "ArcForge found files from a session that ended unexpectedly, but could not ask what to do with them. It asks again the next time it opens.".into(),
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl TemporaryWork {
+    /// Use `root` instead of the shared test root.
+    pub(super) fn set_root(&mut self, root: PathBuf) {
+        self.root = Some(root);
+        self.session = None;
+    }
+
+    pub(super) fn exit_done(&self) -> bool {
+        self.exit == Exit::Done
+    }
+
+    /// Nothing runs, waits for an answer or is on screen.
+    pub(super) fn settled(&self) -> bool {
+        self.running == 0
+            && self.on_screen.is_none()
+            && self.questions.is_empty()
+            && self.recovery.is_none()
+    }
+
+    #[cfg(windows)]
+    pub(super) fn blocked(&self) -> usize {
+        self.blocked.len()
+    }
+}

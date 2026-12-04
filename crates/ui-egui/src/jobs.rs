@@ -1198,6 +1198,8 @@ pub(super) enum Task {
         document: Arc<PreparedDocument>,
         entry: EntryId,
         handoff: super::open_file::Handoff,
+        session: Arc<arcforge_core::archive::temporary::Session>,
+        origin: arcforge_core::archive::temporary::CopyOrigin,
     },
     Edit {
         document: Arc<PreparedDocument>,
@@ -1300,7 +1302,10 @@ pub(super) enum Completed {
     },
     Preview(PreparedPreview),
     /// The copy, and the application it went to (see `Handoff::run`).
-    OpenedFile(super::open_file::OpenCopy, super::open_file::OpenedIn),
+    OpenedFile(
+        arcforge_core::archive::temporary::TemporaryCopy,
+        super::open_file::OpenedIn,
+    ),
     Extraction(ExtractionReport),
     ExtractionPreview(Box<ExtractionPreview>),
     Tested(Box<arcforge_core::archive::TestReport>),
@@ -1789,14 +1794,21 @@ fn execute(
             document,
             entry,
             handoff,
+            session,
+            origin,
         } => {
             if document.entry(*entry).is_none() {
                 return Err(ArchiveError::EntryNotFound(*entry));
             }
-            let copy =
-                super::open_file::OpenCopy::prepare(&document.snapshot, *entry, &request.cancel)?;
+            let copy = super::open_file::prepare(
+                session,
+                &document.snapshot,
+                *entry,
+                *origin,
+                &request.cancel,
+            )?;
             check_cancel(&request.cancel)?;
-            let application = handoff.run(&copy.path, &request.cancel)?;
+            let application = handoff.run(copy.path(), &request.cancel)?;
             // Keep a copy that the desktop opened or may have opened.
             return Ok(Completed::OpenedFile(copy, application));
         }

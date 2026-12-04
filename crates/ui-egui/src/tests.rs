@@ -5109,10 +5109,17 @@ fn a_temporary_open_copy_of_a_downloaded_archive_keeps_the_download_mark() {
         return;
     }
     let document = fixture.document();
-    let copy = open_file::OpenCopy::prepare(&document.snapshot, 0, &CancellationToken::new())
-        .expect("open a copy of a marked archive's file");
-    assert_eq!(download_mark::get(&copy.path).as_deref(), Some(MARK));
-    assert_eq!(fs::read(&copy.path).unwrap(), b"report");
+    let session = ArchiveWorkspace::default().temporary.session().unwrap();
+    let copy = open_file::prepare(
+        &session,
+        &document.snapshot,
+        0,
+        Default::default(),
+        &CancellationToken::new(),
+    )
+    .expect("open a copy of a marked archive's file");
+    assert_eq!(download_mark::get(copy.path()).as_deref(), Some(MARK));
+    assert_eq!(fs::read(copy.path()).unwrap(), b"report");
 }
 
 #[test]
@@ -5126,27 +5133,35 @@ fn temporary_open_copies_one_exact_file_and_keeps_its_bytes_for_the_session() {
     ]);
     fs::write(&fixture.path, &original).unwrap();
     let document = fixture.document();
-    let copy = open_file::OpenCopy::prepare(&document.snapshot, 1, &CancellationToken::new())
-        .expect("stream a file larger than the preview limit");
-    assert!(copy.path.is_absolute());
-    assert!(copy.path.ends_with("nested/-draft & notes.txt"));
-    assert_eq!(fs::read(&copy.path).unwrap(), payload);
-    assert!(!copy.path.with_file_name("other.txt").exists());
+    let mut workspace = ArchiveWorkspace::default();
+    let session = workspace.temporary.session().unwrap();
+    let copy = open_file::prepare(
+        &session,
+        &document.snapshot,
+        1,
+        Default::default(),
+        &CancellationToken::new(),
+    )
+    .expect("stream a file larger than the preview limit");
+    assert!(copy.path().is_absolute());
+    assert!(copy.path().ends_with("nested/-draft & notes.txt"));
+    assert!(copy.path().starts_with(session.path()));
+    assert_eq!(fs::read(copy.path()).unwrap(), payload);
+    assert!(!copy.path().with_file_name("other.txt").exists());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
-            fs::metadata(&copy.path).unwrap().permissions().mode() & 0o777,
+            fs::metadata(copy.path()).unwrap().permissions().mode() & 0o777,
             0o600
         );
     }
-    let path = copy.path.clone();
-    let mut workspace = ArchiveWorkspace {
-        document: Some(document),
-        opened_files: vec![copy],
-        ..Default::default()
-    };
+    let path = copy.path().to_path_buf();
+    workspace.document = Some(document);
+    workspace.temporary.adopt(copy);
+    // An ordinary copy outlives its document, as before.
     workspace.close(&egui::Context::default());
+    workspace.finish_temporary_work();
     assert!(workspace.document.is_none());
     assert_eq!(fs::read(&path).unwrap(), payload);
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
@@ -5171,7 +5186,16 @@ fn temporary_open_rejects_unsafe_names_cancelled_work_and_corrupt_payloads() {
     fs::write(&fixture.path, &bytes).unwrap();
     let document = fixture.document();
     let cancel = CancellationToken::new();
-    let prepare = |id| open_file::OpenCopy::prepare(&document.snapshot, id, &cancel);
+    let session = ArchiveWorkspace::default().temporary.session().unwrap();
+    let prepare = |id| {
+        open_file::prepare(
+            &session,
+            &document.snapshot,
+            id,
+            Default::default(),
+            &cancel,
+        )
+    };
     assert!(matches!(
         prepare(0),
         Err(ArchiveError::UnsafeEntryPath { .. })
@@ -8241,6 +8265,7 @@ mod rar_capture;
 mod relocation;
 mod staged_changes;
 mod support;
+mod temporary_copies;
 mod testing;
 
 /// A parent without native handles, as in a headless test.

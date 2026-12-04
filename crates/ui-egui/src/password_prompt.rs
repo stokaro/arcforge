@@ -636,6 +636,11 @@ impl ArchiveWorkspace {
             return false;
         };
         document.snapshot.forget_password();
+        // Decrypted copies go with the password that made them.
+        self.release_sensitive_copies(
+            self.document_token,
+            super::temporary_copies::Why::PasswordForgotten,
+        );
         if let Some(Err(ArchiveError::WrongPassword {
             entry_id: Some(entry),
             evidence,

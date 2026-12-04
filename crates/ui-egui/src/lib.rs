@@ -39,6 +39,7 @@ mod rename;
 mod row_menu;
 mod save_review;
 mod side_pane;
+mod temporary_copies;
 mod testing;
 pub mod typography;
 pub mod zenity;
@@ -677,7 +678,11 @@ pub struct ArchiveWorkspace {
     /// file manager.
     show_hidden_files: bool,
     opening_file: Option<bool>,
-    opened_files: Vec<open_file::OpenCopy>,
+    /// Copies handed to other apps, in this window's private session folder.
+    temporary: temporary_copies::TemporaryWork,
+    /// Changes when another document opens or the document closes, so a
+    /// decrypted copy is released with the document it came from.
+    document_token: u64,
     /// The platform's applications for Open With, when the shell supplies
     /// them.
     open_with: Option<open_with::OpenWith>,
@@ -939,7 +944,8 @@ impl ArchiveWorkspace {
             settings_saver: None,
             show_hidden_files: false,
             opening_file: None,
-            opened_files: Vec::new(),
+            temporary: temporary_copies::TemporaryWork::default(),
+            document_token: 0,
             open_with: None,
             open_with_chooser: None,
             open_with_context: None,
@@ -1913,6 +1919,7 @@ impl ArchiveWorkspace {
         self.service_write_limits(parent, context);
         self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
+        self.service_temporary_work(parent, context);
         self.present_native_picker(parent, context);
         self.service_open_with_chooser(AlertParent::of(parent), context);
         if self.trash_request.is_some() {
@@ -2966,7 +2973,7 @@ impl ArchiveWorkspace {
                 }
             }
             Ok(Completed::OpenedFile(copy, application)) => {
-                let label = archive_label(&copy.path);
+                let label = archive_label(copy.path());
                 self.error = None;
                 self.status = match application {
                     open_file::OpenedIn::Named(name) => {
@@ -2983,7 +2990,7 @@ impl ArchiveWorkspace {
                         format!("Could not confirm opening {label} · Temporary copy kept")
                     }
                 };
-                self.opened_files.push(copy);
+                self.temporary.adopt(copy);
             }
             Ok(Completed::Extraction(report)) => {
                 if matches!(report.error, Some(ArchiveError::SourceChanged)) {
@@ -3159,9 +3166,13 @@ impl ArchiveWorkspace {
         self.selected_staged.clear();
         self.selected_folder = None;
         let path = document.snapshot.path().to_path_buf();
-        self.recent_archives.retain(|recent| recent != &path);
-        self.recent_archives.insert(0, path);
-        self.recent_archives.truncate(12);
+        // An archive opened from a temporary copy is not a place to return
+        // to, and its name may come from an encrypted archive.
+        if !arcforge_core::archive::temporary::in_recovery_root(&path) {
+            self.recent_archives.retain(|recent| recent != &path);
+            self.recent_archives.insert(0, path);
+            self.recent_archives.truncate(12);
+        }
         self.status = view_status(
             rows.len(),
             document.totals.entries as usize,
@@ -3297,6 +3308,7 @@ impl ArchiveWorkspace {
         if !self.next_generation() {
             return;
         }
+        self.end_document();
         self.forget_open_failure();
         self.forget_password_prompt();
         self.native_picker_request = None;
@@ -3361,6 +3373,7 @@ impl ArchiveWorkspace {
         if !self.next_generation() {
             return;
         }
+        self.end_document();
         self.native_picker_request = None;
         self.forget_password_prompt();
         self.document = None;
@@ -3391,6 +3404,14 @@ impl ArchiveWorkspace {
         self.policy = FilenamePolicy::default();
         self.source_changed = false;
         self.status = "Archive closed.".into();
+    }
+
+    /// The current document is going away: a new number for the next one,
+    /// and its decrypted copies are released.
+    fn end_document(&mut self) {
+        let closed = self.document_token;
+        self.document_token = closed.wrapping_add(1);
+        self.release_sensitive_copies(closed, temporary_copies::Why::Closed);
     }
 
     fn cancel_worker(&mut self) {
@@ -4032,11 +4053,26 @@ impl ArchiveWorkspace {
             );
             return;
         }
+        let session = match self.temporary.session() {
+            Ok(session) => session,
+            Err(error) => {
+                self.error = Some(escape_display(&format!(
+                    "Could not open the file in another app. {error}"
+                )));
+                return;
+            }
+        };
+        let origin = arcforge_core::archive::temporary::CopyOrigin {
+            document: self.document_token,
+            generation: self.generation,
+        };
         self.submit(
             Task::OpenFile {
                 document,
                 entry,
                 handoff,
+                session,
+                origin,
             },
             true,
             status,
@@ -4073,7 +4109,10 @@ impl ArchiveWorkspace {
 
     /// Some compositors still route input to the workspace behind a native alert.
     fn modal_archive_alert_pending(&self) -> bool {
-        self.alert_pending() || self.open_failure_on_screen() || self.test_alert_on_screen()
+        self.alert_pending()
+            || self.open_failure_on_screen()
+            || self.test_alert_on_screen()
+            || self.temporary.on_screen()
     }
 
     fn workspace_idle(&self) -> bool {

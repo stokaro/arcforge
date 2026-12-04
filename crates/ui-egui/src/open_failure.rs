@@ -280,6 +280,7 @@ impl ArchiveWorkspace {
         if !self.next_generation() {
             return;
         }
+        self.end_document();
         let name = archive_label(&path);
         self.document = None;
         self.rows.clear();
