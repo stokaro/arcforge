@@ -650,7 +650,8 @@ calculation for one saved member. The popup uses AppKit and Win32 menus on
 their native shells. The Linux winit workspace uses ArcForge's shared menu
 renderer on X11 and Wayland. The worker streams the member's uncompressed
 bytes, and Info keeps the digest tied to the selected entry and its verified
-source. [Checksum workflow](../zip-browser.md#copy-a-files-sha-256)
+source. [Checksum workflow](../zip-browser.md#copy-a-files-sha-256) ·
+[Native replays](../../screenshots/inspector-checksums/README.md)
 
 #### Sidebar resize and macOS Files scrollbars
 
