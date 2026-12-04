@@ -27,3 +27,6 @@ window reports zero descendants. This work belongs to
 [#41](https://github.com/stokaro/arcforge/issues/41).
 The [native Settings replays](../../screenshots/secondary-window-accessibility/README.md)
 record the exposed controls and actions.
+The [detached Preview replays](../../screenshots/wayland-detached-preview/README.md)
+verify that AT-SPI can activate its Text and Hex toggle buttons on GNOME and
+Plasma Wayland, with keyboard focus returning to the archive after Escape.

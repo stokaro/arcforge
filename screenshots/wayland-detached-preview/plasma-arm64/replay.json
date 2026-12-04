@@ -1,0 +1,39 @@
+{
+  "source": "93ed302cd232f68e414006620786c2ac5c036b4e",
+  "desktop": "KDE",
+  "architecture": "aarch64",
+  "status": "passed",
+  "preview_title": "Guide.txt \u2014 Preview",
+  "workspace": {
+    "surface": "28",
+    "keyboard_focus": true,
+    "decoration_mode": 2
+  },
+  "preview": {
+    "surface": "47",
+    "keyboard_focus": true,
+    "decoration_mode": 2
+  },
+  "text_clipboard_bytes": 60,
+  "resize_corner": [
+    1213,
+    761
+  ],
+  "resized_preview": [
+    660,
+    450
+  ],
+  "hex_control": {
+    "name": "Hex",
+    "role": "toggle button",
+    "action": "click"
+  },
+  "hex_clipboard_bytes": 60,
+  "text_control": {
+    "name": "Text (UTF-8)",
+    "role": "toggle button",
+    "action": "click"
+  },
+  "selected_after_down": "Notes.txt",
+  "archive_unchanged": true
+}
