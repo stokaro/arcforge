@@ -3530,6 +3530,63 @@ fn an_attached_native_path_dialog_hides_the_client_window_and_preserves_cancel()
     );
 }
 
+#[test]
+fn the_native_path_presenter_cancels_then_opens_the_retained_unicode_draft() {
+    fn present(request: OpenPathRequest, _parent: AlertParent) -> OpenPathFuture {
+        let first = Path::new(&request.draft).file_name() != Some(OsStr::new("Nový archiv.zip"));
+        Box::pin(std::future::ready(Ok(Some(OpenPathAnswer {
+            draft: PathBuf::from(request.draft)
+                .with_file_name("Nový archiv.zip")
+                .into_os_string(),
+            accepted: !first,
+        }))))
+    }
+
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"first.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    let next = fixture.directory.join("Nový archiv.zip");
+    fs::copy(&fixture.path, &next).unwrap();
+    workspace.set_open_path_presenter(present);
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert!(!workspace.toolbar_state().can_open);
+    assert!(workspace.modal_archive_alert_pending());
+    assert!(workspace.hold_window_close());
+    assert!(!frame(&mut workspace).contains("Open by path"));
+    workspace.service_open_path_dialog(AlertParent::default(), &context);
+    assert_eq!(workspace.path_input, next.as_os_str());
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        fixture.path
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    workspace.service_open_path_dialog(AlertParent::default(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), next);
+}
+
+#[test]
+fn a_missing_native_path_presenter_falls_back_for_only_that_request() {
+    fn missing(_request: OpenPathRequest, _parent: AlertParent) -> OpenPathFuture {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_open_path_presenter(missing);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    workspace.service_open_path_dialog(AlertParent::default(), &context);
+
+    assert!(workspace.show_open_path);
+    assert!(workspace.native_open_path_draft().is_none());
+    assert!(frame(&mut workspace).contains("Open by path"));
+
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert!(workspace.native_open_path_draft().is_some());
+}
+
 #[cfg(windows)]
 #[test]
 fn native_path_cancel_can_keep_unpaired_windows_code_units() {

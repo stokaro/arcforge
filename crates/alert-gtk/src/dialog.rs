@@ -14,9 +14,20 @@ use x11rb::wrapper::ConnectionExt as _;
 
 use crate::request::{Appearance, ColorScheme, Parent, Request};
 
-/// Show the dialog and return the chosen response's ID. An error means the
-/// dialog was never shown.
+pub const MAX_PATH_CHARS: u32 = 16_384;
+
+/// Show an alert and return the chosen response's ID.
 pub fn ask(request: &Request) -> Result<String, String> {
+    show(request, None).map(|answer| answer.0)
+}
+
+pub fn ask_path(request: &Request, draft: &str) -> Result<(bool, Option<String>), String> {
+    let (response, edited) = show(request, Some(draft))?;
+    Ok((response == "action-0", edited))
+}
+
+/// An error means the dialog was never shown.
+fn show(request: &Request, draft: Option<&str>) -> Result<(String, Option<String>), String> {
     // The window class on X11 and the application ID on Wayland: the
     // ArcForge window's own, so a dialog the window manager could not
     // attach still groups with ArcForge and shows its icon.
@@ -48,15 +59,26 @@ pub fn ask(request: &Request) -> Result<String, String> {
             },
         );
     }
-    if let Some(details) = &request.details {
-        dialog.set_extra_child(Some(&details_expander(details)));
-    }
+    let entry = if let Some(draft) = draft {
+        let field = path_entry(&dialog, draft);
+        let initial = field.text();
+        Some((field, initial))
+    } else {
+        if let Some(details) = &request.details {
+            dialog.set_extra_child(Some(&details_expander(details)));
+        }
+        None
+    };
     dialog.set_default_response(request.default.as_deref());
     dialog.set_close_response(&request.close);
     dialog.set_modal(true);
     // The dialog draws no title bar; window lists and screen readers still
     // name the window.
-    dialog.set_title(Some("ArcForge"));
+    dialog.set_title(Some(if entry.is_some() {
+        "Open Archive by Path"
+    } else {
+        "ArcForge"
+    }));
 
     let main_loop = glib::MainLoop::new(None, false);
     let chosen = Rc::new(RefCell::new(None));
@@ -68,6 +90,20 @@ pub fn ask(request: &Request) -> Result<String, String> {
             main_loop.quit();
         }
     });
+    if let Some(parent) = &request.parent {
+        // The surface exists once the window is realized, before it is
+        // shown, so the window manager sees the parent when it maps.
+        gtk::prelude::WidgetExt::realize(&dialog);
+        if let Err(error) = attach(&dialog, parent) {
+            if entry.is_some() {
+                return Err(error);
+            }
+            // An alert without a parent still asks its question.
+            eprintln!("arcforge-alert-gtk: not attached to the window: {error}");
+        }
+    } else if entry.is_some() {
+        return Err("the path input requires a window owner".into());
+    }
     let dismissal = if request.dismiss_on_stdin_eof {
         let closed = Arc::new(AtomicBool::new(false));
         let signal = closed.clone();
@@ -92,14 +128,8 @@ pub fn ask(request: &Request) -> Result<String, String> {
     } else {
         None
     };
-    if let Some(parent) = &request.parent {
-        // The surface exists once the window is realized, before it is
-        // shown, so the window manager sees the parent when it maps.
-        gtk::prelude::WidgetExt::realize(&dialog);
-        if let Err(error) = attach(&dialog, parent) {
-            // An alert without a parent still asks its question.
-            eprintln!("arcforge-alert-gtk: not attached to the window: {error}");
-        }
+    if let Some((field, _)) = &entry {
+        gtk::prelude::GtkWindowExt::set_focus(&dialog, Some(field));
     }
     dialog.present();
     main_loop.run();
@@ -108,9 +138,42 @@ pub fn ask(request: &Request) -> Result<String, String> {
     }
     // The loop ends only with a response; closing the window gives the
     // close response.
-    chosen
-        .take()
-        .ok_or_else(|| "the dialog closed without a response".to_owned())
+    let response = chosen.take().unwrap_or_else(|| request.close.clone());
+    let edited = entry.and_then(|(entry, initial)| {
+        let text = entry.text();
+        (text != initial).then(|| text.to_string())
+    });
+    Ok((response, edited))
+}
+
+fn path_entry(dialog: &adw::MessageDialog, draft: &str) -> gtk::Entry {
+    let entry = gtk::Entry::builder()
+        .activates_default(true)
+        .max_length(MAX_PATH_CHARS as i32)
+        .width_chars(40)
+        .build();
+    entry.set_text(draft);
+    let label = gtk::Label::builder()
+        .label("Archive _path")
+        .use_underline(true)
+        .xalign(0.0)
+        .mnemonic_widget(&entry)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.append(&label);
+    content.append(&entry);
+    dialog.set_extra_child(Some(&content));
+    dialog.set_response_enabled("action-0", !entry.text().is_empty());
+    entry.connect_changed({
+        let dialog = dialog.downgrade();
+        move |entry| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.set_response_enabled("action-0", !entry.text().is_empty());
+            }
+        }
+    });
+    entry.select_region(0, -1);
+    entry
 }
 
 /// The technical text under a collapsed Details expander, as the Windows

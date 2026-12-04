@@ -123,19 +123,27 @@ impl AlertParent {
 /// Shows a [`NativeAlert`] attached to the window, if the handle is given.
 pub type NativeAlertPresenter = Box<dyn FnMut(NativeAlert, AlertParent) -> NativeAlertFuture>;
 
-#[derive(Default)]
-struct AnswerSlot {
-    answer: Option<NativeAlertAnswer>,
+struct AnswerSlot<T> {
+    answer: Option<T>,
     waker: Option<Waker>,
 }
 
+impl<T> Default for AnswerSlot<T> {
+    fn default() -> Self {
+        Self {
+            answer: None,
+            waker: None,
+        }
+    }
+}
+
 /// Resolves when the dialog thread answers.
-struct AnswerReply(Arc<Mutex<AnswerSlot>>);
+struct AnswerReply<T>(Arc<Mutex<AnswerSlot<T>>>);
 
-impl Future for AnswerReply {
-    type Output = NativeAlertAnswer;
+impl<T> Future for AnswerReply<T> {
+    type Output = T;
 
-    fn poll(self: Pin<&mut Self>, context: &mut TaskContext<'_>) -> Poll<NativeAlertAnswer> {
+    fn poll(self: Pin<&mut Self>, context: &mut TaskContext<'_>) -> Poll<T> {
         let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         match slot.answer.take() {
             Some(answer) => Poll::Ready(answer),
@@ -147,27 +155,26 @@ impl Future for AnswerReply {
     }
 }
 
-/// Delivers the answer when dropped, so a dialog thread that panics reports
-/// "unavailable" instead of leaving the document waiting.
-struct Answering {
-    slot: Arc<Mutex<AnswerSlot>>,
-    answer: NativeAlertAnswer,
+/// Reports an answer even if the dialog thread panics.
+struct Answering<T> {
+    slot: Arc<Mutex<AnswerSlot<T>>>,
+    answer: Option<T>,
 }
 
-impl Answering {
-    fn finish(mut self, answer: NativeAlertAnswer) {
-        self.answer = answer;
+impl<T> Answering<T> {
+    fn finish(mut self, answer: T) {
+        self.answer = Some(answer);
     }
 }
 
-impl Drop for Answering {
+impl<T> Drop for Answering<T> {
     fn drop(&mut self) {
-        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.answer = Some(std::mem::replace(
-            &mut self.answer,
-            NativeAlertAnswer::Cancel,
-        ));
-        if let Some(waker) = slot.waker.take() {
+        let waker = {
+            let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+            slot.answer = self.answer.take();
+            slot.waker.take()
+        };
+        if let Some(waker) = waker {
             waker.wake();
         }
     }
@@ -178,17 +185,24 @@ impl Drop for Answering {
 pub fn answer_on_thread(
     ask: impl FnOnce() -> NativeAlertAnswer + Send + 'static,
 ) -> NativeAlertFuture {
+    answer_on_dialog_thread(ask, NativeAlertAnswer::Unavailable)
+}
+
+pub(super) fn answer_on_dialog_thread<T: Send + 'static>(
+    ask: impl FnOnce() -> T + Send + 'static,
+    unavailable: impl Fn(String) -> T,
+) -> Pin<Box<dyn Future<Output = T> + Send>> {
     let slot = Arc::new(Mutex::new(AnswerSlot::default()));
     let answering = Answering {
         slot: slot.clone(),
-        answer: NativeAlertAnswer::Unavailable("the dialog thread stopped".into()),
+        answer: Some(unavailable("the dialog thread stopped".into())),
     };
     let spawned = std::thread::Builder::new()
         .name("arcforge-alert".into())
         .spawn(move || answering.finish(ask()));
     match spawned {
         Ok(_) => Box::pin(AnswerReply(slot)),
-        Err(error) => Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(format!(
+        Err(error) => Box::pin(std::future::ready(unavailable(format!(
             "could not start the dialog thread: {error}"
         )))),
     }
@@ -201,7 +215,9 @@ pub fn answer_from_callback(
     let slot = Arc::new(Mutex::new(AnswerSlot::default()));
     let answering = Answering {
         slot: slot.clone(),
-        answer: NativeAlertAnswer::Unavailable("the dialog ended without an answer".into()),
+        answer: Some(NativeAlertAnswer::Unavailable(
+            "the dialog ended without an answer".into(),
+        )),
     };
     match show(Box::new(move |answer| answering.finish(answer))) {
         Ok(()) => Box::pin(AnswerReply(slot)),

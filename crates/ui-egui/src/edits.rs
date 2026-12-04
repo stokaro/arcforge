@@ -948,7 +948,6 @@ impl ArchiveWorkspace {
             || self.reset_settings_dialog.is_some()
             || self.extraction.metadata_review.is_some()
             || self.modal_archive_alert_pending()
-            || self.native_open_path_draft().is_some()
             || self
                 .cleanup_review
                 .as_ref()

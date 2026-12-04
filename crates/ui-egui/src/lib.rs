@@ -27,6 +27,7 @@ mod new_archive;
 mod new_folder;
 mod open_failure;
 mod open_file;
+mod open_path;
 mod open_with;
 mod portable_cleanup;
 mod preferences;
@@ -53,6 +54,9 @@ pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
 pub use help::{Desktop, HelpItem, TrashFile};
+pub use open_path::{
+    OpenPathAnswer, OpenPathFuture, OpenPathPresenter, OpenPathRequest, OpenPathResult,
+};
 pub use open_with::{Application, Applications, Chooser, ChooserFuture, ChooserOutcome};
 pub use preferences::settings_path;
 pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
@@ -708,6 +712,7 @@ pub struct ArchiveWorkspace {
     path_input: OsString,
     show_open_path: bool,
     native_open_path_attached: bool,
+    open_path_dialog: open_path::OpenPathDialog,
     native_picker_request: Option<NativePickerPurpose>,
     native_picker: Option<PendingNativePicker>,
     native_picker_presenter: Option<FilePickerPresenter>,
@@ -946,6 +951,7 @@ impl ArchiveWorkspace {
             path_input: OsString::new(),
             show_open_path: false,
             native_open_path_attached: false,
+            open_path_dialog: open_path::OpenPathDialog::default(),
             native_picker_request: None,
             native_picker: None,
             native_picker_presenter: None,
@@ -1550,7 +1556,6 @@ impl ArchiveWorkspace {
         if self.write_limits_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.modal_archive_alert_pending()
-            || self.native_open_path_draft().is_some()
         {
             return;
         }
@@ -1589,6 +1594,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::OpenByPath if self.toolbar_state().can_open => {
                 self.context_menu = None;
                 self.drawn_menu = None;
+                self.open_path_dialog.fallback = false;
                 self.show_open_path = true;
             }
             WorkspaceCommand::ShowCommandAvailability => self.show_commands = true,
@@ -1883,7 +1889,9 @@ impl ArchiveWorkspace {
         self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
         self.present_native_picker(parent, context);
-        self.service_open_with_chooser(AlertParent::of(parent), context);
+        let window = AlertParent::of(parent);
+        self.service_open_path_dialog(window, context);
+        self.service_open_with_chooser(window, context);
         if self.trash_request.is_some() {
             let window = parent.window_handle().ok().map(|handle| handle.as_raw());
             self.service_trash(window, context);
@@ -2486,7 +2494,6 @@ impl ArchiveWorkspace {
             .as_ref()
             .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
-            && self.native_open_path_draft().is_none()
             && !self.modal_archive_alert_pending()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
@@ -4001,7 +4008,10 @@ impl ArchiveWorkspace {
 
     /// Some compositors still route input to the workspace behind a native alert.
     fn modal_archive_alert_pending(&self) -> bool {
-        self.alert_pending() || self.open_failure_on_screen() || self.test_alert_on_screen()
+        self.alert_pending()
+            || self.open_failure_on_screen()
+            || self.test_alert_on_screen()
+            || self.native_open_path_draft().is_some()
     }
 
     fn workspace_idle(&self) -> bool {
@@ -4016,7 +4026,6 @@ impl ArchiveWorkspace {
             // Revert keeps the old document visible until its reload returns.
             && self.reverting.is_none()
             && !self.native_picker_pending()
-            && self.native_open_path_draft().is_none()
             && !self.listing.preparing
             && !self.filename_review.open
             && self.add_review.is_none()
@@ -8211,8 +8220,11 @@ impl ArchiveWorkspace {
 
     /// The draft offered to the native dialog while input is pending.
     pub fn native_open_path_draft(&self) -> Option<&OsStr> {
-        (self.show_open_path && (self.native_toolbar_attached || self.native_open_path_attached))
-            .then_some(self.path_input.as_os_str())
+        (self.show_open_path
+            && (self.native_toolbar_attached
+                || self.native_open_path_attached
+                || self.open_path_dialog.uses_presenter()))
+        .then_some(self.path_input.as_os_str())
     }
 
     pub fn answer_native_open_path(
