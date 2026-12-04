@@ -583,7 +583,8 @@ pub(super) fn save(
         cancel,
         &retained,
     )?;
-    let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
+    // With the change time on Windows too, as verify_file reads it.
+    let stamp = SourceStamp::of(&staged)?;
 
     // Open the verified stage under its new name before publishing, so
     // nothing after publication can fail or be canceled. Entry IDs follow
