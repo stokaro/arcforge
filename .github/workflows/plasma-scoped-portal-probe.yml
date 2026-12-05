@@ -1,0 +1,73 @@
+name: Replay scoped listing saves through KDE Plasma Wayland
+
+on:
+  push:
+    branches: [probe/plasma-scoped-portal]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE: 306b7ee07dfeda131289578ff3d264f7610617ad
+  TARGET: x86_64-unknown-linux-gnu
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+
+jobs:
+  plasma:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: product
+          persist-credentials: false
+      - name: Install Plasma, KDE FileChooser and native capture tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kwin-wayland kwin-wayland-backend-x11 \
+            plasma-desktop plasma-workspace plasma-integration breeze breeze-icon-theme \
+            xdg-desktop-portal xdg-desktop-portal-kde dbus-x11 wayland-utils \
+            xvfb xdotool x11-utils imagemagick python3-gi python3-pyatspi at-spi2-core \
+            fonts-noto-cjk libegl-mesa0 libgl1-mesa-dri pkg-config libxkbcommon-dev \
+            libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: plasma-resolute-x64
+          workspaces: product -> ../target
+          save-if: false
+      - name: Build the clean pinned ArcForge source
+        working-directory: product
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          cargo build --locked --target "$TARGET" -p arcforge
+      - name: Exercise Current View and Selection through the KDE FileChooser
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/plasma-scoped"
+          mkdir -p "$output"
+          python3 scripts/scoped_listing_fixture.py create "$output/Scoped.zip"
+          result=0
+          for appearance in light dark; do
+            bash scripts/run_plasma_scoped_portal.sh "$CARGO_TARGET_DIR/$TARGET/debug/arcforge" \
+              "$output/Scoped.zip" "$output/$appearance" "$SOURCE" "$appearance" || result=1
+          done
+          exit "$result"
+      - name: Upload composed frames, original fixture, and measured results
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: plasma-scoped-listing
+          path: |
+            ${{ runner.temp }}/plasma-scoped/**/*.png
+            ${{ runner.temp }}/plasma-scoped/**/replay.json
+            ${{ runner.temp }}/plasma-scoped/**/*.log
+            ${{ runner.temp }}/plasma-scoped/*.zip
+            ${{ runner.temp }}/plasma-scoped/**/*.txt
+            ${{ runner.temp }}/plasma-scoped/**/*.csv
+          retention-days: 7

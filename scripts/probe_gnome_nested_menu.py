@@ -80,6 +80,7 @@ def run(app, fixture, output, source, appearance):
     environment = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
     environment.pop("DISPLAY", None)
     trace = output / "wayland-client.log"
+    portal_pid = int(os.environ.get("ARCFORGE_KDE_CHOOSER_PID", "0"))
     desktop = pyatspi.Registry.getDesktop(0)
     client_origin = None
     with trace.open("wb") as log:
@@ -124,7 +125,8 @@ def run(app, fixture, output, source, appearance):
                 if active():
                     return None
                 for other in desktop:
-                    if other.get_process_id() == process.pid:
+                    owner = other.get_process_id()
+                    if owner == process.pid or (portal_pid and owner != portal_pid):
                         continue
                     for node in walk(other):
                         try:
@@ -164,7 +166,8 @@ def run(app, fixture, output, source, appearance):
                 key("Return")
                 wait("published listing and archive focus", lambda: destination.is_file() and active())
                 report["steps"][f"{scope} {format_name}"] = {
-                    "chooser_application": route, "file": filename, "canceled_first": bool(scene),
+                    "chooser_application": route, "expected_kde_backend_pid": portal_pid or None,
+                    "file": filename, "canceled_first": bool(scene),
                 }
 
             report["stage"] = "filter to the three Guide files"
