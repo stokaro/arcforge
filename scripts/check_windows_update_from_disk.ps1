@@ -115,14 +115,18 @@ public static class PreviewDesktop
 
     static bool IsLight(Color pixel) => pixel.R > 175 && pixel.G > 175 && pixel.B > 175;
 
-    public static void Key(IntPtr hwnd, int key, int modifier)
+    public static void Key(IntPtr hwnd, int key, int modifier) => Key(hwnd, key, modifier, false);
+
+    public static void Key(IntPtr hwnd, int key, int modifier, bool shift)
     {
         if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("The input window has lost focus.");
         if (modifier != 0) keybd_event((byte)modifier, 0, 0, UIntPtr.Zero);
+        if (shift) keybd_event(0x10, 0, 0, UIntPtr.Zero);
         uint flags = key >= 0x25 && key <= 0x28 ? 1u : 0u;
         keybd_event((byte)key, 0, flags, UIntPtr.Zero);
         Thread.Sleep(45);
         keybd_event((byte)key, 0, flags | 2, UIntPtr.Zero);
+        if (shift) keybd_event(0x10, 0, 2, UIntPtr.Zero);
         if (modifier != 0) keybd_event((byte)modifier, 0, 2, UIntPtr.Zero);
     }
 
@@ -215,31 +219,13 @@ function Find-Control([IntPtr]$Window, [string]$Name) {
     return $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
-function Find-MenuItem([int]$ProcessId, [string]$Label) {
-    $desktop = [System.Windows.Automation.AutomationElement]::RootElement
-    $owned = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ProcessId)
-    $type = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
-    foreach ($root in $desktop.FindAll([System.Windows.Automation.TreeScope]::Children, $owned)) {
-        foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $type)) {
-            $properties = $item.Current
-            $caption = (($properties.Name -split "`t")[0] -replace '[&.…]','').Trim()
-            if ($caption -ieq $Label -and $properties.IsEnabled -and -not $properties.IsOffscreen -and
-                -not $properties.BoundingRectangle.IsEmpty) {
-                return $item
-            }
-        }
+function Find-StagedFile([IntPtr]$Window, [string]$Name) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
+    foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)) {
+        $display = $item.Current.Name
+        if ($display -eq $Name -or $display.StartsWith("$Name,")) { return $item }
     }
-}
-
-function Invoke-MenuCommand([IntPtr]$Workspace, [int]$ProcessId, [int]$Heading, [string]$Label, [string]$Capture) {
-    [PreviewDesktop]::Key($Workspace, $Heading, 0x12)
-    $item = Wait-For "the enabled $Label menu item" { Find-MenuItem $ProcessId $Label }
-    $position = $item.Current.BoundingRectangle
-    if ($Capture) { [PreviewDesktop]::Capture($Workspace, (Join-Path $Output "$Capture.png")) }
-    [PreviewDesktop]::Click($Workspace, [int]($position.X + $position.Width / 2),
-        [int]($position.Y + $position.Height / 2))
 }
 
 function Wait-FileDialog([IntPtr]$Workspace, [int]$ProcessId, [string]$Title, [string]$Action) {
@@ -370,7 +356,7 @@ try {
     }
     $null = Wait-For 'synchronization staged in the original window' {
         [PreviewDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Control $workspace 'Keep.txt') -and
-            ((Find-Control $workspace 'New.txt, Added') -or (Find-Control $workspace 'New.txt')) -and
+            (Find-StagedFile $workspace 'New.txt') -and
             -not (Find-Control $workspace 'Stale.txt')
     }
     if ((Get-FileHash $fixture).Hash -cne $original) { throw 'Staging modified the original.' }
@@ -381,7 +367,7 @@ try {
     $null = Wait-For 'Redo reapplies the complete sync' { -not (Find-Control $workspace 'Stale.txt') }
 
     $report.stage = 'Save As after redo'
-    Invoke-MenuCommand $workspace $process.Id 0x46 'Save as' ''
+    [PreviewDesktop]::Key($workspace, 0x53, 0x11, $true)
     $picker = Wait-FileDialog $workspace $process.Id 'Save ZIP As' 'Save'
     Submit-FileDialog $picker 'Save' $target
     $null = Wait-For 'the published ZIP open and focused' {
