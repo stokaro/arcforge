@@ -2,7 +2,7 @@ name: Replay the Windows pinned folder status
 
 on:
   push:
-    branches: [probe/files-row-status-555]
+    branches: [probe/windows-files-row-status-555]
 
 permissions:
   contents: read

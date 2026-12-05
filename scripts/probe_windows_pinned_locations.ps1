@@ -135,7 +135,7 @@ function Save-Workspace($app, [string]$name) {
 }
 function Pin-Folder($app, $root, [string]$name) {
     Click-Named $root $name -Context
-    $env:ARCFORGE_PROBE_MENU_ITEM = 'Pin Folder to Sidebar'
+    $env:ARCFORGE_PROBE_MENU_ITEM = 'Pin folder to sidebar'
     $capture = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File "$PSScriptRoot/capture_windows_menu.ps1" -AppProcessId $app.Id -Output (Join-Path $Output "pin-$name.png")
     if ($LASTEXITCODE -ne 0) { throw "The native $name menu failed." }
     $menu = $capture | ConvertFrom-Json
@@ -190,6 +190,22 @@ try {
     $scene = Start-Workspace
     $app = $scene.process
     Expect-Order $scene.root @('Atlas')
+    Close-Workspace $app
+    # Temporarily move only the synthetic Atlas directory. Its saved pin now has a real unavailable status.
+    $atlas = $Folders['Atlas']
+    $moved = Join-Path $fixtureRoot 'Atlas-temporarily-moved'
+    Move-Item -LiteralPath $atlas -Destination $moved
+    try {
+        $scene = Start-Workspace
+        $app = $scene.process
+        Expect-Order $scene.root @('Atlas')
+        Start-Sleep -Milliseconds 300
+        Save-Workspace $app '05-unavailable'
+        $report.pinned_path_unavailable = -not (Test-Path -LiteralPath $atlas)
+        Close-Workspace $app
+    } finally {
+        Move-Item -LiteralPath $moved -Destination $atlas
+    }
     foreach ($name in @('Atlas', 'Birch')) {
         if ([IO.File]::ReadAllText((Join-Path $Folders[$name] 'marker.txt')) -ne "ArcForge $name marker.`n") {
             throw "$name folder contents changed."
