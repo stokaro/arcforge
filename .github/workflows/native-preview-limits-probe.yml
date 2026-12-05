@@ -1,0 +1,78 @@
+name: Replay native preview limits on Wayland
+
+on:
+  push:
+    branches: [probe/native-preview-limits-473]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE: 3798bda8987aff1ca40306a8814a8b8462842e4d
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            desktop: gnome
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+            desktop: plasma
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm the deployed source
+        run: git diff --exit-code "$SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor
+      - name: Install GNOME and build dependencies
+        if: matrix.desktop == 'gnome'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            wl-clipboard python3-pil python3-pyatspi at-spi2-core fonts-cantarell libxkbcommon-dev \
+            libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
+      - name: Install Plasma and build dependencies
+        if: matrix.desktop == 'plasma'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kwin-wayland plasma-desktop plasma-workspace \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick wl-clipboard python3-pil \
+            python3-gi python3-pyatspi at-spi2-core fonts-noto-cjk libegl-mesa0 libgl1-mesa-dri \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.desktop == 'plasma' && 'plasma-resolute-x64' || 'files-search-focus' }}
+          save-if: false
+      - name: Build the normal ArcForge app
+        run: cargo build --locked --target "$TARGET" -p arcforge
+      - name: Replay native preview limits and PDF scrolling
+        env:
+          DESKTOP: ${{ matrix.desktop }}
+        run: |
+          result="$RUNNER_TEMP/preview-limits"
+          mkdir "$result"
+          bash "scripts/run_${DESKTOP}_preview_limits.sh" "$PWD/target/$TARGET/debug/arcforge" "$result" "$SOURCE" light
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: preview-limits-${{ matrix.desktop }}
+          path: |
+            ${{ runner.temp }}/preview-limits/**/*.png
+            ${{ runner.temp }}/preview-limits/**/*.log
+            ${{ runner.temp }}/preview-limits/**/replay.json
+            ${{ runner.temp }}/preview-limits/**/versions.txt
+            ${{ runner.temp }}/preview-limits/**/wayland-info.txt
+          retention-days: 7
