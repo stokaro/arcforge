@@ -1,0 +1,113 @@
+name: Replay Windows native nested File menus
+
+on:
+  push:
+    branches: [probe/windows-nested-file-menu]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            appearance: light
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            appearance: dark
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            appearance: light
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    env:
+      SOURCE: efb7ee91d1b4cd9f718fdb9663dd56c39daea57a
+      TARGET: ${{ matrix.target }}
+      ARCFORGE_REPLAY_APPEARANCE: ${{ matrix.appearance }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-${{ matrix.target }}
+          github-token: ${{ github.token }}
+          run-id: 47515358509
+          path: ${{ runner.temp }}/arcforge-package
+      - name: Verify the original package and prepare an isolated fixture
+        run: |
+          $dist = Join-Path $env:RUNNER_TEMP 'arcforge-package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          $zip = Join-Path $dist "$bundle.zip"
+          $evidence = Get-Content -Raw -LiteralPath (Join-Path $dist "$bundle.evidence.json") | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
+              $evidence.build.source_commit -ne $env:SOURCE -or $evidence.build.source_dirty -or
+              $evidence.build.target -ne $env:TARGET) {
+            throw 'The downloaded package does not match the clean pinned build.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $captureDirectory = Join-Path $target 'debug'
+          Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination $captureDirectory
+          $fixture = Join-Path $env:RUNNER_TEMP 'workspace-demo.zip'
+          python ./scripts/generate_ui_fixture.py $fixture --images
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture generation failed.' }
+          "ARCFORGE_REPLAY_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
+          "ARCFORGE_MENU_FIXTURE=$fixture" >> $env:GITHUB_ENV
+      - name: Prepare the CI-only Windows capture driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Exercise the menus and verify the exported archive records
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'desktop-smoke'
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_nested_file_menu_desktop.ps1 -Application $env:ARCFORGE_REPLAY_APP -Output $output
+          $result = $LASTEXITCODE
+          $desktopLog = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
+          if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
+            Write-Output $desktopLog
+            Get-Content -LiteralPath (Join-Path $output 'isolated-capture-command.log') -Tail 18
+            throw 'The isolated Windows menu replay did not pass.'
+          }
+          $env:ARCFORGE_REPLAY_OUTPUT = Join-Path $output 'capture'
+          @'
+          import csv, json, os, zipfile
+          from pathlib import Path
+          folder = Path(os.environ["ARCFORGE_REPLAY_OUTPUT"])
+          report_path = folder / "replay.json"
+          report = json.loads(report_path.read_text(encoding="utf-8-sig"))
+          assert report["status"] == "passed" and report["source"] == os.environ["SOURCE"]
+          assert report["steps"]["cancel_restored_focus_with_no_output"]
+          assert report["steps"]["original_archives_unchanged"]
+          with (folder / report["steps"]["proposed_file_name"]).open(newline="", encoding="utf-8-sig") as file:
+              rows = list(csv.reader(file))
+          assert rows[1][0] == "listing" and rows[1][5] == "archive", rows[1]
+          records = [row[10].rstrip("/") for row in rows[2:] if row[0] == "entry"]
+          with zipfile.ZipFile(os.environ["ARCFORGE_MENU_FIXTURE"]) as archive:
+              assert archive.testzip() is None
+              expected = [entry.rstrip("/") for entry in archive.namelist()]
+          assert len(expected) == 14 and records == expected, (records, expected)
+          report["steps"]["verified_export_entry_count"] = len(records)
+          report["steps"]["verified_export_source_order"] = True
+          report_path.write_text(json.dumps(report, indent=2) + "\n")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'The independent CSV comparison failed.' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: windows-nested-${{ matrix.target }}-${{ matrix.appearance }}
+          path: |
+            ${{ runner.temp }}/desktop-smoke/**/*.png
+            ${{ runner.temp }}/desktop-smoke/**/replay.json
+            ${{ runner.temp }}/desktop-smoke/*.log
+          retention-days: 7
+      - name: Remove the Windows capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
