@@ -9,10 +9,12 @@
 //! the one disk that would hold the same archive: every disk's bytes in
 //! order up to the central directory, without the spanning signature that
 //! starts the first disk, so each (disk, offset) pair is one checked `u64`
-//! address; after them, a central directory rewritten in memory with those
-//! addresses, and end records of one disk. The ZIP provider reads that as
-//! it reads one file, and each read of an entry goes to the files that
-//! hold it.
+//! address; after them, a central directory rewritten with those
+//! addresses, and end records of one disk. A rewritten directory of more
+//! than a few MiB is written to a private file in the process session, as
+//! a private copy is, so its size is not bound by the open's memory. The
+//! ZIP provider reads that as it reads one file, and each read of an entry
+//! goes to the files that hold it.
 //!
 //! The parts are found as a numbered split's are, through the sidecar
 //! resolver, beside the selected file or as the user chose them, and are
@@ -22,9 +24,18 @@
 //! that is missing is named for Choose File… or `--sidecar`; one that is
 //! out of order, a copy of another, of another set or cut short is named
 //! with its problem, and a file the user chose for it is refused, so
-//! another can be chosen. Every read checks that the part is the file that
-//! was opened, unchanged. The set is read only: ArcForge does not write
-//! split ZIP archives.
+//! another can be chosen.
+//!
+//! A read goes to the handle held for its part, without a check of its
+//! own. A part's identity and stamp are checked when a handle closed for
+//! the pool's limit is opened again, and wherever the ZIP provider checks
+//! the file of a single ZIP (`check_unchanged` of the set at its
+//! `check_source_identity` points): before and after an open, a preview,
+//! a test or an extraction reads entries, and around each entry it
+//! streams. A part rewritten in place between two checks is read as it is
+//! then; as for a single ZIP, the entry's CRC or the check that ends the
+//! operation fails it. The set is read only: ArcForge does not write split
+//! ZIP archives.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -34,8 +45,9 @@ use std::sync::atomic::AtomicU64;
 use super::super::{ArchiveError, ArchiveLimits};
 use super::layout::{SPANNING_SIGNATURE, ZIP_TAIL, end_record};
 use super::{
-    InPlaceSet, PartFile, Parts, ReadSource, SidecarKind, SidecarPolicy, SidecarReference,
-    SidecarResolver, SourceIdentity, SourceLayer, TraversalBudget,
+    InPlaceSet, PartFile, Parts, ReadSource, Reservation, SidecarKind, SidecarPolicy,
+    SidecarReference, SidecarResolver, SourceIdentity, SourceLayer, Spool, SpoolWriter,
+    TraversalBudget,
 };
 
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
@@ -48,6 +60,170 @@ const END: &[u8; 4] = b"PK\x05\x06";
 const MAX_ZIP64_EXTENSION: u64 = 64 * 1024;
 /// The parts Info lists by name; a longer set lists these and the last.
 const PARTS_LISTED: usize = 12;
+/// The largest rewritten directory, with its end records, kept in memory.
+/// A larger one is written to a private file, as a private copy is, so a
+/// directory of any size opens within the open's memory budget, as the
+/// directory of a ZIP of one file does.
+const TAIL_IN_MEMORY: u64 = 4 << 20;
+/// What a directory written to a private file gathers in memory before
+/// each write.
+const TAIL_CHUNK: usize = 1 << 20;
+/// The longest central record: its fixed fields, and a name, an extra
+/// field and a comment of 64 KiB each.
+const MAX_RECORD: u64 = 46 + 3 * 0xFFFF;
+
+#[cfg(test)]
+thread_local! {
+    /// A lower threshold for the sets opened on this thread, in tests.
+    static TEST_TAIL_IN_MEMORY: std::cell::Cell<Option<u64>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Write the rewritten directories of the sets this thread opens to a
+/// private file once they may be larger than `bytes`.
+#[cfg(test)]
+pub(in crate::archive) fn tail_in_memory_for_tests(bytes: Option<u64>) {
+    TEST_TAIL_IN_MEMORY.with(|cell| cell.set(bytes));
+}
+
+fn tail_in_memory() -> u64 {
+    #[cfg(test)]
+    if let Some(bytes) = TEST_TAIL_IN_MEMORY.with(std::cell::Cell::get) {
+        return bytes;
+    }
+    TAIL_IN_MEMORY
+}
+
+/// The rewritten central directory and end records that follow the
+/// entries' bytes: in memory, or in a private file when large.
+#[derive(Debug)]
+enum Tail {
+    Memory(Vec<u8>),
+    Spooled(Spool),
+}
+
+impl Tail {
+    fn len(&self) -> u64 {
+        match self {
+            Self::Memory(bytes) => bytes.len() as u64,
+            Self::Spooled(spool) => spool.len(),
+        }
+    }
+
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        match self {
+            Self::Memory(bytes) => {
+                let Some(within) = usize::try_from(offset)
+                    .ok()
+                    .filter(|&within| within < bytes.len())
+                else {
+                    return Ok(0);
+                };
+                let count = buffer.len().min(bytes.len() - within);
+                buffer[..count].copy_from_slice(&bytes[within..within + count]);
+                Ok(count)
+            }
+            Self::Spooled(spool) => spool.read_at(offset, buffer),
+        }
+    }
+
+    /// Fill `buffer` from `offset`.
+    fn read_exact(&self, offset: u64, buffer: &mut [u8]) -> Result<(), ArchiveError> {
+        let mut filled = 0;
+        while filled < buffer.len() {
+            let count = self.read_at(offset + filled as u64, &mut buffer[filled..])?;
+            if count == 0 {
+                return Err(ArchiveError::SourceChanged);
+            }
+            filled += count;
+        }
+        Ok(())
+    }
+
+    /// A private file must still be the one written.
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        match self {
+            Self::Memory(_) => Ok(()),
+            Self::Spooled(spool) => spool.check_unchanged(),
+        }
+    }
+}
+
+/// Writes a [`Tail`]: into memory when it is known to be small, and
+/// otherwise into a private file a chunk at a time, charged to the open's
+/// temporary disk and kept off a volume short of its free-space reserve.
+struct TailWriter {
+    buffer: Vec<u8>,
+    spool: Option<SpoolWriter>,
+    /// What was written to the private file.
+    flushed: u64,
+    _memory: Reservation,
+}
+
+impl TailWriter {
+    /// A writer for a tail of at most `bound` bytes; `name` names the
+    /// private file after the set.
+    fn new(bound: u64, name: &str, budget: &TraversalBudget) -> Result<Self, ArchiveError> {
+        let too_large = || ArchiveError::LimitExceeded("split ZIP central directory".into());
+        if bound <= tail_in_memory() {
+            // The buffer, and a record and its fields as they are read.
+            let memory = budget.reserve_memory(bound + 2 * MAX_RECORD)?;
+            let mut buffer = Vec::new();
+            buffer
+                .try_reserve_exact(usize::try_from(bound).map_err(|_| too_large())?)
+                .map_err(|_| too_large())?;
+            return Ok(Self {
+                buffer,
+                spool: None,
+                flushed: 0,
+                _memory: memory,
+            });
+        }
+        let memory = budget.reserve_memory(TAIL_CHUNK as u64 + 3 * MAX_RECORD)?;
+        let spool = SpoolWriter::create(budget, &format!("{name} directory"), None, bound)?;
+        let mut buffer = Vec::new();
+        buffer
+            .try_reserve_exact(TAIL_CHUNK + MAX_RECORD as usize)
+            .map_err(|_| too_large())?;
+        Ok(Self {
+            buffer,
+            spool: Some(spool),
+            flushed: 0,
+            _memory: memory,
+        })
+    }
+
+    /// The bytes written so far.
+    fn len(&self) -> u64 {
+        self.flushed + self.buffer.len() as u64
+    }
+
+    fn push(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+        self.buffer.extend_from_slice(bytes);
+        if self.buffer.len() >= TAIL_CHUNK {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    /// Write what the buffer gathered to the private file, if there is one.
+    fn flush(&mut self) -> Result<(), ArchiveError> {
+        if let Some(spool) = self.spool.as_mut() {
+            std::io::Write::write_all(spool, &self.buffer)?;
+            self.flushed += self.buffer.len() as u64;
+            self.buffer.clear();
+        }
+        Ok(())
+    }
+
+    fn finish(mut self, identity: SourceIdentity) -> Result<Tail, ArchiveError> {
+        self.flush()?;
+        match self.spool.take() {
+            None => Ok(Tail::Memory(std::mem::take(&mut self.buffer))),
+            Some(spool) => Ok(Tail::Spooled(spool.finish(identity, None)?)),
+        }
+    }
+}
 
 /// What a split ZIP file's name says: the set's name, and which file of
 /// the set it is.
@@ -636,18 +812,17 @@ fn push_block(fields: &mut Vec<u8>, block: &[u8]) -> Result<(), ArchiveError> {
     Ok(())
 }
 
-/// Append end records of one disk to `tail`, which holds the rewritten
-/// directory of `count` records from address `directory`: ZIP64 ones when
-/// the set had them or a value needs them, then the end record with the
-/// set's comment.
+/// Append to `tail` the end records of one disk for the rewritten
+/// directory of `count` records and `size` bytes from address
+/// `directory`: ZIP64 ones when the set had them or a value needs them,
+/// then the end record with the set's comment.
 fn end_records(
     tail: &mut Vec<u8>,
-    directory: u64,
+    (directory, size): (u64, u64),
     count: u64,
     zip64: Option<&Zip64End>,
     comment: &[u8],
 ) -> Result<(), ArchiveError> {
-    let size = tail.len() as u64;
     let footer = directory
         .checked_add(size)
         .ok_or_else(|| ArchiveError::LimitExceeded("split ZIP past 2^64 bytes".into()))?;
@@ -694,7 +869,7 @@ struct Span {
     header: u64,
     data_end: u64,
     /// Where its central record starts in the rewritten directory.
-    record: usize,
+    record: u64,
 }
 
 /// The files of a split ZIP, read where they are as the one disk that
@@ -706,7 +881,7 @@ pub(in crate::archive) struct SplitZipSet {
     /// Where the directory starts: the end of the entries' bytes.
     directory: u64,
     /// The rewritten central directory and end records.
-    tail: Vec<u8>,
+    tail: Tail,
     length: u64,
     identity: SourceIdentity,
     set: InPlaceSet,
@@ -847,27 +1022,12 @@ pub(in crate::archive) fn open_set(
     }
     files.push(last);
     let disks = map_disks(files, budget)?;
-    let directory = read_directory(&disks, &end, count, budget)?;
-    let (start, tail) = rewrite_directory(&disks, &directory, &end.comment, limits, budget)?;
-    let length = start
-        .checked_add(tail.len() as u64)
-        .ok_or_else(|| ArchiveError::LimitExceeded("split ZIP past 2^64 bytes".into()))?;
-    budget.charge_metadata(tail.len() as u64)?;
     let total = disks
         .map
         .lengths
         .iter()
         .try_fold(0_u64, |total, length| total.checked_add(*length))
         .ok_or_else(|| ArchiveError::LimitExceeded("split ZIP volumes past 2^64 bytes".into()))?;
-    let selected_disk = name
-        .disk
-        .map_or(disks.files.len() - 1, |disk| disk as usize);
-    let set = InPlaceSet {
-        volumes: disks.files.len(),
-        total,
-        details: details(&disks, selected_disk, total),
-        selected: Arc::clone(&chosen),
-    };
     let identity = SourceIdentity {
         layers: vec![SourceLayer::File {
             path: format!(
@@ -879,6 +1039,27 @@ pub(in crate::archive) fn open_set(
             length: total,
             native: selected.to_owned(),
         }],
+    };
+    let directory = read_directory(&disks, &end, count, budget)?;
+    let (start, tail) = rewrite_directory(
+        &disks,
+        &directory,
+        (&end.comment, &last_name, &identity),
+        limits,
+        budget,
+    )?;
+    let length = start
+        .checked_add(tail.len())
+        .ok_or_else(|| ArchiveError::LimitExceeded("split ZIP past 2^64 bytes".into()))?;
+    budget.charge_metadata(tail.len())?;
+    let selected_disk = name
+        .disk
+        .map_or(disks.files.len() - 1, |disk| disk as usize);
+    let set = InPlaceSet {
+        volumes: disks.files.len(),
+        total,
+        details: details(&disks, selected_disk, total),
+        selected: Arc::clone(&chosen),
     };
     Ok(Some(SplitZipSet {
         parts,
@@ -945,14 +1126,16 @@ fn map_disks(files: Vec<Arc<PartFile>>, budget: &TraversalBudget) -> Result<Disk
 /// Read the central directory of `directory` across the disks, check each
 /// entry's local header and extent, and rewrite the directory for one
 /// disk. Returns the address where the directory starts, which ends the
-/// entries' bytes, and the rewritten directory with its end records.
+/// entries' bytes, and the rewritten directory with its end records,
+/// which carry the set's `comment`; `name` and `identity` name a private
+/// file that holds a large one.
 fn rewrite_directory(
     disks: &Disks,
     directory: &Directory,
-    comment: &[u8],
+    (comment, name, identity): (&[u8], &str, &SourceIdentity),
     limits: &ArchiveLimits,
     budget: &TraversalBudget,
-) -> Result<(u64, Vec<u8>), ArchiveError> {
+) -> Result<(u64, Tail), ArchiveError> {
     let last = disks.files.len() - 1;
     if directory.count > limits.max_entries {
         return Err(ArchiveError::LimitExceeded(
@@ -1014,16 +1197,15 @@ fn rewrite_directory(
         .saturating_add(directory.count.saturating_mul(12))
         .saturating_add(56 + MAX_ZIP64_EXTENSION + 20 + 22)
         .saturating_add(comment.len() as u64);
-    let _memory = budget.reserve_memory(
-        bound.saturating_add(directory.count.saturating_mul(size_of::<Span>() as u64)),
-    )?;
-    let mut tail = Vec::new();
-    tail.try_reserve(usize::try_from(directory.size).unwrap_or(usize::MAX))
-        .map_err(|_| ArchiveError::LimitExceeded("split ZIP central directory".into()))?;
+    let mut tail = TailWriter::new(bound, name, budget)?;
+    // Like the entries the open lists, which take more, the spans are
+    // held for every entry, outside the budget's memory for buffers.
     let mut spans: Vec<Span> = Vec::new();
     spans
         .try_reserve_exact(usize::try_from(directory.count).unwrap_or(usize::MAX))
         .map_err(|_| ArchiveError::LimitExceeded("split ZIP central directory".into()))?;
+    let mut fields = Vec::new();
+    let mut record = Vec::new();
     let mut at = start;
     for _ in 0..directory.count {
         let mut header = [0; 46];
@@ -1051,7 +1233,8 @@ fn rewrite_directory(
                     "a central record runs past the central directory".into(),
                 )
             })?;
-        let mut fields = vec![0; name_length + extra_length + comment_length];
+        fields.clear();
+        fields.resize(name_length + extra_length + comment_length, 0);
         disks.read_exact(at + 46, &mut fields, budget)?;
         let (name, rest) = fields.split_at(name_length);
         let (extra, record_comment) = rest.split_at(extra_length);
@@ -1117,13 +1300,15 @@ fn rewrite_directory(
             data_end,
             record: tail.len(),
         });
+        record.clear();
         rewrite_record(
-            &mut tail,
+            &mut record,
             &header,
             (name, extra, record_comment),
             &values,
             header_at,
         )?;
+        tail.push(&record)?;
         at = next;
     }
     if at != directory.footer {
@@ -1131,14 +1316,17 @@ fn rewrite_directory(
             "central-directory count and byte extent disagree".into(),
         ));
     }
-    check_extents(disks, &mut spans, &tail, start, directory_disk)?;
+    record.clear();
     end_records(
-        &mut tail,
-        start,
+        &mut record,
+        (start, tail.len()),
         directory.count,
         directory.zip64.as_ref(),
         comment,
     )?;
+    tail.push(&record)?;
+    let tail = tail.finish(identity.clone())?;
+    check_extents(disks, &mut spans, &tail, start, directory_disk)?;
     Ok((start, tail))
 }
 
@@ -1148,7 +1336,7 @@ fn rewrite_directory(
 fn check_extents(
     disks: &Disks,
     spans: &mut [Span],
-    tail: &[u8],
+    tail: &Tail,
     start: u64,
     directory_disk: usize,
 ) -> Result<(), ArchiveError> {
@@ -1167,7 +1355,7 @@ fn check_extents(
         if span.data_end <= next {
             continue;
         }
-        let entry = record_name(tail, span.record);
+        let entry = record_name(tail, span.record)?;
         let disk = disks.map.locate(span.header).map_or(0, |(disk, _)| disk);
         let missing = span.data_end - next;
         let problem = if disk >= next_disk {
@@ -1192,9 +1380,12 @@ fn check_extents(
 }
 
 /// The name of the rewritten central record at `record` of `tail`.
-fn record_name(tail: &[u8], record: usize) -> String {
-    let length = usize::from(u16_at(tail, record + 28));
-    String::from_utf8_lossy(&tail[record + 46..record + 46 + length]).into_owned()
+fn record_name(tail: &Tail, record: u64) -> Result<String, ArchiveError> {
+    let mut header = [0; 46];
+    tail.read_exact(record, &mut header)?;
+    let mut name = vec![0; usize::from(u16_at(&header, 28))];
+    tail.read_exact(record + 46, &mut name)?;
+    Ok(String::from_utf8_lossy(&name).into_owned())
 }
 
 /// The set's rows for Info: each file with its size, the size of all of
@@ -1241,15 +1432,7 @@ impl ReadSource for SplitZipSet {
                 .map_or(buffer.len(), |left| left.min(buffer.len()));
             return self.disks.read(offset, &mut buffer[..take]);
         }
-        let Some(within) = usize::try_from(offset - self.directory)
-            .ok()
-            .filter(|&within| within < self.tail.len())
-        else {
-            return Ok(0);
-        };
-        let count = buffer.len().min(self.tail.len() - within);
-        buffer[..count].copy_from_slice(&self.tail[within..within + count]);
-        Ok(count)
+        self.tail.read_at(offset - self.directory, buffer)
     }
 
     fn identity(&self) -> &SourceIdentity {
@@ -1257,7 +1440,8 @@ impl ReadSource for SplitZipSet {
     }
 
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
-        self.parts.check_unchanged()
+        self.parts.check_unchanged()?;
+        self.tail.check_unchanged()
     }
 
     fn joined_parts(&self) -> usize {
@@ -1447,7 +1631,7 @@ mod tests {
     #[test]
     fn end_records_of_one_disk_grow_zip64_ones_when_a_value_needs_them() {
         let mut tail = vec![0; 46];
-        end_records(&mut tail, 100, 1, None, b"hi").unwrap();
+        end_records(&mut tail, (100, 46), 1, None, b"hi").unwrap();
         assert_eq!(tail.len(), 46 + 22 + 2);
         let end = &tail[46..];
         assert_eq!(&end[..4], END);
@@ -1456,7 +1640,7 @@ mod tests {
         assert_eq!((u32_at(end, 12), u32_at(end, 16)), (46, 100));
         assert_eq!(&end[22..], b"hi");
         let mut tail = vec![0; 46];
-        end_records(&mut tail, u64::from(u32::MAX), 1, None, b"").unwrap();
+        end_records(&mut tail, (u64::from(u32::MAX), 46), 1, None, b"").unwrap();
         let record = &tail[46..];
         assert_eq!(&record[..4], ZIP64_END);
         assert_eq!(u64_at(record, 48), u64::from(u32::MAX));
@@ -1466,7 +1650,7 @@ mod tests {
         assert_eq!(u32_at(locator, 16), 1);
         assert_eq!(u32_at(&record[76..], 16), u32::MAX);
         assert!(matches!(
-            end_records(&mut vec![0; 46], u64::MAX - 10, 1, None, b""),
+            end_records(&mut vec![0; 46], (u64::MAX - 10, 46), 1, None, b""),
             Err(ArchiveError::LimitExceeded(_))
         ));
     }

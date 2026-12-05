@@ -372,8 +372,8 @@ fn a_zip_open_and_a_scan_say_how_many_bytes_they_read() {
 }
 
 /// The spill tests look at the process session's folders, which every
-/// thread shares.
-static SPILLS: Mutex<()> = Mutex::new(());
+/// thread shares; another test whose open copies a directory takes it too.
+pub(super) static SPILLS: Mutex<()> = Mutex::new(());
 
 /// The private folders of the process session that hold a copy of a ZIP
 /// directory.

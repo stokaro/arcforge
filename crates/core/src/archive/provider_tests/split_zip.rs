@@ -1046,3 +1046,263 @@ fn concatenated_zips_are_refused_as_damaged_and_never_as_a_split_zip() {
         "{failure:?}"
     );
 }
+
+/// How many private folders of the process session hold a file `name`.
+fn session_files(name: &str) -> usize {
+    let session = crate::archive::temporary::process_session().unwrap();
+    fs::read_dir(session.path())
+        .unwrap()
+        .filter(|folder| folder.as_ref().unwrap().path().join(name).exists())
+        .count()
+}
+
+/// Write the rewritten directories of the sets this thread opens to a
+/// private file until the value drops.
+struct TailInFile;
+
+impl TailInFile {
+    fn set() -> Self {
+        crate::archive::source::split_zip::tail_in_memory_for_tests(Some(0));
+        Self
+    }
+}
+
+impl Drop for TailInFile {
+    fn drop(&mut self) {
+        crate::archive::source::split_zip::tail_in_memory_for_tests(None);
+    }
+}
+
+/// A rewritten directory written to a private file reads as one kept in
+/// memory: each set lists, previews, tests, extracts and reopens the same,
+/// the file is in the process session while the set is open and goes with
+/// it, and a set replaced since still fails as changed.
+#[test]
+fn a_directory_rewritten_to_a_private_file_reads_as_one_in_memory() {
+    let folder = sets();
+    // Only this thread writes directories this small to a file, so the
+    // private file of each set name is this test's.
+    for set in [&FIELD, &TIDE, &HARBOR] {
+        let parts = set.parts;
+        let spool = format!("{} directory", parts[parts.len() - 1]);
+        let in_memory =
+            open_with_limits(&folder.directory.join(parts[1]), &ArchiveLimits::default()).unwrap();
+        assert_eq!(session_files(&spool), 0);
+        let _tail = TailInFile::set();
+        for part in parts {
+            let snapshot =
+                open_with_limits(&folder.directory.join(part), &ArchiveLimits::default())
+                    .unwrap_or_else(|error| panic!("{part}: {error:?}"));
+            assert_eq!(session_files(&spool), 1, "{part}");
+            assert_eq!(
+                snapshot.metadata_revision, in_memory.metadata_revision,
+                "{part}"
+            );
+            assert_eq!(snapshot.entries.len(), set.entries, "{part}");
+            for (name, size, crc) in set.files {
+                let id = entry(&snapshot, name).id;
+                let previewed = preview_entry(
+                    &snapshot,
+                    id,
+                    &ArchiveLimits {
+                        max_preview_bytes: 1 << 20,
+                        ..ArchiveLimits::default()
+                    },
+                    &CancellationToken::new(),
+                )
+                .unwrap_or_else(|error| panic!("{part}: {name}: {error:?}"));
+                assert_eq!(
+                    (
+                        previewed.bytes.len() as u64,
+                        crc32fast::hash(&previewed.bytes)
+                    ),
+                    (*size, *crc),
+                    "{part}: {name}"
+                );
+            }
+            let report = test_all(&snapshot).unwrap();
+            assert_eq!((report.damaged, report.unverified), (0, 0), "{part}");
+            let out = folder.directory.join("out");
+            let extracted = extract_all(&snapshot, &out).unwrap();
+            assert_eq!(extracted.status, ExtractionStatus::Completed, "{part}");
+            let reopened = revalidate_archive(
+                &snapshot,
+                &ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap_or_else(|error| panic!("{part}: {error:?}"));
+            assert_eq!(reopened.metadata_revision, in_memory.metadata_revision);
+            drop(reopened);
+            drop(snapshot);
+            assert_eq!(session_files(&spool), 0, "{part}");
+        }
+    }
+    let _tail = TailInFile::set();
+    let snapshot = open_with_limits(
+        &folder.directory.join("Field.z01"),
+        &ArchiveLimits::default(),
+    )
+    .unwrap();
+    let copy = folder.directory.join("copy");
+    fs::copy(folder.directory.join("Field.z02"), &copy).unwrap();
+    fs::rename(&copy, folder.directory.join("Field.z02")).unwrap();
+    assert!(matches!(
+        test_all(&snapshot),
+        Err(ArchiveError::SourceChanged)
+    ));
+}
+
+/// A set whose central directory passes 64 MiB, all the memory an open
+/// holds for its buffers, opens from each of its files, as a ZIP of one
+/// file with such a directory does: the rewritten directory is written to
+/// a private file. Its records' comments are holes, so the files take
+/// little disk. A background open, whose limits stop at 32 MiB of
+/// directory, refuses it by that limit.
+#[test]
+fn a_set_whose_directory_passes_64_mib_opens_from_each_of_its_files() {
+    // The ZIP provider copies a directory this large to a private file too.
+    let _serial = super::user_started::SPILLS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    const COUNT: usize = 1040;
+    const COMMENT: u16 = 65_000;
+    let file = TempArchive::new(b"");
+    let folder = &file.directory;
+    let mut entries = b"PK\x07\x08".to_vec();
+    let mut records = Vec::new();
+    for index in 0..COUNT {
+        let name = format!("f{index:04}");
+        let offset = u32_len(&entries);
+        entries.extend(local_header(name.as_bytes(), b""));
+        let mut record = central_record(name.as_bytes(), b"", 0, offset);
+        record[32..34].copy_from_slice(&COMMENT.to_le_bytes());
+        records.push(record);
+    }
+    fs::write(folder.join("Atlas.z01"), &entries).unwrap();
+    // Half the records in the second file and half in the last, each
+    // followed by its comment as a hole of zeros.
+    let write_records = |path: &Path, records: &[Vec<u8>]| -> File {
+        let mut out = File::create(path).unwrap();
+        for record in records {
+            out.write_all(record).unwrap();
+            out.seek(SeekFrom::Current(i64::from(COMMENT))).unwrap();
+        }
+        let end = out.stream_position().unwrap();
+        out.set_len(end).unwrap();
+        out
+    };
+    let (first, second) = records.split_at(COUNT / 2);
+    write_records(&folder.join("Atlas.z02"), first);
+    let mut last = write_records(&folder.join("Atlas.zip"), second);
+    let size = COUNT as u64 * (46 + 5 + u64::from(COMMENT));
+    assert!(size > 64 << 20, "{size}");
+    let mut end = Vec::new();
+    push32(&mut end, 0x0605_4b50);
+    push16(&mut end, 2);
+    push16(&mut end, 1);
+    push16(&mut end, u16::try_from(second.len()).unwrap());
+    push16(&mut end, u16::try_from(COUNT).unwrap());
+    push32(&mut end, u32::try_from(size).unwrap());
+    push32(&mut end, 0);
+    push16(&mut end, 0);
+    last.write_all(&end).unwrap();
+    drop(last);
+    for part in ["Atlas.z01", "Atlas.z02", "Atlas.zip"] {
+        let path = folder.join(part);
+        let snapshot = open_with_limits(&path, &ArchiveLimits::user_started())
+            .unwrap_or_else(|error| panic!("{part}: {error:?}"));
+        assert_eq!(snapshot.entries.len(), COUNT, "{part}");
+        assert_eq!(entry(&snapshot, "f1039").size, 0, "{part}");
+        assert_eq!(session_files("Atlas.zip directory"), 1, "{part}");
+        // Each operation checks the whole directory again, so one file's
+        // set is enough to show that it previews and tests.
+        if part == "Atlas.zip" {
+            // A background preview's limits refuse a directory this
+            // large, as for a ZIP of one file.
+            let previewed = preview_entry(
+                &snapshot,
+                entry(&snapshot, "f1039").id,
+                &ArchiveLimits::user_started(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            assert!(previewed.bytes.is_empty());
+            let report = test_all(&snapshot).unwrap();
+            assert_eq!((report.damaged, report.unverified), (0, 0));
+        }
+        drop(snapshot);
+        assert_eq!(session_files("Atlas.zip directory"), 0, "{part}");
+    }
+    match open_with_limits(&folder.join("Atlas.z02"), &ArchiveLimits::default()) {
+        Err(ArchiveError::LimitExceeded(reason)) => {
+            assert_eq!(reason, "central-directory bytes");
+        }
+        other => panic!("{:?}", other.map(|snapshot| snapshot.entries.len())),
+    }
+}
+
+/// A set whose first file is a sparse 4.4 GB places the second entry at
+/// 4,399,999,996 of the bytes read as one disk, past what a ZIP field of
+/// 32 bits holds: the rewritten record gives its offset in a ZIP64 field
+/// and ZIP64 end records follow. It lists, previews, tests and extracts
+/// from each of its files.
+#[cfg(unix)]
+#[test]
+fn an_entry_past_4_gib_of_the_set_reads_through_a_zip64_offset() {
+    let file = TempArchive::new(b"");
+    let folder = &file.directory;
+    let a = (b"a.txt".as_slice(), b"alpha alpha\n".repeat(3));
+    let b = (b"b.txt".as_slice(), b"bravo\n".repeat(4));
+    let first_length: u64 = 4_400_000_000;
+    let mut first = b"PK\x07\x08".to_vec();
+    first.extend(local_header(a.0, &a.1));
+    first.extend_from_slice(&a.1);
+    fs::write(folder.join("Big.z01"), &first).unwrap();
+    File::options()
+        .write(true)
+        .open(folder.join("Big.z01"))
+        .unwrap()
+        .set_len(first_length)
+        .unwrap();
+    let mut second = local_header(b.0, &b.1);
+    second.extend_from_slice(&b.1);
+    fs::write(folder.join("Big.z02"), &second).unwrap();
+    let mut directory = central_record(a.0, &a.1, 0, 4);
+    directory.extend(central_record(b.0, &b.1, 1, 0));
+    let mut last = directory.clone();
+    push32(&mut last, 0x0605_4b50);
+    push16(&mut last, 2);
+    push16(&mut last, 2);
+    push16(&mut last, 2);
+    push16(&mut last, 2);
+    push32(&mut last, u32_len(&directory));
+    push32(&mut last, 0);
+    push16(&mut last, 0);
+    fs::write(folder.join("Big.zip"), last).unwrap();
+    let total = first_length + second.len() as u64 + directory.len() as u64 + 22;
+    for part in ["Big.z01", "Big.z02", "Big.zip"] {
+        let snapshot = open_with_limits(&folder.join(part), &ArchiveLimits::user_started())
+            .unwrap_or_else(|error| panic!("{part}: {error:?}"));
+        assert_eq!(snapshot.capabilities().format.id, "zip64", "{part}");
+        assert_eq!(snapshot.archive_bytes(), total, "{part}");
+        assert_eq!(snapshot.entries.len(), 2, "{part}");
+        assert_eq!(
+            entry(&snapshot, "b.txt").local_header_offset,
+            first_length - 4,
+            "{part}"
+        );
+        assert_eq!(preview(&snapshot, 0).bytes, a.1, "{part}");
+        assert_eq!(preview(&snapshot, 1).bytes, b.1, "{part}");
+        let report = test_all(&snapshot).unwrap();
+        assert_eq!(
+            (report.damaged, report.unverified),
+            (0, 0),
+            "{part}: {report:?}"
+        );
+        let out = folder.join("out");
+        let extracted = extract_all(&snapshot, &out).unwrap();
+        assert_eq!(extracted.status, ExtractionStatus::Completed, "{part}");
+        assert_eq!(fs::read(out.join("a.txt")).unwrap(), a.1, "{part}");
+        assert_eq!(fs::read(out.join("b.txt")).unwrap(), b.1, "{part}");
+    }
+}

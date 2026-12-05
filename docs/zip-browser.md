@@ -973,17 +973,25 @@ fit the set is refused as the choice (exit code 18). The files are read
 where they are and never copied: ArcForge reads them as the one disk that
 would hold the same archive, every disk's bytes in order up to the central
 directory, with each (disk, offset) the set records turned into one
-checked offset, and then the directory rewritten in memory with those
-offsets. ZIP64 sets and a directory that runs from one file into the next
-open the same way. Before an entry is listed, the last file's end records
+checked offset, and then the directory rewritten with those offsets. A
+rewritten directory larger than a few MiB is written to a private file of
+the process session, removed with the document, so a directory of any
+size opens, as the directory of a ZIP of one file does. ZIP64 sets and a
+directory that runs from one file into the next open the same way. Before an entry is listed, the last file's end records
 must say how many files the set has and where the directory starts, the
 directory must end where they say, every local header must be where the
 directory places it, and every entry must end before the next one starts.
 A file out of order, a copy of another, of another set or cut short is
 named with the problem, and the set is reported as damaged (exit code 9,
 `broken_archive`) without Scan for Entries, which does not read one file of
-a set. Every file is held as the file that was opened: one replaced or
-changed during the open or a later read fails it as a changed file. Two
+a set. Each file is read through the handle opened for it, and checked to
+be the file that was opened, unchanged, when a closed handle is opened
+again and wherever a ZIP of one file is checked: before and after the
+open, each preview, test and extraction, and around each entry extracted.
+A file replaced or changed by then fails the operation as a changed file.
+One rewritten in place between two checks is read as it is then, and, as
+for a ZIP of one file, the entry's CRC-32 or the check that ends the
+operation fails it. Two
 files of one length that hold only the middle of one entry's data are not
 told apart when swapped: the entry's CRC-32 finds them when it is tested
 or extracted. Entries preview, test and extract; Info lists the files,
