@@ -10,7 +10,34 @@ on:
         description: Run materialized ZIP64 offsets and exact entry-count boundaries
         type: boolean
         default: false
+      sign_macos:
+        description: Sign and notarize macOS product bundles (uses Apple secrets; no release is published)
+        type: boolean
+        default: false
+      macos_signing_smoke:
+        description: Only test Apple credentials and the signing helper with a small probe app
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      sign_macos:
+        type: boolean
+        default: false
+    secrets:
+      APPLE_CERTIFICATE_BASE64:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_SIGNING_IDENTITY:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+      APPLE_API_KEY:
+        required: false
+      APPLE_API_KEY_ID:
+        required: false
+      APPLE_API_ISSUER_ID:
+        required: false
 
 permissions:
   contents: read
@@ -20,8 +47,39 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  macos-signing-smoke:
+    name: Apple signing credential smoke
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_signing_smoke && github.repository == 'stokaro/arcforge'
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Sign, notarize and verify a probe after ZIP extraction
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: python3 -B scripts/macos_sign.py smoke "$RUNNER_TEMP/arcforge-signing-probe" --diagnostics "$RUNNER_TEMP/arcforge-notarization"
+      - name: Retain probe and notarization diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-signing-smoke
+          path: |
+            ${{ runner.temp }}/arcforge-signing-probe/signed-probe.zip
+            ${{ runner.temp }}/arcforge-notarization/
+          if-no-files-found: warn
+          retention-days: 14
   matrix:
     name: Release target manifest
+    if: ${{ !inputs.macos_signing_smoke }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -36,6 +94,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-tools
+      - name: Test signing failure handling and payload evidence
+        run: python3 -B -m unittest discover -s scripts -p test_macos_sign.py -v
       - name: Generate native matrix
         id: targets
         run: |
@@ -46,7 +106,7 @@ jobs:
     needs: matrix
     runs-on: ${{ matrix.runner }}
     # A cold Intel macOS build can use nearly 45 minutes before cache upload.
-    timeout-minutes: ${{ matrix.target == 'x86_64-apple-darwin' && 60 || 45 }}
+    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || matrix.target == 'x86_64-apple-darwin' && 60 || 45 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
@@ -63,6 +123,20 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Check signing configuration before building
+        if: runner.os == 'macOS' && inputs.sign_macos
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          test "$GITHUB_EVENT_NAME" != pull_request
+          test "$GITHUB_REPOSITORY" = stokaro/arcforge
+          python3 -B -c 'import sys; sys.path.insert(0, "scripts"); import macos_sign; macos_sign.credentials()'
       - name: Install Linux development libraries
         if: runner.os == 'Linux'
         run: |
@@ -178,14 +252,38 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Package unsigned development bundle
+        if: runner.os != 'macOS' || !inputs.sign_macos
         run: cargo xtask package --target "$TARGET"
+      - name: Package signed and notarized macOS bundle
+        if: runner.os == 'macOS' && inputs.sign_macos && github.event_name != 'pull_request' && github.repository == 'stokaro/arcforge'
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: cargo xtask package --target "$TARGET" --sign-macos
+      - name: Retain notarization submission and diagnostic log
+        if: always() && runner.os == 'macOS' && inputs.sign_macos
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notarization-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-notarization/
+          if-no-files-found: warn
+          retention-days: 30
       - name: Verify the unpacked development bundle and ZIP writes
         env:
           ARCFORGE_LARGE_ZIP64: ${{ inputs.large_zip64 || false }}
+          ARCFORGE_SIGN_MACOS: ${{ inputs.sign_macos || false }}
         run: |
           options=(--target "$TARGET" --zip-write-evidence "$RUNNER_TEMP/arcforge-zip-creation")
           if [[ "$ARCFORGE_LARGE_ZIP64" == "true" ]]; then
             options+=(--large-zip64)
+          fi
+          if [[ "$RUNNER_OS" == macOS && "$ARCFORGE_SIGN_MACOS" == true ]]; then
+            options+=(--sign-macos)
           fi
           cargo xtask verify-package "${options[@]}"
       - name: Upload ZIP write evidence
@@ -273,6 +371,7 @@ jobs:
         if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure')
         run: exit 1
   macos-current-capture:
+    if: ${{ !inputs.macos_signing_smoke }}
     name: Native GUI macOS 26 ARM64
     runs-on: macos-26
     timeout-minutes: 30
@@ -310,6 +409,7 @@ jobs:
           compression-level: 0
           retention-days: 14
   filename-conformance:
+    if: ${{ !inputs.macos_signing_smoke }}
     name: ZIP filename interoperability
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -336,6 +436,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   stream-interop:
+    if: ${{ !inputs.macos_signing_smoke }}
     name: Stream interoperability
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -386,4 +487,11 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Verify all targets, checksums, source revisions and native evidence
-        run: cargo xtask verify-release --directory dist --commit "$(git rev-parse HEAD)"
+        env:
+          ARCFORGE_SIGN_MACOS: ${{ inputs.sign_macos || false }}
+        run: |
+          options=(--directory dist --commit "$(git rev-parse HEAD)")
+          if [[ "$ARCFORGE_SIGN_MACOS" == true ]]; then
+            options+=(--sign-macos)
+          fi
+          cargo xtask verify-release "${options[@]}"

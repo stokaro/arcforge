@@ -616,7 +616,7 @@ impl ArchiveWorkspace {
             // Scenes 74 and 81 report the request the shell was given.
             #[cfg(feature = "native-capture")]
             {
-                self.capture_password_request = Some(request.clone());
+                self.capture_unlock_prompt_request = Some(request.clone());
             }
             let offered_remember = request.remember.is_some();
             let future = present(request, AlertParent::of(parent));

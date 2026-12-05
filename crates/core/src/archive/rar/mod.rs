@@ -404,7 +404,7 @@ fn locate(
         // As before #423: after a RAR 1.3 signature at the start, rars still
         // looks for a later RAR 1.5 or RAR 5 one, which takes precedence.
         let archive = parse_at(file, 0, read, options, progress)
-            .map_err(|error| header_password_error(file, 0, &error, read))?;
+            .map_err(|error| map_header_error(file, 0, &error, read))?;
         return Ok(Some((archive, 0)));
     }
     after_program(file, read, options, (limits, cancel), progress)
@@ -482,7 +482,7 @@ fn after_program(
                         ErrorKind::Cancelled | ErrorKind::ResourceLimit
                     ) =>
             {
-                return Err(header_password_error(file, start as u64, &error, read));
+                return Err(map_header_error(file, start as u64, &error, read));
             }
             Err(_) => {}
         }
@@ -556,7 +556,7 @@ impl RarProvider {
         let (archive, start) = match start {
             Some(start) => {
                 let archive = parse_at(&file, start, &read, options, progress)
-                    .map_err(|error| header_password_error(&file, start, &error, &read))?;
+                    .map_err(|error| map_header_error(&file, start, &error, &read))?;
                 if start != 0 && archive.sfx_offset() != 0 {
                     return Err(ArchiveError::InvalidArchive(
                         "the RAR archive does not start where it was written".into(),
@@ -909,9 +909,9 @@ fn rar5_header_check_value(file: &File, start: u64, read: &AtomicU64) -> Option<
 /// The ArcForge error for a failure to read the headers at `start`: a
 /// wrong password says whether RAR 5's check value refused it, or only the
 /// decrypted headers' checksum did, which damage would also cause.
-/// The error for headers that did not decode; reading the check value adds
-/// to `read`.
-fn header_password_error(
+/// Only diagnostic metadata is returned, never password bytes. Reading
+/// the check value adds to `read`.
+fn map_header_error(
     file: &File,
     start: u64,
     error: &rars::Error,
@@ -2253,7 +2253,7 @@ impl ArchiveSession for RarSession {
                 options,
                 &OpenProgressSink::default(),
             )
-            .map_err(|error| header_password_error(&file, self.start, &error, &AtomicU64::new(0)))?
+            .map_err(|error| map_header_error(&file, self.start, &error, &AtomicU64::new(0)))?
             .members()
             .collect(),
         };

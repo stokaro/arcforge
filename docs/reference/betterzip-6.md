@@ -630,11 +630,13 @@ labels. [Inspector captures](../../screenshots/inspector-property-layout/README.
 [GNOME boxed lists](https://developer.gnome.org/hig/patterns/containers/boxed-lists.html)
 
 When a narrow card can no longer fit a property label and a typical value
-side by side, it places the label above the value. The narrower margins
-leave room for both to wrap. The File tab accounts for the taller card
-when sizing a prepared preview and keeps the existing preview floor. The
-ordinary Inspector retains its aligned, single-line rows.
+side by side, it places the label above the value. The stacked card reduces
+its side margins as needed to fit whole label words. Values wrap to the
+available width. The File tab accounts for the taller card when sizing a
+prepared preview and keeps the existing preview floor. The ordinary
+Inspector retains its aligned, single-line rows.
 [Compact Inspector captures](../../screenshots/compact-inspector-properties/README.md) ·
+[Whole-word caption captures](../../screenshots/compact-inspector-property-labels/README.md) ·
 [Windows responsive layout](https://learn.microsoft.com/en-us/windows/apps/design/layout/responsive-design)
 
 **Compact archive overview.** Archive info and Archive metadata use the
@@ -753,6 +755,11 @@ arranged pane edges with the workspace positions. A settled divider avoids a
 position write while the other pane moves. The native replay checks both edges
 when the window itself changes width.
 [Native geometry replay](../../screenshots/sidebar-resize/README.md#appkit-divider-geometry-during-drag-and-window-resize)
+
+The root Metal surface stays in the AppKit transaction across pane
+motion. Hosted replays measure the archive and native pane edges in the
+same composed frames and verify focus in Settings and detached Preview.
+[Persistent Metal replay](../../screenshots/macos-transactional-workspace/persistent-metal/README.md)
 
 The Windows and Linux dividers collapse when pulled below their minimum.
 Pulling the same held divider back past that threshold reopens the pane and

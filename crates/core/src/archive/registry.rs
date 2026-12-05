@@ -819,7 +819,14 @@ impl ProviderRegistry {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<ArchiveSnapshot, ArchiveError> {
-        self.open_with_password(path, policy, limits, cancel, None)
+        self.open_with_progress(
+            path,
+            policy,
+            limits,
+            cancel,
+            None,
+            &OpenProgressSink::default(),
+        )
     }
 
     /// Open `path` with the password the user gave for it. The snapshot's

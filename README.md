@@ -103,7 +103,7 @@ The epic defines the format-by-format capability matrix, implementation phases, 
 
 The [CI workflow](.github/workflows/ci.yml) builds, tests, and packages each target on a native runner. This matrix describes configured coverage; successful jobs are the evidence for a specific commit. A target triple alone does not provide cross-compilation SDKs or linkers. FreeBSD core/CLI support is secondary; browser/WASM support is a later portability option.
 
-Development bundles are unsigned and are not production installers. A version tag runs the same checks and prepares a **draft** GitHub release; it does not automatically publish a release. Signing, notarization, installer integration, and upgrade tests remain product work.
+Ordinary development bundles are unsigned and are not production installers. A version tag additionally signs and notarizes both macOS bundles and prepares a **draft** GitHub release; it does not automatically publish a release. Windows and Linux bundles remain unsigned. Installer integration and upgrade tests remain product work. See the [macOS signing procedure](docs/release.md#macos-developer-id-signing) for credentials and non-publishing validation runs.
 
 ## Implementation approach
 

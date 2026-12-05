@@ -387,27 +387,6 @@ mod windows_alerts {
     }
 }
 
-#[cfg(target_os = "macos")]
-#[derive(Default)]
-struct PanePresentation {
-    widths: Option<[f64; 2]>,
-    changed_frame: Option<u64>,
-    in_motion: bool,
-}
-
-#[cfg(target_os = "macos")]
-impl PanePresentation {
-    fn layout(&mut self, frame: u64, widths: [f64; 2], divider_drag: bool) -> bool {
-        let changed = self.widths.replace(widths) != Some(widths);
-        if changed {
-            self.changed_frame = Some(frame);
-        }
-        // Egui may lay out a frame twice before presenting either pass.
-        self.in_motion = self.changed_frame == Some(frame) || (self.in_motion && divider_drag);
-        changed
-    }
-}
-
 /// The host owns the native adapter for the same lifetime as the desktop app.
 /// Native controls and the workspace share the same command model.
 #[derive(Default)]
@@ -426,8 +405,6 @@ pub(crate) struct NativeShell {
     // The native panel closes before its URL is released during teardown.
     #[cfg(target_os = "macos")]
     quick_look_image: Option<std::sync::Arc<arcforge_ui_egui::QuickLookImage>>,
-    #[cfg(target_os = "macos")]
-    pane_presentation: PanePresentation,
     /// An AppKit menu opened on a button press; its tracking takes the
     /// button's release, so winit never reports it.
     #[cfg(target_os = "macos")]
@@ -851,11 +828,6 @@ impl NativeShell {
         workspace.set_windows_menu_bar_attached(!self.desktop_menu_entries.is_empty());
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) fn pane_layout_in_motion(&self) -> bool {
-        self.pane_presentation.in_motion
-    }
-
     /// Jobs and the portable content may have changed capabilities this frame.
     pub(crate) fn after_frame(
         &mut self,
@@ -938,14 +910,6 @@ impl NativeShell {
                 let pane_widths = workspace
                     .native_side_pane_widths()
                     .map(|width| f64::from(width * zoom));
-                if self.pane_presentation.layout(
-                    context.cumulative_frame_nr(),
-                    pane_widths,
-                    workspace.native_divider_drag_active(context),
-                ) {
-                    // Give the renderer a settled frame to release the transaction.
-                    context.request_repaint();
-                }
                 shell.update(
                     &native_state(state, zoom, context.text_edit_focused()),
                     pane_widths,
@@ -1769,23 +1733,6 @@ pub(crate) fn native_options(
         },
         ..Default::default()
     }
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn the_pane_transaction_lasts_through_layout_repasses_and_the_owned_drag() {
-    let mut presentation = PanePresentation::default();
-    assert!(presentation.layout(1, [220.0, 330.0], false));
-    assert!(!presentation.layout(1, [220.0, 330.0], false));
-    assert!(presentation.in_motion);
-    assert!(!presentation.layout(2, [220.0, 330.0], false));
-    assert!(!presentation.in_motion);
-
-    assert!(presentation.layout(3, [180.0, 330.0], true));
-    assert!(!presentation.layout(4, [180.0, 330.0], true));
-    assert!(presentation.in_motion);
-    assert!(!presentation.layout(5, [180.0, 330.0], false));
-    assert!(!presentation.in_motion);
 }
 
 #[cfg(all(test, target_os = "macos"))]

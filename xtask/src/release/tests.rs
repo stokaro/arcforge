@@ -217,6 +217,18 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
         ..Options::default()
     };
     verify_release(&root, &options)?;
+    let signed = Options {
+        directory: Some(dist.clone()),
+        commit: Some(COMMIT.to_owned()),
+        sign_macos: true,
+        ..Options::default()
+    };
+    assert!(
+        verify_release(&root, &signed)
+            .unwrap_err()
+            .to_string()
+            .contains("requires Developer ID")
+    );
     let target = &manifest.targets[0];
     let evidence_path = dist.join(target.evidence_filename());
     let original = fs::read(&evidence_path)?;
@@ -494,6 +506,34 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     validate_smoke_output(16, &serde_json::to_vec(&payload)?)?;
     payload["data"]["preview"]["text"] = json!("unexpected input bytes");
     assert!(validate_smoke_output(16, &serde_json::to_vec(&payload)?).is_err());
+    Ok(())
+}
+
+#[test]
+fn signed_macos_inventory_allows_only_the_complete_signature_additions() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    fixture_root(&root)?;
+    let target = manifest.target("aarch64-apple-darwin")?;
+    let expected = build_info(&manifest, target, Some(COMMIT), false);
+    bundle_fixture(&root, &dist, target, &expected)?;
+    let (unpacked, _) = inspect_package(&root, &dist, target, &expected)?;
+    for relative in macos_signing::EXTRA_FILES {
+        let path = unpacked.0.join(relative);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, b"fixture")?;
+    }
+    assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_ok());
+    let unexpected = unpacked
+        .0
+        .join("ArcForge.app/Contents/_CodeSignature/unexpected");
+    fs::write(&unexpected, b"must not be allowed by a directory wildcard")?;
+    assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_err());
+    fs::remove_file(unexpected)?;
+    fs::remove_file(unpacked.0.join(macos_signing::EXTRA_FILES[2]))?;
+    assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_err());
     Ok(())
 }
 

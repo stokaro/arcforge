@@ -120,13 +120,13 @@ Filename decisions, explicit profiles and UTF-8-copy conversion use the shared c
 
 ## Development packages
 
-The packager creates **unsigned portable development bundles** containing the desktop application and CLI, with applicable license notices:
+The packager creates **unsigned portable development bundles by default**, containing the desktop application and CLI with applicable license notices. Trusted macOS release runs add `--sign-macos` for Developer ID signing and notarization:
 
 - macOS: a ZIP containing `ArcForge.app` and the headless CLI.
 - Windows: a ZIP containing the executables.
 - Linux: a `.tar.gz` containing the executables, with the GTK alert helper next to `arcforge`.
 
-Each bundle includes the repository documentation and applicable source-reuse notices, with a SHA-256 sidecar for the artifact. These bundles are for development testing. DMG, MSI/NSIS, AppImage, DEB/RPM, signing/notarization, automatic updates, and production installation/upgrade tests remain work in the epic. Development packaging must not require signing credentials.
+Each bundle includes the repository documentation and applicable source-reuse notices, with a SHA-256 sidecar for the final artifact. These bundles are for development testing. DMG, MSI/NSIS, AppImage, DEB/RPM, automatic updates, and production installation/upgrade tests remain work in the epic. Ordinary development packaging requires no signing credentials. Tag releases require signed and notarized macOS bundles; the [signing procedure](release.md#macos-developer-id-signing) explains credential setup and non-publishing validation runs.
 
 CI runs commands from the unpacked bundle and writes native evidence for its archive hash and source revision. A final job requires the complete six-target set of archives, checksums, and evidence. Tag builds verify that set before creating a draft release and compare the downloaded uploaded assets with the prepared files. See [release verification](release.md) for the commands, exact asset inventory, and limits of the evidence.
 

@@ -1704,7 +1704,7 @@ fn scene_metadata(
             value["workspace_status"] = json!(alert.status);
             value["workspace_error"] = json!(alert.error);
         }
-        ReadyScene::Password(prompt) => {
+        ReadyScene::UnlockPrompt(prompt) => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
             value["archive_name"] = json!(prompt.file_name);
