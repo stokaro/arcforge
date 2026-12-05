@@ -1,0 +1,72 @@
+param([string]$Application, [string]$Fixture, [string]$Output)
+$ErrorActionPreference = 'Stop'
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Use an isolated hosted desktop.' }
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$settings = Join-Path $Output 'settings'
+New-Item -ItemType Directory -Force $settings | Out-Null
+Set-Content (Join-Path $settings 'settings.json') '{"appearance":"light","favorites_visible":false,"window":{"width":1040,"height":680}}'
+$env:ARCFORGE_PORTABLE_HOME = $settings
+$before = (Get-FileHash $Fixture).Hash
+$app = Start-Process $Application -ArgumentList ('"' + $Fixture + '"') -PassThru
+$title = [IO.Path]::GetFileName($Fixture) + ' - ArcForge'
+
+function Wait-For($description, [scriptblock]$condition) {
+    $deadline = (Get-Date).AddSeconds(18)
+    do {
+        $result = & $condition
+        if ($result) { return $result }
+        Start-Sleep -Milliseconds 100
+    } while ((Get-Date) -lt $deadline)
+    throw "Timed out waiting for $description"
+}
+function Query-Name($root, [string]$name) {
+    $condition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::NameProperty, $name)
+    return $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+}
+function Desktop-Keys([string]$keys) {
+    [Windows.Forms.SendKeys]::SendWait($keys)
+    Start-Sleep -Milliseconds 90
+}
+try {
+    $window = Wait-For 'archive window' {
+        $app.Refresh()
+        if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq $title) { $app.MainWindowHandle }
+    }
+    $shell = New-Object -ComObject WScript.Shell
+    if (-not $shell.AppActivate($app.Id)) { throw 'Could not activate ArcForge' }
+    $root = [Windows.Automation.AutomationElement]::FromHandle($window)
+    $null = Wait-For 'Guide.txt' { Query-Name $root 'Guide.txt' }
+    if (Query-Name $root 'Search Files') { throw 'Files is expected to start hidden' }
+    & "$PSScriptRoot/capture_windows_workspace.ps1" -AppProcessId $app.Id -Title $title `
+        -IntegratedTitleBar -Output (Join-Path $Output '01-hidden.png')
+
+    Desktop-Keys '^f'
+    Desktop-Keys 'g'
+    $null = Wait-For 'archive filter' { $null -eq (Query-Name $root 'Notes.txt') }
+    Desktop-Keys '^+f'
+    Desktop-Keys 'needle'
+    $field = Wait-For 'Files field' { Query-Name $root 'Search Files' }
+    $pattern = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+    if ($pattern.Current.Value -ne 'needle' -or -not $field.Current.HasKeyboardFocus) {
+        throw "Files search did not get the typed query (value: $($pattern.Current.Value))"
+    }
+    if ((-not (Query-Name $root 'Guide.txt')) -or (Query-Name $root 'Notes.txt')) {
+        throw 'The archive filter changed.'
+    }
+    & "$PSScriptRoot/capture_windows_workspace.ps1" -AppProcessId $app.Id -Title $title `
+        -IntegratedTitleBar -Output (Join-Path $Output '02-focused.png')
+    if ((Get-FileHash $Fixture).Hash -ne $before) { throw 'Fixture changed.' }
+    @{
+        status = 'passed'
+        product_commit = $env:ARCFORGE_PROBE_SOURCE
+        architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+        platform = [Environment]::OSVersion.VersionString
+        query = $pattern.Current.Value
+    } | ConvertTo-Json | Set-Content (Join-Path $Output 'replay.json')
+} finally {
+    if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+}

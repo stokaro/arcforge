@@ -1,0 +1,84 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+import pyatspi
+
+application, fixture, output, source = sys.argv[1:]
+out = Path(output)
+out.mkdir()
+settings = out / "settings"
+settings.mkdir()
+(settings / "settings.json").write_text(json.dumps({
+    "appearance": "light",
+    "favorites_visible": False,
+    "window": {"width": 1180, "height": 690},
+}))
+env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings)}
+env.pop("DISPLAY", None)
+desktop = pyatspi.Registry.getDesktop(0)
+
+
+def walk(node, depth=0):
+    yield node
+    if depth < 12:
+        for index in range(min(node.childCount, 200)):
+            try:
+                child = node.getChildAtIndex(index)
+                if child is not None:
+                    yield from walk(child, depth + 1)
+            except (RuntimeError, LookupError):
+                continue
+
+
+def search(root, title):
+    return next((node for node in walk(root) if node.name == title), None)
+
+
+def wait(description, predicate):
+    until = time.monotonic() + 15
+    while time.monotonic() < until:
+        if result := predicate():
+            return result
+        time.sleep(0.10)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+def keys(*names):
+    subprocess.run(["xdotool", "key", "--clearmodifiers", *names], check=True)
+
+
+def capture(name):
+    subprocess.run(["import", "-window", "root", str(out / name)], check=True, timeout=8)
+
+
+with (out / "app.log").open("w") as log:
+    app = subprocess.Popen([application, fixture], env=env, stdout=log, stderr=log)
+    try:
+        root = wait("ArcForge Wayland accessibility", lambda: search(desktop, "ArcForge"))
+        wait("Guide.txt", lambda: search(root, "Guide.txt"))
+        assert search(root, "Search Files") is None
+        capture("01-hidden.png")
+        keys("ctrl+f")
+        keys("g")
+        wait("the archive filter", lambda: search(root, "Notes.txt") is None)
+        keys("ctrl+shift+f")
+        keys("n", "e", "e", "d", "l", "e")
+        field = wait("focused Files filter", lambda: search(root, "Search Files"))
+        wait("typed Files filter text", lambda: field.queryText().getText(0, -1) == "needle")
+        assert field.getState().contains(pyatspi.STATE_FOCUSED)
+        assert search(root, "Guide.txt") and search(root, "Notes.txt") is None
+        capture("02-focused.png")
+        (out / "replay.json").write_text(json.dumps({
+            "status": "passed", "product_commit": source, "desktop": "GNOME Wayland",
+            "query": "needle",
+        }, indent=2))
+    except BaseException:
+        capture("failure.png")
+        raise
+    finally:
+        app.terminate()
+        app.wait(timeout=10)
