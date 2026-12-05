@@ -579,6 +579,13 @@ labels. [Inspector captures](../../screenshots/inspector-property-layout/README.
 [Windows content layout](https://learn.microsoft.com/en-us/windows/uwp/design/basics/content-basics) ·
 [GNOME boxed lists](https://developer.gnome.org/hig/patterns/containers/boxed-lists.html)
 
+When a narrow card can no longer fit a property label and a typical value
+side by side, it places the label above the value. The narrower margins
+leave room for both to wrap. The File tab accounts for the taller card
+when sizing a prepared preview and keeps the existing preview floor. The
+ordinary Inspector retains its aligned, single-line rows.
+[Windows responsive layout](https://learn.microsoft.com/en-us/windows/apps/design/layout/responsive-design)
+
 **File tab height (#435).** For a file with a preview, the File tab gives the
 preview up to half of the height below the filename. When the rest cannot hold
 the card and the closed Filename and archive metadata header, the property
