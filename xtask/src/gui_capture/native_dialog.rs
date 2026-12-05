@@ -41,19 +41,20 @@ fn capture_checked(
     let wait_for_expiry = scene == "50-save-review";
     let open_agenda = scene == "52-add-picker";
     let stage_changes = scene == "53-add-picked-review";
+    // Scene 56's save panel is captured and canceled; the review it returns
+    // to opens Compression Options in the application before scene 57.
     let creation_action = match scene {
-        "55-new-archive-review" => Some(("CompressionOptions", "Compression Options…")),
-        "56-new-archive-compression" => Some(("Store", "Store")),
-        "57-new-archive-compatibility" => Some(("Automatic", "Automatic")),
-        "58-new-archive-destination" | "59-new-archive-error" => {
+        "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
             Some(("ChooseDestination", "Choose Destination…"))
         }
-        "66-new-stream-format" => Some(("StreamXz", "XZ")),
+        "57-new-archive-method" => Some(("Store", "Store")),
+        "66-new-stream-default-level" => Some(("StreamOtherLevels", "Other Levels…")),
         "67-new-stream-level" => Some(("StreamLevel0", "Level 0")),
         "68-new-stream-review" => Some(("ChooseStreamDestination", "Choose Destination…")),
         "72-new-rar-solid" => Some(("RarSolid", "Solid")),
         _ => None,
-    };
+    }
+    .map(|(action, label)| (action, super::os_case(std::env::consts::OS, label)));
     let buttons = alert_buttons(observed);
     let role = if password {
         "password-prompt"
@@ -131,7 +132,7 @@ fn capture_checked(
         } else {
             "--stage-changes"
         });
-    } else if let Some((action, _)) = creation_action {
+    } else if let Some((action, _)) = &creation_action {
         command
             .arg(if cfg!(windows) {
                 "-CreationAction"
@@ -178,7 +179,7 @@ fn capture_checked(
     {
         return Err("the observer did not invoke the expected native Add control".into());
     }
-    if let Some((_, label)) = creation_action {
+    if let Some((_, label)) = &creation_action {
         let platform = if cfg!(windows) { "TaskDialog" } else { "GTK" };
         if report["cancellation"]["method"] != format!("{platform} {label}") {
             return Err(
@@ -219,7 +220,10 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     if !(alert
         || matches!(
             scene,
-            "14-listing-save-panel" | "26-filename-conversion-save-panel" | "52-add-picker"
+            "14-listing-save-panel"
+                | "26-filename-conversion-save-panel"
+                | "52-add-picker"
+                | "56-new-archive-format"
         ))
         || value["theme"] != super::expected_theme(scene)
         || !matches!(std::env::consts::OS, "windows" | "linux")
@@ -249,6 +253,8 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
         super::validate_add_state(value, scene)?;
     } else if scene == "26-filename-conversion-save-panel" {
         validate_filename_workflow(value, scene)?;
+    } else if scene == "56-new-archive-format" {
+        super::validate_new_archive_panel(value)?;
     } else {
         validate_listing_state(value, false)?;
     }
@@ -697,7 +703,7 @@ mod tests {
         }
         assert!(
             include_str!("../../../scripts/capture_windows_dialog.ps1")
-                .contains("'RarSolid' { 'Not Solid|Solid|Cancel', 'Solid' }")
+                .contains("'RarSolid' { 'Not solid|Solid|Cancel', 'Solid' }")
         );
         assert!(
             include_str!("../../../scripts/capture_linux_dialog.py").contains(
