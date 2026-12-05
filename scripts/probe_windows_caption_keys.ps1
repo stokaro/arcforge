@@ -11,6 +11,12 @@ using System.Threading;
 public static class ProbeKeys {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter,
+        int x, int y, int width, int height, uint flags);
+    public static bool PlaceForCapture(IntPtr window) {
+        const uint NoSize = 1, NoZOrder = 4, NoActivate = 16;
+        return SetWindowPos(window, IntPtr.Zero, 42, 64, 0, 0, NoSize | NoZOrder | NoActivate);
+    }
     [DllImport("user32.dll")] static extern uint MapVirtualKey(uint key, uint mapType);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     static void Key(byte key, uint flags) {
@@ -112,10 +118,13 @@ function Replay([string]$state) {
         if ($state -eq 'archive-open' -and -not (Query-Name $root 'Archive info')) {
             throw 'The archive-level Inspector did not survive popup dismissal.'
         }
+        $result.focus_after_escape = 'owned workspace'
+        # Windows offsets the second fresh window. Keep the original size
+        # and place it fully on the 1024 x 768 desktop for the screenshot.
+        if (-not [ProbeKeys]::PlaceForCapture($window)) { throw 'Could not position the restored workspace.' }
         $workspace = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File "$PSScriptRoot/capture_windows_workspace.ps1" -AppProcessId $app.Id -Title $title -IntegratedTitleBar -Output (Join-Path $scene '03-workspace.png')
         if ($LASTEXITCODE -ne 0) { throw 'Could not capture the restored workspace.' }
         $workspace | Set-Content (Join-Path $scene 'workspace.json')
-        $result.focus_after_escape = 'owned workspace'
         $result.status = 'passed'
     } catch {
         $result.reason = $_.Exception.Message
