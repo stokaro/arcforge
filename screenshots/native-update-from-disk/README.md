@@ -15,8 +15,9 @@ ZIP. An independent ZIP reader checks the saved CRCs and the full bytes of
 removed and the root-level `Keep.txt` remains outside the sync scope.
 
 The fixture, fixed input times and independent ZIP assertions are in the
-pinned replay. This section covers the three choices above. The additional
-**Update folder** and **Freshen folder** choices are visible in the menu.
+pinned replay. This section covers the three choices above. The
+[folder-mode replay](folder-modes/README.md) covers **Update Folder** and
+**Freshen Folder** from the File menu and the archive row menu.
 [Wayland replay source](https://github.com/stokaro/arcforge/blob/811aaebd3722b8b12af38b5143dd94edeca3cf5d/scripts/check_wayland_update_from_disk.py)
 
 ## GNOME Shell Wayland
@@ -40,9 +41,10 @@ The product was built from clean main `b656e24629f853205332f1048d9534da6a19b67d`
 
 The menu leaves the selected scope visible, and the modal review keeps the
 archive workspace behind it. The staged rows have change markers and withhold
-their compression ratios until saved. The staged folder still displays `0%`
-and `0 bytes` compressed even though the new payloads have not been packed.
-That display gap is separate from the verified contents of the saved archive.
+their compression ratios until saved. In this baseline, the staged folder
+displays `0%` and `0 bytes` compressed before the new payloads are packed.
+The [pending compression fix](https://github.com/stokaro/arcforge/pull/519)
+landed separately with its own desktop replay.
 
 ## Windows 11
 
