@@ -614,6 +614,14 @@ labels. [Inspector captures](../../screenshots/inspector-property-layout/README.
 [Windows content layout](https://learn.microsoft.com/en-us/windows/uwp/design/basics/content-basics) ·
 [GNOME boxed lists](https://developer.gnome.org/hig/patterns/containers/boxed-lists.html)
 
+When a narrow card can no longer fit a property label and a typical value
+side by side, it places the label above the value. The narrower margins
+leave room for both to wrap. The File tab accounts for the taller card
+when sizing a prepared preview and keeps the existing preview floor. The
+ordinary Inspector retains its aligned, single-line rows.
+[Compact Inspector captures](../../screenshots/compact-inspector-properties/README.md) ·
+[Windows responsive layout](https://learn.microsoft.com/en-us/windows/apps/design/layout/responsive-design)
+
 **Compact archive overview.** Archive info and Archive metadata use the
 standard heading size when the whole heading fits. A narrow pane uses the
 platform's smaller section size and wraps between words. A pane too narrow
