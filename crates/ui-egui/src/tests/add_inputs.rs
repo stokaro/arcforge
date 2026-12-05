@@ -243,7 +243,7 @@ fn pending_disk_files_hide_packed_totals_until_saved() {
     assert_eq!(document.totals.known_size(), Some(24));
     assert_eq!(document.totals.known_packed(), None, "archive packed size");
     for (name, packed) in [("Root/", None), ("Root/Nested/", None), ("Other/", Some(5))] {
-        let folder = document.folders.binary_search(&name.to_owned()).unwrap();
+        let folder = document.folders.binary_search(name).unwrap();
         let totals = document.folder_totals[folder];
         let row = ViewRow {
             entry: None,

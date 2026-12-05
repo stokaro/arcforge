@@ -1,0 +1,197 @@
+{
+  "product_commit": "97d99b0b151c46abb32781ee804873717e344b9c",
+  "desktops": {
+    "windows-11-arm64": {
+      "replay": "https://github.com/stokaro/arcforge/actions/runs/47500610858",
+      "modes": {
+        "update": {
+          "cancel_restored_focus": true,
+          "original_zip_unchanged": true,
+          "undo_redo": true,
+          "crc_and_contents_verified": [
+            "Keep.txt",
+            "Scope/DiskSource/Archive-only.txt",
+            "Scope/DiskSource/Keep-newer.txt",
+            "Scope/DiskSource/Match.txt",
+            "Scope/DiskSource/New.txt"
+          ],
+          "native_review_excerpt": {
+            "file_menu": [
+              "Archive folder · Scope",
+              "1 added, 1 replaced, 2 kept, 0 removed, 0 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 00:00:00 UTC · Disk read-only flag is clear · Clears the read-only flag",
+              "Add · Scope/DiskSource/New.txt · Modification time 2025-01-16 00:00:00 UTC · Disk read-only flag is clear · ZIP mode 0644"
+            ],
+            "row_menu": [
+              "Archive folder · Scope",
+              "1 added, 1 replaced, 2 kept, 0 removed, 0 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 00:00:00 UTC · Disk read-only flag is clear · Clears the read-only flag",
+              "Add · Scope/DiskSource/New.txt · Modification time 2025-01-16 00:00:00 UTC · Disk read-only flag is clear · ZIP mode 0644"
+            ]
+          }
+        },
+        "freshen": {
+          "cancel_restored_focus": true,
+          "original_zip_unchanged": true,
+          "undo_redo": true,
+          "crc_and_contents_verified": [
+            "Keep.txt",
+            "Scope/DiskSource/Archive-only.txt",
+            "Scope/DiskSource/Keep-newer.txt",
+            "Scope/DiskSource/Match.txt"
+          ],
+          "native_review_excerpt": {
+            "file_menu": [
+              "Archive folder · Scope",
+              "0 added, 1 replaced, 2 kept, 0 removed, 1 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 00:00:00 UTC · Disk read-only flag is clear · Clears the read-only flag",
+              "Skip · Scope/DiskSource/New.txt · is not in the archive, and Freshen only replaces"
+            ],
+            "row_menu": [
+              "Archive folder · Scope",
+              "0 added, 1 replaced, 2 kept, 0 removed, 1 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 00:00:00 UTC · Disk read-only flag is clear · Clears the read-only flag",
+              "Skip · Scope/DiskSource/New.txt · is not in the archive, and Freshen only replaces"
+            ]
+          }
+        }
+      }
+    },
+    "gnome-wayland": {
+      "replay": "https://github.com/stokaro/arcforge/actions/runs/47499241600",
+      "modes": {
+        "update": {
+          "cancel_restored_focus": true,
+          "original_zip_unchanged": true,
+          "undo_redo": true,
+          "crc_and_contents_verified": [
+            "Keep.txt",
+            "Scope/DiskSource/Archive-only.txt",
+            "Scope/DiskSource/Keep-newer.txt",
+            "Scope/DiskSource/Match.txt",
+            "Scope/DiskSource/New.txt"
+          ],
+          "native_review_excerpt": {
+            "file_menu": [
+              "Archive folder · Scope",
+              "1 added, 1 replaced, 2 kept, 0 removed, 0 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 04:00:00 UTC · Disk mode 0644 · Stored mode 0644",
+              "Add · Scope/DiskSource/New.txt · Modification time 2025-01-16 04:00:00 UTC · Keep disk mode 0644"
+            ],
+            "row_menu": [
+              "Archive folder · Scope",
+              "1 added, 1 replaced, 2 kept, 0 removed, 0 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 04:00:00 UTC · Disk mode 0644 · Stored mode 0644",
+              "Add · Scope/DiskSource/New.txt · Modification time 2025-01-16 04:00:00 UTC · Keep disk mode 0644"
+            ]
+          }
+        },
+        "freshen": {
+          "cancel_restored_focus": true,
+          "original_zip_unchanged": true,
+          "undo_redo": true,
+          "crc_and_contents_verified": [
+            "Keep.txt",
+            "Scope/DiskSource/Archive-only.txt",
+            "Scope/DiskSource/Keep-newer.txt",
+            "Scope/DiskSource/Match.txt"
+          ],
+          "native_review_excerpt": {
+            "file_menu": [
+              "Archive folder · Scope",
+              "0 added, 1 replaced, 2 kept, 0 removed, 1 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 04:00:00 UTC · Disk mode 0644 · Stored mode 0644",
+              "Skip · Scope/DiskSource/New.txt · is not in the archive, and Freshen only replaces"
+            ],
+            "row_menu": [
+              "Archive folder · Scope",
+              "0 added, 1 replaced, 2 kept, 0 removed, 1 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 04:00:00 UTC · Disk mode 0644 · Stored mode 0644",
+              "Skip · Scope/DiskSource/New.txt · is not in the archive, and Freshen only replaces"
+            ]
+          }
+        }
+      }
+    },
+    "plasma-wayland": {
+      "replay": "https://github.com/stokaro/arcforge/tree/dbe37606be6233b2702e32e85742639c797fd1b5",
+      "modes": {
+        "update": {
+          "cancel_restored_focus": true,
+          "original_zip_unchanged": true,
+          "undo_redo": true,
+          "crc_and_contents_verified": [
+            "Keep.txt",
+            "Scope/DiskSource/Archive-only.txt",
+            "Scope/DiskSource/Keep-newer.txt",
+            "Scope/DiskSource/Match.txt",
+            "Scope/DiskSource/New.txt"
+          ],
+          "native_review_excerpt": {
+            "file_menu": [
+              "Archive folder · Scope",
+              "1 added, 1 replaced, 2 kept, 0 removed, 0 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 04:00:00 UTC · Disk mode 0666 · Stored mode 0666",
+              "Add · Scope/DiskSource/New.txt · Modification time 2025-01-16 04:00:00 UTC · Keep disk mode 0666"
+            ],
+            "row_menu": [
+              "Archive folder · Scope",
+              "1 added, 1 replaced, 2 kept, 0 removed, 0 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 04:00:00 UTC · Disk mode 0666 · Stored mode 0666",
+              "Add · Scope/DiskSource/New.txt · Modification time 2025-01-16 04:00:00 UTC · Keep disk mode 0666"
+            ]
+          }
+        },
+        "freshen": {
+          "cancel_restored_focus": true,
+          "original_zip_unchanged": true,
+          "undo_redo": true,
+          "crc_and_contents_verified": [
+            "Keep.txt",
+            "Scope/DiskSource/Archive-only.txt",
+            "Scope/DiskSource/Keep-newer.txt",
+            "Scope/DiskSource/Match.txt"
+          ],
+          "native_review_excerpt": {
+            "file_menu": [
+              "Archive folder · Scope",
+              "0 added, 1 replaced, 2 kept, 0 removed, 1 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 04:00:00 UTC · Disk mode 0666 · Stored mode 0666",
+              "Skip · Scope/DiskSource/New.txt · is not in the archive, and Freshen only replaces"
+            ],
+            "row_menu": [
+              "Archive folder · Scope",
+              "0 added, 1 replaced, 2 kept, 0 removed, 1 skipped.",
+              "Keep folder · Scope/DiskSource/",
+              "Keep · Scope/DiskSource/Keep-newer.txt · the archive's copy is as new or newer",
+              "Replace · Scope/DiskSource/Match.txt · Modification time 2025-01-16 04:00:00 UTC · Disk mode 0666 · Stored mode 0666",
+              "Skip · Scope/DiskSource/New.txt · is not in the archive, and Freshen only replaces"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
