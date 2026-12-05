@@ -740,6 +740,11 @@ position write while the other pane moves. The native replay checks both edges
 when the window itself changes width.
 [Native geometry replay](../../screenshots/sidebar-resize/README.md#appkit-divider-geometry-during-drag-and-window-resize)
 
+The root Metal surface stays in the AppKit transaction across pane
+motion. Hosted replays measure the archive and native pane edges in the
+same composed frames and verify focus in Settings and detached Preview.
+[Persistent Metal replay](../../screenshots/macos-transactional-workspace/persistent-metal/README.md)
+
 The Windows and Linux dividers collapse when pulled below their minimum.
 Pulling the same held divider back past that threshold reopens the pane and
 resumes resizing. Files and Inspector use 160 and 280 logical-point minimums,
