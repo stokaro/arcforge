@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE: 4f1d309d9a4a9a1dfb6867d8559e6e1498b8d288
+  SOURCE: c51cf253eb1e48fa846a8b7c9431f2aba0c31129
   FIXTURE_SHA256: eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e
 
 jobs:
@@ -61,16 +61,12 @@ jobs:
           python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
           printf '%s  %s\n' "$FIXTURE_SHA256" "$RUNNER_TEMP/workspace-demo.zip" | sha256sum -c
           bash scripts/probe_gnome_workspace_475.sh "$WORKSPACE_APP" "$RUNNER_TEMP/workspace-demo.zip" "$output" "$SOURCE"
-      - name: Trace File reopening in the Linux ARM64 regression
-        if: always() && steps.build.outcome == 'success'
-        run: |
-          python3 scripts/trace_compact_menu_test.py product
-          cd product
-          cargo test --locked -p arcforge-ui-egui --lib compact_application_file_menu_reaches_settings_with_mouse_and_keyboard -- --nocapture
-      - name: Verify View focus restoration on Linux ARM64
+      - name: Verify File reopening and View focus restoration on Linux ARM64
         if: always() && steps.build.outcome == 'success'
         working-directory: product
-        run: cargo test --locked -p arcforge-ui-egui --lib clicking_show_toolbar_after_alt_v_preserves_archive_search_focus
+        run: |
+          cargo test --locked -p arcforge-ui-egui --lib compact_application_
+          cargo test --locked -p arcforge-ui-egui --lib clicking_show_toolbar_after_alt_v_preserves_archive_search_focus
       - name: Upload the original composed frames and checks
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
