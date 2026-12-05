@@ -1086,9 +1086,34 @@ Linux offers only simple choices, so accessory controls would split the flow
 three ways. One flow of native alerts keeps the three platforms alike and
 lets the capture scenes check the same labels everywhere.
 
+**One suffix rule (#549):** the macOS Format pop-up, the Windows type list's
+event sink, the GTK helper and ArcForge's check of the answer each had their
+own way of changing the suffix, and they disagreed: the pop-up and the check
+kept `notes.txt.tar.gz` for a gzip file, so a gzip stream was written under
+a compressed TAR's name, and Windows could double the TAR part. One rule in
+`crates/save-name` now serves all of them: the longest known suffix is
+replaced, the input's own name keeps its suffix before a stream's and stays
+the stem when the type changes, and a suffix the dialog already swapped
+gives the same name.
+
+**A typed suffix of another type (#549):** the type chosen in the panel
+decides, and a suffix typed by hand that names another type is replaced
+without a question. We looked for a native way to ask. With
+`allowedContentTypes` set, NSSavePanel asks whether to use the typed or the
+standard extension, but it compares the last path extension with a content
+type's, and no system content type has `.tar.gz` as its suffix. Its answer
+also changes only the name, not the Format pop-up, so the name and the
+reported type could disagree. `IFileSaveDialog` and the portal
+have no such question, and an alert of ArcForge's own would add a question
+no platform asks. The rule is documented in the ZIP guide instead, and the
+status line names the file written.
+
 Open gaps: the Windows and Linux observers do not read back the selected file
-type; the captured image shows it. Scenes 55 to 59, 66 to 68, 72, 73, 89, 90
-and the new 93 (RAR Options) need a CI recapture.
+type; the captured image shows it. Linux without ArcForge's GTK helper uses
+rfd's chooser, which does not report the chosen filter, so a gzip file of
+`Notes.tar` named `Notes.tar.gz` is written as a TAR with gzip there.
+Scenes 55 to 59, 66 to 68, 72, 73, 89, 90 and the new 93 (RAR Options) need
+a CI recapture.
 
 ### Separate Outputs as compressed files — 2026-12-05
 

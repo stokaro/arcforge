@@ -696,6 +696,33 @@ in those alerts keeps the previous type. On Windows the New Archive
 titles and buttons use sentence case, such as Choose destination…; macOS and
 GNOME use title case.
 
+The name follows one rule on every platform, when the type changes in the
+panel and again when ArcForge reads the panel's answer (#549). The longest
+known suffix that ends the name is replaced by the chosen type's: each
+offered suffix is known, and the last part of a two-part one, such as `.gz`
+of `.tar.gz`. A name without a known suffix gets the chosen one added. A
+single-file type never keeps a compressed TAR's suffix, so
+`notes.txt.tar.gz` becomes `notes.txt.gz` as a gzip file, with one
+exception: the input's own name, so a gzip file of `Notes.tar` is
+`Notes.tar.gz`. When the type changes in the panel, a name made of the
+input's name and a known suffix keeps the input's name before the new
+suffix, so the same file as a TAR with gzip is `Notes.tar.tar.gz`; a name
+typed with the chosen suffix is kept when the panel answers. Windows may
+change the suffix itself before it reports the new type; the name comes out
+the same either way.
+
+The type chosen in the panel decides. A suffix typed by hand that names
+another type, such as `Notes.rar` with ZIP selected, is replaced by the
+chosen type's suffix (`Notes.zip`) without a question; the status line names
+the file written. On Linux, a portal that does not report the chosen filter,
+or reports one ArcForge did not offer, leaves the type to the typed suffix;
+the type selected when the panel opened applies only to a name without one.
+Without ArcForge's GTK helper, Linux falls back to rfd's chooser, which does
+not report the chosen filter either. There the type is read from the suffix,
+the longest first, so one file named `Notes.tar` saved with the gzip file
+filter is written as a TAR with gzip named `Notes.tar.gz`; the portal and
+the helper report the filter and write the gzip file.
+
 No New Archive alert has more than three buttons besides Cancel (#502). The
 first alert offers Add Files…, Add Folders… and Review Contents…. The review
 asks one question and offers Choose Destination… (the default), Add More
