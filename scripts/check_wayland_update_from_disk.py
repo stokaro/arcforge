@@ -183,7 +183,7 @@ def run(application, output, source, mode):
                     # Breeze uses a directory dialog whose editable location is
                     # above OK. Its file dialog's Alt+N is a different control.
                     confirm = wait('Breeze folder picker OK', lambda: menu_location(
-                        output, 'ok', (1000, 650, 200, 150)))
+                        output, 'ok', (1098, 749, 36, 28)))
                     click((confirm[0] - 184, confirm[1] - 38))
                     keys('ctrl+a')
                     xdotool('type', '--clearmodifiers', '--delay', '12', str(path))

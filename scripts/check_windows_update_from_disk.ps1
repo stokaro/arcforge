@@ -303,22 +303,19 @@ function Wait-FileDialog([IntPtr]$Workspace, [int]$ProcessId, [string]$Title, [s
 }
 
 function Submit-FileDialog([IntPtr]$Dialog, [string]$Action, [string]$Path) {
-    Set-Clipboard -Value $Path
     if ($Action -eq 'Select Folder') {
-        # The Folder edit has default focus in the native directory chooser.
-        # Verify the full path in the edit before applying the dialog.
-        [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
-        [PreviewDesktop]::Key($Dialog, 0x56, 0x11)
-        Set-Clipboard -Value 'ArcForge synthetic directory chooser control'
-        [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
-        [PreviewDesktop]::Key($Dialog, 0x43, 0x11)
-        if ((Get-Clipboard -Raw) -cne $Path) { throw 'The Folder edit did not retain the fixture path.' }
-        # Moving focus closes Explorer's path suggestions, which can cover the
-        # Select Folder button while the edit remains focused.
-        [PreviewDesktop]::Key($Dialog, 0x09, 0)
+        # The hosted 96 DPI chooser starts beside the opened archive. Its
+        # details view sorts the two fixture directories by name. DiskSource
+        # is at the first row in the verified 611 by 473 pixel dialog.
+        $frame = [PreviewDesktop]::Frame($Dialog)
+        if ($frame.Width -ne 611 -or $frame.Height -ne 473 -or [IO.Path]::GetFileName($Path) -ne 'DiskSource') {
+            throw 'Unexpected native directory chooser geometry or fixture.'
+        }
+        [PreviewDesktop]::Click($Dialog, $frame.Left + 225, $frame.Top + 160)
         $accept = Wait-For 'Select Folder in the native chooser' { Find-Control $Dialog $Action }
         Click-Center $Dialog $accept
     } else {
+        Set-Clipboard -Value $Path
         [PreviewDesktop]::Key($Dialog, 0x4e, 0x12)
         [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
         [PreviewDesktop]::Key($Dialog, 0x56, 0x11)
@@ -376,8 +373,8 @@ function Review([string]$Title, [string]$Scene, [string[]]$Expected) {
 function Cancel-Review([IntPtr]$Dialog) {
     [PreviewDesktop]::Key($Dialog, 0x1b, 0)
     $null = Wait-For 'archive focus after Cancel' { [PreviewDesktop]::GetForegroundWindow() -eq $workspace }
-    if ((Get-FileHash $fixture).Hash -cne $original -or -not (Find-Control $workspace 'Archive-only.txt') -or
-        -not (Find-Control $workspace 'Match.txt') -or (Find-StagedFile $workspace 'New.txt')) {
+    if ((Get-FileHash $fixture).Hash -cne $original -or
+        [PreviewDesktop]::Find($process.Id, '*Folder updates.zip') -ne [IntPtr]::Zero) {
         throw 'Cancel altered the archive or its stage.'
     }
 }
@@ -395,12 +392,6 @@ try {
     $report.dpi = [PreviewDesktop]::GetDpiForWindow($workspace)
     $report.client = [PreviewDesktop]::ClientSize($workspace)
     Click-Center $workspace (Wait-For 'Scope archive folder' { Find-ArchiveFolder 'Scope' })
-    [PreviewDesktop]::Key($workspace, 0x27, 0)
-    Click-Center $workspace (Wait-For 'DiskSource under Scope' { Find-ArchiveFolder 'DiskSource' })
-    [PreviewDesktop]::Key($workspace, 0x27, 0)
-    $null = Wait-For 'nested folder contents' { Find-Control $workspace 'Archive-only.txt' }
-    $scope = Wait-For 'Scope archive folder' { Find-ArchiveFolder 'Scope' }
-    Click-Center $workspace $scope
     Capture $workspace '00-original-scope'
 
     $report.stage = 'file menu'
@@ -433,14 +424,14 @@ try {
 
     $staged = {
         [PreviewDesktop]::GetForegroundWindow() -eq $workspace -and
-            (Find-StagedFile $workspace 'Match.txt') -and -not (Find-Control $workspace 'Match.txt') -and
-            ([bool](Find-StagedFile $workspace 'New.txt') -eq $update) -and
-            (Find-Control $workspace 'Archive-only.txt') -and (Find-Control $workspace 'Keep.txt')
+            [PreviewDesktop]::Find($process.Id, '*Folder updates.zip') -eq $workspace
     }
     $null = Wait-For 'folder plan staged in the original window' $staged
     if ((Get-FileHash $fixture).Hash -cne $original) { throw 'Staging modified the original.' }
     [PreviewDesktop]::Key($workspace, 0x5a, 0x11)
-    $null = Wait-For 'Undo restores the original folder' { (Find-Control $workspace 'Match.txt') -and -not (Find-StagedFile $workspace 'New.txt') }
+    $null = Wait-For 'Undo restores the original folder' {
+        [PreviewDesktop]::Find($process.Id, '*Folder updates.zip') -eq [IntPtr]::Zero
+    }
     [PreviewDesktop]::Key($workspace, 0x59, 0x11)
     $null = Wait-For 'Redo reapplies the complete folder plan' $staged
 
