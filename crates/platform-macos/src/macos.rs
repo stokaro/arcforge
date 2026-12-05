@@ -356,6 +356,8 @@ enum Action {
     RepairArchive,
     RebuildVolumes,
     FilesSearch,
+    PreviousPane,
+    NextPane,
 }
 
 impl Action {
@@ -444,6 +446,8 @@ impl Action {
             80 => Self::RepairArchive,
             81 => Self::RebuildVolumes,
             82 => Self::FilesSearch,
+            83 => Self::PreviousPane,
+            84 => Self::NextPane,
             _ => return None,
         })
     }
@@ -498,6 +502,7 @@ impl Action {
             Self::FoldersFirst => state.can_change_folder_order,
             Self::Search => state.can_search,
             Self::FilesSearch => state.can_search_files,
+            Self::PreviousPane | Self::NextPane => state.can_cycle_panes,
             // The Rust dispatcher may have a text editor focused even when an
             // archive selection is unavailable; it owns that distinction.
             Self::SelectAll => true,
@@ -594,6 +599,8 @@ impl Action {
             Self::Inspector => Command::ToggleInspector,
             Self::Search => Command::FocusSearch,
             Self::FilesSearch => Command::FocusFilesSearch,
+            Self::PreviousPane => Command::FocusPreviousPane,
+            Self::NextPane => Command::FocusNextPane,
             Self::SelectAll => Command::SelectAll,
             Self::Cut => Command::Cut,
             Self::Copy => Command::Copy,
@@ -1085,13 +1092,15 @@ impl ShellTarget {
 
     fn action_enabled(&self, action: Action, state: &State) -> bool {
         action.enabled(state)
-            && (!matches!(action, Action::FilesSearch)
-                || self
-                    .ivars()
-                    .split_view
-                    .get()
-                    .and_then(|view| view.window())
-                    .is_some_and(|window| window.isKeyWindow() && window.attachedSheet().is_none()))
+            && (!matches!(
+                action,
+                Action::FilesSearch | Action::PreviousPane | Action::NextPane
+            ) || self
+                .ivars()
+                .split_view
+                .get()
+                .and_then(|view| view.window())
+                .is_some_and(|window| window.isKeyWindow() && window.attachedSheet().is_none()))
     }
 
     fn perform(&self, action: Action) {
@@ -1728,6 +1737,16 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Show Sidebar", "b", Action::Favorites);
     target.add_menu_item(&view, "Show Inspector", "i", Action::Inspector);
+    for (title, key, action) in [
+        ("Focus Previous Pane", "\u{f702}", Action::PreviousPane),
+        ("Focus Next Pane", "\u{f703}", Action::NextPane),
+    ] {
+        target
+            .add_menu_item(&view, title, key, action)
+            .setKeyEquivalentModifierMask(
+                NSEventModifierFlags::Command | NSEventModifierFlags::Option,
+            );
+    }
     // Finder and the Open panel toggle hidden files with Shift-Command-
     // Period; a menu item makes the shortcut discoverable.
     let hidden = target.add_menu_item(&view, "Show Hidden Files", ".", Action::HiddenFiles);
@@ -3044,6 +3063,16 @@ impl NativeShell {
             && !self.files_search.isHidden()
             && self.window.makeFirstResponder(Some(&self.files_search))
             && self.files_search.currentEditor().is_some()
+    }
+
+    pub fn files_search_focused(&self) -> bool {
+        self.files_search.currentEditor().is_some()
+    }
+
+    pub fn focus_workspace_view(&self) {
+        if self.window.isKeyWindow() && self.window.attachedSheet().is_none() {
+            self.window.makeFirstResponder(Some(&self.render_view));
+        }
     }
 
     /// Begin typing in the toolbar's search field. Find brings back a

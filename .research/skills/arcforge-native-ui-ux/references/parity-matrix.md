@@ -115,6 +115,14 @@ the next row. Both used the light appearance at 96 DPI. Preview resizing,
 Narrator speech, and nondefault DPI remain open.
 [Windows detached Preview replays](../../../../screenshots/windows-detached-preview/README.md)
 
+## Supplemental workspace keyboard focus
+
+The #146 pane focus commands are available in View and on the keyboard.
+The native replays on macOS 26, Windows Server 2025 x64, GNOME Shell
+Wayland, and Plasma Wayland verify forward and reverse focus, typing into Files, archive
+selection after returning, and moving focus from the View menu.
+[Workspace pane focus replays](../../../../screenshots/workspace-pane-focus/README.md)
+
 ## Keep acceptance auditable
 
 Record gaps against [#334](https://github.com/stokaro/arcforge/issues/334) or the listed implementation owner. Link evidence for the actual desktop and relevant revision before changing I, G or U to V. Keep the known gaps in [#186](https://github.com/stokaro/arcforge/issues/186) and [#210](https://github.com/stokaro/arcforge/issues/210) open until their own native scenarios pass. Use [#180](https://github.com/stokaro/arcforge/issues/180) for native input and reuse the cross-platform [capture harness](../../../../docs/native-captures.md).
