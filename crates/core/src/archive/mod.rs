@@ -339,11 +339,14 @@ impl ArchiveSnapshot {
     /// The bytes the archive takes: every volume of a set, the parts of a
     /// split or the private copy joined from them, the private copy of an
     /// archive inside another one ([`Self::layer_len`]), or else the file it
-    /// was opened from. 0 when none of them can be measured.
+    /// was opened from. 0 when none of them can be measured. A set's
+    /// volumes count as the provider measured them: a split ZIP is read as
+    /// one disk whose rewritten directory can be longer than the files'.
     pub fn archive_bytes(&self) -> u64 {
-        let layer = self.layer_len().unwrap_or(0);
-        let session = self.session.source_length().unwrap_or(0);
-        layer.max(session)
+        self.session
+            .source_length()
+            .or_else(|| self.layer_len())
+            .unwrap_or(0)
     }
 
     /// Fail with `SourceChanged` when a private copy this snapshot reads,

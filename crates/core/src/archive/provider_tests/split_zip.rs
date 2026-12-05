@@ -1240,3 +1240,69 @@ fn a_set_whose_directory_passes_64_mib_opens_from_each_of_its_files() {
         other => panic!("{:?}", other.map(|snapshot| snapshot.entries.len())),
     }
 }
+
+/// A set whose first file is a sparse 4.4 GB places the second entry at
+/// 4,399,999,996 of the bytes read as one disk, past what a ZIP field of
+/// 32 bits holds: the rewritten record gives its offset in a ZIP64 field
+/// and ZIP64 end records follow. It lists, previews, tests and extracts
+/// from each of its files.
+#[cfg(unix)]
+#[test]
+fn an_entry_past_4_gib_of_the_set_reads_through_a_zip64_offset() {
+    let file = TempArchive::new(b"");
+    let folder = &file.directory;
+    let a = (b"a.txt".as_slice(), b"alpha alpha\n".repeat(3));
+    let b = (b"b.txt".as_slice(), b"bravo\n".repeat(4));
+    let first_length: u64 = 4_400_000_000;
+    let mut first = b"PK\x07\x08".to_vec();
+    first.extend(local_header(a.0, &a.1));
+    first.extend_from_slice(&a.1);
+    fs::write(folder.join("Big.z01"), &first).unwrap();
+    File::options()
+        .write(true)
+        .open(folder.join("Big.z01"))
+        .unwrap()
+        .set_len(first_length)
+        .unwrap();
+    let mut second = local_header(b.0, &b.1);
+    second.extend_from_slice(&b.1);
+    fs::write(folder.join("Big.z02"), &second).unwrap();
+    let mut directory = central_record(a.0, &a.1, 0, 4);
+    directory.extend(central_record(b.0, &b.1, 1, 0));
+    let mut last = directory.clone();
+    push32(&mut last, 0x0605_4b50);
+    push16(&mut last, 2);
+    push16(&mut last, 2);
+    push16(&mut last, 2);
+    push16(&mut last, 2);
+    push32(&mut last, u32_len(&directory));
+    push32(&mut last, 0);
+    push16(&mut last, 0);
+    fs::write(folder.join("Big.zip"), last).unwrap();
+    let total = first_length + second.len() as u64 + directory.len() as u64 + 22;
+    for part in ["Big.z01", "Big.z02", "Big.zip"] {
+        let snapshot = open_with_limits(&folder.join(part), &ArchiveLimits::user_started())
+            .unwrap_or_else(|error| panic!("{part}: {error:?}"));
+        assert_eq!(snapshot.capabilities().format.id, "zip64", "{part}");
+        assert_eq!(snapshot.archive_bytes(), total, "{part}");
+        assert_eq!(snapshot.entries.len(), 2, "{part}");
+        assert_eq!(
+            entry(&snapshot, "b.txt").local_header_offset,
+            first_length - 4,
+            "{part}"
+        );
+        assert_eq!(preview(&snapshot, 0).bytes, a.1, "{part}");
+        assert_eq!(preview(&snapshot, 1).bytes, b.1, "{part}");
+        let report = test_all(&snapshot).unwrap();
+        assert_eq!(
+            (report.damaged, report.unverified),
+            (0, 0),
+            "{part}: {report:?}"
+        );
+        let out = folder.join("out");
+        let extracted = extract_all(&snapshot, &out).unwrap();
+        assert_eq!(extracted.status, ExtractionStatus::Completed, "{part}");
+        assert_eq!(fs::read(out.join("a.txt")).unwrap(), a.1, "{part}");
+        assert_eq!(fs::read(out.join("b.txt")).unwrap(), b.1, "{part}");
+    }
+}
