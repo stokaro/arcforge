@@ -1,16 +1,15 @@
-name: GNOME Shell compact application File menu replay
+name: GNOME Shell compact empty workspace replay
 
 on:
   push:
-    branches: [probe/gnome-compact-file-menu]
+    branches: [probe/gnome-compact-empty-workspace]
 
 permissions:
   actions: read
   contents: read
 
 env:
-  SOURCE: fb610674985ec55a3deda7a4f62015df62f58b69
-  FIXTURE_SHA256: eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e
+  SOURCE: a8dd26e48ca9f614e9dfbf52628647eef97f7fc3
 
 jobs:
   gnome-shell:
@@ -52,19 +51,17 @@ jobs:
             '{source_commit:$source, source_dirty:false, profile:"debug", binary_sha256:$digest}' \
             > "$output/build-info.json"
           printf 'WORKSPACE_APP=%s/target/debug/arcforge\n' "$PWD" >> "$GITHUB_ENV"
-      - name: Scroll and invoke the compact File menu on GNOME Wayland
+      - name: Measure and capture the compact startup actions on GNOME Wayland
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           output="$RUNNER_TEMP/gnome-workspace"
-          python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
-          printf '%s  %s\n' "$FIXTURE_SHA256" "$RUNNER_TEMP/workspace-demo.zip" | sha256sum -c
-          bash scripts/probe_gnome_workspace_475.sh "$WORKSPACE_APP" "$RUNNER_TEMP/workspace-demo.zip" "$output" "$SOURCE"
+          bash scripts/probe_gnome_workspace_475.sh "$WORKSPACE_APP" "$output" "$SOURCE"
       - name: Upload the original composed frames and checks
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: compact-gnome-shell-file-menu
+          name: compact-gnome-shell-empty-workspace
           path: |
             ${{ runner.temp }}/gnome-workspace/**/*.png
             ${{ runner.temp }}/gnome-workspace/**/replay.json

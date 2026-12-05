@@ -2,12 +2,11 @@
 set -euo pipefail
 
 app=$1
-fixture=$2
-output=$3
-source=$4
+output=$2
+source=$3
 root=$(cd "$(dirname "$0")/.." && pwd)
 
-if [[ ${5:-} != inner ]]; then
+if [[ ${4:-} != inner ]]; then
     export DISPLAY=:86 XDG_SESSION_TYPE=wayland LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1
     export XDG_RUNTIME_DIR="$output/runtime" XDG_CONFIG_HOME="$output/config"
     export XDG_DATA_HOME="$output/data" XDG_CACHE_HOME="$output/cache"
@@ -32,7 +31,7 @@ EOF
     xvfb=$!
     trap 'kill "$xvfb" 2>/dev/null || true' EXIT
     timeout 15 bash -c 'until xdotool getdisplaygeometry >/dev/null 2>&1; do sleep .15; done'
-    dbus-run-session -- bash "$0" "$app" "$fixture" "$output" "$source" inner
+    dbus-run-session -- bash "$0" "$app" "$output" "$source" inner
     exit
 fi
 
@@ -60,7 +59,7 @@ for appearance in light dark; do
     scheme=default
     if [[ $appearance == dark ]]; then scheme=prefer-dark; fi
     gsettings set org.gnome.desktop.interface color-scheme "$scheme"
-    /usr/bin/python3 -B "$root/scripts/probe_gnome_compact_file_menu.py" \
-        "$app" "$fixture" "$output/$appearance" "$source" "$appearance" || result=1
+    /usr/bin/python3 -B "$root/scripts/probe_gnome_compact_empty_workspace.py" \
+        "$app" "$output/$appearance" "$source" "$appearance" || result=1
 done
 exit "$result"
