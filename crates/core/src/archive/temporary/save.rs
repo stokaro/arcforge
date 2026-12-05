@@ -540,6 +540,9 @@ impl Settled {
 pub(super) enum Finding {
     Settled(Settled),
     Kept(FoundSave),
+    /// The archive's folder cannot be opened now, as on a drive that is not
+    /// connected: the record is kept, by this name, for a later scan.
+    Absent(String),
 }
 
 /// Look at what the save recorded as `record` in the session folder `dir`
@@ -587,6 +590,12 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
     };
     if !stage_name(&saved.stage) {
         return settled(None, false);
+    }
+    // A folder that cannot be opened is not a stage that is gone: the drive
+    // may be disconnected, and the checked archive may be the only copy of
+    // the user's edits.
+    if Dir::open_ambient_dir(folder, ambient_authority()).is_err() {
+        return Ok(Finding::Absent(record.to_owned()));
     }
     let stage = StageRef {
         folder: folder.to_path_buf(),

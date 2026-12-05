@@ -359,6 +359,7 @@ fn examine(
     let mut copies = Vec::new();
     let mut saves = Vec::new();
     let mut settled = Vec::new();
+    let mut absent = Vec::new();
     let mut work_folders = 0;
     for (index, entry) in entries.enumerate() {
         if index >= limits.entries || copies.len() + saves.len() >= limits.copies || expired() {
@@ -378,6 +379,9 @@ fn examine(
             match save::examine(&dir, name, limits) {
                 Ok(Finding::Kept(found)) => saves.push(found),
                 Ok(Finding::Settled(save)) => settled.push(save),
+                // Kept for a later scan; the rest of the session is
+                // examined and offered as usual.
+                Ok(Finding::Absent(record)) => absent.push(record),
                 Err(()) => return Examined::Unexamined,
             }
             continue;
@@ -428,7 +432,7 @@ fn examine(
         saves,
         work_folders,
         settled,
-        kept_records: Vec::new(),
+        kept_records: absent,
         entries: limits.entries,
     }))
 }

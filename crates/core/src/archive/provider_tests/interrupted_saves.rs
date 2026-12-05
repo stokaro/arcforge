@@ -583,6 +583,43 @@ fn a_save_that_could_not_publish_is_offered_after_a_normal_exit() {
 }
 
 #[test]
+fn a_save_whose_folder_is_missing_at_startup_is_kept_until_it_returns() {
+    let place = Place::new();
+    let target = place.archives().join("report.zip");
+    create(&place.inputs(), &target, zip()).unwrap();
+    let original = fs::read(&target).unwrap();
+    let snapshot = open_path(&target);
+    let (removed, expected) = without_noise(&snapshot);
+    assert!(interrupted(&place.root(), Step::Verified, || {
+        save(&snapshot, &removed, SaveTarget::ReplaceSource)
+    }));
+    drop(snapshot);
+
+    // The archive's folder is gone, as on a drive that is not connected:
+    // the save is neither offered nor forgotten, and the scan is complete.
+    let unplugged = place.0.join("unplugged");
+    fs::rename(place.archives(), &unplugged).unwrap();
+    for _ in 0..2 {
+        let (_session, scan) = next_start(&place.root());
+        assert!(scan.sessions.is_empty(), "{scan:?}");
+        assert!(!scan.incomplete, "{scan:?}");
+    }
+
+    // Back again, its checked archive is offered and recovered.
+    fs::rename(&unplugged, place.archives()).unwrap();
+    let (_session, mut scan) = next_start(&place.root());
+    let session = scan.sessions.pop().expect("the checked save is offered");
+    assert_eq!(session.saves.len(), 1, "{session:?}");
+    let recovered = session.recover_into(&place.rescued());
+    let [moved] = recovered.moved.as_slice() else {
+        panic!("{recovered:?}");
+    };
+    assert_eq!(entry_names(&open_path(moved)), expected);
+    assert!(stages(&place.archives()).is_empty());
+    assert_eq!(fs::read(&target).unwrap(), original);
+}
+
+#[test]
 fn a_recovered_save_never_replaces_a_file_where_it_goes() {
     let place = Place::new();
     let target = place.archives().join("report.zip");
