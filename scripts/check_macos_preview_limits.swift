@@ -109,7 +109,7 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
 func click(_ control: AXUIElement, in window: CGRect) throws {
     try require(foreground(), "ArcForge lost foreground focus before clicking")
     guard let rect = bounds(control), window.contains(rect) else {
-        throw Failure("Load Full Preview has no visible bounds in the archive window")
+        throw Failure("The control has no visible bounds in the archive window")
     }
     for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: kind,
@@ -217,7 +217,12 @@ do {
     report["workspace_points"] = [frame.width, frame.height]
 
     func detached(_ label: String) throws -> AXUIElement {
-        try key(49)
+        let control = try awaitState("The native Open Preview Window button was not available") {
+            descendants(workspace).first {
+                attribute($0, "AXIdentifier") as? String == "ArcForge.InspectorPreview"
+            }
+        }
+        try click(control, in: frame)
         return try awaitState("The detached Preview did not receive focus for " + label) {
             guard let child = element(app, "AXFocusedWindow"), !CFEqual(child, workspace),
                   (attribute(child, "AXTitle") as? String) == "\(label) — Preview" else { return nil }
@@ -271,7 +276,12 @@ do {
     try closeDetached("Over 25 MiB.txt")
 
     stage = "PDF Inspector"
-    try key(125)
+    let pdfRow = try awaitState("The PDF archive row was not exposed") {
+        ["AXRow", "AXCell", "AXStaticText"].lazy.compactMap {
+            find(workspace, role: $0, label: "Preview pages.pdf")
+        }.first
+    }
+    try click(pdfRow, in: frame)
     let inline = try capturePage("04-inspector-pdf-first", frame: frame, color: firstColor)
     try scroll(inline)
     _ = try capturePage("05-inspector-pdf-fourth", frame: frame, color: fourthColor)
@@ -288,7 +298,12 @@ do {
     try closeDetached("Preview pages.pdf")
 
     stage = "over the explicit size limit"
-    try key(125)
+    let tooLargeRow = try awaitState("The over-limit archive row was not exposed") {
+        ["AXRow", "AXCell", "AXStaticText"].lazy.compactMap {
+            find(workspace, role: $0, label: "Too large.bin")
+        }.first
+    }
+    try click(tooLargeRow, in: frame)
     _ = try awaitState("The over-limit entry did not explain why it could not render") {
         text(workspace, "This file is too large to preview.")
     }
