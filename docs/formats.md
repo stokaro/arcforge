@@ -292,7 +292,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 
 ### gzip stream (`gzip`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -322,7 +322,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### zlib stream (`zlib`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -352,7 +352,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### bzip2 stream (`bzip2`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -382,7 +382,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### XZ stream (`xz`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -412,7 +412,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### LZMA (.lzma) stream (`lzma-alone`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -442,7 +442,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### Zstandard stream (`zstd`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -472,7 +472,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### Brotli stream (`brotli`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -502,7 +502,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### LZIP stream (`lzip`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -532,7 +532,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### Unix compress (.Z) stream (`compress`)
 
-Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |

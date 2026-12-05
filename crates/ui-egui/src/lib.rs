@@ -2197,7 +2197,10 @@ impl ArchiveWorkspace {
                     )
                 }
                 NativePickerPurpose::CreateDestination { separate: true } => {
-                    "Choose Folder for New ZIP Archives".into()
+                    self.new_archive.as_ref().map_or_else(
+                        || "Choose Folder for New ZIP Archives".into(),
+                        new_archive::NewArchive::folder_panel_title,
+                    )
                 }
                 NativePickerPurpose::Add(ref target) => match (target.mode, target.folder_picker) {
                     (UpdateMode::AddReplace, false) => "Add Files",

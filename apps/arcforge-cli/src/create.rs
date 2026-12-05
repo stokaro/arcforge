@@ -13,8 +13,8 @@ use arcforge_core::archive::sevenz::{
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
-    CreateCompression, CreateFormat, CreateOptions, CreatePhase, CreateProgress, InputLimits,
-    NewArchiveEncryption, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
+    BatchOutput, CreateCompression, CreateFormat, CreateOptions, CreatePhase, CreateProgress,
+    InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
     ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation, create_archive_batch,
     create_archive_encrypted, escape_display, plan_create_batch, plan_new_archive_inputs,
 };
@@ -22,8 +22,7 @@ use arcforge_core::archive::{
 use super::password::{self, PasswordSource};
 use super::{
     Output, STREAM_LIMIT_OPTIONS, ZIP_WRITE_LIMITS, archive_error, json_output, plan_rows,
-    plan_text, set_stream_limit, sets_zip_limits, usage_error, write_metadata_policy,
-    zip_write_profile,
+    set_stream_limit, sets_zip_limits, usage_error, write_metadata_policy, zip_write_profile,
 };
 
 struct Request {
@@ -320,24 +319,45 @@ fn warnings(options: &CreateOptions) -> Vec<&'static str> {
     }
 }
 
+/// One ZIP, or with a stream `--format` one compressed file, for each
+/// selected input (#379).
 fn separate(request: &Request, directory: &Path) -> Output {
     let input_limits = InputLimits::from(&request.limits);
     let cancel = super::interrupt::cancellation();
-    let plan = match plan_create_batch(&request.sources, &input_limits, &cancel) {
+    let output = match BatchOutput::of(&request.options.format) {
+        Ok(output) => output,
+        Err(error) => return archive_error(error, request.json),
+    };
+    let plan = match plan_create_batch(&request.sources, output, &input_limits, &cancel) {
         Ok(plan) => plan,
         Err(error) => return archive_error(error, request.json),
     };
+    // A stream stores no time or permissions, so its plan leaves out what
+    // each input's would become in a ZIP record, as for one stream.
+    let zip = output == BatchOutput::Zip;
     if request.dry_run {
         let blocked =
             check_create_batch(&plan, directory, &request.options, &request.limits, &cancel).err();
         if request.json {
+            let mut plan_json = serde_json::to_value(&plan).unwrap_or_default();
+            if !zip {
+                let items = plan_json["archives"]
+                    .as_array_mut()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|planned| planned["inputs"]["items"].as_array_mut())
+                    .flatten();
+                for item in items.filter_map(|item| item.as_object_mut()) {
+                    item.remove("metadata");
+                }
+            }
             return json_output(&serde_json::json!({
                 "kind": "create-batch-plan",
                 "data": {
                     "directory": directory.to_string_lossy(),
                     "options": request.options,
                     "blocked": blocked,
-                    "plan": plan,
+                    "plan": plan_json,
                 },
             }));
         }
@@ -350,11 +370,20 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 }
                 None => text.push_str("No archive for this input.\n"),
             }
-            text.push_str(&plan_text(
+            text.push_str(&plan_rows(
                 planned.inputs.preview(),
                 &planned.summary,
                 false,
+                zip,
             ));
+        }
+        if let CreateFormat::Stream(options) = request.options.format {
+            let _ = writeln!(
+                text,
+                "Each file on its own as {} level {}, without a ZIP. A folder cannot be one.",
+                options.format.name(),
+                options.level
+            );
         }
         write_metadata_policy(&mut text, Some(plan.metadata_policy));
         if let Some(error) = blocked {
@@ -362,14 +391,20 @@ fn separate(request: &Request, directory: &Path) -> Output {
         }
         return Output { code: 0, text };
     }
-    match create_archive_batch(
+    let progress = super::work_progress::WorkLine::new(match output {
+        BatchOutput::Zip => "Creating the archives",
+        BatchOutput::Stream(_) => "Compressing the files",
+    });
+    let created = create_archive_batch(
         &plan,
         directory,
         &request.options,
         &request.limits,
         &cancel,
-        &mut |_| {},
-    ) {
+        &mut |sample| report_creation(progress.sink(), sample.current),
+    );
+    drop(progress);
+    match created {
         Ok(batch) if request.json => {
             json_output(&serde_json::json!({"kind": "create-batch", "data": batch}))
         }
@@ -581,7 +616,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 );
             }
             if matches!(output, Some(Destination::Separate(_))) {
-                return Err("--separate-into writes ZIPs only".into());
+                return Err(SEPARATE_FORMATS.into());
             }
             let level = match level {
                 None => SEVENZ_DEFAULT_LEVEL,
@@ -599,7 +634,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 );
             }
             if matches!(output, Some(Destination::Separate(_))) {
-                return Err("--separate-into writes ZIPs only".into());
+                return Err(SEPARATE_FORMATS.into());
             }
             let level = match level {
                 None if smallest => RAR_SMALLEST_LEVEL,
@@ -640,9 +675,6 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
             if stored.is_some() || size {
                 return Err("--compression and --size apply to ZIP only".into());
             }
-            if matches!(output, Some(Destination::Separate(_))) {
-                return Err("--separate-into writes ZIPs only; a stream holds one file".into());
-            }
             let levels = stream.levels().unwrap_or(0..=0);
             let level = level.unwrap_or_else(|| stream.default_level().unwrap_or(0));
             if !levels.contains(&level) {
@@ -669,7 +701,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 );
             }
             if matches!(output, Some(Destination::Separate(_))) {
-                return Err("--separate-into writes ZIPs only".into());
+                return Err(SEPARATE_FORMATS.into());
             }
             let compression = match compression {
                 None if level.is_some() => {
@@ -725,6 +757,9 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         encrypt_names,
     })
 }
+
+const SEPARATE_FORMATS: &str =
+    "--separate-into writes a ZIP, or with a stream --format a compressed file, for each input";
 
 enum Requested {
     Zip,

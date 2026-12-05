@@ -909,9 +909,11 @@ impl Session {
                     Scene::ChangedCopyQuestion | Scene::RecoveryAlert => AlertAnswer::Button(1),
                     // No Recovery Record, Cancel, 3%…; No Recovery Volumes,
                     // Cancel…; Compression…, Cancel, Password…, More
-                    // Options…; Rebuild, Cancel, Rebuild into Folder…: Cancel
-                    // goes back to the review or writes nothing.
+                    // Options…; Rebuild, Cancel, Rebuild into Folder…; Use
+                    // Eligible Items…, Cancel, Add More Inputs…, Options…:
+                    // Cancel goes back to the review or writes nothing.
                     Scene::NewRarOptions
+                    | Scene::SeparateStreamsReview
                     | Scene::NewRarRecoveryRecord
                     | Scene::NewRarRecoveryVolumes
                     | Scene::RebuildVolumesCheck => AlertAnswer::Button(1),

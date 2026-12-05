@@ -65,6 +65,8 @@ Usage: arcforge-cli <command> [arguments]
   create FILE --output FILE --format FORMAT [--level N]
                              Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
                              Brotli or lzip stream
+  create FILE... --separate-into DIR --format FORMAT [--level N]
+                             Compress each selected file into a stream of its own
   create [PATH...] --output 7Z --format 7z [--level N]
   create [PATH...] --output TAR --format tar|tar.gz|tar.xz|... [--tar-format ustar|pax|gnu]
          [--level N]         Create a TAR (PAX by default), raw or compressed
