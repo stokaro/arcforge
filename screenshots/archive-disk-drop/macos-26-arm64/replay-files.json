@@ -1,0 +1,11 @@
+{
+  "actions" : [
+    "click-opens-incoming"
+  ],
+  "architecture" : "ARM64",
+  "platform" : "Version 26.7.2 (Build 25G332)",
+  "product_commit" : "2fcf2778871573a009bb92037d380d1912909788",
+  "region" : "files",
+  "scale" : 1,
+  "status" : "passed"
+}

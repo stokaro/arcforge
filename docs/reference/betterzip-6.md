@@ -527,6 +527,17 @@ The current arrangement, first derived from the BetterZip main-window image, is 
 
 Use shared styling tokens and native scale factors. Evaluate real text, long paths, non-ASCII names, smaller windows, and light/dark appearances. Keep archive search distinct from Favorites filtering. Treat fake folder counts, disabled controls that look enabled, and progress without a running job as quality defects.
 
+### Open or add a dropped archive
+
+An archive dropped on the workspace can mean switching documents or adding a
+single file to the archive already open. One native question identifies both
+archives and offers **Open Archive**, **Add to Archive**, and **Cancel**. The
+open document's save prompt and the Add input review remain available through
+their respective choices. Use the existing AppKit, Win32, and Linux dialog
+presenters and their platform button placement. [Apple alert guidelines](https://developer.apple.com/design/human-interface-guidelines/alerts) · [Windows Task Dialog](https://learn.microsoft.com/en-us/windows/win32/controls/task-dialogs) · [GNOME dialog guidelines](https://developer.gnome.org/hig/patterns/feedback/dialogs.html)
+
+[Desktop drop replays and screenshots](../../screenshots/archive-disk-drop/README.md)
+
 ### Archive table and Files sidebar
 
 The archive table sorts by column and keeps each folder's children together

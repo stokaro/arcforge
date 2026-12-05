@@ -1,0 +1,10 @@
+{
+  "product_commit": "2fcf2778871573a009bb92037d380d1912909788",
+  "desktop": "Openbox X11",
+  "architecture": "x86_64",
+  "status": "passed",
+  "actions": [
+    "escape-keeps-original",
+    "return-opens-incoming"
+  ]
+}

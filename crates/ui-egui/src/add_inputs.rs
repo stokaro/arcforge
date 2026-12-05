@@ -77,6 +77,15 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn add_dropped_inputs(&mut self, sources: Vec<PathBuf>, context: &egui::Context) {
+        self.plan_dropped_inputs(sources, false, context);
+    }
+
+    pub(super) fn plan_dropped_inputs(
+        &mut self,
+        sources: Vec<PathBuf>,
+        check_archive_drop: bool,
+        context: &egui::Context,
+    ) {
         if let Some(mut target) = self.add_target(UpdateMode::AddReplace, false) {
             // The drop is into the open folder. A previously selected item
             // does not change where a filesystem drag lands.
@@ -86,7 +95,7 @@ impl ArchiveWorkspace {
                 .unwrap_or_default()
                 .trim_end_matches('/')
                 .to_owned();
-            self.plan_add_inputs(target, sources, context);
+            self.plan_add_inputs(target, sources, check_archive_drop, context);
         }
     }
 
@@ -94,6 +103,7 @@ impl ArchiveWorkspace {
         &mut self,
         target: AddTarget,
         sources: Vec<PathBuf>,
+        check_archive_drop: bool,
         context: &egui::Context,
     ) {
         if sources.is_empty() || !self.can_add() {
@@ -107,6 +117,7 @@ impl ArchiveWorkspace {
                 document,
                 target,
                 sources,
+                check_archive_drop,
             },
             true,
             "Checking files and folders…",

@@ -1120,6 +1120,7 @@ pub(super) enum Task {
         document: Arc<PreparedDocument>,
         target: super::add_inputs::AddTarget,
         sources: Vec<PathBuf>,
+        check_archive_drop: bool,
     },
     ListingDetails {
         document: Arc<PreparedDocument>,
@@ -1268,6 +1269,7 @@ pub(super) enum Completed {
     /// The session took the password.
     Unlocked,
     Filenames(super::filename_review::FilenameCompleted),
+    DroppedArchive(PathBuf),
     InputsPlanned {
         plan: InputPlan,
         summary: PlanSummary,
@@ -1924,7 +1926,15 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             document,
             target,
             sources,
+            check_archive_drop,
         } => {
+            if *check_archive_drop
+                && let [path] = sources.as_slice()
+                && super::disk_drop::looks_like_archive(path, &request.cancel)
+            {
+                check_cancel(&request.cancel)?;
+                return Ok(Completed::DroppedArchive(path.clone()));
+            }
             let plan = plan_inputs(
                 &document.source,
                 document.edits.changes(),
