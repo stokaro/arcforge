@@ -1,12 +1,14 @@
 //! The common item Save dialog with a "Save as type" list (#502). The
 //! dialog's own list chooses the type; an event sink keeps the name's suffix
-//! with the chosen type. The dialog, the sink and every string they read
-//! live in `save_file`'s frame on one COM thread until the dialog closes.
+//! with the chosen type and notes the name as typed. The dialog, the sink
+//! and every string they read live in `save_file`'s frame on one COM thread
+//! until the dialog closes.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use windows_api::Win32::Foundation::{E_NOTIMPL, ERROR_CANCELLED, HWND, RPC_E_CHANGED_MODE};
 use windows_api::Win32::System::Com::{
@@ -22,7 +24,7 @@ use windows_api::Win32::UI::Shell::{
 };
 use windows_api::core::{HRESULT, PCWSTR, PWSTR, Ref, implement};
 
-use crate::save_name::name_for_type;
+use crate::save_name::{name_for_type, typed_name};
 use crate::{OwnerWindow, SaveDialog};
 
 /// COM for this thread, single-threaded as the file dialog requires and
@@ -77,8 +79,9 @@ unsafe fn take(text: PWSTR) -> Option<OsString> {
     Some(value)
 }
 
-/// The dialog's events: only a change of type does anything. The others
-/// keep the dialog's own behavior, including its overwrite question.
+/// The dialog's events: a change of type renames, and Save notes the name
+/// as typed. The others keep the dialog's own behavior, including its
+/// overwrite question.
 #[implement(IFileDialogEvents)]
 struct TypeFollower {
     extensions: Vec<String>,
@@ -86,10 +89,22 @@ struct TypeFollower {
     input: Option<String>,
     /// The type before the change, from 0.
     current: Cell<usize>,
+    /// The name field's text when the user chose Save.
+    typed: Rc<RefCell<Option<OsString>>>,
 }
 
 impl IFileDialogEvents_Impl for TypeFollower_Impl {
-    fn OnFileOk(&self, _: Ref<IFileDialog>) -> windows_api::core::Result<()> {
+    /// Note the name as typed, before the dialog adds its default suffix
+    /// to a suffix it does not know. Save always goes ahead.
+    fn OnFileOk(&self, dialog: Ref<IFileDialog>) -> windows_api::core::Result<()> {
+        if let Ok(dialog) = dialog.ok() {
+            // SAFETY: The dialog calls this on its own thread while it shows.
+            if let Ok(text) = unsafe { dialog.GetFileName() } {
+                // SAFETY: GetFileName hands back a CoTaskMemAlloc string that
+                // `take` owns from here on and frees.
+                *self.typed.borrow_mut() = unsafe { take(text) };
+            }
+        }
         Ok(())
     }
 
@@ -242,6 +257,7 @@ pub(crate) fn save_file(
         }
     }
 
+    let typed = Rc::new(RefCell::new(None));
     let events: IFileDialogEvents = TypeFollower {
         extensions: request
             .types
@@ -250,6 +266,7 @@ pub(crate) fn save_file(
             .collect(),
         input: request.input.map(str::to_owned),
         current: Cell::new(request.selected),
+        typed: Rc::clone(&typed),
     }
     .into();
     // SAFETY: The sink is alive until Unadvise below; the dialog holds its
@@ -291,5 +308,21 @@ pub(crate) fn save_file(
         .checked_sub(1)
         .filter(|index| *index < request.types.len())
         .ok_or("The Save dialog returned an unknown file type")?;
-    Ok(Some((PathBuf::from(path), index)))
+    let mut path = PathBuf::from(path);
+    // A suffix typed for another type is reported as typed, without the
+    // suffix the dialog added to it; New Archive then switches to that type.
+    let extensions: Vec<&str> = request
+        .types
+        .iter()
+        .map(|(_, extension)| *extension)
+        .collect();
+    let typed = typed.borrow_mut().take();
+    if let (Some(result), Some(typed)) = (
+        path.file_name().and_then(|name| name.to_str()),
+        typed.as_deref().and_then(|typed| typed.to_str()),
+    ) && let Some(name) = typed_name(result, typed, &extensions, request.input, index)
+    {
+        path.set_file_name(name);
+    }
+    Ok(Some((path, index)))
 }
