@@ -579,6 +579,13 @@ labels. [Inspector captures](../../screenshots/inspector-property-layout/README.
 [Windows content layout](https://learn.microsoft.com/en-us/windows/uwp/design/basics/content-basics) ·
 [GNOME boxed lists](https://developer.gnome.org/hig/patterns/containers/boxed-lists.html)
 
+**Compact archive overview.** Archive info and Archive metadata use the
+standard heading size when the whole heading fits. A narrow pane uses the
+platform's smaller section size and wraps between words. A pane too narrow
+for a whole word truncates the label and keeps the full accessible name.
+When Select All matches a single visible row, the Inspector follows that
+item and reuses an existing file preview.
+
 **File tab height (#435).** For a file with a preview, the File tab gives the
 preview up to half of the height below the filename. When the rest cannot hold
 the card and the closed Filename and archive metadata header, the property
