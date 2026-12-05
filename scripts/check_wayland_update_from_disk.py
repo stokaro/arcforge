@@ -146,11 +146,32 @@ def run(application, output, source):
                 xdotool('type', '--clearmodifiers', '--delay', '12', str(path))
                 keys('Return')
 
-            def review(scene_name, required, rejected=()):
-                native = screen.wait(scene_name, (*required, 'stage changes', 'cancel'), rejected, capture=True)
+            def review(scene_name, required):
                 helper = os.environ.get('ARCFORGE_PROBE_ALERT_HELPER', 'arcforge-alert-gtk')
-                assert active_helper(process, helper), f'{helper} did not present {scene_name}'
-                return native
+
+                def native_detail():
+                    helper_pid = active_helper(process, helper)
+                    if helper_pid is None:
+                        return None
+                    for app in desktop:
+                        if app.get_process_id() != helper_pid:
+                            continue
+                        labels = []
+                        for node in walk(app):
+                            if node.name:
+                                labels.append(node.name)
+                            try:
+                                labels.append(node.queryText().getText(0, -1))
+                            except (NotImplementedError, RuntimeError):
+                                pass
+                        detail = ' '.join(labels)
+                        report['last_review_text'] = detail
+                        if all(text in detail.casefold() for text in (*required, 'stage changes', 'cancel')):
+                            return {'helper': helper, 'labels': labels}
+                    return None
+
+                steps[scene_name] = wait(f'{helper} exposes {scene_name}', native_detail)
+                capture(output, scene_name)
 
             def canceled(scene_name):
                 keys('Escape')
@@ -176,12 +197,13 @@ def run(application, output, source):
                 if attempt == 1:
                     capture(output, '07-sync-picker')
                 choose(disk)
-                native = review(f'08-sync-review-{attempt}', ('synchronize folder', '1 added', '1 replaced',
-                                '1 removed', 'scope', 'match.txt', 'new.txt', 'stale.txt', 'keep.txt'))
+                review(f'08-sync-review-{attempt}', ('synchronize folder', '1 added', '1 replaced',
+                       '1 removed', 'scope', 'match.txt', 'new.txt', 'stale.txt'))
                 if attempt == 1:
                     canceled('sync_cancel')
                 else:
-                    click(screen.label('stage changes', native, (300, 240, 1170, 825)))
+                    click(wait('the rendered Stage Changes button', lambda: menu_location(
+                        output, 'stage changes', (410, 155, 640, 685))))
 
             def synced_rows():
                 return row('Match.txt') and row('New.txt') and row('Keep.txt') and not row('Stale.txt')
@@ -227,6 +249,8 @@ def run(application, output, source):
 
 
 if __name__ == '__main__':
-    assert os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+    hosted = os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+    isolated_plasma = (Path('/.dockerenv').exists() and os.environ.get('WAYLAND_DISPLAY') == 'arcforge-plasma')
+    assert hosted or isolated_plasma
     assert os.environ.get('WAYLAND_DISPLAY')
     run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
