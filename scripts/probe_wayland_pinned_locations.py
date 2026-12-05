@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -183,7 +184,23 @@ try:
         expect_order(root, ["Atlas"])
         assert not atlas.exists()
         screen = Observation(process, out, report)
-        screen.wait("05-unavailable", ("atlas", "location is"), capture=True)
+
+        def unavailable_status():
+            lines = screen.wait("visible pinned Atlas", ("atlas",))
+            x, y = screen.label("atlas", list(lines), (95, 140, 320, 770))
+            raster = subprocess.check_output([
+                "convert", str(screen.image), "-crop", f"124x23+{x + 25}+{y - 11}",
+                "+repage", "-resize", "300%", "png:-",
+            ], timeout=5)
+            status = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"],
+                                    input=raster, capture_output=True, check=True, timeout=6)
+            text = status.stdout.decode().strip()
+            report["observed_status"] = text
+            return "location" in text.casefold()
+
+        wait("unavailable status in the Atlas row", unavailable_status)
+        shutil.copyfile(screen.image, out / "05-unavailable.png")
+        report["frames"].append("05-unavailable.png")
         report["pinned_path_unavailable"] = True
     finally:
         moved.rename(atlas)
