@@ -217,10 +217,22 @@ function Capture([IntPtr]$Window, [string]$Name) {
     $report.stages += @{ name = $Name; pixels = @($frame.Width, $frame.Height); dpi = [PreviewDesktop]::GetDpiForWindow($Window) }
 }
 
+function Invoke-Button([IntPtr]$Window, [string]$Name) {
+    $button = Wait-For "enabled ${Name}" {
+        $control = Find-Control $Window $Name
+        if ($control -and $control.Current.IsEnabled) { $control }
+    }
+    $pattern = $null
+    if (-not $button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        throw "$Name does not expose Invoke through Windows UI Automation."
+    }
+    $pattern.Invoke()
+}
+
 function Click-Control([IntPtr]$Window, [string]$Name) {
     $rect = Wait-For "visible and enabled ${Name}" {
         $control = Find-Control $Window $Name
-        if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) {
+        if ($control) {
             $candidate = $control.Current.BoundingRectangle
             if ($candidate.Width -gt 4 -and $candidate.Height -gt 4) { $candidate }
         }
@@ -239,7 +251,7 @@ function Capture-PdfPage([IntPtr]$Window, [string]$Name, [int[]]$Color, [int]$Mi
 }
 
 function Open-Preview([string]$FileName) {
-    Click-Control $workspace 'Open Preview Window (Space)'
+    Invoke-Button $workspace 'Open Preview Window (Space)'
     return Wait-For "the separately focused ${FileName} Preview window" {
         $title = "$FileName $([char]0x2014) Preview"
         $handle = [PreviewDesktop]::Find($process.Id, $title)
@@ -313,7 +325,7 @@ try {
     }
     if (Find-Control $workspace "26214401 bytes $bullet CRC32 verified") { throw 'The large file loaded without opt-in.' }
     Capture $workspace '02-load-full-preview'
-    Click-Control $workspace 'Load Full Preview'
+    Invoke-Button $workspace 'Load Full Preview'
     $null = Wait-For 'the complete CRC32-verified preview after opt-in' { Find-Control $workspace "26214401 bytes $bullet CRC32 verified" }
     Capture $workspace '03-verified-full-preview'
 
@@ -374,5 +386,5 @@ try {
     if ($process -and -not $process.HasExited) {
         if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(3500)) { Stop-Process -Id $process.Id }
     }
-    Set-Clipboard -Value ''
+    Set-Clipboard -Value 'ArcForge synthetic Preview clipboard control'
 }
