@@ -266,19 +266,25 @@ fn with_password<'a>(
     options
 }
 
-/// Whether the archive comment's data is encrypted.
-fn comment_data_encrypted(archive: &Archive) -> bool {
-    let Archive::Rar50Plus(archive) = archive else {
-        return false;
-    };
-    archive
-        .blocks
-        .iter()
-        .take_while(|block| !matches!(block, rars::rar50::Block::File(_)))
-        .any(|block| {
-            matches!(block, rars::rar50::Block::Service(service)
-                if service.name == b"CMT" && service.encrypted)
-        })
+/// Whether the archive comment's data is encrypted. This is what the
+/// archive says, whether or not the session could read the comment: a
+/// save writes it again, so it needs the password either way.
+pub(super) fn comment_data_encrypted(archive: &Archive) -> bool {
+    match archive {
+        Archive::Rar50Plus(archive) => archive
+            .blocks
+            .iter()
+            .take_while(|block| !matches!(block, rars::rar50::Block::File(_)))
+            .any(|block| {
+                matches!(block, rars::rar50::Block::Service(service)
+                    if service.name == b"CMT" && service.encrypted)
+            }),
+        Archive::Rar15To40(archive) => archive.new_subs().any(|sub| {
+            matches!(sub.kind, rars::rar15_40::NewSubKind::ArchiveComment)
+                && sub.file.is_encrypted()
+        }),
+        _ => false,
+    }
 }
 
 impl RarSession {
@@ -571,6 +577,19 @@ impl Plan {
         }
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let password = session.save_password();
+        // A comment the session could not read without the password is kept
+        // all the same, and the save writes it again. Read it with the
+        // password, which also refuses a wrong one before anything is
+        // written when no file has a check value.
+        let kept_comment = match &session.comment {
+            None if session.facts.comment_encrypted => super::read_comment(
+                &session.archive,
+                password.as_ref().map(ArchivePassword::expose),
+                &token,
+            )
+            .map_err(|error| map_error(&error, None))?,
+            kept => kept.clone(),
+        };
         // The builder decodes every file comment into memory; check them with
         // the archive comment's limit first.
         session
@@ -721,7 +740,7 @@ impl Plan {
             });
         }
         let comment = match archive_comment {
-            None => session.comment.clone(),
+            None => kept_comment,
             Some("") => None,
             Some(comment) => Some(comment.as_bytes().to_vec()),
         };
@@ -1307,11 +1326,6 @@ pub(super) fn before_next_publish(hook: impl FnOnce() + 'static) {
     BEFORE_PUBLISH.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
-/// Check the files a save copies without decoding. When the source has a
-/// recovery record, it is checked against the record first, in one
-/// sequential read. Should the record find damage, every copied file is
-/// decoded from the source and must match its checksum: one that does not
-/// refuses the save, and the record can repair it first.
 /// The salt, iteration count and check value of a RAR 5 file's password,
 /// when its encryption record has a check value.
 fn password_check_value(file: ArchiveMemberRef<'_>) -> Option<([u8; 16], u8, [u8; 12])> {
@@ -1485,6 +1499,11 @@ fn check_save_password(
     }))
 }
 
+/// Check the files a save copies without decoding. When the source has a
+/// recovery record, it is checked against the record first, in one
+/// sequential read. Should the record find damage, every copied file is
+/// decoded from the source and must match its checksum: one that does not
+/// refuses the save, and the record can repair it first.
 fn check_copies(
     session: &RarSession,
     expected: &[Expected],

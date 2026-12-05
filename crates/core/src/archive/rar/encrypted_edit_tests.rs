@@ -451,3 +451,126 @@ fn a_rar4_password_is_checked_by_one_file_of_each_salt() {
     .unwrap();
     assert!(saved.report.retained_unverified > 0, "{:?}", saved.report);
 }
+
+/// A RAR 5 archive of two files whose comment is encrypted, which UnRAR 7.23
+/// shows only with the password; the files are encrypted too when `files`
+/// is set.
+fn encrypted_comment(path: &Path, files: bool) {
+    let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar50)
+        .comment(Some(COMMENT.as_bytes().to_vec()))
+        .archive_comment_password(Some(PASSWORD.as_bytes().to_vec()))
+        .password(files.then(|| PASSWORD.as_bytes().to_vec()));
+    for name in ["a.txt", "b.txt"] {
+        builder
+            .add_bytes(
+                name.as_bytes().to_vec(),
+                format!("the text of {name}\n").repeat(40).into_bytes(),
+                None,
+                None,
+            )
+            .unwrap();
+    }
+    builder.write_to_path(path, None).unwrap();
+}
+
+const COMMENT: &str = "The comment is only for those with the password.";
+
+/// The archive comment `path` shows with the password, and whether its data
+/// is encrypted.
+fn saved_comment(path: &Path) -> (Option<String>, bool) {
+    let archive = rars::rar50::Archive::parse_with_password(
+        &fs::read(path).unwrap(),
+        Some(PASSWORD.as_bytes()),
+    )
+    .unwrap();
+    let encrypted = archive.blocks.iter().any(|block| {
+        matches!(block, rars::rar50::Block::Service(service)
+            if service.name == b"CMT" && service.encrypted)
+    });
+    let snapshot = open_with(path, PASSWORD).unwrap();
+    let text = super::super::archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+    .comment
+    .text;
+    (text, encrypted)
+}
+
+#[test]
+fn an_encrypted_comment_behind_readable_headers_is_kept_encrypted() {
+    for files in [false, true] {
+        let scratch = Scratch::new();
+        let path = scratch.0.join("comment.rar");
+        encrypted_comment(&path, files);
+        let bytes = fs::read(&path).unwrap();
+        // Opened with the password, as the CLI does and as the desktop
+        // reopens what it saved; and opened without it, then unlocked, as
+        // the desktop opens readable headers.
+        let unlocked = super::tests::open(&path).unwrap();
+        assert_eq!(
+            unlocked.password_status(),
+            super::super::PasswordStatus::Missing,
+            "files {files}"
+        );
+        unlocked
+            .unlock(&password(PASSWORD), None, &CancellationToken::new())
+            .unwrap();
+        for (how, source) in [
+            ("opened", open_with(&path, PASSWORD).unwrap()),
+            ("unlocked", unlocked),
+        ] {
+            let renamed = Renames::from([(id(&source, "a.txt"), Arc::from("renamed.txt"))]);
+            let output = scratch.0.join(format!("{how}.rar"));
+            save(
+                &source,
+                &BTreeSet::new(),
+                &renamed,
+                SaveTarget::NewFile(&output),
+            )
+            .unwrap_or_else(|error| panic!("files {files}, {how}: {error}"));
+            assert_eq!(
+                saved_comment(&output),
+                (Some(COMMENT.to_owned()), true),
+                "files {files}, {how}"
+            );
+        }
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn a_wrong_password_for_an_encrypted_comment_writes_nothing() {
+    // Only the comment is encrypted, so no file's check value refuses the
+    // password when it is given; the save reads the comment first.
+    let scratch = Scratch::new();
+    let path = scratch.0.join("comment.rar");
+    encrypted_comment(&path, false);
+    let bytes = fs::read(&path).unwrap();
+    let source = super::tests::open(&path).unwrap();
+    source
+        .unlock(
+            &password("not the password"),
+            None,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let removed = BTreeSet::from([id(&source, "a.txt")]);
+    let output = scratch.0.join("saved.rar");
+    let error = save(
+        &source,
+        &removed,
+        &Renames::new(),
+        SaveTarget::NewFile(&output),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, ArchiveError::WrongPassword { .. }),
+        "{error:?}"
+    );
+    assert!(!output.exists());
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
