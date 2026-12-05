@@ -98,6 +98,24 @@ func press(_ virtualKey: CGKeyCode, flags: CGEventFlags = []) {
     pause(0.24)
 }
 
+func accessibilityFrame(_ window: AXUIElement) -> CGRect? {
+    var position: CFTypeRef?
+    var dimensions: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(window, "AXPosition" as CFString, &position) == .success,
+          AXUIElementCopyAttributeValue(window, "AXSize" as CFString, &dimensions) == .success,
+          let position, let dimensions, CFGetTypeID(position) == AXValueGetTypeID(),
+          CFGetTypeID(dimensions) == AXValueGetTypeID() else { return nil }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+          AXValueGetValue(dimensions as! AXValue, .cgSize, &size) else { return nil }
+    return CGRect(origin: point, size: size)
+}
+
+func matches(_ size: CGSize, _ target: CGSize) -> Bool {
+    abs(size.width - target.width) <= 2 && abs(size.height - target.height) <= 2
+}
+
 func windowFrame(for application: Process, size: CGSize, display: CGRect) throws -> (CGRect, CGWindowID, Bool) {
     let app = AXUIElementCreateApplication(application.processIdentifier)
     var value: CFTypeRef?
@@ -111,34 +129,41 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
         throw ProbeError(description: "ArcForge's AppKit window did not appear")
     }
     let window = value as! AXUIElement
-    var before: CFTypeRef?
-    var initialSize = CGSize.zero
-    if AXUIElementCopyAttributeValue(window, "AXSize" as CFString, &before) == .success,
-       let before, CFGetTypeID(before) == AXValueGetTypeID() {
-        AXValueGetValue(before as! AXValue, .cgSize, &initialSize)
+    let initiallyRestored = accessibilityFrame(window).map { matches($0.size, size) } ?? false
+    var lastFrame: CGRect?
+    var resized = false
+    for _ in 0..<4 {
+        if accessibilityFrame(window).map({ display.contains($0) }) != true {
+            var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
+            let status = AXUIElementSetAttributeValue(window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!)
+            try require(status == .success, "Could not move ArcForge onto the Retina display")
+        }
+        if accessibilityFrame(window).map({ matches($0.size, size) }) != true {
+            var dimensions = size
+            let status = AXUIElementSetAttributeValue(window, "AXSize" as CFString, AXValueCreate(.cgSize, &dimensions)!)
+            try require(status == .success, "Could not set the AppKit window size")
+            resized = true
+        }
+        let settled = Date().addingTimeInterval(0.8)
+        repeat {
+            if let ax = accessibilityFrame(window) {
+                lastFrame = ax
+                if matches(ax.size, size),
+                   NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier,
+                   let info = screenWindows().first(where: {
+                       guard $0[kCGWindowOwnerPID as String] as? Int32 == application.processIdentifier,
+                             $0[kCGWindowLayer as String] as? Int == 0, let actual = windowBounds($0) else { return false }
+                       return abs(actual.minX - ax.minX) <= 2 && abs(actual.minY - ax.minY) <= 2 &&
+                              matches(actual.size, ax.size) && matches(actual.size, size) && display.contains(actual)
+                   }), let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                   let actual = windowBounds(info) {
+                    return (actual, id, initiallyRestored && !resized)
+                }
+            }
+            pause(0.1)
+        } while Date() < settled
     }
-    let restoredSize = abs(initialSize.width - size.width) <= 2 && abs(initialSize.height - size.height) <= 2
-    var dimensions = size
-    var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
-    try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success,
-                "Could not move ArcForge onto the Retina display")
-    if !restoredSize {
-        try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, AXValueCreate(.cgSize, &dimensions)!) == .success,
-                    "Could not set the AppKit window size")
-    }
-    pause(1.0)
-    guard let info = screenWindows().first(where: {
-        guard $0[kCGWindowOwnerPID as String] as? Int32 == application.processIdentifier,
-              $0[kCGWindowLayer as String] as? Int == 0, let actual = windowBounds($0) else { return false }
-        return abs(actual.minX - origin.x) <= 2 && abs(actual.minY - origin.y) <= 2 &&
-               abs(actual.width - size.width) <= 2 && abs(actual.height - size.height) <= 2
-    }), let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
-        let actual = windowBounds(info) else {
-        throw ProbeError(description: "Cannot resolve the moved ArcForge window at the requested Retina bounds")
-    }
-    try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier &&
-                display.contains(actual), "The focused window is not wholly on the Retina display")
-    return (actual, id, restoredSize)
+    throw ProbeError(description: "ArcForge did not settle at \(size) on Retina; last AX frame \(String(describing: lastFrame))")
 }
 
 func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
