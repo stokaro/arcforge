@@ -2863,11 +2863,13 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     let answer = match scene {
         "50-save-review" => "expiry",
         "76-rar-save-review" => "escape",
-        // AppKit puts Cancel after the first action of the recovery steps
-        // and of the check, so button 1 cancels and nothing is written.
+        // AppKit puts Cancel after the first action of the recovery steps,
+        // of the check and of scene 94's review, so button 1 cancels and
+        // nothing is written.
         "89-new-rar-recovery-record"
         | "90-new-rar-recovery-volumes"
-        | "91-rebuild-volumes-check" => "button 1",
+        | "91-rebuild-volumes-check"
+        | "94-separate-streams-review" => "button 1",
         // The repair's report puts OK first, as its default button.
         "92-repair-result" => "button 0",
         _ => return Ok(()),
@@ -5173,6 +5175,59 @@ fn record_display_after_helper_exit(report: &mut Value, observed: Value) {
     }
 }
 
+/// New Archive's alerts, which AppKit presents as sheets of the workspace
+/// window: the ZIP, stream and RAR walkthroughs, and scene 94's review of
+/// Separate Outputs as compressed files (#379), whose name follows none of
+/// the walkthroughs' patterns.
+fn new_archive_sheet_scene(scene: &str) -> bool {
+    alert_scene(scene)
+        && (scene.contains("-new-archive-")
+            || scene.contains("-new-stream-")
+            || scene.contains("-new-rar-")
+            || scene == "94-separate-streams-review")
+}
+
+/// How the macOS helper captures the sheet a scene shows, if it shows one.
+/// A window-ID screenshot of some sheets, the New Archive alerts among
+/// them, returns the document window behind the sheet, so those are
+/// captured as the screen region at the sheet's bounds (`--sheet-region`);
+/// the other sheets by their window ID (`--sheet`).
+fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
+    if matches!(
+        scene,
+        "48-add-review" | "50-save-review" | "64-write-limits" | "76-rar-save-review"
+    ) || new_archive_sheet_scene(scene)
+    {
+        Some("--sheet-region")
+    } else if matches!(
+        scene,
+        "04-open-panel"
+            | "06-discard-prompt"
+            | "42-dark-discard-prompt"
+            | "45-open-failure-alert"
+            | "82-open-as-alert"
+            | "86-missing-volume-alert"
+            | "46-test-damaged-alert"
+            | "91-rebuild-volumes-check"
+            | "92-repair-result"
+            | "74-encrypted-open-alert"
+            | "81-wrong-password-retry"
+            | "83-changed-copy-question"
+            | "84-recovery-alert"
+            | "07-save-panel"
+            | "14-listing-save-panel"
+            | "19-filename-group-preview"
+            | "24-filename-conversion-preview"
+            | "26-filename-conversion-save-panel"
+            | "28-filename-collision"
+            | "56-new-archive-format"
+    ) {
+        Some("--sheet")
+    } else {
+        None
+    }
+}
+
 fn capture_mac_window(
     helper: &Result<PathBuf>,
     directory: &Path,
@@ -5194,39 +5249,8 @@ fn capture_mac_window(
         // Sheets are smaller than an ordinary window and attach to it.
         if let Some(sheet) = sheet_in_region {
             command.arg("--with-sheet").arg(sheet.to_string());
-        } else if matches!(
-            scene,
-            "48-add-review" | "50-save-review" | "64-write-limits" | "76-rar-save-review"
-        ) || ((scene.contains("-new-archive-")
-            || scene.contains("-new-stream-")
-            || scene.contains("-new-rar-"))
-            && alert_scene(scene))
-        {
-            command.arg("--sheet-region");
-        } else if matches!(
-            scene,
-            "04-open-panel"
-                | "06-discard-prompt"
-                | "42-dark-discard-prompt"
-                | "45-open-failure-alert"
-                | "82-open-as-alert"
-                | "86-missing-volume-alert"
-                | "46-test-damaged-alert"
-                | "91-rebuild-volumes-check"
-                | "92-repair-result"
-                | "74-encrypted-open-alert"
-                | "81-wrong-password-retry"
-                | "83-changed-copy-question"
-                | "84-recovery-alert"
-                | "07-save-panel"
-                | "14-listing-save-panel"
-                | "19-filename-group-preview"
-                | "24-filename-conversion-preview"
-                | "26-filename-conversion-save-panel"
-                | "28-filename-collision"
-                | "56-new-archive-format"
-        ) {
-            command.arg("--sheet");
+        } else if let Some(flag) = mac_sheet_flag(scene) {
+            command.arg(flag);
         }
     }
     let result = logged_command(&mut command, directory, &stem, Duration::from_secs(15))
@@ -5713,6 +5737,55 @@ mod tests {
         scene["zip_write_limits"]["actions"] = json!(["Use Standard", "Use Large Archives"]);
         scene["zip_write_limits"]["detail"] = json!("Active · No Limits");
         assert!(validate_write_limits_state(&scene).is_err());
+    }
+
+    /// Every New Archive alert is an AppKit sheet whose window-ID
+    /// screenshot shows the document window behind it, so the macOS helper
+    /// captures each as the screen region at the sheet's bounds. Scene 94
+    /// was captured by window ID and refused as a window, not a sheet,
+    /// because its name follows none of the walkthroughs' patterns (#379).
+    #[test]
+    fn every_new_archive_alert_is_captured_as_a_sheet_region_on_macos() {
+        let new_archive_alerts = [
+            "55-new-archive-review",
+            "57-new-archive-method",
+            "58-new-archive-destination",
+            "59-new-archive-error",
+            "66-new-stream-default-level",
+            "67-new-stream-level",
+            "68-new-stream-review",
+            "94-separate-streams-review",
+            "72-new-rar-solid",
+            "93-new-rar-options",
+            "73-new-rar-review",
+            "89-new-rar-recovery-record",
+            "90-new-rar-recovery-volumes",
+        ];
+        for scene in new_archive_alerts {
+            assert!(
+                SCENES.iter().any(|(name, _)| *name == scene),
+                "{scene} is not a scene"
+            );
+            assert!(alert_scene(scene), "{scene}");
+            assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"), "{scene}");
+        }
+        // Every other alert scene of New Archive's walkthroughs is listed.
+        for (scene, _) in SCENES {
+            if new_archive_sheet_scene(scene) {
+                assert!(new_archive_alerts.contains(scene), "{scene}");
+            }
+        }
+        // The save panel is a sheet captured by its window ID, and the
+        // created documents are no sheets.
+        assert_eq!(mac_sheet_flag("56-new-archive-format"), Some("--sheet"));
+        assert_eq!(mac_sheet_flag("69-new-stream-created"), None);
+        assert_eq!(mac_sheet_flag("70-rar-entry-details"), None);
+        // The review is answered with Cancel, AppKit's second button, so
+        // nothing is written.
+        let sheet =
+            |answer: &str| json!({"default_button": "Use Eligible Items…", "answer": answer});
+        assert!(validate_sheet_buttons(&sheet("button 1"), "94-separate-streams-review").is_ok());
+        assert!(validate_sheet_buttons(&sheet("button 0"), "94-separate-streams-review").is_err());
     }
 
     #[test]

@@ -333,6 +333,10 @@ entire parent. Scenes for the Add review ask `screencapture -R` for two
 visible regions with verified window IDs and stable bounds. One region
 covers the review itself and the other covers its parent while the sheet
 is open. Review these display-region images for overlap as well as layout.
+Every New Archive alert, scene 94's included, is captured the same way, as
+the region at the sheet's bounds: a window-ID capture of scene 94's sheet
+returned the whole parent window, and the driver refused it as a window
+rather than a sheet.
 Without an explicit ID,
 the ordinary workspace capture continues to require one unambiguous ordinary
 window. A native panel must be captured as an OS window; a client framebuffer
