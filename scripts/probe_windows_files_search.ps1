@@ -85,6 +85,7 @@ try {
     Save-Workspace '03-archive.png'
     if (-not $shell.AppActivate($app.Id)) { throw 'Could not reactivate ArcForge before View' }
     Desktop-Keys '%v'
+    $env:ARCFORGE_PROBE_MENU_ITEM = 'Focus Previous Pane'
     $menu = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File "$PSScriptRoot/capture_windows_menu.ps1" -AppProcessId $app.Id -Output (Join-Path $Output '04-view-menu.png')
     if ($LASTEXITCODE -ne 0) { throw 'Could not capture the native View popup' }
     $menu | Set-Content (Join-Path $Output 'menu.json')
@@ -93,14 +94,9 @@ try {
     if ($entries -notmatch 'Focus Previous Pane' -or $entries -notmatch 'Focus Next Pane') {
         throw 'The View popup did not offer both pane commands'
     }
-    $popup = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][Int64]$snapshot.window_id)
-    $type = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem)
-    $item = $popup.FindAll([Windows.Automation.TreeScope]::Descendants, $type) |
-        Where-Object { $_.Current.Name -like 'Focus Previous Pane*' } | Select-Object -First 1
-    if (-not $item) { throw 'Could not resolve the pane menu item bounds.' }
-    $bounds = $item.Current.BoundingRectangle
-    if (-not [ProbePointer]::SetCursorPos([int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))) {
+    $center = $snapshot.requested_item_center
+    if ($center.Count -ne 2) { throw 'Could not resolve the pane menu item bounds.' }
+    if (-not [ProbePointer]::SetCursorPos($center[0], $center[1])) {
         throw 'Could not move the pointer to Focus Previous Pane.'
     }
     [ProbePointer]::mouse_event(2, 0, 0, 0, [System.UIntPtr]::Zero)
