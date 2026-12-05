@@ -863,6 +863,11 @@ shortcut column. The Linux menu keeps the selected view's radio indicator and
 displays its Ctrl-number shortcut beside the title. Windows shows Ctrl+Y for
 Redo and Linux shows Ctrl+Shift+Z. Both aliases remain available.
 
+When a native Windows file dialog returns focus, the integrated caption menu
+waits for the picker response before reading the current command states.
+Alt+F can reopen File immediately after Escape cancels an export.
+[Windows Save cancellation replay](../../screenshots/windows-file-menu-after-picker/README.md)
+
 When a portable application menu or submenu exceeds the available height,
 it scrolls inside the window. Moving keyboard focus reveals the focused
 command, and opening a menu again starts at its first row. Scrolling past

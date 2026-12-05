@@ -12,6 +12,26 @@ use super::{
 
 const CLOSE_ARCHIVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
 
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug)]
+pub(super) enum DesktopMenuTarget {
+    All,
+    Heading(usize),
+}
+
+#[cfg(any(windows, test))]
+impl DesktopMenuTarget {
+    pub(super) fn entries(self, menus: Vec<MenuEntry>) -> Vec<MenuEntry> {
+        match self {
+            Self::All => menus,
+            Self::Heading(index) => match menus.into_iter().nth(index) {
+                Some(MenuEntry::Submenu { entries, .. }) => entries,
+                _ => Vec::new(),
+            },
+        }
+    }
+}
+
 const GO_ITEMS: [(&str, egui::KeyboardShortcut, Command); 4] = [
     (
         "Back",
@@ -270,6 +290,9 @@ impl ArchiveWorkspace {
         let font = super::typography::regular(12.0 * scale);
         let enabled = !self.inline_filename_review();
         let focused = ui.input(|input| input.focused);
+        if !focused || ui.input(|input| input.key_pressed(Key::Escape)) {
+            self.dismiss_pending_desktop_menu();
+        }
         let caption_text = super::appearance::system_contrast(ui.ctx()).map(|colors| {
             if focused {
                 colors.caption_text
@@ -315,12 +338,12 @@ impl ArchiveWorkspace {
                             menu_point.x = response.rect.left();
                             menu_right = response.rect.right();
                             if response.clicked() || opens_focused_heading(ui, &response) {
-                                popup = Some((entries.clone(), menu_point));
+                                popup = Some((DesktopMenuTarget::All, menu_point));
                             }
                             headings.push(response);
                         } else {
-                            for entry in &entries {
-                                let MenuEntry::Submenu { title, entries, .. } = entry else {
+                            for (index, entry) in entries.iter().enumerate() {
+                                let MenuEntry::Submenu { title, .. } = entry else {
                                     continue;
                                 };
                                 let response = ui.add_enabled(enabled, button(title.as_str()));
@@ -330,7 +353,7 @@ impl ArchiveWorkspace {
                                 if response.clicked() || key || opens_focused_heading(ui, &response)
                                 {
                                     popup = Some((
-                                        entries.clone(),
+                                        DesktopMenuTarget::Heading(index),
                                         pos2(response.rect.left(), band.bottom()),
                                     ));
                                 }
@@ -359,16 +382,16 @@ impl ArchiveWorkspace {
                     }
                 }
                 if compact && enabled {
-                    for entry in &entries {
-                        if let MenuEntry::Submenu { title, entries, .. } = entry
+                    for (index, entry) in entries.iter().enumerate() {
+                        if let MenuEntry::Submenu { title, .. } = entry
                             && opens_with_access_key(ui, heading_access_key(title))
                         {
-                            popup = Some((entries.clone(), menu_point));
+                            popup = Some((DesktopMenuTarget::Heading(index), menu_point));
                         }
                     }
                 }
-                if let Some((entries, anchor)) = popup {
-                    self.open_desktop_menu(entries, anchor);
+                if let Some((target, anchor)) = popup {
+                    self.open_desktop_menu(target, anchor);
                 }
 
                 let left = menu_right + 12.0 * scale;
