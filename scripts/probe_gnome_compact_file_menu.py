@@ -1,0 +1,113 @@
+"""Exercise the Linux application File menu with real GNOME input."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pyatspi
+
+from check_wayland_archive_close import click
+from check_wayland_archive_go import walk
+from check_wayland_window_captions import capture, key, wait, window_state
+from check_x11_archive_open_scroll import xdotool
+
+
+def visible(root, name):
+    for node in walk(root):
+        if node.name != name or not node.getState().contains(pyatspi.STATE_SHOWING):
+            continue
+        rect = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        if 0 <= rect.x < rect.x + rect.width <= 900 and 0 <= rect.y < rect.y + rect.height <= 660:
+            return [rect.x, rect.y, rect.width, rect.height]
+    return None
+
+
+def desktop_point(rect):
+    # This isolated session has one centered 900 × 660 client on a
+    # 1440 × 900 output, with a 35-point GNOME window caption.
+    x, y, width, height = rect
+    return 269 + x + width // 2, 124 + y + height // 2
+
+
+def replay(app, archive, output, appearance, report):
+    output.mkdir()
+    portable = output / "portable"
+    portable.mkdir()
+    (portable / "settings.json").write_text(json.dumps({
+        "appearance": appearance,
+        "window": {"width": 900, "height": 660},
+        "pane_sizes": {"favorites": 220, "inspector": 360},
+    }) + "\n")
+    environment = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
+    environment.pop("DISPLAY")
+    trace = output / "wayland-client.log"
+    title = archive.name if archive else "ArcForge"
+    desktop = pyatspi.Registry.getDesktop(0)
+    with trace.open("wb") as log:
+        program = subprocess.Popen([app, archive] if archive else [app], env=environment,
+                                   stdout=log, stderr=subprocess.STDOUT)
+        try:
+            def window(expected):
+                return next((data for name, data in window_state(trace).items()
+                             if expected in name and data["keyboard_focus"]), None)
+
+            wait("focused archive workspace", lambda: window(title))
+            if archive:
+                xdotool("key", "--clearmodifiers", "--delay", "250", "Down", "Down", "Down", "Right", "Down")
+            xdotool("key", "--clearmodifiers", "--repeat", "14", "--delay", "110", "ctrl+equal")
+            root = wait("the zoomed workspace application", lambda: next((app_node
+                for app_node in desktop if visible(app_node, "File") and visible(app_node, "More commands")), None))
+            key("alt+f")
+            first = wait("top of the File menu", lambda: visible(root, "New archive…"))
+            assert visible(root, "Settings…") is None, "The test menu fits without scrolling"
+            capture(output, "01-file-menu")
+
+            x, y = desktop_point(first)
+            xdotool("mousemove", str(x), str(y), "click", "--repeat", "16", "--delay", "40", "5")
+            final = wait("wheel scroll to reveal Settings", lambda: visible(root, "Settings…"))
+            capture(output, "02-pointer-revealed-settings")
+            click(desktop_point(final))
+            report["pointer_settings"] = wait("pointer opens focused Settings", lambda: window("ArcForge Settings"))
+            key("Escape")
+            wait("focus returned to the workspace", lambda: window(title))
+
+            key("F10")
+            report["reopened_at_top"] = wait("the first File entry after reopening", lambda: visible(root, "New archive…"))
+            assert visible(root, "Settings…") is None
+            key("Up")
+            report["keyboard_revealed_settings"] = wait("keyboard reveals Settings", lambda: visible(root, "Settings…"))
+            capture(output, "03-keyboard-revealed-settings")
+            key("Return")
+            report["keyboard_settings"] = wait("keyboard opens focused Settings", lambda: window("ArcForge Settings"))
+            capture(output, "04-focused-settings")
+            key("Escape")
+            report["workspace_after"] = wait("focus restored after Settings", lambda: window(title))
+            report["passed"] = True
+        finally:
+            if program.poll() is None:
+                program.terminate()
+                program.wait(timeout=8)
+
+
+if __name__ == "__main__":
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    assert os.environ.get("WAYLAND_DISPLAY") == "arcforge-test"
+    app, archive, output = map(Path, sys.argv[1:4])
+    source, appearance = sys.argv[4:]
+    original = archive.read_bytes()
+    output.mkdir()
+    report = {"source": source, "appearance": appearance, "client_points": [900, 660],
+              "requested_app_zoom": 2.4, "scenes": {}}
+    try:
+        for scene, fixture in [("empty", None), ("archive", archive)]:
+            result = report["scenes"][scene] = {"passed": False}
+            try:
+                replay(app, fixture, output / scene, appearance, result)
+            except Exception as error:
+                result["error"] = str(error)
+    finally:
+        report["archive_unchanged"] = archive.read_bytes() == original
+        (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
+    assert report["archive_unchanged"] and all(scene["passed"] for scene in report["scenes"].values()), report
