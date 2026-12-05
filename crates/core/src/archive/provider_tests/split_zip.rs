@@ -219,7 +219,27 @@ fn info_zip_and_zip4j_sets_open_from_any_file_and_list_what_7_zip_lists() {
                 value("Opened from"),
                 format!("volume {} ({part})", index + 1)
             );
-            assert!(value("Volume files").starts_with(&format!("1. {}", set.parts[0])));
+            // Each file on its own item, sized as Size of all volumes is.
+            let files = properties
+                .format_details
+                .iter()
+                .find(|detail| detail.label == "Volume files")
+                .unwrap();
+            let expected: Vec<String> = set
+                .parts
+                .iter()
+                .enumerate()
+                .map(|(number, part)| {
+                    let length = fs::metadata(folder.directory.join(part)).unwrap().len();
+                    format!(
+                        "{}. {part}, {}",
+                        number + 1,
+                        crate::archive::free_space::size_with_bytes(length)
+                    )
+                })
+                .collect();
+            assert_eq!(files.items, expected, "{part}");
+            assert_eq!(files.value, expected.join("; "), "{part}");
             assert_eq!(
                 value("Size of all volumes"),
                 crate::archive::free_space::size_with_bytes(total)

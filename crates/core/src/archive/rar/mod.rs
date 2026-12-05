@@ -2008,7 +2008,7 @@ impl RarSession {
     fn format_details(&self) -> Vec<FormatDetail> {
         let facts = &self.facts;
         let mut details = Vec::new();
-        let mut push = |label, value: String| details.push(FormatDetail { label, value });
+        let mut push = |label, value: String| details.push(FormatDetail::new(label, value));
         push("Version", facts.version.to_owned());
         let start = self.archive_start();
         if start != 0 {
@@ -2076,7 +2076,7 @@ impl RarSession {
             return Vec::new();
         };
         let mut details = Vec::new();
-        let mut push = |label, value: String| details.push(FormatDetail { label, value });
+        let mut push = |label, value: String| details.push(FormatDetail::new(label, value));
         if let Some(set) = &self.volumes
             && let Some((label, value)) = usize::try_from(id)
                 .ok()

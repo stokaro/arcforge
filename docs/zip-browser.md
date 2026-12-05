@@ -1022,9 +1022,13 @@ operation fails it. Two
 files of one length that hold only the middle of one entry's data are not
 told apart when swapped: the entry's CRC-32 finds them when it is tested
 or extracted. Entries preview, test and extract; Info lists the files,
-their total size and the one the set was opened from. A split ZIP is read
-only: editing and Save As are turned off with that reason, and ArcForge
-does not write one.
+their total size and the one the set was opened from. Each file's size has
+the form of the total, such as `64 KiB (65,536 bytes)`, or `910 bytes`
+below one KiB. The desktop Info card shows each file on a line of its own;
+`info` joins them with `; ` on one line, and its JSON also gives them one to
+an item in the row's `items`. A split ZIP is read only: editing and Save As
+are turned off with that reason, and ArcForge does not write one. Info gives
+the reason once, with the other operations that are unavailable.
 
 A file of a split ZIP is recognized by the first file's spanning signature
 without an end record, the end record or the ZIP64 locator naming another

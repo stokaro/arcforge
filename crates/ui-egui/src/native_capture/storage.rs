@@ -69,11 +69,12 @@ impl ArchiveWorkspace {
             snapshot_id: document.snapshot.id.clone(),
             format: document.snapshot.capabilities().format.id.clone(),
             entries: document.snapshot.entries.len(),
+            // As the Info card shows them: a list one item to a line.
             rows: document
                 .properties
                 .format_details
                 .iter()
-                .map(|detail| (detail.label.to_owned(), detail.value.clone()))
+                .map(|detail| (detail.label.to_owned(), crate::detail_display(detail)))
                 .collect(),
             reasons: crate::unavailable_reasons(document.snapshot.capabilities()),
             inspector_tab: self.inspector_tab,

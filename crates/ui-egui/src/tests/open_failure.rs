@@ -1029,6 +1029,96 @@ fn a_split_zip_opens_and_a_missing_file_is_chosen_in_the_open_panel() {
     assert_eq!(document.snapshot.entries.len(), 28);
 }
 
+/// Info lists a split ZIP's files one to a line, none cut short, and gives
+/// the reason saving is off once, with the other unavailable operations
+/// (#491). The core's tests check each line's text.
+#[test]
+fn split_zip_info_lists_each_file_on_its_own_line_and_the_reason_once() {
+    fn texts(shape: &egui::epaint::Shape, found: &mut Vec<(String, bool, egui::Rect)>) {
+        match shape {
+            egui::epaint::Shape::Text(text) => found.push((
+                text.galley.job.text.clone(),
+                text.galley.elided,
+                text.galley.rect.translate(text.pos.to_vec2()),
+            )),
+            egui::epaint::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    texts(shape, found);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("split");
+    fs::create_dir(&folder).unwrap();
+    split_zip_sets(&folder);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.open(folder.join("Field.z01"), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.clone().expect("the set opened");
+    let files = document
+        .properties
+        .format_details
+        .iter()
+        .find(|detail| detail.label == "Volume files")
+        .expect("the files are listed");
+    assert_eq!(files.items.len(), 3);
+    for (number, part) in ["Field.z01", "Field.z02", "Field.zip"].iter().enumerate() {
+        let item = &files.items[number];
+        assert!(
+            item.starts_with(&format!("{}. {part}, ", number + 1)),
+            "{item}"
+        );
+    }
+    let reason = document
+        .snapshot
+        .capabilities()
+        .read_only
+        .clone()
+        .expect("a split ZIP is read only");
+    assert_eq!(
+        unavailable_reasons(document.snapshot.capabilities())
+            .iter()
+            .filter(|listed| **listed == reason)
+            .count(),
+        1
+    );
+
+    workspace.native_toolbar_attached = true;
+    workspace.native_inspector_in_titlebar = false;
+    workspace.show_inspector = true;
+    workspace.inspector_tab = 1;
+    let size = egui::vec2(1280.0, 800.0);
+    let mut output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    for frame_index in 1..4 {
+        output = native_workspace_frame(&context, &mut workspace, size, frame_index, vec![]);
+    }
+    let mut painted = Vec::new();
+    for shape in &output.shapes {
+        texts(&shape.shape, &mut painted);
+    }
+    // Each file is a line of its own, shown whole, under the one before.
+    let mut above = f32::NEG_INFINITY;
+    for item in &files.items {
+        let (_, elided, rect) = painted
+            .iter()
+            .find(|(text, _, _)| text == item)
+            .unwrap_or_else(|| panic!("{item} is a line of its own"));
+        assert!(!elided, "{item} is cut short");
+        assert!(rect.top() >= above, "{item} is under the file before");
+        above = rect.bottom() - 1.0;
+    }
+    let shown = painted
+        .iter()
+        .filter(|(text, _, _)| *text == reason)
+        .count();
+    assert_eq!(shown, 1, "the reason saving is off is shown once");
+}
+
 /// A split ZIP whose files are swapped is a damaged split ZIP, from any of
 /// its files, and Scan for Entries is not offered for one file of it. A
 /// ZIP whose end record names another disk, without the set's other files

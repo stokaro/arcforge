@@ -97,6 +97,31 @@ pub struct ProviderMetadataProperties {
 pub struct FormatDetail {
     pub label: &'static str,
     pub value: String,
+    /// The parts of a value that lists several things, such as a set's
+    /// files, for a view that shows one to a line; `value` joins them with
+    /// "; " for one line of text. Empty for any other value.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<String>,
+}
+
+impl FormatDetail {
+    /// A value that is one thing.
+    pub fn new(label: &'static str, value: String) -> Self {
+        Self {
+            label,
+            value,
+            items: Vec::new(),
+        }
+    }
+
+    /// A value that lists `items`.
+    pub fn list(label: &'static str, items: Vec<String>) -> Self {
+        Self {
+            label,
+            value: items.join("; "),
+            items,
+        }
+    }
 }
 
 fn comment_property(hex: &str, details: &ProviderMetadataProperties) -> CommentProperty {

@@ -98,6 +98,40 @@ fn a_split_zip_lists_tests_and_extracts_from_any_of_its_files() {
     assert_eq!(info["data"]["properties"]["volume_count"], 2);
     assert_eq!(detail(&info, "Opened from"), "volume 1 (Tide.z01)");
     assert!(detail(&info, "Volume files").starts_with("1. Tide.z01"));
+    // JSON gives the files one to an item, each sized as Size of all
+    // volumes is; the value joins them for one line of text.
+    let files = info["data"]["properties"]["format_details"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|detail| detail["label"] == "Volume files")
+        .unwrap();
+    let items: Vec<&str> = files["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item.as_str().unwrap())
+        .collect();
+    assert_eq!(items.len(), 2, "{items:?}");
+    for (number, name) in ["Tide.z01", "Tide.zip"].iter().enumerate() {
+        let bytes = fs::metadata(path(name)).unwrap().len();
+        let size = items[number]
+            .strip_prefix(&format!("{}. {name}, ", number + 1))
+            .unwrap_or_else(|| panic!("{items:?}"));
+        assert!(
+            size.ends_with(" bytes)") || size == format!("{bytes} bytes"),
+            "{items:?}"
+        );
+    }
+    assert_eq!(detail(&info, "Volume files"), items.join("; "));
+    let text = cli("info", &path("Tide.z01"), &[]);
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        text.lines()
+            .any(|line| line == format!("Volume files: {}", items.join("; "))),
+        "{text}"
+    );
 
     for name in ["Field.z02", "Tide.zip", "Harbor.z02"] {
         let report = success(cli("test", &path(name), &["--json"]));
