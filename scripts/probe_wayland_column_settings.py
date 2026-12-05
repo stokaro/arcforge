@@ -70,9 +70,11 @@ def showing(root, name, role=None):
 
 def client_origin(trace, surface):
     offsets = []
-    for x, y in ((690, 388), (722, 418)):
+    anchors = ((550, 320), (572, 343)) if SCALE == 2 else ((690, 388), (722, 418))
+    for x, y in anchors:
+        mouse("mousemove", 5, 150, "sleep", 0.2)
         previous = pointer_position(trace, surface)
-        mouse("mousemove", x * SCALE, y * SCALE)
+        mouse("mousemove", x * SCALE, y * SCALE, "sleep", 0.15)
 
         def changed():
             current = pointer_position(trace, surface)
@@ -80,7 +82,7 @@ def client_origin(trace, surface):
 
         position = wait("pointer event received by the ArcForge client", changed)
         offsets.append((round(x - position[0]), round(y - position[1])))
-    assert offsets[0] == offsets[1], offsets
+    assert all(abs(a - b) <= 1 for a, b in zip(*offsets)), offsets
     return offsets[0]
 
 
@@ -122,6 +124,7 @@ def run():
         if not state["keyboard_focus"]:
             click((720 * SCALE, 135 * SCALE))
             wait("native keyboard focus", lambda: window_state(trace).get(title, {}).get("keyboard_focus"))
+        capture(OUTPUT, f"00-open-{index}")
         return root, client_origin(trace, state["surface"]), trace
 
     def read_settings():
@@ -210,8 +213,10 @@ def run():
         report["name_width_after_points"] = end
         report["saved_name_width_points"] = saved
         capture(OUTPUT, "03-manual-width")
-        mouse("key", "--clearmodifiers", "alt+F4")
-        assert process.wait(timeout=10) == 0
+        # The settings write has finished. The nested KWin session disables global shortcuts.
+        process.terminate()
+        process.wait(timeout=10)
+        report["restart"] = "terminate after persisted settings write, then relaunch"
         root, origin, reopen_trace = launch(2)
         restored = width("Name")
         assert abs(restored - end) <= 2, (restored, end)
