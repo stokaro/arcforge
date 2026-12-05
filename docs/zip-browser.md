@@ -1116,6 +1116,7 @@ additions, replacements, retained items, removals, and skips with their
 reasons. On macOS the AppKit sheet has a scrollable list. Windows and Linux
 use paged system dialogs. The archive list stays visible behind the dialog.
 A single Undo or Redo covers the entire accepted plan.
+[Windows, GNOME, and Plasma replays](../screenshots/native-update-from-disk/README.md)
 
 The review has no filesystem write side effects. A replacement with
 unsupported ZIP flags is refused during review. Save verifies the selected

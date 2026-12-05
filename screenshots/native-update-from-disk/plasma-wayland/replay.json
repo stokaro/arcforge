@@ -1,0 +1,43 @@
+{
+  "source": "b656e24629f853205332f1048d9534da6a19b67d",
+  "desktop": "KDE",
+  "status": "passed",
+  "os": "Debian 13 ARM64",
+  "steps": {
+    "01-update-menu": {
+      "provider": "xdg-desktop-portal-kde",
+      "title": "Choose Files to Update",
+      "role": "dialog"
+    },
+    "04-freshen-menu": {
+      "provider": "xdg-desktop-portal-kde",
+      "title": "Choose Files to Freshen",
+      "role": "dialog"
+    },
+    "06-sync-menu-1": {
+      "provider": "xdg-desktop-portal-kde",
+      "title": "Choose Folder to Synchronize From",
+      "role": "dialog"
+    },
+    "save_picker": {
+      "provider": "xdg-desktop-portal-kde",
+      "title": "Save ZIP As",
+      "role": "dialog"
+    },
+    "update_cancel": true,
+    "freshen_cancel": true,
+    "sync_cancel": true,
+    "source_unchanged": true,
+    "undo_redo_sync": true,
+    "verified_output": [
+      "Keep.txt",
+      "Scope/Match.txt",
+      "Scope/New.txt"
+    ],
+    "update": "arcforge-alert-kde",
+    "freshen": "arcforge-alert-kde",
+    "synchronize": "arcforge-alert-kde"
+  },
+  "freshen_capture_attempt": 3,
+  "certification_attempt": 4
+}
