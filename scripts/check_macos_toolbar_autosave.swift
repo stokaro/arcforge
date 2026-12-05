@@ -68,7 +68,7 @@ func bounds(_ element: AXUIElement) -> CGRect? {
 
 func snapshot(_ root: AXUIElement, at url: URL) throws {
     let nodes: [[String: Any]] = tree(root, limit: 400).map { node in
-        let fields = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXIdentifier", "AXPlaceholderValue"]
+        let fields = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXIdentifier", "AXPlaceholderValue", "AXValue"]
         var attributes: [String: Any] = [:]
         for field in fields { attributes[field] = string(node, field) }
         if let rect = bounds(node) {
@@ -256,6 +256,21 @@ func openPalette(_ app: AXUIElement, window: AXUIElement, name: String) throws -
     }
 }
 
+func choosePaletteMode(_ title: String, palette: AXUIElement) throws {
+    let show = try wait("The palette does not expose the Show pop-up") {
+        tree(palette).first { string($0, "AXRole") == "AXPopUpButton" }
+    }
+    if string(show, "AXValue") == title { return }
+    try click(show, name: "Show")
+    let mode = try wait("The Show pop-up does not expose \(title)") {
+        tree(show).first { string($0, "AXRole") == "AXMenuItem" && string($0, "AXTitle") == title && bounds($0) != nil }
+    }
+    try click(mode, name: title)
+    _ = try wait("The AppKit pop-up did not report \(title)") {
+        string(show, "AXValue") == title ? true : nil
+    }
+}
+
 func finishPalette(_ window: AXUIElement) throws {
     guard let done = doneButton(window) else { throw ReplayFailure(description: "No Done button in the palette") }
     try click(done, name: "Done")
@@ -274,6 +289,12 @@ func run() throws {
         throw ReplayFailure(description: "Could not resolve Search and the outside of its toolbar palette")
     }
     try drag(CGPoint(x: field.midX, y: field.midY), to: CGPoint(x: field.midX, y: sheet.maxY + 40))
+    do {
+        try choosePaletteMode("Text Only", palette: palette)
+    } catch {
+        try save(window, "03-mode-diagnostic")
+        throw error
+    }
     try finishPalette(window)
     do {
         try waitForSearch(window, visible: false)
@@ -281,7 +302,7 @@ func run() throws {
         try save(window, "03-remove-diagnostic")
         throw error
     }
-    try click(viewItem(target, "Toolbar Text Only"), name: "Toolbar Text Only")
+    print("Search removed through the AppKit palette")
     try verifyDisplayMode("Toolbar Text Only", app: target, saveTo: output.appendingPathComponent("03-customized-mode.json"))
     try save(window, "03-customized")
     try quit(app)
@@ -298,6 +319,7 @@ func run() throws {
         throw ReplayFailure(description: "Could not locate the native draggable default set")
     }
     try drag(CGPoint(x: set.midX, y: set.midY), to: CGPoint(x: bar.midX, y: bar.midY))
+    try choosePaletteMode("Icon Only", palette: resetPalette)
     try finishPalette(newWindow)
     do {
         try waitForSearch(newWindow, visible: true)
@@ -305,7 +327,7 @@ func run() throws {
         try save(newWindow, "06-reset-diagnostic")
         throw error
     }
-    try click(viewItem(newTarget, "Toolbar Icons Only"), name: "Toolbar Icons Only")
+    print("The default-set drag restored Search")
     try verifyDisplayMode("Toolbar Icons Only", app: newTarget, saveTo: output.appendingPathComponent("06-restored-mode.json"))
     try save(newWindow, "06-restored")
     try quit(restarted)
