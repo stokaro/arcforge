@@ -37,9 +37,16 @@ struct Callback: Codable {
     let presentationSeconds: Double?
     let receivedSeconds: Double
     let workSeconds: Double
+    let cpuSeconds: Double?
+    let bufferLockSeconds: Double?
 }
 
 func uptime() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+func threadCPUTime() -> Double? {
+    var time = timespec()
+    guard clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time) == 0 else { return nil }
+    return Double(time.tv_sec) + Double(time.tv_nsec) / 1e9
+}
 func bodyRows(height: Int, scale: Double) -> [Double] {
     Array(stride(from: 385.0, through: Double(height) / scale - 28, by: 3))
 }
@@ -96,19 +103,25 @@ final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
               let status = attachments.first?[.status] as? Int else { return }
         let received = uptime()
+        let startedCPU = threadCPUTime()
         let presentation = sample.presentationTimeStamp.seconds
         let complete = status == SCFrameStatus.complete.rawValue
+        var bufferLockSeconds: Double?
         defer {
             let work = uptime() - received
+            let cpu = startedCPU.flatMap { start in threadCPUTime().map { $0 - start } }
             lock.withLock {
                 callbacks.append(Callback(status: status, complete: complete,
                                           presentationSeconds: presentation.isFinite ? presentation : nil,
-                                          receivedSeconds: received, workSeconds: work))
+                                          receivedSeconds: received, workSeconds: work,
+                                          cpuSeconds: cpu, bufferLockSeconds: bufferLockSeconds))
             }
         }
-        guard presentation.isFinite, complete,
-              let buffer = sample.imageBuffer,
-              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
+        guard presentation.isFinite, complete, let buffer = sample.imageBuffer else { return }
+        let beforeLock = uptime()
+        let lockResult = CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        bufferLockSeconds = uptime() - beforeLock
+        guard lockResult == kCVReturnSuccess else { return }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let data = CVPixelBufferGetBaseAddress(buffer) else { return }
         let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)

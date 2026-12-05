@@ -60,10 +60,18 @@ def summarize(report):
         row for row in report.get("observerCallbacks", [])
         if row["complete"] and row.get("presentationSeconds") is not None
     ]
+    cpu = [row for row in callbacks if row.get("cpuSeconds") is not None]
     return {
         "app_source": report["appSource"],
         "observer": report.get("observer", "original-inline"),
         "observer_work_on_complete_samples": distribution([row["workSeconds"] for row in callbacks]),
+        "observer_thread_cpu_time": distribution([row["cpuSeconds"] for row in cpu]),
+        "observer_wall_excluding_thread_cpu_time": distribution([
+            max(0, row["workSeconds"] - row["cpuSeconds"]) for row in cpu
+        ]),
+        "buffer_lock_time": distribution([
+            row["bufferLockSeconds"] for row in callbacks if row.get("bufferLockSeconds") is not None
+        ]),
         "complete_sample_delivery_latency": distribution([
             frame["receivedSeconds"] - frame["presentationSeconds"] for frame in report["frames"]
         ]),
