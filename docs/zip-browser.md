@@ -10,7 +10,9 @@ Dropping one recognized archive while an editable archive is open asks whether t
 
 Filesystem path labels use native separators: Windows shows `C:\Downloads\Projects` and preserves the two leading backslashes of UNC paths. Controls and bidirectional overrides stay escaped; invalid Unix bytes appear as `\xNN` and unpaired Windows UTF-16 units as `\u{NNNN}`. Unix literal backslashes remain escaped. Titles, recents, Favorites, extraction destinations/progress/results and save results share this display policy; archive member names keep their existing escaping. **Copy destination** copies a Unicode path verbatim, or an escaped label when the native path cannot be represented by a text clipboard. These labels never become filesystem-operation inputs. Existing core error payloads store paths as Unicode strings, so those diagnostics retain their current non-Unicode fidelity limit.
 
-On Linux, native Open, Save As, and extraction-parent panels use the desktop FileChooser portal. When its request fails, the bundled GTK helper presents the chooser and attaches it to ArcForge when the compositor supports the parent handle. If both routes fail, the workspace reports the error and retains the current document and selection. Development builds without the helper can still use the standard picker. Startup paths, file drops, and the headless CLI work independently of the chooser. [Linux runtime prerequisites](development.md#linux-native-file-panels-at-runtime)
+On Linux, native Open, Save As, and extraction-parent panels use the desktop FileChooser portal. When its request fails, the bundled GTK helper presents the chooser and attaches it to ArcForge when the compositor supports the parent handle. If both routes fail, the workspace reports the error and retains the current document and selection. Development builds without the helper can still use the standard picker. Startup paths and the headless CLI work independently of the chooser. [Linux runtime prerequisites](development.md#linux-native-file-panels-at-runtime)
+
+The current Linux window backend delivers disk drops on X11. Native Wayland file delivery is tracked separately. [ArcForge #55](https://github.com/stokaro/arcforge/issues/55) · [Window backend support](https://github.com/rust-windowing/winit/issues/1881)
 
 The workspace follows ArcForge's [design reference](reference/betterzip-6.md), with macOS the primary visual target: the Files sidebar on the left, central archive contents, and Info/Preview on the right. Open visual and native-integration gaps are recorded there; the broad arrangement is not a claim that the design work is complete. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation; with staged edits it asks Save, Don't Save or Cancel in a native alert. While the document has unsaved changes (staged edits or a typed comment that is not yet staged), macOS shows the dot in the close button and "Edited" under the document name in the title bar, as document apps do; Windows and Linux put `*` before the window title.
 
@@ -1546,8 +1548,8 @@ replacement with a different payload by streaming SHA-256.
 Use **Add Files…** (Command-D on macOS, Ctrl+D on Windows and Linux) or
 **Add Folder…** to pick native paths. The selected archive folder is the
 destination. With no folder selected, the destination is the open folder.
-Dropping items into an editable archive targets the open folder. With an empty
-workspace, a single dropped archive still opens normally.
+Dropping items into an editable archive targets the open folder. For one
+recognized archive, choose **Add to Archive** to review it as a single file.
 
 **Update from Disk** provides the same modes as the CLI. Update adds new
 files and replaces older copies. Freshen updates only files already in the
