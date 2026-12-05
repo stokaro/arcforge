@@ -10,9 +10,9 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`c7674ee3ed4153faa9738c267836738277c67ab0`](https://github.com/stokaro/rars/commit/c7674ee3ed4153faa9738c267836738277c67ab0), the head of the `arcforge-wave5` branch of stokaro/rars until the `arcforge` branch is moved to it; the crate builds as `0.13.2+arcforge` |
+| Pinned commit | [`c7674ee3ed4153faa9738c267836738277c67ab0`](https://github.com/stokaro/rars/commit/c7674ee3ed4153faa9738c267836738277c67ab0), the head of the `arcforge` branch of stokaro/rars since 5 December 2026; the crate builds as `0.13.2+arcforge` |
 | Upstream base | [`98d1ed2614e446fdda86cbc4a3d47a8cd1cfaa01`](https://github.com/bitplane/rars/commit/98d1ed2614e446fdda86cbc4a3d47a8cd1cfaa01), 4 December 2026 (the merge of bitplane/rars#1079), upstream `master` |
-| Before | `80900b85214d31ae91f9d047056f7f2c605f9a36`, the head of the `arcforge` branch (4 December 2026); before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| Before | `80900b85214d31ae91f9d047056f7f2c605f9a36`, the head of the `arcforge` branch (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
 | Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
