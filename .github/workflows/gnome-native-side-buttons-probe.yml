@@ -1,0 +1,74 @@
+name: Replay GNOME Wayland history with native side button codes
+
+on:
+  push:
+    branches: [probe/gnome-native-side-buttons]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE: 4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2
+
+jobs:
+  gnome-shell:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: product
+          persist-credentials: false
+      - name: Install a disposable GNOME desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-gi python3-pyatspi at-spi2-core tesseract-ocr tesseract-ocr-eng fonts-cantarell \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev \
+            libegl1-mesa-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: product
+      - name: Build the clean pinned ArcForge revision
+        working-directory: product
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          cargo build --locked -p arcforge
+          output="$RUNNER_TEMP/gnome-history"
+          mkdir -p "$output"
+          jq -n --arg source "$SOURCE" --arg architecture "$(uname -m)" \
+            '{source_commit:$source, source_dirty:false, profile:"debug",architecture:$architecture}' \
+            > "$output/build-info.json"
+      - name: Replay both standard mouse button pairs through Mutter
+        env:
+          ARCFORGE_TEST_SESSION: nested-gnome-history
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          bash scripts/probe_gnome_workspace_475.sh "$GITHUB_WORKSPACE/product/target/debug/arcforge" \
+            unused "$RUNNER_TEMP/gnome-history" "$SOURCE"
+      - name: Upload original native frames and observations
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gnome-native-side-buttons
+          path: |
+            ${{ runner.temp }}/gnome-history/**/01-mutter-*.png
+            ${{ runner.temp }}/gnome-history/**/02-mutter-*.png
+            ${{ runner.temp }}/gnome-history/**/failure.png
+            ${{ runner.temp }}/gnome-history/**/history.json
+            ${{ runner.temp }}/gnome-history/**/Navigation.zip
+            ${{ runner.temp }}/gnome-history/**/wayland-client.log
+            ${{ runner.temp }}/gnome-history/gnome-session.log
+            ${{ runner.temp }}/gnome-history/mutter-remote-desktop.txt
+            ${{ runner.temp }}/gnome-history/build-info.json
+            ${{ runner.temp }}/gnome-history/versions.txt
+            ${{ runner.temp }}/gnome-history/wayland-info.txt
+          retention-days: 7

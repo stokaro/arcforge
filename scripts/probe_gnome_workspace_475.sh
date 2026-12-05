@@ -55,12 +55,22 @@ timeout 35 bash -c 'until gdbus call --session --timeout 2 --dest org.gnome.Sess
 xdotool mousemove 550 320 key Escape
 dbus-update-activation-environment DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR
 
+if [[ ${ARCFORGE_TEST_SESSION:-} == nested-gnome-history ]]; then
+    gdbus introspect --session --dest org.gnome.Mutter.RemoteDesktop \
+        --object-path /org/gnome/Mutter/RemoteDesktop > "$output/mutter-remote-desktop.txt"
+fi
+
 result=0
 for appearance in light dark; do
     scheme=default
     if [[ $appearance == dark ]]; then scheme=prefer-dark; fi
     gsettings set org.gnome.desktop.interface color-scheme "$scheme"
-    /usr/bin/python3 -B "$root/scripts/probe_gnome_compact_file_menu.py" \
-        "$app" "$fixture" "$output/$appearance" "$source" "$appearance" || result=1
+    if [[ ${ARCFORGE_TEST_SESSION:-} == nested-gnome-history ]]; then
+        /usr/bin/python3 -B "$root/scripts/check_wayland_history.py" "$app" "$output/$appearance" \
+            --mutter-side-buttons --appearance "$appearance" || result=1
+    else
+        /usr/bin/python3 -B "$root/scripts/probe_gnome_compact_file_menu.py" \
+            "$app" "$fixture" "$output/$appearance" "$source" "$appearance" || result=1
+    fi
 done
 exit "$result"

@@ -12,13 +12,17 @@ import subprocess
 import time
 import zipfile
 
+from gi.repository import Gio, GLib
 import pyatspi
 
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("application", type=Path)
 parser.add_argument("output", type=Path)
-parser.add_argument("--keys-only", action="store_true", help="Run the menu and keyboard scenes without X11 side buttons.")
+input_mode = parser.add_mutually_exclusive_group()
+input_mode.add_argument("--keys-only", action="store_true", help="Run the menu and keyboard scenes without X11 side buttons.")
+input_mode.add_argument("--mutter-side-buttons", action="store_true", help="Use Mutter's virtual pointer in the isolated GNOME test session.")
+parser.add_argument("--appearance", choices=("light", "dark"), default="light")
 args = parser.parse_args()
 if os.environ.get("XDG_SESSION_TYPE") != "wayland" or not all(
     os.environ.get(variable) for variable in ("DISPLAY", "WAYLAND_DISPLAY")
@@ -31,13 +35,17 @@ desktop = pyatspi.Registry.getDesktop(0)
 settings = out / "portable"
 settings.mkdir()
 (settings / "settings.json").write_text(json.dumps({
-    "appearance": "light",
+    "appearance": args.appearance,
     "window": {"width": 1280, "height": 780},
     "pane_sizes": {"favorites": 200, "inspector": 310},
 }) + "\n")
 
 fixture = out / "Navigation.zip"
 members = ("RootMarker.txt", "Alpha/AlphaMarker.txt", "Alpha/Beta/BetaMarker.txt")
+if args.mutter_side_buttons:
+    if os.environ.get("ARCFORGE_TEST_SESSION") != "nested-gnome-history":
+        parser.error("The virtual pointer requires the disposable GNOME history test session.")
+    members += ("Alpha/Beta/Gamma/GammaMarker.txt",)
 with zipfile.ZipFile(fixture, "x") as archive:
     for name in members:
         record = zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0))
@@ -47,7 +55,7 @@ digest = hashlib.sha256(fixture.read_bytes()).digest()
 protocol = out / "wayland-client.log"
 pointer_events = re.compile(rb"wl_pointer[@#]\d+\.button\(\d+,\s*\d+,\s*(\d+),\s*([01])\)")
 desktop_name = os.environ["XDG_CURRENT_DESKTOP"]
-results = {"status": "failed", "desktop": desktop_name, "stages": []}
+results = {"status": "failed", "desktop": desktop_name, "appearance": args.appearance, "stages": []}
 
 
 def walk(node, depth=0):
@@ -142,6 +150,26 @@ class Xtest:
         self.x11.XCloseDisplay(self.display)
 
 
+class MutterPointer:
+    service = "org.gnome.Mutter.RemoteDesktop"
+
+    def __init__(self):
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.session = self.call("/org/gnome/Mutter/RemoteDesktop", self.service, "CreateSession").unpack()[0]
+        self.session_interface = f"{self.service}.Session"
+        self.call(self.session, self.session_interface, "Start")
+
+    def call(self, path, interface, method, parameters=None):
+        return self.bus.call_sync(self.service, path, interface, method, parameters,
+                                  None, Gio.DBusCallFlags.NONE, 5000)
+
+    def button(self, code, pressed):
+        self.call(self.session, self.session_interface, "NotifyPointerButton", GLib.Variant("(ib)", (code, pressed)))
+
+    def close(self):
+        self.call(self.session, self.session_interface, "Stop")
+
+
 def pointer_observation(offset, codes, down):
     with protocol.open("rb") as trace:
         trace.seek(offset)
@@ -167,6 +195,31 @@ def require_location(root, location, capture=None):
     if capture:
         snapshot(capture)
         results["stages"].append({"capture": capture + ".png", "only_visible_marker": location + "Marker.txt"})
+
+
+def observe_location(root, location, duration=0.6):
+    until = time.monotonic() + duration
+    while time.monotonic() < until:
+        assert at_location(root, location), f"Expected to stay in {location}, observed {locations(root)}"
+        time.sleep(0.05)
+
+
+def replay_side_button(root, send, button, codes, origin, destination, frame):
+    offset = protocol.stat().st_size
+    send(button, True)
+    observed = wait(f"Wayland press for injected button {button}", lambda: pointer_observation(offset, codes, True))
+    observe_location(root, origin)
+    send(button, False)
+    wait(f"Wayland release for injected button {button}", lambda: pointer_observation(offset, {observed}, False))
+    require_location(root, destination)
+    observe_location(root, destination)
+    require_location(root, destination, frame)
+    with protocol.open("rb") as trace:
+        trace.seek(offset)
+        events = [(int(code), int(state)) for code, state in pointer_events.findall(trace.read())]
+    assert events == [(observed, 1), (observed, 0)], events
+    results["stages"][-1].update({"input_button": button, "wl_pointer_button": observed,
+                                  "origin_preserved_on_press": True, "observed_stable_seconds": 0.6})
 
 
 def go_items(anchor):
@@ -220,11 +273,29 @@ with protocol.open("w") as log:
         require_location(root, "Alpha")
         pointer.double_click("Beta")
         require_location(root, "Beta")
+        if args.mutter_side_buttons:
+            pointer.double_click("Gamma")
+            require_location(root, "Gamma")
+            keys("alt+Left")
+            require_location(root, "Beta")
 
         # Leave the pointer in the same archive-table cell in both folders.
         archive_point = position("BetaMarker.txt")
         pointer.move(archive_point)
-        if not args.keys_only:
+        if args.mutter_side_buttons:
+            results["side_button_source"] = "Mutter virtual pointer over D-Bus"
+            virtual = MutterPointer()
+            try:
+                # The history has a neighbor beyond both destinations, so a second
+                # step from either release would show a different marker.
+                for back, forward, suffix in ((275, 276, "side-extra"), (278, 277, "back-forward")):
+                    replay_side_button(root, virtual.button, back, {275, 278},
+                                       "Beta", "Alpha", f"01-mutter-{suffix}-back")
+                    replay_side_button(root, virtual.button, forward, {276, 277},
+                                       "Alpha", "Beta", f"02-mutter-{suffix}-forward")
+            finally:
+                virtual.close()
+        elif not args.keys_only:
             results["side_button_source"] = "XTEST through the nested compositor"
             for number, codes, origin, destination, frame in (
                 (8, {275, 278}, "Beta", "Alpha", "01-mouse-back"),
