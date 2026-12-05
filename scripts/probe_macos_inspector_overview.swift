@@ -112,19 +112,19 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
 }
 
 
-func overviewLabels(_ labels: [Label]) -> [Label]? {
-    let inspector = labels.filter { (0.70...0.98).contains($0.box.midX) && (0.14...0.92).contains($0.box.midY) }
-    if let full = inspector.first(where: { $0.normalized == "archiveinfo" }) { return [full] }
-    guard let archive = inspector.first(where: { $0.normalized == "archive" }),
-          let info = inspector.first(where: { $0.normalized == "info" }),
-          archive.box.minY >= info.box.midY,
-          archive.box.midY - info.box.midY < 0.13 else { return nil }
-    return [archive, info]
+func entriesRow(_ labels: [Label], stacked: Bool) -> [Label]? {
+    let inspector = labels.filter { $0.box.minX > 0.60 && (0.17...0.80).contains($0.box.midY) }
+    guard let label = inspector.first(where: { $0.normalized == "entries" }),
+          let value = inspector.first(where: { $0.normalized == "3" }) else { return nil }
+    let aligned = stacked
+        ? abs(label.box.minX - value.box.minX) < 0.025 && label.box.midY > value.box.midY
+        : abs(label.box.midY - value.box.midY) < 0.030 && label.box.maxX < value.box.minX
+    return aligned ? [label, value] : nil
 }
 
-func overview(_ image: URL, frame: CGRect) throws -> [Label] {
-    let recognized = try waitForFrame(image, frame: frame) { overviewLabels($0) != nil }
-    return overviewLabels(recognized) ?? []
+func overview(_ image: URL, frame: CGRect, stacked: Bool) throws -> [Label] {
+    let recognized = try waitForFrame(image, frame: frame) { entriesRow($0, stacked: stacked) != nil }
+    return entriesRow(recognized, stacked: stacked) ?? []
 }
 
 func record(_ label: Label) -> [String: Any] {
@@ -181,33 +181,21 @@ do {
     }
     let (frame, _, _) = try windowFrame(for: application, size: size, display: display)
     CGWarpMouseCursorPosition(CGPoint(x: frame.midX, y: frame.maxY + 5))
-    let normal = try overview(output.appendingPathComponent("01-overview.png"), frame: frame)
+    let normal = try overview(output.appendingPathComponent("01-overview.png"), frame: frame, stacked: false)
     for _ in 0..<14 { press(24, flags: .maskCommand) }
-    let compact = try overview(output.appendingPathComponent("02-compact-overview.png"), frame: frame)
+    let compact = try overview(output.appendingPathComponent("02-compact-overview.png"), frame: frame, stacked: true)
     let ratio = compact[0].box.height / normal[0].box.height
-    try require(ratio >= 1.48, "The compact heading did not grow after fourteen Zoom In commands (\(ratio))")
-    press(0, flags: .maskCommand)
-    let selected = try waitForFrame(output.appendingPathComponent("03-compact-selected.png"), frame: frame) { labels in
-        let inspector = labels.map(\.normalized)
-        return overviewLabels(labels) == nil && inspector.contains(where: {
-            $0.contains("crc32verified") || $0 == "32bytes"
-        })
-    }
+    try require(ratio >= 1.48, "The compact label did not grow after fourteen Zoom In commands (\(ratio))")
     for _ in 0..<14 { press(27, flags: .maskCommand) }
-    let restored = try waitForFrame(output.appendingPathComponent("04-selected.png"), frame: frame) { labels in
-        labels.contains { $0.box.midX > 0.67 && $0.normalized.contains("arcforgecolumnsettingsreplay") } &&
-        overviewLabels(labels) == nil
-    }
+    let restored = try overview(output.appendingPathComponent("03-restored-overview.png"), frame: frame, stacked: false)
     let unchanged = try Data(contentsOf: fixture) == before
     try require(unchanged, "The archive fixture changed")
     report[appearance] = [
         "points": [frame.width, frame.height],
-        "heading_height_ratio": ratio,
-        "normal_overview": normal.map(record),
-        "compact_overview": compact.map(record),
-        "compact_selected": selected.filter { $0.box.midX > 0.67 }.map(record),
-        "restored_selection": restored.filter { $0.box.midX > 0.67 }.map(record),
-        "verified_preview": true,
+        "label_height_ratio": ratio,
+        "normal_entries_row": normal.map(record),
+        "stacked_entries_row": compact.map(record),
+        "restored_entries_row": restored.map(record),
         "archive_unchanged": unchanged,
     ]
 } catch {

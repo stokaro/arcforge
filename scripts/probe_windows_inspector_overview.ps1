@@ -175,6 +175,26 @@ function Find-Control([IntPtr]$Window, [string]$Name) {
     }
 }
 
+function Find-EntriesRow([IntPtr]$Window, [bool]$Stacked) {
+    $label = Find-Control $Window 'Entries'
+    $value = Find-Control $Window '3'
+    if (-not $label -or -not $value) { return }
+    $name = $label.Current.BoundingRectangle
+    $count = $value.Current.BoundingRectangle
+    if ($name -isnot [System.Windows.Rect] -or $count -isnot [System.Windows.Rect]) { return }
+    $matches = if ($Stacked) {
+        [Math]::Abs($name.Left - $count.Left) -lt 4 -and $name.Bottom -le $count.Top + 1
+    } else {
+        [Math]::Abs($name.Top - $count.Top) -lt 4 -and $name.Right -lt $count.Left
+    }
+    if ($matches) {
+        return @{
+            label = @($name.Left, $name.Top, $name.Width, $name.Height)
+            value = @($count.Left, $count.Top, $count.Width, $count.Height)
+        }
+    }
+}
+
 function Start-WorkspaceScene([string]$Appearance, $Case) {
     $folder = Join-Path $Output $Appearance
     $portable = Join-Path $folder 'settings'
@@ -206,6 +226,7 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
         $Case.stage = 'normal archive overview'
         $initial = Wait-For 'archive table header' { Find-Control $window 'Name' }
         $null = Wait-For 'archive overview before zoom' { Find-Control $window 'Archive info' }
+        $Case.normal_entries_row = Wait-For 'side-by-side Entries and count' { Find-EntriesRow $window $false }
         $initialHeight = $initial.Current.BoundingRectangle.Height
         [WorkspaceReplay]::Capture($window, (Join-Path $folder '01-overview.png'))
         $Case.stage = 'compact archive overview'
@@ -221,14 +242,12 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
         $overview = Wait-For 'accessible archive overview after zoom' { Find-Control $window 'Archive info' }
         $bounds = $overview.Current.BoundingRectangle
         $Case.overview_bounds = @($bounds.Left, $bounds.Top, $bounds.Width, $bounds.Height)
+        $Case.stacked_entries_row = Wait-For 'Entries above the count' { Find-EntriesRow $window $true }
+        $compressed = Wait-For 'Compressed label' { Find-Control $window 'Compressed' }
+        $bounds = $compressed.Current.BoundingRectangle
+        $Case.compressed_bounds = @($bounds.Left, $bounds.Top, $bounds.Width, $bounds.Height)
         [WorkspaceReplay]::Capture($window, (Join-Path $folder '02-compact-overview.png'))
-        $Case.stage = 'Select All and inspect the only file'
-        [WorkspaceReplay]::Press($window, 0x41, 0x11)
-        $null = Wait-For 'only file selected' { Find-Control $window '1 selected' }
-        $null = Wait-For 'verified file preview' { Find-Control $window 'Previewed 32 bytes · CRC32 verified' }
-        if (Find-Control $window 'Archive info') { throw 'The Inspector still shows archive information.' }
-        $Case.verified_preview = $true
-        [WorkspaceReplay]::Capture($window, (Join-Path $folder '03-compact-selected.png'))
+        $Case.stage = 'restore the original app zoom'
         for ($step = 0; $step -lt 14; $step++) {
             [WorkspaceReplay]::Press($window, 0xBD, 0x11)
             Start-Sleep -Milliseconds 110
@@ -237,8 +256,8 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
             $element = Find-Control $window 'Name'
             if ($element -and [Math]::Abs($element.Current.BoundingRectangle.Height / $initialHeight - 1.0) -lt 0.1) { $element }
         }
-        $null = Wait-For 'selection preserved after zoom' { Find-Control $window '1 selected' }
-        [WorkspaceReplay]::Capture($window, (Join-Path $folder '04-selected.png'))
+        $Case.restored_entries_row = Wait-For 'restored side-by-side Entries and count' { Find-EntriesRow $window $false }
+        [WorkspaceReplay]::Capture($window, (Join-Path $folder '03-restored-overview.png'))
         $Case.archive_unchanged = $before -eq (Get-FileHash -LiteralPath $env:ARCFORGE_INSPECTOR_FIXTURE).Hash
         if (-not $Case.archive_unchanged) { throw 'The ZIP fixture changed.' }
     } catch {

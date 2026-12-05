@@ -60,6 +60,20 @@ def window_rect(node):
     return [rect.x, rect.y, rect.width, rect.height]
 
 
+def inspector_row(root, stacked):
+    label = find(root, 'Entries')
+    value = find(root, '3')
+    if not label or not value:
+        return None
+    name = window_rect(label)
+    count = window_rect(value)
+    if stacked:
+        matches = abs(name[0] - count[0]) <= 3 and name[1] + name[3] <= count[1] + 1
+    else:
+        matches = abs(name[1] - count[1]) <= 3 and count[0] > name[0] + name[2]
+    return {'label': name, 'value': count} if matches else None
+
+
 def snapshot(path):
     shell('import', '-window', 'root', str(path))
 
@@ -106,24 +120,20 @@ def main():
             overview = lambda: find(root, 'Archive info')
             normal = wait('normal archive overview', overview)
             report['normal_overview_bounds'] = window_rect(normal)
+            report['normal_entries_row'] = wait('side-by-side Entries and count', lambda: inspector_row(root, False))
             snapshot(args.output / '01-overview.png')
             xdotool('key', '--clearmodifiers', '--repeat', '14', '--delay', '100', 'ctrl+equal')
             heading = wait('scaled Name header', lambda: next((node for node in walk(root) if node.name == 'Name' and window_rect(node)[3] >= 55), None))
             report['table_header'] = window_rect(heading)
             report['compact_overview_bounds'] = window_rect(wait('compact archive overview', overview))
+            report['stacked_entries_row'] = wait('Entries above the count', lambda: inspector_row(root, True))
+            report['compressed_label'] = window_rect(wait('Compressed label', lambda: find(root, 'Compressed')))
             snapshot(args.output / '02-compact-overview.png')
-            xdotool('key', '--clearmodifiers', 'ctrl+a')
-            wait('selected Guide.txt', lambda: find(root, 'Guide.txt', state=pyatspi.STATE_SELECTED))
-            wait('verified file preview', lambda: find(root, 'Previewed 32 bytes · CRC32 verified'))
-            assert not overview(), 'The Inspector still shows archive information'
-            snapshot(args.output / '03-compact-selected.png')
             xdotool('key', '--clearmodifiers', '--repeat', '14', '--delay', '100', 'ctrl+minus')
             wait('normal table heading', lambda: next((node for node in walk(root) if node.name == 'Name' and 0 < window_rect(node)[3] < 32), None))
-            assert find(root, 'Guide.txt', state=pyatspi.STATE_SELECTED), 'The selected file changed'
             assert native_window()['keyboard_focus'], 'The native workspace lost keyboard focus'
-            report['verified_preview'] = True
-            report['selection_retained'] = True
-            snapshot(args.output / '04-selected.png')
+            report['restored_entries_row'] = wait('restored side-by-side Entries and count', lambda: inspector_row(root, False))
+            snapshot(args.output / '03-restored-overview.png')
             report['passed'] = True
         except BaseException:
             report['accessibility_names'] = sorted({node.name for node in walk(desktop) if node.name})
