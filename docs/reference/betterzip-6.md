@@ -809,6 +809,11 @@ shortcut column. The Linux menu keeps the selected view's radio indicator and
 displays its Ctrl-number shortcut beside the title. Windows shows Ctrl+Y for
 Redo and Linux shows Ctrl+Shift+Z. Both aliases remain available.
 
+When a portable application menu or submenu exceeds the available height,
+it scrolls inside the window. Moving keyboard focus reveals the focused
+command, and opening a menu again starts at its first row. Scrolling past
+a submenu trigger dismisses its child once the trigger is fully clipped.
+
 Ctrl+W closes the archive and keeps the workspace window open. The key uses
 the same Close Archive command as the menu and asks what to do with staged
 changes. Cancel preserves the archive, edits, and search. A completed close
@@ -845,6 +850,12 @@ app zoom. A long menu has a scrollbar and accepts wheel input. Arrow keys
 reveal the highlighted command when it moves offscreen. Each submenu opens
 at the top, and returning restores the parent menu's scroll position.
 [Compact View popup replay](../../screenshots/linux-compact-menu/README.md)
+
+The portable application menu also fits inside a short window. File
+opens at its first command after dismissal or after switching from a
+different heading. The scroll track and arrow keys reach Settings, and
+dismissing Settings returns focus to the workspace.
+[Compact File menu replay on GNOME Wayland](../../screenshots/linux-compact-file-menu/README.md)
 
 #### Linux archive row accessibility
 
