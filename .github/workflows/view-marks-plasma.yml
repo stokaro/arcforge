@@ -2,7 +2,7 @@ name: Replay ArcForge View menu marks on Plasma Wayland
 
 on:
   push:
-    branches: [probe/desktop-menu-toggle-marks-verified]
+    branches: [probe/desktop-menu-toggle-marks-verified, probe/desktop-menu-toggle-marks-linux]
 
 permissions:
   contents: read

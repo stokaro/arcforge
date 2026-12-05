@@ -43,6 +43,12 @@ def wait(description, predicate):
 def keys(*names):
     subprocess.run(["xdotool", "key", "--clearmodifiers", *names], check=True)
 
+def guide_selected(root):
+    # The Inspector repeats the selected basename as a heading.
+    return any(node.name == "Guide.txt" and node.getState().contains(pyatspi.STATE_SELECTED)
+               for node in walk(root))
+
+
 def check_item(root, name, role, checked=None):
     item = wait(name, lambda: next((node for node in walk(root)
         if node.name == name or (node.name or "").startswith(name + " ")), None))
@@ -85,7 +91,7 @@ def replay(appearance):
                 if "FilesDemo.zip" in title
             ))
             keys("Down")
-            wait("selected first row", lambda: search(root, "Guide.txt").getState().contains(pyatspi.STATE_SELECTED))
+            wait("selected first row", lambda: guide_selected(root))
             keys("alt+v")
             files = check_item(root, "Files pane", pyatspi.ROLE_CHECK_MENU_ITEM, True)
             check_item(root, "Info and preview", pyatspi.ROLE_CHECK_MENU_ITEM, True)
@@ -102,7 +108,7 @@ def replay(appearance):
             capture("02-view-files-off.png")
             assert files.queryAction().doAction(0)
             wait("Files restored", lambda: search(root, "Search Files"))
-            assert search(root, "Guide.txt").getState().contains(pyatspi.STATE_SELECTED)
+            assert guide_selected(root)
             assert Path(fixture).read_bytes() == original
             (scene / "replay.json").write_text(json.dumps({
                 "status": "passed", "product_commit": source,
