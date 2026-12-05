@@ -224,7 +224,10 @@ impl FileIcons {
     fn request_texture(&mut self, key: Key) -> Option<egui::TextureId> {
         if self.native_fallbacks && key.source.generic() {
             if let Some(texture) = self.generic.get(&key) {
-                return texture.as_ref().map(egui::TextureHandle::id);
+                return texture
+                    .as_ref()
+                    .map(egui::TextureHandle::id)
+                    .or_else(|| self.cached_native_size(&key));
             }
         } else {
             // Admit only the first bounded set of visible non-generic keys.
@@ -234,18 +237,52 @@ impl FileIcons {
             }
             self.visible.insert(key.clone());
             if let Some(texture) = self.textures.get(&key) {
+                let texture = texture
+                    .as_ref()
+                    .map(egui::TextureHandle::id)
+                    .or_else(|| self.cached_native_size(&key));
                 self.recent.retain(|recent| recent != &key);
                 self.recent.push_back(key);
-                return texture.as_ref().map(egui::TextureHandle::id);
+                return texture;
             }
         }
+        let cached = self.cached_native_size(&key);
         if self.pending.len() < MAX_PENDING
             && !self.pending.contains(&key)
             && self.requests.try_send(key.clone()).is_ok()
         {
             self.pending.insert(key);
         }
-        None
+        cached
+    }
+
+    fn cached_native_size(&mut self, key: &Key) -> Option<egui::TextureId> {
+        if !self.native_fallbacks {
+            return None;
+        }
+        let generic = key.source.generic();
+        let cache = if generic {
+            &self.generic
+        } else {
+            &self.textures
+        };
+        // Keep the system artwork visible while another resolution loads.
+        // Source includes the item generation for real filesystem paths.
+        let (nearby, texture) = cache
+            .iter()
+            .filter(|(candidate, _)| candidate.source == key.source)
+            .filter_map(|(candidate, texture)| Some((candidate, texture.as_ref()?.id())))
+            .min_by_key(|(candidate, _)| {
+                (
+                    candidate.pixels.abs_diff(key.pixels),
+                    candidate.pixels < key.pixels,
+                )
+            })?;
+        if !generic {
+            self.recent.retain(|recent| recent != nearby);
+            self.recent.push_back(nearby.clone());
+        }
+        Some(texture)
     }
 
     pub(super) fn poll(&mut self, context: &egui::Context) {
@@ -316,6 +353,66 @@ mod tests {
         (icons, queued, complete)
     }
 
+    fn painted_icon(
+        icons: &mut FileIcons,
+        context: &egui::Context,
+        name: &str,
+        pixels: f32,
+    ) -> Option<egui::TextureId> {
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            let rect = egui::Rect::from_min_size(egui::pos2(32.0, 32.0), egui::Vec2::splat(pixels));
+            icons.paint(ui, rect, Some(name), None, false);
+        });
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Mesh(mesh) => Some(mesh.texture_id),
+                _ => None,
+            })
+    }
+
+    #[test]
+    fn zoom_keeps_the_native_file_type_icon_until_the_requested_size_loads() {
+        let (mut icons, queued, complete) = mock_icons(true);
+        let context = egui::Context::default();
+        assert_eq!(painted_icon(&mut icons, &context, "Guide.txt", 16.0), None);
+        for key in queued.try_iter() {
+            assert_eq!(key.pixels, 16);
+            complete.send((key, Some(vec![255; 16 * 16 * 4]))).unwrap();
+        }
+        icons.poll(&context);
+        let text_icon = painted_icon(&mut icons, &context, "Guide.txt", 16.0).unwrap();
+
+        assert_eq!(
+            painted_icon(&mut icons, &context, "Guide.txt", 38.0),
+            Some(text_icon),
+            "keep the cached system file icon while the larger icon is pending"
+        );
+        let generic_icon = painted_icon(&mut icons, &context, "Untyped", 16.0).unwrap();
+        assert_ne!(generic_icon, text_icon);
+        assert_eq!(
+            painted_icon(&mut icons, &context, "Notes.md", 38.0),
+            Some(generic_icon),
+            "a different type uses the cached generic system icon"
+        );
+
+        let requests: Vec<_> = queued.try_iter().collect();
+        assert_eq!(requests.len(), 3);
+        let enlarged_text = requests
+            .into_iter()
+            .find(|key| key.source == Source::Extension("txt".into()))
+            .unwrap();
+        assert_eq!(enlarged_text.pixels, 38);
+        complete
+            .send((enlarged_text, Some(vec![255; 38 * 38 * 4])))
+            .unwrap();
+        icons.poll(&context);
+        let new_icon = painted_icon(&mut icons, &context, "Guide.txt", 38.0).unwrap();
+        assert_ne!(new_icon, text_icon, "prefer the newly resolved size");
+    }
+
     #[test]
     fn completed_disk_lookups_from_before_a_refresh_are_discarded() {
         let (mut icons, queued, complete) = mock_icons(true);
@@ -323,22 +420,34 @@ mod tests {
         let path = Path::new("/fixture/Folder");
         let fallback = FileIcons::fallback(None, 16);
         icons.request_texture(fallback.clone());
-        icons.request_texture(icons.disk_key(path, 16));
+        let current = icons.disk_key(path, 16);
+        icons.request_texture(current.clone());
         let generic = queued.recv().unwrap();
-        let outdated = queued.recv().unwrap();
+        assert_eq!(queued.recv().unwrap(), current);
         complete
             .send((generic.clone(), Some(vec![255; 16 * 16 * 4])))
             .unwrap();
+        complete
+            .send((current.clone(), Some(vec![255; 16 * 16 * 4])))
+            .unwrap();
         icons.poll(&context);
+        let current_icon = icons.request_texture(current.clone()).unwrap();
+        assert_eq!(
+            icons.request_texture(icons.disk_key(path, 32)),
+            Some(current_icon)
+        );
+        let outdated = queued.recv().unwrap();
+        assert_eq!(outdated, icons.disk_key(path, 32));
 
         icons.invalidate_disk_icons();
         complete
-            .send((outdated.clone(), Some(vec![255; 16 * 16 * 4])))
+            .send((outdated.clone(), Some(vec![255; 32 * 32 * 4])))
             .unwrap();
         icons.poll(&context);
         assert!(icons.request_texture(fallback).is_some());
+        assert!(!icons.textures.contains_key(&current));
         assert!(!icons.textures.contains_key(&outdated));
-        let refreshed = icons.disk_key(path, 16);
+        let refreshed = icons.disk_key(path, 32);
         assert_ne!(outdated, refreshed);
         assert!(icons.request_texture(refreshed.clone()).is_none());
         assert_eq!(queued.recv().unwrap(), refreshed);
