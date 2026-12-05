@@ -1,0 +1,17 @@
+{
+  "appearance" : "light",
+  "backing_scale" : 1,
+  "passed" : true,
+  "platform" : "Version 26.7.2 (Build 25G332)",
+  "points" : [
+    1100,
+    730
+  ],
+  "product_commit" : "a46a64eedaf920fad981250f084133f67c0b4441",
+  "reduce_motion" : true,
+  "restored_workspace_focus" : true,
+  "source_frames" : 0,
+  "transition_images" : 0,
+  "visible_label_escape" : true,
+  "visible_label_space" : true
+}

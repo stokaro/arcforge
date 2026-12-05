@@ -173,6 +173,11 @@ AppKit. A single click on a parent moves there, and folders take the same
 move or copy drops as the navigation row. A folder change keeps only
 selections that remain visible in the destination. Chevron separators follow the
 [Windows breadcrumb guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/breadcrumbbar).
+The [GNOME Wayland 200% replay](../../screenshots/gnome-hidpi-workspace/README.md)
+shows initial layout and an image selection at two window sizes in light and
+dark. At the compact width, dragging the table scrollbar brings Ratio into
+view while the Inspector and selected entry remain visible.
+
 The compact path scrolls toward the selected item when it overflows and
 lets the user scroll back to earlier levels. The
 [path captures](../../screenshots/archive-path-bar/README.md) show a selected
@@ -184,9 +189,31 @@ window on all three desktop platforms.
 On macOS the AppKit button sits at the trailing edge of the filename heading. Space,
 Escape, and the window's close control dismiss it. The preview shares the
 inspector's verified payload and syntax colors. Text and Hex copy through
-the desktop's system clipboard. The [Plasma Wayland replay](../../screenshots/plasma-wayland/README.md#detached-preview-and-system-clipboard)
+the desktop's system clipboard.
+The [compact macOS replay](../../screenshots/macos-compact-preview-control/README.md)
+checks that the native button remains visible and operable beneath a truncated
+filename in both appearances. The [Plasma Wayland replay](../../screenshots/plasma-wayland/README.md#detached-preview-and-system-clipboard)
 checks copied bytes and focus return. Egui's embedded fallback provides
 a close button when a backend cannot open secondary windows.
+
+For a selected unencrypted ZIP or ZIP64 image whose CRC32 checks and whose
+raster decodes within the preview budget, macOS opens the public system
+Quick Look panel. ArcForge uses the on-screen row icon as the origin of the
+system transition. A clipped or scrolled-away icon supplies no origin,
+as does Reduce Motion. Space, Escape, and the system close control return
+to the archive's selection. Explicit Hex mode and other content open
+ArcForge's detached Preview. The Inspector continues to offer Hex for images.
+
+Quick Look requires a local file URL. The preview worker supplies a
+read-only PNG generated from the bounded decoded pixels, without the
+archive's original file bytes, path hierarchy, or image metadata. The
+worker keeps it in a private session folder while the panel is showing
+it and removes the folder when the preview finishes. Content with an
+encrypted entry or header and archives opened from the temporary recovery
+root stay in ArcForge's preview. A native presentation or encoding failure
+falls back to the detached Preview. Windows and Linux use their existing
+detached windows. The [macOS Quick Look replay](../../screenshots/macos-archive-quick-look/README.md)
+records the real panel and its keyboard dismissal. See [Apple's Quick Look UI documentation](https://developer.apple.com/documentation/quicklookui/qlpreviewpanel).
 
 [Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane
@@ -247,6 +274,10 @@ Before an archive is open, the Inspector shows a document icon and one short
 hint. Loading an archive restores Archive Info and the applicable Inspector
 tabs. The macOS startup screen presents native Open Archive and New Archive
 buttons. They open the same AppKit panels as the commands in the File menu. [Workspace captures and keyboard verification](../../screenshots/empty-workspace/README.md)
+
+When vertical space is short, the startup workspace reduces the decorative
+drop outline and keeps the hint and both archive actions inside the center
+pane. [Native startup captures and compact layout measurements](../../screenshots/compact-startup-workspace/README.md)
 
 ### macOS Settings — 2026-12-01
 
@@ -602,7 +633,12 @@ shrink it at every size, and over moving the properties to the Info tab, which
 would split one file's facts across two tabs. The macOS and Linux layouts at
 1280 × 800 do not change, because their preview stays above the floor.
 
-**Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
+**Toolbar settings (#149).** On macOS, the native AppKit palette owns item
+removal, the display mode, and the default set. The
+[original customization and relaunch replay](../../screenshots/toolbar-settings/README.md#macos)
+shows Search removed and Text Only retained, then Search and Icons Only
+restored and retained after a second relaunch. Windows and Linux use a
+Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.
 Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to
 hide it, or restore the default set and automatic label mode. The command list
@@ -657,6 +693,11 @@ metadata. Info includes the checksum and Hex has its own tab. Pane transitions
 use a quarter-second motion with immediate layout changes under the platform's
 reduced-motion setting. Plasma can disable the transition through the XDG
 Settings portal or its native zero animation-duration factor on older releases.
+
+The [Plasma Wayland 200% replay](../../screenshots/plasma-hidpi-workspace/README.md)
+shows the compact and normal workspace with Breeze window chrome in both
+appearances. The selected preview and property card stay visible while the
+table scrolls to the remaining columns.
 
 The checksum control pairs the recorded CRC32 with an on-demand SHA-256
 calculation for one saved member. The popup uses AppKit and Win32 menus on
@@ -779,6 +820,11 @@ shortcut column. The Linux menu keeps the selected view's radio indicator and
 displays its Ctrl-number shortcut beside the title. Windows shows Ctrl+Y for
 Redo and Linux shows Ctrl+Shift+Z. Both aliases remain available.
 
+When a portable application menu or submenu exceeds the available height,
+it scrolls inside the window. Moving keyboard focus reveals the focused
+command, and opening a menu again starts at its first row. Scrolling past
+a submenu trigger dismisses its child once the trigger is fully clipped.
+
 Ctrl+W closes the archive and keeps the workspace window open. The key uses
 the same Close Archive command as the menu and asks what to do with staged
 changes. Cancel preserves the archive, edits, and search. A completed close
@@ -815,6 +861,12 @@ app zoom. A long menu has a scrollbar and accepts wheel input. Arrow keys
 reveal the highlighted command when it moves offscreen. Each submenu opens
 at the top, and returning restores the parent menu's scroll position.
 [Compact View popup replay](../../screenshots/linux-compact-menu/README.md)
+
+The portable application menu also fits inside a short window. File
+opens at its first command after dismissal or after switching from a
+different heading. The scroll track and arrow keys reach Settings, and
+dismissing Settings returns focus to the workspace.
+[Compact File menu replay on GNOME Wayland](../../screenshots/linux-compact-file-menu/README.md)
 
 #### Linux archive row accessibility
 

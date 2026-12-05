@@ -1,0 +1,84 @@
+{
+  "build": {
+    "source_commit": "a8dd26e48ca9f614e9dfbf52628647eef97f7fc3",
+    "source_dirty": false,
+    "profile": "debug",
+    "binary_sha256": "4381db571f79abd448380a0b59f18a0c50eabc33091e07978dc67f865d64a1db"
+  },
+  "replays": {
+    "light": {
+      "source_commit": "a8dd26e48ca9f614e9dfbf52628647eef97f7fc3",
+      "appearance": "light",
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "app_zoom": 2.4,
+      "passed": true,
+      "window": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "startup_controls": {
+        "Drop an archive here to open": [
+          172,
+          324,
+          479,
+          48
+        ],
+        "Open archive\u2026": [
+          232,
+          398,
+          360,
+          76
+        ],
+        "New Archive\u2026": [
+          278,
+          487,
+          268,
+          67
+        ]
+      },
+      "toolbar_bottom": 153,
+      "footer_top": 604
+    },
+    "dark": {
+      "source_commit": "a8dd26e48ca9f614e9dfbf52628647eef97f7fc3",
+      "appearance": "dark",
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "app_zoom": 2.4,
+      "passed": true,
+      "window": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "startup_controls": {
+        "Drop an archive here to open": [
+          172,
+          324,
+          479,
+          48
+        ],
+        "Open archive\u2026": [
+          232,
+          398,
+          360,
+          76
+        ],
+        "New Archive\u2026": [
+          278,
+          487,
+          268,
+          67
+        ]
+      },
+      "toolbar_bottom": 153,
+      "footer_top": 604
+    }
+  }
+}

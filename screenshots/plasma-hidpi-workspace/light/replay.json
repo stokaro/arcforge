@@ -1,0 +1,256 @@
+{
+  "source_commit": "c5887be8997b8d6e28f7d653d8d5187a2055a198",
+  "architecture": "aarch64",
+  "appearance": "light",
+  "display": {
+    "scale": 2.0,
+    "pixels": [
+      2880,
+      1800
+    ]
+  },
+  "scenes": {
+    "normal-empty": {
+      "status": "passed",
+      "requested_client_size": [
+        1280,
+        800
+      ],
+      "window": {
+        "surface": "28",
+        "keyboard_focus": true,
+        "decoration_mode": 2
+      },
+      "last_visible_text": "fri dec 04, 08:39 pm eee arcforge va xx file edit view go help f(d files & open r4 add files fy extract\u00bb  w ha viewy q. g inspector files vy g home > ge desktop > g documents > gs downloads aoe ee = \u2014 eee ee previews and file details appear here. drop an archive here to open open archive... new archive... search files open an archive or drop one file into the workspace. arcforge 0.1.0-dev \u201c> 20:39 = 4 dec 2026",
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1280",
+          "800"
+        ]
+      ],
+      "buffer_scales": [],
+      "preferred_scales": [
+        "240"
+      ],
+      "viewport_destinations": [
+        [
+          "1280",
+          "800"
+        ],
+        [
+          "1280",
+          "800"
+        ]
+      ],
+      "shared_memory_sizes": [
+        [
+          "2560",
+          "1600"
+        ],
+        [
+          "2560",
+          "1600"
+        ]
+      ],
+      "egl_dma_buffer_sizes": []
+    },
+    "normal-archive": {
+      "status": "passed",
+      "requested_client_size": [
+        1280,
+        800
+      ],
+      "window": {
+        "surface": "28",
+        "keyboard_focus": true,
+        "decoration_mode": 2
+      },
+      "last_visible_text": "fri dec 04, 08:39 pm workspace-demo.zip \u2014 arcforge va xx file edit view go help f(d files f& open r4 add files fy extract\u00bb h w ha viewy q. g inspector files workspace-demo.zip outline info hex vy g home name modified size kind ratio > f= data 2026-01-15 10:30:00 2.1 kib folder 16% ea > ge desktop color-study.png > g documents 2026-01-15 10:30:00 389b folder 80% > g documents v gi photos 2026-01-15 10:30:00 7.6 kib folder 20% > gs downloads 2026-01-15 10:30:00 7.6 kib 20% \u00a7 color-study.png png image ols @) readme.txt 2026-01-15 10:30:00 226b plain text 68% > gi source 2026-01-15 10:30:00 123b folder 94% oi _@ | path photos kind png image size 7.6 kib (7782 bytes) compressed 1.5 kib (1564 bytes) modified 2026-01-15 10:30:00 attributes -1w-l--1-- ratio 20% search files > filename and archive metadata workspace-demo.zip >\u00bb photos > color-study.png 1 selected previewed 7782 bytes - crc32 verified arcforge 0.1.0-dev \u201c> 20:39 = eee\u201c) 4 dec 2026",
+      "selected": "Photos/Color-study.png",
+      "ratio_at_rest": [
+        1941,
+        403
+      ],
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1280",
+          "800"
+        ]
+      ],
+      "buffer_scales": [],
+      "preferred_scales": [
+        "240"
+      ],
+      "viewport_destinations": [
+        [
+          "1280",
+          "800"
+        ],
+        [
+          "1280",
+          "800"
+        ]
+      ],
+      "shared_memory_sizes": [
+        [
+          "2560",
+          "1600"
+        ],
+        [
+          "2560",
+          "1600"
+        ]
+      ],
+      "egl_dma_buffer_sizes": []
+    },
+    "compact-empty": {
+      "status": "passed",
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "window": {
+        "surface": "28",
+        "keyboard_focus": true,
+        "decoration_mode": 2
+      },
+      "last_visible_text": "fri dec 04, 08:39 pm va xx arcforge file edit view go help f(d files & open r4 add files fy extract\u00bb h w ha viewy q. g inspector files vy g home > ge desktop > g documents > f= downloads aoe ee 5 \u2014 eee ee previews and file details appear here. drop an archive here to open open archive... new archive... search files open an archive or drop one file into the workspace. arcforge 0.1.0-dev \u2014_\u2014 -> an 4 bec 2026 c",
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "0",
+          "0"
+        ],
+        [
+          "900",
+          "660"
+        ]
+      ],
+      "buffer_scales": [],
+      "preferred_scales": [
+        "240"
+      ],
+      "viewport_destinations": [
+        [
+          "900",
+          "660"
+        ],
+        [
+          "900",
+          "660"
+        ]
+      ],
+      "shared_memory_sizes": [
+        [
+          "1800",
+          "1320"
+        ],
+        [
+          "1800",
+          "1320"
+        ]
+      ],
+      "egl_dma_buffer_sizes": []
+    },
+    "compact-archive": {
+      "status": "passed",
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "window": {
+        "surface": "28",
+        "keyboard_focus": true,
+        "decoration_mode": 2
+      },
+      "last_visible_text": "fri dec 04, 08:39 pm va xx workspace-demo.zip \u2014 arcforge file edit view go help f(d files f open r4) add files fy extract\u00bb h w ha viewy q. g inspector files workspace-demo.zip outline info hex size kind ratio vy g home 10:30:00 2.1 kib folder 16% ea > ge desktop color-study.png 10:30:00 389b folder 80% > g documents 10:30:00 7.6 kib folder 20% > f= downloads 0:30:00 7.6 kib png image 20% \u00a9 ie 10:30:00 226b plain text 68% _\u00b0 ie 10:30:00 123b folder 94% path photos kind png image size 7.6 kib (7782 bytes) compressed 1.5 kib (1564 bytes) modified 2026-01-15 10:30:00 attributes ratio 20% search files ad > filename and archive metadata workspace-demo.zip >\u00bb photos > color-study.jqbs 1 selected previewed 7782 bytes - crc32 verified arcforge 0.1.0-dev 20:39 \u201c> 4 dec 2026",
+      "selected": "Photos/Color-study.png",
+      "scrollbar_drag": {
+        "start": [
+          1128,
+          1474
+        ],
+        "end": [
+          1508,
+          1474
+        ]
+      },
+      "ratio_after_horizontal_input": [
+        1561,
+        543
+      ],
+      "horizontal_input": "XTEST drag of the ArcForge scrollbar",
+      "scroll_protocol": [
+        "wl_pointer#23.motion(1120461910, 294.00000000, 592.00000000)",
+        "wl_pointer#43.motion(1120461910, 294.00000000, 592.00000000)",
+        "wl_pointer#23.button(94, 1120465937, 272, 1)",
+        "wl_pointer#43.button(94, 1120465937, 272, 1)",
+        "wl_pointer#23.motion(1120466099, 339.00000000, 592.00000000)",
+        "wl_pointer#43.motion(1120466099, 339.00000000, 592.00000000)",
+        "wl_pointer#23.motion(1120466181, 484.00000000, 592.00000000)",
+        "wl_pointer#43.motion(1120466181, 484.00000000, 592.00000000)",
+        "wl_pointer#23.button(95, 1120466343, 272, 0)",
+        "wl_pointer#43.button(95, 1120466343, 272, 0)"
+      ],
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "0",
+          "0"
+        ],
+        [
+          "900",
+          "660"
+        ]
+      ],
+      "buffer_scales": [],
+      "preferred_scales": [
+        "240"
+      ],
+      "viewport_destinations": [
+        [
+          "900",
+          "660"
+        ],
+        [
+          "900",
+          "660"
+        ]
+      ],
+      "shared_memory_sizes": [
+        [
+          "1800",
+          "1320"
+        ],
+        [
+          "1800",
+          "1320"
+        ]
+      ],
+      "egl_dma_buffer_sizes": []
+    }
+  },
+  "archive_unchanged": true
+}
