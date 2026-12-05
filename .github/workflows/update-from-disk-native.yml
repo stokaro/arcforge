@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   PRODUCT_SOURCE: b656e24629f853205332f1048d9534da6a19b67d
@@ -20,11 +21,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.PRODUCT_SOURCE }}
-          path: product
-          persist-credentials: false
       - name: Install an isolated GNOME Wayland desktop
         run: |
           sudo apt-get update
@@ -33,46 +29,24 @@ jobs:
             python3-gi python3-pyatspi at-spi2-core fonts-cantarell libgtk-4-1 libadwaita-1-0 \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev \
             libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev wl-clipboard tesseract-ocr tesseract-ocr-eng
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          workspaces: product
-          cache-on-failure: true
-      - name: Build the exact main snapshot and the installed GTK chooser helper
-        working-directory: product
-        run: |
-          test "$(git rev-parse HEAD)" = "$PRODUCT_SOURCE"
-          test -z "$(git status --porcelain)"
-          cargo build --locked --target "$TARGET" -p arcforge -p arcforge-alert-gtk
-          out="$RUNNER_TEMP/desktop-smoke"
-          mkdir -p "$out"
-          binary="$PWD/target/$TARGET/debug/arcforge"
-          sha256sum "$binary" "$PWD/target/$TARGET/debug/arcforge-alert-gtk" > "$out/build-digests.txt"
-          printf 'WORKSPACE_APP=%s\n' "$binary" >> "$GITHUB_ENV"
-      - name: Export the native ARM64 build for the Plasma replay
-        working-directory: product
-        run: |
-          root="$RUNNER_TEMP/arm64-build"
-          bundle="$root/arcforge-smoke-build"
-          install -d "$bundle" "$root"
-          strip --strip-debug --output-file="$bundle/arcforge" "$WORKSPACE_APP"
-          strip --strip-debug --output-file="$bundle/arcforge-alert-gtk" "$(dirname "$WORKSPACE_APP")/arcforge-alert-gtk"
-          install -Dm644 assets/brand/org.stokaro.arcforge.desktop "$bundle/share/applications/org.stokaro.arcforge.desktop"
-          install -Dm644 assets/brand/arcforge.svg "$bundle/share/icons/hicolor/scalable/apps/org.stokaro.arcforge.svg"
-          install -Dm644 assets/brand/arcforge-symbolic.svg "$bundle/share/icons/hicolor/symbolic/apps/org.stokaro.arcforge-symbolic.svg"
-          printf '{"source_commit":"%s","source_dirty":false,"target":"%s","profile":"dev-stripped"}\n' \
-            "$PRODUCT_SOURCE" "$TARGET" > "$bundle/BUILD-INFO.json"
-          (cd "$bundle" && sha256sum arcforge arcforge-alert-gtk > executables.sha256)
-          tar -czf "$root/arcforge-smoke-build.tar.gz" -C "$root" arcforge-smoke-build
-          (cd "$root" && sha256sum arcforge-smoke-build.tar.gz > package.sha256)
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
+          github-token: ${{ github.token }}
+          run-id: 47493800898
           name: desktop-smoke-build-arm64
-          path: |
-            ${{ runner.temp }}/arm64-build/arcforge-smoke-build.tar.gz
-            ${{ runner.temp }}/arm64-build/package.sha256
-          if-no-files-found: error
-          retention-days: 7
+          path: ${{ runner.temp }}/exact-main-build
+      - name: Verify the previously built candidate package
+        run: |
+          cd "$RUNNER_TEMP/exact-main-build"
+          sha256sum -c package.sha256
+          tar -xzf arcforge-smoke-build.tar.gz
+          cd arcforge-smoke-build
+          sha256sum -c executables.sha256
+          jq -e --arg sha "$PRODUCT_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' BUILD-INFO.json
+          mkdir -p "$RUNNER_TEMP/desktop-smoke"
+          cp executables.sha256 "$RUNNER_TEMP/desktop-smoke/build-digests.txt"
+          printf 'WORKSPACE_APP=%s/arcforge\n' "$PWD" >> "$GITHUB_ENV"
       - name: Exercise the native Update, Freshen and Synchronize flow
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted

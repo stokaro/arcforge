@@ -1,9 +1,11 @@
 """Exercise the disk-update commands using real input on an isolated Wayland desktop."""
 
+import csv
 import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -44,6 +46,32 @@ def fixture(output):
         item.write_bytes(SYNCED[f'Scope/{name}'])
         os.utime(item, (1737000000, 1737000000))
     return archive_path, disk
+
+
+def menu_location(output, label, region):
+    left, top, width, height = region
+    capture(output, 'menu-sample')
+    sample = output / 'menu-sample.png'
+    cropped = output / 'menu-recognition.png'
+    subprocess.run(['convert', str(sample), '-crop', f'{width}x{height}+{left}+{top}',
+                    '+repage', '-resize', '200%', str(cropped)], check=True, timeout=6)
+    tsv = subprocess.check_output(['tesseract', str(cropped), 'stdout', '--psm', '6', 'tsv'],
+                                  text=True, stderr=subprocess.DEVNULL, timeout=6)
+    lines = {}
+    for token in csv.DictReader(tsv.splitlines(), delimiter='\t'):
+        if token['text']:
+            identity = tuple(token[key] for key in ('block_num', 'par_num', 'line_num'))
+            lines.setdefault(identity, []).append(token)
+    expected = label.rstrip('.').casefold().split()
+    for line in lines.values():
+        words = [token['text'].casefold().rstrip('.>…') for token in line]
+        for index in range(len(words) - len(expected) + 1):
+            if words[index:index + len(expected)] != expected:
+                continue
+            first, last = line[index], line[index + len(expected) - 1]
+            return (left + (int(first['left']) + int(last['left']) + int(last['width'])) // 4,
+                    top + (int(first['top']) * 2 + int(first['height'])) // 4)
+    return None
 
 
 def run(application, output, source):
@@ -103,15 +131,18 @@ def run(application, output, source):
 
             def opened_menu(label, title, scene_name):
                 keys('alt+f')
-                parent = screen.wait('File menu', ('update from disk',))
-                point = screen.label('update from disk', parent, (140, 80, 650, 860))
+                point = wait('Update from disk in the File menu', lambda: menu_location(
+                    output, 'update from disk', (164, 125, 316, 680)))
                 xdotool('mousemove', str(point[0]), str(point[1]))
-                submenu = screen.wait(scene_name, ('update files', 'freshen files', 'synchronize folder'), capture=True)
-                click(screen.label(label, submenu, (280, 100, 1030, 860)))
+                submenu = wait(label, lambda: menu_location(
+                    output, label, (point[0] + 112, point[1] - 140, 405, 430)))
+                shutil.copyfile(output / 'menu-sample.png', output / f'{scene_name}.png')
+                report['frames'].append(scene_name)
+                click(submenu)
                 steps[scene_name] = wait(f'native chooser {title}', lambda: dialog(title))
 
             def choose(path):
-                keys('ctrl+l')
+                keys('alt+n' if env['XDG_CURRENT_DESKTOP'] == 'KDE' else 'ctrl+l')
                 xdotool('type', '--clearmodifiers', '--delay', '12', str(path))
                 keys('Return')
 
