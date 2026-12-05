@@ -61,32 +61,13 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     // the application when there is no window.
     #[cfg(target_os = "macos")]
     workspace.set_native_alerts(Box::new(|alert, parent| {
-        use arcforge_platform_macos::{Alert, show_alert};
-        use arcforge_ui_egui::{AlertKind, NativeAlertAnswer, answer_from_callback};
+        use arcforge_platform_macos::show_alert;
+        use arcforge_ui_egui::{NativeAlertAnswer, answer_from_callback};
         answer_from_callback(|answer| {
-            let actions: Vec<_> = alert
-                .actions
-                .iter()
-                .map(|action| action.label.as_ref())
-                .collect();
-            show_alert(
-                parent.window,
-                Alert {
-                    question: &alert.question,
-                    detail: &alert.detail,
-                    actions: &actions,
-                    dismiss: alert.dismiss.label(),
-                    // Cancel when the choice loses data, OK after a report.
-                    dismiss_is_default: alert.default_action().is_none(),
-                    warning: alert.kind != AlertKind::Question,
-                    destructive: alert.macos_destructive(),
-                    appearance: mac_appearance(alert.appearance),
-                    close_requested: alert.close_requested,
-                },
-                move |index| {
-                    answer(index.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action))
-                },
-            )
+            let actions = alert_labels(&alert);
+            show_alert(parent.window, mac_alert(&alert, &actions), move |index| {
+                answer(index.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action))
+            })
         })
     }));
     #[cfg(target_os = "macos")]
@@ -1567,6 +1548,38 @@ fn workspace_command(
     })
 }
 
+/// The labels of `alert`'s actions, in order.
+#[cfg(target_os = "macos")]
+fn alert_labels(alert: &arcforge_ui_egui::NativeAlert) -> Vec<&str> {
+    alert
+        .actions
+        .iter()
+        .map(|action| action.label.as_ref())
+        .collect()
+}
+
+/// `alert` as the macOS shell's NSAlert shows it, with `actions` from
+/// `alert_labels`.
+#[cfg(target_os = "macos")]
+fn mac_alert<'a>(
+    alert: &'a arcforge_ui_egui::NativeAlert,
+    actions: &'a [&'a str],
+) -> arcforge_platform_macos::Alert<'a> {
+    arcforge_platform_macos::Alert {
+        question: &alert.question,
+        detail: &alert.detail,
+        details: alert.details.as_deref(),
+        actions,
+        dismiss: alert.dismiss.label(),
+        // Cancel when the choice loses data, OK after a report.
+        dismiss_is_default: alert.default_action().is_none(),
+        warning: alert.kind != arcforge_ui_egui::AlertKind::Question,
+        destructive: alert.macos_destructive(),
+        appearance: mac_appearance(alert.appearance),
+        close_requested: alert.close_requested.clone(),
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn mac_appearance(appearance: arcforge_ui_egui::Appearance) -> arcforge_platform_macos::Appearance {
     match appearance {
@@ -1699,6 +1712,55 @@ pub(crate) fn native_options(
         viewport,
         ..Default::default()
     }
+}
+
+/// The technical text of an alert reaches the NSAlert's Details (#504),
+/// and Discard is drawn in red while Don't Save is not (#503).
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn an_alert_reaches_the_macos_shell_with_its_details_and_destructive_action() {
+    use arcforge_ui_egui::{AlertAction, AlertKind, Appearance, Dismiss, NativeAlert};
+    let alert = NativeAlert {
+        question: "“fixture.zip” is incomplete.".into(),
+        detail: "Its list of entries is missing.".into(),
+        details: Some("end of central directory not found".into()),
+        actions: vec![
+            AlertAction {
+                label: "Scan for Entries".into(),
+                access_key: 'S',
+            },
+            AlertAction {
+                label: "Discard".into(),
+                access_key: 'D',
+            },
+        ],
+        close_requested: None,
+        loses_data: false,
+        destructive: Some(1),
+        document_close: false,
+        kind: AlertKind::Error,
+        dismiss: Dismiss::Cancel,
+        appearance: Appearance::Dark,
+    };
+    let actions = alert_labels(&alert);
+    let shown = mac_alert(&alert, &actions);
+    assert_eq!(shown.details, Some("end of central directory not found"));
+    assert_eq!(shown.actions, ["Scan for Entries", "Discard"]);
+    assert_eq!(shown.destructive, Some(1));
+    assert!(shown.warning && !shown.dismiss_is_default);
+
+    let close = NativeAlert {
+        details: None,
+        document_close: true,
+        ..alert.clone()
+    };
+    let actions = alert_labels(&close);
+    let shown = mac_alert(&close, &actions);
+    assert_eq!(shown.details, None);
+    assert_eq!(
+        shown.destructive, None,
+        "Don't Save stays as AppKit draws it"
+    );
 }
 
 #[cfg(all(test, target_os = "macos"))]

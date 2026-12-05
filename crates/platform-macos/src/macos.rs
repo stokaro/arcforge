@@ -144,7 +144,7 @@ fn present_input_review(
 
     let buttons = crate::alert_buttons(review.actions.len(), review.cancel_is_default);
     alert::add_buttons(&alert, &buttons, review.actions, review.dismiss);
-    alert::begin_sheet(window, alert, buttons, review.close_requested, answer);
+    alert::begin_sheet(window, alert, buttons, review.close_requested, None, answer);
 }
 
 /// The key equivalent AppKit gives a button titled Cancel.

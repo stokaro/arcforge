@@ -29,6 +29,9 @@ pub struct Alert<'a> {
     pub question: &'a str,
     /// The informative text below it.
     pub detail: &'a str,
+    /// Technical text, such as the reason a file did not open, behind a
+    /// closed Details disclosure (#504).
+    pub details: Option<&'a str>,
     /// The buttons besides the dismiss button, in the caller's order.
     pub actions: &'a [&'a str],
     /// The button every alert ends with: Cancel, or OK after a report.
@@ -73,6 +76,44 @@ pub(crate) fn alert_buttons(actions: usize, dismiss_is_default: bool) -> Vec<Ale
         .chain(std::iter::once(AlertButton::Dismiss))
         .chain((leading..actions).map(AlertButton::Action))
         .collect()
+}
+
+/// The width of an alert's Details text, in points.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const DETAILS_WIDTH: f64 = 300.0;
+/// The height of the Details disclosure row, and the gap below it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const DETAILS_ROW: f64 = 20.0;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const DETAILS_GAP: f64 = 6.0;
+/// One line of the small system font, and the characters that fit one
+/// line of the Details text.
+const DETAILS_LINE: f64 = 14.0;
+const DETAILS_COLUMNS: usize = 46;
+
+/// The height of the Details text for `details`: three to ten lines of the
+/// small system font, wrapped at its width, and a scroller beyond that.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn details_text_height(details: &str) -> f64 {
+    let lines: usize = details
+        .lines()
+        .map(|line| line.chars().count().div_ceil(DETAILS_COLUMNS).max(1))
+        .sum();
+    lines.clamp(3, 10) as f64 * DETAILS_LINE + 10.0
+}
+
+/// The height of the Details accessory and the bottom of its disclosure
+/// row, closed or open over text `text_height` high.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn details_frame(open: bool, text_height: f64) -> (f64, f64) {
+    if open {
+        (
+            DETAILS_ROW + DETAILS_GAP + text_height,
+            DETAILS_GAP + text_height,
+        )
+    } else {
+        (DETAILS_ROW, 0.0)
+    }
 }
 
 /// The position among `buttons`, as they are added to an `NSAlert`, of the
@@ -716,7 +757,10 @@ pub struct FilePanelInfo {
 
 #[cfg(test)]
 mod alert_tests {
-    use super::{AlertButton, alert_answer, alert_buttons, destructive_button};
+    use super::{
+        AlertButton, DETAILS_GAP, DETAILS_ROW, alert_answer, alert_buttons, destructive_button,
+        details_frame, details_text_height,
+    };
     use AlertButton::{Action, Dismiss};
 
     /// NSAlertFirstButtonReturn.
@@ -734,6 +778,24 @@ mod alert_tests {
         assert_eq!(alert_buttons(1, false), [Action(0), Dismiss]);
         // Nothing but Cancel.
         assert_eq!(alert_buttons(0, false), [Dismiss]);
+    }
+
+    /// Details are closed at first, and open over text that grows with
+    /// them from three to ten lines and then scrolls (#504).
+    #[test]
+    fn details_open_below_their_row_and_scroll_when_long() {
+        let short = details_text_height("not a ZIP archive");
+        assert_eq!(short, details_text_height("a\nb\nc"));
+        let wrapped = details_text_height(&"x".repeat(46 * 5));
+        assert!(wrapped > short, "a long line wraps");
+        let long = details_text_height(&"line\n".repeat(400));
+        assert_eq!(long, details_text_height(&"line\n".repeat(10)));
+        assert!(long > wrapped);
+        assert_eq!(details_frame(false, long), (DETAILS_ROW, 0.0));
+        assert_eq!(
+            details_frame(true, long),
+            (DETAILS_ROW + DETAILS_GAP + long, DETAILS_GAP + long)
+        );
     }
 
     #[test]
@@ -884,6 +946,7 @@ mod tests {
             let alert = Alert {
                 question: "Do you want to save the changes?",
                 detail: "",
+                details: None,
                 actions: &["Save", "Don't Save"],
                 dismiss: "Cancel",
                 dismiss_is_default: false,

@@ -104,11 +104,17 @@ fn invocation(alert: &NativeAlert, modern: bool) -> Invocation {
             .rev()
             .map(|(index, action)| (with_mnemonic(&action.label, action.access_key), Some(index))),
     );
-    let text = if modern {
+    let mut text = if modern {
         alert.detail.to_owned()
     } else {
         format!("{}\n\n{}", alert.question, alert.detail)
     };
+    // zenity has no Details control: the technical text follows the
+    // explanation, where the window's error bar no longer repeats it (#504).
+    if let Some(details) = alert.details.as_deref().filter(|text| !text.is_empty()) {
+        text.push_str("\n\nDetails: ");
+        text.push_str(details);
+    }
     let mut arguments = vec![
         "--question".to_owned(),
         "--switch".to_owned(),
@@ -504,6 +510,29 @@ mod tests {
             "--extra-button=_OK".to_owned(),
             "--extra-button=_Select Damaged Entries".to_owned(),
         ]));
+        assert!(
+            invocation
+                .arguments
+                .contains(&"--text=2 other entries are intact.".to_owned())
+        );
+        // Without a Details control, the technical text follows (#504).
+        let detailed = crate::NativeAlert {
+            details: Some("Guide.txt: the CRC32 does not match".into()),
+            ..alert
+        };
+        for modern in [true, false] {
+            let text = super::invocation(&detailed, modern)
+                .arguments
+                .into_iter()
+                .find(|argument| argument.starts_with("--text="))
+                .unwrap();
+            assert!(
+                text.ends_with(
+                    "2 other entries are intact.\n\nDetails: Guide.txt: the CRC32 does not match"
+                ),
+                "{text}"
+            );
+        }
         assert_eq!(
             answer(&output(1, "_OK\n"), &invocation.labels),
             NativeAlertAnswer::Cancel

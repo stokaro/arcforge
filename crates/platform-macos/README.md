@@ -85,6 +85,15 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   close alert draws it; Return keeps choosing Cancel wherever the choice
   loses data.
   [hasDestructiveAction](https://developer.apple.com/documentation/appkit/nsbutton/hasdestructiveaction)
+  `NSAlert` has no Details control, so an alert with technical text, such
+  as the reason a file did not open or the `--open-as` ID of an archive
+  inside a file, gets an accessory view of AppKit controls (#504): a
+  disclosure triangle and a Details title, closed at first, that open a
+  bordered, selectable `NSTextView` in the small system font. The text
+  grows from three to ten lines and then scrolls. Opening or closing it
+  calls `layout` on the alert, which resizes the sheet. The view's target
+  lives as long as the sheet's completion handler or the modal alert's
+  timer target, since buttons do not retain their targets.
 - Capture-only Escape builds one key-down event for the verified attached
   alert sheet's window number and passes it to `NSApplication`'s
   `sendEvent:`, the path a real key press takes; it posts nothing to the

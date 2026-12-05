@@ -235,6 +235,16 @@ impl OpenFailed {
         }
     }
 
+    /// The explanation and the technical reason, as the error bar shows
+    /// them when no alert does.
+    fn error_text(&self) -> String {
+        format!(
+            "{} Technical detail: {}",
+            self.explanation(),
+            self.diagnosis.technical
+        )
+    }
+
     pub(super) fn native_alert(
         &self,
         actions: &[FailureAction],
@@ -466,7 +476,8 @@ impl SidecarChoice {
     }
 }
 
-type Answer = Pin<Box<dyn Future<Output = Option<FailureAction>> + Send>>;
+/// The action chosen, None for Cancel, or why the alert could not be shown.
+type Answer = Pin<Box<dyn Future<Output = Result<Option<FailureAction>, String>> + Send>>;
 
 /// The alert waiting to be shown, or on screen.
 pub(super) enum Pending {
@@ -549,17 +560,12 @@ impl ArchiveWorkspace {
             files.retain(|(chosen, _)| chosen != native);
         }
         self.status = failure.summary(&failed.name());
-        let explanation = failed.explanation();
         let asks = !self.failure_actions(&failed).is_empty();
-        // A choice of how to read the file is the alert's question, not an
-        // error: the error bar would repeat the alert behind it.
-        self.error = (!asks || !matches!(failure, OpenFailure::InterpretationRequired { .. }))
-            .then(|| {
-                format!(
-                    "{explanation} Technical detail: {}",
-                    failed.diagnosis.technical
-                )
-            });
+        // The alert shows the explanation, and the technical reason under
+        // Details: the error bar would repeat it behind the alert (#504).
+        // A failure nothing is asked about keeps both in the bar, and so
+        // does one whose alert cannot show them, below.
+        self.error = (!asks).then(|| failed.error_text());
         if asks && !matches!(self.open_failure, Some(Pending::Asking { .. })) {
             self.open_failure = Some(Pending::Ask(Box::new(failed)));
         }
@@ -613,6 +619,12 @@ impl ArchiveWorkspace {
                 actions.len(),
             ) {
                 alert.details = None;
+                if !matches!(
+                    failed.diagnosis.failure,
+                    OpenFailure::InterpretationRequired { .. }
+                ) {
+                    self.error = Some(failed.error_text());
+                }
                 &mut self.native_input_review
             } else {
                 &mut self.native_alerts
@@ -622,12 +634,9 @@ impl ArchiveWorkspace {
             };
             let future: Answer = Box::pin(async move {
                 match answer.await {
-                    NativeAlertAnswer::Action(index) => actions.get(index).cloned(),
-                    NativeAlertAnswer::Cancel => None,
-                    NativeAlertAnswer::Unavailable(reason) => {
-                        eprintln!("arcforge: the native alert could not be shown: {reason}");
-                        None
-                    }
+                    NativeAlertAnswer::Action(index) => Ok(actions.get(index).cloned()),
+                    NativeAlertAnswer::Cancel => Ok(None),
+                    NativeAlertAnswer::Unavailable(reason) => Err(reason),
                 }
             });
             self.open_failure = Some(Pending::Asking {
@@ -645,9 +654,15 @@ impl ArchiveWorkspace {
             }
             _ => None,
         };
-        if let Some(action) = answered
+        if let Some(answer) = answered
             && let Some(Pending::Asking { failed, .. }) = self.open_failure.take()
         {
+            let action = answer.unwrap_or_else(|reason| {
+                eprintln!("arcforge: the native alert could not be shown: {reason}");
+                // The window is then the only place that says why.
+                self.error = Some(failed.error_text());
+                None
+            });
             self.answer_open_failure(&failed, action, context);
         }
     }
