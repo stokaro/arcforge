@@ -1430,11 +1430,24 @@ producer record after the files there; an archive comment stays in front of
 them, where RAR writes it, so UnRAR does not use the record of an archive with
 a comment, RAR's own included.
 
-Editing is turned off, with the reason in Info, for any other encrypted
-archive: one whose files or comment are encrypted behind readable headers,
-or a RAR 1.5 to 4 archive with encrypted headers, because ArcForge does not
-write those again yet ([#49](https://github.com/stokaro/arcforge/issues/49)).
-It is also off for an archive whose comment is damaged or larger
+An archive whose files or comment are encrypted behind readable headers, and
+a RAR 2.9 to 4 archive with encrypted headers, are saved the same way, with
+the session's password
+([#507](https://github.com/stokaro/arcforge/issues/507)). Each file keeps
+its encryption: an encrypted one is written again with the cipher it has,
+from RAR 1.5's to AES-256, and a plain one stays plain; an encrypted comment
+stays encrypted. When the session has no password, Save asks for it with the
+platform's password prompt, as Extract does, and saves once it has it; Save
+in the close alert waits for the answer. Before anything is written the save
+checks that the password opens every encrypted file it keeps, by RAR 5's
+check value or by decoding a RAR 1.5 to 4 file against its checksum. A wrong
+password is refused and asked for again, and nothing is written; a file that
+the password does not open while others do has another password or is
+damaged, and the save names it and refuses, since one password writes the
+whole archive. Deleting that file lets the save go on. The CLI takes the
+password from `--ask-password` or `--password-stdin`, exits 15 without one
+and 14 with a wrong one.
+Editing is off for an archive whose comment is damaged or larger
 than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a
 RAR 1.3 archive, which records no CRC32 to check the output against, a
 solid archive with files packed with RAR 7 compression, which a save would
