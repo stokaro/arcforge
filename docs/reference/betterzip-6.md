@@ -1011,11 +1011,36 @@ those alerts keeps the previous type. On Windows the New Archive titles and
 buttons use sentence case as the Windows guidelines ask; macOS and GNOME keep
 title case.
 
-Open gaps: the first alert (Add Files…, Add Folders…, Review Contents…, ZIP
-Write Limits…) has four actions and the RAR review six; they are outside the
-type and method choice. The Windows and Linux observers do not read back the
-selected file type; the captured image shows it. Scenes 56, 57, 66 and 67 need
-a CI recapture.
+**Review and settings (#502):** no alert of New Archive has more than three
+buttons besides Cancel on any platform. The first alert offers Add Files…,
+Add Folders… and Review Contents…; ZIP Write Limits… takes the place of
+Review Contents… only after the limits refused an input, and is otherwise in
+the ZIP review's Options… and the File menu. Each review asks one question,
+with Choose Destination… as the default, Add More Inputs… and Options…; where
+Windows and Linux page the rows, Next Page takes the place of Add More
+Inputs…, which moves into Options…. Options… opens the reviewed type's
+settings as their own alert, three to a page with More Options…:
+Compression… for every type, One ZIP per Input… and ZIP Write Limits… for a
+ZIP, Password…, Volumes… and Recovery… for RAR. A 7z, TAR or stream has one
+setting, so Options… asks for its method or level at once. Every choice
+returns to the review, which still states each setting that will be
+written. Finder's Compress and Windows' Send to compressed folder ask nothing;
+BetterZip 6 keeps such settings in its save presets (see the Presets image
+above). ArcForge keeps them one step from the review, so the default path
+stays one click.
+
+We chose Options… alerts over controls in the macOS save panel's accessory
+view next to Format. A password needs its own secure prompt with a
+confirmation field, and volume and recovery sizes are paged lists that would
+crowd an accessory view built for one pop-up. Windows' `IFileSaveDialog` can
+add controls through `IFileDialogCustomize`, but the portal's save dialog on
+Linux offers only simple choices, so accessory controls would split the flow
+three ways. One flow of native alerts keeps the three platforms alike and
+lets the capture scenes check the same labels everywhere.
+
+Open gaps: the Windows and Linux observers do not read back the selected file
+type; the captured image shows it. Scenes 55 to 59, 66 to 68, 72, 73, 89, 90
+and the new 93 (RAR Options) need a CI recapture.
 
 ## State inventory
 

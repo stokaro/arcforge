@@ -9,11 +9,13 @@ what it leaves unchanged, and the
 each scene's readiness record and checks.
 
 Scenes 89 and 90: New Archive plans the `Station Log` folder in front of
-scene 88's TAR. The capture answers the review with Compression Options, RAR
-Archive, RAR 5, Normal, Not Solid, Volumes and 100 MB, then Recovery…, before
-any of those dialogs is shown. Scene 89 is the Recovery Record step; the
+scene 88's TAR. The capture answers the review with Choose Destination, the
+save panel with RAR archive, then RAR 5, Normal and Not Solid, then Options…,
+Volumes… and 100 MB, then Options… and Recovery…, before any of those dialogs
+is shown (#502: Volumes… and Recovery… are on the second page of the review's
+Options…). Scene 89 is the Recovery Record step; the
 observer cancels, which goes back to the review. The capture then chooses
-Recovery… and 3%, and scene 90 is the Recovery Volumes step that follows for
+Options…, Recovery… and 3%, and scene 90 is the Recovery Volumes step that follows for
 a volume set; the observer cancels again. No RAR is written, and the driver
 checks that the TAR and the folder keep their bytes.
 
