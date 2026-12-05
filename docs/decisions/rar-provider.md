@@ -254,7 +254,8 @@ Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
 #49 (passwords for convert mode). New work found by the evaluation:
 
 - #402: write quick-open data under header encryption, so archives with both
-  can be edited.
+  can be edited. Done: ArcForge's copy of rars writes it, and ArcForge edits
+  RAR 5 archives with encrypted headers.
 - #403: bring the RAR-like levels 3 to 5 to RAR's time: the match finder and
   a parallel lazy parse.
 - #404: warn about solid RAR 4 in tools built on libarchive, and follow

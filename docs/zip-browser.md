@@ -1277,11 +1277,27 @@ archives made by RAR 6.24 with its macOS and Linux modules extracted
 themselves after a Delete or a Rename in place, and ones made with
 WinRAR 6.24's module passed `unrar t` (they were not run on Windows).
 
-Editing is turned off, with the reason in Info, for an encrypted archive or
-one with an encrypted comment, because ArcForge does not write an encrypted
-RAR archive again yet ([#49](https://github.com/stokaro/arcforge/issues/49),
-and [#402](https://github.com/stokaro/arcforge/issues/402) for encrypted
-headers with quick-open data), an archive whose comment is damaged or larger
+A RAR 5 archive whose headers are encrypted is edited with the password
+that opened it ([#402](https://github.com/stokaro/arcforge/issues/402)).
+rars writes everything behind the headers again under that password: the
+headers, the files it packs again, the comment and the quick-open record,
+which it writes anew when the source has one, as RAR does with `-hp -qo+`.
+The files a non-solid archive keeps keep their packed data and their keys.
+A file packed again gets a key of its own, and its checksums become MACs
+under it; the save compares them with the source's checksums under that key.
+In a solid archive, a file the source checks by a BLAKE2sp MAC alone turns
+editing off, because ArcForge cannot check it once it is packed again.
+Behind encrypted headers UnRAR 7.23 takes headers from the quick-open record
+only when a file comes right after the main header. rars therefore writes its
+producer record after the files there; an archive comment stays in front of
+them, where RAR writes it, so UnRAR does not use the record of an archive with
+a comment, RAR's own included.
+
+Editing is turned off, with the reason in Info, for any other encrypted
+archive: one whose files or comment are encrypted behind readable headers,
+or a RAR 1.5 to 4 archive with encrypted headers, because ArcForge does not
+write those again yet ([#49](https://github.com/stokaro/arcforge/issues/49)).
+It is also off for an archive whose comment is damaged or larger
 than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a
 RAR 1.3 archive, which records no CRC32 to check the output against, a
 solid archive with files packed with RAR 7 compression, which a save would

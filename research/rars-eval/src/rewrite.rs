@@ -304,8 +304,8 @@ pub fn run(tools: &Tools, out: &Path) -> Result<Vec<Row>> {
             "ref-header-encrypted.rar",
             password,
             Mode::Preserve,
-            "edited in the source's format, or refused before writing",
-            true,
+            preserved,
+            false,
         ),
         (
             "edit-rar723-blake2",

@@ -62,6 +62,30 @@ impl Drop for Scratch {
     }
 }
 
+/// Write the files of a hex fixture, each a line with its name and then
+/// lines of hex, into the scratch folder, and return them in order.
+pub(super) fn hex_files(scratch: &Scratch, text: &str) -> Vec<PathBuf> {
+    let mut volumes: Vec<(PathBuf, String)> = Vec::new();
+    for line in text.lines() {
+        if line.contains('.') {
+            volumes.push((scratch.0.join(line), String::new()));
+        } else if let Some((_, hex)) = volumes.last_mut() {
+            hex.push_str(line.trim());
+        }
+    }
+    volumes
+        .into_iter()
+        .map(|(path, hex)| {
+            let bytes: Vec<u8> = (0..hex.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+                .collect();
+            fs::write(&path, bytes).unwrap();
+            path
+        })
+        .collect()
+}
+
 pub(super) fn names(snapshot: &ArchiveSnapshot) -> Vec<&str> {
     snapshot
         .entries

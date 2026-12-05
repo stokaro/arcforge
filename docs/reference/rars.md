@@ -10,9 +10,9 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`80900b85214d31ae91f9d047056f7f2c605f9a36`](https://github.com/stokaro/rars/commit/80900b85214d31ae91f9d047056f7f2c605f9a36) on the `arcforge` branch of stokaro/rars; the crate builds as `0.13.2+arcforge` |
+| Pinned commit | [`3a6f0c5c1923dc45716c58b00cbb812c208a90ed`](https://github.com/stokaro/rars/commit/3a6f0c5c1923dc45716c58b00cbb812c208a90ed), one commit on top of the `arcforge` branch of stokaro/rars, pushed as `arcforge-402` until `arcforge` moves to it; the crate builds as `0.13.2+arcforge` |
 | Upstream base | [`98d1ed2614e446fdda86cbc4a3d47a8cd1cfaa01`](https://github.com/bitplane/rars/commit/98d1ed2614e446fdda86cbc4a3d47a8cd1cfaa01), 4 December 2026 (the merge of bitplane/rars#1079), upstream `master` |
-| Before | `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| Before | `80900b85214d31ae91f9d047056f7f2c605f9a36`, the head of `arcforge` on the same upstream base; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
 | Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
@@ -633,6 +633,44 @@ members now come out as v50 members, which UnRAR 6 reads too.
   passes, and `x` gives back the file. UnRAR 7.23 was not run on it.
 - Issue: #443.
 - Fork commit: [`8109fae6`](https://github.com/stokaro/rars/commit/8109fae6a79d89cfde9d628b996150ad57f34112), "rar50: Fit a named RAR 7 dictionary to the input".
+- Upstream: not offered yet.
+
+### Quick-open data under header encryption
+
+The RAR 5 writer refused a quick-open record together with header
+encryption, and the rewrite preflight refused an archive that had both, so
+ArcForge could not edit an archive RAR made with `-hp -qo+` (#402). RAR
+encrypts the quick-open data under the header key with an IV of its own,
+padded with zeros to the cipher block; the padded length is its unpacked
+size. The writer now does the same, with an encryption record holding the
+header key's salt and the record's IV and a CRC32 that is a MAC, and the
+preflight accepts an encrypted quick-open service behind encrypted headers.
+A rewrite writes the record anew instead of reading it, because RAR 7.23 can
+give it a password check value that does not match the password.
+
+Behind encrypted headers UnRAR 7.23 takes headers from the quick-open record
+only when a file comes right after the main header. With the first file
+header damaged, it tests RAR's own `-hp -qo+` archive but not one whose
+first block is the producer record. With both features the producer block
+now goes after the files, and the preflight accepts it there as long as no
+file follows it. An archive comment stays before the files, where RAR writes
+it, and UnRAR does not use the record of such an archive, RAR's own included.
+
+- Files: `src/rar50/write/engine.rs` (the encrypted record, the producer
+  after the files), `src/rar50/write/headers.rs` (`quick_open_parts`),
+  `src/rar50/write/layout.rs` (`quick_open_block_len`),
+  `src/rar50/write/mod.rs` and `src/write_plan.rs` (the refusal removed),
+  `src/rewrite.rs` (the preflight), `src/builder.rs` (the documentation).
+- Tests: `tests/rewrite_header_encrypted_quick_open.rs` renames and deletes
+  in `rar723_unix_hp_qo_rr.rar`, which RAR 7.23 for macOS made with
+  `rar a -ma5 -m3 -hprars -qo+ -rr5%`, and rewrites the result again; the
+  record repeats every header, a file follows the main header, and a
+  producer block with a file after it fails the preflight.
+  `tests/rar50_write_order.rs` now covers both features together in every
+  layout, and the in-place and stored-member unit tests decrypt the record.
+  `tests/rewrite_settings.rs` no longer expects the refusal.
+- Issue: #402.
+- Fork commit: [`3a6f0c5c`](https://github.com/stokaro/rars/commit/3a6f0c5c1923dc45716c58b00cbb812c208a90ed), "rar50: Write quick-open data under header encryption".
 - Upstream: not offered yet.
 
 ## Retired modifications

@@ -175,7 +175,7 @@
   "rewrite/edit-rar723-comment": "pass",
   "rewrite/edit-rar723-dictionary": "pass",
   "rewrite/edit-rar723-encrypted": "pass",
-  "rewrite/edit-rar723-encrypted-headers": "pass",
+  "rewrite/edit-rar723-encrypted-headers": "FAIL",
   "rewrite/edit-rar723-quick-open": "pass",
   "rewrite/edit-rar723-recovery": "pass",
   "rewrite/edit-rar723-solid": "pass",

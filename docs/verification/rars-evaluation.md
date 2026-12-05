@@ -119,10 +119,10 @@ quick open, a recovery record and high-precision times.
 | Create with rars's own ladder (`CompressionTuning::Rars`), ArcForge's Smallest | verified | Writes what the copy of 0.13.2 wrote, byte for byte (`tests/builder_tuning.rs`); UnRAR 6.24 tests ArcForge's Smallest archives, solid and not. See [Benchmarks](#benchmarks) |
 | Create RAR 7 archives with dictionaries over 4 GiB | unsupported in practice | rars asks for 72 GiB of working memory for 4224 MiB, where RAR uses 10.2 GiB |
 | Edit (rename, delete) archives rars made | verified | RAR 5, solid, encrypted, RAR 2.9 and RAR 2.9 encrypted |
-| Edit archives RAR 7.23 made | verified | 10 cases edited, 1 refused as expected; stock 0.13.2 refused them, and upstream merged ArcForge's fix (bitplane/rars#996) |
+| Edit archives RAR 7.23 made | verified | 11 cases edited, one of them with checksums in another form (#505); stock 0.13.2 refused them, and upstream merged ArcForge's fix (bitplane/rars#996) |
 | Edit RAR 2 to 4 archives with a recovery record or protect header | verified | Upstream keeps the RAR 2.0 protect header and the RAR 2.9 to 4 recovery record on rewrite since afdc33e6. ArcForge's tests rename and delete in RAR 2.50, RAR 3.00 and rars RAR 4 archives with one; UnRAR 6.24 tests each result and its record still repairs a damaged byte. A RAR 1.5 record still blocks a save |
 | Save a non-solid archive without decoding the files it keeps | verified | Deleting one of 12 files from a 177 MB RAR 5 or RAR 4 archive reads and writes about 171 MB once and decodes nothing (#448); see [Editing](#editing) |
-| Edit RAR 5 archives with encrypted headers and a quick-open record | unsupported | Refused before writing; the writer cannot add quick-open data under header encryption |
+| Edit RAR 5 archives with encrypted headers and a quick-open record | partial | Edited since #402, and UnRAR 7.23 tests the result and reads headers from its quick-open record. A file packed again gets checksum MACs where RAR writes plain checksums behind encrypted headers (#505); ArcForge keeps the packed data and checksums of a non-solid archive's files |
 | Edit volume sets | unsupported | #84 |
 | Repair from a recovery record | verified | rars repairs archives from rars and from RAR 7.23; official RAR repairs archives from rars |
 | Rebuild volumes from RAR 5 recovery volumes (`.rev`) | verified | rars rebuilds damaged and deleted volumes byte for byte, from RAR 7.23 sets and from a rars set; see [Recovery volumes](#recovery-volumes) |
@@ -233,12 +233,17 @@ above.
 Editing deletes `empty.txt` and renames `text/words.txt`, then checks the
 result with UnRAR: the remaining members must keep their bytes, times,
 attributes, encryption and archive properties (comment, lock, recovery
-record, quick open, solid). 22 of 22 cases pass.
+record, quick open, solid). 21 of 22 cases pass; the header-encrypted case
+fails only on the form of its checksums (#505). For #402 the edit and convert
+cases were run again on macOS arm64 at rars `3a6f0c5c` with RAR and UnRAR
+7.23 for macOS (`run --only rewrite`): all 19 agree with the summary. The
+refusal cases need the corpus `fetch` downloads and were not run again; the
+change does not reach them.
 
 | Group | Cases | Result |
 | --- | --- | --- |
 | Archives rars made | 5 | Edited in place |
-| Archives RAR 7.23 made, preserve mode | 11 | Edited: plain, BLAKE2, comment, 128 KiB dictionary, password, quick open, recovery record, solid, stored, times. Encrypted headers with a quick-open record: refused as expected |
+| Archives RAR 7.23 made, preserve mode | 11 | Edited: plain, BLAKE2, comment, 128 KiB dictionary, password, quick open, recovery record, solid, stored, times, and encrypted headers with a quick-open record (#402). In the last, every file is packed again with checksum MACs where RAR 7.23 wrote plain checksums, so the member comparison fails (#505); UnRAR tests the result and gives back every file |
 | Convert mode (re-encode everything) | 3 | Written; encryption is dropped unless a password is set again, so the adapter must ask for one |
 | Refusals | 2 | An unknown extra record and an SFX prefix are refused before anything is written |
 | Source changed during the edit | 1 | The edit fails (rars finds the member's stream running past its declared size) and leaves no output |

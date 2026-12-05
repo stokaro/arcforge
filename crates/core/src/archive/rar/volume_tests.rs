@@ -19,7 +19,7 @@ use super::super::{
     diagnose_open, entry_properties, extract_archive, open_archive_with_password, preview_entry,
     test_archive,
 };
-use super::tests::{Scratch, fixture, names, open, sha256};
+use super::tests::{Scratch, fixture, hex_files, names, open, sha256};
 
 /// Copy the fixture volumes `files` (paths under the fixture folder) into
 /// `folder`, keeping their names, and return the copies in order.
@@ -1709,30 +1709,6 @@ fn rar4_stdin_set(scratch: &Scratch) -> Vec<PathBuf> {
         scratch,
         include_str!("../../../../../tests/fixtures/rar4-stdin-volumes.hex"),
     )
-}
-
-/// Write the files of a hex fixture, each a line with its name and then
-/// lines of hex, into the scratch folder, and return them in order.
-fn hex_files(scratch: &Scratch, text: &str) -> Vec<PathBuf> {
-    let mut volumes: Vec<(PathBuf, String)> = Vec::new();
-    for line in text.lines() {
-        if line.contains('.') {
-            volumes.push((scratch.0.join(line), String::new()));
-        } else if let Some((_, hex)) = volumes.last_mut() {
-            hex.push_str(line.trim());
-        }
-    }
-    volumes
-        .into_iter()
-        .map(|(path, hex)| {
-            let bytes: Vec<u8> = (0..hex.len())
-                .step_by(2)
-                .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
-                .collect();
-            fs::write(&path, bytes).unwrap();
-            path
-        })
-        .collect()
 }
 
 /// A RAR 4 member written from standard input records its size as unknown,

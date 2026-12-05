@@ -284,6 +284,118 @@ fn create_writes_an_encrypted_rar_from_a_password_on_standard_input() {
     assert_eq!(names.status.code(), Some(2), "{}", text(&names));
 }
 
+/// A RAR 5 archive whose headers RAR 7.23 encrypted, with a quick-open
+/// record (#402): delete, rename and comment save it with the password from
+/// standard input, and the saved archive still needs it to be listed.
+#[test]
+fn a_rar_with_encrypted_headers_and_quick_open_is_edited_with_its_password() {
+    const PASSWORD: &str = "quick-open\n";
+    let fixture = Fixture::new();
+    // The fixture's first archive, with a comment and a recovery record.
+    let hex: String =
+        include_str!("../../../../tests/fixtures/rar-header-encrypted-quick-open.hex")
+            .lines()
+            .skip_while(|line| *line != "services.rar")
+            .skip(1)
+            .take_while(|line| !line.contains('.'))
+            .collect();
+    let path = fixture.0.join("services.rar");
+    fs::write(&path, fixture_bytes(&hex)).unwrap();
+    let original = fs::read(&path).unwrap();
+    let listed = |archive: &Path| -> Value {
+        let output = archive_command("list", archive, &["--json", "--password-stdin"], PASSWORD);
+        assert!(output.status.success(), "{}", text(&output));
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let id = |archive: &Path, name: &str| -> String {
+        listed(archive)["data"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"]["display"] == name)
+            .unwrap_or_else(|| panic!("{name}"))["id"]
+            .to_string()
+    };
+    let saved = |output: Output| assert!(output.status.success(), "{}", text(&output));
+
+    let deleted = fixture.0.join("deleted.rar");
+    saved(archive_command(
+        "delete",
+        &path,
+        &[
+            "--json",
+            "--entry",
+            &id(&path, "Quick Open/notes/gamma.txt"),
+            "--output",
+            deleted.to_str().unwrap(),
+            "--password-stdin",
+        ],
+        PASSWORD,
+    ));
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let missing = cli("list", &deleted, &[]);
+    assert_eq!(missing.status.code(), Some(15), "{}", text(&missing));
+
+    saved(archive_command(
+        "rename",
+        &deleted,
+        &[
+            "--entry",
+            &id(&deleted, "Quick Open/beta.txt"),
+            "--name",
+            "renamed.txt",
+            "--in-place",
+            "--password-stdin",
+        ],
+        PASSWORD,
+    ));
+    saved(archive_command(
+        "comment",
+        &deleted,
+        &["--text", "Second edition", "--in-place", "--password-stdin"],
+        PASSWORD,
+    ));
+
+    let names: Vec<String> = listed(&deleted)["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(
+        names.contains(&"Quick Open/renamed.txt".to_owned()),
+        "{names:?}"
+    );
+    assert!(
+        !names.iter().any(|name| name.contains("gamma")),
+        "{names:?}"
+    );
+    let info = archive_command("info", &deleted, &["--json", "--password-stdin"], PASSWORD);
+    assert!(info.status.success(), "{}", text(&info));
+    let info: Value = serde_json::from_slice(&info.stdout).unwrap();
+    assert_eq!(
+        info["data"]["properties"]["comment"]["text"],
+        "Second edition"
+    );
+    let detail = |label: &str| {
+        info["data"]["properties"]["format_details"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|detail| detail["label"] == label)
+            .map(|detail| detail["value"].as_str().unwrap().to_owned())
+    };
+    assert_eq!(
+        detail("Header encryption").as_deref(),
+        Some("Yes; names and the list of entries are encrypted")
+    );
+    assert_eq!(detail("Recovery record").as_deref(), Some("Yes"));
+    let tested = archive_command("test", &deleted, &["--json", "--password-stdin"], PASSWORD);
+    assert!(tested.status.success(), "{}", text(&tested));
+    let tested: Value = serde_json::from_slice(&tested.stdout).unwrap();
+    assert_eq!(tested["data"]["report"]["outcome"], "verified");
+}
+
 #[test]
 fn an_empty_or_unreadable_password_on_standard_input_is_refused() {
     let fixture = Fixture::new();

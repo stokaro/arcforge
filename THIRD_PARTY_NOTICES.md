@@ -134,7 +134,16 @@ Python's `random.Random(491)` named `data.bin` (SHA-256
 `rar a -ma4 -m0 -idq -v1k -rv2 ../out/rev3.rar data.bin` and the same
 command with `-ma5` and `rev5.rar`: four volumes and two recovery volumes
 each. With the second volume of each set deleted, `rar rc` rebuilt it from
-the recovery volumes byte for byte. No RAR program is part of the
+the recovery volumes byte for byte. The RAR 5 archives
+`tests/fixtures/rar-header-encrypted-quick-open.hex` (three files in the
+same form) were made by the official RAR 7.23 for macOS from a folder
+`Quick Open` this project wrote: `alpha.txt` (the lines `alpha line 1` to
+`alpha line 120`), `beta.txt` (`beta line 1` to `beta line 80`), an empty
+`empty.txt` and `notes/gamma.txt` (`gamma`), with the comment
+`A header-encrypted sample for ArcForge.`, with
+`rar a -ma5 -m3 -hpquick-open -qo+ -rr5% -zcomment.txt -idq services.rar "Quick Open"`,
+the same command without `-rr5%` and `-zcomment.txt` for `bare.rar`, and
+that one with `-s` for `solid.rar`. No RAR program is part of the
 repository.
 
 The evaluation downloads its third-party test archives at pinned commits

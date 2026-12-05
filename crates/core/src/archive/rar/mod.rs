@@ -23,6 +23,8 @@
 
 mod create;
 #[cfg(test)]
+mod header_encrypted_tests;
+#[cfg(test)]
 mod password_tests;
 mod rewrite;
 #[cfg(test)]
