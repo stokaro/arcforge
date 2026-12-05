@@ -81,8 +81,9 @@ pub enum MenuEntry {
     Item {
         title: String,
         enabled: bool,
-        /// Drawn with a check mark, or with a dot for a `radio` item.
-        checked: bool,
+        /// A toggle or radio choice has an on/off state. An ordinary
+        /// command has no check state.
+        checked: Option<bool>,
         /// One of a group of choices that exclude each other, as the views
         /// do. Windows and GNOME mark the chosen one with a dot; macOS uses
         /// a check mark for both kinds.
@@ -239,7 +240,7 @@ pub(super) fn item(
     MenuEntry::Item {
         title: title.to_owned(),
         enabled,
-        checked: false,
+        checked: None,
         radio: false,
         shortcut,
         command,
@@ -610,7 +611,7 @@ impl ArchiveWorkspace {
                 entries.push(MenuEntry::Separator);
                 let mut counts = action("Show Archive Count", true, Action::ToggleArchiveCounts);
                 if let MenuEntry::Item { checked, .. } = &mut counts {
-                    *checked = self.show_file_archive_counts;
+                    *checked = Some(self.show_file_archive_counts);
                 }
                 entries.push(counts);
             }
@@ -1106,7 +1107,7 @@ impl ArchiveWorkspace {
             super::entry_views::VIEWS.map(|(mode, title, key, command)| MenuEntry::Item {
                 title: format!("as {title}"),
                 enabled: state.can_change_view,
-                checked: state.archive_view == mode,
+                checked: Some(state.archive_view == mode),
                 radio: true,
                 shortcut: shortcut(COMMAND, key, true),
                 command: MenuCommand::Workspace(command),
@@ -1463,9 +1464,10 @@ impl DrawnLayout {
         let mark = if rows.iter().any(|row| {
             matches!(
                 row,
-                DrawnRow::Entry(
-                    MenuEntry::Item { radio: true, .. } | MenuEntry::Item { checked: true, .. }
-                )
+                DrawnRow::Entry(MenuEntry::Item {
+                    checked: Some(_),
+                    ..
+                })
             )
         }) {
             DRAWN_MARK
@@ -1519,8 +1521,8 @@ impl DrawnLayout {
             DrawnRow::Submenu {
                 entry: MenuEntry::Submenu { title, enabled, .. },
                 ..
-            } => (title.as_str(), *enabled, false, false, None, Some(false)),
-            DrawnRow::Back(title) => (*title, true, false, false, None, Some(true)),
+            } => (title.as_str(), *enabled, None, false, None, Some(false)),
+            DrawnRow::Back(title) => (*title, true, None, false, None, Some(true)),
             _ => {
                 return (
                     ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover()),
@@ -1553,21 +1555,9 @@ impl DrawnLayout {
         let font = egui::TextStyle::Button.resolve(ui.style());
         let left = rect.left() + DRAWN_PADDING;
         let center = rect.center().y;
-        if checked {
+        if checked == Some(true) {
             let mark = egui::pos2(left + DRAWN_MARK / 2.0 - 2.0, center);
-            if radio {
-                ui.painter().circle_filled(mark, 3.0, color);
-            } else {
-                let stroke = egui::Stroke::new(1.5, color);
-                ui.painter().line_segment(
-                    [mark + egui::vec2(-4.0, 0.0), mark + egui::vec2(-1.0, 3.0)],
-                    stroke,
-                );
-                ui.painter().line_segment(
-                    [mark + egui::vec2(-1.0, 3.0), mark + egui::vec2(4.0, -3.5)],
-                    stroke,
-                );
-            }
+            paint_menu_mark(ui.painter(), mark, radio, color);
         }
         // GTK's pan-end and pan-start arrows: a chevron at the trailing edge
         // of a submenu row, and at the leading edge of the row that goes
@@ -1630,16 +1620,46 @@ impl DrawnLayout {
                 visuals.weak_text_color(),
             );
         }
-        let kind = if radio {
-            egui::Role::MenuItemRadio
-        } else if checked {
-            egui::Role::MenuItemCheckBox
-        } else {
-            egui::Role::MenuItem
-        };
-        response.widget_info(|| egui::WidgetInfo::selected(kind, enabled, checked, title));
+        response.widget_info(|| menu_item_info(title, enabled, checked, radio));
         (response, over)
     }
+}
+
+pub(super) fn paint_menu_mark(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radio: bool,
+    color: egui::Color32,
+) {
+    if radio {
+        painter.circle_filled(center, 3.0, color);
+    } else {
+        painter.add(egui::Shape::line(
+            vec![
+                center + egui::vec2(-4.0, 0.0),
+                center + egui::vec2(-1.0, 3.0),
+                center + egui::vec2(4.0, -3.5),
+            ],
+            egui::Stroke::new(1.5, color),
+        ));
+    }
+}
+
+pub(super) fn menu_item_info(
+    title: &str,
+    enabled: bool,
+    checked: Option<bool>,
+    radio: bool,
+) -> egui::WidgetInfo {
+    let Some(checked) = checked else {
+        return egui::WidgetInfo::labeled(egui::Role::MenuItem, enabled, title);
+    };
+    let role = if radio {
+        egui::Role::MenuItemRadio
+    } else {
+        egui::Role::MenuItemCheckBox
+    };
+    egui::WidgetInfo::selected(role, enabled, checked, title)
 }
 
 fn add_entries() -> [MenuEntry; 3] {
