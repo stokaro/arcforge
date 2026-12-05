@@ -7,6 +7,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Empty archive workspace](empty-workspace/README.md) | Empty Inspector and startup Open control, with native macOS keyboard focus, file picker, and Archive Info after opening |
 | [Compact empty Inspector](compact-empty-inspector/README.md) | Empty Inspector copy at default and high app zoom in both appearances |
 | [Desktop workspace controls](desktop-workspace/README.md) | README workspace gallery on macOS, Windows, and Plasma Wayland, plus window controls, compact layout, and file drag evidence |
+| [Compact archive overview](compact-inspector-overview/README.md) | Whole-word heading wrapping and the single-file preview after Select All on macOS, Windows, and GNOME Wayland |
 | [Inspector property layout](inspector-property-layout/README.md) | Folder and staged-item properties on macOS, Windows Server, GNOME Wayland, and Plasma Wayland |
 | [Inspector file checksums](inspector-checksums/README.md) | AppKit and Win32 checksum menus, on-demand SHA-256, and system clipboard readback on macOS, Windows Server, and Openbox X11 |
 | [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Windows and Plasma Wayland |

@@ -584,7 +584,7 @@ standard heading size when the whole heading fits. A narrow pane uses the
 platform's smaller section size and wraps between words. A pane too narrow
 for a whole word truncates the label and keeps the full accessible name.
 When Select All matches a single visible row, the Inspector follows that
-item and reuses an existing file preview.
+item and reuses an existing file preview. [Native captures](../../screenshots/compact-inspector-overview/README.md)
 
 **File tab height (#435).** For a file with a preview, the File tab gives the
 preview up to half of the height below the filename. When the rest cannot hold
