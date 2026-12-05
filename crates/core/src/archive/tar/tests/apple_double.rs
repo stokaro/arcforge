@@ -84,6 +84,7 @@ fn outcome<'a>(report: &'a ExtractionReport, path: &str) -> &'a AppleDoubleOutco
         .unwrap_or_else(|| panic!("{path} is reported: {:?}", report.apple_double))
 }
 
+#[cfg(target_os = "macos")]
 fn applied(outcome: &AppleDoubleOutcome) -> Vec<&str> {
     match &outcome.result {
         AppleDoubleResult::Applied { applied, .. } => applied.iter().map(String::as_str).collect(),
