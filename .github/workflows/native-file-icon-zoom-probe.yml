@@ -1,0 +1,95 @@
+name: Native file icons during app zoom
+
+on:
+  push:
+    branches: [probe/native-file-icon-zoom]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE: 6c0f75fbd1c7798e41a91129f6323686275f45e3
+  TARGET: aarch64-apple-darwin
+  FIXTURE_SHA256: 38c77a5c71c197182c75acdd03c6dbfef78084bab1aa48c8687fc33ff75becfd
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1-aarch64-apple-darwin --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: aarch64-apple-darwin
+          save-if: false
+      - name: Package the exact ArcForge source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          export SDKROOT
+          cargo xtask package --target "$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-icon-zoom-package
+          path: |
+            dist/arcforge-*.zip
+            dist/arcforge-*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  macos:
+    needs: package
+    runs-on: macos-26
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        appearance: [light, dark]
+    env:
+      ARCFORGE_PROBE_APPEARANCE: ${{ matrix.appearance }}
+      ARCFORGE_PROBE_SOURCE: ${{ env.SOURCE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: macos-icon-zoom-package
+          path: ${{ runner.temp }}/arcforge-package
+      - name: Measure the first enlarged native frame
+        run: |
+          out="$RUNNER_TEMP/native-icon-zoom"
+          dist="$RUNNER_TEMP/arcforge-package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$out"
+          (
+            cd "$dist"
+            shasum -c "$bundle.zip.sha256"
+            ditto -x -k "$bundle.zip" .
+          )
+          build="$dist/$bundle/BUILD-INFO.json"
+          jq -e --arg sha "$SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$build"
+          cp "$build" "$out/build-info.json"
+          binary="$dist/$bundle/ArcForge.app/Contents/MacOS/arcforge"
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/arcforge-window-helper"
+          "$RUNNER_TEMP/arcforge-window-helper" --fit-desktop > "$out/display.json"
+          swiftc scripts/probe_macos_native_icon_zoom.swift -o "$RUNNER_TEMP/arcforge-icon-probe"
+          fixture="$RUNNER_TEMP/property-demo.zip"
+          python3 scripts/generate_inspector_probe_fixture.py "$fixture"
+          printf '%s  %s\n' "$FIXTURE_SHA256" "$fixture" | shasum -c
+          "$RUNNER_TEMP/arcforge-icon-probe" "$binary" "$fixture" "$out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-native-icon-zoom-${{ matrix.appearance }}
+          path: |
+            ${{ runner.temp }}/native-icon-zoom/*.png
+            ${{ runner.temp }}/native-icon-zoom/*.json
+          retention-days: 7

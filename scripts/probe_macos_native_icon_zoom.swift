@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import ImageIO
 import Vision
 
 struct ProbeError: Error, CustomStringConvertible {
@@ -56,14 +57,13 @@ func waitForFrame(_ image: URL, frame: CGRect, condition: ([Label]) -> Bool) thr
     throw ProbeError(description: "Visible workspace did not settle. Read: \(seen.map(\.text))")
 }
 
-func press(_ virtualKey: CGKeyCode, flags: CGEventFlags = []) {
+func press(_ virtualKey: CGKeyCode, flags: CGEventFlags = [], interval: TimeInterval = 0.05) {
     for down in [true, false] {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: virtualKey, keyDown: down)
         event?.flags = flags
         event?.post(tap: .cghidEventTap)
-        pause(0.05)
+        pause(interval)
     }
-    pause(0.24)
 }
 
 func windowFrame(for application: Process, size: CGSize, display: CGRect) throws -> (CGRect, CGWindowID, Bool) {
@@ -119,27 +119,78 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
 }
 
 
-func sizeRow(_ labels: [Label], stacked: Bool) -> [Label]? {
-    let left = stacked ? 0.79 : 0.60
-    let inspector = labels.filter { $0.box.minX > left && (0.055...0.80).contains($0.box.midY) }
-    guard let label = inspector.first(where: { $0.normalized == "size" }),
-          let value = inspector.first(where: { candidate in
-              guard candidate.normalized == "96bytes" else { return false }
-              let distance = label.box.midY - candidate.box.midY
-              return stacked
-                  ? abs(label.box.minX - candidate.box.minX) < 0.025 && (0.015...0.10).contains(distance)
-                  : abs(distance) < 0.025 && label.box.maxX < candidate.box.minX
-          }) else { return nil }
-    return [label, value]
+let rowNames = ["guidetxt", "notestxt", "readmetxt"]
+
+func fileRows(_ labels: [Label]) -> [Label]? {
+    let rows = rowNames.compactMap { name in
+        labels.first(where: { $0.normalized == name && $0.box.midX < 0.60 })
+    }
+    return rows.count == rowNames.count ? rows : nil
 }
 
-func overview(_ image: URL, frame: CGRect, stacked: Bool) throws -> [Label] {
-    let recognized = try waitForFrame(image, frame: frame) { sizeRow($0, stacked: stacked) != nil }
-    return sizeRow(recognized, stacked: stacked) ?? []
+struct IconSample: Codable {
+    let row: String
+    let bounds_px: [Int]
+    let changed_pixels: Int
 }
 
-func record(_ label: Label) -> [String: Any] {
-    ["label": label.text, "normalized_screen_bounds": [label.box.minX, label.box.minY, label.box.width, label.box.height]]
+func measureIcons(_ url: URL, rows: [Label]) throws -> [IconSample] {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+          let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
+        throw ProbeError(description: "Could not read the PNG frame")
+    }
+    let width = Double(image.width)
+    let height = Double(image.height)
+    let stride = image.width * 4
+    var bitmap = [UInt8](repeating: 0, count: stride * image.height)
+    let decoded = bitmap.withUnsafeMutableBytes { pixels in
+        guard let context = CGContext(data: pixels.baseAddress, width: image.width, height: image.height,
+                                      bitsPerComponent: 8, bytesPerRow: stride, space: colorSpace,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return true
+    }
+    try require(decoded, "Could not decode the composed frame to RGBA")
+    return try rows.map { row in
+        let textHeight = row.box.height * height
+        let leadingEdge = row.box.minX * width
+        let middle = (1 - row.box.midY) * height
+        let left = Int(leadingEdge - 1.90 * textHeight)
+        let right = Int(leadingEdge - 0.55 * textHeight)
+        let top = Int(middle - 0.73 * textHeight)
+        let bottom = Int(middle + 0.73 * textHeight)
+        let referenceX = Int(leadingEdge - 0.25 * textHeight)
+        try require(left >= 0 && right > left && right < referenceX && referenceX < image.width &&
+                    top >= 0 && bottom > top && bottom < image.height,
+                    "Invalid icon bounds for \(row.text)")
+        var changed = 0
+        for y in top...bottom {
+            let background = y * stride + referenceX * 4
+            for x in left...right {
+                let pixel = y * stride + x * 4
+                let difference = abs(Int(bitmap[pixel]) - Int(bitmap[background]))
+                    + abs(Int(bitmap[pixel + 1]) - Int(bitmap[background + 1]))
+                    + abs(Int(bitmap[pixel + 2]) - Int(bitmap[background + 2]))
+                if difference > 41 { changed += 1 }
+            }
+        }
+        return IconSample(row: row.text, bounds_px: [left, top, right - left, bottom - top], changed_pixels: changed)
+    }
+}
+
+func reportIcons(_ samples: [IconSample]) throws -> Any {
+    try JSONSerialization.jsonObject(with: JSONEncoder().encode(samples))
+}
+
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--inspect-frame" {
+    let url = URL(fileURLWithPath: CommandLine.arguments[2])
+    guard let rows = fileRows(try labels(in: url)) else {
+        throw ProbeError(description: "The three fixture rows are missing")
+    }
+    let encoded = try JSONEncoder().encode(measureIcons(url, rows: rows))
+    print(String(decoding: encoded, as: UTF8.self))
+    exit(EXIT_SUCCESS)
 }
 
 let environment = ProcessInfo.processInfo.environment
@@ -192,23 +243,43 @@ do {
     }
     let (frame, _, _) = try windowFrame(for: application, size: size, display: display)
     CGWarpMouseCursorPosition(CGPoint(x: frame.midX, y: frame.maxY + 5))
-    let normal = try overview(output.appendingPathComponent("01-overview.png"), frame: frame, stacked: false)
-    for _ in 0..<14 { press(24, flags: .maskCommand) }
-    pause(0.7)
-    let compact = try overview(output.appendingPathComponent("02-compact-overview.png"), frame: frame, stacked: true)
-    let ratio = compact[0].box.height / normal[0].box.height
-    for _ in 0..<14 { press(27, flags: .maskCommand) }
-    let restored = try overview(output.appendingPathComponent("03-restored-overview.png"), frame: frame, stacked: false)
+    let normalImage = output.appendingPathComponent("01-normal.png")
+    let normalLabels = try waitForFrame(normalImage, frame: frame) { labels in
+        guard let rows = fileRows(labels), let icons = try? measureIcons(normalImage, rows: rows) else { return false }
+        return icons.allSatisfy { $0.changed_pixels >= 12 }
+    }
+    guard let normal = fileRows(normalLabels) else { throw ProbeError(description: "No normal fixture rows") }
+    let normalIcons = try measureIcons(normalImage, rows: normal)
+    for _ in 0..<14 { press(24, flags: .maskCommand, interval: 0.018) }
+    let compactImage = output.appendingPathComponent("02-compact.png")
+    // Take the first composed frame with enlarged rows. Do not wait for
+    // an icon lookup or for pixels to appear in the icon gutter.
+    let compactLabels = try waitForFrame(compactImage, frame: frame) { labels in
+        guard let rows = fileRows(labels) else { return false }
+        return rows[0].box.width / normal[0].box.width >= 2.05
+    }
+    guard let compact = fileRows(compactLabels) else { throw ProbeError(description: "No enlarged fixture rows") }
+    let compactIcons = try measureIcons(compactImage, rows: compact)
+    for _ in 0..<14 { press(27, flags: .maskCommand, interval: 0.018) }
+    let restoredImage = output.appendingPathComponent("03-restored.png")
+    let restoredLabels = try waitForFrame(restoredImage, frame: frame) { labels in
+        guard let rows = fileRows(labels) else { return false }
+        return abs(rows[0].box.width / normal[0].box.width - 1.0) < 0.15
+    }
+    guard let restored = fileRows(restoredLabels) else { throw ProbeError(description: "No restored fixture rows") }
+    let restoredIcons = try measureIcons(restoredImage, rows: restored)
     let unchanged = try Data(contentsOf: fixture) == before
     try require(unchanged, "The archive fixture changed")
     report[appearance] = [
         "points": [frame.width, frame.height],
-        "label_height_ratio": ratio,
-        "normal_size_row": normal.map(record),
-        "stacked_size_row": compact.map(record),
-        "restored_size_row": restored.map(record),
+        "label_width_ratio": compact[0].box.width / normal[0].box.width,
+        "normal_icons": try reportIcons(normalIcons),
+        "compact_icons": try reportIcons(compactIcons),
+        "restored_icons": try reportIcons(restoredIcons),
         "archive_unchanged": unchanged,
     ]
+    try require(compactIcons.allSatisfy { $0.changed_pixels >= 12 }, "A file icon is missing in the first compact frame")
+    try require(restoredIcons.allSatisfy { $0.changed_pixels >= 12 }, "A file icon is missing after returning to normal zoom")
 } catch {
     failures.append("\(appearance): \(error)")
 }
