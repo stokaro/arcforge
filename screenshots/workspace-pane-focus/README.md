@@ -41,12 +41,18 @@ verifies accessibility focus in the Wayland client through AT-SPI. The
 composed frames show the 1440 × 900 Wayland desktop inside a 1600 × 1000
 test display. [GNOME result](gnome-wayland-arm64/replay.json)
 
-Opening View on macOS and GNOME exposed both commands and their shortcuts.
-Activating **Focus Previous Pane** from the archive put focus back in Files.
-The previously entered query stayed visible. The macOS View frame includes
-the system menu bar and the top of the archive window.
+Opening View exposed both commands and their shortcuts. Activating
+**Focus Previous Pane** from the archive put focus back in Files with the
+same query. The macOS View frame includes the system menu bar and the top
+of the archive window. The Windows View frame is the 262 × 429 px native
+popup. The Windows replay clicked the item at the screen coordinates
+reported by UI Automation.
 [AppKit menu](macos-26-arm64/04-view-menu.png) ·
-[GNOME View menu](gnome-wayland-arm64/04-view-menu.png) ·
-[Menu replay](https://github.com/stokaro/arcforge/actions/runs/47545176650)
+[Windows View menu](windows-server-2025-x64/04-view-menu.png) ·
+[GNOME View menu](gnome-wayland-arm64/04-view-menu.png)
+
+[View activation on macOS](https://github.com/stokaro/arcforge/actions/runs/47545176650/job/145752114208) ·
+[View activation on Windows](https://github.com/stokaro/arcforge/actions/runs/47545959894) ·
+[View activation on GNOME Wayland](https://github.com/stokaro/arcforge/actions/runs/47545176650/job/145752114177)
 
 [Keyboard replay on the three desktops](https://github.com/stokaro/arcforge/actions/runs/47544310394)
