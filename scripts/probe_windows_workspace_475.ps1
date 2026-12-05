@@ -253,12 +253,17 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
         [WorkspaceReplay]::Press($window, 0x5D, 0)
         $Case.menu_key = Read-ColumnMenu $process (Join-Path $folder '03-menu-key.png')
         $Case.stage = 'activate Method and retain selection'
-        [WorkspaceReplay]::Press($window, 0x23, 0)
+        [WorkspaceReplay]::Press($window, 0x26, 0)
+        $Case.highlighted_method = Read-ColumnMenu $process (Join-Path $folder '04-method-highlight.png')
+        if ($Case.highlighted_method.highlighted_item -ne 'Method') {
+            throw "Up highlighted $($Case.highlighted_method.highlighted_item) instead of Method."
+        }
         [WorkspaceReplay]::Press($window, 0x0D, 0)
         $null = Wait-For 'heading focus after choosing Method' { Test-HeaderFocus }
         $null = Wait-For 'persisted Method column' {
             $preferences = Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json -AsHashtable
-            if ($preferences.ContainsKey('archive_columns') -and $preferences.archive_columns -eq 8239) { $true }
+            $Case.persisted_columns = $preferences.archive_columns
+            if ($Case.persisted_columns -eq 8239) { $true }
         }
         $null = Wait-For 'file selection retained' { Find-Control $window '1 selected' }
         $Case.method_enabled = $true
@@ -286,6 +291,7 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
 [WorkspaceReplay]::SetNativeScale()
 $report = [ordered]@{
     source_commit = $env:SOURCE
+    binary_sha256 = (Get-FileHash -LiteralPath $Application).Hash.ToLowerInvariant()
     os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
     requested_outer_window = @(900, 660)
