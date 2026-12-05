@@ -3227,6 +3227,7 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
                             "Compression Options…",
                             "Password…",
                             "Volumes…",
+                            "Recovery…",
                             "Add More Inputs…"
                         ])
                     && detail.contains("3 entries")
@@ -6260,6 +6261,7 @@ mod tests {
             "Compression Options…",
             "Password…",
             "Volumes…",
+            "Recovery…",
             "Add More Inputs…"
         ]);
         assert!(alert_scene("73-new-rar-review"));
