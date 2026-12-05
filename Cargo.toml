@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/eframe", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2"]
+exclude = ["vendor/eframe", "vendor/egui-wgpu", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -78,6 +78,8 @@ codegen-units = 1
 [patch.crates-io]
 # Install an AccessKit adapter for each native Glow viewport.
 eframe = { path = "vendor/eframe" }
+# Keep transactional presentation across the lifetime of the macOS root surface.
+egui-wgpu = { path = "vendor/egui-wgpu" }
 # PdfCraft's bounded renderer, without its editor, user interface, or JavaScript.
 hayro = { path = "vendor/pdfcraft-renderer/hayro" }
 hayro-interpret = { path = "vendor/pdfcraft-renderer/hayro-interpret" }

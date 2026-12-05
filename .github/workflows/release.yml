@@ -10,6 +10,16 @@ permissions:
 jobs:
   build:
     uses: ./.github/workflows/ci.yml
+    with:
+      sign_macos: true
+    secrets:
+      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
     permissions:
       contents: read
   draft:
@@ -43,15 +53,15 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Verify complete release inputs
-        run: cargo xtask verify-release --directory dist --commit "$(git rev-parse HEAD)"
+        run: cargo xtask verify-release --sign-macos --directory dist --commit "$(git rev-parse HEAD)"
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/arcforge-release-notes.txt" <<'EOF'
-          Unsigned ArcForge development bundles for macOS, Windows and Linux, on x86-64 and ARM64.
+          ArcForge development bundles for macOS, Windows and Linux, on x86-64 and ARM64. macOS applications and CLI tools are signed by V-Media s.r.o. and notarized by Apple.
 
-          These are portable bootstrap builds, not production installers. They do not configure file associations or include signing/notarization. Consult the bundled README for currently implemented functionality.
+          These are portable bootstrap builds, not production installers. They do not configure file associations. The macOS application has a stapled notarization ticket; the standalone CLI uses Apple’s online ticket lookup. Windows and Linux bundles are unsigned. Consult the bundled README for currently implemented functionality.
 
           Every target includes a SHA-256 sidecar and native-command-smoke evidence tied to the exact source commit and archive hash. Commands are run from an unpacked bundle. Native command smoke tests do not establish full GUI or archive-feature parity.
           EOF
@@ -62,7 +72,7 @@ jobs:
         run: |
           download_dir="$(mktemp -d "$RUNNER_TEMP/arcforge-release-assets.XXXXXX")"
           gh release download "$GITHUB_REF_NAME" --dir "$download_dir"
-          cargo xtask verify-release --directory "$download_dir" --commit "$(git rev-parse HEAD)"
+          cargo xtask verify-release --sign-macos --directory "$download_dir" --commit "$(git rev-parse HEAD)"
           for file in dist/*; do
             cmp -- "$file" "$download_dir/$(basename "$file")"
           done

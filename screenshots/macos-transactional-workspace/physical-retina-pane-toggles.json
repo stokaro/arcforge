@@ -1,0 +1,7529 @@
+{
+  "source": "b6ec8d10190c2c371185622a7c38123a45af507e",
+  "profile": "release",
+  "feature": "native-capture",
+  "os": "macOS 27.2.1",
+  "architecture": "ARM64",
+  "screen": "physical Retina",
+  "renderer": "Metal",
+  "appearance": "Light",
+  "capture_kind": "native-client-area",
+  "fixture_sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+  "fixture_unchanged": true,
+  "attempts": [
+    {
+      "attempt": 1,
+      "scenes": [
+        "01-text-preview",
+        "61-compact-toolbar",
+        "62-zoomed-workspace"
+      ],
+      "completed": false,
+      "error": "a pane action took focus from the archive window"
+    },
+    {
+      "attempt": 2,
+      "scenes": [
+        "01-text-preview",
+        "61-compact-toolbar",
+        "62-zoomed-workspace"
+      ],
+      "completed": false,
+      "error": "no intermediate frame rendered during Inspector closing"
+    },
+    {
+      "attempt": 3,
+      "scenes": [
+        "01-text-preview",
+        "61-compact-toolbar",
+        "62-zoomed-workspace",
+        "63-pane-motion"
+      ],
+      "completed": true,
+      "client_pixels": [
+        2560,
+        1600
+      ],
+      "window_points": [
+        1280.0,
+        800.0
+      ],
+      "scale": 2.0,
+      "reduced_motion": false,
+      "selected_entry": "Documents/Guide.txt",
+      "preview_crc32_verified": true,
+      "inputs": [
+        "appkit-toolbar-sidebar",
+        "appkit-toolbar-sidebar",
+        "appkit-toolbar-sidebar",
+        "appkit-toolbar-sidebar",
+        "appkit-view-menu-favorites",
+        "appkit-command-b",
+        "appkit-toolbar-inspector",
+        "appkit-toolbar-inspector"
+      ],
+      "motion": [
+        {"stage": "favorites-closing", "intermediate": 28, "duration_ms": 251.2, "max_gap_ms": 16.85},
+        {"stage": "favorites-opening", "intermediate": 29, "duration_ms": 257.24, "max_gap_ms": 21.51},
+        {"stage": "favorites-closing-again", "intermediate": 40, "duration_ms": 253.09, "max_gap_ms": 16.16},
+        {"stage": "favorites-opening-again", "intermediate": 44, "duration_ms": 253.09, "max_gap_ms": 13.26},
+        {"stage": "inspector-closing", "intermediate": 43, "duration_ms": 252.99, "max_gap_ms": 16.73},
+        {"stage": "inspector-opening", "intermediate": 39, "duration_ms": 250.93, "max_gap_ms": 12.98}
+      ],
+      "frames": [
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "open",
+          "time_seconds": 1.089603542,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.10700575,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9997258186340332,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.109403417,
+          "widths_points": [
+            230.343017578125,
+            627.2506713867188,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.9836999177932739,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.125916584,
+          "widths_points": [
+            226.650634765625,
+            630.943115234375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9685153365135193,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.133575417,
+          "widths_points": [
+            223.1519775390625,
+            634.4417724609375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9392799139022827,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.144495959,
+          "widths_points": [
+            216.40625,
+            641.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9142208695411682,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.152074334,
+          "widths_points": [
+            210.6422119140625,
+            646.9515380859375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8616889715194702,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.165428709,
+          "widths_points": [
+            198.53125,
+            659.0625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8304181694984436,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.172423667,
+          "widths_points": [
+            191.33349609375,
+            666.2601928710938,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.7894126772880554,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.180927334,
+          "widths_points": [
+            181.875,
+            675.71875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7002631425857544,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.197772709,
+          "widths_points": [
+            161.34375,
+            696.25,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6623289585113525,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.204507334,
+          "widths_points": [
+            152.59375,
+            705.0,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6011725664138794,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.215039459,
+          "widths_points": [
+            138.5,
+            719.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5840577483177185,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.217936709,
+          "widths_points": [
+            134.5625,
+            723.03125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5290858745574951,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.227155667,
+          "widths_points": [
+            121.9046630859375,
+            735.6890869140625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.48406389355659485,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.234662167,
+          "widths_points": [
+            111.53125,
+            746.0625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.4042667746543884,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.248049375,
+          "widths_points": [
+            93.1456298828125,
+            764.4481811523438,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.3593614399433136,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.255730375,
+          "widths_points": [
+            82.799072265625,
+            774.7946166992188,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.3044982850551605,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.265382584,
+          "widths_points": [
+            70.15625,
+            787.4375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.2198876440525055,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.281236625,
+          "widths_points": [
+            50.65625,
+            806.9375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.19148209691047668,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.286967292,
+          "widths_points": [
+            44.11865234375,
+            813.47509765625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.1415470391511917,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.297833167,
+          "widths_points": [
+            32.61328125,
+            824.9804077148438,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.12883035838603973,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.300818709,
+          "widths_points": [
+            29.683349609375,
+            827.910400390625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.09755165129899979,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.308706875,
+          "widths_points": [
+            22.46875,
+            835.125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.08813481777906418,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.311276709,
+          "widths_points": [
+            20.3067626953125,
+            837.2869262695312,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.04384453594684601,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.325423625,
+          "widths_points": [
+            10.10205078125,
+            847.49169921875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.03735671192407608,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.327960875,
+          "widths_points": [
+            8.607177734375,
+            848.9865112304688,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.014223570004105568,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.339372084,
+          "widths_points": [
+            3.2772216796875,
+            854.3165283203125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.011014838702976704,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.341534792,
+          "widths_points": [
+            2.537841796875,
+            855.0558471679688,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.0026044289115816355,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.3495655,
+          "widths_points": [
+            0.60009765625,
+            856.99365234375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.0,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.358202875,
+          "widths_points": [
+            0.0,
+            857.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.0,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.3592,
+          "widths_points": [
+            0.0,
+            857.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.008409131318330765,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.3726804590000001,
+          "widths_points": [
+            1.9375,
+            855.65625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.01541868131607771,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.377578709,
+          "widths_points": [
+            3.5526123046875,
+            854.0411987304688,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.019650952890515327,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.380019709,
+          "widths_points": [
+            4.5277099609375,
+            853.0660400390625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.04028654098510742,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.389413417,
+          "widths_points": [
+            9.2822265625,
+            848.3114624023438,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.04566086456179619,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.391461584,
+          "widths_points": [
+            10.5205078125,
+            847.0731811523438,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.061125870794057846,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.396822667,
+          "widths_points": [
+            14.083740234375,
+            843.5099487304688,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.10151177644729614,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.408548834,
+          "widths_points": [
+            23.375,
+            834.21875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.11198040097951889,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.411247084,
+          "widths_points": [
+            25.801025390625,
+            831.7927856445312,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.16183191537857056,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.422932375,
+          "widths_points": [
+            37.28125,
+            820.3125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.17400884628295898,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.42556825,
+          "widths_points": [
+            40.0927734375,
+            817.5010375976562,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.19827139377593994,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.430632792,
+          "widths_points": [
+            45.6829833984375,
+            811.9107666015625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.2549414336681366,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.4417217500000001,
+          "widths_points": [
+            58.7401123046875,
+            798.8536376953125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.2695850133895874,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.444458459,
+          "widths_points": [
+            62.114013671875,
+            795.4796752929688,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.34876570105552673,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.458637959,
+          "widths_points": [
+            80.34375,
+            777.25,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.37982627749443054,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.463995084,
+          "widths_points": [
+            87.5,
+            770.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.47936293482780457,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.4807596250000001,
+          "widths_points": [
+            110.4375,
+            747.15625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5217516422271729,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.487826292,
+          "widths_points": [
+            120.21484375,
+            737.37890625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5795825719833374,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.497514125,
+          "widths_points": [
+            133.53125,
+            724.0625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5957567095756531,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.500247625,
+          "widths_points": [
+            137.26611328125,
+            720.3276977539062,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.6536672115325928,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.5101855419999999,
+          "widths_points": [
+            150.59375,
+            707.0,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6709227561950684,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.513207875,
+          "widths_points": [
+            154.5848388671875,
+            703.0089721679688,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.7238733768463135,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.522732792,
+          "widths_points": [
+            166.78125,
+            690.8125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7679081559181213,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.531044334,
+          "widths_points": [
+            176.9307861328125,
+            680.6629028320312,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.8378012776374817,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.545387209,
+          "widths_points": [
+            193.03125,
+            664.5625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8703107237815857,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.552807875,
+          "widths_points": [
+            200.5250244140625,
+            657.0687255859375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9181244969367981,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.565242834,
+          "widths_points": [
+            211.53125,
+            646.0625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9446768164634705,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.573509709,
+          "widths_points": [
+            217.65625,
+            639.9375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9536751508712769,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.576693084,
+          "widths_points": [
+            219.71875,
+            637.875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9906017780303955,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.59493325,
+          "widths_points": [
+            228.2408447265625,
+            629.3529052734375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.616438834,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.6197405,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.999489426612854,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.623016292,
+          "widths_points": [
+            230.28125,
+            627.3125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9956859946250916,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.6293445420000001,
+          "widths_points": [
+            229.40625,
+            628.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9728031754493713,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.644366167,
+          "widths_points": [
+            224.125,
+            633.46875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9551650881767273,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.651694625,
+          "widths_points": [
+            220.0625,
+            637.53125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9179947376251221,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.6637349590000001,
+          "widths_points": [
+            211.5,
+            646.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8946841359138489,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.670082292,
+          "widths_points": [
+            206.140869140625,
+            651.4529418945312,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.8253489136695862,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.686245875,
+          "widths_points": [
+            190.15625,
+            667.4375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7909103631973267,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.6933620839999999,
+          "widths_points": [
+            182.21875,
+            675.375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7449671626091003,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.702279459,
+          "widths_points": [
+            171.6451416015625,
+            685.9486694335938,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.7079789638519287,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.709112542,
+          "widths_points": [
+            163.122802734375,
+            694.470947265625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6933443546295166,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.7117504590000001,
+          "widths_points": [
+            159.75,
+            697.84375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6780372858047485,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.7144762500000001,
+          "widths_points": [
+            156.21875,
+            701.375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.611445426940918,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.726026417,
+          "widths_points": [
+            140.875,
+            716.71875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5520352125167847,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.736053959,
+          "widths_points": [
+            127.1875,
+            730.40625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5069355964660645,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.7435844999999999,
+          "widths_points": [
+            116.8011474609375,
+            740.7926025390625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.49088427424430847,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.746259834,
+          "widths_points": [
+            113.09375,
+            744.5,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.4752725660800934,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.748863209,
+          "widths_points": [
+            109.5,
+            748.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.45979273319244385,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.751448125,
+          "widths_points": [
+            105.9375,
+            751.65625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.41069668531417847,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.759695709,
+          "widths_points": [
+            94.625,
+            762.96875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.3537464737892151,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.769437417,
+          "widths_points": [
+            81.5,
+            776.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.31365740299224854,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.776479667,
+          "widths_points": [
+            72.2686767578125,
+            785.3251342773438,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.2975171208381653,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.779373834,
+          "widths_points": [
+            68.5498046875,
+            789.0439453125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.28408610820770264,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.781813084,
+          "widths_points": [
+            65.4552001953125,
+            792.1385498046875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.2704746425151825,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.7843171249999998,
+          "widths_points": [
+            62.3125,
+            795.28125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.2393697053194046,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.790180417,
+          "widths_points": [
+            55.1522216796875,
+            802.4414672851562,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.20639944076538086,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.796659542,
+          "widths_points": [
+            47.5556640625,
+            810.0380249023438,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.1686476320028305,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.804524209,
+          "widths_points": [
+            38.84375,
+            818.75,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.13354609906673431,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.8124335839999999,
+          "widths_points": [
+            30.7698974609375,
+            826.8239135742188,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.11062765121459961,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.818036125,
+          "widths_points": [
+            25.4892578125,
+            832.1044311523438,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.07958772778511047,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.826445,
+          "widths_points": [
+            18.3375244140625,
+            839.2562255859375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.06962770968675613,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.829425334,
+          "widths_points": [
+            16.0426025390625,
+            841.5510864257812,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.06087538227438927,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.8321995,
+          "widths_points": [
+            14.026123046875,
+            843.5676879882812,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.04637071117758751,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.837216625,
+          "widths_points": [
+            10.68408203125,
+            846.90966796875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.03375253453850746,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.84219175,
+          "widths_points": [
+            7.77685546875,
+            849.8169555664062,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.02653319016098976,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.845427959,
+          "widths_points": [
+            6.1134033203125,
+            851.4803466796875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.01196714024990797,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.853599542,
+          "widths_points": [
+            2.75732421875,
+            854.83642578125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.006041873246431351,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.85834675,
+          "widths_points": [
+            1.39208984375,
+            856.20166015625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.003567935200408101,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.861016792,
+          "widths_points": [
+            0.822021484375,
+            856.7716674804688,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.000566921487916261,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.866287834,
+          "widths_points": [
+            0.130615234375,
+            857.463134765625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.00027964793844148517,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.867318917,
+          "widths_points": [
+            0.064453125,
+            857.529296875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.0,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.8728341670000002,
+          "widths_points": [
+            0.0,
+            857.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.0,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.87488575,
+          "widths_points": [
+            0.0,
+            857.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.003170950338244438,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.883104125,
+          "widths_points": [
+            0.7305908203125,
+            856.8631591796875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.006098723039031029,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.8863337919999998,
+          "widths_points": [
+            1.4051513671875,
+            856.1885375976562,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.009668477810919285,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.889360334,
+          "widths_points": [
+            2.2276611328125,
+            855.3660888671875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.01319609023630619,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.891854792,
+          "widths_points": [
+            3.0404052734375,
+            854.5532836914062,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.022259917110204697,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.8970878340000001,
+          "widths_points": [
+            5.1287841796875,
+            852.4649047851562,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.033624108880758286,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.902379834,
+          "widths_points": [
+            7.7471923828125,
+            849.8465576171875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.04747037962079048,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.907812334,
+          "widths_points": [
+            10.9375,
+            846.65625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.05520603060722351,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.910536167,
+          "widths_points": [
+            12.7198486328125,
+            844.8739624023438,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.06722130626440048,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.914453959,
+          "widths_points": [
+            15.4881591796875,
+            842.1055297851562,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.08436066657304764,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.919553,
+          "widths_points": [
+            19.437255859375,
+            838.156494140625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.10549873858690262,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.9252749169999999,
+          "widths_points": [
+            24.3076171875,
+            833.2861938476562,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.11735279858112335,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.928278042,
+          "widths_points": [
+            27.03125,
+            830.5625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.13974402844905853,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.9336415,
+          "widths_points": [
+            32.1875,
+            825.40625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.18789784610271454,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.94418125,
+          "widths_points": [
+            43.28125,
+            814.3125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.21253930032253265,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.949197292,
+          "widths_points": [
+            48.96875,
+            808.625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.22602982819080353,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.951861125,
+          "widths_points": [
+            52.0787353515625,
+            805.5150756835938,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.2637611925601959,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.959061084,
+          "widths_points": [
+            60.772216796875,
+            796.821533203125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.3077014088630676,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.9670830000000001,
+          "widths_points": [
+            70.8963623046875,
+            786.6974487304688,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.3246297538280487,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.9700932500000001,
+          "widths_points": [
+            74.78125,
+            782.8125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.3568989932537079,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.975735084,
+          "widths_points": [
+            82.21875,
+            775.375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.37470102310180664,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.978802667,
+          "widths_points": [
+            86.33349609375,
+            771.2603149414062,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.40496841073036194,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.9839609999999999,
+          "widths_points": [
+            93.3072509765625,
+            764.2864990234375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.4232851564884186,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.987054875,
+          "widths_points": [
+            97.527587890625,
+            760.0662231445312,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.465442031621933,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.994122,
+          "widths_points": [
+            107.24072265625,
+            750.35302734375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5151664614677429,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.002413834,
+          "widths_points": [
+            118.6875,
+            738.90625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5572971701622009,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.009453959,
+          "widths_points": [
+            128.40478515625,
+            729.18896484375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5746990442276001,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.012377167,
+          "widths_points": [
+            132.40625,
+            725.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5899046063423157,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.014942667,
+          "widths_points": [
+            135.90625,
+            721.6875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6041890382766724,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.0173645,
+          "widths_points": [
+            139.208984375,
+            718.3848266601562,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.6498846411705017,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.025213125,
+          "widths_points": [
+            149.737548828125,
+            707.8562622070312,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.6662827730178833,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.028077542,
+          "widths_points": [
+            153.5157470703125,
+            704.0780029296875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6831715703010559,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.031060709,
+          "widths_points": [
+            157.40625,
+            700.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7216207981109619,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.038004125,
+          "widths_points": [
+            166.2659912109375,
+            691.3278198242188,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.7606986165046692,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.045338834,
+          "widths_points": [
+            175.269775390625,
+            682.3240356445312,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.8263669610023499,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.058597834,
+          "widths_points": [
+            190.400146484375,
+            667.193603515625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8403491973876953,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.061633042,
+          "widths_points": [
+            193.6217041015625,
+            663.9720458984375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8553057312965393,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.064990375,
+          "widths_points": [
+            197.0625,
+            660.53125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8681056499481201,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.067969334,
+          "widths_points": [
+            200.0169677734375,
+            657.5767822265625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9115641117095947,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.079072834,
+          "widths_points": [
+            210.030029296875,
+            647.5636596679688,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.9390945434570312,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.087334959,
+          "widths_points": [
+            216.373291015625,
+            641.2205200195312,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.961277425289154,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.095291167,
+          "widths_points": [
+            221.46875,
+            636.125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9792234301567078,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.103459709,
+          "widths_points": [
+            225.619140625,
+            631.9745483398438,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.9916662573814392,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.111466959,
+          "widths_points": [
+            228.486083984375,
+            629.107666015625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9983606338500977,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.118995209,
+          "widths_points": [
+            230.028564453125,
+            627.565185546875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.127970917,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.145433042,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9990991353988647,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.149790667,
+          "widths_points": [
+            230.1875,
+            627.40625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9785135984420776,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.167233584,
+          "widths_points": [
+            225.4556884765625,
+            632.1381225585938,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.9717096090316772,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.170567167,
+          "widths_points": [
+            223.875,
+            633.71875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9645376205444336,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.173700167,
+          "widths_points": [
+            222.2354736328125,
+            635.3582763671875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9576553702354431,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.1764445,
+          "widths_points": [
+            220.6497802734375,
+            636.9439697265625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9348466992378235,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.184350125,
+          "widths_points": [
+            215.39453125,
+            642.19921875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9246975183486938,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.187466959,
+          "widths_points": [
+            213.05615234375,
+            644.5376586914062,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.8991154432296753,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.19461675,
+          "widths_points": [
+            207.15625,
+            650.4375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8654921054840088,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.2029664589999998,
+          "widths_points": [
+            199.40625,
+            658.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8306543827056885,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.210800042,
+          "widths_points": [
+            191.375,
+            666.21875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7943527698516846,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.218362375,
+          "widths_points": [
+            183.0238037109375,
+            674.5698852539062,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.7791001796722412,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.2214017090000002,
+          "widths_points": [
+            179.5,
+            678.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.764873206615448,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.224176042,
+          "widths_points": [
+            176.21875,
+            681.375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7515508532524109,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.226726834,
+          "widths_points": [
+            173.15625,
+            684.4375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7113816142082214,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.234186917,
+          "widths_points": [
+            163.90625,
+            693.6875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6949203014373779,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.237160542,
+          "widths_points": [
+            160.114013671875,
+            697.479736328125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6519797444343567,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.244741334,
+          "widths_points": [
+            150.21875,
+            707.375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6083210110664368,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.252251334,
+          "widths_points": [
+            140.15625,
+            717.4375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6083210110664368,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.2618985,
+          "widths_points": [
+            140.15625,
+            717.4375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6154339909553528,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.263111417,
+          "widths_points": [
+            141.7998046875,
+            715.7939453125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6317097544670105,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.265901334,
+          "widths_points": [
+            145.5499267578125,
+            712.0438842773438,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.671197772026062,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.2727730839999998,
+          "widths_points": [
+            154.648193359375,
+            702.945556640625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7138879895210266,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.280419542,
+          "widths_points": [
+            164.46875,
+            693.125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7540646195411682,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.287901084,
+          "widths_points": [
+            173.7412109375,
+            683.8525390625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7961305379867554,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.2961465,
+          "widths_points": [
+            183.4334716796875,
+            674.1602783203125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8333064317703247,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.303923709,
+          "widths_points": [
+            191.9990234375,
+            665.5947265625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8822416067123413,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.315223959,
+          "widths_points": [
+            203.27392578125,
+            654.3197631835938,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.9113488793373108,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.322844,
+          "widths_points": [
+            209.96875,
+            647.625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9207733869552612,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.3255265,
+          "widths_points": [
+            212.1519775390625,
+            645.4417724609375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9663066864013672,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.34119325,
+          "widths_points": [
+            222.64306640625,
+            634.95068359375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9831327199935913,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.349470667,
+          "widths_points": [
+            226.5198974609375,
+            631.0738525390625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.987897515296936,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.3524827090000002,
+          "widths_points": [
+            227.6177978515625,
+            629.9759521484375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.992828369140625,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.356285709,
+          "widths_points": [
+            228.75,
+            628.84375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9957354068756104,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.359168625,
+          "widths_points": [
+            229.4237060546875,
+            628.1701049804688,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.9997994899749756,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.366667542,
+          "widths_points": [
+            230.360107421875,
+            627.2337036132812,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.377929584,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.379428042,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9991095066070557
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.3837603339999998,
+          "widths_points": [
+            230.40625,
+            627.5636596679688,
+            422.03009033203125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9932683110237122
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.39146525,
+          "widths_points": [
+            230.40625,
+            630.03125,
+            419.5625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9896213412284851
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.394435917,
+          "widths_points": [
+            230.40625,
+            631.571533203125,
+            418.022216796875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9846379160881042
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.397772084,
+          "widths_points": [
+            230.40625,
+            633.6875,
+            415.90625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9792476892471313
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.400841167,
+          "widths_points": [
+            230.40625,
+            635.96875,
+            413.625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9650938510894775
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.407463209,
+          "widths_points": [
+            230.40625,
+            641.9375,
+            407.65625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9365037083625793
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.4178168749999998,
+          "widths_points": [
+            230.40625,
+            654.0087280273438,
+            395.58502197265625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9264653921127319
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.420932625,
+          "widths_points": [
+            230.40625,
+            658.25,
+            391.34375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.916155993938446
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.423948417,
+          "widths_points": [
+            230.40625,
+            662.603759765625,
+            386.989990234375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9068454504013062
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.426540375,
+          "widths_points": [
+            230.40625,
+            666.5365600585938,
+            383.05718994140625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.882983922958374
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.43273675,
+          "widths_points": [
+            230.40625,
+            676.625,
+            372.96875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8588085174560547
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.438518584,
+          "widths_points": [
+            230.40625,
+            686.82763671875,
+            362.76611328125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8241748213768005
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.446183709,
+          "widths_points": [
+            230.40625,
+            701.46875,
+            348.125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7845655679702759
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.454315792,
+          "widths_points": [
+            230.40625,
+            718.1883544921875,
+            331.4053955078125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7532019019126892
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.460408,
+          "widths_points": [
+            230.40625,
+            731.4375,
+            318.15625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7374046444892883
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.46338575,
+          "widths_points": [
+            230.40625,
+            738.140625,
+            311.453125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7210661172866821
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.466411584,
+          "widths_points": [
+            230.40625,
+            745.0109252929688,
+            304.58282470703125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7055601477622986
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.469238417,
+          "widths_points": [
+            230.40625,
+            751.5625,
+            298.03125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6720874905586243
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.475214959,
+          "widths_points": [
+            230.40625,
+            765.6998291015625,
+            283.8939208984375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6547213792800903
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.478258834,
+          "widths_points": [
+            230.40625,
+            773.0353393554688,
+            276.55841064453125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6184300780296326
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.484521417,
+          "widths_points": [
+            230.40625,
+            788.375,
+            261.21875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.5190437436103821
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.501253417,
+          "widths_points": [
+            230.40625,
+            830.346435546875,
+            219.247314453125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.5004492402076721
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.504353167,
+          "widths_points": [
+            230.40625,
+            838.200927734375,
+            211.392822265625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.48367759585380554
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.507148875,
+          "widths_points": [
+            230.40625,
+            845.2852783203125,
+            204.3084716796875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.4702109098434448
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.5093955,
+          "widths_points": [
+            230.40625,
+            850.9737548828125,
+            198.6199951171875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.4342132806777954
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.515420834,
+          "widths_points": [
+            230.40625,
+            866.1875,
+            183.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.39801278710365295
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.521532667,
+          "widths_points": [
+            230.40625,
+            881.470703125,
+            168.123046875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.3533373177051544
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.529195959,
+          "widths_points": [
+            230.40625,
+            900.34375,
+            149.25
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.3174183964729309
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.535498167,
+          "widths_points": [
+            230.40625,
+            915.5142822265625,
+            134.0794677734375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.2830234169960022
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.541694959,
+          "widths_points": [
+            230.40625,
+            930.0428466796875,
+            119.5509033203125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.2604002058506012
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.545880917,
+          "widths_points": [
+            230.40625,
+            939.59912109375,
+            109.99462890625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.24524743854999542
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.548743417,
+          "widths_points": [
+            230.40625,
+            946.0,
+            103.59375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.21464748680591583
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.554696667,
+          "widths_points": [
+            230.40625,
+            958.9375,
+            90.65625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.18294218182563782
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.561167959,
+          "widths_points": [
+            230.40625,
+            972.31787109375,
+            77.27587890625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.15591076016426086
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.567003459,
+          "widths_points": [
+            230.40625,
+            983.75,
+            65.84375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.11782648414373398
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.575918334,
+          "widths_points": [
+            230.40625,
+            999.8231201171875,
+            49.7706298828125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.06803084909915924
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.589607292,
+          "widths_points": [
+            230.40625,
+            1020.8570556640625,
+            28.7366943359375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.05829500034451485
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.592737542,
+          "widths_points": [
+            230.40625,
+            1024.9696044921875,
+            24.6241455078125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.03667915612459183
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.60065925,
+          "widths_points": [
+            230.40625,
+            1034.1002197265625,
+            15.4935302734375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.007737975101917982
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.6165067090000003,
+          "widths_points": [
+            230.40625,
+            1046.3251953125,
+            3.2685546875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.0038078490179032087
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.62041225,
+          "widths_points": [
+            230.40625,
+            1048.0,
+            1.59375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.0012402470456436276
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.624309834,
+          "widths_points": [
+            230.40625,
+            1049.06982421875,
+            0.52392578125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.3559322724177036e-05
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.6288961669999997,
+          "widths_points": [
+            230.40625,
+            1049.59375,
+            0.0
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.0
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.6324170000000002,
+          "widths_points": [
+            230.40625,
+            1049.59375,
+            0.0
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.0
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.6381873750000002,
+          "widths_points": [
+            230.40625,
+            1049.59375,
+            0.0
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.000996693386696279
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.642772292,
+          "widths_points": [
+            230.40625,
+            1049.1875,
+            0.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.005819741170853376
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.649366375,
+          "widths_points": [
+            230.40625,
+            1047.135498046875,
+            2.458251953125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.018284492194652557
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.658248709,
+          "widths_points": [
+            230.40625,
+            1041.875,
+            7.71875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.024876821786165237
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.661702042,
+          "widths_points": [
+            230.40625,
+            1039.09375,
+            10.5
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.03446672484278679
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.666038125,
+          "widths_points": [
+            230.40625,
+            1035.0347900390625,
+            14.5589599609375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.046932533383369446
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.6709175,
+          "widths_points": [
+            230.40625,
+            1029.78125,
+            19.8125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.08672332763671875
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.683521584,
+          "widths_points": [
+            230.40625,
+            1012.96875,
+            36.625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.09671780467033386
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.686262959,
+          "widths_points": [
+            230.40625,
+            1008.75,
+            40.84375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.11470139026641846
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.690918917,
+          "widths_points": [
+            230.40625,
+            1001.15625,
+            48.4375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.12990698218345642
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.694631459,
+          "widths_points": [
+            230.40625,
+            994.72021484375,
+            54.87353515625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.1514633744955063
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.699617542,
+          "widths_points": [
+            230.40625,
+            985.625,
+            63.96875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.20833273231983185
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.711657084,
+          "widths_points": [
+            230.40625,
+            961.59375,
+            88.0
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.25380975008010864
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.72049575,
+          "widths_points": [
+            230.40625,
+            942.3829345703125,
+            107.2108154296875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.2841323912143707
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.726123209,
+          "widths_points": [
+            230.40625,
+            929.574462890625,
+            120.019287109375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.3572550117969513
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.739098334,
+          "widths_points": [
+            230.40625,
+            898.6875,
+            150.90625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.3917718231678009
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.745021459,
+          "widths_points": [
+            230.40625,
+            884.10693359375,
+            165.48681640625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.4545339047908783
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.755600375,
+          "widths_points": [
+            230.40625,
+            857.5958251953125,
+            191.9979248046875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.474066823720932
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.758863459,
+          "widths_points": [
+            230.40625,
+            849.344970703125,
+            200.248779296875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.5292870402336121
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.768071042,
+          "widths_points": [
+            230.40625,
+            826.03125,
+            223.5625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.5479065179824829
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.771182709,
+          "widths_points": [
+            230.40625,
+            818.15625,
+            231.4375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.607722282409668
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.781267167,
+          "widths_points": [
+            230.40625,
+            792.8880615234375,
+            256.7056884765625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6238614916801453
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.7840239589999998,
+          "widths_points": [
+            230.40625,
+            786.07080078125,
+            263.52294921875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6592469811439514
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.790146542,
+          "widths_points": [
+            230.40625,
+            771.125,
+            278.46875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7200863361358643
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.801024,
+          "widths_points": [
+            230.40625,
+            745.4375,
+            304.15625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7354782819747925
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.803870209,
+          "widths_points": [
+            230.40625,
+            738.9375,
+            310.65625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7668603658676147
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.809828667,
+          "widths_points": [
+            230.40625,
+            725.6671142578125,
+            323.9266357421875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7814379334449768
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.81268,
+          "widths_points": [
+            230.40625,
+            719.509521484375,
+            330.084228515625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.797197163105011
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.815833,
+          "widths_points": [
+            230.40625,
+            712.8526611328125,
+            336.7410888671875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8249759078025818
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.8216024170000003,
+          "widths_points": [
+            230.40625,
+            701.125,
+            348.46875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8536033034324646
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.8279035,
+          "widths_points": [
+            230.40625,
+            689.03125,
+            360.5625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8967491984367371
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.83838275,
+          "widths_points": [
+            230.40625,
+            670.8125,
+            378.78125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9334532618522644
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.848830584,
+          "widths_points": [
+            230.40625,
+            655.3125,
+            394.28125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9426945447921753
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.851827375,
+          "widths_points": [
+            230.40625,
+            651.40625,
+            398.1875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9643220901489258
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.8598308340000003,
+          "widths_points": [
+            230.40625,
+            642.258056640625,
+            407.335693359375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9818143844604492
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.8681819170000002,
+          "widths_points": [
+            230.40625,
+            634.875,
+            414.71875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9868800044059753
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.8712685000000002,
+          "widths_points": [
+            230.40625,
+            632.7294921875,
+            416.8642578125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9906155467033386
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.873931292,
+          "widths_points": [
+            230.40625,
+            631.15625,
+            418.4375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9937822818756104
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.876626375,
+          "widths_points": [
+            230.40625,
+            629.8139038085938,
+            419.77984619140625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9986899495124817
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.882926084,
+          "widths_points": [
+            230.40625,
+            627.75,
+            421.84375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.8891135,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "restored",
+          "time_seconds": 2.8891135,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        }
+      ]
+    },
+    {
+      "attempt": 4,
+      "scenes": [
+        "01-text-preview",
+        "61-compact-toolbar",
+        "62-zoomed-workspace",
+        "63-pane-motion"
+      ],
+      "completed": true,
+      "client_pixels": [
+        2560,
+        1600
+      ],
+      "window_points": [
+        1280.0,
+        800.0
+      ],
+      "scale": 2.0,
+      "reduced_motion": false,
+      "selected_entry": "Documents/Guide.txt",
+      "preview_crc32_verified": true,
+      "inputs": [
+        "appkit-toolbar-sidebar",
+        "appkit-toolbar-sidebar",
+        "appkit-toolbar-sidebar",
+        "appkit-toolbar-sidebar",
+        "appkit-view-menu-favorites",
+        "appkit-command-b",
+        "appkit-toolbar-inspector",
+        "appkit-toolbar-inspector"
+      ],
+      "motion": [
+        {"stage": "favorites-closing", "intermediate": 29, "duration_ms": 260.1, "max_gap_ms": 23.52},
+        {"stage": "favorites-opening", "intermediate": 35, "duration_ms": 252.75, "max_gap_ms": 14.55},
+        {"stage": "favorites-closing-again", "intermediate": 44, "duration_ms": 251.23, "max_gap_ms": 11.52},
+        {"stage": "favorites-opening-again", "intermediate": 46, "duration_ms": 257.51, "max_gap_ms": 12.23},
+        {"stage": "inspector-closing", "intermediate": 44, "duration_ms": 251.78, "max_gap_ms": 16.53},
+        {"stage": "inspector-opening", "intermediate": 49, "duration_ms": 253.47, "max_gap_ms": 11.38}
+      ],
+      "frames": [
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "open",
+          "time_seconds": 1.080019333,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.094674958,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.999757707118988,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.0969285,
+          "widths_points": [
+            230.34375,
+            627.25,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9703087210655212,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.120447375,
+          "widths_points": [
+            223.5625,
+            634.03125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9106643199920654,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.140737833,
+          "widths_points": [
+            209.8125,
+            647.78125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8930704593658447,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.145433542,
+          "widths_points": [
+            205.76904296875,
+            651.82470703125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.881109893321991,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.148447625,
+          "widths_points": [
+            203.0,
+            654.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8703044652938843,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.151068583,
+          "widths_points": [
+            200.5235595703125,
+            657.0701904296875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8360599875450134,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.158868667,
+          "widths_points": [
+            192.625,
+            664.96875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.788274884223938,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.168823958,
+          "widths_points": [
+            181.6234130859375,
+            675.9702758789062,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.7498565316200256,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.176290083,
+          "widths_points": [
+            172.7716064453125,
+            684.8221435546875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6986669898033142,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.185729292,
+          "widths_points": [
+            160.96875,
+            696.625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6542283892631531,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.193591625,
+          "widths_points": [
+            150.73828125,
+            706.85546875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5834168195724487,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.205714083,
+          "widths_points": [
+            134.4228515625,
+            723.1708984375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5383052229881287,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.213285167,
+          "widths_points": [
+            124.0289306640625,
+            733.5648803710938,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.520767092704773,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.216212875,
+          "widths_points": [
+            119.988037109375,
+            737.6057739257812,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.4077478051185608,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.235129042,
+          "widths_points": [
+            93.9375,
+            763.65625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.35884764790534973,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.243488417,
+          "widths_points": [
+            82.6807861328125,
+            774.9130249023438,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.2861708998680115,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.256366958,
+          "widths_points": [
+            65.935546875,
+            791.658203125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.2529563009738922,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.262527667,
+          "widths_points": [
+            58.28125,
+            799.3125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.20040710270404816,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.272806917,
+          "widths_points": [
+            46.175048828125,
+            811.418701171875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.18574687838554382,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.275827667,
+          "widths_points": [
+            42.7972412109375,
+            814.7965087890625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.14998769760131836,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.2835771249999999,
+          "widths_points": [
+            34.55810546875,
+            823.03564453125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.1382017880678177,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.286277375,
+          "widths_points": [
+            31.842529296875,
+            825.751220703125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.09344696253538132,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.297483,
+          "widths_points": [
+            21.53076171875,
+            836.06298828125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.08335161954164505,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.300294917,
+          "widths_points": [
+            19.2047119140625,
+            838.3890380859375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.06582935899496078,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.305544042,
+          "widths_points": [
+            15.16748046875,
+            842.42626953125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.034635644406080246,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.316753167,
+          "widths_points": [
+            7.980224609375,
+            849.6134643554688,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.0289999321103096,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.3192157500000001,
+          "widths_points": [
+            6.6817626953125,
+            850.9119873046875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.005938843823969364,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.333380333,
+          "widths_points": [
+            1.3682861328125,
+            856.2254028320312,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.0014432218158617616,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.33915075,
+          "widths_points": [
+            0.33251953125,
+            857.26123046875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.0,
+            1.0
+          ],
+          "stage": "favorites-closing",
+          "time_seconds": 1.354775417,
+          "widths_points": [
+            0.0,
+            857.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.0,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.357771042,
+          "widths_points": [
+            0.0,
+            857.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.003239857032895088,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.36607925,
+          "widths_points": [
+            0.7464599609375,
+            856.8472900390625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.006116605829447508,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.369236125,
+          "widths_points": [
+            1.4093017578125,
+            856.1844482421875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.02469324693083763,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.381195792,
+          "widths_points": [
+            5.689453125,
+            851.904296875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.03872125968337059,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.387365125,
+          "widths_points": [
+            8.921630859375,
+            848.672119140625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.07387154549360275,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.399376917,
+          "widths_points": [
+            17.0205078125,
+            840.5733032226562,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.08309736102819443,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.402078458,
+          "widths_points": [
+            19.1461181640625,
+            838.4475708007812,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.14018243551254272,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.416628333,
+          "widths_points": [
+            32.2989501953125,
+            825.2948608398438,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.15201327204704285,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.41932475,
+          "widths_points": [
+            35.0247802734375,
+            822.5689697265625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.20771674811840057,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.431117,
+          "widths_points": [
+            47.84375,
+            809.75,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.22411583364009857,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.434371667,
+          "widths_points": [
+            51.625,
+            805.96875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.25936371088027954,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.441123958,
+          "widths_points": [
+            59.75,
+            797.84375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.310358464717865,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.4504433749999999,
+          "widths_points": [
+            71.5,
+            786.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.3287670314311981,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.453708542,
+          "widths_points": [
+            75.75,
+            781.84375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.36240875720977783,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.459572833,
+          "widths_points": [
+            83.5,
+            774.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.408481627702713,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.4674411250000001,
+          "widths_points": [
+            94.11669921875,
+            763.47705078125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.42739441990852356,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.470631958,
+          "widths_points": [
+            98.46875,
+            759.125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.4780385196208954,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.4791097500000001,
+          "widths_points": [
+            110.14306640625,
+            747.45068359375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5383521914482117,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.489168667,
+          "widths_points": [
+            124.03125,
+            733.5625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5561056733131409,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.4921395419999999,
+          "widths_points": [
+            128.125,
+            729.46875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6160630583763123,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.5022731249999999,
+          "widths_points": [
+            141.9375,
+            715.65625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6620923280715942,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.510228042,
+          "widths_points": [
+            152.5501708984375,
+            705.0435180664062,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.7038900852203369,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.5176586250000001,
+          "widths_points": [
+            162.1806640625,
+            695.4130859375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7202061414718628,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.5206296670000001,
+          "widths_points": [
+            165.9375,
+            691.65625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7357132434844971,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.5234977079999998,
+          "widths_points": [
+            169.5,
+            688.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7815697193145752,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.53228975,
+          "widths_points": [
+            180.07861328125,
+            677.5151977539062,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.8184809684753418,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.539810125,
+          "widths_points": [
+            188.5831298828125,
+            669.0106201171875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8313329815864563,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.542550625,
+          "widths_points": [
+            191.53125,
+            666.0625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8541960716247559,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.5476222499999999,
+          "widths_points": [
+            196.8121337890625,
+            660.7816162109375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8653178215026855,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.550196708,
+          "widths_points": [
+            199.3746337890625,
+            658.2191162109375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8945183157920837,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.557386292,
+          "widths_points": [
+            206.09375,
+            651.5,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9223871827125549,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.565053333,
+          "widths_points": [
+            212.5238037109375,
+            645.0699462890625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9613328576087952,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.578198583,
+          "widths_points": [
+            221.4970703125,
+            636.0966796875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9795485734939575,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.5865185419999999,
+          "widths_points": [
+            225.6875,
+            631.90625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9919115900993347,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.594555,
+          "widths_points": [
+            228.53125,
+            629.0625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9988501667976379,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.60284425,
+          "widths_points": [
+            230.141357421875,
+            627.452392578125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-opening",
+          "time_seconds": 1.6105196670000002,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.618280667,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9999207258224487,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.619568167,
+          "widths_points": [
+            230.375,
+            627.21875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9992100596427917,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.622359667,
+          "widths_points": [
+            230.21875,
+            627.375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9926444292068481,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.6308729579999999,
+          "widths_points": [
+            228.71142578125,
+            628.8822631835938,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.9815409183502197,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.6384403330000001,
+          "widths_points": [
+            226.1531982421875,
+            631.4405517578125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9758965969085693,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.641414375,
+          "widths_points": [
+            224.84375,
+            632.75,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9492983818054199,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.652367292,
+          "widths_points": [
+            218.71875,
+            638.875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9249933362007141,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.6602263750000001,
+          "widths_points": [
+            213.124267578125,
+            644.469482421875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8992034792900085,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.6674411249999999,
+          "widths_points": [
+            207.18212890625,
+            650.41162109375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8882089257240295,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.6702798749999999,
+          "widths_points": [
+            204.64892578125,
+            652.94482421875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.876186192035675,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.67325875,
+          "widths_points": [
+            201.875,
+            655.71875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8459622859954834,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.68028775,
+          "widths_points": [
+            194.90625,
+            662.6875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.810370147228241,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.687935792,
+          "widths_points": [
+            186.71435546875,
+            670.87939453125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7752557396888733,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.695004458,
+          "widths_points": [
+            178.623779296875,
+            678.969970703125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7141682505607605,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.706526792,
+          "widths_points": [
+            164.548828125,
+            693.044921875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6606256365776062,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.7160804170000001,
+          "widths_points": [
+            152.2122802734375,
+            705.3814697265625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6418519616127014,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.7193461669999999,
+          "widths_points": [
+            147.875,
+            709.71875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.622657835483551,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.722650375,
+          "widths_points": [
+            143.4642333984375,
+            714.1295166015625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6061216592788696,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.7254732499999998,
+          "widths_points": [
+            139.6541748046875,
+            717.9395141601562,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.5625700354576111,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.7328279580000001,
+          "widths_points": [
+            129.61962890625,
+            727.97412109375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5181301832199097,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.740258375,
+          "widths_points": [
+            119.375,
+            738.21875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.46979525685310364,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.7483175,
+          "widths_points": [
+            108.2437744140625,
+            749.3499755859375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.42221760749816895,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.756291375,
+          "widths_points": [
+            97.28125,
+            760.3125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.40419328212738037,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.7593367500000001,
+          "widths_points": [
+            93.125,
+            764.46875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.34527096152305603,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.769451208,
+          "widths_points": [
+            79.5526123046875,
+            778.0411376953125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.29989609122276306,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.777485,
+          "widths_points": [
+            69.09375,
+            788.5,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.2617330849170685,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.784484125,
+          "widths_points": [
+            60.304931640625,
+            797.288818359375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.24512214958667755,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.787619917,
+          "widths_points": [
+            56.46875,
+            801.125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.23010987043380737,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.790509792,
+          "widths_points": [
+            53.018798828125,
+            804.5750122070312,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.21558618545532227,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.793362792,
+          "widths_points": [
+            49.67236328125,
+            807.9213256835938,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.18665970861911774,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.799242958,
+          "widths_points": [
+            43.0,
+            814.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.16174718737602234,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.804566875,
+          "widths_points": [
+            37.267578125,
+            820.326171875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.1308976262807846,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.8116007920000001,
+          "widths_points": [
+            30.15625,
+            827.4375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.10965610295534134,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.8168235419999998,
+          "widths_points": [
+            25.25,
+            832.34375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.08082648366689682,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.824625917,
+          "widths_points": [
+            18.6229248046875,
+            838.9708251953125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.07138391584157944,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.827427417,
+          "widths_points": [
+            16.447265625,
+            841.1464233398438,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.060995008796453476,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.830700667,
+          "widths_points": [
+            14.0535888671875,
+            843.5401000976562,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.04544629901647568,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.836098708,
+          "widths_points": [
+            10.4710693359375,
+            847.1226196289062,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.03215259313583374,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.841419375,
+          "widths_points": [
+            7.408203125,
+            850.1856079101562,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.026220452040433884,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.844117,
+          "widths_points": [
+            6.0413818359375,
+            851.5523681640625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.015138122253119946,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.850074333,
+          "widths_points": [
+            3.4879150390625,
+            854.1058349609375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.011640855111181736,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.852366333,
+          "widths_points": [
+            2.68212890625,
+            854.91162109375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.00709862494841218,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.855914125,
+          "widths_points": [
+            1.6356201171875,
+            855.9581909179688,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.004456286784261465,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.8585174169999998,
+          "widths_points": [
+            1.0267333984375,
+            856.5670166015625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.0009995754808187485,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.8636890830000001,
+          "widths_points": [
+            0.2303466796875,
+            857.3634643554688,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.0,
+            1.0
+          ],
+          "stage": "favorites-closing-again",
+          "time_seconds": 1.869514167,
+          "widths_points": [
+            0.0,
+            857.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.0,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.8775641250000001,
+          "widths_points": [
+            0.0,
+            857.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            5.411016900325194e-05,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.878627375,
+          "widths_points": [
+            0.012451171875,
+            857.581298828125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.0012670615687966347,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.88273775,
+          "widths_points": [
+            0.2919921875,
+            857.3018188476562,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.008595342747867107,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.891195875,
+          "widths_points": [
+            1.98046875,
+            855.6133422851562,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.01207056362181902,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.8937762500000002,
+          "widths_points": [
+            2.7811279296875,
+            854.8126220703125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.02160886861383915,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.899428667,
+          "widths_points": [
+            4.978759765625,
+            852.6149291992188,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.02666863612830639,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.901940833,
+          "widths_points": [
+            6.1446533203125,
+            851.4491577148438,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.0355491042137146,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.90586725,
+          "widths_points": [
+            8.1907958984375,
+            849.4030151367188,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.03952430933713913,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.907477333,
+          "widths_points": [
+            9.106689453125,
+            848.4871215820312,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.0520714670419693,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.912132583,
+          "widths_points": [
+            11.99755859375,
+            845.5961303710938,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.0687628984451294,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.917612125,
+          "widths_points": [
+            15.8433837890625,
+            841.7503662109375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.07923980057239532,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.92075825,
+          "widths_points": [
+            18.25,
+            839.34375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.100079745054245,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.9265352500000001,
+          "widths_points": [
+            23.0589599609375,
+            834.5347290039062,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.12593552470207214,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.933055833,
+          "widths_points": [
+            29.016357421875,
+            828.577392578125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.13934604823589325,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.936227583,
+          "widths_points": [
+            32.09375,
+            825.5,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.16404183208942413,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.941780083,
+          "widths_points": [
+            37.78125,
+            819.8125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.20269669592380524,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.949897,
+          "widths_points": [
+            46.6875,
+            810.90625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.2193450629711151,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.953226167,
+          "widths_points": [
+            50.53125,
+            807.0625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.25393959879875183,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.959897,
+          "widths_points": [
+            58.5,
+            799.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.28980574011802673,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.966533917,
+          "widths_points": [
+            66.7730712890625,
+            790.8206787109375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.30736786127090454,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.969701667,
+          "widths_points": [
+            70.8125,
+            786.78125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.33780637383461,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.975089417,
+          "widths_points": [
+            77.832763671875,
+            779.7610473632812,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.3548848032951355,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.978064542,
+          "widths_points": [
+            81.7677001953125,
+            775.8260498046875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.3720637261867523,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.981028333,
+          "widths_points": [
+            85.71875,
+            771.875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.3874815106391907,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.983667083,
+          "widths_points": [
+            89.2781982421875,
+            768.3156127929688,
+            422.40618896484375
+          ]
+        },
+        {
+          "fractions": [
+            0.43257442116737366,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.991296,
+          "widths_points": [
+            99.65625,
+            757.9375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.45139458775520325,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.9944518329999998,
+          "widths_points": [
+            104.0,
+            753.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.4749927818775177,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 1.998394708,
+          "widths_points": [
+            109.4375,
+            748.15625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5249398350715637,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.006722292,
+          "widths_points": [
+            120.9375,
+            736.65625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.5744770169258118,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.015018167,
+          "widths_points": [
+            132.363037109375,
+            725.2306518554688,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.5922850966453552,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.018023792,
+          "widths_points": [
+            136.4661865234375,
+            721.1275634765625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6191772222518921,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.022598542,
+          "widths_points": [
+            142.65625,
+            714.9375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6370407938957214,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.025667333,
+          "widths_points": [
+            146.7781982421875,
+            710.8155517578125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7009419202804565,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.0369195,
+          "widths_points": [
+            161.5,
+            696.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7408460378646851,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.044250542,
+          "widths_points": [
+            170.6875,
+            686.90625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.779073178768158,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.051590167,
+          "widths_points": [
+            179.5,
+            678.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8140704035758972,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.058678708,
+          "widths_points": [
+            187.5625,
+            670.03125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.82854825258255,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.061743708,
+          "widths_points": [
+            190.9027099609375,
+            666.6910400390625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8818281292915344,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.073968917,
+          "widths_points": [
+            203.1787109375,
+            654.4150390625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.893492579460144,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.076914292,
+          "widths_points": [
+            205.8662109375,
+            651.7274780273438,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.9075920581817627,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.080655542,
+          "widths_points": [
+            209.1148681640625,
+            648.4788818359375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9326333999633789,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.0879505,
+          "widths_points": [
+            214.875,
+            642.71875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9611637592315674,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.097924167,
+          "widths_points": [
+            221.4581298828125,
+            636.1356201171875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9681556224822998,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.100837042,
+          "widths_points": [
+            223.0625,
+            634.53125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9866447448730469,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.110490542,
+          "widths_points": [
+            227.3291015625,
+            630.2646484375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9967789053916931,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.119280333,
+          "widths_points": [
+            229.65625,
+            627.9375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.999988317489624,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.127071,
+          "widths_points": [
+            230.403564453125,
+            627.190185546875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-opening-again",
+          "time_seconds": 2.13507075,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.1412387920000002,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9996118545532227,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.14409325,
+          "widths_points": [
+            230.3125,
+            627.28125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9982388019561768,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.147346042,
+          "widths_points": [
+            230.0,
+            627.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.988973081111908,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.156718417,
+          "widths_points": [
+            227.8656005859375,
+            629.7281494140625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9745861887931824,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.16501475,
+          "widths_points": [
+            224.55078125,
+            633.04296875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9685587286949158,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.1677895,
+          "widths_points": [
+            223.15625,
+            634.4375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9568842053413391,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.172544792,
+          "widths_points": [
+            220.46875,
+            637.125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9490488767623901,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.175413625,
+          "widths_points": [
+            218.65625,
+            638.9375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9255268573760986,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.183025083,
+          "widths_points": [
+            213.2471923828125,
+            644.3465576171875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8999564051628113,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.190200375,
+          "widths_points": [
+            207.34375,
+            650.25,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8709529638290405,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.197477667,
+          "widths_points": [
+            200.6729736328125,
+            656.9207763671875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8369844555854797,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.2052305,
+          "widths_points": [
+            192.84375,
+            664.75,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8097149133682251,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.211029708,
+          "widths_points": [
+            186.5625,
+            671.03125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7701506018638611,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.218959042,
+          "widths_points": [
+            177.4375,
+            680.15625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7259596586227417,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.227321417,
+          "widths_points": [
+            167.265625,
+            690.328125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6774614453315735,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.2360765,
+          "widths_points": [
+            156.09130859375,
+            701.5023803710938,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.6355898380279541,
+            1.0
+          ],
+          "stage": "favorites-reversing-close",
+          "time_seconds": 2.243385875,
+          "widths_points": [
+            146.4375,
+            711.15625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6355898380279541,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.278268083,
+          "widths_points": [
+            146.4375,
+            711.15625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6424959301948547,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.279461083,
+          "widths_points": [
+            148.03125,
+            709.5625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.6616639494895935,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.282797125,
+          "widths_points": [
+            152.4375,
+            705.15625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7051839828491211,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.290536708,
+          "widths_points": [
+            162.46875,
+            695.125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7461907863616943,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.298106875,
+          "widths_points": [
+            171.927001953125,
+            685.666748046875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.7865280508995056,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.305917708,
+          "widths_points": [
+            181.21875,
+            676.375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8253082036972046,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.313901083,
+          "widths_points": [
+            190.1561279296875,
+            667.4375610351562,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.8388855457305908,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.316840292,
+          "widths_points": [
+            193.28125,
+            664.3125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.8853419423103333,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.327694458,
+          "widths_points": [
+            203.98828125,
+            653.60546875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9136212468147278,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.33517775,
+          "widths_points": [
+            210.5,
+            647.09375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9390438795089722,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.342847833,
+          "widths_points": [
+            216.361572265625,
+            641.232177734375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9485741853713989,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.346073083,
+          "widths_points": [
+            218.557373046875,
+            639.0363159179688,
+            422.40631103515625
+          ]
+        },
+        {
+          "fractions": [
+            0.9570851922035217,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.349185708,
+          "widths_points": [
+            220.5184326171875,
+            637.0753173828125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9638011455535889,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.351843458,
+          "widths_points": [
+            222.0625,
+            635.53125,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9797967076301575,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.359295917,
+          "widths_points": [
+            225.75,
+            631.84375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9939069151878357,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.368972458,
+          "widths_points": [
+            229.0,
+            628.59375,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            0.9991537928581238,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.376192583,
+          "widths_points": [
+            230.2113037109375,
+            627.3824462890625,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "favorites-reversing-open",
+          "time_seconds": 2.383769583,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.387297833,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.987459123134613
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.403830167,
+          "widths_points": [
+            230.40625,
+            632.5,
+            417.09375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9756226539611816
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.410567125,
+          "widths_points": [
+            230.40625,
+            637.5,
+            412.09375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9518898129463196
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.420456833,
+          "widths_points": [
+            230.40625,
+            647.509521484375,
+            402.084228515625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9330012798309326
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.426796375,
+          "widths_points": [
+            230.40625,
+            655.5,
+            394.09375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9117048978805542
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.433071542,
+          "widths_points": [
+            230.40625,
+            664.48388671875,
+            385.10986328125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.900812029838562
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.436032625,
+          "widths_points": [
+            230.40625,
+            669.09375,
+            380.5
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8778908252716064
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.441860792,
+          "widths_points": [
+            230.40625,
+            678.78125,
+            370.8125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8644859194755554
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.4450675,
+          "widths_points": [
+            230.40625,
+            684.4375,
+            365.15625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8523527383804321
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.447866,
+          "widths_points": [
+            230.40625,
+            689.5625,
+            360.03125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8421605825424194
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.4501503749999998,
+          "widths_points": [
+            230.40625,
+            693.875,
+            355.71875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8153969645500183
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.455906,
+          "widths_points": [
+            230.40625,
+            705.1649780273438,
+            344.42877197265625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7844337224960327
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.46221175,
+          "widths_points": [
+            230.40625,
+            718.25,
+            331.34375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7395479679107666
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.4708546670000002,
+          "widths_points": [
+            230.40625,
+            737.21875,
+            312.375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7053105235099792
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.477153375,
+          "widths_points": [
+            230.40625,
+            751.6661376953125,
+            297.9276123046875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6580377817153931
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.485549958,
+          "widths_points": [
+            230.40625,
+            771.634521484375,
+            277.959228515625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6211366653442383
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.491928083,
+          "widths_points": [
+            230.40625,
+            787.2217407226562,
+            262.37200927734375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6021035313606262
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.495173458,
+          "widths_points": [
+            230.40625,
+            795.261474609375,
+            254.332275390625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.5841667056083679
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.498210417,
+          "widths_points": [
+            230.40625,
+            802.84375,
+            246.75
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.5388997793197632
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.505808708,
+          "widths_points": [
+            230.40625,
+            821.96875,
+            227.625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.5004832148551941
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.512217292,
+          "widths_points": [
+            230.40625,
+            838.1875,
+            211.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.4484577775001526
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.520901792,
+          "widths_points": [
+            230.40625,
+            860.162353515625,
+            189.431396484375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.41004815697669983
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.52736275,
+          "widths_points": [
+            230.40625,
+            876.3868408203125,
+            173.2069091796875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.37153664231300354
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.533924167,
+          "widths_points": [
+            230.40625,
+            892.65625,
+            156.9375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.3526473641395569
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.5371854579999997,
+          "widths_points": [
+            230.40625,
+            900.63330078125,
+            148.96044921875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.3347179591655731
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.540313958,
+          "widths_points": [
+            230.40625,
+            908.21875,
+            141.375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.3202781081199646
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.5428604999999997,
+          "widths_points": [
+            230.40625,
+            914.3125,
+            135.28125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.28695809841156006
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.548846333,
+          "widths_points": [
+            230.40625,
+            928.380859375,
+            121.212890625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.2494378387928009
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.555816458,
+          "widths_points": [
+            230.40625,
+            944.2296142578125,
+            105.3641357421875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.23541446030139923
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.558499333,
+          "widths_points": [
+            230.40625,
+            950.15625,
+            99.4375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.18998797237873077
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.5675685,
+          "widths_points": [
+            230.40625,
+            969.34375,
+            80.25
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.15093310177326202
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.575986958,
+          "widths_points": [
+            230.40625,
+            985.84375,
+            63.75
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.13723324239253998
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.579126,
+          "widths_points": [
+            230.40625,
+            991.6256103515625,
+            57.9681396484375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.11405204981565475
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.584729042,
+          "widths_points": [
+            230.40625,
+            1001.41748046875,
+            48.17626953125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.08661828190088272
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.591993125,
+          "widths_points": [
+            230.40625,
+            1013.005615234375,
+            36.588134765625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.07543493062257767
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.5952245,
+          "widths_points": [
+            230.40625,
+            1017.7296142578125,
+            31.8641357421875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.059625331312417984
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.600166875,
+          "widths_points": [
+            230.40625,
+            1024.4075927734375,
+            25.1861572265625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.050454866141080856
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.603298625,
+          "widths_points": [
+            230.40625,
+            1028.28125,
+            21.3125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.0426950603723526
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.60615225,
+          "widths_points": [
+            230.40625,
+            1031.5625,
+            18.03125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.035914499312639236
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.608843417,
+          "widths_points": [
+            230.40625,
+            1034.4375,
+            15.15625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.024611543864011765
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.613913208,
+          "widths_points": [
+            230.40625,
+            1039.1976318359375,
+            10.3961181640625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.014966550283133984
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.619197667,
+          "widths_points": [
+            230.40625,
+            1043.28125,
+            6.3125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.003601762233301997
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.6285324169999997,
+          "widths_points": [
+            230.40625,
+            1048.0723876953125,
+            1.5213623046875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.00025975488824769855
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.6349642920000003,
+          "widths_points": [
+            230.40625,
+            1049.4840087890625,
+            0.1097412109375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            5.2321785915410146e-05
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.636252333,
+          "widths_points": [
+            230.40625,
+            1049.5716552734375,
+            0.0220947265625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.0
+          ],
+          "stage": "inspector-closing",
+          "time_seconds": 2.6390824999999998,
+          "widths_points": [
+            230.40625,
+            1049.59375,
+            0.0
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.0
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.64259025,
+          "widths_points": [
+            230.40625,
+            1049.59375,
+            0.0
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.0021908243652433157
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.649408417,
+          "widths_points": [
+            230.40625,
+            1048.6683349609375,
+            0.9254150390625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.004702730569988489
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.6526235419999997,
+          "widths_points": [
+            230.40625,
+            1047.6072998046875,
+            1.9864501953125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.007837489247322083
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.655595917,
+          "widths_points": [
+            230.40625,
+            1046.283203125,
+            3.310546875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.010693347081542015
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.657828833,
+          "widths_points": [
+            230.40625,
+            1045.0767822265625,
+            4.5169677734375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.017410997301340103
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.662152792,
+          "widths_points": [
+            230.40625,
+            1042.25,
+            7.34375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.024182969704270363
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.665763417,
+          "widths_points": [
+            230.40625,
+            1039.378662109375,
+            10.215087890625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.03040657937526703
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.66868325,
+          "widths_points": [
+            230.40625,
+            1036.75,
+            12.84375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.045755535364151
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.6748869170000003,
+          "widths_points": [
+            230.40625,
+            1030.28125,
+            19.3125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.05371769890189171
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.6777304170000003,
+          "widths_points": [
+            230.40625,
+            1026.90625,
+            22.6875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.06296525150537491
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.680808542,
+          "widths_points": [
+            230.40625,
+            1023.0,
+            26.59375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.07124767452478409
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.683401958,
+          "widths_points": [
+            230.40625,
+            1019.5,
+            30.09375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.0886942520737648
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.688475042,
+          "widths_points": [
+            230.40625,
+            1012.1287841796875,
+            37.4649658203125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.11267755925655365
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.694813333,
+          "widths_points": [
+            230.40625,
+            1002.0,
+            47.59375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.14718379080295563
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.703053167,
+          "widths_points": [
+            230.40625,
+            987.4375,
+            62.15625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.16978253424167633
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.708051458,
+          "widths_points": [
+            230.40625,
+            977.8765869140625,
+            71.7171630859375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.18356004357337952
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.7109799580000002,
+          "widths_points": [
+            230.40625,
+            972.0625,
+            77.53125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.19833913445472717
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.714036875,
+          "widths_points": [
+            230.40625,
+            965.8140869140625,
+            83.7796630859375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.21214169263839722
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.716822458,
+          "widths_points": [
+            230.40625,
+            959.9837646484375,
+            89.6099853515625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.24176102876663208
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.722608833,
+          "widths_points": [
+            230.40625,
+            947.472412109375,
+            102.121337890625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.2709779739379883
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.728106792,
+          "widths_points": [
+            230.40625,
+            935.1309814453125,
+            114.4627685546875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.3165295422077179
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.7363621670000002,
+          "widths_points": [
+            230.40625,
+            915.8896484375,
+            133.7041015625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.34879371523857117
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.742033083,
+          "widths_points": [
+            230.40625,
+            902.2611083984375,
+            147.3326416015625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.3971351683139801
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.750336542,
+          "widths_points": [
+            230.40625,
+            881.84375,
+            167.75
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.4140692353248596
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.753204958,
+          "widths_points": [
+            230.40625,
+            874.6883544921875,
+            174.9053955078125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.4476914405822754
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.758857958,
+          "widths_points": [
+            230.40625,
+            860.5,
+            189.09375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.46520647406578064
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.761787167,
+          "widths_points": [
+            230.40625,
+            853.09375,
+            196.5
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.48181331157684326
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.764558542,
+          "widths_points": [
+            230.40625,
+            846.07275390625,
+            203.52099609375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.5134672522544861
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.769835042,
+          "widths_points": [
+            230.40625,
+            832.7020263671875,
+            216.8917236328125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.5519024133682251
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.776254542,
+          "widths_points": [
+            230.40625,
+            816.46875,
+            233.125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6192340850830078
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.787634417,
+          "widths_points": [
+            230.40625,
+            788.03125,
+            261.5625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6557461619377136
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.793938167,
+          "widths_points": [
+            230.40625,
+            772.6024780273438,
+            276.99127197265625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.6920002698898315
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.800339625,
+          "widths_points": [
+            230.40625,
+            757.2885131835938,
+            292.30523681640625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7089985609054565
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.80340325,
+          "widths_points": [
+            230.40625,
+            750.1083374023438,
+            299.48541259765625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7241562008857727
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.806175125,
+          "widths_points": [
+            230.40625,
+            743.71875,
+            305.875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7371602058410645
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.808586917,
+          "widths_points": [
+            230.40625,
+            738.21875,
+            311.375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.7721543908119202
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.815260292,
+          "widths_points": [
+            230.40625,
+            723.4375,
+            326.15625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8039022088050842
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.821602042,
+          "widths_points": [
+            230.40625,
+            710.03125,
+            339.5625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8174977898597717
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.824422583,
+          "widths_points": [
+            230.40625,
+            704.28125,
+            345.3125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8619482517242432
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.834227625,
+          "widths_points": [
+            230.40625,
+            685.50146484375,
+            364.09228515625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.8965252041816711
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.842727167,
+          "widths_points": [
+            230.40625,
+            670.90625,
+            378.6875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9081109166145325
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.845823667,
+          "widths_points": [
+            230.40625,
+            666.0020141601562,
+            383.59173583984375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9299387335777283
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.85214175,
+          "widths_points": [
+            230.40625,
+            656.7818603515625,
+            392.8118896484375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9515472054481506
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.859307375,
+          "widths_points": [
+            230.40625,
+            647.65625,
+            401.9375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9732478260993958
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.868174,
+          "widths_points": [
+            230.40625,
+            638.5,
+            411.09375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9791677594184875
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.871134625,
+          "widths_points": [
+            230.40625,
+            636.0,
+            413.59375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9839272499084473
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.873815375,
+          "widths_points": [
+            230.40625,
+            633.9766845703125,
+            415.6170654296875
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9879725575447083
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.876407792,
+          "widths_points": [
+            230.40625,
+            632.28125,
+            417.3125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9953182339668274
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.8825797079999997,
+          "widths_points": [
+            230.40625,
+            629.1651000976562,
+            420.42864990234375
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            0.9993531703948975
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.888901208,
+          "widths_points": [
+            230.40625,
+            627.46875,
+            422.125
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "inspector-opening",
+          "time_seconds": 2.896060333,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        },
+        {
+          "fractions": [
+            1.0,
+            1.0
+          ],
+          "stage": "restored",
+          "time_seconds": 2.896060333,
+          "widths_points": [
+            230.40625,
+            627.1875,
+            422.40625
+          ]
+        }
+      ]
+    }
+  ]
+}

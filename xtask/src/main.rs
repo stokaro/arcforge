@@ -29,7 +29,7 @@ Usage: cargo xtask <command> [options]
   skills-sync  Update generated Claude entry points from canonical skills
   build    Build the workspace with the committed dependency lockfile
   test     Run workspace tests (requires a runnable target)
-  package  Build unsigned release development bundles and SHA-256 checksums
+  package  Build development bundles and SHA-256 checksums (optional macOS signing)
   ci-matrix  Print native target/runner matrix from release/targets.json
   verify-package  Inspect and smoke-test an unpacked native development bundle
   verify-release  Check the exact complete release assets and native evidence
@@ -37,10 +37,10 @@ Usage: cargo xtask <command> [options]
   type-capture  Compare list text with the platform's own list at the same scale (developer feature)
 
 check/build/test: [--target TARGET] [--release]
-package: [--target TARGET] [--release] (always uses release profile)
+package: [--target TARGET] [--release] [--sign-macos] (always uses release profile)
 verify-package: [--target TARGET] [--directory DIR] (default: dist)
-                [--zip-write-evidence NEW_DIR [--large-zip64]]
-verify-release: --commit FULL_SHA [--directory DIR] (default: dist)
+                [--zip-write-evidence NEW_DIR [--large-zip64]] [--sign-macos]
+verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
 gui-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
 rars-pin: [--directory FORK_CLONE] (default: fetch the arcforge branch and upstream master)
 type-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
@@ -58,6 +58,7 @@ struct Options {
     commit: Option<String>,
     zip_write_evidence: Option<PathBuf>,
     large_zip64: bool,
+    sign_macos: bool,
 }
 
 fn main() -> ExitCode {
@@ -129,6 +130,12 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                     return Err("--release may be supplied only once".into());
                 }
                 options.release = true;
+            }
+            Some("--sign-macos") => {
+                if options.sign_macos {
+                    return Err("--sign-macos may be supplied only once".into());
+                }
+                options.sign_macos = true;
             }
             Some("--directory") => {
                 if options.directory.is_some() {
@@ -209,6 +216,8 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         || (options.release && !supports_release)
         || (options.directory.is_some() && !supports_directory)
         || (options.commit.is_some() && command != "verify-release")
+        || (options.sign_macos
+            && !matches!(command, "package" | "verify-package" | "verify-release"))
         || ((options.zip_write_evidence.is_some() || options.large_zip64)
             && command != "verify-package")
     {
@@ -327,6 +336,7 @@ mod tests {
             vec!["--zip-write-evidence", "--large-zip64"],
             vec!["--large-zip64", "--large-zip64"],
             vec!["--release", "--release"],
+            vec!["--sign-macos", "--sign-macos"],
         ] {
             assert!(parse_options(args.into_iter().map(OsString::from)).is_err());
         }
@@ -340,6 +350,10 @@ mod tests {
         assert!(validate_options("verify-release", &options).is_err());
         assert!(validate_options("ci-matrix", &options).is_err());
         assert!(validate_options("verify-release", &Options::default()).is_err());
+        let signing = parse_options(["--sign-macos"].into_iter().map(OsString::from))?;
+        assert!(validate_options("package", &signing).is_ok());
+        assert!(validate_options("verify-package", &signing).is_ok());
+        assert!(validate_options("check", &signing).is_err());
         let large_only = parse_options(["--large-zip64"].into_iter().map(OsString::from))?;
         assert!(validate_options("verify-package", &large_only).is_err());
         let zip_writes = parse_options(

@@ -2452,6 +2452,12 @@ Upstream: <https://github.com/emilk/egui/tree/main/crates/egui-wgpu>.
 
 Manifest authors (not a substituted copyright notice): Nils Hasenbanck <nils@hasenbanck.de>; embotech <opensource@embotech.com>; Emil Ernerfeldt <emil.ernerfeldt@gmail.com>.
 
+### Packaged source: LICENSE-MIT
+
+SHA-256: `95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c`.
+
+[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
+
 ### Pinned upstream notice
 
 Source: <https://github.com/emilk/egui/blob/841a328ba2dd8f6996beb7189ebb7fc00e668a2a/LICENSE-MIT>.
