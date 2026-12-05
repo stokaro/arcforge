@@ -260,9 +260,21 @@ do {
         compactLabels = try waitForFrame(compactImage, frame: frame) { fileRows($0) != nil }
         if let rows = fileRows(compactLabels), rows[0].box.width / normal[0].box.width >= 2.05 { break }
     }
+    // At higher magnification the word can be wider than the full card.
+    // Match the magnification of the reproduced wrap before checking margins.
+    for _ in 0..<3 {
+        guard let rows = fileRows(compactLabels) else { break }
+        let previousRatio = rows[0].box.width / normal[0].box.width
+        if previousRatio <= 2.35 { break }
+        press(27, flags: .maskCommand, interval: 0.250)
+        compactLabels = try waitForFrame(compactImage, frame: frame) { labels in
+            guard let rows = fileRows(labels) else { return false }
+            return rows[0].box.width / normal[0].box.width < previousRatio * 0.98
+        }
+    }
     report["zoom_in_commands"] = zoomCommands
     guard let zoomedRows = fileRows(compactLabels),
-          zoomedRows[0].box.width / normal[0].box.width >= 2.05 else {
+          (2.05...2.35).contains(zoomedRows[0].box.width / normal[0].box.width) else {
         throw ProbeError(description: "The enlarged archive rows did not reach the replay magnification")
     }
     let compact = zoomedRows
