@@ -1,0 +1,63 @@
+{
+  "status": "passed",
+  "source_commit": "2e2cb1dd2ccd29550f978388e0094435d990bee1",
+  "appearance": "dark",
+  "desktop": "GNOME",
+  "architecture": "aarch64",
+  "display_scale": 2,
+  "input": "XTEST to nested Wayland",
+  "orders": {
+    "Name ascending": [
+      "Amber.txt",
+      "Maple",
+      "Birch.txt",
+      "Cedar",
+      "Willow.txt",
+      "Topaz.txt"
+    ],
+    "Name descending": [
+      "Topaz.txt",
+      "Maple",
+      "Willow.txt",
+      "Cedar",
+      "Birch.txt",
+      "Amber.txt"
+    ],
+    "Folders First descending": [
+      "Maple",
+      "Cedar",
+      "Willow.txt",
+      "Birch.txt",
+      "Topaz.txt",
+      "Amber.txt"
+    ],
+    "Folders First after resize": [
+      "Maple",
+      "Cedar",
+      "Willow.txt",
+      "Birch.txt",
+      "Topaz.txt",
+      "Amber.txt"
+    ],
+    "Folders First after relaunch": [
+      "Maple",
+      "Amber.txt",
+      "Topaz.txt"
+    ]
+  },
+  "accessibility_units_per_point": 2.0,
+  "last_observed_order": [
+    "Maple",
+    "Cedar",
+    "Willow.txt",
+    "Birch.txt",
+    "Topaz.txt",
+    "Amber.txt"
+  ],
+  "name_width_before_points": 233.0,
+  "name_width_after_points": 297.0,
+  "saved_name_width_points": 301,
+  "restart": "terminate after persisted settings write, then relaunch",
+  "restored_name_width_points": 297.0,
+  "archive_unchanged": true
+}
