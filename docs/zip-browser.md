@@ -1383,6 +1383,7 @@ additions, replacements, retained items, removals, and skips with their
 reasons. On macOS the AppKit sheet has a scrollable list. Windows and Linux
 use paged system dialogs. The archive list stays visible behind the dialog.
 A single Undo or Redo covers the entire accepted plan.
+[Windows, GNOME, and Plasma replays](../screenshots/native-update-from-disk/README.md)
 
 The review has no filesystem write side effects. A replacement with
 unsupported ZIP flags is refused during review. Save verifies the selected
@@ -1390,8 +1391,10 @@ files on disk again and publishes only after validating the new archive.
 On Windows, Create and Save hold each disk input against concurrent writes
 while streaming it. Close any application holding a conflicting write
 handle and retry. A conflict leaves existing archives and staged edits intact.
-Save to include the new disk payloads in preview or extraction. Until the
-save succeeds, compression ratios for pending disk payloads are unavailable.
+Save to include the new disk payloads in preview or extraction. While a
+folder or archive contains pending disk payloads, its Inspector shows
+**After Save** for the compressed size. The affected file and folder rows
+show dashes in **Packed** and **Ratio** until the save succeeds.
 
 ### Portable cleanup
 
