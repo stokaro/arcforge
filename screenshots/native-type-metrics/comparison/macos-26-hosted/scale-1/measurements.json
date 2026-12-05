@@ -1,0 +1,257 @@
+{
+  "product_source": "0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4",
+  "driver_source": "04501bee414a55f00fa3fd7e6d2029e6518b7031",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug"
+  },
+  "runtime": {
+    "architecture": "aarch64",
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer"
+  },
+  "tolerances": {
+    "cap_height_px": "max(1, 0.08 x native)",
+    "edge_px": 1.0,
+    "stem": 0.15,
+    "word_width_px": 1
+  },
+  "actual_backing_scale": 1,
+  "displays": {
+    "before": {
+      "primary_display_id": 1,
+      "screens": [
+        {
+          "frame": "{{0, 0}, {1024, 768}}",
+          "id": 1,
+          "scale": 1
+        }
+      ],
+      "valid": true
+    },
+    "after": {
+      "primary_display_id": 1,
+      "screens": [
+        {
+          "frame": "{{0, 0}, {1024, 768}}",
+          "id": 1,
+          "scale": 1
+        }
+      ],
+      "valid": true
+    }
+  },
+  "png_dimensions": {
+    "arcforge-dark.png": [
+      1024,
+      674
+    ],
+    "arcforge-light.png": [
+      1024,
+      674
+    ],
+    "compare-dark.png": [
+      954,
+      180
+    ],
+    "compare-light.png": [
+      1085,
+      189
+    ],
+    "native-dark.png": [
+      360,
+      172
+    ],
+    "native-light.png": [
+      360,
+      172
+    ]
+  },
+  "appearances": {
+    "dark": {
+      "arcforge": {
+        "glyph": {
+          "background_luma": 38.0,
+          "cap_height_px": 9.14,
+          "cap_rows": 9,
+          "edge_px": 0.0,
+          "glyph_box": [
+            51,
+            149,
+            8,
+            9
+          ],
+          "stem": 0.97,
+          "word_columns": [
+            51,
+            119
+          ],
+          "word_width_px": 68
+        },
+        "report": {
+          "capture_api": "egui::Context::request_screenshot",
+          "font": {
+            "embedded": false,
+            "name": "System Font",
+            "points": 13.0,
+            "source_path": "/System/Library/Fonts/SFNS.ttf",
+            "weight": 400.0
+          },
+          "label": "Documents",
+          "label_rect": [
+            50.0,
+            145.5,
+            69.71875,
+            15.0
+          ],
+          "scale": 1.0,
+          "row_points": 20.0,
+          "icon_points": 16.0
+        }
+      },
+      "failure": null,
+      "matched": true,
+      "native": {
+        "glyph": {
+          "background_luma": 30.0,
+          "cap_height_px": 9.57,
+          "cap_rows": 10,
+          "edge_px": 0.0,
+          "glyph_box": [
+            35,
+            39,
+            8,
+            10
+          ],
+          "stem": 1.0,
+          "word_columns": [
+            35,
+            102
+          ],
+          "word_width_px": 67
+        },
+        "report": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "font": {
+            "cap_height_points": 9.15966796875,
+            "family": ".AppleSystemUIFont",
+            "name": ".AppleSystemUIFont",
+            "points": 13
+          },
+          "label": "Documents",
+          "label_rect": [
+            32,
+            36,
+            74,
+            16
+          ],
+          "scale": 1,
+          "row_points": 24,
+          "icon_points": 16
+        }
+      },
+      "side_by_side": "compare-dark.png"
+    },
+    "light": {
+      "arcforge": {
+        "glyph": {
+          "background_luma": 244.0,
+          "cap_height_px": 8.17,
+          "cap_rows": 9,
+          "edge_px": 0.0,
+          "glyph_box": [
+            51,
+            149,
+            8,
+            9
+          ],
+          "stem": 0.83,
+          "word_columns": [
+            51,
+            119
+          ],
+          "word_width_px": 68
+        },
+        "report": {
+          "capture_api": "egui::Context::request_screenshot",
+          "font": {
+            "embedded": false,
+            "name": "System Font",
+            "points": 13.0,
+            "source_path": "/System/Library/Fonts/SFNS.ttf",
+            "weight": 400.0
+          },
+          "label": "Documents",
+          "label_rect": [
+            50.0,
+            145.5,
+            69.71875,
+            15.0
+          ],
+          "scale": 1.0,
+          "row_points": 20.0,
+          "icon_points": 16.0
+        }
+      },
+      "failure": null,
+      "matched": true,
+      "native": {
+        "glyph": {
+          "background_luma": 255.0,
+          "cap_height_px": 8.9,
+          "cap_rows": 9,
+          "edge_px": 0.0,
+          "glyph_box": [
+            35,
+            40,
+            8,
+            9
+          ],
+          "stem": 0.91,
+          "word_columns": [
+            35,
+            102
+          ],
+          "word_width_px": 67
+        },
+        "report": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "font": {
+            "cap_height_points": 9.15966796875,
+            "family": ".AppleSystemUIFont",
+            "name": ".AppleSystemUIFont",
+            "points": 13
+          },
+          "label": "Documents",
+          "label_rect": [
+            32,
+            36,
+            74,
+            16
+          ],
+          "scale": 1,
+          "row_points": 24,
+          "icon_points": 16
+        }
+      },
+      "side_by_side": "compare-light.png"
+    }
+  },
+  "fixture": {
+    "file": "type-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py",
+    "sha256": "ab3ff6096cad427fe9ad48d7b829717f127a2e837464a4893c81f312405f4949"
+  }
+}

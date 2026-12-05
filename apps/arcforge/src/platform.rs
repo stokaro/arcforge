@@ -315,6 +315,9 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    // The native panel closes before its URL is released during teardown.
+    #[cfg(target_os = "macos")]
+    quick_look_image: Option<std::sync::Arc<arcforge_ui_egui::QuickLookImage>>,
     /// An AppKit menu opened on a button press; its tracking takes the
     /// button's release, so winit never reports it.
     #[cfg(target_os = "macos")]
@@ -781,6 +784,31 @@ impl NativeShell {
                     [rect.left(), rect.top(), rect.width(), rect.height()]
                         .map(|point| f64::from(point * zoom))
                 };
+                if let Some((image, rect, focus)) = workspace.native_quick_look() {
+                    let anchor = rect.map(overlay_bounds);
+                    if self
+                        .quick_look_image
+                        .as_ref()
+                        .is_some_and(|current| std::sync::Arc::ptr_eq(current, image))
+                    {
+                        if !shell.update_quick_look(anchor, focus) {
+                            shell.close_quick_look();
+                            self.quick_look_image = None;
+                            workspace.native_quick_look_closed(context);
+                        }
+                    } else {
+                        shell.close_quick_look();
+                        self.quick_look_image = None;
+                        if shell.show_quick_look(image.path(), image.title(), anchor) {
+                            self.quick_look_image = Some(std::sync::Arc::clone(image));
+                        } else {
+                            workspace.native_quick_look_unavailable(context);
+                        }
+                    }
+                } else if self.quick_look_image.is_some() {
+                    shell.close_quick_look();
+                    self.quick_look_image = None;
+                }
                 shell.update_preview_window_title(workspace.preview_window_title());
                 shell.update_inspector_preview(
                     workspace.native_preview_control().map(overlay_bounds),

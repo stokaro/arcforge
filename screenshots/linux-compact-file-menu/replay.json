@@ -1,0 +1,202 @@
+{
+  "build": {
+    "source_commit": "fb610674985ec55a3deda7a4f62015df62f58b69",
+    "source_dirty": false,
+    "profile": "debug",
+    "binary_sha256": "a3e200394fad53eea4c2d51066108c17d69b346059b4c3dc6af48ab9210d9479"
+  },
+  "replays": {
+    "light": {
+      "source": "fb610674985ec55a3deda7a4f62015df62f58b69",
+      "appearance": "light",
+      "client_points": [
+        900,
+        660
+      ],
+      "requested_app_zoom": 2.4,
+      "scenes": {
+        "empty": {
+          "passed": true,
+          "scrollbar_window_bounds": [
+            494,
+            69,
+            24,
+            573
+          ],
+          "pointer_settings": {
+            "surface": "56",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          },
+          "reopened_at_top": [
+            36,
+            69,
+            482,
+            48
+          ],
+          "keyboard_revealed_settings": [
+            36,
+            582,
+            482,
+            48
+          ],
+          "returned_to_file_top": [
+            36,
+            69,
+            482,
+            48
+          ],
+          "keyboard_settings": {
+            "surface": "65",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          },
+          "workspace_after": {
+            "surface": "23",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          }
+        },
+        "archive": {
+          "passed": true,
+          "scrollbar_window_bounds": [
+            494,
+            69,
+            24,
+            573
+          ],
+          "pointer_settings": {
+            "surface": "62",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          },
+          "reopened_at_top": [
+            36,
+            69,
+            482,
+            48
+          ],
+          "keyboard_revealed_settings": [
+            36,
+            582,
+            482,
+            48
+          ],
+          "returned_to_file_top": [
+            36,
+            69,
+            482,
+            48
+          ],
+          "keyboard_settings": {
+            "surface": "64",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          },
+          "workspace_after": {
+            "surface": "23",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          }
+        }
+      },
+      "archive_unchanged": true
+    },
+    "dark": {
+      "source": "fb610674985ec55a3deda7a4f62015df62f58b69",
+      "appearance": "dark",
+      "client_points": [
+        900,
+        660
+      ],
+      "requested_app_zoom": 2.4,
+      "scenes": {
+        "empty": {
+          "passed": true,
+          "scrollbar_window_bounds": [
+            494,
+            69,
+            24,
+            573
+          ],
+          "pointer_settings": {
+            "surface": "58",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          },
+          "reopened_at_top": [
+            36,
+            69,
+            482,
+            48
+          ],
+          "keyboard_revealed_settings": [
+            36,
+            582,
+            482,
+            48
+          ],
+          "returned_to_file_top": [
+            36,
+            69,
+            482,
+            48
+          ],
+          "keyboard_settings": {
+            "surface": "59",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          },
+          "workspace_after": {
+            "surface": "23",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          }
+        },
+        "archive": {
+          "passed": true,
+          "scrollbar_window_bounds": [
+            494,
+            69,
+            24,
+            573
+          ],
+          "pointer_settings": {
+            "surface": "62",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          },
+          "reopened_at_top": [
+            36,
+            69,
+            482,
+            48
+          ],
+          "keyboard_revealed_settings": [
+            36,
+            582,
+            482,
+            48
+          ],
+          "returned_to_file_top": [
+            36,
+            69,
+            482,
+            48
+          ],
+          "keyboard_settings": {
+            "surface": "54",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          },
+          "workspace_after": {
+            "surface": "23",
+            "keyboard_focus": true,
+            "decoration_mode": null
+          }
+        }
+      },
+      "archive_unchanged": true
+    }
+  }
+}
