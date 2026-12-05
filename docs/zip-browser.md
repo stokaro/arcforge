@@ -1377,11 +1377,13 @@ workspace, a single dropped archive still opens normally.
 
 **Update from Disk** provides the same modes as the CLI. Update adds new
 files and replaces older copies. Freshen updates only files already in the
-archive. Synchronize takes one disk folder and compares its contents with
-the displayed archive scope. A native confirmation shows the plan, including
-additions, replacements, retained items, removals, and skips with their
-reasons. On macOS the AppKit sheet has a scrollable list. Windows and Linux
-use paged system dialogs. The archive list stays visible behind the dialog.
+archive. Update Folder and Freshen Folder keep the disk folder's name
+inside the selected archive folder. Synchronize takes one disk folder and
+compares its contents with the displayed archive scope. A native confirmation
+shows the plan, including additions, replacements, retained items, removals,
+and skips with their reasons. On macOS the AppKit sheet has a scrollable list.
+Windows and Linux use paged system dialogs. The archive list stays visible
+behind the dialog.
 A single Undo or Redo covers the entire accepted plan.
 [Windows, GNOME, and Plasma replays](../screenshots/native-update-from-disk/README.md)
 
