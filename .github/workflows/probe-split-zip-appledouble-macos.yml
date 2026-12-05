@@ -1,4 +1,4 @@
-name: Split ZIP and AppleDouble macOS capture
+name: Split ZIP and AppleDouble native capture
 
 on:
   push:
@@ -8,38 +8,69 @@ permissions:
   contents: read
 
 jobs:
-  macos-current-capture:
-    name: Native GUI macOS 26 ARM64
-    runs-on: macos-26
+  native-capture:
+    name: Native GUI ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+            cache: native-gui-macos-26
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            cache: x86_64-pc-windows-msvc
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            cache: x86_64-unknown-linux-gnu
     defaults:
       run:
         shell: bash
     env:
-      TARGET: aarch64-apple-darwin
-      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
-      ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted macOS 26 native desktop session"
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 29bddf74ed61af3827f6297851e293d35543ee66
+          ref: 34ba69dc731ddf3084dfd0cf9ca46c25266db692
           persist-credentials: false
+      - name: Install Linux development and capture libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libglib2.0-bin dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: native-gui-macos-26
+          key: ${{ matrix.cache }}
           save-if: false
-      - name: Capture real native GUI scenes
+      - name: Build Windows capture application
+        if: runner.os == 'Windows'
+        run: cargo build --locked -p arcforge --features native-capture --target "$TARGET"
+      - name: Prepare pinned Windows software OpenGL for native capture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture real native GUI scenes on Windows and macOS
+        if: runner.os != 'Linux'
         env:
-          ARCFORGE_VERIFY_OUTLINE_SCROLL: "1"
-        run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
-      - name: Upload macOS 26 native GUI evidence
+          ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted native desktop session
+          ARCFORGE_VERIFY_OUTLINE_SCROLL: ${{ runner.os == 'macOS' && '1' || '0' }}
+        run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
+      - name: Capture real native GUI scenes on Linux
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
+      - name: Upload native GUI evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-gui-macos-26-aarch64-apple-darwin
-          path: ${{ runner.temp }}/arcforge-native-gui-${{ github.run_id }}-${{ github.run_attempt }}/macos-26-aarch64-apple-darwin/
+          name: native-gui-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-native-gui-${{ github.run_id }}-${{ github.run_attempt }}/${{ matrix.target }}/
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
