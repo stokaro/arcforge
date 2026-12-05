@@ -1,0 +1,45 @@
+name: Split ZIP and AppleDouble macOS capture
+
+on:
+  push:
+    branches: [probe/split-zip-appledouble-macos]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-current-capture:
+    name: Native GUI macOS 26 ARM64
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted macOS 26 native desktop session"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 703ad5a01eafd597667523ee83d0d4e7f31bfb21
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: native-gui-macos-26
+          save-if: false
+      - name: Capture real native GUI scenes
+        env:
+          ARCFORGE_VERIFY_OUTLINE_SCROLL: "1"
+        run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
+      - name: Upload macOS 26 native GUI evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-gui-macos-26-aarch64-apple-darwin
+          path: ${{ runner.temp }}/arcforge-native-gui-${{ github.run_id }}-${{ github.run_attempt }}/macos-26-aarch64-apple-darwin/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14
