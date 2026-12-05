@@ -1,0 +1,99 @@
+name: Cycle ArcForge workspace panes on native desktops
+
+on:
+  push:
+    branches: [probe/workspace-pane-focus]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+            system: macos
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            system: windows
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            system: gnome
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCFORGE_PROBE_SOURCE: 1933f7855fa3d44187f753c6da67d18f33012d38
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record clean product source
+        shell: bash
+        run: |
+          git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor
+          echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
+      - name: Install GNOME and native build prerequisites
+        if: matrix.system == 'gnome'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-pyatspi at-spi2-core fonts-cantarell libxkbcommon-dev libwayland-dev libx11-dev \
+            libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: files-search-focus
+          cache-on-failure: true
+      - name: Build and generate synthetic archive
+        shell: bash
+        run: |
+          cargo build --locked --target "$TARGET" -p arcforge
+          mkdir -p "$RUNNER_TEMP/files-search"
+          python_bin=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_bin=python; fi
+          "$python_bin" -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1], "x"); z.writestr("Guide.txt", "ArcForge guide.\n"); z.writestr("Notes.txt", "ArcForge notes.\n"); z.close()' "$RUNNER_TEMP/FilesDemo.zip"
+      - name: Fit the macOS desktop and replay the AppKit shortcut
+        if: matrix.system == 'macos'
+        run: |
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/window-helper"
+          "$RUNNER_TEMP/window-helper" --fit-desktop > "$RUNNER_TEMP/files-search/display.json"
+          swiftc scripts/probe_macos_files_search.swift -o "$RUNNER_TEMP/files-search-probe"
+          "$RUNNER_TEMP/files-search-probe" "$PWD/target/$TARGET/debug/arcforge" \
+            "$RUNNER_TEMP/FilesDemo.zip" "$RUNNER_TEMP/files-search"
+      - name: Install the pinned software OpenGL driver
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay the Windows shortcut
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          ./scripts/probe_windows_files_search.ps1 -Application "$pwd/target/$env:TARGET/debug/arcforge.exe" `
+            -Fixture "$env:RUNNER_TEMP/FilesDemo.zip" -Output "$env:RUNNER_TEMP/files-search"
+      - name: Replay the shortcut in Mutter
+        if: matrix.system == 'gnome'
+        run: |
+          bash scripts/probe_gnome_files_search.sh "$PWD/target/$TARGET/debug/arcforge" \
+            "$RUNNER_TEMP/FilesDemo.zip" "$RUNNER_TEMP/files-search" "$ARCFORGE_PROBE_SOURCE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: pane-focus-${{ matrix.system }}
+          path: |
+            ${{ runner.temp }}/files-search/*.png
+            ${{ runner.temp }}/files-search/*.json
+            ${{ runner.temp }}/files-search/*.log
+            ${{ runner.temp }}/files-search/versions.txt
+            ${{ runner.temp }}/files-search/shot/*.png
+            ${{ runner.temp }}/files-search/shot/*.json
+            ${{ runner.temp }}/files-search/shot/*.log
+          retention-days: 7
+      - name: Remove the Windows capture driver
+        if: always() && matrix.system == 'windows' && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
