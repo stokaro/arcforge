@@ -27,7 +27,6 @@ $references = @(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.
 
 Add-Type -ReferencedAssemblies @($references | Sort-Object -Unique) -TypeDefinition @'
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -205,6 +204,36 @@ public static class PreviewDesktop
         using var graphics = Graphics.FromImage(bitmap);
         graphics.CopyFromScreen(frame.Location, Point.Empty, frame.Size);
         bitmap.Save(file, ImageFormat.Png);
+    }
+
+    public static void CaptureSettledPopup(IntPtr hwnd, Rectangle item, string file)
+    {
+        using var sample = new Bitmap(3, 1);
+        using var graphics = Graphics.FromImage(sample);
+        var pixel = new Size(1, 1);
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        var previous = (0, 0, 0);
+        int settled = 0;
+        // The native menu bounds are available before DWM finishes its fade.
+        // Wait until pixels across the rendered row hold steady.
+        while (DateTime.UtcNow < deadline)
+        {
+            DwmFlush();
+            int y = item.Top + item.Height / 2;
+            graphics.CopyFromScreen(item.Left + 6, y, 0, 0, pixel);
+            graphics.CopyFromScreen(item.Left + item.Width / 2, y, 1, 0, pixel);
+            graphics.CopyFromScreen(item.Right - 6, y, 2, 0, pixel);
+            var colors = (sample.GetPixel(0, 0).ToArgb(), sample.GetPixel(1, 0).ToArgb(), sample.GetPixel(2, 0).ToArgb());
+            settled = colors == previous ? settled + 1 : 0;
+            if (settled == 4)
+            {
+                Capture(hwnd, file);
+                return;
+            }
+            previous = colors;
+            Thread.Sleep(50);
+        }
+        throw new TimeoutException("The composed native popup never settled.");
     }
 }
 '@
@@ -412,12 +441,12 @@ try {
     $entry = Wait-For 'Update from Disk in the native row popup' {
         [PreviewDesktop]::PopupItem($process.Id, 'Update from Disk')
     }
-    [PreviewDesktop]::Capture($workspace, (Join-Path $Output '04-row-menu.png'))
+    [PreviewDesktop]::CaptureSettledPopup($workspace, $entry, (Join-Path $Output '04-row-menu.png'))
     [PreviewDesktop]::Move($workspace, [int]($entry.X + $entry.Width / 2), [int]($entry.Y + $entry.Height / 2))
     $variant = Wait-For "$verb Folder in the row submenu" {
         [PreviewDesktop]::PopupItem($process.Id, "$verb Folder")
     }
-    [PreviewDesktop]::Capture($workspace, (Join-Path $Output '05-row-submenu.png'))
+    [PreviewDesktop]::CaptureSettledPopup($workspace, $variant, (Join-Path $Output '05-row-submenu.png'))
     [PreviewDesktop]::Click($workspace, [int]($variant.X + $variant.Width / 2),
         [int]($variant.Y + $variant.Height / 2))
     $picker = Wait-FileDialog $workspace $process.Id $chooserTitle 'Select Folder'
