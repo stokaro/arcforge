@@ -17,6 +17,9 @@ use sha2::{Digest, Sha256};
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::super::free_space::SpaceChecked;
 use super::super::source::FileKey;
+#[cfg(test)]
+use super::super::temporary::crash;
+use super::super::temporary::{SaveJournal, journal_session};
 use super::super::zip_metadata::policy::REWRITE_POLICY;
 use super::super::zip_metadata::{EntryTime, ZipReplacementMetadata, ZipReplacementPermissions};
 use super::super::{
@@ -1189,6 +1192,9 @@ fn rewrite_from_reader(
     reader.account_archive_reads(stream.finish().map_err(staged_changed)?.bytes_read)?;
 
     let capabilities = ZipProvider::written_capabilities(&saved.source);
+    // Checked: a crash from here on, such as while the user reviews the
+    // stage, leaves it for recovery.
+    staging.mark_verified()?;
     if let Some((accept, review)) = request.review.zip(review.as_mut()) {
         reader.check()?;
         staging.verify_file(&identity, &saved.source.stamp)?;
@@ -1978,19 +1984,29 @@ pub(in crate::archive) use publish::Published;
 /// for reading.
 const MAX_HELD_PUBLICATIONS: usize = super::super::source::MAX_OPEN_PARTS;
 #[cfg(test)]
-pub(in crate::archive) use publish::{INTRUDE_BEFORE_RENAME, Placement, test_file_system};
+pub(in crate::archive) use publish::{
+    INTRUDE_AFTER_LINK, INTRUDE_BEFORE_RENAME, Placement, test_file_system,
+};
 
 pub(in crate::archive) struct StagingZip<'a> {
     directory: Dir,
     identity: Handle,
     // A verified output whose publication failed stays for recovery.
-    retained: bool,
+    retained: std::sync::atomic::AtomicBool,
     // The other files staged beside STAGED_FILE, such as the volumes of a
     // new RAR volume set; dropping the stage removes them.
     named: std::sync::Mutex<Vec<PathBuf>>,
+    // Staged files hard-linked under their published names, with those
+    // names. The stage's name of one is removed only while its published
+    // name still names it; otherwise it is the only name the file has.
+    linked: std::sync::Mutex<Vec<(PathBuf, PathBuf)>>,
     // Fields drop in declaration order. Windows denies directory removal
     // until both capability handles to this directory have closed.
     cleanup: StagingLocation<'a>,
+    // The record of this save in the process's temporary session, which a
+    // later scan reads if the process ends before the stage is gone. It
+    // drops last, once the stage folder is removed.
+    journal: std::sync::Mutex<Option<SaveJournal>>,
 }
 
 struct StagingLocation<'a> {
@@ -2011,17 +2027,86 @@ impl<'a> StagingZip<'a> {
             .create_dir_with(&leaf, &private_directory_builder())?;
         let directory = target.parent.open_dir_nofollow(&leaf)?;
         let identity = directory_identity(&directory)?;
+        // Without a session the save goes on unrecorded: no scan then ever
+        // touches its stage.
+        let journal = journal_session().and_then(|session| {
+            session
+                .journal_save_in(&target.path, &leaf.to_string_lossy(), &directory)
+                .ok()
+        });
         Ok(Self {
             directory,
             identity,
-            retained: false,
+            retained: std::sync::atomic::AtomicBool::new(false),
             named: std::sync::Mutex::default(),
+            linked: std::sync::Mutex::default(),
             cleanup: StagingLocation {
                 target,
                 leaf,
                 remove_on_drop: false,
             },
+            journal: std::sync::Mutex::new(journal),
         })
+    }
+
+    /// Record that the stage file has been read back and checked, so that
+    /// a scan after a crash offers it rather than taking it for partial
+    /// output. Publication does this too; a save that waits for the user's
+    /// review before publishing calls it first.
+    pub(in crate::archive) fn mark_verified(&self) -> Result<(), ArchiveError> {
+        let leaf = Path::new(&self.cleanup.target.leaf);
+        self.record_verified(&[(Path::new(STAGED_FILE), leaf)])
+    }
+
+    fn record_verified(&self, files: &[(&Path, &Path)]) -> Result<(), ArchiveError> {
+        #[cfg(test)]
+        crash::point(crash::Step::Written)?;
+        let mut journal = self.journal_slot();
+        if let Some(record) = journal.as_mut()
+            && record.verified_in(&self.directory, files).is_err()
+        {
+            // A scan would take a stage still recorded as being written for
+            // partial output. Without a record no scan touches it.
+            *journal = None;
+        }
+        drop(journal);
+        #[cfg(test)]
+        crash::point(crash::Step::Verified)?;
+        Ok(())
+    }
+
+    fn journal_slot(&self) -> std::sync::MutexGuard<'_, Option<SaveJournal>> {
+        self.journal
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Keep the stage, and its record, for recovery.
+    fn keep_stage(&self) {
+        self.retained
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(journal) = self.journal_slot().as_mut() {
+            let _ = journal.retain();
+        }
+    }
+
+    fn linked_files(&self) -> std::sync::MutexGuard<'_, Vec<(PathBuf, PathBuf)>> {
+        self.linked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Whether the staged file `name` was linked under a published name
+    /// that no longer names it, so the stage's name is the only one left.
+    fn only_name(&self, name: &Path) -> bool {
+        let linked = self.linked_files();
+        let Some((_, leaf)) = linked.iter().find(|(staged, _)| staged == name) else {
+            return false;
+        };
+        match open_regular_nofollow(&self.directory, name) {
+            Ok(held) => !publish::names(&self.cleanup.target.parent, leaf, &held),
+            Err(error) => error.kind() != io::ErrorKind::NotFound,
+        }
     }
 
     /// Create the stage's file. Take its identity once it is written, from
@@ -2144,6 +2229,11 @@ impl<'a> StagingZip<'a> {
         files: &[(PathBuf, FileKey)],
     ) -> Result<Vec<Published>, ArchiveError> {
         let target = self.cleanup.target;
+        let names: Vec<(&Path, &Path)> = files
+            .iter()
+            .map(|(name, _)| (name.as_path(), name.as_path()))
+            .collect();
+        self.record_verified(&names)?;
         for (name, _) in files {
             match target.parent.symlink_metadata(name) {
                 Ok(_) => {
@@ -2170,6 +2260,10 @@ impl<'a> StagingZip<'a> {
                     published.push(file);
                 }
                 Err(error) => {
+                    #[cfg(test)]
+                    if crash::crashed() {
+                        return Err(error);
+                    }
                     let kept: Vec<String> = files
                         .iter()
                         .zip(&published)
@@ -2196,6 +2290,17 @@ impl<'a> StagingZip<'a> {
     /// of the stage, or removed.
     fn forget(&self, name: &Path) {
         self.named_files().retain(|named| named != name);
+    }
+
+    /// Remember that the staged file `name` is linked as `leaf`.
+    fn linked_as(&self, name: &Path, leaf: &Path) {
+        self.linked_files()
+            .push((name.to_path_buf(), leaf.to_path_buf()));
+    }
+
+    /// Forget that `name` is linked: its published name was removed again.
+    fn unlinked(&self, name: &Path) {
+        self.linked_files().retain(|(staged, _)| staged != name);
     }
 
     fn named_files(&self) -> std::sync::MutexGuard<'_, Vec<PathBuf>> {
@@ -2295,22 +2400,29 @@ impl<'a> StagingZip<'a> {
         // dropping the stage would do anyway, before the file is stamped,
         // and the document checks the file as it stays.
         drop(identity);
-        let _ = self.directory.remove_file(STAGED_FILE);
+        let mut warnings = Vec::new();
+        // A linked file whose name another program took meanwhile has only
+        // the stage's name left: that stays, with the stage, for recovery.
+        if self.only_name(Path::new(STAGED_FILE)) {
+            self.keep_stage();
+            warnings.push(format!(
+                "the new archive was published, but “{}” no longer holds it; the archive ArcForge wrote is kept at “{}”",
+                target.path.display(),
+                self.path().display()
+            ));
+        } else {
+            let _ = self.directory.remove_file(STAGED_FILE);
+            self.unlinked(Path::new(STAGED_FILE));
+        }
         if let Ok(stamp) = SourceStamp::of(source.identity.as_file()) {
             source.stamp = stamp;
         }
         #[cfg(test)]
         std::thread::sleep(PAUSE_AFTER_STAMP.with(std::cell::Cell::take));
-        target
-            .sync_parent()
-            .err()
-            .map(|error| {
-                format!(
-                    "the new archive is published, but flushing its folder entry failed: {error}"
-                )
-            })
-            .into_iter()
-            .collect()
+        warnings.extend(target.sync_parent().err().map(|error| {
+            format!("the new archive is published, but flushing its folder entry failed: {error}")
+        }));
+        warnings
     }
 
     pub(in crate::archive) fn published_identity(&self, identity: &Handle) -> Option<Handle> {
@@ -2340,6 +2452,7 @@ impl<'a> StagingZip<'a> {
     /// file itself, so a document opened from the stage reads it there.
     pub(in crate::archive) fn publish(&self, staged: &Handle) -> Result<Published, ArchiveError> {
         let target = self.cleanup.target;
+        self.mark_verified()?;
         let key = FileKey::of(staged.as_file())?;
         self.verify()?;
         self.place(Path::new(STAGED_FILE), Path::new(&target.leaf), key)
@@ -2354,6 +2467,7 @@ impl<'a> StagingZip<'a> {
     /// verified output and reports where it is.
     pub(in crate::archive) fn replace(&mut self, staged: &Handle) -> Result<(), ArchiveError> {
         let target = self.cleanup.target;
+        self.mark_verified()?;
         #[cfg(test)]
         if let Some(error) = take_replace_failure() {
             return Err(self.retain(&error));
@@ -2362,6 +2476,8 @@ impl<'a> StagingZip<'a> {
             .directory
             .rename(STAGED_FILE, &target.parent, &target.leaf)
         else {
+            #[cfg(test)]
+            crash::point(crash::Step::Placed)?;
             return Ok(());
         };
         // A network file system can report an error for a rename that took
@@ -2380,7 +2496,7 @@ impl<'a> StagingZip<'a> {
     }
 
     fn retain(&mut self, error: &io::Error) -> ArchiveError {
-        self.retained = true;
+        self.keep_stage();
         ArchiveError::SaveNotPublished {
             reason: format!("replacing the destination failed: {error}"),
             recovery_path: self.path().to_string_lossy().into_owned(),
@@ -2715,11 +2831,27 @@ impl ExistingTarget {
 
 impl Drop for StagingZip<'_> {
     fn drop(&mut self) {
-        if self.retained {
+        #[cfg(test)]
+        if crash::point(crash::Step::Finished).is_err() || crash::crashed() {
+            // The process ended here: nothing is removed.
+            if let Some(journal) = self.journal_slot().as_mut() {
+                journal.abandon();
+            }
+            return;
+        }
+        let named = self.named_files().clone();
+        if !self.retained.load(std::sync::atomic::Ordering::Relaxed)
+            && std::iter::once(Path::new(STAGED_FILE))
+                .chain(named.iter().map(PathBuf::as_path))
+                .any(|name| self.only_name(name))
+        {
+            self.keep_stage();
+        }
+        if self.retained.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
         let _ = self.directory.remove_file(STAGED_FILE);
-        for name in self.named_files().drain(..) {
+        for name in named {
             let _ = self.directory.remove_file(name);
         }
         self.cleanup.remove_on_drop = self.verify().is_ok();

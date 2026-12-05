@@ -586,11 +586,14 @@ fn a_later_run_removes_only_stages_that_ended_runs_left() {
     let odd = make(".arcforge-extract-unfinished".into(), 0o700, true, &[]);
     let filled = make(name(".arcforge-folder-", 7), 0o700, true, &[stage::OUTPUT]);
     fs::write(filled.join(stage::OUTPUT).join("child"), b"").unwrap();
+    // A save's stage may hold the only good copy of an archive (#39): only
+    // the startup scan, from the save's record, decides about it.
+    let save = make(name(".arcforge-save-", 10), 0o700, false, &["archive.zip"]);
 
     let dir = Dir::open_ambient_dir(&holder, ambient_authority()).unwrap();
     assert_eq!(stage::sweep(&dir), 2);
     assert!(!ended.exists() && !ended_folder.exists());
-    for kept in [&live, &unlocked, &foreign, &open, &odd, &filled] {
+    for kept in [&live, &unlocked, &foreign, &open, &odd, &filled, &save] {
         assert!(kept.exists(), "{kept:?}");
     }
     // Its process has let go of it now. A child that another test of this
@@ -607,6 +610,7 @@ fn a_later_run_removes_only_stages_that_ended_runs_left() {
     }
     assert_eq!(removed, 1);
     assert!(!live.exists());
+    assert!(save.join("archive.zip").is_file());
 
     // A folder other accounts can change is never searched.
     let exposed = make(

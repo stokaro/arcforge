@@ -530,6 +530,100 @@ fn canceling_recovery_keeps_the_work_for_the_next_start() {
     }
 }
 
+/// Leave in a session under `root` a save of `fixture` whose new archive
+/// could not be put in place: its stage beside the archive holds a copy
+/// with `bytes`, and its record stays when the session ends. Returns the
+/// stage.
+fn unfinished_save(root: &Path, fixture: &Fixture, bytes: &[u8]) -> PathBuf {
+    let session = Session::start(root).unwrap();
+    let name = format!(".arcforge-save-{}", "5a".repeat(16));
+    let stage = fixture.directory.join(&name);
+    fs::create_dir(&stage).unwrap();
+    fs::write(stage.join("archive.zip"), bytes).unwrap();
+    let mut journal = session.journal_save(&fixture.path, &name).unwrap();
+    journal
+        .verified(&[(
+            Path::new("archive.zip"),
+            Path::new(fixture.path.file_name().unwrap()),
+        )])
+        .unwrap();
+    journal.retain().unwrap();
+    drop(journal);
+    drop(session);
+    stage
+}
+
+#[test]
+fn a_save_that_did_not_finish_is_offered_and_recovered_beside_the_original() {
+    let fixture = Fixture::new(b"notes.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let saved = stored_zip_entries(&[(b"notes.txt", b"edited and saved")]);
+    let context = egui::Context::default();
+    let root = fixture.directory.join("sessions");
+    let stage = unfinished_save(&root, &fixture, &saved);
+
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.temporary.set_root(root.clone());
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let recovered = fixture.directory.join("recovered");
+    fs::create_dir(&recovered).unwrap();
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = Some(recovered.clone()));
+    PANEL_REQUESTS.with(|requests| requests.borrow_mut().clear());
+    workspace.begin_temporary_session(&context);
+    settle(&mut workspace, &context);
+    {
+        let asked = asked.lock().unwrap();
+        let [alert] = asked.as_slice() else {
+            panic!("{asked:?}");
+        };
+        assert_eq!(
+            alert.question,
+            "Do you want to recover an archive that ArcForge did not finish saving?"
+        );
+        let folder = archive_label(&fixture.directory);
+        assert_eq!(
+            alert.detail,
+            format!(
+                "ArcForge did not finish saving this archive:\n\n“fixture.zip” in “{folder}”, which is unchanged on disk\n\nRecover moves it to a folder you choose. Discard deletes it."
+            )
+        );
+        assert_eq!(alert.actions[0].label, "Recover…");
+        assert_eq!(alert.actions[1].label, "Discard");
+        assert_eq!(alert.destructive, Some(1));
+    }
+    // The folder panel starts where the archive is.
+    let requests = PANEL_REQUESTS.with(|requests| requests.borrow().clone());
+    let [request] = requests.as_slice() else {
+        panic!("{requests:?}");
+    };
+    assert_eq!(request.directory.as_deref(), Some(fixture.directory.as_path()));
+    assert_eq!(workspace.status, "Recovered 1 file to “recovered”.");
+    assert_eq!(fs::read(recovered.join("fixture.zip")).unwrap(), saved);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert!(!stage.exists());
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+}
+
+#[test]
+fn discarding_a_save_that_did_not_finish_deletes_only_its_stage() {
+    let fixture = Fixture::new(b"notes.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let root = fixture.directory.join("sessions");
+    let stage = unfinished_save(&root, &fixture, b"checked new archive");
+    // Canceling keeps it for the next start.
+    for answer in [NativeAlertAnswer::Cancel, NativeAlertAnswer::Action(1)] {
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.temporary.set_root(root.clone());
+        let asked = script_alerts(&mut workspace, &[answer]);
+        workspace.begin_temporary_session(&context);
+        settle(&mut workspace, &context);
+        assert_eq!(asked.lock().unwrap().len(), 1);
+    }
+    assert!(!stage.exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
 #[test]
 fn an_archive_inside_the_recovery_root_stays_out_of_recent_archives() {
     let session = arcforge_core::archive::temporary::process_session().unwrap();

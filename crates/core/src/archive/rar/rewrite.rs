@@ -1182,6 +1182,9 @@ fn save_planned(
         .ok_or_else(|| ArchiveError::Unsupported("no descriptor for the written RAR".into()))?;
     let capabilities =
         ArchiveCapabilities::new(&descriptor, format).with_disabled(&opened.disabled);
+    // Checked: a crash from here on, such as while the user reviews the
+    // stage, leaves it for recovery.
+    staging.mark_verified()?;
 
     if let Some((accept, reviewed)) = review.zip(reviewed.as_mut()) {
         cancel.check()?;

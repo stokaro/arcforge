@@ -719,7 +719,11 @@ fn copy_exclusive(folder: &Dir, relative: &Path, target: &Path) -> io::Result<()
     Ok(())
 }
 
-fn candidate_name(name: &std::ffi::OsStr, attempt: usize, naming: Naming) -> std::ffi::OsString {
+pub(super) fn candidate_name(
+    name: &std::ffi::OsStr,
+    attempt: usize,
+    naming: Naming,
+) -> std::ffi::OsString {
     if attempt == 0 {
         return name.to_owned();
     }

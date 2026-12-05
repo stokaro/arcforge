@@ -9,7 +9,9 @@
 //! archive is gone, is the user's work: a native alert asks whether to keep
 //! it, through the native Save or folder panel, or delete it. File work runs
 //! on a background thread; the alerts and panels are presented here, one at
-//! a time and only while no other alert or panel is open.
+//! a time and only while no other alert or panel is open. The recovery alert
+//! also offers the checked archive of a save that did not finish, which
+//! `arcforge_core` finds beside the archive the save was writing.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
@@ -19,8 +21,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::temporary::{
-    AbandonedSession, FoundCopy, RecoveryScan, Released, RemoveFailure, ScanLimits, Sensitivity,
-    Session, StaleSpools, TemporaryCopy, process_session,
+    AbandonedSession, FoundCopy, FoundSave, RecoveryScan, Released, RemoveFailure, ScanLimits,
+    Sensitivity, Session, StaleSpools, TemporaryCopy, process_session,
 };
 use arcforge_core::archive::{CancellationToken, escape_display};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -58,7 +60,8 @@ struct Question {
 }
 
 /// What a session that ended unexpectedly left: its copies worth keeping,
-/// and private folders of other components, which are only deleted.
+/// the checked archives of saves that did not finish, and private folders
+/// of other components, which are only deleted.
 struct Recovery {
     sessions: Vec<AbandonedSession>,
     spools: Option<StaleSpools>,
@@ -78,8 +81,13 @@ impl Recovery {
             + self.spools.as_ref().map_or(0, StaleSpools::len)
     }
 
-    fn has_copies(&self) -> bool {
-        self.copies().next().is_some()
+    fn saves(&self) -> impl Iterator<Item = &FoundSave> {
+        self.sessions.iter().flat_map(|session| &session.saves)
+    }
+
+    /// Whether it holds anything to recover, rather than only folders.
+    fn has_work(&self) -> bool {
+        self.copies().next().is_some() || self.saves().next().is_some()
     }
 }
 
@@ -616,7 +624,7 @@ fn recovery_alert(
 ) -> NativeAlert {
     let folders = recovery.folders() as u64;
     let folder_note = counted(folders, "temporary folder", "temporary folders");
-    if !recovery.has_copies() {
+    if !recovery.has_work() {
         return NativeAlert {
             question: format!(
                 "Do you want to delete {folder_note} that ArcForge left when it ended unexpectedly?"
@@ -650,21 +658,57 @@ fn recovery_alert(
         }
         group.missing |= copy.source_missing;
     }
-    let mut detail = format!(
-        "ArcForge ended before it could remove these temporary copies, which were changed in another app or are the only copy left:\n\n{}\n\nRecover moves them to a folder you choose. Discard deletes them.",
-        group_lines(groups)
-    );
+    let saves: Vec<&FoundSave> = recovery.saves().collect();
+    let mut detail = String::new();
+    if count > 0 {
+        let _ = write!(
+            detail,
+            "ArcForge ended before it could remove these temporary copies, which were changed in another app or are the only copy left:\n\n{}\n\n",
+            group_lines(groups)
+        );
+    }
+    if !saves.is_empty() {
+        let _ = write!(
+            detail,
+            "ArcForge did not finish saving {}:\n\n{}\n\n",
+            if saves.len() == 1 {
+                "this archive"
+            } else {
+                "these archives"
+            },
+            save_lines(&saves)
+        );
+    }
+    detail.push_str(if count == 0 && saves.len() == 1 {
+        "Recover moves it to a folder you choose. Discard deletes it."
+    } else {
+        "Recover moves them to a folder you choose. Discard deletes them."
+    });
     if folders > 0 {
         let _ = write!(
             detail,
             " Both delete {folder_note} with copies ArcForge made while reading archives, which hold no changes."
         );
     }
-    NativeAlert {
-        question: format!(
+    let question = if count == 0 {
+        // A save that could not publish is kept even when ArcForge ends
+        // normally, so this does not say that it ended unexpectedly.
+        format!(
+            "Do you want to recover {} that ArcForge did not finish saving?",
+            if saves.len() == 1 {
+                "an archive".to_owned()
+            } else {
+                counted(saves.len() as u64, "archive", "archives")
+            }
+        )
+    } else {
+        format!(
             "Do you want to recover {} from a session that ended unexpectedly?",
-            counted(count, "file", "files")
-        ),
+            counted(count + saves.len() as u64, "file", "files")
+        )
+    };
+    NativeAlert {
+        question,
         detail,
         details: None,
         actions: vec![
@@ -686,12 +730,44 @@ fn recovery_alert(
     }
 }
 
+/// One line per save: the archive it was writing, its folder, and whether
+/// the archive there is as it was.
+fn save_lines(saves: &[&FoundSave]) -> String {
+    const SAVES: usize = 6;
+    let mut lines = String::new();
+    for save in saves.iter().take(SAVES) {
+        if save.files > 1 {
+            let _ = write!(lines, "{} of ", counted(save.files as u64, "volume", "volumes"));
+        }
+        let _ = write!(lines, "“{}”", archive_label(&save.target));
+        if let Some(folder) = save.target.parent().filter(|folder| folder.file_name().is_some()) {
+            let _ = write!(lines, " in “{}”", archive_label(folder));
+        }
+        lines.push_str(if save.target_present {
+            ", which is unchanged on disk\n"
+        } else {
+            ", which was not saved under that name\n"
+        });
+    }
+    if saves.len() > SAVES {
+        let _ = writeln!(
+            lines,
+            "and {} more",
+            counted((saves.len() - SAVES) as u64, "archive", "archives")
+        );
+    }
+    lines.pop();
+    lines
+}
+
 fn recovery_panel(recovery: &Recovery) -> FilePickerRequest {
     FilePickerRequest {
         title: "Choose a Folder for the Recovered Files".into(),
         directory: recovery
             .copies()
-            .find_map(|copy| copy.source.as_deref()?.parent().map(Path::to_path_buf))
+            .filter_map(|copy| copy.source.as_deref())
+            .chain(recovery.saves().map(|save| save.target.as_path()))
+            .find_map(|source| source.parent().map(Path::to_path_buf))
             .filter(|folder| folder.is_dir()),
         mode: FilePickerMode::Folders { multiple: false },
         filter: None,
@@ -852,7 +928,7 @@ impl ArchiveWorkspace {
                 }
                 if let Some(first) = failed.first() {
                     self.error = Some(format!(
-                        "{} could not be recovered: {first}. ArcForge keeps them in its private temporary folder and offers them again the next time it opens.",
+                        "{} could not be recovered: {first}. ArcForge keeps them and offers them again the next time it opens.",
                         counted(failed.len() as u64, "file", "files")
                     ));
                 }
@@ -1036,7 +1112,7 @@ impl ArchiveWorkspace {
                 self.temporary_unavailable(prompt, &reason);
             }
             (Prompt::Recovery(recovery), NativeAlertAnswer::Action(0))
-                if !recovery.has_copies() =>
+                if !recovery.has_work() =>
             {
                 self.temporary.spawn(Job::Discard(recovery));
             }
