@@ -2649,6 +2649,177 @@ fn measure_solid_rar_nested_open() {
     );
 }
 
+// Measurement of nested chains (#331).
+
+/// The manifest `scripts/measure_nested_archives.py` writes: the fixtures
+/// and, for each, the entries to open one inside the other.
+const NESTED_MANIFEST: &str = "ARCFORGE_NESTED_MANIFEST";
+
+/// What one opening of a chain took and used.
+#[derive(Clone, Copy, Debug)]
+struct ChainRun {
+    elapsed: Duration,
+    /// What opening the selected file alone read.
+    outer_read: u64,
+    usage: BudgetUsage,
+    entries: usize,
+}
+
+/// Open `chain` as `arcforge-cli --inner` does with no script limits: the
+/// selected file, then each entry through `open_nested`, under one
+/// unlimited budget, keeping only the last snapshot.
+fn open_chain(path: &Path, chain: &[&str]) -> ChainRun {
+    let budget = budget();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let request = OpenRequest::new(&policy, &limits, &budget);
+    let started = Instant::now();
+    let mut snapshot = builtin_registry().open_request(path, &request).unwrap();
+    let outer_read = budget.usage().read_bytes;
+    for name in chain {
+        let id = entry(&snapshot, name);
+        snapshot = builtin_registry()
+            .open_nested(&snapshot, id, &request)
+            .unwrap();
+    }
+    ChainRun {
+        elapsed: started.elapsed(),
+        outer_read,
+        usage: budget.usage(),
+        entries: snapshot.entries.len(),
+    }
+}
+
+/// A prototype for #331, not the shipped path: open `chain` through
+/// windows of the selected file, with no private copy, when every step is
+/// a stored, unencrypted entry of a ZIP; `None` otherwise. With `check`,
+/// each window is read once first and its CRC-32 compared with the
+/// entry's.
+fn open_chain_directly(path: &Path, chain: &[&str], check: bool) -> Option<ChainRun> {
+    let registry = builtin_registry();
+    let budget = budget();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let request = OpenRequest::new(&policy, &limits, &budget);
+    let started = Instant::now();
+    let mut source: Arc<dyn ReadSource> = Arc::new(HostFile::open_selected(path).unwrap());
+    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    let mut snapshot =
+        nested::open_detected(registry, Arc::clone(&source), &name, path, None, &request).unwrap();
+    let outer_read = budget.usage().read_bytes;
+    for name in chain {
+        let record = snapshot.entry(entry(&snapshot, name)).unwrap();
+        if !matches!(snapshot.capabilities().format.id.as_str(), "zip" | "zip64")
+            || record.compression_method != 0
+            || record.encrypted
+        {
+            return None;
+        }
+        // The data follows the local header's 30 bytes, name and extra
+        // field; offsets count from the start of the window.
+        let header =
+            (record.raw_local_name_hex.len() + record.raw_local_extra_hex.len()) as u64 / 2;
+        let start = record.local_header_offset + 30 + header;
+        let window: Arc<dyn ReadSource> =
+            Arc::new(SourceSlice::new(Arc::clone(&source), start, record.compressed_size).unwrap());
+        if check {
+            let mut cursor = SourceCursor::new(Arc::clone(&window), &budget);
+            let mut hasher = crc32fast::Hasher::new();
+            let mut buffer = vec![0; READ_CHUNK];
+            loop {
+                let read = std::io::Read::read(&mut cursor, &mut buffer).unwrap();
+                if read == 0 {
+                    break;
+                }
+                hasher.update(&buffer[..read]);
+            }
+            assert_eq!(hasher.finalize(), record.crc32, "{name}");
+        }
+        snapshot = nested::open_detected(registry, Arc::clone(&window), name, path, None, &request)
+            .unwrap();
+        source = window;
+    }
+    Some(ChainRun {
+        elapsed: started.elapsed(),
+        outer_read,
+        usage: budget.usage(),
+        entries: snapshot.entries.len(),
+    })
+}
+
+/// `runs` timed openings after one untimed one, as JSON: the median,
+/// fastest and slowest time and the counters, which every run must
+/// repeat.
+fn chain_runs(runs: usize, open: impl Fn() -> Option<ChainRun>) -> serde_json::Value {
+    if open().is_none() {
+        return serde_json::Value::Null;
+    }
+    let mut measured: Vec<ChainRun> = (0..runs).filter_map(|_| open()).collect();
+    let first = measured[0];
+    for run in &measured {
+        assert_eq!(
+            (
+                run.usage.read_bytes,
+                run.usage.decoded_bytes,
+                run.usage.peak_temp_bytes
+            ),
+            (
+                first.usage.read_bytes,
+                first.usage.decoded_bytes,
+                first.usage.peak_temp_bytes
+            )
+        );
+    }
+    measured.sort_by_key(|run| run.elapsed);
+    serde_json::json!({
+        "seconds_median": measured[measured.len() / 2].elapsed.as_secs_f64(),
+        "seconds_min": measured[0].elapsed.as_secs_f64(),
+        "seconds_max": measured[measured.len() - 1].elapsed.as_secs_f64(),
+        "outer_read_bytes": first.outer_read,
+        "read_bytes": first.usage.read_bytes,
+        "decoded_bytes": first.usage.decoded_bytes,
+        "peak_temp_bytes": first.usage.peak_temp_bytes,
+        "peak_memory_bytes": first.usage.peak_memory_bytes,
+        "entries": first.entries,
+    })
+}
+
+/// What opening each chain of the #331 fixtures reads, decodes and holds
+/// on disk, through `open_nested` as `arcforge-cli --inner` does, and, for
+/// a chain of stored ZIP entries, through windows of the selected file
+/// with and without a CRC-32 pass. `scripts/measure_nested_archives.py
+/// --core` writes the fixtures and runs it in release:
+/// `ARCFORGE_NESTED_MANIFEST=… cargo test --release -p arcforge-core --lib
+/// measure_nested_chains -- --ignored --nocapture --test-threads=1`.
+#[test]
+#[ignore = "measurement; needs the fixtures of scripts/measure_nested_archives.py"]
+fn measure_nested_chains() {
+    let Some(manifest) = std::env::var_os(NESTED_MANIFEST) else {
+        println!(
+            "measure: skipped; scripts/measure_nested_archives.py --core sets {NESTED_MANIFEST}"
+        );
+        return;
+    };
+    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(manifest).unwrap()).unwrap();
+    let runs = manifest["runs"].as_u64().unwrap_or(3).max(1) as usize;
+    for case in manifest["cases"].as_array().unwrap() {
+        let path = PathBuf::from(case["file"].as_str().unwrap());
+        let chain: Vec<&str> = case["chain"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect();
+        let result = serde_json::json!({
+            "name": case["name"],
+            "nested": chain_runs(runs, || Some(open_chain(&path, &chain))),
+            "direct": chain_runs(runs, || open_chain_directly(&path, &chain, false)),
+            "direct_checked": chain_runs(runs, || open_chain_directly(&path, &chain, true)),
+        });
+        println!("measure-json: {result}");
+    }
+}
+
 // A solid RAR whose wanted entry follows a large member (#53, review
 // finding 1).
 
