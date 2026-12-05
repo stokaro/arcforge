@@ -250,7 +250,7 @@ buttons. They open the same AppKit panels as the commands in the File menu. [Wor
 
 When vertical space is short, the startup workspace reduces the decorative
 drop outline and keeps the hint and both archive actions inside the center
-pane. [Compact GNOME Wayland startup](../../screenshots/compact-startup-workspace/README.md)
+pane. [Native startup captures and compact layout measurements](../../screenshots/compact-startup-workspace/README.md)
 
 ### macOS Settings — 2026-12-01
 
