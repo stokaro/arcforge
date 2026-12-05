@@ -34,3 +34,34 @@ python3 scripts/check_wayland_open_path.py target/debug/arcforge /tmp/arcforge-o
 For Plasma use `--helper arcforge-alert-kde` and a fresh output directory. The script generates two ZIP fixtures and drives the File menu and keyboard through the nested compositor with XTEST. ArcForge runs with only Wayland available. The replay verifies owner export, reads the focused helper's complete path through AT-SPI, checks that the parent File menu stays closed when clicked, and verifies that Escape keeps the first archive open. The next invocation must show the edited path. Return opens the second archive, and both files must retain their original bytes.
 
 Earlier captures cover the [macOS sheet](../macos-open-by-path/README.md). [Windows Open by Path PR](https://github.com/stokaro/arcforge/pull/461)
+
+## GNOME parent handle ending in a colon
+
+A dark GNOME Shell 46.0 and Mutter 46.2 Wayland session on Ubuntu 24.04.5
+ARM64 ran the clean development package from
+`a30ec9bffb771f196d4f6bbe024feac4dd69062d`. ArcForge used a 900 × 660
+logical-point client. The unaltered 1600 × 1000 PNGs show the composed
+desktop with native window chrome. The nested output was 1440 × 900 at 1×.
+
+Generate the synthetic archive with
+`python3 scripts/generate_ui_fixture.py workspace-demo.zip --images`.
+Open File → Open by path, then press Escape. Repeat until the Wayland
+trace shows a compositor-generated export ending in a colon. An earlier
+clean package of `9a723e80` received such an export and showed the
+in-window path editor on that request.
+[Earlier report and original frame](https://github.com/stokaro/arcforge/actions/runs/47512119339/artifacts/15928494396)
+
+With the fix, all 48 requests opened the GTK path editor. The last request
+used a handle ending in a colon. AT-SPI read the focused archive path before
+and after a pointer click on the owner's File heading. The menu stayed
+closed. Escape restored keyboard focus to the same archive, and the ZIP
+stayed byte-identical.
+
+| Scene | Capture |
+| --- | --- |
+| Focused native path editor above the archive | [GNOME dark PNG](gnome-colon-parent/01-path-editor.png) |
+| The archive regained focus after Escape | [GNOME dark PNG](gnome-colon-parent/02-returned-to-archive.png) |
+
+[Measured replay](gnome-colon-parent/replay.json) ·
+[Original frames and protocol report](https://github.com/stokaro/arcforge/actions/runs/47513861298/artifacts/15930513147) ·
+[Replay driver](https://github.com/stokaro/arcforge/blob/a1cf9d80/scripts/probe_gnome_colon_owner.py)

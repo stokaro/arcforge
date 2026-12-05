@@ -1,0 +1,13 @@
+{
+  "source": "a30ec9bffb771f196d4f6bbe024feac4dd69062d",
+  "appearance": "dark",
+  "path_requests": 48,
+  "ending_colon": 1,
+  "native_routes": 48,
+  "portable_routes": 0,
+  "passed": true,
+  "colon_route": "gtk",
+  "owner_menu_blocked": true,
+  "focus_returned": true,
+  "archive_unchanged": true
+}
