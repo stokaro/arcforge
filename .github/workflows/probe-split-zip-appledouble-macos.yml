@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 703ad5a01eafd597667523ee83d0d4e7f31bfb21
+          ref: e1cc5096ab4557ae5ce87fa7b75706ad6e6e088d
           persist-credentials: false
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
