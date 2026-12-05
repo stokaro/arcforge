@@ -220,12 +220,14 @@ fn text_locale_key(
     })
 }
 
-/// zenity with `arguments`, shown in `appearance`, attached by `attach`.
+/// zenity with `arguments`, shown in `appearance`, attached by `attach`,
+/// and in the C.UTF-8 locale when `utf8` is set.
 fn command(
     arguments: &[String],
     appearance: Appearance,
     modern: bool,
     attach: &[String],
+    utf8: bool,
 ) -> Command {
     let theme_set = std::env::var_os("GTK_THEME").is_some();
     let text_locale = text_locale_key(
@@ -239,7 +241,9 @@ fn command(
         .args(attach)
         .envs(appearance_environment(appearance, modern, theme_set))
         .stdin(Stdio::null());
-    if let Some(key) = text_locale {
+    if utf8 {
+        command.env("LC_ALL", "C.UTF-8");
+    } else if let Some(key) = text_locale {
         command.env(key, "C.UTF-8");
     }
     if !attach.is_empty() {
@@ -249,23 +253,33 @@ fn command(
     command
 }
 
-/// Run zenity attached to `parent` where it can be, and again without the
-/// options when they are refused: 255 is an option zenity does not know, a
-/// build without --attach, or a zenity 4 whose version could not be read.
+/// Run zenity attached to `parent` where it can be. zenity exits with 255,
+/// before it shows anything, for an option it refuses, so a refused run is
+/// tried again: first in the C.UTF-8 locale, then without the attach
+/// options, for a build without --attach.
+///
+/// A locale the C library does not have, such as an `en_US.UTF-8` that was
+/// never generated, leaves GTK in the C locale, where zenity 3 and 4 refuse
+/// every option with text beyond ASCII (#238): a label with an ellipsis, a
+/// quoted file name, any translated text.
 fn run<T>(
     parent: Option<&str>,
     modern: bool,
-    mut run: impl FnMut(&[String]) -> std::io::Result<T>,
+    mut run: impl FnMut(&[String], bool) -> std::io::Result<T>,
     status: impl Fn(&T) -> Option<i32>,
 ) -> std::io::Result<T> {
     let attach = attach(parent, modern);
-    let output = run(&attach);
-    if !attach.is_empty()
-        && output
+    let refused = |output: &std::io::Result<T>| {
+        output
             .as_ref()
             .is_ok_and(|output| status(output) == Some(255))
-    {
-        return run(&[]);
+    };
+    let mut output = run(&attach, false);
+    if refused(&output) {
+        output = run(&attach, true);
+    }
+    if !attach.is_empty() && refused(&output) {
+        output = run(&[], true);
     }
     output
 }
@@ -278,7 +292,16 @@ pub(crate) fn ask(alert: &NativeAlert, parent: Option<&str>) -> NativeAlertAnswe
     let output = run(
         parent,
         modern,
-        |attach| command(&invocation.arguments, alert.appearance, modern, attach).output(),
+        |attach, utf8| {
+            command(
+                &invocation.arguments,
+                alert.appearance,
+                modern,
+                attach,
+                utf8,
+            )
+            .output()
+        },
         |output| output.status.code(),
     );
     match output {
@@ -368,9 +391,9 @@ pub(crate) fn password(request: &PasswordRequest, parent: Option<&str>) -> Passw
     let output = run(
         parent,
         modern,
-        |attach| {
+        |attach, utf8| {
             alert_process::secret_output(
-                &mut command(&arguments, request.appearance, modern, attach),
+                &mut command(&arguments, request.appearance, modern, attach, utf8),
                 request.close_requested.as_deref(),
                 Withdraw::Kill,
             )
@@ -392,7 +415,51 @@ pub fn presenter() -> NativeAlertPresenter {
 
 #[cfg(test)]
 mod attach_tests {
-    use super::attach;
+    use super::{attach, run};
+
+    /// The runs zenity gets when each run exits with the next of `codes`:
+    /// (attached, in C.UTF-8).
+    fn runs(parent: Option<&str>, codes: &[i32]) -> (Vec<(bool, bool)>, i32) {
+        let mut tried = Vec::new();
+        let mut codes = codes.iter().copied();
+        let code = run(
+            parent,
+            false,
+            |attach, utf8| {
+                tried.push((!attach.is_empty(), utf8));
+                Ok(codes.next().expect("no more runs"))
+            },
+            |code| Some(*code),
+        )
+        .unwrap();
+        (tried, code)
+    }
+
+    /// A refused run is tried again in C.UTF-8 before the window is let go
+    /// of; one that zenity answered, or that failed otherwise, is not
+    /// (#238).
+    #[test]
+    fn a_refused_run_is_tried_in_utf8_then_unattached() {
+        let window = Some("x11:1a00007");
+        assert_eq!(runs(window, &[0]), (vec![(true, false)], 0));
+        assert_eq!(runs(window, &[1]), (vec![(true, false)], 1));
+        assert_eq!(
+            runs(window, &[255, 0]),
+            (vec![(true, false), (true, true)], 0)
+        );
+        assert_eq!(
+            runs(window, &[255, 255, 1]),
+            (vec![(true, false), (true, true), (false, true)], 1)
+        );
+        assert_eq!(
+            runs(window, &[255, 255, 255]),
+            (vec![(true, false), (true, true), (false, true)], 255)
+        );
+        assert_eq!(
+            runs(None, &[255, 255]),
+            (vec![(false, false), (false, true)], 255)
+        );
+    }
 
     #[test]
     fn only_zenity_3_attaches_and_only_to_an_x11_window() {
