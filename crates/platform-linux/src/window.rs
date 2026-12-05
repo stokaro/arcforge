@@ -16,6 +16,13 @@ pub struct WindowExport {
 }
 
 impl WindowExport {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn from_identifier(identifier: ashpd::WindowIdentifier) -> Option<Self> {
+        // Wayland handles are opaque and can end in a colon. Only the
+        // exact empty handle leaves "wayland:" with no window to name.
+        (identifier.to_string() != "wayland:").then_some(Self { identifier })
+    }
+
     /// `x11:HEX` or `wayland:HANDLE`.
     pub fn identifier(&self) -> String {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -56,10 +63,7 @@ pub async fn export_window_async(
 ) -> Option<WindowExport> {
     ashpd::WindowIdentifier::from_raw_handle(window, display)
         .await
-        .map(|identifier| WindowExport { identifier })
-        // A compositor that sent no handle leaves "wayland:" alone,
-        // which names no window.
-        .filter(|export| !export.identifier().ends_with(':'))
+        .and_then(WindowExport::from_identifier)
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
@@ -79,6 +83,19 @@ mod tests {
         );
         let xcb = RawWindowHandle::Xcb(XcbWindowHandle::new(NonZeroU32::new(0x2c).unwrap()));
         assert_eq!(export_window(&xcb, None).unwrap().identifier(), "x11:2c");
+    }
+
+    #[test]
+    fn keeps_an_exported_wayland_handle_ending_in_a_colon() {
+        let opaque_handle = ashpd::WindowIdentifier::from_xdg_foreign_exported("example:".into());
+        let export = WindowExport::from_identifier(opaque_handle).expect("a nonempty handle");
+        assert_eq!(export.identifier(), "wayland:example:");
+    }
+
+    #[test]
+    fn an_empty_wayland_handle_names_no_window() {
+        let empty = ashpd::WindowIdentifier::from_xdg_foreign_exported(String::new());
+        assert!(WindowExport::from_identifier(empty).is_none());
     }
 
     #[test]
