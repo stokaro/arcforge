@@ -36,6 +36,7 @@ final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
     private var frames = [Frame]()
     private let widthInPoints: Double
     private let evidence: URL
+    private var referenceOffsetByPane: [String: Double] = [:]
     private var worstByPane: [String: (gap: Double, buffer: CVPixelBuffer)] = [:]
 
     init(widthInPoints: Double, evidence: URL) {
@@ -120,6 +121,19 @@ final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
             }
             return peaks.prefix(5).map { Double($0.0) / scale }
         }
+        func filesHeaderHairline() -> Double? {
+            // The Retina divider is one darker backing pixel. Measuring a
+            // difference across it can miss it and find the toolbar icon.
+            let rows = [4.0, 8, 12, 16, 40, 44, 47, 50]
+            let peak = files.map { x -> (x: Int, score: Double) in
+                let contrasts = rows.map { y in
+                    min(intensity(x - 1, y), intensity(x + 1, y)) - intensity(x, y)
+                }.sorted()
+                return (x, contrasts[contrasts.count / 2])
+            }.max { $0.score < $1.score }
+            guard let peak, peak.score > 5 else { return nil }
+            return Double(peak.x) / scale
+        }
         func inspectorTab() -> Double? {
             // Count filled blue runs wide enough for the native selected
             // segment. The toolbar's blue circular button is much narrower.
@@ -141,7 +155,7 @@ final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
         }
         let filesBody = archiveEdge(Array(files.reversed()))
         let inspectorBody = archiveEdge(Array(inspector))
-        let filesHeader = seams(files, rows: [15, 25, 30, 42], threshold: 5).first
+        let filesHeader = filesHeaderHairline()
         let tabs = inspectorTab()
         let material = seams(inspector, rows: [405, 430, 456, 478, 503], threshold: 9)
         let presented = sample.presentationTimeStamp.seconds
@@ -154,11 +168,16 @@ final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
         }
         // Preserve the actual window image of the most extreme measured
         // disagreement for visual inspection of both the detector and UI.
-        for (pane, delta) in [("files", filesHeader.flatMap { h in filesBody.map { abs($0 - h) } }),
-                              ("inspector", tabs.flatMap { t in inspectorBody.map { abs($0 - t) } })] {
+        for (pane, delta) in [("files", filesHeader.flatMap { h in filesBody.map { h - $0 } }),
+                              ("inspector", tabs.flatMap { t in inspectorBody.map { t - $0 } })] {
             lock.withLock {
-                if let delta, delta > (worstByPane[pane]?.gap ?? 0) + 2 {
-                    worstByPane[pane] = (delta, buffer)
+                if let delta {
+                    let reference = referenceOffsetByPane[pane] ?? delta
+                    referenceOffsetByPane[pane] = reference
+                    let skew = abs(delta - reference)
+                    if worstByPane[pane].map({ skew > $0.gap }) ?? true {
+                        worstByPane[pane] = (skew, buffer)
+                    }
                 }
             }
         }
@@ -374,6 +393,8 @@ struct Driver {
             try require(samples.count >= 30, "Too few composed ArcForge frames exposed the \(pane) divider")
             try require((samples.max() ?? 0) - (samples.min() ?? 0) > 30, "The \(pane) divider did not visibly resize")
         }
+        let pairedFiles = frames.filter { $0.filesHeaderEdge != nil && $0.filesBodyEdge != nil }
+        try require(pairedFiles.count >= 30, "Too few composed frames show the Files toolbar hairline and archive edge")
     }
 }
 

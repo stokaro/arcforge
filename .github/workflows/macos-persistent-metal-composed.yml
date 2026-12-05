@@ -5,36 +5,44 @@ on:
     branches: [probe/macos-persistent-metal-retina]
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
   capture:
     runs-on: macos-26
-    timeout-minutes: 27
+    timeout-minutes: 12
     env:
       TARGET: aarch64-apple-darwin
-      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      PACKAGE_SOURCE: 201814f0c3f0ca5c0010ca3f56c36c3599e4e684
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          key: aarch64-apple-darwin
-          save-if: false
-      - name: Build the release-profile desktop app
-        run: |
-          git diff --exit-code 19910808c62385f5890d451a1f8fa56dc0bf05e6 HEAD -- apps crates vendor Cargo.lock Cargo.toml assets
-          cargo build --locked --release --target "$TARGET" -p arcforge
+          name: arcforge-aarch64-apple-darwin
+          github-token: ${{ github.token }}
+          run-id: 47505096226
+          path: ${{ runner.temp }}/arcforge-package
       - name: Replay held drags in both directions with an open archive
         shell: bash
         run: |
           set -o pipefail
           out="$RUNNER_TEMP/arcforge-loaded-divider"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          dist="$RUNNER_TEMP/arcforge-package"
           mkdir -p "$out"
+          (
+            cd "$dist"
+            shasum -c "$bundle.zip.sha256"
+            ditto -x -k "$bundle.zip" .
+          )
+          build="$dist/$bundle/BUILD-INFO.json"
+          jq -e --arg sha "$PACKAGE_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$build"
+          cp "$build" "$out/build-info.json"
           clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$RUNNER_TEMP/retina-screen"
           "$RUNNER_TEMP/retina-screen" "$out/display.json" > "$out/display.log" 2>&1 &
           screen_pid=$!
@@ -51,7 +59,7 @@ jobs:
           shasum -a 256 "$out/workspace-demo.zip" > "$out/fixture.sha256"
           python3 scripts/prepare_macos_divider_probe.py "$out" metal-1 metal-2
           swiftc -O -parse-as-library scripts/check_macos_loaded_divider_motion.swift -o "$RUNNER_TEMP/arcforge-loaded-divider-probe"
-          binary="$GITHUB_WORKSPACE/target/$TARGET/release/arcforge"
+          binary="$dist/$bundle/ArcForge.app/Contents/MacOS/arcforge"
           xcrun vtool -show-build "$binary" > "$out/macho-build.txt"
           ARCFORGE_PROBE_SOURCE=19910808c62385f5890d451a1f8fa56dc0bf05e6
           export ARCFORGE_PROBE_SOURCE
