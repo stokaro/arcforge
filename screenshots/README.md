@@ -35,6 +35,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Toolbar visibility](toolbar-visibility/README.md) | Command-strip visibility on Windows, Openbox X11, GNOME Shell, and Plasma, with restart and Search focus on Wayland. AppKit visibility on macOS |
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64 and ARM64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |
+| [GNOME Wayland at 200%](gnome-hidpi-workspace/README.md) | Normal and compact startup and image preview in both themes, with the trailing table column revealed by the scrollbar |
 | [Archive workspace in Plasma Wayland](plasma-wayland/README.md) | View menu, pane motion, outside-window selection, compact Outline, and detached preview clipboard replay |
 | [KDE pane motion](kde-pane-motion/README.md) | Both pane toggles with an archive open on KWin X11 and at empty startup on Plasma Wayland, with live animation preference changes |
 | [KDE document alerts](kde-alerts/README.md) | KWin X11 document alerts, Debian Plasma Wayland extraction and guarded Save, and installed-package archive reports and fallback |

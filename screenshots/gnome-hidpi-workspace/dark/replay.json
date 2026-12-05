@@ -1,0 +1,236 @@
+{
+  "source_commit": "c5887be8997b8d6e28f7d653d8d5187a2055a198",
+  "architecture": "aarch64",
+  "appearance": "dark",
+  "display": {
+    "scale": 2.0,
+    "pixels": [
+      2880,
+      1800
+    ]
+  },
+  "scenes": {
+    "normal-empty": {
+      "status": "passed",
+      "requested_client_size": [
+        1280,
+        800
+      ],
+      "window": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "last_visible_text": "dec4 20:17 arcforge file edit view go help f(d files & open r4 add files fy extract  w ha viewy q. g@ inspector files > [ib desktop > i documents y i downloads @ no archives aeeososcsessoons e boc oodooodorg previews and file details appear here. drop an archive here to open open archive... new archive... search files open an archive or drop one file into the workspace. arcforge 0.1.0-dev",
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1280",
+          "835"
+        ]
+      ],
+      "buffer_scales": [
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2"
+      ],
+      "preferred_scales": [
+        "240"
+      ]
+    },
+    "normal-archive": {
+      "status": "passed",
+      "requested_client_size": [
+        1280,
+        800
+      ],
+      "window": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "last_visible_text": "dec4 20:17 workspace-demo.zip \u2014 arcforge file edit view go help f(d files 4 open r4 add files 4 extract\u00bb hw ha viewy q. g inspector files workspace-demo.zip outline file info hex > [ib desktop name modified size kind ratio > i documents > i data 2026-01-15 10:30:00 2.1 kib folder 16% ie color-study.png > i documents 2026-01-15 10:30:00 389b folder 80% y i downloads @ y @@ photos 2026-01-15 10:30:00 7.6 kib folder 20% no archives db color-study.png 2026-01-15 10:30:00 7.6 kib png image 20% b readme.txt 2026-01-15 10:30:00 226b plain text 68% > fi source 2026-01-15 10:30:00 123b folder 94% path photos kind png image size 7.6 kib (7,782 bytes) compressed 1.5 kib (1,564 bytes) modified 2026-01-15 10:30:00 attributes -1w-l--1-- ratio 20% search files > filename and archive metadata workspace-demo.zip \u00bb photos > color-study.png 1 selected previewed 7782 bytes - crc32 verified arcforge 0.1.0-dev",
+      "selected": "Photos/Color-study.png",
+      "ratio_at_rest": [
+        1940,
+        408
+      ],
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1280",
+          "835"
+        ]
+      ],
+      "buffer_scales": [
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2"
+      ],
+      "preferred_scales": [
+        "240"
+      ]
+    },
+    "compact-empty": {
+      "status": "passed",
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "window": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "last_visible_text": "arcforge file edit view go help f(d files \u20144 open r4 add files iia extract v a ww ha view v q. g inspector files > fim desktop > i documents y f downloads loading... aeeososcsessoons e boc oodooodorg previews and file details appear here. drop an archive here to open open archive... new archive... cc open an archive or drop one file into the workspace. arcforge 0.1.0-dev",
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "900",
+          "695"
+        ]
+      ],
+      "buffer_scales": [
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2"
+      ],
+      "preferred_scales": [
+        "240"
+      ]
+    },
+    "compact-archive": {
+      "status": "passed",
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "window": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "last_visible_text": "workspace-demo.zip \u2014 arcforge file edit view go help fd files 4 open r4 add files fy extract\u00bb ww ba viewy q. g inspector files outline file info hex workspace-demo.zip size kind ratio > [ib desktop 0:30:00 2.1 kib folder 16% ej > i documents color-study.png 0:30:00 389b folder 80% y i downloads 0:30:00 7.6 kib folder 20% no archives 0:30:00 7.6 kib png image 20% 0:30:00 226b plain text 68% 0:30:00 123b folder 94% path photos kind png image size 7.6 kib (7,782 bytes) compressed 1.5 kib (1,564 bytes) modified 2026-01-15 10:30:00 attributes -1w-l--1-- ratio 20% search files workspace-demo.zip hoes, cooaunthe \u00bb color study she > filename and archive metadata 1 selected previewed 7782 bytes - crc32 verified arcforge 0.1.0-dev",
+      "selected": "Photos/Color-study.png",
+      "axis_input_result": "Timed out waiting for Ratio after compositor axis input",
+      "scrollbar_drag": {
+        "start": [
+          1127,
+          1433
+        ],
+        "end": [
+          1507,
+          1433
+        ]
+      },
+      "ratio_after_horizontal_input": [
+        1560,
+        502
+      ],
+      "horizontal_input": "XTEST drag of the ArcForge scrollbar",
+      "scroll_protocol": [
+        "wl_pointer@50.motion(1359202, 294.00000000, 276.50000000)",
+        "wl_pointer@21.motion(1359202, 294.00000000, 276.50000000)",
+        "wl_pointer@50.motion(1376892, 294.00000000, 592.00000000)",
+        "wl_pointer@21.motion(1376892, 294.00000000, 592.00000000)",
+        "wl_pointer@50.button(63, 1378531, 272, 1)",
+        "wl_pointer@21.button(63, 1378531, 272, 1)",
+        "wl_pointer@50.motion(1378698, 339.00000000, 592.00000000)",
+        "wl_pointer@21.motion(1378698, 339.00000000, 592.00000000)",
+        "wl_pointer@50.motion(1378782, 484.00000000, 592.00000000)",
+        "wl_pointer@21.motion(1378782, 484.00000000, 592.00000000)",
+        "wl_pointer@50.button(64, 1378943, 272, 0)",
+        "wl_pointer@21.button(64, 1378943, 272, 0)"
+      ],
+      "compositor_sizes": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "900",
+          "695"
+        ]
+      ],
+      "buffer_scales": [
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "2",
+        "1",
+        "1",
+        "1"
+      ],
+      "preferred_scales": [
+        "240"
+      ]
+    }
+  },
+  "archive_unchanged": true
+}

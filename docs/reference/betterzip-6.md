@@ -173,6 +173,11 @@ AppKit. A single click on a parent moves there, and folders take the same
 move or copy drops as the navigation row. A folder change keeps only
 selections that remain visible in the destination. Chevron separators follow the
 [Windows breadcrumb guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/breadcrumbbar).
+The [GNOME Wayland 200% replay](../../screenshots/gnome-hidpi-workspace/README.md)
+shows initial layout and an image selection at two window sizes in light and
+dark. At the compact width, dragging the table scrollbar brings Ratio into
+view while the Inspector and selected entry remain visible.
+
 The compact path scrolls toward the selected item when it overflows and
 lets the user scroll back to earlier levels. The
 [path captures](../../screenshots/archive-path-bar/README.md) show a selected
