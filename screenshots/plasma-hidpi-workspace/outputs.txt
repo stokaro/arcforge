@@ -1,0 +1,17 @@
+Output: 1 WL-0
+	enabled
+	connected
+	priority 1
+	Unknown
+	Modes:  1:2880x1800@60*!
+	Geometry: 0,0 1440x900
+	Scale: 2
+	Rotation: 1
+	Overscan: 0
+	Vrr: incapable
+	RgbRange: unknown
+	HDR: incapable
+	Wide Color Gamut: incapable
+	ICC profile: incapable
+	Color profile source: incapable
+	Brightness control: unsupported
