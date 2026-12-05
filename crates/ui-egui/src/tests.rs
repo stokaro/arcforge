@@ -7702,11 +7702,15 @@ fn narrow_inspector_shows_metadata_disclosure_and_scrolls_expanded_details() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_inspector_uses_compact_type_at_the_preview_reference_width() {
-    fn find<'a>(shape: &'a egui::Shape, label: &str) -> Option<&'a egui::epaint::TextShape> {
+    fn collect<'a>(shape: &'a egui::Shape, texts: &mut Vec<&'a egui::epaint::TextShape>) {
         match shape {
-            egui::Shape::Text(text) if text.galley.job.text == label => Some(text),
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, label)),
-            _ => None,
+            egui::Shape::Text(text) => texts.push(text),
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, texts);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -7725,24 +7729,28 @@ fn macos_inspector_uses_compact_type_at_the_preview_reference_width() {
     let size = egui::vec2(1100.0, 620.0);
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    for (label, points) in [
-        ("Archive info", 13.0),
-        ("Compressed", 11.0),
-        ("2.9 MiB (3,008,827 bytes)", 11.0),
-        ("Select an item to see its properties and preview.", 11.0),
-        ("Comment", 11.0),
-        ("Archive metadata", 11.0),
-        ("guide.txt", 13.0),
+    let mut texts = Vec::new();
+    for shape in &output.shapes {
+        collect(&shape.shape, &mut texts);
+    }
+    for (label, points, count) in [
+        ("Archive info", 13.0, 1),
+        ("Compressed", 11.0, 1),
+        // The stored ZIP shows the same byte count in Size and Compressed.
+        ("2.9 MiB (3,008,827 bytes)", 11.0, 2),
+        ("Select an item to see its properties and preview.", 11.0, 1),
+        ("Comment", 11.0, 1),
+        ("Archive metadata", 11.0, 1),
+        ("guide.txt", 13.0, 1),
     ] {
-        let text = output
-            .shapes
-            .iter()
-            .find_map(|shape| find(&shape.shape, label))
-            .unwrap_or_else(|| panic!("{label:?} is missing"));
-        for section in &text.galley.job.sections {
-            assert_eq!(section.format.font_id.size, points, "{label:?}");
+        let matches = texts.iter().filter(|text| text.galley.job.text == label);
+        assert_eq!(matches.clone().count(), count, "{label:?}");
+        for text in matches {
+            for section in &text.galley.job.sections {
+                assert_eq!(section.format.font_id.size, points, "{label:?}");
+            }
+            assert!(!text.galley.elided, "{label:?} is elided");
         }
-        assert!(!text.galley.elided, "{label:?} is elided");
     }
 }
 
