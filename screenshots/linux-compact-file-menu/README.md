@@ -101,5 +101,48 @@ Both appearances preserved all twelve source ZIPs byte for byte.
 
 During an earlier dark replay, Open by Path showed the in-window fallback
 after eleven archives had been opened. The next run used the owned GTK
-path dialog for every preparation step in both appearances. The cause of
-the earlier fallback is unresolved. [Earlier dark report and frame](https://github.com/stokaro/arcforge/actions/runs/47512119339/artifacts/15928494396)
+path dialog for every preparation step in both appearances. The later
+investigation traced the fallback to a valid exported Wayland parent
+handle ending in a colon. [Earlier dark report and frame](https://github.com/stokaro/arcforge/actions/runs/47512119339/artifacts/15928494396) ·
+[Parent handle fix and replay](https://github.com/stokaro/arcforge/pull/530)
+
+## Nested File menus on KDE Plasma Wayland
+
+The [clean Linux x64 package](https://github.com/stokaro/arcforge/actions/runs/47510893690/artifacts/15928388929)
+from `9a723e80b87aa3bb1855ca0480f29af518c8944e` ran on Debian 13.8 x64
+with Plasma and KWin 6.3.6 and Breeze 6.3.5. The native Wayland client
+was 900 × 660 at 2.4× app zoom on a 1440 × 900 output at 1×. KWin hosted
+the Wayland session directly on a 1600 × 1000 Xvfb desktop. The original
+PNG captures include the Breeze window caption and the unused outer
+desktop area. The [Debian KDE companion](https://github.com/stokaro/arcforge/actions/runs/47508902634/artifacts/15927977332)
+was built at `86bd1e95d5460561d6da949ae55e52f315b61931` and its source
+is unchanged at the application revision.
+
+Use the GNOME fixture and menu sequence above in both appearances.
+During preparation, each Open by path command used the owned KDE
+companion. In the compact workspace, Alt+F and the arrow keys reached
+the oldest item in Open recent and Enter reopened it. The three-level
+export menu exposed both CSV and Text. Enter and a pointer click opened
+the Save dialog with the proposed CSV name. Escape restored archive
+focus and left no output. Save wrote the 14 archive entry records in
+source order. Both appearances preserved all twelve source ZIPs byte
+for byte.
+
+The KDE portal advertised FileChooser. In this container the portal
+rejected access to the caller's `/proc/<pid>/root`, so ArcForge used its
+GTK system-dialog fallback. This replay verifies the File menu and the
+fallback under Plasma. KDE portal Save requires a replay in a session
+that permits the portal to inspect the caller.
+
+At this width and zoom, the Inspector tabs wrap, File search and status
+text are truncated, and additional archive columns require horizontal
+scrolling. [Shared workspace verification](https://github.com/stokaro/arcforge/issues/475)
+
+| Scene | Capture |
+| --- | --- |
+| The oldest archive is focused at the bottom of Open recent | [Light](plasma-nested/light/02-recent-last-row.png) |
+| The third menu level shows CSV and Text | [Dark](plasma-nested/dark/03-export-menu.png) |
+| GTK Save fallback with the proposed CSV name | [Light](plasma-nested/light/04-export-save.png) |
+| The archive regained focus and reports 14 exported records | [Dark](plasma-nested/dark/05-export-completed.png) |
+
+[Measured results](plasma-nested/results.json)

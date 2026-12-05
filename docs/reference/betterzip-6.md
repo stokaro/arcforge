@@ -894,8 +894,11 @@ different heading. The scroll track and arrow keys reach Settings, and
 dismissing Settings returns focus to the workspace.
 [Compact File menu replay on GNOME Wayland](../../screenshots/linux-compact-file-menu/README.md)
 The same compact workspace can open the oldest of twelve recent archives
-by keyboard and reach CSV through the three-level export menu.
-[Recent archive and CSV replay](../../screenshots/linux-compact-file-menu/README.md#nested-file-menus-on-gnome-wayland)
+by keyboard and reach CSV through the three-level export menu. Both
+desktop replays verified that canceling export returns focus without
+writing a file and that saving preserves archive entry order.
+[GNOME replay](../../screenshots/linux-compact-file-menu/README.md#nested-file-menus-on-gnome-wayland) ·
+[Plasma replay](../../screenshots/linux-compact-file-menu/README.md#nested-file-menus-on-kde-plasma-wayland)
 
 #### Linux archive row accessibility
 
