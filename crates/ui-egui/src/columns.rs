@@ -349,7 +349,7 @@ pub(super) fn menu(
     let item = |title: &str, enabled, checked, command| MenuEntry::Item {
         title: title.into(),
         enabled,
-        checked,
+        checked: Some(checked),
         radio: false,
         shortcut: None,
         command,

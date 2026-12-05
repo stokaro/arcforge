@@ -910,9 +910,19 @@ of their keys. Unmodified arrows keep their existing row and outline behavior.
 
 The Windows and Linux menus show keyboard shortcuts for common File and Edit
 commands, View modes, Search, and Help. The native Windows menus use a trailing
-shortcut column. The Linux menu keeps the selected view's radio indicator and
-displays its Ctrl-number shortcut beside the title. Windows shows Ctrl+Y for
-Redo and Linux shows Ctrl+Shift+Z. Both aliases remain available.
+shortcut column. The Linux menu keeps shortcuts visible beside their
+commands. Windows shows Ctrl+Y for Redo and Linux shows Ctrl+Shift+Z. Both
+aliases remain available.
+
+In the portable menu, the leading column shows a check mark when a setting
+is on and a dot for the chosen view. Hover and keyboard focus use the row
+background independently. Assistive technology can distinguish settings,
+view choices, and commands. The Linux accessibility label includes the
+shortcut because the current AT-SPI adapter does not publish the separate
+shortcut field. The system menus on macOS and Windows draw their own marks.
+[GNOME menu guidelines](https://developer.gnome.org/hig/patterns/controls/menus.html) ·
+[KDE interaction guidelines](https://develop.kde.org/hig/getting_input/) ·
+[View menu state-mark replays](../../screenshots/desktop-menu-marks/README.md)
 
 When a native Windows file dialog returns focus, the integrated caption menu
 waits for the picker response before reading the current command states.

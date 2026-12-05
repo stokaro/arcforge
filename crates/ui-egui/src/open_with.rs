@@ -313,7 +313,7 @@ pub(super) fn entries(entry: EntryId, listing: &Listing, chooser: bool) -> Vec<M
     let line = |title: String, enabled: bool, command: MenuCommand| MenuEntry::Item {
         title,
         enabled,
-        checked: false,
+        checked: None,
         radio: false,
         shortcut: None,
         command,

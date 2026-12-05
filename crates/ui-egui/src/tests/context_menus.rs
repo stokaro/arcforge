@@ -200,7 +200,7 @@ fn shortcuts_match_the_menu_bar_on_this_platform() {
         .filter_map(|entry| match entry {
             MenuEntry::Item {
                 title,
-                checked: true,
+                checked: Some(true),
                 ..
             } => Some(title),
             _ => None,
@@ -337,7 +337,7 @@ fn a_tall_drawn_menu_reveals_its_last_command_to_the_keyboard_and_wheel() {
         .map(|index| MenuEntry::Item {
             title: format!("Test menu command {index}"),
             enabled: true,
-            checked: false,
+            checked: None,
             radio: false,
             shortcut: None,
             command: MenuCommand::Workspace(WorkspaceCommand::ToggleInspector),
@@ -347,7 +347,7 @@ fn a_tall_drawn_menu_reveals_its_last_command_to_the_keyboard_and_wheel() {
     entries.push(MenuEntry::Item {
         title: last.into(),
         enabled: true,
-        checked: false,
+        checked: None,
         radio: false,
         shortcut: None,
         command: MenuCommand::Workspace(WorkspaceCommand::SelectAll),
@@ -1269,7 +1269,7 @@ fn view_submenu() -> Vec<MenuEntry> {
     let choice = |title: &str, command| MenuEntry::Item {
         title: title.into(),
         enabled: true,
-        checked: false,
+        checked: None,
         radio: false,
         shortcut: None,
         command: MenuCommand::Workspace(command),

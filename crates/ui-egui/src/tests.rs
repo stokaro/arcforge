@@ -2961,7 +2961,7 @@ fn columns_menu_keeps_name_and_switches_packed_column() {
         name,
         Some(MenuEntry::Item {
             enabled: false,
-            checked: true,
+            checked: Some(true),
             ..
         })
     ));

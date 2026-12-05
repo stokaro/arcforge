@@ -9147,7 +9147,7 @@ impl ArchiveWorkspace {
                     .map(|choice| MenuEntry::Item {
                         title: choice.label().into(),
                         enabled: choice == ChecksumAlgorithm::Crc32 || hash_entry.is_some(),
-                        checked: choice == algorithm,
+                        checked: Some(choice == algorithm),
                         radio: true,
                         shortcut: None,
                         command: MenuCommand::ShowChecksum(choice),
