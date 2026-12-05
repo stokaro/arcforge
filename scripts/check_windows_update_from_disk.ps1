@@ -276,18 +276,6 @@ function Find-ArchiveFolder([string]$Name) {
     }
 }
 
-function Find-SelectableFolder([IntPtr]$Dialog, [string]$Name) {
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Dialog)
-    $condition = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
-    foreach ($node in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
-        $pattern = $null
-        if ($node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
-            return @{ node = $node; selection = $pattern }
-        }
-    }
-}
-
 function Find-PopupItem([string]$Label) {
     $name = $Label -replace '[^a-z]', ''
     foreach ($handle in [PreviewDesktop]::PopupMenus($process.Id)) {
@@ -315,17 +303,19 @@ function Wait-FileDialog([IntPtr]$Workspace, [int]$ProcessId, [string]$Title, [s
 }
 
 function Submit-FileDialog([IntPtr]$Dialog, [string]$Action, [string]$Path) {
+    Set-Clipboard -Value $Path
     if ($Action -eq 'Select Folder') {
-        $name = [IO.Path]::GetFileName($Path)
-        $folder = Wait-For 'the fixture directory item in the native chooser' {
-            Find-SelectableFolder $Dialog $name
-        }
-        Click-Center $Dialog $folder.node
-        $null = Wait-For 'the fixture directory becomes selected' { $folder.selection.Current.IsSelected }
+        # The Folder edit has default focus in the native directory chooser.
+        # Verify the full path in the edit before applying the dialog.
+        [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
+        [PreviewDesktop]::Key($Dialog, 0x56, 0x11)
+        Set-Clipboard -Value 'ArcForge synthetic directory chooser control'
+        [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
+        [PreviewDesktop]::Key($Dialog, 0x43, 0x11)
+        if ((Get-Clipboard -Raw) -cne $Path) { throw 'The Folder edit did not retain the fixture path.' }
         $accept = Wait-For 'Select Folder in the native chooser' { Find-Control $Dialog $Action }
         Click-Center $Dialog $accept
     } else {
-        Set-Clipboard -Value $Path
         [PreviewDesktop]::Key($Dialog, 0x4e, 0x12)
         [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
         [PreviewDesktop]::Key($Dialog, 0x56, 0x11)
