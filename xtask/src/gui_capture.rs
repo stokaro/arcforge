@@ -1884,6 +1884,14 @@ fn validate_pane_motion(report: &Value, baseline: &Value) -> Result<()> {
     Ok(())
 }
 
+fn expected_capture_renderer() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "eframe Metal"
+    } else {
+        "eframe Glow"
+    }
+}
+
 fn validate_scene(
     value: &Value,
     scene: &str,
@@ -1894,7 +1902,7 @@ fn validate_scene(
         || value["theme"] != expected_theme(scene)
         || value["capture_kind"] != "native-client-area"
         || value["native_window_chrome"] != false
-        || value["renderer"] != "eframe Glow"
+        || value["renderer"] != expected_capture_renderer()
         || value["rendered_frames_after_ready"] != 2
         || value["pixel_dimensions"] != json!(dimensions)
         || !value["pixels_per_point"]
@@ -4130,7 +4138,7 @@ fn runtime_provenance() -> Value {
         "os_version": os_version,
         "environment": environment,
         "window": "actual native eframe window with shared platform::native_options",
-        "renderer": "production Glow backend; no offscreen or alternate renderer",
+        "renderer": expected_capture_renderer(),
     })
 }
 
@@ -4920,7 +4928,7 @@ mod tests {
             "schema_version": 2, "scene": "02-image-preview", "archive_open": true,
             "selected_entry_name": "Photos/Color-study.png",
             "capture_kind": "native-client-area", "native_window_chrome": false,
-            "renderer": "eframe Glow", "preview_crc32_verified": true,
+            "renderer": expected_capture_renderer(), "preview_crc32_verified": true,
             "rendered_frames_after_ready": 2, "os": std::env::consts::OS,
             "architecture": std::env::consts::ARCH, "pixel_dimensions": [1280, 800],
             "pixels_per_point": 1.0, "snapshot_id": "opened-real-fixture", "theme": "light",

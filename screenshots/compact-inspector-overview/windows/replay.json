@@ -1,0 +1,66 @@
+{
+  "source_commit": "e3d37587bbd29069cddaefea4e1fbccd37c83ad3",
+  "binary_sha256": "77c0fa738eaa870e4a62bb3e54b83131d171796a059a4cec4856c8299abfac48",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "requested_outer_window": [
+    900,
+    660
+  ],
+  "requested_app_zoom": 2.4,
+  "scenes": {
+    "light": {
+      "status": "captured",
+      "stage": "Select All and inspect the only file",
+      "frame": [
+        20,
+        12,
+        984,
+        736
+      ],
+      "display": [
+        0,
+        0,
+        1024,
+        768
+      ],
+      "dpi": 120,
+      "header_height_ratio": 2.4545454545454546,
+      "overview_bounds": [
+        840.0,
+        459.0,
+        121.0,
+        96.0
+      ],
+      "verified_preview": true,
+      "archive_unchanged": true
+    },
+    "dark": {
+      "status": "captured",
+      "stage": "Select All and inspect the only file",
+      "frame": [
+        20,
+        12,
+        984,
+        736
+      ],
+      "display": [
+        0,
+        0,
+        1024,
+        768
+      ],
+      "dpi": 120,
+      "header_height_ratio": 2.4545454545454546,
+      "overview_bounds": [
+        840.0,
+        459.0,
+        121.0,
+        96.0
+      ],
+      "verified_preview": true,
+      "archive_unchanged": true
+    }
+  },
+  "restored_dpi": 96
+}

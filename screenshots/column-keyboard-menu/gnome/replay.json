@@ -1,0 +1,78 @@
+{
+  "build": {
+    "source_commit": "00cd12cec76b4c6a92cd3b0291028a50765ed47b",
+    "source_dirty": false,
+    "profile": "debug",
+    "binary_sha256": "5d53c1bb80a075a4217ba6bea8eb6139cfea86d2e3ec5223691a7625f5343210"
+  },
+  "runs": [
+    {
+      "source": "00cd12cec76b4c6a92cd3b0291028a50765ed47b",
+      "appearance": "light",
+      "expected": "column-menu",
+      "client_points": [
+        900,
+        660
+      ],
+      "app_zoom": 2.4,
+      "passed": true,
+      "fixture_sha256": "e2fc7de0e90236e8df0eb6d2570c7205826c775ec815b3fef0695388485a2bbf",
+      "wayland_focus_before": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "header_before": [
+        126,
+        270,
+        424,
+        64
+      ],
+      "header_role": "column header",
+      "pointer": [
+        246,
+        369
+      ],
+      "tabs_to_header": 27,
+      "observed": "column-menu",
+      "archive_columns": 8239,
+      "method_enabled": true,
+      "selection_retained": true,
+      "archive_unchanged": true
+    },
+    {
+      "source": "00cd12cec76b4c6a92cd3b0291028a50765ed47b",
+      "appearance": "dark",
+      "expected": "column-menu",
+      "client_points": [
+        900,
+        660
+      ],
+      "app_zoom": 2.4,
+      "passed": true,
+      "fixture_sha256": "e2fc7de0e90236e8df0eb6d2570c7205826c775ec815b3fef0695388485a2bbf",
+      "wayland_focus_before": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "header_before": [
+        126,
+        270,
+        424,
+        64
+      ],
+      "header_role": "column header",
+      "pointer": [
+        246,
+        369
+      ],
+      "tabs_to_header": 27,
+      "observed": "column-menu",
+      "archive_columns": 8239,
+      "method_enabled": true,
+      "selection_retained": true,
+      "archive_unchanged": true
+    }
+  ]
+}
