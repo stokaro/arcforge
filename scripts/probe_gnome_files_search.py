@@ -1,3 +1,4 @@
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -54,6 +55,29 @@ def wait(description, predicate):
 def keys(*names):
     subprocess.run(["xdotool", "key", "--clearmodifiers", *names], check=True)
 
+def pane_key(reverse=False):
+    # xdotool's keysym mapping on this Xvfb attached Alt to F6. Send the
+    # evdev keycodes seen in the Wayland trace through the outer X11 session.
+    x11 = ctypes.CDLL("libX11.so.6")
+    xtest = ctypes.CDLL("libXtst.so.6")
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    xtest.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+    display = x11.XOpenDisplay(None)
+    assert display, "The outer X11 display is unavailable"
+    try:
+        if reverse:
+            assert xtest.XTestFakeKeyEvent(display, 42 + 8, 1, 0)
+        assert xtest.XTestFakeKeyEvent(display, 64 + 8, 1, 20)
+        assert xtest.XTestFakeKeyEvent(display, 64 + 8, 0, 20)
+        if reverse:
+            assert xtest.XTestFakeKeyEvent(display, 42 + 8, 0, 20)
+        x11.XSync(display, 0)
+    finally:
+        x11.XCloseDisplay(display)
+
 
 def capture(name):
     subprocess.run(["import", "-window", "root", str(out / name)], check=True, timeout=8)
@@ -80,20 +104,31 @@ with trace.open("w") as log:
             (node.name or "").startswith("Focus Next Pane") for node in walk(root)))
         keys("Escape")
         capture("00-foreground.png")
-        keys("F6")
+        pane_key()
         wait("Inspector focus", lambda: next((node for node in walk(root)
              if node.name == "Inspector" and node.getState().contains(pyatspi.STATE_FOCUSED)), None))
         capture("01-inspector.png")
         keys("Down")
         assert not search(root, "Guide.txt").getState().contains(pyatspi.STATE_SELECTED)
-        keys("F6")
+        pane_key()
+        wait("focused Files filter", lambda: any(
+            node.name == "Search Files" and node.getState().contains(pyatspi.STATE_FOCUSED)
+            for node in walk(root)))
         keys("n", "e", "e", "d", "l", "e")
         field = wait("focused Files filter", lambda: search(root, "Search Files"))
         wait("typed Files filter text", lambda: field.queryText().getText(0, -1) == "needle")
         assert field.getState().contains(pyatspi.STATE_FOCUSED)
         assert search(root, "Guide.txt") and search(root, "Notes.txt")
         capture("02-files.png")
-        keys("Shift+F6", "Shift+F6", "Down")
+        pane_key(reverse=True)
+        wait("Inspector focus on reverse cycle", lambda: any(
+            node.name == "Inspector" and node.getState().contains(pyatspi.STATE_FOCUSED)
+            for node in walk(root)))
+        pane_key(reverse=True)
+        wait("archive contents focus on reverse cycle", lambda: any(
+            node.name == "Archive contents" and node.getState().contains(pyatspi.STATE_FOCUSED)
+            for node in walk(root)))
+        keys("Down")
         wait("selected first row", lambda: any(
             node.name == "Guide.txt" and node.getState().contains(pyatspi.STATE_SELECTED)
             for node in walk(root)))
