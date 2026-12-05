@@ -624,6 +624,7 @@ available width. The File tab accounts for the taller card when sizing a
 prepared preview and keeps the existing preview floor. The ordinary
 Inspector retains its aligned, single-line rows.
 [Compact Inspector captures](../../screenshots/compact-inspector-properties/README.md) ·
+[Whole-word caption captures](../../screenshots/compact-inspector-property-labels/README.md) ·
 [Windows responsive layout](https://learn.microsoft.com/en-us/windows/apps/design/layout/responsive-design)
 
 **Compact archive overview.** Archive info and Archive metadata use the
