@@ -70,8 +70,11 @@ public static class WorkspaceReplay
     public static void Resize(IntPtr window, int width, int height)
     {
         double scale = GetDpiForWindow(window) / 96.0;
-        if (!SetWindowPos(window, IntPtr.Zero, 12, 12,
-                (int)Math.Round(width * scale), (int)Math.Round(height * scale), 0x0014))
+        Rectangle display = Display();
+        int fitWidth = Math.Min((int)Math.Round(width * scale), display.Width - 24);
+        int fitHeight = Math.Min((int)Math.Round(height * scale), display.Height - 24);
+        if (!SetWindowPos(window, IntPtr.Zero, display.Left + 12, display.Top + 12,
+                fitWidth, fitHeight, 0x0014))
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
@@ -129,12 +132,22 @@ public static class WorkspaceReplay
         Send(window, mouse);
     }
 
+    public static Rectangle Display()
+    {
+        return new Rectangle(GetSystemMetrics(76), GetSystemMetrics(77),
+            GetSystemMetrics(78), GetSystemMetrics(79));
+    }
+
     public static void Capture(IntPtr window, string output)
     {
         Rectangle frame = Frame(window);
-        var display = new Rectangle(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
-        if (GetForegroundWindow() != window || frame.IsEmpty || !display.Contains(frame) || DwmFlush() != 0)
-            throw new InvalidOperationException("The whole foreground ArcForge frame is unavailable.");
+        Rectangle display = Display();
+        if (GetForegroundWindow() != window)
+            throw new InvalidOperationException("ArcForge is not in the foreground before capture.");
+        if (frame.IsEmpty || !display.Contains(frame))
+            throw new InvalidOperationException($"ArcForge frame {frame} is outside display {display}.");
+        int syncResult = DwmFlush();
+        if (syncResult != 0) Marshal.ThrowExceptionForHR(syncResult);
         using (var bitmap = new Bitmap(frame.Width, frame.Height))
         using (var graphics = Graphics.FromImage(bitmap))
         {
@@ -208,9 +221,15 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
             $handle = $process.MainWindowHandle
             if ($handle -ne [IntPtr]::Zero -and $handle -eq [WorkspaceReplay]::GetForegroundWindow()) { $handle }
         }
+        $Case.stage = 'initial geometry'
         [WorkspaceReplay]::Resize($window, 900, 660)
+        $frame = [WorkspaceReplay]::Frame($window)
+        $display = [WorkspaceReplay]::Display()
+        $Case.frame = @($frame.Left, $frame.Top, $frame.Width, $frame.Height)
+        $Case.display = @($display.Left, $display.Top, $display.Width, $display.Height)
         $Case.dpi = [WorkspaceReplay]::GetDpiForWindow($window)
         if ($Case.dpi -ne 120) { throw "ArcForge reported $($Case.dpi) DPI instead of 120." }
+        $Case.stage = 'zoom and select Guide.txt'
         $initial = Wait-For 'the archive heading' { Find-Control $window 'Name' }
         $initialHeight = $initial.Current.BoundingRectangle.Height
         for ($step = 0; $step -lt 14; $step++) {
@@ -226,19 +245,24 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
         $rowRect = $file.Current.BoundingRectangle
         [WorkspaceReplay]::Click($window, [int]($headerRect.Left + 120), [int]($rowRect.Top + $rowRect.Height / 2))
         $null = Wait-For 'file selected before the column menu' { Find-Control $window '1 selected' }
+        $Case.stage = 'Tab to Name'
         for ($tabs = 0; $tabs -lt 50 -and -not (Test-HeaderFocus); $tabs++) {
             [WorkspaceReplay]::Press($window, 0x09, 0)
             Start-Sleep -Milliseconds 80
         }
         if (-not (Test-HeaderFocus)) { throw 'Tab did not reach the Name header.' }
         $Case.tabs_to_header = $tabs
+        $Case.stage = 'capture the focused heading'
         [WorkspaceReplay]::Capture($window, (Join-Path $folder '01-column-heading.png'))
+        $Case.stage = 'Shift+F10'
         [WorkspaceReplay]::Press($window, 0x79, 0x10)
         $Case.shift_f10 = Read-ColumnMenu $process (Join-Path $folder '02-column-menu.png')
+        $Case.stage = 'Escape and dedicated Menu key'
         [WorkspaceReplay]::Press($window, 0x1B, 0)
         $null = Wait-For 'heading focus after Escape' { Test-HeaderFocus }
         [WorkspaceReplay]::Press($window, 0x5D, 0)
         $Case.menu_key = Read-ColumnMenu $process (Join-Path $folder '03-menu-key.png')
+        $Case.stage = 'activate Method and retain selection'
         [WorkspaceReplay]::Press($window, 0x23, 0)
         [WorkspaceReplay]::Press($window, 0x0D, 0)
         $null = Wait-For 'heading focus after choosing Method' { Test-HeaderFocus }
@@ -253,7 +277,11 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
         if (-not $Case.archive_unchanged) { throw 'The ZIP fixture changed.' }
     } catch {
         if ($window -ne [IntPtr]::Zero -and [WorkspaceReplay]::GetForegroundWindow() -eq $window) {
-            [WorkspaceReplay]::Capture($window, (Join-Path $folder '00-failure.png'))
+            try {
+                [WorkspaceReplay]::Capture($window, (Join-Path $folder '00-failure.png'))
+            } catch {
+                $Case.failure_capture_error = $_.Exception.Message
+            }
         }
         throw
     } finally {
