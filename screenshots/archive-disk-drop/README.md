@@ -13,6 +13,10 @@ contains the line `ArcForge disk drop fixture.`
 
 The developer builds used product source
 `2fcf2778871573a009bb92037d380d1912909788` and the pinned Rust toolchain.
+The replays ran `cargo build --locked --target <target> -p arcforge` for
+`aarch64-apple-darwin`, `x86_64-pc-windows-msvc`, and
+`x86_64-unknown-linux-gnu`. The Linux build also included
+`-p arcforge-alert-gtk`.
 The original images show light appearance at 100% app zoom and include the
 composed window controls.
 
@@ -45,9 +49,9 @@ to open `Incoming.zip`. The 902 × 601 px originals capture the composed
 DWM window and the TaskDialog. The compact archive table scrolls horizontally
 for its trailing columns. [Hosted replay](https://github.com/stokaro/arcforge/actions/runs/47541538618/job/145740672257)
 
-[Drop choice](windows-server-2025-x64/cancel-choice.png) ·
-[Input review](windows-server-2025-x64/input-review.png) ·
-[Incoming archive](windows-server-2025-x64/incoming-archive.png) ·
+[Drop choice](windows-server-2025-x64/01-drop-choice.png) ·
+[Input review](windows-server-2025-x64/02-input-review.png) ·
+[Incoming archive](windows-server-2025-x64/03-opened-incoming.png) ·
 [Replay result](windows-server-2025-x64/replay.json)
 
 ## Linux Openbox X11 x64
