@@ -140,8 +140,37 @@ python3 scripts/check_wayland_history.py /path/to/arcforge /path/to/gnome-captur
 
 Nested Mutter forwarded outer X11 button 8 as code 283 in the Wayland
 trace. [Recorded button code](gnome-wayland-arm64/nested-side-button.json)
-The virtual-monitor probe did not reliably establish the target
-folder for its side-button test. GNOME side-button behavior with native
-hardware remains unverified. Plasma evidence covers the compositor and
-application route from injected XTEST buttons. It leaves particular
-mouse models and driver mappings outside the replay.
+The newer GNOME replay uses Mutter's native virtual pointer. Plasma
+evidence above covers the compositor and application route from XTEST.
+
+## GNOME Wayland mouse Back and Forward
+
+Ubuntu 24.04.5 ARM64 ran GNOME Shell 46.0 and Mutter 46.2 on a native
+1440 × 900 virtual monitor at 1× and 60 Hz. The ArcForge window used a
+1280 × 780-point client. The original PipeWire captures include the GNOME
+panel and the real light and dark window captions. The runner built clean
+main `4a6142b5` with `cargo build --locked -p arcforge`.
+
+The fixture adds a fourth marker in Gamma. Open Alpha, Beta, and Gamma,
+then go back to Beta so there is an extra location beyond each mouse
+destination. While each button is held for at least 600 ms, the current
+folder stays open. Releasing Back opens Alpha. Releasing Forward opens
+Beta. Both destinations stay stable for at least another 600 ms. A second
+step would reach the root or Gamma. The Wayland trace checks one press and
+one release by serial and timestamp. Each event appeared on two
+`wl_pointer` objects in the same client.
+
+| Virtual pointer inputs | Light appearance | Dark appearance |
+| --- | --- | --- |
+| `BTN_SIDE` 275 and `BTN_EXTRA` 276 | [Back](gnome-native-wayland-arm64/light/01-mutter-side-extra-back.png) · [Forward](gnome-native-wayland-arm64/light/02-mutter-side-extra-forward.png) | Both passed |
+| `BTN_BACK` 278 and `BTN_FORWARD` 277 | Both passed | [Back](gnome-native-wayland-arm64/dark/01-mutter-back-forward-back.png) · [Forward](gnome-native-wayland-arm64/dark/02-mutter-back-forward-forward.png) |
+
+The four codes reached ArcForge unchanged. The Go menu and keyboard
+controls still traversed the same history. With `betamarker` focused in
+Search, Alt+Left kept Beta open and Escape from Go restored text focus.
+The two source ZIPs stayed byte-identical. Physical mouse models and
+vendor driver mappings remain separate qualification targets.
+[Measured results](gnome-native-wayland-arm64/history.json) ·
+[Hosted replay](https://github.com/stokaro/arcforge/actions/runs/47535149555/job/145720794895) ·
+[Pinned driver](https://github.com/stokaro/arcforge/blob/d4f1072323d53b308f0f6248c43216a4e2326c62/scripts/check_wayland_history.py) ·
+[Mutter pointer interface](https://raw.githubusercontent.com/GNOME/mutter/46.2/data/dbus-interfaces/org.gnome.Mutter.RemoteDesktop.xml)

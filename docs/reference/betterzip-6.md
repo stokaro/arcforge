@@ -841,6 +841,12 @@ Plain arrows still navigate archive rows. A focused editor, menu, settings windo
 or separate preview keeps its own input. macOS gets the history commands through
 AppKit's **Command+[** and **Command+]** menu equivalents. See the [native history captures](../../screenshots/desktop-history/README.md).
 
+Mouse Back and Forward use the same commands and take one history step on
+release. GNOME Wayland accepts both standard evdev button pairs through
+Mutter. The GNOME replay checks the visible folder before and after the
+release in light and dark appearance.
+[GNOME mouse history](../../screenshots/desktop-history/README.md#gnome-wayland-mouse-back-and-forward)
+
 #### Open and ascend archive folders
 
 | Go command | macOS | Windows and Linux | Available when |
