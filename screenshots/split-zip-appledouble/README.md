@@ -8,7 +8,7 @@ the first two volumes. The TAR goes to a new, empty test destination.
 
 | Scene | Expected state |
 | --- | --- |
-| 95, Split ZIP Info | Open the complete set from `Field.z01`. Info lists all three volumes, their combined size, which file was opened, and why saving is unavailable. |
+| 95, Split ZIP Info | Open the complete set from `Field.z01`. Info lists all three volumes, one to a line with each size in the form of the combined size, then their combined size, which file was opened, and, once, why saving is unavailable. |
 | 96, Missing volume | The native alert names `Field.z02` and offers Choose File…. The observer cancels at the alert. |
 | 97, Damaged set | The native alert refuses the out-of-order volumes and offers to locate the file in the system file manager. The observer cancels. |
 | 98, AppleDouble review | The native review summarizes which metadata will be applied and which will be left out. The driver checks the destination is empty. The observer confirms Extract with Metadata. |
@@ -25,7 +25,7 @@ and 1× display scale. The originals match the hashes in the
 
 | Capture | Size | What to verify |
 | --- | --- | --- |
-| [01 Split ZIP Info](aarch64-apple-darwin/01-split-zip-info.png) | 1280 × 800 | Native window and toolbar. The outline shows Field Notes. Info identifies the three volumes and marks Save copy unavailable. The Volume files row ends in an ellipsis and the read-only explanation appears twice. |
+| [01 Split ZIP Info](aarch64-apple-darwin/01-split-zip-info.png) | 1280 × 800 | Native window and toolbar. The outline shows Field Notes. Info identifies the three volumes and marks Save copy unavailable. The Volume files row ends in an ellipsis and the read-only explanation appears twice. Both are fixed after this capture's source; scene 95 needs a new run. |
 | [02 Missing volume](aarch64-apple-darwin/02-missing-volume.png) | 1280 × 800 | AppKit sheet over the empty workspace. The message names Field.z02 and the Choose File action is the default. |
 | [03 Damaged set](aarch64-apple-darwin/03-damaged-set.png) | 1280 × 800 | AppKit sheet over the empty workspace. The message explains the swapped volumes and offers Show in Finder and Cancel. |
 | [04 AppleDouble review](aarch64-apple-darwin/04-appledouble-review.png) | 492 × 647 | The sheet region shows all four metadata rows and identifies the existing destination as keeping its metadata. |

@@ -42,7 +42,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-use super::super::{ArchiveError, ArchiveLimits};
+use super::super::{ArchiveError, ArchiveLimits, FormatDetail};
 use super::layout::{SPANNING_SIGNATURE, ZIP_TAIL, end_record};
 use super::{
     InPlaceSet, PartFile, Parts, ReadSource, Reservation, SidecarKind, SidecarPolicy,
@@ -1388,30 +1388,47 @@ fn record_name(tail: &Tail, record: u64) -> Result<String, ArchiveError> {
     Ok(String::from_utf8_lossy(&name).into_owned())
 }
 
-/// The set's rows for Info: each file with its size, the size of all of
-/// them, and which one was opened.
-fn details(disks: &Disks, selected: usize, total: u64) -> Vec<(&'static str, String)> {
-    let count = disks.files.len();
-    let shown = count.min(PARTS_LISTED);
-    let row = |disk: usize| {
+/// The "Volume files" row of a set of several files: each file, numbered
+/// from 1, with its size as the other size rows give it; past `listed`,
+/// how many more there are, to the last.
+fn volume_files(
+    files: impl ExactSizeIterator<Item = (String, u64)>,
+    listed: usize,
+) -> FormatDetail {
+    let count = files.len();
+    let row = |index: usize, name: String, length: u64| {
         format!(
-            "{}. {} ({})",
-            disk + 1,
-            disks.name(disk),
-            super::super::rar::size_text(disks.map.lengths[disk])
+            "{}. {name}, {}",
+            index + 1,
+            super::super::free_space::size_with_bytes(length)
         )
     };
-    let mut files: Vec<String> = (0..shown).map(row).collect();
-    if count > shown {
-        files.push(format!("… {} more, to {}", count - shown, row(count - 1)));
+    let mut items = Vec::new();
+    for (index, (name, length)) in files.enumerate() {
+        if index < listed {
+            items.push(row(index, name, length));
+        } else if index + 1 == count {
+            items.push(format!(
+                "… {} more, to {}",
+                count - listed,
+                row(index, name, length)
+            ));
+        }
     }
+    FormatDetail::list("Volume files", items)
+}
+
+/// The set's rows for Info: each file with its size, the size of all of
+/// them, and which one was opened.
+fn details(disks: &Disks, selected: usize, total: u64) -> Vec<FormatDetail> {
+    let files = (0..disks.files.len()).map(|disk| (disks.name(disk), disks.map.lengths[disk]));
     vec![
-        ("Volume files", files.join("; ")),
-        (
+        volume_files(files, PARTS_LISTED),
+        FormatDetail::new(
             "Size of all volumes",
             super::super::free_space::size_with_bytes(total),
         ),
-        (
+        FormatDetail::new(
             "Opened from",
             format!("volume {} ({})", selected + 1, disks.name(selected)),
         ),
@@ -1487,6 +1504,33 @@ mod tests {
         for name in ["a.z1", "a.z00", ".z01", "a.z0x", "a.zip.001", "a.zipx", "a"] {
             assert_eq!(SetName::parse(Path::new(name)), None, "{name}");
         }
+    }
+
+    #[test]
+    fn info_lists_each_file_with_one_size_form_and_then_how_many_more() {
+        let few = volume_files(
+            [("a.z01".to_owned(), 900_u64), ("a.zip".to_owned(), 2048)].into_iter(),
+            PARTS_LISTED,
+        );
+        assert_eq!(few.label, "Volume files");
+        assert_eq!(
+            few.items,
+            ["1. a.z01, 900 bytes", "2. a.zip, 2 KiB (2,048 bytes)"]
+        );
+        assert_eq!(
+            few.value,
+            "1. a.z01, 900 bytes; 2. a.zip, 2 KiB (2,048 bytes)"
+        );
+        let many = volume_files(
+            (1..15).map(|number| (format!("Set.z{number:02}"), 65_512_u64)),
+            PARTS_LISTED,
+        );
+        assert_eq!(many.items.len(), PARTS_LISTED + 1);
+        assert_eq!(many.items[0], "1. Set.z01, 64.0 KiB (65,512 bytes)");
+        assert_eq!(
+            many.items[PARTS_LISTED],
+            "… 2 more, to 14. Set.z14, 64.0 KiB (65,512 bytes)"
+        );
     }
 
     #[test]

@@ -404,7 +404,7 @@ impl StreamSession {
     fn format_details(&self) -> Vec<FormatDetail> {
         let facts = &self.facts;
         let mut details = Vec::new();
-        let mut push = |label, value: String| details.push(FormatDetail { label, value });
+        let mut push = |label, value: String| details.push(FormatDetail::new(label, value));
         if let Some(name) = &facts.stored_name {
             push("Stored name", name.clone());
         }

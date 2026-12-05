@@ -155,10 +155,31 @@ fn field_volumes() -> Result<BTreeMap<&'static str, Vec<u8>>> {
         .collect()
 }
 
+/// A size as Info's size rows give it: `64 KiB (65,536 bytes)`, or
+/// `910 bytes` below one KiB.
+fn info_size(text: &str) -> bool {
+    let digits =
+        |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || c == ',');
+    match text.split_once(" (") {
+        Some((short, bytes)) => {
+            short.split_once(' ').is_some_and(|(value, unit)| {
+                !value.is_empty()
+                    && value.chars().all(|c| c.is_ascii_digit() || c == '.')
+                    && ["KiB", "MiB", "GiB"].contains(&unit)
+            }) && bytes.strip_suffix(" bytes)").is_some_and(digits)
+        }
+        None => text.strip_suffix(" bytes").is_some_and(digits),
+    }
+}
+
+/// Scene 95: Info lists each file of the set on its own line, with its size
+/// in the form of Size of all volumes, and gives the reason saving is off
+/// once, among the unavailable operations.
 pub(super) fn validate_split_zip_info(value: &Value) -> Result<()> {
     let state = &value["split_zip"];
     let rows = state["rows"].as_array();
     let row = |label: &str| rows?.iter().find(|row| row[0] == label)?[1].as_str();
+    let reasons = state["unavailable_reasons"].as_array();
     if value["snapshot_id"]
         .as_str()
         .is_some_and(|id| !id.is_empty())
@@ -166,15 +187,30 @@ pub(super) fn validate_split_zip_info(value: &Value) -> Result<()> {
         && state["entries"] == 28
         && state["inspector_tab"] == 1
         && row("Opened from") == Some("volume 1 (Field.z01)")
-        && row("Size of all volumes").is_some_and(|text| !text.is_empty())
+        && row("Size of all volumes").is_some_and(info_size)
         && row("Volume files").is_some_and(|text| {
-            text.contains("1. Field.z01 (")
-                && text.contains("2. Field.z02 (")
-                && text.contains("3. Field.zip (")
+            let lines: Vec<&str> = text.split('\n').collect();
+            lines.len() == 3
+                && ["Field.z01", "Field.z02", "Field.zip"]
+                    .iter()
+                    .enumerate()
+                    .all(|(index, name)| {
+                        lines[index]
+                            .strip_prefix(&format!("{}. {name}, ", index + 1))
+                            .is_some_and(info_size)
+                    })
         })
-        && state["unavailable_reasons"]
-            .as_array()
-            .is_some_and(|reasons| !reasons.is_empty())
+        && reasons.is_some_and(|reasons| {
+            reasons
+                .iter()
+                .filter(|reason| {
+                    reason
+                        .as_str()
+                        .is_some_and(|text| text.contains("split into 3 volumes"))
+                })
+                .count()
+                == 1
+        })
     {
         Ok(())
     } else {
@@ -318,6 +354,37 @@ mod tests {
         fs::remove_dir_all(&directory).unwrap();
         complete.unwrap();
         assert!(extra.is_err());
+    }
+
+    #[test]
+    fn split_zip_info_requires_one_line_and_one_size_form_per_file_and_one_reason() {
+        let reason = "This ZIP archive is split into 3 volumes. ArcForge reads a split archive but does not change it; extract its files to work with them.";
+        let ready = |files: &str, reasons: Value| {
+            json!({
+                "snapshot_id": "set",
+                "split_zip": {
+                    "format": "zip",
+                    "entries": 28,
+                    "inspector_tab": 1,
+                    "rows": [
+                        ["Volume files", files],
+                        ["Size of all volumes", "129 KiB (132,094 bytes)"],
+                        ["Opened from", "volume 1 (Field.z01)"],
+                    ],
+                    "unavailable_reasons": reasons,
+                },
+            })
+        };
+        let lines = "1. Field.z01, 64 KiB (65,536 bytes)\n2. Field.z02, 64.0 KiB (65,512 bytes)\n3. Field.zip, 910 bytes";
+        assert!(validate_split_zip_info(&ready(lines, json!([reason]))).is_ok());
+        // The sizes in two forms, as the first build listed them.
+        let mixed = "1. Field.z01 (64 KiB)\n2. Field.z02 (65512 bytes)\n3. Field.zip (910 bytes)";
+        assert!(validate_split_zip_info(&ready(mixed, json!([reason]))).is_err());
+        // All the files on one line.
+        let joined = lines.replace('\n', "; ");
+        assert!(validate_split_zip_info(&ready(&joined, json!([reason]))).is_err());
+        assert!(validate_split_zip_info(&ready(lines, json!([reason, reason]))).is_err());
+        assert!(validate_split_zip_info(&ready(lines, json!([]))).is_err());
     }
 
     #[test]

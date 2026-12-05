@@ -849,14 +849,7 @@ impl ArchiveSession for SourceState {
             comment_encoding: decoded_comment.as_ref().and(encoding),
             decoded_comment,
             format_details: match (entry, self.set.as_ref().and_then(|set| set.in_place_set())) {
-                (None, Some(set)) => set
-                    .details
-                    .iter()
-                    .map(|(label, value)| super::FormatDetail {
-                        label,
-                        value: value.clone(),
-                    })
-                    .collect(),
+                (None, Some(set)) => set.details.clone(),
                 _ => Vec::new(),
             },
         }

@@ -107,20 +107,14 @@ impl ArchiveSession for Session {
             .and_then(|block| self.blocks[block].decoder.as_ref().ok())
             .and_then(|decoder| decoder.filter);
         let mut details = vec![
-            FormatDetail {
-                label: "Solid",
-                value: if self.archive.is_solid { "Yes" } else { "No" }.into(),
-            },
-            FormatDetail {
-                label: "Compression blocks",
-                value: self.blocks.len().to_string(),
-            },
+            FormatDetail::new(
+                "Solid",
+                if self.archive.is_solid { "Yes" } else { "No" }.into(),
+            ),
+            FormatDetail::new("Compression blocks", self.blocks.len().to_string()),
         ];
         if let Some(filter) = filter {
-            details.push(FormatDetail {
-                label: "Filter",
-                value: filter.name().into(),
-            });
+            details.push(FormatDetail::new("Filter", filter.name().into()));
         }
         ProviderMetadataProperties {
             header_encrypted: Some(false),

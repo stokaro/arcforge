@@ -8531,7 +8531,7 @@ impl ArchiveWorkspace {
                                             || bounded_display(&detail.value),
                                             str::to_owned,
                                         ),
-                                    _ => bounded_display(&detail.value),
+                                    _ => detail_display(detail),
                                 };
                                 (detail.label, value)
                             }));
@@ -8539,21 +8539,8 @@ impl ArchiveWorkspace {
                             // Its context menu opens the file another way
                             // when Info lists "Can also open as" (#53).
                             self.info_card_context_menu(ui, card);
-                            // The card truncates; why saving is off gets
-                            // its own wrapped line below it.
-                            if let Some(reason) =
-                                document.snapshot.capabilities().read_only.as_deref()
-                            {
-                                ui.add_space(8.0);
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(bounded_display(reason))
-                                            .font(typography::regular(METRICS.small))
-                                            .color(quiet_color(ui)),
-                                    )
-                                    .wrap(),
-                                );
-                            }
+                            // Why the archive is read only is given once,
+                            // with the other unavailable operations below.
                             ui.add_space(12.0);
                             if self.selected_preview_entry(document).is_some() {
                                 ui.add_space(12.0);
@@ -11772,9 +11759,21 @@ impl InspectorCardLayout {
         }
         let stacked = self.stacked_rows.is_some();
         let row_heights = self.stacked_rows.as_deref();
-        let height = row_heights.map_or(row_height * rows.len() as f32, |heights| {
-            heights.iter().sum()
-        });
+        // A value of several lines, such as a set's files, shows each line
+        // under the one before; its row grows by a line for each.
+        let line_height = ui
+            .fonts_mut(|fonts| fonts.row_height(&typography::regular(typography::INSPECTOR_BODY)));
+        let height_of = |index: usize, value: &str| {
+            row_heights.map_or_else(
+                || row_height + value.matches('\n').count() as f32 * line_height,
+                |heights| heights[index],
+            )
+        };
+        let height = rows
+            .iter()
+            .enumerate()
+            .map(|(index, (_, value))| height_of(index, value))
+            .sum();
         let (rect, _) =
             ui.allocate_exact_size(egui::vec2(self.width, height), egui::Sense::hover());
         let fill = if ui.visuals().dark_mode {
@@ -11800,7 +11799,7 @@ impl InspectorCardLayout {
             )
         };
         for (index, (name, value)) in rows.iter().enumerate() {
-            let height = row_heights.map_or(row_height, |heights| heights[index]);
+            let height = height_of(index, value);
             let row = egui::Rect::from_min_size(
                 egui::pos2(rect.left(), top),
                 egui::vec2(rect.width(), height),
@@ -11826,6 +11825,31 @@ impl InspectorCardLayout {
                 row_ui.spacing_mut().item_spacing.y = STACKED_PROPERTY_GAP;
                 row_ui.add(label(name.as_ref(), METRICS.small, strong).wrap());
                 row_ui.add(label(value, typography::INSPECTOR_BODY, strong).wrap());
+            } else if value.contains('\n') {
+                // The name beside the first line, the lines right-aligned
+                // under each other and centered in the row together.
+                let lines: Vec<&str> = value.split('\n').collect();
+                let top =
+                    content.top() + (content.height() - lines.len() as f32 * line_height) / 2.0;
+                for (line_index, line) in lines.iter().enumerate() {
+                    let band = egui::Rect::from_min_size(
+                        egui::pos2(content.left(), top + line_index as f32 * line_height),
+                        egui::vec2(content.width(), line_height),
+                    );
+                    let mut line_ui = row_ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(band)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    );
+                    if line_index == 0 {
+                        line_ui.add(
+                            label(name.as_ref(), typography::INSPECTOR_BODY, strong).truncate(),
+                        );
+                    }
+                    line_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add(label(line, typography::INSPECTOR_BODY, quiet).truncate());
+                    });
+                }
             } else {
                 row_ui.add(label(name.as_ref(), typography::INSPECTOR_BODY, strong).truncate());
                 row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -12576,6 +12600,20 @@ fn location_rows(
     rows
 }
 
+/// A format detail as the Info card shows it: a list one item to a line,
+/// each escaped, as any value is.
+fn detail_display(detail: &arcforge_core::archive::FormatDetail) -> String {
+    if detail.items.is_empty() {
+        return bounded_display(&detail.value);
+    }
+    detail
+        .items
+        .iter()
+        .map(|item| bounded_display(item))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn bounded_display(value: &str) -> String {
     let mut display = escape_display(&value.chars().take(1024).collect::<String>());
     if value.chars().nth(1024).is_some() {
@@ -12779,7 +12817,8 @@ fn show_unavailable_reasons(ui: &mut egui::Ui, document: &PreparedDocument) {
     }
     ui.add_space(6.0);
     for reason in reasons {
-        ui.small(reason);
+        // A reason can name a file, such as the archive this one is in.
+        ui.small(bounded_display(&reason));
     }
 }
 
@@ -12799,7 +12838,8 @@ fn provider_implementation(provider: &str) -> Option<String> {
 }
 
 /// Why the commands this archive cannot offer are off, from the format
-/// support records, once per distinct reason.
+/// support records, and why the archive is read only, once per distinct
+/// reason: the one place Info gives them.
 fn unavailable_reasons(capabilities: &arcforge_core::archive::ArchiveCapabilities) -> Vec<String> {
     let mut reasons = Vec::new();
     for capability in [
@@ -12813,6 +12853,13 @@ fn unavailable_reasons(capabilities: &arcforge_core::archive::ArchiveCapabilitie
         {
             reasons.push(reason);
         }
+    }
+    // A format that cannot save gives its own reason for Save; the archive
+    // is read only for another one too, such as being inside another file.
+    if let Some(reason) = &capabilities.read_only
+        && !reasons.contains(reason)
+    {
+        reasons.push(reason.clone());
     }
     reasons
 }

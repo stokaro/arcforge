@@ -589,7 +589,7 @@ pub(super) fn shown(items: impl Iterator<Item = String>, more: u64) -> String {
 /// What Info shows for one member.
 pub(super) fn member_details(member: &Member) -> Vec<FormatDetail> {
     let mut details = Vec::new();
-    let mut push = |label, value: String| details.push(FormatDetail { label, value });
+    let mut push = |label, value: String| details.push(FormatDetail::new(label, value));
     let kind = match member.kind {
         MemberKind::File => "File".to_owned(),
         MemberKind::Directory => "Folder".to_owned(),

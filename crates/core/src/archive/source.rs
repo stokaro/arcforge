@@ -130,7 +130,7 @@ pub struct InPlaceSet {
     /// Their lengths added up.
     pub total: u64,
     /// Rows for Info: the files with their sizes, and which one was opened.
-    pub details: Vec<(&'static str, String)>,
+    pub details: Vec<super::FormatDetail>,
     /// The file the user selected, one of the set's.
     pub(in crate::archive) selected: Arc<PartFile>,
 }
