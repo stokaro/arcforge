@@ -1094,9 +1094,9 @@ fn a_reviewed_save_into_a_new_file_is_published() {
 }
 
 #[test]
-fn encrypted_locked_rar13_and_unknown_method_archives_have_editing_turned_off() {
+fn rar13_and_unknown_method_archives_have_editing_turned_off() {
+    // Encrypted archives are edited with the session's password (#507).
     for (archive, reason) in [
-        ("rar50/password_aes.rar", "encrypted RAR archives"),
         ("rar13/README.RAR", "RAR 1.3"),
         (
             "rar50/algorithm_version_2.rar",
@@ -1646,7 +1646,7 @@ fn packed_range(path: &Path, name: &[u8]) -> std::ops::Range<usize> {
 }
 
 /// Flip one byte in the middle of the packed data of `name`.
-fn damage(path: &Path, name: &[u8]) {
+pub(super) fn damage(path: &Path, name: &[u8]) {
     let range = packed_range(path, name);
     let mut bytes = fs::read(path).unwrap();
     bytes[range.start + range.len() / 2] ^= 0x55;

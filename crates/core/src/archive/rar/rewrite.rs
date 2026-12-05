@@ -71,7 +71,7 @@ use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, ArchivePassword,
     CancellationToken, EditReport, EntryId, FilenameChoice, FilenamePolicy,
-    MAX_ARCHIVE_COMMENT_BYTES, Publication, ReviewRewrite, RewriteCommentChange,
+    MAX_ARCHIVE_COMMENT_BYTES, PasswordEvidence, Publication, ReviewRewrite, RewriteCommentChange,
     RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
 };
 use super::{
@@ -123,21 +123,10 @@ pub(super) fn editing_blocker(
     facts: &ArchiveFacts,
     comment: CommentRead,
 ) -> Option<String> {
-    // Behind encrypted RAR 5 headers everything is encrypted with the
-    // password that opened them, and a save writes it all again with it
-    // (#402). Encrypted files or an encrypted comment behind readable
-    // headers, and RAR 1.5 to 4 header encryption, stay as they are (#49).
-    let rar5_headers = facts.headers_encrypted && matches!(archive, Archive::Rar50Plus(_));
-    if !rar5_headers
-        && (facts.encrypted_members > 0
-            || facts.headers_encrypted
-            || comment == CommentRead::Encrypted)
-    {
-        return Some(
-            "the archive is encrypted, and ArcForge writes encrypted RAR archives again only when they are RAR 5 archives with encrypted headers (#49)"
-                .into(),
-        );
-    }
+    // Encryption does not stop editing: a save writes everything encrypted
+    // again with the session's password, behind encrypted headers (#402) and
+    // readable ones (#507), with the cipher the file has. RAR 1.3 archives
+    // are refused below for another reason.
     // A file of a solid archive is packed again under a new key, which
     // changes the MACs of its checksums. ArcForge checks its CRC32 against
     // the source's MAC; it has no BLAKE2sp of its own to check a BLAKE2sp
@@ -294,10 +283,17 @@ fn comment_data_encrypted(archive: &Archive) -> bool {
 
 impl RarSession {
     /// The password a save reads the source with and writes the archive
-    /// with: the one that opened the encrypted headers of a RAR 5 archive.
-    /// Editing is off for every other encrypted archive.
+    /// with: the session's, for an archive with anything encrypted.
     fn save_password(&self) -> Option<ArchivePassword> {
-        self.password().filter(|_| self.facts.headers_encrypted)
+        self.password().filter(|_| self.facts.needs_password())
+    }
+
+    /// Whether a save writes the archive comment's data encrypted: in RAR 5,
+    /// behind encrypted headers and where the source's comment was. RAR 1.5
+    /// to 4 has no encrypted comment of its own; encrypted headers hide it.
+    fn comment_should_be_encrypted(&self) -> bool {
+        matches!(self.archive, Archive::Rar50Plus(_))
+            && (self.facts.headers_encrypted || self.facts.comment_encrypted)
     }
 
     fn check_editable(&self) -> Result<(), ArchiveError> {
@@ -558,6 +554,21 @@ impl Plan {
             Some(ExistingTarget::inspect(&target, &source, publication)?)
         };
 
+        // Encrypted data is written again with the session's password, so a
+        // save without one asks for it before reading anything (#507).
+        if session.facts.needs_password() && session.password().is_none() {
+            // Name the first encrypted file; RAR marks folders encrypted too.
+            let first = |file: bool| {
+                session.members.iter().position(|member| {
+                    member.meta.is_encrypted && (!file || member_kind(member) == MemberKind::File)
+                })
+            };
+            return Err(ArchiveError::PasswordRequired {
+                entry_id: first(true)
+                    .or_else(|| first(false))
+                    .map(|index| index as EntryId),
+            });
+        }
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let password = session.save_password();
         // The builder decodes every file comment into memory; check them with
@@ -605,8 +616,12 @@ impl Plan {
             // RAR's own trade of size for time at each level (#399).
             .compression_tuning(CompressionTuning::RarLike);
         // RAR encrypts the comment behind encrypted headers too, so a new
-        // one must not be written in the clear.
-        if let Some(password) = &password {
+        // one must not be written in the clear; an encrypted comment behind
+        // readable headers stays encrypted, and a plain one stays plain.
+        if let Some(password) = password
+            .as_ref()
+            .filter(|_| session.comment_should_be_encrypted())
+        {
             builder = builder.archive_comment_password(Some(password.expose().to_vec()));
         }
         match archive_comment {
@@ -861,10 +876,7 @@ fn rewrite_error(error: &rars::Error) -> ArchiveError {
             "the RAR writer cannot keep {}: its type or contents cannot be written again",
             String::from_utf8_lossy(name)
         )),
-        rars::Error::NeedPassword => ArchiveError::Unsupported(
-            "this RAR archive is encrypted, and ArcForge does not write encrypted RAR archives again yet (#49)"
-                .into(),
-        ),
+        rars::Error::NeedPassword => ArchiveError::PasswordRequired { entry_id: None },
         _ => match map_error(error, None) {
             ArchiveError::InvalidArchive(message) => {
                 ArchiveError::Unsupported(format!("the RAR writer refused the edit: {message}"))
@@ -1032,6 +1044,7 @@ fn save_planned(
         Some(existing) if existing.is_source() => Publication::ReplaceSource,
         _ => publication,
     };
+    check_save_password(session, &expected, cancel, progress)?;
     // A copied file is not decoded, and the output gets a recovery record
     // of its own, so damage in the source must not pass into it unseen.
     let copy_check = check_copies(session, &expected, cancel, progress)?;
@@ -1299,6 +1312,179 @@ pub(super) fn before_next_publish(hook: impl FnOnce() + 'static) {
 /// sequential read. Should the record find damage, every copied file is
 /// decoded from the source and must match its checksum: one that does not
 /// refuses the save, and the record can repair it first.
+/// The salt, iteration count and check value of a RAR 5 file's password,
+/// when its encryption record has a check value.
+fn password_check_value(file: ArchiveMemberRef<'_>) -> Option<([u8; 16], u8, [u8; 12])> {
+    match file {
+        ArchiveMemberRef::Rar50Plus(file) => file.encryption.as_ref().and_then(|encryption| {
+            encryption
+                .check_value
+                .filter(|value| value[..8] != [0; 8])
+                .map(|value| (encryption.salt, encryption.kdf_count, value))
+        }),
+        _ => None,
+    }
+}
+
+/// Refuse a save, before anything is written, when the session's password
+/// does not open every encrypted file the save keeps (#507). A RAR 5 file's
+/// check value answers at once, each key derived once. A RAR 1.5 to 4 file
+/// has none and is decoded and checked against its checksum: RAR draws a
+/// salt for each password it encrypts with, so one file of each salt is
+/// decoded for all the files sharing it, the smallest, or in a solid
+/// archive the first, which decodes the least. A RAR 1.5 or 2.0 file has no
+/// salt and is decoded itself. When no file opens, the password is wrong;
+/// when some do, the archive has files under another password, which
+/// ArcForge does not write again. An empty file decrypts nothing and is not
+/// asked.
+fn check_save_password(
+    session: &RarSession,
+    expected: &[Expected],
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<(), ArchiveError> {
+    let encrypted: Vec<&Expected> = expected
+        .iter()
+        .filter(|planned| {
+            let member = &session.members[planned.source];
+            planned.kind == MemberKind::File
+                && member.meta.is_encrypted
+                && member.meta.unpacked_size > 0
+        })
+        .collect();
+    if encrypted.is_empty() {
+        return Ok(());
+    }
+    let Some(password) = session.save_password() else {
+        return Err(ArchiveError::PasswordRequired {
+            entry_id: Some(encrypted[0].source as EntryId),
+        });
+    };
+    let refs: Vec<ArchiveMemberRef<'_>> = session.archive.member_refs().collect();
+    let mut keys: Vec<(([u8; 16], u8), rars::crypto::rar50::Rar50Keys)> = Vec::new();
+    let mut opened = false;
+    let mut refused: Option<(usize, PasswordEvidence)> = None;
+    let mut decode = HashSet::new();
+    // Per RAR 1.5 to 4 salt, the file decoded for it and its size.
+    let mut salted: Vec<([u8; 8], usize, u64)> = Vec::new();
+    let solid = session.facts.solid;
+    for planned in &encrypted {
+        let file = refs.get(planned.source).copied();
+        if let Some((salt, kdf, value)) = file.and_then(password_check_value) {
+            let keys = derived_key(&mut keys, &password, (salt, kdf), cancel)?;
+            if keys.check_password(&value).is_ok() {
+                opened = true;
+            } else if refused.is_none() {
+                refused = Some((planned.source, PasswordEvidence::CheckValue));
+            }
+            continue;
+        }
+        let size = session.members[planned.source].meta.unpacked_size;
+        match file {
+            Some(ArchiveMemberRef::Rar15To40(header)) if let Some(salt) = header.salt => {
+                match salted.iter_mut().find(|(known, ..)| *known == salt) {
+                    Some(chosen) if !solid && size < chosen.2 => {
+                        *chosen = (salt, planned.source, size);
+                    }
+                    Some(_) => {}
+                    None => salted.push((salt, planned.source, size)),
+                }
+            }
+            _ => {
+                decode.insert(planned.source);
+            }
+        }
+    }
+    decode.extend(salted.iter().map(|&(_, index, _)| index));
+    if !decode.is_empty() {
+        let total = session.members.len() as u64;
+        let token = ReadCancellation::from_flag(cancel.shared_flag());
+        let solid = session.facts.solid;
+        let next = std::cell::Cell::new(0usize);
+        let mut decoded = Vec::new();
+        let mut failed = Vec::new();
+        let mut hard_error = false;
+        let result = session.archive.extract_with_control_and_errors(
+            with_password(
+                ArchiveReadOptions::new()
+                    .with_cancellation(&token)
+                    .with_solid_skip_budget(u64::MAX)
+                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+                Some(&password),
+            ),
+            |_member| {
+                let index = next.get();
+                next.set(index + 1);
+                progress.step(WorkPhase::Checking, index as u64, total, 0);
+                Ok(if decode.contains(&index) {
+                    decoded.push(index);
+                    ExtractionDecision::Extract(Box::new(io::sink()))
+                } else {
+                    ExtractionDecision::Skip
+                })
+            },
+            |_member, error| {
+                if matches!(
+                    error.kind(),
+                    rars::ErrorKind::Io
+                        | rars::ErrorKind::Cancelled
+                        | rars::ErrorKind::ResourceLimit
+                ) {
+                    hard_error = true;
+                    return Ok(ExtractionErrorAction::Abort);
+                }
+                failed.push(next.get().saturating_sub(1));
+                // In a solid archive what follows depends on the file that
+                // failed, so it says nothing more.
+                Ok(if solid {
+                    ExtractionErrorAction::Abort
+                } else {
+                    ExtractionErrorAction::Continue
+                })
+            },
+        );
+        cancel.check()?;
+        session.check_unchanged()?;
+        if let Err(error) = &result {
+            // A solid archive decodes the files it skips too, and rars
+            // reports their failure without asking: it is the file read last.
+            let undecoded = matches!(
+                error.kind(),
+                rars::ErrorKind::BadPassword | rars::ErrorKind::ChecksumMismatch
+            );
+            if hard_error || (failed.is_empty() && !undecoded) {
+                return Err(rewrite_error(error));
+            }
+            if failed.is_empty() {
+                failed.push(next.get().saturating_sub(1));
+            }
+        }
+        let failed_set: HashSet<usize> = failed.iter().copied().collect();
+        opened |= decoded.iter().any(|index| !failed_set.contains(index));
+        if let Some(&index) = failed.first() {
+            refused.get_or_insert((index, PasswordEvidence::Checksum));
+        }
+    }
+    let Some((index, evidence)) = refused else {
+        return Ok(());
+    };
+    if !opened {
+        return Err(ArchiveError::WrongPassword {
+            entry_id: Some(index as EntryId),
+            evidence,
+        });
+    }
+    let name = String::from_utf8_lossy(&session.members[index].meta.name);
+    Err(ArchiveError::Unsupported(match evidence {
+        PasswordEvidence::CheckValue => format!(
+            "{name} has another password than the files the archive's password opens, and ArcForge saves an encrypted archive only when one password opens all its files"
+        ),
+        PasswordEvidence::Checksum => format!(
+            "{name} does not decrypt with the password that opens the archive's other files: it has another password, or its data is damaged. ArcForge saves an encrypted archive only when one password opens all its files"
+        ),
+    }))
+}
+
 fn check_copies(
     session: &RarSession,
     expected: &[Expected],
@@ -1643,7 +1829,6 @@ fn verify(
         || facts.locked
         || facts.headers_encrypted != source.headers_encrypted
         || archive.sfx_offset() != 0
-        || (!source.headers_encrypted && facts.encrypted_members != 0)
     {
         return Err(mismatch(
             "does not keep the archive's version, solid mode, recovery record or header encryption"
@@ -1662,9 +1847,15 @@ fn verify(
     if written_comment.as_deref() != comment {
         return Err(mismatch("does not hold the planned comment".into()));
     }
-    if source.headers_encrypted && comment.is_some() && !comment_data_encrypted(&archive) {
+    // RAR 5 encrypts the comment's data behind encrypted headers, and
+    // where the source's was encrypted; RAR 1.5 to 4 hides it in the
+    // encrypted headers themselves.
+    if matches!(archive, Archive::Rar50Plus(_))
+        && comment.is_some()
+        && comment_data_encrypted(&archive) != session.comment_should_be_encrypted()
+    {
         return Err(mismatch(
-            "writes the comment in the clear behind encrypted headers".into(),
+            "does not keep the comment encrypted or in the clear as the source has it".into(),
         ));
     }
     verify_quick_open(staged, session, &archive, password.as_ref(), meter)
@@ -1694,8 +1885,12 @@ fn verify(
         {
             return Err(mismatch(format!("does not list {name} as planned")));
         }
-        if source.headers_encrypted && kind == MemberKind::File && !member.meta.is_encrypted {
-            return Err(mismatch(format!("does not encrypt {name}")));
+        // Each file keeps its encryption: an encrypted one stays encrypted
+        // and a plain one stays plain.
+        if kind == MemberKind::File
+            && member.meta.is_encrypted != session.members[planned.source].meta.is_encrypted
+        {
+            return Err(mismatch(format!("does not keep the encryption of {name}")));
         }
         // A file packed again gets a key of its own. Where the source's
         // checksums are MACs, the decoded data is compared with them below.
