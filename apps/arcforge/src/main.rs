@@ -283,7 +283,12 @@ impl eframe::App for DesktopApp {
         }
         #[cfg(feature = "native-capture")]
         if let Some(session) = &mut self.type_capture {
-            session.after_frame(&mut self.workspace, ui.ctx(), ui.layer_id());
+            session.after_frame(
+                &mut self.workspace,
+                ui.ctx(),
+                ui.layer_id(),
+                &self.native_shell,
+            );
         }
         #[cfg(feature = "native-capture")]
         if let Some(capture) = &mut self.capture {

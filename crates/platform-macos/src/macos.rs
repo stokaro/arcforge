@@ -2638,6 +2638,40 @@ impl NativeShell {
         *previous = (folders, file);
     }
 
+    #[cfg(feature = "native-capture")]
+    pub fn capture_archive_path_view(&self) -> Option<(Vec<String>, Vec<u8>)> {
+        use objc2_app_kit::NSBitmapImageFileType;
+        use objc2_foundation::NSDictionary;
+
+        let path = &self.archive_path;
+        if path.isHiddenOrHasHiddenAncestor() {
+            return None;
+        }
+        let bounds = path.bounds();
+        let image = path.bitmapImageRepForCachingDisplayInRect(bounds)?;
+        path.cacheDisplayInRect_toBitmapImageRep(bounds, &image);
+        // SAFETY: An empty dictionary requests the default PNG representation.
+        let png = unsafe {
+            image.representationUsingType_properties(
+                NSBitmapImageFileType::PNG,
+                &NSDictionary::new(),
+            )
+        }?;
+        // SAFETY: This control is created as an NSPathControl. Its path items
+        // return NSString titles through AppKit's public NSPathControlItem API.
+        let titles = unsafe {
+            let items: Retained<NSArray<AnyObject>> = msg_send![&**path, pathItems];
+            items
+                .iter()
+                .map(|item| {
+                    let title: Retained<NSString> = msg_send![&*item, title];
+                    title.to_string()
+                })
+                .collect()
+        };
+        Some((titles, png.to_vec()))
+    }
+
     pub fn is_editing_text(&self) -> bool {
         self.window.firstResponder().is_some_and(|responder| {
             responder

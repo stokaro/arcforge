@@ -128,6 +128,7 @@ impl Session {
         workspace: &mut ArchiveWorkspace,
         context: &egui::Context,
         layer: egui::LayerId,
+        _shell: &super::platform::NativeShell,
     ) {
         if self.finished() {
             return;
@@ -221,6 +222,26 @@ impl Session {
                         "discovered_faces": faces, "ascii_width_points": ascii_width,
                     })
                 });
+                #[cfg(target_os = "macos")]
+                {
+                    let Some((titles, image)) = _shell.capture_archive_path_view() else {
+                        self.waiting = "the AppKit path control".into();
+                        return;
+                    };
+                    if titles.last().is_none_or(|title| title != LABEL) {
+                        self.waiting = "the selected title in the AppKit path control".into();
+                        return;
+                    }
+                    let name = format!("arcforge-{}-path.png", key(appearance));
+                    if let Err(error) = fs::write(self.directory.join(&name), image) {
+                        self.finish(
+                            Err(format!("write the AppKit path image: {error}")),
+                            context,
+                        );
+                        return;
+                    }
+                    metadata["appkit_path"] = json!({"titles": titles, "png": name});
+                }
                 let shot = self.shot.clone();
                 let repaint = context.clone();
                 context.request_screenshot(move |image| {

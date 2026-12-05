@@ -1063,6 +1063,11 @@ impl NativeShell {
         self.open_path_dialog = None;
     }
 
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    pub(crate) fn capture_archive_path_view(&self) -> Option<(Vec<String>, Vec<u8>)> {
+        self.inner.as_ref()?.capture_archive_path_view()
+    }
+
     #[cfg(feature = "native-capture")]
     pub(crate) fn window_id(&self) -> Option<u32> {
         #[cfg(target_os = "macos")]
