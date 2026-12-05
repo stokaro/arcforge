@@ -103,6 +103,7 @@ namespace ArcForge.Capture
         public uint Dpi;
         public string[] Items;
         public bool[] Enabled;
+        public string Highlighted;
         public string Mode;
         public string Occluder;
         public MenuCaptureResult OpenWith;
@@ -177,6 +178,8 @@ namespace ArcForge.Capture
         private static extern bool GetMenuBarInfo(IntPtr window, int objectId, int item, ref MenuBarInfo info);
         [DllImport("user32.dll")]
         private static extern int GetMenuItemCount(IntPtr menu);
+        [DllImport("user32.dll")]
+        private static extern uint GetMenuState(IntPtr menu, uint position, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         private static extern int GetMenuStringW(IntPtr menu, uint position, StringBuilder text, int length, uint flags);
         [DllImport("user32.dll", SetLastError = true)]
@@ -279,6 +282,25 @@ namespace ArcForge.Capture
         {
             var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
             return GetMenuBarInfo(window, OBJID_CLIENT, 0, ref info) ? info.Menu : IntPtr.Zero;
+        }
+
+        private static string HighlightedItem(IntPtr window)
+        {
+            IntPtr menu = PopupMenu(window);
+            if (menu == IntPtr.Zero) return null;
+            int count = GetMenuItemCount(menu);
+            for (uint position = 0; position < count; position++)
+            {
+                uint state = GetMenuState(menu, position, MF_BYPOSITION);
+                const uint MF_HILITE = 0x80;
+                if (state != uint.MaxValue && (state & MF_HILITE) != 0)
+                {
+                    var title = new StringBuilder(256);
+                    if (GetMenuStringW(menu, position, title, title.Capacity, MF_BYPOSITION) > 0)
+                        return title.ToString().Replace("&", "");
+                }
+            }
+            return null;
         }
 
         private static string Title(IntPtr menu, uint position)
@@ -463,7 +485,7 @@ namespace ArcForge.Capture
             return new MenuCaptureResult {
                 WindowId = unchecked((ulong)menu.ToInt64()), ProcessId = WindowProcess(menu),
                 X = bounds.Left, Y = bounds.Top, Width = bounds.Width, Height = bounds.Height,
-                Dpi = dpi, Items = items, Enabled = enabled,
+                Dpi = dpi, Items = items, Enabled = enabled, Highlighted = HighlightedItem(menu),
                 Mode = fromScreen ? "desktop-copy" : "print-window", Occluder = occluder
             };
         }
@@ -489,6 +511,7 @@ namespace ArcForge.Capture
         menu_backend = 'TrackPopupMenuEx'
         menu_items = $Captured.Items
         menu_items_enabled = $Captured.Enabled
+        highlighted_item = $Captured.Highlighted
         item_inspection = 'UI Automation (ControlType.MenuItem Name, IsEnabled)'
         window_id = $Captured.WindowId
         process_id = $Captured.ProcessId

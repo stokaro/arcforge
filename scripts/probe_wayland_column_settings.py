@@ -45,7 +45,7 @@ def pointer_position(trace, surface):
                 pointers.discard(pointer)
         if pointer in pointers:
             position = tuple(map(float, values[-2:]))
-    return position
+    return position if pointers else None
 
 
 def mouse(*args):
