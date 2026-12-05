@@ -852,6 +852,7 @@ impl NativeShell {
                             (bounds, query, refresh)
                         });
                 shell.update_files_controls(files_controls);
+                workspace.try_focus_native_files_search(|| shell.focus_files_search());
                 let overlay_bounds = |rect: eframe::egui::Rect| {
                     [rect.left(), rect.top(), rect.width(), rect.height()]
                         .map(|point| f64::from(point * zoom))
@@ -1540,6 +1541,7 @@ fn workspace_command(
         Native::ToggleInspector => Workspace::ToggleInspector,
         Native::SelectInspectorTab(tab) => Workspace::SelectInspectorTab(tab),
         Native::FocusSearch => Workspace::FocusSearch,
+        Native::FocusFilesSearch => Workspace::FocusFilesSearch,
         Native::SearchQuery(query) => Workspace::SearchQuery(query),
         Native::FilesSearchQuery(query) => Workspace::FilesSearchQuery(query),
         Native::RefreshSelectedPlace => Workspace::RefreshSelectedPlace,
@@ -1664,6 +1666,7 @@ fn native_state(
         can_select_all: state.can_select_all,
         can_cancel: state.can_cancel,
         can_search: state.can_search,
+        can_search_files: state.can_search_files,
         can_change_view: state.can_change_view,
         can_go_back: state.can_go_back,
         can_go_forward: state.can_go_forward,
