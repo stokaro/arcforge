@@ -1,0 +1,96 @@
+{
+  "source_build_run": 47515358509,
+  "replay_run": 47520761571,
+  "scenes": [
+    {
+      "status": "passed",
+      "source": "efb7ee91d1b4cd9f718fdb9663dd56c39daea57a",
+      "os": "Microsoft Windows NT 10.0.26200.0",
+      "architecture": "Arm64",
+      "appearance": "light",
+      "stage": "save CSV using pointer activation",
+      "steps": {
+        "archives_opened_at_launch": 1,
+        "archives_opened_through_owned_pickers": 11,
+        "zoom_input_count": 14,
+        "initial_name_header_height": 27.0,
+        "enlarged_name_header_height": 64.0,
+        "recent_menu": "[Recent-12.zip] Recent-11.zip Recent-10.zip Recent-09.zip Recent-08.zip Recent-07.zip Recent-06.zip Recent-05.zip Recent-04.zip Recent-03.zip Recent-02.zip Recent-01.zip \r\nNew archive Open archive [Open recent] Open by path Close archive Revert to saved Rename archive Move archive to Save Save as Extract Test archive Export listing Add folder Add files Update from disk New folder Portable cleanup Filename encoding Convert filenames to UTF-8 ZIP Write Limits Settings Cancel operation",
+        "reopened_oldest_in_same_window": true,
+        "native_displayed_file_name": "Recent-01 full archive listing",
+        "cancel_restored_focus_with_no_output": true,
+        "export_completion_status": "Exported 14 records · 3.0 KiB · Source archive unchanged",
+        "original_archives_unchanged": true,
+        "saved_with_archive_focus": true,
+        "saved_file_name": "Recent-01 full archive listing.csv",
+        "verified_export_entry_count": 14,
+        "verified_export_source_order": true
+      },
+      "dpi": 96,
+      "client_pixels": [
+        900,
+        660
+      ]
+    },
+    {
+      "status": "passed",
+      "source": "efb7ee91d1b4cd9f718fdb9663dd56c39daea57a",
+      "os": "Microsoft Windows NT 10.0.26200.0",
+      "architecture": "Arm64",
+      "appearance": "dark",
+      "stage": "save CSV using pointer activation",
+      "steps": {
+        "archives_opened_at_launch": 1,
+        "archives_opened_through_owned_pickers": 11,
+        "zoom_input_count": 14,
+        "initial_name_header_height": 27.0,
+        "enlarged_name_header_height": 64.0,
+        "recent_menu": "[Recent-12.zip] Recent-11.zip Recent-10.zip Recent-09.zip Recent-08.zip Recent-07.zip Recent-06.zip Recent-05.zip Recent-04.zip Recent-03.zip Recent-02.zip Recent-01.zip \r\nNew archive Open archive [Open recent] Open by path Close archive Revert to saved Rename archive Move archive to Save Save as Extract Test archive Export listing Add folder Add files Update from disk New folder Portable cleanup Filename encoding Convert filenames to UTF-8 ZIP Write Limits Settings Cancel operation",
+        "reopened_oldest_in_same_window": true,
+        "native_displayed_file_name": "Recent-01 full archive listing",
+        "cancel_restored_focus_with_no_output": true,
+        "export_completion_status": "Exported 14 records · 3.0 KiB · Source archive unchanged",
+        "original_archives_unchanged": true,
+        "saved_with_archive_focus": true,
+        "saved_file_name": "Recent-01 full archive listing.csv",
+        "verified_export_entry_count": 14,
+        "verified_export_source_order": true
+      },
+      "dpi": 96,
+      "client_pixels": [
+        900,
+        660
+      ]
+    },
+    {
+      "status": "passed",
+      "source": "efb7ee91d1b4cd9f718fdb9663dd56c39daea57a",
+      "os": "Microsoft Windows NT 10.0.26100.0",
+      "architecture": "X64",
+      "appearance": "light",
+      "stage": "save CSV using pointer activation",
+      "steps": {
+        "archives_opened_at_launch": 1,
+        "archives_opened_through_owned_pickers": 11,
+        "zoom_input_count": 14,
+        "initial_name_header_height": 27.0,
+        "enlarged_name_header_height": 64.0,
+        "recent_menu": "[Recent-12.zip] Recent-11.zip Recent-10.zip Recent-09.zip Recent-08.zip Recent-07.zip Recent-06.zip Recent-05.zip Recent-04.zip Recent-03.zip Recent-02.zip Recent-01.zip \r\nNew archive Open archive [Open recent] Open by path Close archive Revert to saved Rename archive Move archive to Save Save as Extract Test archive Export listing Add folder Add files Update from disk New folder Portable cleanup Filename encoding Convert filenames to UTF-8 ZIP Write Limits Settings Cancel operation",
+        "reopened_oldest_in_same_window": true,
+        "native_displayed_file_name": "Recent-01 full archive listing",
+        "cancel_restored_focus_with_no_output": true,
+        "export_completion_status": "Exported 14 records · 3.0 KiB · Source archive unchanged",
+        "original_archives_unchanged": true,
+        "saved_with_archive_focus": true,
+        "saved_file_name": "Recent-01 full archive listing.csv",
+        "verified_export_entry_count": 14,
+        "verified_export_source_order": true
+      },
+      "dpi": 96,
+      "client_pixels": [
+        900,
+        660
+      ]
+    }
+  ]
+}
