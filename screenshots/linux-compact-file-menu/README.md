@@ -63,3 +63,43 @@ Up to reveal Settings. Press Right, Left, Up, and Enter to check that
 switching menus resets File and that keyboard activation opens Settings.
 The replay observes AT-SPI menu and scrollbar bounds and Wayland keyboard
 focus before and after each Settings window.
+
+## Nested File menus on GNOME Wayland
+
+The clean ARM64 package from `9a723e80b87aa3bb1855ca0480f29af518c8944e`
+ran on Ubuntu 24.04.5, GNOME Shell 46.0 and Mutter 46.2. The nested Wayland
+output was 1440 × 900 at 1×. The 900 × 660 ArcForge client used 2.4× app
+zoom and a 35-point window caption. The 1600 × 1000 PNGs preserve the original composed output.
+
+Generate the same workspace fixture with images and make 12 copies named
+`Recent-01.zip` through `Recent-12.zip`. Open the first at startup and the
+others in order through File → Open by path. Zoom with Ctrl+= 14 times.
+Open File → Open recent with the keyboard. In the submenu, Up wraps to
+the oldest archive and scrolls it into view. Enter opens it in the same
+workspace.
+
+Open File → Export listing → Full archive → CSV. The last submenu fits
+on the left of its parent at this width. Text is still visible and the
+selection-only scope is disabled with no file selected. The GTK portal
+Save dialog focuses the proposed `Recent-01 full archive listing.csv`
+name. Escape returns focus to the archive and writes no file.
+
+Reopen the menu, click CSV with the pointer, and press Return in the Save
+dialog. The CSV contains the 14 archive entry records in source order.
+Both appearances preserved all twelve source ZIPs byte for byte.
+
+| Scene | Capture |
+| --- | --- |
+| The oldest archive is focused at the bottom of Open recent | [Light](gnome-nested/light/02-recent-last-row.png) |
+| The third menu level shows CSV and Text | [Dark](gnome-nested/dark/03-export-menu.png) |
+| GTK Save with the proposed CSV name | [Light](gnome-nested/light/04-export-save.png) |
+| The archive regained focus and reports 14 exported records | [Dark](gnome-nested/dark/05-export-completed.png) |
+
+[Measured results](gnome-nested/results.json) ·
+[Original captures and protocol traces](https://github.com/stokaro/arcforge/actions/runs/47512703000/artifacts/15929760782) ·
+[Replay driver](https://github.com/stokaro/arcforge/blob/e66f0cc3/scripts/probe_gnome_nested_menu.py)
+
+During an earlier dark replay, Open by Path showed the in-window fallback
+after eleven archives had been opened. The next run used the owned GTK
+path dialog for every preparation step in both appearances. The cause of
+the earlier fallback is unresolved. [Earlier dark report and frame](https://github.com/stokaro/arcforge/actions/runs/47512119339/artifacts/15928494396)
