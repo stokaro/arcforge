@@ -104,7 +104,7 @@ impl FolderTotals {
     }
 
     pub fn known_packed(self) -> Option<u64> {
-        (!self.packed_unknown).then_some(self.compressed_size)
+        (!self.pending_compression && !self.packed_unknown).then_some(self.compressed_size)
     }
 
     #[cfg(test)]
@@ -114,6 +114,7 @@ impl FolderTotals {
 
     fn add(&mut self, other: Self) -> Result<(), ArchiveError> {
         let overflow = || ArchiveError::LimitExceeded("prepared folder totals overflow".into());
+        self.pending_compression |= other.pending_compression;
         self.size_unknown |= other.size_unknown;
         self.packed_unknown |= other.packed_unknown;
         self.size = self.size.checked_add(other.size).ok_or_else(overflow)?;
