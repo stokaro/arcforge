@@ -173,7 +173,8 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
 | An archive that does not start the file, such as a ZIP appended to an image, or more than one way to read it | “Cover.png” has an archive inside it. | Open as ZIP, Open as RAR (one button per interpretation), then Open in Default App for an image or other known content, or Show in Finder |
 | A file the archive needs beside it, such as its next volume, is missing or was refused | “set.part1.rar” needs its volume 2, which is missing. | Choose File… (Choose file… on Windows), Show in Finder |
-| A layout of several files that ArcForge recognizes and does not read: a file of a split ZIP (name.z01, name.z02, … name.zip, #491), a RAR recovery volume (.rev, #83), or one volume of a RAR set inside another file | “Notes.z01” is part of a split ZIP archive, which ArcForge cannot open yet. | Show in Finder |
+| A layout of several files that ArcForge recognizes and does not read from where it is: a file of a split ZIP that cannot be read with its set (inside another archive, or named otherwise than its set names it, #491), a RAR recovery volume (.rev, #83), or one volume of a RAR set inside another file | “Notes.bin” is part of a split ZIP archive, which ArcForge opens only from its own files in a folder. | Show in Finder |
+| A split ZIP whose files are out of order, a copy of one another or cut short | “Notes.z01” is damaged. | Show in Finder |
 
 Choose File… opens the platform's open panel in the archive's folder, titled with the name the archive needs. The chosen file is allowed for that name only, and the archive opens again on a background thread with every file chosen so far for it. The chosen file is used for the name before any file beside the archive, so the right file chosen from elsewhere wins over a wrong one with the name. A chosen file that is not the part the archive needs, such as another volume or a part of the wrong length, is refused as a choice: the alert says so and offers Choose File… again, and the choice is forgotten. An open that fails for another reason than a missing or refused part, a password or a choice of reading forgets the chosen files too, so a wrong choice can be made again. Once the archive is open, a part read again is opened where it was found, the chosen file or the one beside the archive, and must still be that file unchanged; a file put under its name since does not take its place. Cancelling the panel leaves the window empty. A file that the resolver refused because choosing it would answer the question, such as a link, offers the same action; a name with a folder, an absolute path or a cycle does not. An archive whose headers are encrypted asks for its password again after a file is chosen. The CLI names a file the same way with `--sidecar NAME=PATH`, which may be repeated. The name is kept as the file system has it, from the error to the chosen file: on Linux a name that is not UTF-8 shows with a replacement character, and the file chosen for it, or given with `--sidecar` with the name's own bytes, is used for the name itself.
 
@@ -595,7 +596,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 4 | Archive failure or digest mismatch |
 | 5 | The file is empty |
 | 6 | The file is not an archive |
-| 7 | A known archive format that this build does not read, or a layout it recognizes and does not read: a file of a split ZIP, a RAR recovery volume, or one volume of a RAR set inside another file (`unsupported_layout`) |
+| 7 | A known archive format that this build does not read, or a layout it recognizes and does not read from where it is: a file of a split ZIP that cannot be read with its set, a RAR recovery volume, or one volume of a RAR set inside another file (`unsupported_layout`) |
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
@@ -913,22 +914,54 @@ already rules one out. With `--json` the report lists the files `written` and
 `read`, and `create --volume-size --json` the set's `volumes`, each as
 `display_path` and `native_path` (`encoding` and `hex`), as the inventory's
 `source` is, so a script can pass back a name that is not UTF-8.
-Joining is not repair. A split ZIP (`name.z01` …
-`name.zip`, #491) stays unavailable: each of its files, and its files joined,
-is refused as a split ZIP (exit code 7, `unsupported_layout`), whether the
-first file's spanning signature without an end record, the end record or
-the ZIP64 locator naming another disk, or a `.zNN` name shows it. A name
-counts only with another file of the set beside it: another `.zNN` of the
-same name, or a `.zip` whose end record names another disk. A lone
-`game.z64` or `snapshot.z80`, or one beside a ZIP of one disk, is not an
-archive (exit code 6). A disk
-number names another disk when it is neither 0 nor the ZIP64 placeholder
-0xFFFF, and a ZIP64 locator when it counts more than one disk; a count of 0,
-which some writers store, is one file. A ZIP64 archive is read as one file.
-Two ZIPs end to end, damaged disk fields, entry counts on the disk that
-differ from the total, and a ZIP of one file that keeps the spanning
-signature before its first entry are refused as damaged (exit code 9), with
-Scan for Entries offered; none of them is taken for a split ZIP.
+Joining is not repair.
+
+<a id="split-zip"></a>
+A split ZIP (`name.z01`, `name.z02`, … `name.zip`, #491), as Info-ZIP's
+`zip -s` and zip4j write it, is one archive whose files are its disks. It
+opens from any of its files. The others are found by name in the opened
+file's folder, in other capitals too, or chosen with Choose File… in the
+alert or `--sidecar NAME=PATH`: a missing file is asked for as volume N or
+as the last volume (exit code 17), and a file chosen for it that does not
+fit the set is refused as the choice (exit code 18). The files are read
+where they are and never copied: ArcForge reads them as the one disk that
+would hold the same archive, every disk's bytes in order up to the central
+directory, with each (disk, offset) the set records turned into one
+checked offset, and then the directory rewritten in memory with those
+offsets. ZIP64 sets and a directory that runs from one file into the next
+open the same way. Before an entry is listed, the last file's end records
+must say how many files the set has and where the directory starts, the
+directory must end where they say, every local header must be where the
+directory places it, and every entry must end before the next one starts.
+A file out of order, a copy of another, of another set or cut short is
+named with the problem, and the set is reported as damaged (exit code 9,
+`broken_archive`) without Scan for Entries, which does not read one file of
+a set. Every file is held as the file that was opened: one replaced or
+changed during the open or a later read fails it as a changed file. Two
+files of one length that hold only the middle of one entry's data are not
+told apart when swapped: the entry's CRC-32 finds them when it is tested
+or extracted. Entries preview, test and extract; Info lists the files,
+their total size and the one the set was opened from. A split ZIP is read
+only: editing and Save As are turned off with that reason, and ArcForge
+does not write one.
+
+A file of a split ZIP is recognized by the first file's spanning signature
+without an end record, the end record or the ZIP64 locator naming another
+disk, or a `.zNN` name. A name counts only with another file of the set
+beside it: another `.zNN` of the same name, or a `.zip` whose end record
+names another disk. A lone `game.z64` or `snapshot.z80`, or one beside a
+ZIP of one disk, is not an archive (exit code 6). A split ZIP's file inside
+another archive, or one named otherwise than its set names it, so that its
+other files cannot be found, is refused as a split ZIP (exit code 7,
+`unsupported_layout`), and a set's files joined end to end ask for the
+set's files by the joined file's name. A disk number names another disk
+when it is neither 0 nor the ZIP64 placeholder 0xFFFF, and a ZIP64 locator
+when it counts more than one disk; a count of 0, which some writers store,
+is one file. A ZIP64 archive is read as one file. Two ZIPs end to end,
+damaged disk fields, entry counts on the disk that differ from the total,
+and a ZIP of one file that keeps the spanning signature before its first
+entry are refused as damaged (exit code 9), with Scan for Entries offered;
+none of them is taken for a split ZIP.
 
 Names are stored in Unicode in both formats. RAR 4 gives a name outside ASCII
 the format's Unicode name field, with its UTF-8 bytes as the older name, as

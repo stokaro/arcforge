@@ -186,7 +186,7 @@ pub(in crate::archive) fn split_zip(head: &[u8], tail: &[u8]) -> bool {
 }
 
 /// Where the ZIP end record that ends `tail`, the end of a file, starts.
-fn end_record(tail: &[u8]) -> Option<usize> {
+pub(in crate::archive) fn end_record(tail: &[u8]) -> Option<usize> {
     tail.len().checked_sub(22).and_then(|last| {
         (0..=last).rev().find(|&at| {
             tail[at..at + 4] == *b"PK\x05\x06"

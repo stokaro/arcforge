@@ -662,7 +662,7 @@ fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
         .unwrap();
     assert!(operations.contains(&json!("save_copy")));
     assert!(operations.contains(&json!("replace_archive")));
-    assert_eq!(info["data"]["capabilities"]["multi_disk"], false);
+    assert_eq!(info["data"]["capabilities"]["multi_disk"], true);
     assert_eq!(info["data"]["classic_zip_delete_copy"], false);
     let listing = success(cli("list", &path, &["--json"]));
     assert_eq!(

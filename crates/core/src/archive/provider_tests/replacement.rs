@@ -866,7 +866,7 @@ fn revalidating_a_deleted_source_is_a_change() {
 
 /// A source replaced by the last file of a split ZIP is a change, as one
 /// replaced by a damaged or unsupported file is: the document is not
-/// reopened, and the layout is not reported as a failure of its own.
+/// reopened, and the set's missing files are not asked for.
 #[test]
 fn revalidating_a_source_replaced_by_a_split_zip_file_is_a_change() {
     let fixture = two_entries();
@@ -875,9 +875,10 @@ fn revalidating_a_source_replaced_by_a_split_zip_file_is_a_change() {
     let mut split = fixture.bytes.clone();
     split[fixture.eocd_offset + 4..fixture.eocd_offset + 8].copy_from_slice(&[1, 0, 1, 0]);
     fs::write(&file.path, &split).unwrap();
+    // The file now ends a set of two files, and asks for the first.
     assert!(matches!(
         open_with_limits(&file.path, &ArchiveLimits::default()),
-        Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip))
+        Err(ArchiveError::MissingSidecar { .. })
     ));
     assert_eq!(
         revalidate_archive(

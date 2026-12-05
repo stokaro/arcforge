@@ -699,16 +699,19 @@ impl CancellationToken {
 }
 
 /// A layout of one archive across several files, or a file that belongs
-/// to one, that ArcForge recognizes and does not read (#84). It is refused
-/// with this reason and never read as another layout: no part of a split
-/// ZIP, nor its parts joined, is taken for a ZIP.
+/// to one, that ArcForge recognizes and does not read from where it is
+/// (#84). It is refused with this reason and never read as another layout:
+/// no part of a split ZIP, nor its parts joined, is taken for a ZIP of one
+/// file. A split ZIP opens from its own files in a folder (#491).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UnsupportedLayout {
-    /// A file of a split ZIP, name.z01, name.z02, … name.zip: it starts
-    /// with the spanning signature and has no end record, its end record
-    /// or ZIP64 locator names another disk, or nothing else claims a file
-    /// named name.zNN that has another file of the set beside it (#491).
+    /// A file of a split ZIP, name.z01, name.z02, … name.zip, where its set
+    /// cannot be read: inside another archive, named otherwise, or joined
+    /// end to end. It starts with the spanning signature and has no end
+    /// record, its end record or ZIP64 locator names another disk, or
+    /// nothing else claims a file named name.zNN that has another file of
+    /// the set beside it (#491).
     SplitZip,
     /// A RAR recovery volume (.rev), which RAR uses to rebuild a volume
     /// of its set and which holds no files of its own (#83): a RAR 5 one

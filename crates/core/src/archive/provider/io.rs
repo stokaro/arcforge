@@ -1,5 +1,6 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::sync::Arc;
 use std::time::Instant;
 
 #[cfg(unix)]
@@ -7,7 +8,7 @@ use cap_std::fs::OpenOptions;
 
 use super::super::free_space::{check_needed, volume_space};
 use super::super::source::ListedFolder;
-use super::super::source::{ReadMeter, SourceWindow};
+use super::super::source::{ReadMeter, ReadSource, SourceWindow};
 use super::super::temporary::{PrivateFolder, Sensitivity};
 use super::super::{ArchiveError, ArchiveLimits, CancellationToken};
 
@@ -148,12 +149,60 @@ impl FrozenBytes {
     }
 }
 
+/// What a [`BudgetReader`] reads: a file through a cursor of its own, or
+/// a source of several files read where they are, such as the parts of a
+/// split ZIP (#491), whose positions the source translates.
+#[derive(Debug)]
+enum Backing {
+    File(File),
+    Source {
+        source: Arc<dyn ReadSource>,
+        position: u64,
+    },
+}
+
+impl Backing {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::File(file) => file.read(buffer),
+            Self::Source { source, position } => {
+                let count = source
+                    .read_at(*position, buffer)
+                    .map_err(io::Error::other)?;
+                // A source that returned more than asked for would break
+                // the bounds every read relies on.
+                if count > buffer.len() {
+                    return Err(io::Error::other(ArchiveError::InvalidArchive(
+                        "a source returned more bytes than requested".into(),
+                    )));
+                }
+                *position = position.checked_add(count as u64).ok_or_else(|| {
+                    io::Error::other(ArchiveError::InvalidArchive(
+                        "a read passed the largest offset".into(),
+                    ))
+                })?;
+                Ok(count)
+            }
+        }
+    }
+
+    fn seek_to(&mut self, offset: u64) -> io::Result<u64> {
+        match self {
+            Self::File(file) => file.seek(SeekFrom::Start(offset)),
+            Self::Source { position, .. } => {
+                *position = offset;
+                Ok(offset)
+            }
+        }
+    }
+}
+
 /// One operation owns one fresh file cursor. Cloned identity handles never read it.
 /// Positions count from `base`, where the archive starts in the file, and
 /// never reach past `base + len`.
 #[derive(Debug)]
 pub(in crate::archive) struct BudgetReader {
-    pub file: File,
+    backing: Backing,
     base: u64,
     meter: Option<ReadMeter>,
     len: u64,
@@ -179,7 +228,7 @@ impl BudgetReader {
     ) -> Self {
         let len = window.len();
         Self {
-            file,
+            backing: Backing::File(file),
             base: window.start(),
             meter,
             len,
@@ -192,6 +241,59 @@ impl BudgetReader {
             started: Instant::now(),
             timeout: limits.operation_timeout,
             cancel: cancel.clone(),
+        }
+    }
+
+    /// A reader of all of `source`, which it reads where its bytes are,
+    /// counting its reads into `meter`.
+    pub fn over_source(
+        source: Arc<dyn ReadSource>,
+        meter: Option<ReadMeter>,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Self {
+        let len = source.len();
+        Self {
+            backing: Backing::Source {
+                source,
+                position: 0,
+            },
+            base: 0,
+            meter,
+            len,
+            position: 0,
+            logical_len: len,
+            comment_length_offset: None,
+            frozen: None,
+            bytes_read: 0,
+            max_read: limits.max_read_bytes,
+            started: Instant::now(),
+            timeout: limits.operation_timeout,
+            cancel: cancel.clone(),
+        }
+    }
+
+    /// The file the reader reads, when it reads one file.
+    pub fn file(&self) -> Option<&File> {
+        match &self.backing {
+            Backing::File(file) => Some(file),
+            Backing::Source { .. } => None,
+        }
+    }
+
+    /// The file the reader reads, for a format that is only ever read from
+    /// one file, as 7z is; refused for a reader of a source.
+    pub fn one_file(&self) -> Result<&File, ArchiveError> {
+        self.file().ok_or_else(|| {
+            ArchiveError::Unsupported("this archive is read from more than one file".into())
+        })
+    }
+
+    /// The source the reader reads, when it reads one of several files.
+    pub fn source(&self) -> Option<&Arc<dyn ReadSource>> {
+        match &self.backing {
+            Backing::File(_) => None,
+            Backing::Source { source, .. } => Some(source),
         }
     }
 
@@ -305,8 +407,7 @@ impl BudgetReader {
     pub fn resume_file_reads(&mut self) -> Result<(), ArchiveError> {
         self.frozen = None;
         self.full_view();
-        self.file
-            .seek(SeekFrom::Start(self.physical(self.position)?))?;
+        self.backing.seek_to(self.physical(self.position)?)?;
         self.check()
     }
 
@@ -371,7 +472,7 @@ impl Read for BudgetReader {
                 )));
             }
             let count = count.min(usize::try_from(remaining).unwrap_or(usize::MAX));
-            let count = self.file.read(&mut buffer[..count])?;
+            let count = self.backing.read(&mut buffer[..count])?;
             self.bytes_read += count as u64;
             if let Some(meter) = &self.meter {
                 meter.add(count as u64);
@@ -407,7 +508,7 @@ impl Seek for BudgetReader {
         })?;
         if self.frozen.is_none() {
             let physical = self.physical(offset).map_err(io::Error::other)?;
-            if self.file.seek(SeekFrom::Start(physical))? != physical {
+            if self.backing.seek_to(physical)? != physical {
                 return Err(io::Error::other(ArchiveError::SourceChanged));
             }
         }
