@@ -31,7 +31,7 @@ pub(super) use rewrite::rewrite_edits_for_test as save_edits_with_publish_hook;
 pub(super) use rewrite::rewrite_for_test as save_with_publish_hook;
 #[cfg(test)]
 pub(super) use rewrite::{
-    fail_next_replace, lose_next_link_reply, pause_after_next_publication_stamp,
+    fail_next_link, fail_next_replace, lose_next_link_reply, pause_after_next_publication_stamp,
     rewrite_publication_for_test as save_publication_with_hook,
     rewrite_revalidated_for_test as save_revalidated_with_hook,
 };

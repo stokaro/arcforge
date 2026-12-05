@@ -194,6 +194,13 @@ impl StagingZip<'_> {
             ));
         }
         let target = self.cleanup.target;
+        #[cfg(test)]
+        if let Some(other) = super::LINK_FAILURE.with(std::cell::Cell::take) {
+            if let Some(bytes) = other {
+                std::fs::write(target.parent_path.join(leaf), bytes)?;
+            }
+            return Err(io::Error::other("injected link failure"));
+        }
         let linked = self.directory.hard_link(name, &target.parent, leaf);
         #[cfg(test)]
         let linked = linked.and_then(|()| {
