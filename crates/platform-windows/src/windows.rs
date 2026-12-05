@@ -1117,6 +1117,40 @@ fn association_icon(handler: &Com, icon_pixels: u16) -> Option<std::sync::Arc<[u
     file_icons::application_icon(&location, index, icon_pixels).map(Into::into)
 }
 
+fn shell_parsing_path(path: std::path::PathBuf) -> std::path::PathBuf {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Component, Prefix};
+
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return path;
+    };
+    let conventional = match prefix.kind() {
+        Prefix::VerbatimDisk(_) => {
+            let wide: Vec<_> = path.as_os_str().encode_wide().collect();
+            OsString::from_wide(&wide[4..])
+        }
+        Prefix::VerbatimUNC(..) => {
+            let mut wide = vec![u16::from(b'\\'); 2];
+            wide.extend(path.as_os_str().encode_wide().skip(8));
+            OsString::from_wide(&wide)
+        }
+        _ => return path,
+    };
+    let conventional = std::path::PathBuf::from(conventional);
+
+    // Shell parsing names use the ordinary drive or UNC spelling. Verbatim
+    // paths suppress Win32 name normalization, so check the resolved spelling
+    // before removing the prefix. A trailing dot can name a different file.
+    if std::fs::canonicalize(&path).is_ok_and(|original| {
+        std::fs::canonicalize(&conventional).is_ok_and(|resolved| original == resolved)
+    }) {
+        conventional
+    } else {
+        path
+    }
+}
+
 fn shell_item_from_file(file: &std::path::Path) -> Result<Com, String> {
     use std::os::windows::ffi::OsStrExt;
 
@@ -1124,11 +1158,12 @@ fn shell_item_from_file(file: &std::path::Path) -> Result<Com, String> {
     // even when the file system APIs can already open the temporary copy.
     let native_path = std::path::absolute(file)
         .map_err(|error| format!("The file path could not be resolved: {error}"))?;
-    let path: Vec<u16> = native_path
-        .as_os_str()
-        .encode_wide()
-        .chain(Some(0))
-        .collect();
+    let parsing_path = shell_parsing_path(native_path);
+    let mut path: Vec<u16> = parsing_path.as_os_str().encode_wide().collect();
+    if path.contains(&0) {
+        return Err("The file path contains a null character".into());
+    }
+    path.push(0);
     // SAFETY: `path` is NUL-terminated and outlives the call, which hands
     // back an IShellItem reference on success.
     unsafe {
@@ -1153,6 +1188,16 @@ fn shell_opens_a_file_with_mixed_path_separators() {
 
     let _apartment = ComApartment::enter().unwrap();
     assert!(shell_item_from_file(&mixed).is_ok());
+}
+
+#[cfg(test)]
+#[test]
+fn shell_opens_a_canonicalized_file() {
+    // The Windows recovery root comes from canonicalize. Resolve an
+    // existing file the same way without running an associated app.
+    let file = std::env::current_exe().unwrap().canonicalize().unwrap();
+    let _apartment = ComApartment::enter().unwrap();
+    let _item = shell_item_from_file(&file).expect("the Shell should resolve the canonical file");
 }
 
 pub(super) fn open_with(

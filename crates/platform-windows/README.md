@@ -142,7 +142,10 @@ and COM interfaces on the same thread.
   worker thread inside a single-threaded COM apartment entered and left by
   a guard (or the thread's existing apartment). Opening re-enumerates the
   handlers and invokes the one whose name matches, with an `IDataObject`
-  for the file from `IShellItem::BindToHandler`. Choose another app calls
+  for the file from `IShellItem::BindToHandler`. Canonical temporary paths
+  can use a verbatim Windows prefix. The Shell receives the ordinary drive
+  or UNC spelling when both spellings resolve to the same file.
+  Choose another app calls
   `SHOpenWithDialog` with `OAIF_EXEC`, and with the dialog's own "Always use
   this app" checkbox (`OAIF_ALLOW_REGISTRATION`, `OAIF_REGISTER_EXT`), as
   Explorer does; a cancelled dialog is not an error.
