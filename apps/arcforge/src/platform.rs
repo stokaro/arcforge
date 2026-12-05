@@ -377,15 +377,36 @@ mod windows_alerts {
 
     /// Mark the access key with `&` and keep any literal `&`. A label in
     /// sentence case may hold the key in lower case only, as in "Choose
-    /// destination…" for D.
+    /// destination…" for D. The first letter of a word is preferred, so
+    /// "Use standard" marks the S of "standard", not of "Use".
     fn with_access_key(label: &str, key: char) -> String {
         let escaped = label.replace('&', "&&");
-        let index = escaped.find(key).or_else(|| {
-            escaped
-                .char_indices()
-                .find(|(_, letter)| letter.eq_ignore_ascii_case(&key))
-                .map(|(index, _)| index)
-        });
+        let mut previous = None;
+        let letters: Vec<_> = escaped
+            .char_indices()
+            .map(|(index, letter)| {
+                let initial = previous.is_none_or(char::is_whitespace);
+                previous = Some(letter);
+                (index, letter, initial)
+            })
+            .collect();
+        let find = |initial_only: bool, exact: bool| {
+            letters
+                .iter()
+                .find(|(_, letter, initial)| {
+                    (*initial || !initial_only)
+                        && if exact {
+                            *letter == key
+                        } else {
+                            letter.eq_ignore_ascii_case(&key)
+                        }
+                })
+                .map(|(index, ..)| *index)
+        };
+        let index = find(true, true)
+            .or_else(|| find(true, false))
+            .or_else(|| find(false, true))
+            .or_else(|| find(false, false));
         match index {
             Some(index) => format!("{}&{}", &escaped[..index], &escaped[index..]),
             None => escaped,
@@ -501,6 +522,17 @@ mod windows_alerts {
             assert_eq!(
                 with_access_key("Choose destination…", 'D'),
                 "Choose &destination…"
+            );
+            // The first letter of a word comes first.
+            assert_eq!(with_access_key("Use standard", 'S'), "Use &standard");
+            assert_eq!(
+                with_access_key("Use large archives", 'L'),
+                "Use &large archives"
+            );
+            assert_eq!(with_access_key("Remove limits", 'R'), "&Remove limits");
+            assert_eq!(
+                with_access_key("One ZIP per input…", 'I'),
+                "One ZIP per &input…"
             );
         }
     }

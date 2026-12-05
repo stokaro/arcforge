@@ -1548,7 +1548,10 @@ review's Options…, and in the first alert after the limits refused an input.
 The system dialog shows the three profiles, marks
 the active one and offers the other two as its buttons (**Remove Limits**,
 **Use Standard**, **Use Large Archives**). Cancel keeps your choice. ArcForge
-remembers an explicit change for subsequent ZIP writes.
+remembers an explicit change for subsequent ZIP writes. Windows writes the
+command, the dialog title and its buttons in sentence case, as the rest of its
+File menu and New Archive's dialogs: **ZIP write limits…**, **Remove limits**,
+**Use standard** and **Use large archives** (#502).
 
 | Profile | Each entry | Total input | Cumulative reads | Time | Entries |
 | --- | ---: | ---: | ---: | ---: | ---: |

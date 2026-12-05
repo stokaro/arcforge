@@ -141,6 +141,9 @@ fn capture_checked(
                 "--creation-action"
             })
             .arg(action);
+    } else if cfg!(windows) && scene == "64-write-limits" {
+        // The Windows helper checks the sentence-case buttons (#502).
+        command.arg("-WriteLimits");
     }
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
@@ -587,6 +590,20 @@ mod tests {
             cfg!(target_os = "linux")
         );
 
+        // Windows reports its sentence-case buttons, which the helper
+        // checks with -WriteLimits (#502).
+        let observed = json!({
+            "zip_write_limits": {
+                "question": "ZIP write limits",
+                "actions": ["Use standard", "Use large archives"],
+            }
+        });
+        let buttons = alert_buttons(&observed);
+        assert_eq!(buttons, ["Use standard", "Use large archives", "Cancel"]);
+        assert!(
+            include_str!("../../../scripts/capture_windows_dialog.ps1")
+                .contains("$Buttons -cne 'Use standard|Use large archives|Cancel'")
+        );
         let mut alert = report("windows");
         alert["title"] = json!("ArcForge");
         alert["window_role"] = json!("alert");

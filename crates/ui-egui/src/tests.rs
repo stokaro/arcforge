@@ -9198,7 +9198,16 @@ fn workspace_with_native_alerts(
 
 #[test]
 fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
+    use super::new_archive::platform_case;
     use arcforge_core::settings::{Settings, ZipWriteProfile};
+
+    // Windows writes the title and buttons in sentence case (#502).
+    let cased = |labels: &[&str]| {
+        labels
+            .iter()
+            .map(|label| platform_case(label))
+            .collect::<Vec<_>>()
+    };
 
     let fixture = Fixture::new(b"unused.txt");
     let path = fixture.directory.join("settings.json");
@@ -9232,7 +9241,7 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
         .iter()
         .map(|action| &*action.label)
         .collect();
-    assert_eq!(labels, ["Use Standard", "Use Large Archives"]);
+    assert_eq!(labels, cased(&["Use Standard", "Use Large Archives"]));
     drop(alerts);
     drop(workspace);
     assert_eq!(
@@ -9256,7 +9265,7 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
         .iter()
         .map(|action| &*action.label)
         .collect();
-    assert_eq!(labels, ["Remove Limits", "Use Large Archives"]);
+    assert_eq!(labels, cased(&["Remove Limits", "Use Large Archives"]));
     drop(alerts);
     drop(workspace);
     assert_eq!(
@@ -9294,7 +9303,7 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
         .iter()
         .map(|action| action.label.to_string())
         .collect();
-    assert_eq!(labels, ["Remove Limits", "Use Standard"]);
+    assert_eq!(labels, cased(&["Remove Limits", "Use Standard"]));
     assert_eq!(workspace.status, "ZIP write limits · No Limits");
     drop(workspace);
     assert_eq!(
@@ -9428,11 +9437,13 @@ fn reset_confirmation_restores_defaults_and_keeps_unowned_settings() {
 #[cfg(feature = "native-capture")]
 #[test]
 fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
+    use super::new_archive::platform_case;
+
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = moving_workspace(&fixture, &context);
     workspace.set_native_alerts(Box::new(|alert, parent| {
-        assert_eq!(alert.question, "ZIP Write Limits");
+        assert_eq!(alert.question, platform_case("ZIP Write Limits"));
         assert!(parent.window.is_none(), "the test has no native parent");
         Box::pin(std::future::pending())
     }));
@@ -9443,10 +9454,10 @@ fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
     let alert = workspace
         .capture_pending_alert()
         .expect("the capture observer must see the presented system alert");
-    assert_eq!(alert.question, "ZIP Write Limits");
+    assert_eq!(alert.question, platform_case("ZIP Write Limits"));
     assert!(alert.detail.contains("Active · No Limits"));
-    assert_eq!(alert.actions[0].label, "Use Standard");
-    assert_eq!(alert.actions[1].label, "Use Large Archives");
+    assert_eq!(alert.actions[0].label, platform_case("Use Standard"));
+    assert_eq!(alert.actions[1].label, platform_case("Use Large Archives"));
 }
 
 #[test]
