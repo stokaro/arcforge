@@ -312,8 +312,7 @@ fn open_stage(target: &Path, stage: &str) -> io::Result<Dir> {
 fn file_identity(file: &File) -> io::Result<String> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt as _;
-        Ok(format!("ino:{}", file.metadata()?.ino()))
+        Ok(unix_identity(&file.metadata()?))
     }
     #[cfg(windows)]
     {
@@ -322,12 +321,35 @@ fn file_identity(file: &File) -> io::Result<String> {
     }
 }
 
+/// A file's inode number, and its birth time where the file system keeps
+/// one. The number alone names another file once this one is gone: ext4
+/// gives a folder made again under the stage's name the number of the
+/// stage just removed, and a scan would then empty that folder as its own.
+/// The birth time tells them apart (statx on Linux, `st_birthtime` on
+/// macOS and the BSDs).
+#[cfg(unix)]
+fn unix_identity(metadata: &std::fs::Metadata) -> String {
+    use std::os::unix::fs::MetadataExt as _;
+    let born = metadata
+        .created()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
+    match born {
+        Some(born) => format!(
+            "ino:{}:born:{}.{:09}",
+            metadata.ino(),
+            born.as_secs(),
+            born.subsec_nanos()
+        ),
+        None => format!("ino:{}", metadata.ino()),
+    }
+}
+
 /// A folder's identity, as [`file_identity`].
 fn dir_identity(dir: &Dir) -> io::Result<String> {
     #[cfg(unix)]
     {
-        use cap_std::fs::MetadataExt as _;
-        Ok(format!("ino:{}", dir.dir_metadata()?.ino()))
+        Ok(unix_identity(&dir.try_clone()?.into_std_file().metadata()?))
     }
     #[cfg(windows)]
     {
@@ -787,6 +809,24 @@ pub(in crate::archive) fn journal_session() -> Option<Arc<Session>> {
     {
         JOURNAL.with(|session| session.borrow().clone())
     }
+}
+
+/// A folder made again under a removed folder's name is another folder,
+/// even where the file system gives it the same inode number (#39).
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn a_folder_made_again_under_the_same_name_has_another_identity() {
+    let root = std::env::temp_dir().join(format!("arcforge-identity-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let parent = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+    parent.create_dir("stage").unwrap();
+    let first = dir_identity(&parent.open_dir("stage").unwrap()).unwrap();
+    assert!(first.contains(":born:"), "{first}");
+    parent.remove_dir("stage").unwrap();
+    parent.create_dir("stage").unwrap();
+    let again = dir_identity(&parent.open_dir("stage").unwrap()).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_ne!(first, again);
 }
 
 #[cfg(test)]
