@@ -19,6 +19,7 @@ jobs:
     env:
       TARGET: aarch64-apple-darwin
       PACKAGE_RUN: 47484076859
+      PACKAGE_SOURCE: 3812aeba210a6e57f689873fd86a0fe4b71d10d6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -28,11 +29,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(gh run view "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$SOURCE"
+          source_tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$SOURCE" --jq .tree.sha)"
+          package_tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$PACKAGE_SOURCE" --jq .tree.sha)"
+          test -n "$source_tree"
+          test "$source_tree" = "$package_tree"
           gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" \
             --name "arcforge-$TARGET" --dir "$RUNNER_TEMP/arcforge-package"
       - name: Replay Archive info and Select All in the owned AppKit window
         env:
-          ARCFORGE_PROBE_SOURCE: ${{ env.SOURCE }}
+          ARCFORGE_PROBE_SOURCE: ${{ env.PACKAGE_SOURCE }}
         run: |
           out="$RUNNER_TEMP/inspector-overview"
           dist="$RUNNER_TEMP/arcforge-package"
@@ -44,7 +49,8 @@ jobs:
             ditto -x -k "$bundle.zip" .
           )
           build="$dist/$bundle/BUILD-INFO.json"
-          jq -e --arg sha "$SOURCE" --arg target "$TARGET"             '.source_commit == $sha and .target == $target and .source_dirty == false' "$build"
+          jq -e --arg sha "$PACKAGE_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$build"
           cp "$build" "$out/build-info.json"
           binary="$dist/$bundle/ArcForge.app/Contents/MacOS/arcforge"
           swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/arcforge-window-helper"
