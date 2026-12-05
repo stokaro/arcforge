@@ -79,6 +79,13 @@ text styles 13 pt, title 3 15 pt, an `NSTableColumn` header 11 pt, an
 icons. BetterZip's active Favorites rows measure about 24 points at 2x, so the
 macOS sidebar uses the compact 24-point row with the same 16-point icon.
 
+The macOS Inspector uses the 11-point small system font for property labels
+and values, guidance, comments, and metadata disclosures. Its title uses
+13-point semibold, with 11-point semibold available for narrow section
+headings. The property cards measure and render with the same font size so
+a value that fits at the current width stays visible. The archive contents
+list and the monospace file and hex previews keep their own scales.
+
 Windows uses Segoe UI 9 pt, 12 px at 96 DPI, the size of the message font and
 Explorer's details view; rows follow Explorer's compact view. GNOME's interface
 font is 11 pt, which GTK draws at 14.67 px at 96 DPI; captions are 9 pt and
