@@ -1,0 +1,86 @@
+name: Replay the Windows ARM64 capture suite on an isolated desktop
+
+on:
+  push:
+    branches: [probe/windows-arm64-native-capture-557]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: aarch64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-pc-windows-msvc
+      SOURCE: 4017e9f0f99e70a9c27d916cfbe15aca0c025950
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: source
+          persist-credentials: false
+      - name: Confirm the exact original CI checkout
+        working-directory: source
+        run: |
+          if ((git rev-parse HEAD) -ne $env:SOURCE -or (git status --porcelain)) {
+            throw 'The capture source differs from the original CI build.'
+          }
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component clippy --component rustfmt --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: source -> target
+          key: aarch64-pc-windows-msvc
+          save-if: false
+      - name: Build the unchanged capture binaries
+        working-directory: source
+        run: |
+          cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked -p xtask
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Prepare the pinned software OpenGL driver
+        working-directory: source
+        run: |
+          $env:GITHUB_WORKSPACE = (Get-Location).Path
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the real Windows workspace, menus and dialogs
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'isolated-native-arm64'
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_native_capture_desktop.ps1 `
+            -SourceRoot (Join-Path $env:GITHUB_WORKSPACE 'source') -Output $out
+          $exitCode = $LASTEXITCODE
+          $desktopLog = Get-Content -LiteralPath (Join-Path $out 'desktop-probe.log') -Raw
+          if ($exitCode -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
+            Write-Output $desktopLog
+            $childLog = Join-Path $out 'isolated-capture-command.log'
+            if (Test-Path -LiteralPath $childLog) { Get-Content -LiteralPath $childLog -Tail 35 }
+            $stderr = Join-Path $out 'capture/app.stderr.log'
+            if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Tail 35 }
+            throw 'The isolated capture did not complete and restore the original desktop.'
+          }
+          $run = Get-Content -LiteralPath (Join-Path $out 'capture/capture-run.json') -Raw | ConvertFrom-Json
+          $workspace = $run.scenes | Where-Object { $_.scene -eq '99-appledouble-report' } | Select-Object -First 1
+          if ($run.status -ne 'completed' -or $run.source_commit -ne $env:SOURCE -or $run.source_dirty -or
+              $workspace.native_window.status -ne 'captured' -or -not $workspace.native_window.ownership_verified) {
+            throw 'The native capture suite did not establish the scene and its ownership.'
+          }
+      - name: Upload the original scenes and diagnostics
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-native-windows-arm64
+          path: ${{ runner.temp }}/isolated-native-arm64/
+          retention-days: 7
+      - name: Remove the Windows capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        working-directory: source
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
