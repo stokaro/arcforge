@@ -1096,7 +1096,8 @@ pub(super) enum Task {
     },
     PlanCreation {
         sources: Vec<PathBuf>,
-        separate: bool,
+        /// Plan Separate Outputs of this type rather than one output.
+        separate: Option<arcforge_core::archive::BatchOutput>,
         /// Plan for a RAR archive or a stream, which has no write limits,
         /// rather than for a ZIP.
         unlimited: bool,
@@ -1612,8 +1613,8 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             } else {
                 InputLimits::from(&write_limits)
             };
-            let (plan, summary) = if *separate {
-                let batch = plan_create_batch(sources, &input_limits, &request.cancel)?;
+            let (plan, summary) = if let Some(output) = *separate {
+                let batch = plan_create_batch(sources, output, &input_limits, &request.cancel)?;
                 let mut summary = PlanSummary::default();
                 for archive in batch.archives() {
                     summary.added += archive.summary.added;
@@ -1649,7 +1650,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                     &request.cancel,
                 ),
                 CreationPlan::Separate(batch) => {
-                    check_create_batch_options(batch, options, &write_limits, &request.cancel)
+                    check_create_batch_options(batch, options, creation_limits, &request.cancel)
                 }
             }?;
             Ok(Completed::CreationChecked)
@@ -1661,6 +1662,12 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             encryption,
             mode,
         } => {
+            // The ZIP write profile covers a ZIP only: another format has no
+            // limits here.
+            let creation_limits = match options.format {
+                CreateFormat::Zip => &write_limits,
+                _ => &StreamLimits::user_started(),
+            };
             let inputs = match inputs {
                 CreationPlan::Combined(inputs) => inputs,
                 CreationPlan::Separate(batch) => {
@@ -1668,18 +1675,12 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                         batch,
                         destination,
                         options,
-                        &write_limits,
+                        creation_limits,
                         &request.cancel,
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
                     )
                     .map(Completed::CreatedBatch);
                 }
-            };
-            // The ZIP write profile covers a ZIP only: another format has no
-            // limits here.
-            let creation_limits = match options.format {
-                CreateFormat::Zip => &write_limits,
-                _ => &StreamLimits::user_started(),
             };
             let created = arcforge_core::archive::create_archive_encrypted(
                 inputs,

@@ -1095,12 +1095,20 @@ impl fmt::Display for ArchiveError {
                 destination_verified,
                 cause,
             } => {
-                let label = if published.len() == 1 {
-                    "archive"
-                } else {
-                    "archives"
+                // The outputs of one batch are all ZIPs or all streams of
+                // one format.
+                let stream = published.first().and_then(|report| {
+                    stream::StreamFormat::ALL
+                        .into_iter()
+                        .find(|format| format.id() == report.format)
+                });
+                let (kind, label) = match (stream, published.len()) {
+                    (Some(format), 1) => (format.name(), "file"),
+                    (Some(format), _) => (format.name(), "files"),
+                    (None, 1) => ("ZIP", "archive"),
+                    (None, _) => ("ZIP", "archives"),
                 };
-                write!(f, "saved {} ZIP {label} before stopping. ", published.len())?;
+                write!(f, "saved {} {kind} {label} before stopping. ", published.len())?;
                 match cause.as_ref() {
                     Self::InputUnavailable { path, reason } => write!(f, "{path:?} {reason}.")?,
                     cause => write!(f, "{cause}.")?,

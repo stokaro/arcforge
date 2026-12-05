@@ -153,6 +153,11 @@ pub enum Scene {
     NewStreamLevel,
     NewStreamReview,
     NewStreamCreated,
+    /// Separate Outputs of Agenda.txt and the Station Log folder as gzip
+    /// files, chosen with the review's Options…, Format… (#379): the review
+    /// names Agenda.txt.gz, lists the folder as skipped and says why. The
+    /// observer cancels it, so nothing is written.
+    SeparateStreamsReview,
     /// An archive the official RAR made, with one file selected and its
     /// RAR facts and CRC-checked preview in the inspector's File tab.
     RarEntry,
@@ -309,6 +314,7 @@ impl Scene {
         Self::NewStreamLevel,
         Self::NewStreamReview,
         Self::NewStreamCreated,
+        Self::SeparateStreamsReview,
         Self::RarEntry,
         Self::RarInfo,
         Self::NewRarSolid,
@@ -412,6 +418,7 @@ impl Scene {
             Self::NewStreamLevel => "67-new-stream-level",
             Self::NewStreamReview => "68-new-stream-review",
             Self::NewStreamCreated => "69-new-stream-created",
+            Self::SeparateStreamsReview => "94-separate-streams-review",
             Self::RarEntry => "70-rar-entry-details",
             Self::RarInfo => "71-rar-archive-info",
             Self::NewRarSolid => "72-new-rar-solid",
@@ -483,6 +490,7 @@ impl Scene {
                 | Self::NewStreamDefaultLevel
                 | Self::NewStreamLevel
                 | Self::NewStreamReview
+                | Self::SeparateStreamsReview
                 | Self::NewRarSolid
                 | Self::NewRarOptions
                 | Self::NewRarReview
@@ -1726,6 +1734,9 @@ impl ArchiveWorkspace {
             | Scene::NewStreamReview
             | Scene::NewStreamCreated => {
                 return self.prepare_new_stream_capture(scene, context, saved_copy);
+            }
+            Scene::SeparateStreamsReview => {
+                return self.prepare_separate_streams_capture(context, saved_copy);
             }
             Scene::RarEntry
             | Scene::RarInfo

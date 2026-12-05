@@ -703,6 +703,9 @@ Options… for the next page. Every type has Compression… for its method and
 level. A ZIP adds One ZIP per Input… (or Combine in One ZIP…) and ZIP Write
 Limits…; a RAR archive adds Password…, Volumes… and Recovery…. A 7z, TAR or
 stream has only its method and level, so Options… asks for them at once.
+One ZIP per Input… adds Format… first, which makes each output a ZIP or a
+single-file stream (#379); the folder panel has no type list, so the type
+is chosen there, two types to a page with Other Formats….
 Each setting returns to the review, which states every setting that will be
 written; Cancel in Options… returns to the review unchanged.
 
@@ -722,7 +725,10 @@ arcforge-cli create --output empty.zip
 `create --format gzip|zlib|bzip2|xz|zstd|brotli|lzip --output FILE -- FILE`
 compresses one file as a single-file stream instead of a ZIP; see
 [single-file streams](streams.md#writing). New Archive offers the same formats
-in the Save panel when exactly one file is selected.
+in the Save panel when exactly one file is selected. With `--separate-into
+DIR` instead of `--output`, each selected file becomes a stream of its own,
+and a selected folder is skipped; see
+[Separate Outputs](streams.md#separate-outputs).
 
 #### RAR archives
 
@@ -733,7 +739,8 @@ in the Save panel when exactly one file is selected.
 as `rar -s` does: similar files take less space, and opening or extracting
 one file decodes the files before it. New Archive offers the same choices
 after **RAR archive** is chosen in the Save panel, one dialog each for the
-format, the level and solid compression. One ZIP per Input writes ZIPs only.
+format, the level and solid compression. One ZIP per Input writes ZIPs, or
+with Format… single-file streams, not RAR, 7z or TAR archives.
 
 ```sh
 arcforge-cli create --output project.rar --format rar --solid -- notes.txt project
@@ -1023,15 +1030,17 @@ Choose a fresh output filename without a trailing separator or dot path
 component. A file that appears at that name before publication keeps its bytes. Problems stop creation unless `--skip-problems` is supplied
 and at least one selected input can be added.
 
-Per-input creation uses each input's basename plus `.zip`. Duplicate or
+Per-input creation uses each input's basename plus `.zip`, or with a stream
+`--format` the format's suffix, such as `.gz`. Duplicate or
 case-equivalent output names get numbered suffixes, such as `notes.txt (2).zip`.
 The plan displays names after any shortening needed for a portable filename.
 All target names are checked before writing. Each ZIP is verified and published
 without replacement. If cancellation or an error interrupts the batch, its
 verified ZIPs remain and the result lists the paths used when they were saved.
 The result indicates whether the destination folder could still be verified
-when the operation ended. Per-input creation shares the file count, input
-bytes, verification reads, and write deadline across the batch.
+when the operation ended. Per-input ZIP creation shares the file count, input
+bytes, verification reads, and write deadline across the batch; streams have
+none of these limits.
 
 The `--separate-into DIR --dry-run --json` result is a `create-batch-plan`
 with a per-input plan and any preflight blocker. A completed batch returns

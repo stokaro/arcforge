@@ -1051,6 +1051,43 @@ Open gaps: the Windows and Linux observers do not read back the selected file
 type; the captured image shows it. Scenes 55 to 59, 66 to 68, 72, 73, 89, 90
 and the new 93 (RAR Options) need a CI recapture.
 
+### Separate Outputs as compressed files — 2026-12-05
+
+**ArcForge decision (#379):** One ZIP per Input… can make each selected file
+a single-file stream (gzip, XZ, Zstandard, bzip2, lzip, Brotli or zlib)
+instead of a ZIP. Finder's Compress and Windows' Send to compressed folder
+write ZIPs only; how BetterZip 6's save presets handle several items was not
+checked for this decision. Command-line users get the same result with
+`gzip file1 file2`, one `.gz` per file beside its input. ArcForge offers the
+formats it writes and verifies, one output per file, through the
+single-stream path, into a folder the user chooses.
+
+The type of each output is chosen with **Format…**, the first of the
+review's Options… once One ZIP per Input… is on. Its alert, Output Format,
+pages the eight types two at a time with Other Formats…, like the levels,
+so it keeps three buttons besides Cancel; a type with levels then asks for
+the level, the default first. Separate Outputs saves into a folder chosen
+in the platform's folder panel, which has no file type list, unlike the save
+panel that chooses the type of one archive (#502). Adding a type pop-up to
+the folder panel would take three different mechanisms: an accessory view
+in `NSOpenPanel`, a combo box from `IFileDialogCustomize` on a folder-picking
+`IFileOpenDialog`, and the portal's `choices` on Linux, which zenity, the
+fallback, does not have. That is left open; the Options… alert works the
+same on every platform today.
+
+A stream holds one file, so a selected folder cannot be one. Rather than
+refusing the whole batch, the review lists the folder as skipped with its
+reason, and a note says why and that ZIP Archives in Format… includes it.
+The skip is an input problem, so the review offers Use Eligible Items… in
+place of Choose Destination… and nothing is written until the user accepts
+it. The review is titled Review New Compressed Files, the folder panel
+Choose Folder for New Compressed Files, and the result New Compressed Files;
+the status line counts the files. A cancel or failure keeps the outputs
+already saved and names them.
+
+Open gaps: no type list in the folder panel (above). Scene 94 is new and
+needs a CI capture on all three platforms.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.

@@ -1331,3 +1331,398 @@ fn creating_a_stream_has_no_time_or_size_limit_and_stops_when_cancelled() {
         "only the input and the stream remain"
     );
 }
+
+// Separate Outputs: one stream per selected file (#379). -------------------
+
+fn plan_streams(sources: &[PathBuf], format: StreamFormat) -> super::super::CreateBatchPlan {
+    super::super::plan_create_batch(
+        sources,
+        super::super::BatchOutput::Stream(format),
+        &InputLimits::from(&StreamLimits::user_started()),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+}
+
+fn stream_options(format: StreamFormat, skip_problems: bool) -> CreateOptions {
+    CreateOptions {
+        format: CreateFormat::stream(format).unwrap(),
+        skip_problems,
+        ..CreateOptions::default()
+    }
+}
+
+fn decoded_file(format: StreamFormat, path: &Path) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    decode(
+        format,
+        &mut fs::File::open(path).unwrap(),
+        &mut bytes,
+        &DecodeBudget {
+            max_output: u64::MAX,
+            output_limit: "",
+            max_input: u64::MAX,
+            input_limit: "",
+            deadline: None,
+            time_limit: "",
+            cancel: &CancellationToken::new(),
+        },
+        &mut |_| {},
+    )
+    .unwrap();
+    bytes
+}
+
+fn names_in(folder: &Path) -> BTreeSet<String> {
+    fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn separate_outputs_write_one_verified_stream_per_selected_file() {
+    use super::super::{BatchOutput, InputAction, InputSkip, create_archive_batch};
+
+    let folder = Folder::new();
+    let notes = folder.write("notes.txt", b"meeting notes\n");
+    let data = folder.write("data.csv", &b"time,depth\n".repeat(500));
+    let other = folder.0.join("other");
+    fs::create_dir(&other).unwrap();
+    let twin = other.join("notes.txt");
+    fs::write(&twin, b"the other notes\n").unwrap();
+    let photos = folder.0.join("Photos");
+    fs::create_dir(&photos).unwrap();
+    fs::write(photos.join("beach.jpg"), b"jpeg").unwrap();
+    let destination = folder.0.join("out");
+    fs::create_dir(&destination).unwrap();
+
+    let plan = plan_streams(
+        &[notes.clone(), data.clone(), twin.clone(), photos.clone()],
+        StreamFormat::Gzip,
+    );
+    assert_eq!(plan.output(), BatchOutput::Stream(StreamFormat::Gzip));
+    // Named after each file with the format's suffix; a second notes.txt is
+    // numbered, as a second ZIP of one name is.
+    let names: Vec<_> = plan
+        .archives()
+        .iter()
+        .map(|planned| planned.filename.as_deref())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            None,
+            Some("data.csv.gz"),
+            Some("notes.txt.gz"),
+            Some("notes.txt (2).gz"),
+        ]
+    );
+    // The folder is listed as skipped, without reading what it holds.
+    let skipped = &plan.archives()[0].inputs.preview().items;
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(skipped[0].path, "Photos/");
+    assert_eq!(
+        skipped[0].action,
+        InputAction::Skip {
+            reason: InputSkip::FolderInStream
+        }
+    );
+    assert_eq!(plan.archives()[0].summary.problems, 1);
+
+    // Without Skip Problems the folder refuses the batch before anything
+    // is written, and names it.
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::user_started();
+    let refused = create_archive_batch(
+        &plan,
+        &destination,
+        &stream_options(StreamFormat::Gzip, false),
+        &limits,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    match &refused {
+        ArchiveError::InputUnavailable { path, reason } => {
+            assert_eq!(Path::new(path), photos);
+            assert_eq!(reason, "is a folder, and a compressed file holds one file");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(names_in(&destination).is_empty());
+
+    // With it, each file becomes its own verified stream.
+    let mut outputs = BTreeSet::new();
+    let batch = create_archive_batch(
+        &plan,
+        &destination,
+        &stream_options(StreamFormat::Gzip, true),
+        &limits,
+        &cancel,
+        &mut |sample| {
+            outputs.insert(sample.archive);
+            assert_eq!(sample.total, 3);
+        },
+    )
+    .unwrap();
+    assert_eq!(outputs, BTreeSet::from([1, 2, 3]));
+    assert_eq!(batch.output, BatchOutput::Stream(StreamFormat::Gzip));
+    assert_eq!(batch.skipped, 1);
+    assert!(batch.destination_verified);
+    assert_eq!(
+        batch.metadata_policy.summary,
+        super::STREAM_CREATE_POLICY.summary
+    );
+    let written: Vec<_> = batch
+        .archives
+        .iter()
+        .map(|report| (PathBuf::from(&report.destination), report.format.as_str()))
+        .collect();
+    assert_eq!(
+        written,
+        [
+            (destination.join("data.csv.gz"), "gzip"),
+            (destination.join("notes.txt.gz"), "gzip"),
+            (destination.join("notes.txt (2).gz"), "gzip"),
+        ]
+    );
+    assert_eq!(
+        names_in(&destination),
+        BTreeSet::from([
+            "data.csv.gz".into(),
+            "notes.txt.gz".into(),
+            "notes.txt (2).gz".into()
+        ]),
+        "no stage is left"
+    );
+    for (input, name) in [
+        (&data, "data.csv.gz"),
+        (&notes, "notes.txt.gz"),
+        (&twin, "notes.txt (2).gz"),
+    ] {
+        assert_eq!(
+            decoded_file(StreamFormat::Gzip, &destination.join(name)),
+            fs::read(input).unwrap(),
+            "{name}"
+        );
+    }
+    // Each opens as one file named after it.
+    let opened = open(&destination.join("notes.txt.gz")).unwrap();
+    assert_eq!(opened.entries.len(), 1);
+    assert_eq!(opened.entries[0].name.display, "notes.txt");
+    // The inputs are as they were.
+    assert_eq!(fs::read(&notes).unwrap(), b"meeting notes\n");
+    assert_eq!(fs::read(photos.join("beach.jpg")).unwrap(), b"jpeg");
+}
+
+#[test]
+fn separate_streams_keep_the_finished_outputs_when_one_stops() {
+    use super::super::{CreatePhase, create_archive_batch};
+
+    let folder = Folder::new();
+    let a = folder.write("a.txt", b"first");
+    let b = folder.write("b.txt", b"second");
+    let c = folder.write("c.txt", b"third");
+    let plan = plan_streams(&[a.clone(), b.clone(), c.clone()], StreamFormat::Xz);
+    let options = stream_options(StreamFormat::Xz, false);
+    let limits = StreamLimits::user_started();
+
+    // A name that exists is refused before any output is written, and the
+    // file there keeps its bytes.
+    let destination = folder.0.join("taken");
+    fs::create_dir(&destination).unwrap();
+    fs::write(destination.join("c.txt.xz"), b"occupied").unwrap();
+    let blocked = create_archive_batch(
+        &plan,
+        &destination,
+        &options,
+        &limits,
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(
+        matches!(blocked, ArchiveError::DestinationExists(_)),
+        "{blocked:?}"
+    );
+    assert_eq!(names_in(&destination), BTreeSet::from(["c.txt.xz".into()]));
+    assert_eq!(fs::read(destination.join("c.txt.xz")).unwrap(), b"occupied");
+
+    // A cancel in any phase of the second output keeps the first, which is
+    // reported, and leaves no part of the second.
+    for stop in [
+        CreatePhase::Writing,
+        CreatePhase::Verifying,
+        CreatePhase::Publishing,
+    ] {
+        let destination = folder.0.join(format!("{stop:?}"));
+        fs::create_dir(&destination).unwrap();
+        let cancel = CancellationToken::new();
+        let stopped = create_archive_batch(
+            &plan,
+            &destination,
+            &options,
+            &limits,
+            &cancel,
+            &mut |sample| {
+                if sample.archive == 2 && sample.current.phase == stop {
+                    cancel.cancel();
+                }
+            },
+        )
+        .unwrap_err();
+        assert!(
+            stopped
+                .to_string()
+                .starts_with("saved 1 XZ file before stopping. "),
+            "{stopped}"
+        );
+        let ArchiveError::CreateBatchIncomplete {
+            published,
+            destination_verified,
+            cause,
+        } = stopped
+        else {
+            panic!("{stop:?}: {stopped:?}")
+        };
+        assert_eq!(*cause, ArchiveError::Cancelled, "{stop:?}");
+        assert!(destination_verified);
+        assert_eq!(published.len(), 1);
+        assert_eq!(
+            Path::new(&published[0].destination),
+            destination.join("a.txt.xz")
+        );
+        assert_eq!(
+            names_in(&destination),
+            BTreeSet::from(["a.txt.xz".into()]),
+            "{stop:?}"
+        );
+        assert_eq!(
+            decoded_file(StreamFormat::Xz, &destination.join("a.txt.xz")),
+            b"first"
+        );
+    }
+
+    // A file that changed after the review stops the batch at its output;
+    // the outputs before it stay, and no input is touched.
+    fs::write(&b, b"changed after the review").unwrap();
+    let destination = folder.0.join("changed");
+    fs::create_dir(&destination).unwrap();
+    let stopped = create_archive_batch(
+        &plan,
+        &destination,
+        &options,
+        &limits,
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    let ArchiveError::CreateBatchIncomplete {
+        published, cause, ..
+    } = stopped
+    else {
+        panic!("{stopped:?}")
+    };
+    assert!(
+        matches!(*cause, ArchiveError::InputUnavailable { .. }),
+        "{cause:?}"
+    );
+    assert_eq!(published.len(), 1);
+    assert_eq!(names_in(&destination), BTreeSet::from(["a.txt.xz".into()]));
+    assert_eq!(fs::read(&a).unwrap(), b"first");
+    assert_eq!(fs::read(&b).unwrap(), b"changed after the review");
+    assert_eq!(fs::read(&c).unwrap(), b"third");
+}
+
+#[test]
+fn separate_streams_have_no_write_limits_and_match_their_plan() {
+    use super::super::sevenz::SevenZipWriteOptions;
+    use super::super::{check_create_batch_options, create_archive_batch};
+
+    let folder = Folder::new();
+    let input = folder.write("input.txt", &b"no limit\n".repeat(1000));
+    let destination = folder.0.join("out");
+    fs::create_dir(&destination).unwrap();
+    let plan = plan_streams(std::slice::from_ref(&input), StreamFormat::Gzip);
+    let cancel = CancellationToken::new();
+    // The ZIP write limits do not apply to compressed files.
+    let zip_limits = StreamLimits {
+        max_entries: 0,
+        max_entry_bytes: 1,
+        max_total_bytes: 1,
+        max_read_bytes: 1,
+        operation_timeout: Duration::ZERO,
+    };
+    let batch = create_archive_batch(
+        &plan,
+        &destination,
+        &stream_options(StreamFormat::Gzip, false),
+        &zip_limits,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(batch.archives.len(), 1);
+
+    // The plan's names and skips are for gzip: another format, ZIP or a
+    // format not written per item needs a plan of its own.
+    for options in [
+        stream_options(StreamFormat::Xz, false),
+        CreateOptions::default(),
+        CreateOptions {
+            format: CreateFormat::SevenZip(SevenZipWriteOptions { level: 5 }),
+            ..CreateOptions::default()
+        },
+    ] {
+        let result = check_create_batch_options(&plan, &options, &zip_limits, &cancel);
+        assert!(
+            matches!(result, Err(ArchiveError::Unsupported(_))),
+            "{options:?}: {result:?}"
+        );
+    }
+    // Only a folder leaves nothing to write.
+    let only = folder.0.join("Only");
+    fs::create_dir(&only).unwrap();
+    let folders = plan_streams(&[only], StreamFormat::Gzip);
+    let result = check_create_batch_options(
+        &folders,
+        &stream_options(StreamFormat::Gzip, true),
+        &StreamLimits::user_started(),
+        &cancel,
+    );
+    match result {
+        Err(ArchiveError::Unsupported(text)) => {
+            assert!(text.starts_with("choose at least one file"), "{text}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn writing_a_stream_keeps_the_free_space_reserve() {
+    use super::super::FREE_SPACE_RESERVE;
+    use super::super::free_space::test_space;
+
+    let folder = Folder::new();
+    let input = folder.write("input.txt", b"kept on a full disk");
+    let gzip = CreateFormat::stream(StreamFormat::Gzip).unwrap();
+    {
+        let _space = test_space::set(FREE_SPACE_RESERVE);
+        let result = create(&folder, &input, "input.txt.gz", gzip);
+        assert!(
+            matches!(
+                result,
+                Err(ArchiveError::InsufficientSpace { needed: None, .. })
+            ),
+            "{result:?}"
+        );
+    }
+    assert_eq!(
+        names_in(&folder.0),
+        BTreeSet::from(["input.txt".into()]),
+        "no stage or output is left"
+    );
+    // With room, the same file is written.
+    create(&folder, &input, "input.txt.gz", gzip).unwrap();
+}
