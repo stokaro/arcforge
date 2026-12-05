@@ -252,6 +252,13 @@ let fixture = URL(fileURLWithPath: CommandLine.arguments[2])
 let output = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
 let input = try Data(contentsOf: fixture)
 NSApplication.shared.setActivationPolicy(.accessory)
+NSApplication.shared.finishLaunching()
+let observedScreens: [[String: Any]] = NSScreen.screens.map { screen in
+    ["display_id": (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0,
+     "backing_scale": screen.backingScaleFactor, "frame": NSStringFromRect(screen.frame)]
+}
+try JSONSerialization.data(withJSONObject: observedScreens, options: [.prettyPrinted, .sortedKeys])
+    .write(to: output.appendingPathComponent("independent-appkit-screens.json"))
 guard let rawDisplay = environment["ARCFORGE_PROBE_DISPLAY_ID"], let displayID = UInt32(rawDisplay),
       let screen = NSScreen.screens.first(where: {
           ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID

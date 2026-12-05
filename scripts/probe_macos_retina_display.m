@@ -128,36 +128,24 @@ int main(int argc, const char *argv[]) {
         }
         NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:8];
         while (deadline.timeIntervalSinceNow > 0) {
-            for (NSScreen *screen in NSScreen.screens) {
-                NSNumber *screenID = screen.deviceDescription[@"NSScreenNumber"];
-                if (screenID.unsignedIntValue != displayID || screen.backingScaleFactor != 2 ||
-                    CGDisplayIsInMirrorSet(displayID)) {
-                    continue;
-                }
-                CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
-                if (!mode) {
-                    continue;
-                }
-                size_t pointWidth = CGDisplayModeGetWidth(mode), pointHeight = CGDisplayModeGetHeight(mode);
-                size_t pixelWidth = CGDisplayModeGetPixelWidth(mode), pixelHeight = CGDisplayModeGetPixelHeight(mode);
-                CGDisplayModeRelease(mode);
-                if (pointWidth * 2 != pixelWidth || pointHeight * 2 != pixelHeight) {
-                    continue;
-                }
-                CGRect bounds = CGDisplayBounds(displayID);
+            CGRect bounds = CGDisplayBounds(displayID);
+            if (CGDisplayIsActive(displayID) && !CGDisplayIsInMirrorSet(displayID) &&
+                bounds.size.width == width && bounds.size.height == height) {
                 NSDictionary *report = @{
                     @"display_id": @(displayID),
-                    @"backing_scale": @(screen.backingScaleFactor),
-                    @"mode_points": @[@(pointWidth), @(pointHeight)],
-                    @"mode_pixels": @[@(pixelWidth), @(pixelHeight)],
+                    @"active": @YES,
+                    @"requested_points": @[@(width), @(height)],
+                    @"requested_pixels": @[@(width * 2), @(height * 2)],
                     @"bounds": @[@(bounds.origin.x), @(bounds.origin.y), @(bounds.size.width), @(bounds.size.height)],
+                    @"core_graphics": coreGraphicsReport(),
+                    @"owner_appkit": screenReport(),
                     @"platform": process.operatingSystemVersionString,
                 };
                 NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:nil];
                 if (![json writeToFile:@(argv[1]) atomically:YES]) {
-                    return fail(@"could not write detected display mode");
+                    return fail(@"could not write detected display state");
                 }
-                // The hosted job stops this owner after the captures.
+                // The separate AppKit client verifies scale after it launches.
                 while (true) {
                     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1]];
                 }
@@ -174,6 +162,6 @@ int main(int argc, const char *argv[]) {
         NSString *directory = [@(argv[1]) stringByDeletingLastPathComponent];
         NSData *diagnosticJSON = [NSJSONSerialization dataWithJSONObject:diagnostic options:NSJSONWritingPrettyPrinted error:nil];
         [diagnosticJSON writeToFile:[directory stringByAppendingPathComponent:@"display-diagnostic.json"] atomically:YES];
-        return fail(@"NSScreen did not expose an independent 2× display");
+        return fail(@"WindowServer did not activate an independent virtual display");
     }
 }

@@ -61,7 +61,7 @@ jobs:
             kill -0 "$screen_pid" 2>/dev/null || { cat "$out/display.log"; exit 1; }
             sleep 0.1
           done
-          jq -e '.backing_scale == 2' "$out/display.json"
+          jq -e '.active == true' "$out/display.json"
           ARCFORGE_PROBE_DISPLAY_ID="$(jq -er '.display_id' "$out/display.json")"
           export ARCFORGE_PROBE_DISPLAY_ID
           export ARCFORGE_PROBE_SOURCE="$PRODUCT_SOURCE"
