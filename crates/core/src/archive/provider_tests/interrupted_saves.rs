@@ -620,6 +620,75 @@ fn a_volume_set_interrupted_between_volumes_is_offered_whole() {
     }
 }
 
+/// The save records of `place`'s sessions.
+fn save_records(place: &Place) -> Vec<PathBuf> {
+    walk(&place.root())
+        .into_iter()
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("save-") && name.ends_with(".json"))
+        })
+        .collect()
+}
+
+#[test]
+fn volumes_left_after_a_published_one_was_moved_are_offered_not_deleted() {
+    // Without hard links the first volume is published by rename, so it
+    // leaves the stage; the user then moves it before the next start.
+    let place = Place::new();
+    assert!(volume_set(&place, Lacks::HardLinks, Step::Placed));
+    let published: Vec<String> = listed(&place.archives())
+        .into_iter()
+        .filter(|name| !name.starts_with(STAGE_PREFIX))
+        .collect();
+    let [first] = published.as_slice() else {
+        panic!("{published:?}");
+    };
+    let moved = place.0.join("moved.rar");
+    let first_bytes = fs::read(place.archives().join(first)).unwrap();
+    fs::rename(place.archives().join(first), &moved).unwrap();
+    let [stage] = stages(&place.archives()).try_into().unwrap();
+    let staged = listed(&stage);
+
+    let (_session, mut scan) = next_start(&place.root());
+    let session = scan.sessions.pop().expect("the other volumes are offered");
+    let [found] = session.saves.as_slice() else {
+        panic!("{session:?}");
+    };
+    assert!(found.incomplete, "{found:?}");
+    assert_eq!(found.files, staged.len(), "{found:?}");
+    let recovered = session.recover_into(&place.rescued());
+    assert!(recovered.failed.is_empty(), "{recovered:?}");
+    let [folder] = recovered.moved.as_slice() else {
+        panic!("{recovered:?}");
+    };
+    assert_eq!(listed(folder).len(), staged.len());
+    assert!(stages(&place.archives()).is_empty());
+    assert_eq!(fs::read(&moved).unwrap(), first_bytes);
+}
+
+#[test]
+fn a_stage_recorded_as_being_removed_is_removed_without_an_offer() {
+    let place = Place::new();
+    assert!(volume_set(&place, Lacks::Nothing, Step::Verified));
+    let [stage] = stages(&place.archives()).try_into().unwrap();
+    // The process ended while it removed the stage of a save that did not
+    // finish: the record says so, and one volume is gone already.
+    let [record] = save_records(&place).try_into().unwrap();
+    let mut saved: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    saved["state"] = "discarding".into();
+    fs::write(&record, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let staged = listed(&stage);
+    assert!(staged.len() > 2, "{staged:?}");
+    fs::remove_file(stage.join(&staged[0])).unwrap();
+
+    let (_session, scan) = next_start(&place.root());
+    assert!(scan.sessions.is_empty(), "{scan:?}");
+    assert!(stages(&place.archives()).is_empty());
+    assert!(save_records(&place).is_empty());
+}
+
 #[test]
 fn a_save_that_could_not_publish_is_offered_after_a_normal_exit() {
     let place = Place::new();

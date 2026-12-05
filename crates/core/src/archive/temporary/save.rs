@@ -11,7 +11,9 @@
 //! - `verified` once the stage has been read back and checked: the staged
 //!   files, the names they are published under and their identities;
 //! - `retained` when the stage could not be published and stays for
-//!   recovery.
+//!   recovery;
+//! - `discarding` when a checked stage is being removed: the save failed,
+//!   was canceled, or finished and is removing the stage's own names.
 //!
 //! The record goes once the stage is gone. A session that ended with a
 //! record left is found by the next startup scan, which looks at the stage:
@@ -24,8 +26,11 @@
 //! - every staged file has its published name, by identity: the save
 //!   finished, and only the stage's own names of those files are removed,
 //!   while the published names keep the data;
-//! - a staged file that is in neither place: the save failed and was
-//!   removing its stage, and its archive was never touched;
+//! - a `discarding` stage with a staged file in neither place: the save
+//!   failed and was removing its stage, and its archive was never touched.
+//!   In a checked stage a file in neither place was published and then
+//!   moved away, as a volume published by rename on a volume without hard
+//!   links can be: the rest are the only copies and are offered;
 //! - otherwise the stage holds a checked archive that is not in place. It
 //!   is offered: Recover moves it to a folder the user chooses, Discard
 //!   deletes it. ArcForge never finishes such a publication itself; the
@@ -91,6 +96,8 @@ pub(super) enum SaveState {
     Verified,
     /// The stage could not be published and is kept for recovery.
     Retained,
+    /// The stage is being removed: what is not published is not kept.
+    Discarding,
 }
 
 /// A staged file, the name it is published under and its identity.
@@ -245,6 +252,22 @@ impl SaveJournal {
     /// The stage could not be published: it stays beside the archive, and
     /// this record stays in the session folder, so the next start offers
     /// it even when this process ends normally.
+    /// Record that a checked stage is being removed, before its files go:
+    /// a later scan that finds one of them in neither place then knows the
+    /// removal was under way, and not that a published file was moved.
+    /// When the record cannot be written, the scan offers what is left.
+    pub(in crate::archive) fn discarding(&mut self) -> io::Result<()> {
+        if self.record.state != SaveState::Verified {
+            return Ok(());
+        }
+        self.record.state = SaveState::Discarding;
+        let written = self.write();
+        if written.is_err() {
+            self.record.state = SaveState::Verified;
+        }
+        written
+    }
+
     pub fn retain(&mut self) -> io::Result<()> {
         self.keep = true;
         if self.record.state == SaveState::Retained {
@@ -446,6 +469,9 @@ pub struct FoundSave {
     pub retained: bool,
     /// The files it has: more than one for a volume set.
     pub files: usize,
+    /// A file of it was published and is no longer there, as a volume the
+    /// user moved; the others are recovered without it.
+    pub incomplete: bool,
     /// The bytes they take.
     pub size: u64,
     stage: StageRef,
@@ -486,7 +512,7 @@ impl FoundSave {
                 sources.push((&dir, &file.staged, true, &file.published));
             } else if holds(&parent, &file.published, &file.identity).is_some() {
                 sources.push((&parent, &file.published, false, &file.published));
-            } else {
+            } else if !self.incomplete {
                 return Err(gone());
             }
         }
@@ -654,7 +680,7 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
     if unpublished == 0 {
         return settled(Some(stage), true);
     }
-    if lost {
+    if lost && saved.state == SaveState::Discarding {
         // A file is in neither place: the stage of a save that failed and
         // was being removed, whose archive was not touched.
         return settled(Some(stage), false);
@@ -670,6 +696,7 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
         target_present,
         retained: saved.state == SaveState::Retained,
         files: count,
+        incomplete: lost,
         size,
         stage,
         record: record.to_owned(),

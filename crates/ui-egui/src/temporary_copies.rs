@@ -736,7 +736,15 @@ fn save_lines(saves: &[&FoundSave]) -> String {
     const SAVES: usize = 6;
     let mut lines = String::new();
     for save in saves.iter().take(SAVES) {
-        if save.files > 1 {
+        // A volume published before ArcForge ended and moved since is not
+        // among the ones offered.
+        if save.incomplete {
+            let _ = write!(
+                lines,
+                "{} of ",
+                counted(save.files as u64, "remaining volume", "remaining volumes")
+            );
+        } else if save.files > 1 {
             let _ = write!(
                 lines,
                 "{} of ",

@@ -2863,6 +2863,9 @@ impl Drop for StagingZip<'_> {
         if self.retained.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
+        if let Some(journal) = self.journal_slot().as_mut() {
+            let _ = journal.discarding();
+        }
         let _ = self.directory.remove_file(STAGED_FILE);
         for name in named {
             let _ = self.directory.remove_file(name);
