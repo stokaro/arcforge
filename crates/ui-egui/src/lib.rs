@@ -10923,7 +10923,7 @@ impl InspectorCardLayout {
             row_ui.shrink_clip_rect(content);
             if stacked {
                 row_ui.spacing_mut().item_spacing.y = STACKED_PROPERTY_GAP;
-                row_ui.add(label(name.as_ref(), METRICS.small, quiet).wrap());
+                row_ui.add(label(name.as_ref(), METRICS.small, strong).wrap());
                 row_ui.add(label(value, METRICS.body, strong).wrap());
             } else {
                 row_ui.add(label(name.as_ref(), METRICS.body, strong).truncate());
