@@ -184,13 +184,6 @@ pub trait App {
     /// (A "viewport" in egui means an native OS window).
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut Frame);
 
-    /// Keep the root Metal surface in the AppKit transaction while the app
-    /// changes native layout inside the window.
-    #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
-    fn macos_workspace_layout_in_motion(&self) -> bool {
-        false
-    }
-
     /// Get a handle to the app.
     ///
     /// Can be used from web to interact or other external context.

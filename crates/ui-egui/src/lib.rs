@@ -2678,12 +2678,6 @@ impl ArchiveWorkspace {
         desktop_menu::finish_menu_keyboard_focus(ui.ctx());
     }
 
-    /// Whether the archive window owns the current macOS divider drag.
-    #[cfg(target_os = "macos")]
-    pub fn native_divider_drag_active(&self, context: &egui::Context) -> bool {
-        side_pane::divider_drag_active(context)
-    }
-
     /// The measured Files and Inspector widths of this frame, in egui points.
     pub fn native_side_pane_widths(&self) -> [f32; 2] {
         [self.native_favorites_width, self.native_inspector_width]
