@@ -10,9 +10,9 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`80900b85214d31ae91f9d047056f7f2c605f9a36`](https://github.com/stokaro/rars/commit/80900b85214d31ae91f9d047056f7f2c605f9a36) on the `arcforge` branch of stokaro/rars; the crate builds as `0.13.2+arcforge` |
+| Pinned commit | [`c7674ee3ed4153faa9738c267836738277c67ab0`](https://github.com/stokaro/rars/commit/c7674ee3ed4153faa9738c267836738277c67ab0), the head of the `arcforge` branch of stokaro/rars since 5 December 2026; the crate builds as `0.13.2+arcforge` |
 | Upstream base | [`98d1ed2614e446fdda86cbc4a3d47a8cd1cfaa01`](https://github.com/bitplane/rars/commit/98d1ed2614e446fdda86cbc4a3d47a8cd1cfaa01), 4 December 2026 (the merge of bitplane/rars#1079), upstream `master` |
-| Before | `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| Before | `80900b85214d31ae91f9d047056f7f2c605f9a36`, the head of the `arcforge` branch (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
 | Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
@@ -633,6 +633,172 @@ members now come out as v50 members, which UnRAR 6 reads too.
   passes, and `x` gives back the file. UnRAR 7.23 was not run on it.
 - Issue: #443.
 - Fork commit: [`8109fae6`](https://github.com/stokaro/rars/commit/8109fae6a79d89cfde9d628b996150ad57f34112), "rar50: Fit a named RAR 7 dictionary to the input".
+- Upstream: not offered yet.
+
+### Quick-open data under header encryption
+
+The RAR 5 writer refused a quick-open record together with header
+encryption, and the rewrite preflight refused an archive that had both, so
+ArcForge could not edit an archive RAR made with `-hp -qo+` (#402). RAR
+encrypts the quick-open data under the header key with an IV of its own,
+padded with zeros to the cipher block; the padded length is its unpacked
+size. The writer now does the same, with an encryption record holding the
+header key's salt and the record's IV and a CRC32 that is a MAC, and the
+preflight accepts an encrypted quick-open service behind encrypted headers.
+A rewrite writes the record anew instead of reading it, because RAR 7.23 can
+give it a password check value that does not match the password.
+
+Behind encrypted headers UnRAR 7.23 takes headers from the quick-open record
+only when a file comes right after the main header. With the first file
+header damaged, it tests RAR's own `-hp -qo+` archive but not one whose
+first block is the producer record. With both features the producer block
+now goes after the files, and the preflight accepts it there as long as no
+file follows it. An archive comment stays before the files, where RAR writes
+it, and UnRAR does not use the record of such an archive, RAR's own included.
+
+- Files: `src/rar50/write/engine.rs` (the encrypted record, the producer
+  after the files), `src/rar50/write/headers.rs` (`quick_open_parts`),
+  `src/rar50/write/layout.rs` (`quick_open_block_len`),
+  `src/rar50/write/mod.rs` and `src/write_plan.rs` (the refusal removed),
+  `src/rewrite.rs` (the preflight), `src/builder.rs` (the documentation).
+- Tests: `tests/rewrite_header_encrypted_quick_open.rs` renames and deletes
+  in `rar723_unix_hp_qo_rr.rar`, which RAR 7.23 for macOS made with
+  `rar a -ma5 -m3 -hprars -qo+ -rr5%`, and rewrites the result again; the
+  record repeats every header, a file follows the main header, and a
+  producer block with a file after it fails the preflight.
+  `tests/rar50_write_order.rs` now covers both features together in every
+  layout, and the in-place and stored-member unit tests decrypt the record.
+  `tests/rewrite_settings.rs` no longer expects the refusal.
+- Issue: #402.
+- Fork commit: [`b8b5e470`](https://github.com/stokaro/rars/commit/b8b5e4709f7dff37d011ab198de7c6f89ed88d55), "rar50: Write quick-open data under header encryption".
+- Upstream: not offered yet.
+
+### Check, rebuild and write recovery volumes a stripe at a time
+
+rars 0.13.2 rebuilt a volume set from its recovery volumes in memory: every
+volume and recovery volume whole, so a set of 4 GB volumes needed that much
+memory and more, and it wrote no recovery volumes. `volume_recovery` checks
+a set against its recovery volumes, rebuilds its missing and damaged volumes
+and writes RAR 5 recovery volumes through traits the caller implements
+(`VolumeReader` for the volumes, `RecoveryOutput` for the files written,
+`RecoveryProgress` for progress and cancellation), reading and writing a
+stripe of every file at a time. Memory grows with the stripe and the number
+of files, not with their size. `check_recovery_set` says which volumes are
+intact, missing or damaged, from a RAR 5 recovery volume's lengths and
+CRC32s or a RAR 3 volume's end block, and which recovery volumes can be used;
+`rebuild_volumes` writes the missing and damaged ones and checks each against
+the same records; `write_rev5_volumes` writes the recovery volumes of a RAR 5
+set as RAR's `-rv` does. A damaged recovery volume is left out, more volumes
+to rebuild than usable recovery volumes are refused before anything is
+written, and a RAR 3 set with encrypted headers is refused, as before.
+
+- Files: `src/volume_recovery.rs` (new), `src/lib.rs` (the module),
+  `src/rar50.rs`, `src/recovery/rar5.rs`, `src/recovery/rar5/implementation.rs`
+  and `src/recovery/rar3/implementation.rs` (helpers made visible to the
+  module), `tests/volume_recovery.rs` and `tests/integration.rs`.
+- Tests: `tests/volume_recovery.rs`: the RAR 5 recovery volumes written for
+  the volumes of `multivol_rev` equal the ones RAR wrote for them, byte for
+  byte, and rebuild through both repairs; RAR 5 and RAR 3 sets
+  rebuild their missing and damaged volumes as the in-memory repair does,
+  RAR 3.0 sets from the numbers in their names; a damaged recovery volume,
+  too many volumes to rebuild, recovery volumes of different sets and a RAR 3
+  set with encrypted headers are refused.
+- Evaluation: in ArcForge, RAR 7.23's `rc` rebuilt a deleted volume of an
+  ArcForge set from ArcForge's recovery volumes byte for byte, and ArcForge
+  rebuilt RAR 6.24's sets byte for byte (`crates/core/src/archive/rar/recovery_tests.rs`).
+- Issue: #83.
+- Fork commit: [`520beec4`](https://github.com/stokaro/rars/commit/520beec475d10ed6b6279231785161528997d778), "volume_recovery: Check, rebuild and write recovery volumes in stripes".
+- Upstream: not offered yet.
+
+### Give headers the flags RAR gives them
+
+RAR 7.23 gives the main header, the Quick Open and recovery record service
+headers and the end header of a RAR 5 archive the skip-if-unknown flag
+(`0x0004`); rars gave it to its producer record only. Readers ignore the
+flag on these headers, but RAR's repair writes the end header again in its
+own form, so RAR's `r` returned an archive rars wrote with its last 8 bytes
+changed. The writer now sets the flag where RAR does, and the repair's end
+header has it too. Each flag still fits in one byte, so no header, volume or
+recovery record changes length; only the headers' CRC32s and the recovery
+data computed over them change. The archive comment, file and encryption
+headers keep no flag, as RAR writes them.
+
+- Files: `src/rar50/write/headers.rs` (`main_header_flags`,
+  `END_HEADER_FLAGS`), `src/rar50/write/layout.rs`, `src/rar50/write/engine.rs`
+  (the recovery record and Quick Open headers, the end header and the
+  fingerprints below), `src/rar50.rs` (the end header a repair writes).
+- Tests: the golden archives in `tests/fixtures/golden` were regenerated
+  with `RARS_BLESS_GOLDEN=1`; each keeps its length, and every byte that
+  changed is a flag, its header's CRC32 or recovery data. The fingerprints
+  of `stored_pipe_tests` in `src/rar50/write/engine.rs` and the BLAKE2s of
+  the RAR 5 and RAR 7 rows of `tests/builder_tuning.rs` were taken again;
+  every length is the same.
+- Evaluation: in ArcForge, RAR 7.23's `r` repaired damaged RAR 5 and RAR 4
+  archives that ArcForge wrote with a recovery record into the archives
+  before the damage, byte for byte, and RAR's own archives repair the same
+  way (`a_new_archive_with_a_recovery_record_is_repaired_from_it`).
+- Issue: #83.
+- Fork commit: [`e7921346`](https://github.com/stokaro/rars/commit/e7921346406627c39f49f754840486366b16e485), "rar50: Give headers the flags RAR gives them".
+- Upstream: not offered yet.
+
+### Fit a body into a volume just past a recovery shard step
+
+A recovery record's shard count grows with every 1 KiB of the archive, and
+the record over a volume just past a multiple of 8 KiB is shorter than the
+one just below it. The volume writer found its body budget by taking the
+overhead of the largest body off the volume size; at such a size the body
+that leaves still did not fit with its own, longer, record, and the writer
+gave up with a budget of 0 and "volume size is too small". A 20 KB file at
+5% in volumes of 8,192 to 8,264 or 16,384 bytes was refused, and a 150 KB one
+at 8, 16 and 32 KiB, which RAR writes. The budget now steps down by what the
+body is over until one fits, then searches upward as before.
+
+- Files: `src/rar50/write/engine.rs` (`body_budget`),
+  `src/rar50/write/volume_body_tests.rs`.
+- Tests: `a_volume_just_past_a_recovery_shard_step_still_holds_a_body`
+  writes a 20 KB member at 5% into every volume size from 8,000 to 8,400
+  bytes in steps of 8, and 16, 24 and 32 KiB, and extracts some of the sets.
+  The existing `small_recovery_volumes_stay_within_the_volume_size` accepts
+  a refusal for any size and missed this.
+- Evaluation: in ArcForge, sets of a 150 KB file at 5% in 8, 16 and 32 KiB
+  volumes, stored and at level 3, write and pass RAR 7.23's `t`, with as
+  many volumes as RAR writes, or one fewer at 16 KiB.
+- Issue: #83.
+- Fork commit: [`d7d1e22c`](https://github.com/stokaro/rars/commit/d7d1e22cbe9f6353095548bb769b897304334acf), "rar50: Fit a body into a volume just past a recovery shard step".
+- Upstream: not offered yet.
+
+### Plain checksums behind encrypted headers
+
+RAR 7.23 writes the CRC32 and BLAKE2sp of an encrypted file plain when the
+headers are encrypted (`-hp`), since the encrypted headers already hide
+them, and as MACs keyed by the password only with `-p`, where the headers
+are readable. rars always wrote MACs, so a file it packed again behind
+encrypted headers changed from `CRC32` to `CRC32 MAC` in UnRAR's technical
+listing (#505). The writer now takes the form from the headers, as RAR does,
+for a member packed into a spool or straight into the file, a volume set's
+last fragment, and a member re-encrypted as its fragments are written. A
+fragment that a later volume continues keeps its plain CRC32 of the packed
+bytes either way, as before, and a copied member keeps its source's
+checksums and flags. The encryption record's flag says which form a header
+has, so readers, rars included, check both.
+
+- Files: `src/rar50/write/engine.rs` (`MemberEncryption::hash_mac`,
+  `Enciphered`, `VolumeInPlace`, `prepare_volume_member`, `fragment_header`),
+  `tests/encrypted_checksums.rs` and `tests/integration.rs`.
+- Tests: `tests/encrypted_checksums.rs` writes RAR 5 and RAR 7 archives with
+  and without header encryption, stored, packed, solid and with BLAKE2sp,
+  into memory, into a file and as 16 KiB volumes. Behind encrypted headers
+  every member's CRC32 is the CRC32 of its data and its BLAKE2sp the one an
+  archive without a password records; with readable headers both are keyed
+  and the flag says so; a continued fragment is never keyed. All three tests
+  fail on the writer before the change.
+- Evaluation: on macOS arm64 UnRAR 7.23 lists `CRC32` for the files of a
+  solid archive and for the last fragment of a volume set that ArcForge's
+  CLI wrote with `--encrypt-names`, the same values as RAR's `-hp` archive
+  of the same files, and `CRC32 MAC` without it; `t` passes for all. The
+  evaluation harness's `edit-rar723-encrypted-headers` case passes again.
+- Issue: #505.
+- Fork commit: [`3785f346`](https://github.com/stokaro/rars/commit/3785f346f63f777d45d5e5b0c419304372d5d016), "rar50: Write plain checksums behind encrypted headers".
 - Upstream: not offered yet.
 
 ## Retired modifications

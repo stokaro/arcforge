@@ -48,6 +48,23 @@ pub struct Password {
     pub confirm: Option<String>,
     /// Asked again after a wrong password: the field is marked.
     pub retry: bool,
+    /// A check button under the fields that keeps the password in the
+    /// keyring, and whether it starts active.
+    pub remember: Option<(String, bool)>,
+    /// For a new password: a Suggest button, which fills both fields with
+    /// suggestions ArcForge writes to standard input, and a line saying
+    /// whether the fields match.
+    pub aids: Option<Aids>,
+}
+
+/// What a new-password prompt shows besides its two fields.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Aids {
+    /// The Suggest button's label; `_` marks its mnemonic.
+    pub suggest: String,
+    /// The line while the fields agree, and while they differ.
+    pub matching: String,
+    pub differing: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -72,7 +89,8 @@ pub struct Request {
 
 pub const USAGE: &str = "usage: arcforge-alert-gtk --heading=TEXT --body=TEXT [--details=TEXT] \
 --response=ID:default|suggested|destructive:LABEL... --close=ID [--default=ID] \
-[--field=LABEL [--confirm=LABEL] [--retry=yes]] \
+[--field=LABEL [--confirm=LABEL [--suggest=LABEL --match=TEXT --mismatch=TEXT]] [--retry=yes] \
+[--remember=LABEL [--remember-checked=yes]]] \
 [--parent=x11:HEX|wayland:HANDLE] [--color-scheme=light|dark] [--dismiss-on-stdin=eof]";
 
 fn response(value: &str) -> Result<Response, String> {
@@ -147,6 +165,11 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
     let mut field = None;
     let mut confirm = None;
     let mut retry = false;
+    let mut remember = None;
+    let mut remember_checked = false;
+    let mut suggest = None;
+    let mut matching = None;
+    let mut differing = None;
     for argument in arguments {
         let Some((name, value)) = argument.split_once('=') else {
             return Err(format!("{argument}: expected --name=value"));
@@ -169,8 +192,15 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
             "--field" if !value.is_empty() => field = Some(value.to_owned()),
             "--confirm" if !value.is_empty() => confirm = Some(value.to_owned()),
             "--retry" if value == "yes" => retry = true,
-            "--field" | "--confirm" => return Err(format!("{name}=: the label is empty")),
-            "--retry" => return Err(format!("--retry={value}: use yes")),
+            "--remember" if !value.is_empty() => remember = Some(value.to_owned()),
+            "--remember-checked" if value == "yes" => remember_checked = true,
+            "--suggest" if !value.is_empty() => suggest = Some(value.to_owned()),
+            "--match" if !value.is_empty() => matching = Some(value.to_owned()),
+            "--mismatch" if !value.is_empty() => differing = Some(value.to_owned()),
+            "--field" | "--confirm" | "--remember" | "--suggest" | "--match" | "--mismatch" => {
+                return Err(format!("{name}=: the label is empty"));
+            }
+            "--retry" | "--remember-checked" => return Err(format!("{name}={value}: use yes")),
             "--color-scheme" => {
                 color_scheme = match value {
                     "light" => ColorScheme::Light,
@@ -200,14 +230,41 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
             if default.as_ref().is_none_or(|default| *default == close) {
                 return Err("--field needs a --default other than --close".into());
             }
+            if remember_checked && remember.is_none() {
+                return Err("--remember-checked needs --remember".into());
+            }
+            let aids = match (suggest, matching, differing) {
+                (None, None, None) => None,
+                (Some(suggest), Some(matching), Some(differing)) if confirm.is_some() => {
+                    Some(Aids {
+                        suggest,
+                        matching,
+                        differing,
+                    })
+                }
+                _ => {
+                    return Err(
+                        "--suggest, --match and --mismatch go together with --confirm".into(),
+                    );
+                }
+            };
             Some(Password {
                 field,
                 confirm,
                 retry,
+                remember: remember.map(|label| (label, remember_checked)),
+                aids,
             })
         }
-        None if confirm.is_some() || retry => {
-            return Err("--confirm and --retry need --field".into());
+        None if confirm.is_some()
+            || retry
+            || remember.is_some()
+            || remember_checked
+            || suggest.is_some()
+            || matching.is_some()
+            || differing.is_some() =>
+        {
+            return Err("--confirm, --retry, --remember and --suggest need --field".into());
         }
         None => None,
     };
@@ -311,6 +368,8 @@ mod tests {
                 field: "Password".into(),
                 confirm: None,
                 retry: false,
+                remember: None,
+                aids: None,
             })
         );
         list.extend(["--confirm=Confirm Password", "--retry=yes"]);
@@ -321,6 +380,28 @@ mod tests {
                 field: "Password".into(),
                 confirm: Some("Confirm Password".into()),
                 retry: true,
+                remember: None,
+                aids: None,
+            })
+        );
+        list.extend([
+            "--remember=_Remember password in the keyring",
+            "--remember-checked=yes",
+            "--suggest=_Suggest",
+            "--match=The passwords match.",
+            "--mismatch=The passwords do not match.",
+        ]);
+        let request = parse(arguments(&list)).unwrap().password.unwrap();
+        assert_eq!(
+            request.remember,
+            Some(("_Remember password in the keyring".into(), true))
+        );
+        assert_eq!(
+            request.aids,
+            Some(Aids {
+                suggest: "_Suggest".into(),
+                matching: "The passwords match.".into(),
+                differing: "The passwords do not match.".into(),
             })
         );
         for (extra, reason) in [
@@ -329,6 +410,25 @@ mod tests {
             (vec!["--field="], "label is empty"),
             (vec!["--field=Password", "--confirm="], "label is empty"),
             (vec!["--field=Password", "--retry=1"], "use yes"),
+            (vec!["--remember=Remember"], "need --field"),
+            (
+                vec!["--field=Password", "--remember-checked=yes"],
+                "needs --remember",
+            ),
+            (vec!["--field=Password", "--remember="], "label is empty"),
+            (
+                vec![
+                    "--field=Password",
+                    "--suggest=_Suggest",
+                    "--match=a",
+                    "--mismatch=b",
+                ],
+                "with --confirm",
+            ),
+            (
+                vec!["--field=Password", "--confirm=Again", "--suggest=_Suggest"],
+                "go together",
+            ),
             (
                 vec!["--field=Password", "--default=cancel"],
                 "other than --close",

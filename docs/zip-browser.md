@@ -141,7 +141,7 @@ Releasing compares the copy with its record. An unchanged copy whose archive sti
 
 At startup ArcForge looks for sessions of the same user that ended without cleaning up, within fixed bounds: 64 sessions, 4096 entries per folder, 256 copies per session, 1 GiB hashed and 10 seconds. It never touches a running session (its lock is held), a folder or marker of another user, a name that is not an ArcForge session, or a link or reparse point, and it deletes only through folder handles opened inside the recovery root. Copies that are unchanged and still in their archive are removed without asking. Changed copies, and the only copy of an archive that is gone, are offered: **Do you want to recover 2 files from a session that ended unexpectedly?** lists each archive with its ordinary files by name and its decrypted files by count. **Recover…** moves them to a folder you choose without replacing anything there; **Discard** deletes them; **Cancel** asks again at the next start. Private folders other parts of ArcForge keep in a session, such as the spool copies of archives opened inside other archives, the copy of a large ZIP directory and a large TAR index, are only offered for deletion, and so are spool folders that earlier builds left beside the recovery root once they have been unchanged for a day. A session that holds nothing but such private folders, as a killed CLI run leaves, is also removed without asking by the next ArcForge process, CLI or desktop, that stages an extraction in a session folder of its own; a session with any copy that might be worth keeping is left for this offer. A failure to remove something is reported with the folder where it stays.
 
-A save stages its new archive beside the target, not in the recovery root (see [Staged editing](#staged-editing-save-and-save-as)), so no scan can remove the only good copy of an archive.
+A save stages its new archive beside the target, not in the recovery root (see [Staged editing](#staged-editing-save-and-save-as)), and records the stage in its session (#39). If ArcForge stops during a save, the archive on disk is either as it was or the new one, fully written and checked, and the next start looks at the stage. One that was never checked is partial output and is deleted with the session; the leftover names of a save that finished go the same way. A checked archive that is not in place, because the save stopped before giving it its name or could not give it, is offered: **Do you want to recover an archive that ArcForge did not finish saving?** names the archive, its folder, and whether the archive there is unchanged on disk, and offers **Recover…**, which moves the new archive (each volume of a set) to a folder you choose without replacing anything there, **Discard**, which deletes it, and **Cancel**. When the session also left copies, one alert lists both. A save that could not publish its checked archive keeps it for this offer even when ArcForge then quits normally. ArcForge never finishes such a save itself and never deletes the archive a save would have replaced, so no cleanup removes the only good copy of an archive.
 
 ArcForge keeps archives inside the recovery root out of its recent archives, and it keeps no thumbnails on disk. The system and the other app may still record a decrypted copy: macOS Quick Look and the Recent Items list, the app's own recent documents, Windows Recent Items and jump lists, and Linux `recently-used.xbel`. The copy keeps its entry's name inside the private folder so the app can recognize its type. On Linux `/tmp` may be a tmpfs that a restart clears, and recovery then finds nothing. On Windows an elevated ArcForge creates folders owned by the Administrators group; the owner check accepts the user or the process's default owner, so an unelevated session leaves those folders alone. Another process of the same user can still race the path-based steps, as with extraction.
 
@@ -225,12 +225,68 @@ password runs on the archive worker and waits for the job before it, so the
 prompt never cancels another job; while the prompt is open the window keeps
 running.
 
-The password is kept for the open document only. It is used for every
-encrypted entry of the same archive, tried once per entry, and nothing else
-is tried. ArcForge never stores it, writes it to a log, a report, a preset
-or job history, or passes it on a command line; Revert to Saved reopens the
-file with it. Closing the document drops it, and the buffers that held it are
-cleared.
+The password is kept for the open document only, unless you choose to
+remember it (see below). It is used for every encrypted entry of the same
+archive, tried once per entry, and nothing else is tried. ArcForge never
+writes it to a file of its own, a log, a report, a preset or job history,
+or passes it on a command line; Revert to Saved reopens the file with it.
+Closing the document drops it, and the buffers that held it are cleared.
+
+#### Remembered passwords
+
+Where the system has a credential store, the prompt has a check box to
+remember the password there ([#49](https://github.com/stokaro/arcforge/issues/49)):
+**Remember this password in my keychain** on macOS (the login keychain),
+**Remember in Credential Manager** on Windows, and **Remember password in
+the keyring** on Linux, through a freedesktop Secret Service such as GNOME
+Keyring, KWallet or KeePassXC; under Plasma the KDE password dialog shows
+its own **Remember password** box. kdialog and zenity, the last fallbacks,
+cannot show one. It starts unchecked. A password is stored
+only after the archive accepted it: its check value, or a read that
+decrypted and checked an entry. The status line then adds “Password
+remembered in the keychain”.
+
+The next time an archive needs its password, ArcForge looks in the store
+first, once, and tries what it finds once; the status line says “Used the
+password remembered in the keychain.” If the archive refuses it, the item
+is deleted from the store and the prompt says that the remembered password
+does not open the archive, with the check box checked, so the password you
+type replaces it. Asking again never looks in the store again. Every store
+call runs on a thread of its own, so the window keeps running while the
+store answers or shows its own unlock prompt (the keychain's password or
+Touch ID prompt, Windows' logon-protected vault needs none, the keyring's
+unlock dialog).
+
+A store that is locked and not unlocked does not stop the archive: the
+prompt says the store is locked, still offers to remember, and if that
+fails too, the window says the password was not remembered and is kept only
+while the archive is open. A store that cannot be used, such as a Linux
+session without a Secret Service or a Windows service account without a
+logon session, gives the prompt no check box and keeps the password for the
+session. No store is installed on other systems.
+
+**Forget Remembered Password** (File menu) deletes the open archive's item;
+the open document keeps its password until it closes. **Forget All
+Remembered Passwords…** asks first, in a native alert, and deletes every
+password ArcForge remembered, including those of archives that were moved
+or renamed since. Both appear only where a store is installed. ArcForge's
+items can also be seen and deleted in Keychain Access, Credential Manager or
+Seahorse: each is named “ArcForge archive password” and names no file (see
+the [store schema](architecture.md#remembered-passwords)).
+
+New Archive's password prompt for a RAR archive has **Suggest Password**
+(**Suggest** on Windows and in the GTK dialog), which fills both fields with
+six random words from the EFF large word list joined by hyphens, about 77
+bits ([passphrase suggestions](reference/passphrase-words.md)); a way to
+show what the fields hold (**Show Password** on macOS, **Show password** on
+Windows, the fields' own icons in the GTK dialog); and a line that says
+whether the two fields match. OK stays disabled while they differ. Under
+Plasma, KDE's new-password dialog has its own match line and strength meter
+and no Suggest button. The prompt also offers to remember the password,
+which is stored once the new archive is written and verified.
+
+The CLI does not use the store: it reads a password only when a command asks
+for one, as described below.
 
 Open in Default App and Open With hand another app a decrypted copy. That
 copy is removed when the document closes, when another archive opens in the
@@ -374,6 +430,10 @@ arcforge-cli update archive.zip ~/Sites/site --to site --mode sync --in-place
 arcforge-cli comment archive.zip --text "Release 2.1" --output commented.zip --json
 arcforge-cli comment archive.zip --text-file notes.txt --in-place
 arcforge-cli comment archive.zip --clear --output plain.zip
+arcforge-cli create Photos --output Photos.rar --format rar --volume-size 700m --recovery-record 3% --recovery-volumes 10%
+arcforge-cli check-volumes Photos.part01.rar --json
+arcforge-cli rebuild-volumes Photos.part01.rar --output rebuilt
+arcforge-cli repair damaged.rar --output repaired.rar --json
 arcforge-cli list legacy.zip --filename-encoding cp866
 arcforge-cli list broken.zip --filename-encoding windows-1251 --filename-encoding-mode force
 arcforge-cli preview archive.zip --entry 0 --max-bytes 1048576
@@ -674,8 +734,9 @@ Each entry keeps its modification time and Unix permission bits, and the
 archive records Unix as the system that made it. RAR 5 keeps the time to the
 nanosecond; RAR 4 keeps local time in 2-second steps from 1980 to 2107 and
 leaves out a time outside that range. Ownership, other times and extended
-attributes are not stored. Recovery records are not offered. A password is
-offered for RAR only; see
+attributes are not stored. A recovery record and recovery volumes are
+offered for RAR only; see [RAR recovery data](#rar-recovery-data). A
+password is offered for RAR only; see
 [encrypted RAR archives](#encrypted-rar-archives).
 
 <a id="rar-volume-sets"></a>
@@ -700,9 +761,10 @@ short. The volume that fails is named. Files split across
 volumes, encrypted and solid sets preview, test and extract. Info lists the
 volumes with their sizes, the size of all of them and the volume that was
 opened; a file's Info says which volume or volumes hold it. A set inside
-another archive is not opened, and recovery volumes (`.rev`) are not used to
-rebuild a missing volume. A recovery volume opened on its own is refused as
-one (exit code 7): a RAR 5 one by its signature, a RAR 3 one by its trailer
+another archive is not opened. A missing or damaged volume can be rebuilt
+from the set's recovery volumes (`.rev`); see
+[RAR recovery data](#rar-recovery-data). A recovery volume opened on its own
+is refused as one (exit code 7): a RAR 5 one by its signature, a RAR 3 one by its trailer
 or old-style name `name_V_R_F.rev` when a volume of its set is beside it.
 Many other files are named `.rev`, so a RAR 3 recovery volume alone, like
 them, is not an archive (exit code 6). At most 32 volumes are held open at once; the
@@ -729,6 +791,78 @@ sets are not written encrypted, since rars writes no such set: the review
 says so as soon as RAR 4, volumes and a password are all chosen, the check
 before the destination panel refuses them, and the CLI refuses
 `--format rar4 --volume-size` with a password before asking for it.
+
+<a id="rar-recovery-data"></a>
+#### RAR recovery data: recovery records, repair and recovery volumes
+
+A recovery record is extra data inside a RAR archive from which damage of up
+to about its size is repaired; recovery volumes are files beside a volume
+set, `name.part01.rev` and on (RAR 3 and 4: `name01.rev`, or
+`name_V_R_F.rev` from RAR 3.0), each of which rebuilds one missing or
+damaged volume. ArcForge writes both, repairs from a record and rebuilds
+from recovery volumes, as RAR's `-rr`, `-rv`, `r` and `rc` do.
+
+**Recovery…** in the New Archive review of a RAR archive, or
+`create --recovery-record PERCENT`, adds a recovery record of 1% to 100% of
+the archive (the review offers 3%, RAR's default, 5% and 10%). Each volume of
+a RAR 5 set gets its own record; a RAR 4 set gets none, as rars writes no
+record into one, and the review and the CLI say so. For a RAR 5 volume set
+the review then asks for recovery volumes, and `--recovery-volumes COUNT`
+or `--recovery-volumes PERCENT%` gives them: a percent counts the data
+volumes, rounded up, as RAR counts it, so 10% of 20 volumes is 2. They are
+written from the staged set after it is checked, read back, and published
+with it under the same rules: no file is replaced, and a failure or Cancel
+leaves no volume and no recovery volume. Changing to one file or to RAR 4
+after choosing recovery volumes drops them, and the review says why.
+ArcForge writes the header flags RAR writes, so RAR 7.23 repairs ArcForge's
+archives from their records byte for byte and rebuilds their volumes from
+ArcForge's recovery volumes, and ArcForge does the same with RAR's.
+
+**Repair Archive…** in the File menu, **Repair…** in the alert for a damaged
+RAR archive, or `arcforge-cli repair RAR --output FILE`, writes a repaired
+copy of a RAR 2.0 to 7 archive or volume into a new file the user chooses,
+and checks it: repaired again, its record must find nothing left to repair.
+An archive whose headers are damaged so that it does not open is repaired
+from the RAR 5 record found in its bytes. Damage the record does not cover,
+such as the main header of a RAR 2.0 to 4 archive, which RAR cannot repair
+either, is refused with the reason, as is an archive without a record. A
+password reads an archive whose headers are encrypted (`--ask-password`,
+`--password-stdin`). The File menu item is available only for an open
+archive whose main header says it has a record, and Rebuild Volumes… only
+for a volume of a set; an archive with neither does not offer Repair as an
+operation, and says why.
+
+**Rebuild Volumes…** in the File menu, in the alert for a set with a missing
+volume when recovery volumes of the set are beside it, and in the alert for
+a recovery volume, first checks the set and shows which volumes are missing
+or damaged and how many recovery volumes can be used. `arcforge-cli
+check-volumes VOLUME` prints the same check and exits 10 when a volume is
+missing or damaged; `arcforge-cli rebuild-volumes VOLUME [--output DIR]`
+rebuilds them. A set can be named by any of its volumes or recovery
+volumes. Each recovery volume rebuilds one volume, so more missing or
+damaged volumes than usable recovery volumes cannot be rebuilt, and the
+check says so. Missing volumes are rebuilt into the set's folder under their
+names. A damaged volume is still there and no file is replaced, so it is
+rebuilt into another folder (`--output DIR`); move it over the damaged one
+yourself. Every rebuilt volume is written into a private stage, checked
+against what the recovery volumes record of it (in a RAR 5 set its length
+and CRC32, in a RAR 3 or 4 set the CRC32 its end block records), and only
+then given its name; a failure or Cancel leaves nothing.
+
+Repairing and rebuilding change no file they read. They read and write a
+stripe at a time, so neither holds an archive or a volume whole, with two
+exceptions in the repair: an archive that does not open, repaired from the
+RAR 5 record found in its bytes, and a RAR 5 archive that ends at its
+recovery record (its end-of-archive header lost). rars reads those whole
+and holds the repaired copy too, so they need about twice the archive's
+size in memory. Neither operation has a size or time limit: they show their progress, stop when
+cancelled, and stop while the destination's volume still has its
+free-space reserve. With `--json`, `check-volumes` gives the `check` with
+each volume's `condition` (`intact`, `missing` or `damaged`) and each
+recovery volume's `usable` and `problem`, `rebuild-volumes` the volumes
+`written`, and `repair` what it repaired (`data_repaired`,
+`recovery_record_rebuilt`, `end_record_rebuilt`), with paths as
+`display_path` and `native_path`.
 
 A numbered byte split (`name.zip.001`, `name.7z.001`, `name.001`), as file
 splitters and 7-Zip's volumes write it, opens from any part as the archive
@@ -1280,11 +1414,30 @@ archives made by RAR 6.24 with its macOS and Linux modules extracted
 themselves after a Delete or a Rename in place, and ones made with
 WinRAR 6.24's module passed `unrar t` (they were not run on Windows).
 
-Editing is turned off, with the reason in Info, for an encrypted archive or
-one with an encrypted comment, because ArcForge does not write an encrypted
-RAR archive again yet ([#49](https://github.com/stokaro/arcforge/issues/49),
-and [#402](https://github.com/stokaro/arcforge/issues/402) for encrypted
-headers with quick-open data), an archive whose comment is damaged or larger
+A RAR 5 archive whose headers are encrypted is edited with the password
+that opened it ([#402](https://github.com/stokaro/arcforge/issues/402)).
+rars writes everything behind the headers again under that password: the
+headers, the files it packs again, the comment and the quick-open record,
+which it writes anew when the source has one, as RAR does with `-hp -qo+`.
+The files a non-solid archive keeps keep their packed data and their keys.
+A file packed again gets a key of its own, and its checksums stay plain, as
+RAR writes them behind encrypted headers
+([#505](https://github.com/stokaro/arcforge/issues/505)); the save compares
+them with the source's. Where the source's checksums are MACs, as rars wrote
+them before, the save checks the decoded data against them instead.
+In a solid archive, a file the source checks by a BLAKE2sp MAC alone turns
+editing off, because ArcForge cannot check it once it is packed again.
+Behind encrypted headers UnRAR 7.23 takes headers from the quick-open record
+only when a file comes right after the main header. rars therefore writes its
+producer record after the files there; an archive comment stays in front of
+them, where RAR writes it, so UnRAR does not use the record of an archive with
+a comment, RAR's own included.
+
+Editing is turned off, with the reason in Info, for any other encrypted
+archive: one whose files or comment are encrypted behind readable headers,
+or a RAR 1.5 to 4 archive with encrypted headers, because ArcForge does not
+write those again yet ([#49](https://github.com/stokaro/arcforge/issues/49)).
+It is also off for an archive whose comment is damaged or larger
 than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a
 RAR 1.3 archive, which records no CRC32 to check the output against, a
 solid archive with files packed with RAR 7 compression, which a save would

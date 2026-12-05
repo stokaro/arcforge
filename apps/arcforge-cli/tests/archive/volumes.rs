@@ -6,7 +6,7 @@ use super::*;
 
 /// The paths a report lists, from their native bytes; each display path
 /// names the same file as text.
-fn native_paths(records: &Value) -> Vec<PathBuf> {
+pub(super) fn native_paths(records: &Value) -> Vec<PathBuf> {
     records
         .as_array()
         .unwrap_or_else(|| panic!("a list of paths: {records}"))

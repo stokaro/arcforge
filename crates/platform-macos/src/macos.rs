@@ -351,6 +351,10 @@ enum Action {
     OpenSelectedFolder,
     GoToEnclosingFolder,
     OpenAs,
+    ForgetPassword,
+    ForgetAllPasswords,
+    RepairArchive,
+    RebuildVolumes,
 }
 
 impl Action {
@@ -434,6 +438,10 @@ impl Action {
             75 => Self::OpenSelectedFolder,
             76 => Self::GoToEnclosingFolder,
             77 => Self::OpenAs,
+            78 => Self::ForgetPassword,
+            79 => Self::ForgetAllPasswords,
+            80 => Self::RepairArchive,
+            81 => Self::RebuildVolumes,
             _ => return None,
         })
     }
@@ -448,6 +456,8 @@ impl Action {
             Self::ExtractAll => state.can_extract_all,
             Self::ExtractSelected => state.can_extract_selected,
             Self::Test => state.can_test,
+            Self::RepairArchive => state.can_repair,
+            Self::RebuildVolumes => state.can_rebuild_volumes,
             Self::Delete => state.can_delete,
             Self::Rename => state.can_rename,
             Self::NewFolder => state.can_new_folder,
@@ -466,6 +476,8 @@ impl Action {
             Self::SaveAs => state.can_save_as,
             Self::Reopen => state.can_reopen,
             Self::OpenAs => state.can_open_as,
+            Self::ForgetPassword => state.can_forget_password,
+            Self::ForgetAllPasswords => state.can_forget_all_passwords,
             Self::FilenameEncoding => state.can_filename_encoding,
             Self::PortableCleanup => state.can_cleanup,
             Self::ConvertFilenamesToUtf8 => state.can_convert_filenames,
@@ -547,6 +559,8 @@ impl Action {
             Self::SaveAs => Command::SaveAs,
             Self::Reopen => Command::ReopenArchive,
             Self::OpenAs => Command::OpenAs,
+            Self::ForgetPassword => Command::ForgetRememberedPassword,
+            Self::ForgetAllPasswords => Command::ForgetAllRememberedPasswords,
             Self::FilenameEncoding => Command::FilenameEncoding,
             Self::ConvertFilenamesToUtf8 => Command::ConvertFilenamesToUtf8,
             Self::ExportArchiveCsv => Command::ExportArchiveCsv,
@@ -559,6 +573,8 @@ impl Action {
             Self::ExtractAll => Command::ExtractAll,
             Self::ExtractSelected => Command::ExtractSelected,
             Self::Test => Command::TestArchive,
+            Self::RepairArchive => Command::RepairArchive,
+            Self::RebuildVolumes => Command::RebuildVolumes,
             Self::Preview => Command::PreviewSelected,
             Self::Outline => Command::ViewOutline,
             Self::Flat => Command::ViewFlat,
@@ -1634,7 +1650,24 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     }
     add_submenu(&file, "Export Listing", &listing, mtm);
     target.add_menu_item(&file, "Test Archive", "", Action::Test);
+    target.add_menu_item(&file, "Repair Archive…", "", Action::RepairArchive);
+    target.add_menu_item(&file, "Rebuild Volumes…", "", Action::RebuildVolumes);
     target.add_menu_item(&file, "Portable Cleanup…", "", Action::PortableCleanup);
+    file.addItem(&NSMenuItem::separatorItem(mtm));
+    // Passwords remembered in the login keychain (#49). Disabled, as
+    // capabilities are, when the shell installed no keychain store.
+    target.add_menu_item(
+        &file,
+        "Forget Remembered Password",
+        "",
+        Action::ForgetPassword,
+    );
+    target.add_menu_item(
+        &file,
+        "Forget All Remembered Passwords…",
+        "",
+        Action::ForgetAllPasswords,
+    );
     file.addItem(&NSMenuItem::separatorItem(mtm));
     let encoding = target.add_menu_item(&file, "Filename Encoding…", "e", Action::FilenameEncoding);
     encoding

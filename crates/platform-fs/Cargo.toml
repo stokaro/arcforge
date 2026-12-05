@@ -1,6 +1,6 @@
 [package]
 name = "arcforge-platform-fs"
-description = "Handle-relative native filesystem operations for ArcForge"
+description = "Handle-relative native filesystem operations and the credential store for ArcForge"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,17 @@ license.workspace = true
 repository.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_SystemServices", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_SystemServices", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Threading"] }
+
+# The login keychain's items, through CoreFoundation types.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFArray", "CFBase", "CFData", "CFDictionary", "CFNumber", "CFString"] }
+
+# The Secret Service over the session bus, as the Settings portal is read.
+[target.'cfg(target_os = "linux")'.dependencies]
+async-io.workspace = true
+futures-lite.workspace = true
+zbus.workspace = true
 
 [lints.rust]
 unsafe_code = "deny"

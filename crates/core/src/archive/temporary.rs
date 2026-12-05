@@ -20,6 +20,8 @@
 //!     work-<n>/                a private folder of another component,
 //!       work.json              such as a spool; its purpose and whether
 //!                              it may hold decrypted data
+//!     save-<n>.json            a save in progress: the archive it writes
+//!                              and its stage folder beside that archive
 //! ```
 //!
 //! A session is active while its lock is held. The system releases the lock
@@ -36,10 +38,15 @@
 //! and never the entry's name. The payload itself keeps the entry's name,
 //! so the other application can recognize its type; it is inside the
 //! private root and is never listed by name in a recovery prompt.
+//!
+//! A save stages its archive beside the archive it writes, on the same
+//! volume, so the stage is outside the root; its record in the session
+//! folder lets the scan find it (see the `save` module).
 
 mod copy;
 mod folder;
 mod private;
+mod save;
 mod scan;
 mod session;
 #[cfg(test)]
@@ -49,6 +56,10 @@ pub use copy::{
     CopyOrigin, CopyState, Released, RemoveFailure, Sensitivity, TemporaryCopy, Unkept, Unremoved,
 };
 pub use folder::{PrivateFolder, end_process_session, process_session};
+pub(in crate::archive) use save::journal_session;
+pub use save::{FoundSave, SaveJournal};
+#[cfg(test)]
+pub(in crate::archive) use save::{crash, journal_into};
 pub use scan::{
     AbandonedSession, FoundCopy, FoundState, Recovered, RecoveryScan, ScanLimits, StaleSpools,
 };

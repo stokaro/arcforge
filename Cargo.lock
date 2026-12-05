@@ -283,6 +283,7 @@ dependencies = [
  "gtk4",
  "libadwaita",
  "x11rb",
+ "zeroize",
 ]
 
 [[package]]
@@ -338,7 +339,11 @@ dependencies = [
 name = "arcforge-platform-fs"
 version = "0.1.0-dev"
 dependencies = [
+ "async-io",
+ "futures-lite",
+ "objc2-core-foundation",
  "windows-sys 0.61.2",
+ "zbus",
 ]
 
 [[package]]
@@ -3831,7 +3836,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 [[package]]
 name = "rars"
 version = "0.13.2+arcforge"
-source = "git+https://github.com/stokaro/rars?rev=80900b85214d31ae91f9d047056f7f2c605f9a36#80900b85214d31ae91f9d047056f7f2c605f9a36"
+source = "git+https://github.com/stokaro/rars?rev=c7674ee3ed4153faa9738c267836738277c67ab0#c7674ee3ed4153faa9738c267836738277c67ab0"
 dependencies = [
  "aes",
  "aho-corasick",

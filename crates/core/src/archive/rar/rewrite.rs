@@ -69,9 +69,10 @@ use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
 use super::super::source::ReadMeter;
 use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
-    ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
-    EntryId, FilenameChoice, FilenamePolicy, MAX_ARCHIVE_COMMENT_BYTES, Publication, ReviewRewrite,
-    RewriteCommentChange, RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
+    ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, ArchivePassword,
+    CancellationToken, EditReport, EntryId, FilenameChoice, FilenamePolicy,
+    MAX_ARCHIVE_COMMENT_BYTES, Publication, ReviewRewrite, RewriteCommentChange,
+    RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
 };
 use super::{
     ArchiveFacts, COMMENT_DICTIONARY_LIMIT, COMMENT_LIMIT, CommentRead, DICTIONARY_LIMIT,
@@ -122,11 +123,41 @@ pub(super) fn editing_blocker(
     facts: &ArchiveFacts,
     comment: CommentRead,
 ) -> Option<String> {
-    if facts.encrypted_members > 0 || facts.headers_encrypted || comment == CommentRead::Encrypted {
+    // Behind encrypted RAR 5 headers everything is encrypted with the
+    // password that opened them, and a save writes it all again with it
+    // (#402). Encrypted files or an encrypted comment behind readable
+    // headers, and RAR 1.5 to 4 header encryption, stay as they are (#49).
+    let rar5_headers = facts.headers_encrypted && matches!(archive, Archive::Rar50Plus(_));
+    if !rar5_headers
+        && (facts.encrypted_members > 0
+            || facts.headers_encrypted
+            || comment == CommentRead::Encrypted)
+    {
         return Some(
-            "the archive is encrypted, and ArcForge does not write encrypted RAR archives again yet (#49)"
+            "the archive is encrypted, and ArcForge writes encrypted RAR archives again only when they are RAR 5 archives with encrypted headers (#49)"
                 .into(),
         );
+    }
+    // A file of a solid archive is packed again under a new key, which
+    // changes the MACs of its checksums. ArcForge checks its CRC32 against
+    // the source's MAC; it has no BLAKE2sp of its own to check a BLAKE2sp
+    // MAC with.
+    if facts.solid
+        && let Some(member) =
+            members
+                .iter()
+                .zip(archive.member_refs())
+                .find_map(|(member, file)| {
+                    (member_kind(member) == MemberKind::File
+                        && member_crc32(member).is_none()
+                        && checksum_mac_key(file).is_some())
+                    .then_some(member)
+                })
+    {
+        return Some(format!(
+            "{} is encrypted and checked by a BLAKE2sp MAC alone, which ArcForge cannot check once the solid archive is packed again",
+            String::from_utf8_lossy(&member.meta.name)
+        ));
     }
     if comment == CommentRead::Unreadable {
         return Some("the archive comment cannot be read, so a save would lose it".into());
@@ -206,7 +237,69 @@ fn member_blake2(member: &ArchiveMember) -> Option<[u8; 32]> {
     }
 }
 
+/// The salt and iteration count of the key a RAR 5 file's checksums are
+/// MACs under, when they are.
+fn checksum_mac_key(file: ArchiveMemberRef<'_>) -> Option<([u8; 16], u8)> {
+    match file {
+        ArchiveMemberRef::Rar50Plus(file) => file
+            .encryption
+            .as_ref()
+            .filter(|encryption| encryption.flags & 0x0002 != 0)
+            .map(|encryption| (encryption.salt, encryption.kdf_count)),
+        _ => None,
+    }
+}
+
+/// The keys `password` gives with the salt and iteration count `key`,
+/// derived once for each pair.
+fn derived_key(
+    known: &mut Vec<(([u8; 16], u8), rars::crypto::rar50::Rar50Keys)>,
+    password: &ArchivePassword,
+    key: ([u8; 16], u8),
+    cancel: &CancellationToken,
+) -> Result<rars::crypto::rar50::Rar50Keys, ArchiveError> {
+    if let Some((_, keys)) = known.iter().find(|(known, _)| *known == key) {
+        return Ok(keys.clone());
+    }
+    cancel.check()?;
+    let keys = rars::crypto::rar50::Rar50Keys::derive(password.expose(), key.0, key.1)
+        .map_err(|error| ArchiveError::InvalidArchive(error.to_string()))?;
+    known.push((key, keys.clone()));
+    Ok(keys)
+}
+
+/// `options` reading with `password`.
+fn with_password<'a>(
+    mut options: ArchiveReadOptions<'a>,
+    password: Option<&'a ArchivePassword>,
+) -> ArchiveReadOptions<'a> {
+    options.password = password.map(ArchivePassword::expose);
+    options
+}
+
+/// Whether the archive comment's data is encrypted.
+fn comment_data_encrypted(archive: &Archive) -> bool {
+    let Archive::Rar50Plus(archive) = archive else {
+        return false;
+    };
+    archive
+        .blocks
+        .iter()
+        .take_while(|block| !matches!(block, rars::rar50::Block::File(_)))
+        .any(|block| {
+            matches!(block, rars::rar50::Block::Service(service)
+                if service.name == b"CMT" && service.encrypted)
+        })
+}
+
 impl RarSession {
+    /// The password a save reads the source with and writes the archive
+    /// with: the one that opened the encrypted headers of a RAR 5 archive.
+    /// Editing is off for every other encrypted archive.
+    fn save_password(&self) -> Option<ArchivePassword> {
+        self.password().filter(|_| self.facts.headers_encrypted)
+    }
+
     fn check_editable(&self) -> Result<(), ArchiveError> {
         match &self.edit_blocker {
             Some(reason) => Err(ArchiveError::Unsupported(format!(
@@ -317,6 +410,10 @@ struct Expected {
     modified: Option<StoredTimestamp>,
     crc32: Option<u32>,
     blake2: Option<[u8; 32]>,
+    /// The key the source's checksums of a file packed again are MACs
+    /// under. The written file gets a key of its own, so its decoded CRC32
+    /// is compared as a MAC under this one.
+    mac: Option<rars::crypto::rar50::Rar50Keys>,
     renamed: bool,
     /// How the file is packed, when the writer copies its packed data from
     /// the source rather than packing it again.
@@ -462,16 +559,18 @@ impl Plan {
         };
 
         let token = ReadCancellation::from_flag(cancel.shared_flag());
+        let password = session.save_password();
         // The builder decodes every file comment into memory; check them with
         // the archive comment's limit first.
         session
             .archive
-            .member_comments_with_options(
+            .member_comments_with_options(with_password(
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     .with_max_member_output_bytes(COMMENT_LIMIT)
                     .with_rar50_dictionary_size_limit(COMMENT_DICTIONARY_LIMIT),
-            )
+                password.as_ref(),
+            ))
             .map_err(|error| match error.kind() {
                 rars::ErrorKind::ResourceLimit => ArchiveError::Unsupported(format!(
                     "a file comment in this archive is larger than {}, which ArcForge does not decode",
@@ -483,11 +582,12 @@ impl Plan {
         // no payload; the others are decoded and packed again.
         let (builder, mut payloads) = session
             .archive
-            .rewrite_builder_copying(
+            .rewrite_builder_copying(with_password(
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
-            )
+                password.as_ref(),
+            ))
             .map_err(|error| rewrite_error(&error))?;
         let packed_again: HashSet<usize> = payloads.iter().map(|payload| payload.index).collect();
         cancel.check()?;
@@ -504,6 +604,11 @@ impl Plan {
             .store(level == 0)
             // RAR's own trade of size for time at each level (#399).
             .compression_tuning(CompressionTuning::RarLike);
+        // RAR encrypts the comment behind encrypted headers too, so a new
+        // one must not be written in the clear.
+        if let Some(password) = &password {
+            builder = builder.archive_comment_password(Some(password.expose().to_vec()));
+        }
         match archive_comment {
             None => {}
             Some("") => builder = builder.comment(None),
@@ -551,6 +656,21 @@ impl Plan {
                 .get(&index)
                 .map_or_else(|| members[index].meta.name.clone(), |name| name.to_vec())
         };
+        // Each key is derived once; RAR uses one for a whole archive.
+        let refs: Vec<ArchiveMemberRef<'_>> = match &password {
+            Some(_) => session.archive.member_refs().collect(),
+            None => Vec::new(),
+        };
+        let mut keys: Vec<(([u8; 16], u8), rars::crypto::rar50::Rar50Keys)> = Vec::new();
+        let mut mac_key = |index: usize| -> Result<_, ArchiveError> {
+            let (Some(password), Some(key)) = (
+                &password,
+                refs.get(index).and_then(|file| checksum_mac_key(*file)),
+            ) else {
+                return Ok(None);
+            };
+            derived_key(&mut keys, password, key, cancel).map(Some)
+        };
         let mut expected = Vec::with_capacity(members.len() - removed.len());
         for (index, member) in members.iter().enumerate() {
             if removed.contains(&(index as EntryId)) {
@@ -575,6 +695,11 @@ impl Plan {
                 modified: member.meta.stored_modification_time(),
                 crc32: member_crc32(member).filter(|_| !member.meta.is_directory),
                 blake2: member_blake2(member),
+                mac: if packed_again.contains(&index) {
+                    mac_key(index)?
+                } else {
+                    None
+                },
                 renamed: new_names.contains_key(&index),
                 copied: (member_kind(member) == MemberKind::File && !packed_again.contains(&index))
                     .then(|| Packing::of(member)),
@@ -1023,6 +1148,7 @@ fn save_planned(
     staged.rewind()?;
     // The archive starts where it was written and verified, after the
     // program of a self-extracting archive.
+    let password = session.save_password();
     let open_written = |file: File, cancel: &CancellationToken| {
         RarProvider
             .open_at(
@@ -1036,7 +1162,7 @@ fn save_planned(
                 &ArchiveLimits::user_started(),
                 cancel,
                 Some(session.start),
-                None,
+                password.as_ref(),
             )
             .map_err(|error| match error {
                 ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
@@ -1056,6 +1182,9 @@ fn save_planned(
         .ok_or_else(|| ArchiveError::Unsupported("no descriptor for the written RAR".into()))?;
     let capabilities =
         ArchiveCapabilities::new(&descriptor, format).with_disabled(&opened.disabled);
+    // Checked: a crash from here on, such as while the user reviews the
+    // stage, leaves it for recovery.
+    staging.mark_verified()?;
 
     if let Some((accept, reviewed)) = review.zip(reviewed.as_mut()) {
         cancel.check()?;
@@ -1197,7 +1326,11 @@ fn recovery_record_finds_no_damage(
     cancel.check()?;
     session.check_unchanged()?;
     let token = ReadCancellation::from_flag(cancel.shared_flag());
-    let options = ArchiveReadOptions::new().with_cancellation(&token);
+    let password = session.save_password();
+    let options = with_password(
+        ArchiveReadOptions::new().with_cancellation(&token),
+        password.as_ref(),
+    );
     let mut sink = io::sink();
     let report = match &session.archive {
         Archive::Rar50Plus(archive) => archive.repair_recovery_to_with_options(&mut sink, options),
@@ -1230,13 +1363,17 @@ fn decode_copies(
         .map(|planned| planned.source)
         .collect();
     let token = ReadCancellation::from_flag(cancel.shared_flag());
+    let password = session.save_password();
     let mut next = 0;
     let mut damaged: Option<Vec<u8>> = None;
     let result = session.archive.extract_with_control_and_errors(
-        ArchiveReadOptions::new()
-            .with_cancellation(&token)
-            .with_solid_skip_budget(u64::MAX)
-            .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+        with_password(
+            ArchiveReadOptions::new()
+                .with_cancellation(&token)
+                .with_solid_skip_budget(u64::MAX)
+                .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+            password.as_ref(),
+        ),
         |_member| {
             let index = next;
             next += 1;
@@ -1381,10 +1518,14 @@ fn write(
     // system.
     let resources = WriterResources::default().with_temp_dir(directory);
     let token = ReadCancellation::from_flag(cancel.shared_flag());
-    let read = ArchiveReadOptions::new()
-        .with_cancellation(&token)
-        .with_solid_skip_budget(u64::MAX)
-        .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
+    let password = session.save_password();
+    let read = with_password(
+        ArchiveReadOptions::new()
+            .with_cancellation(&token)
+            .with_solid_skip_budget(u64::MAX)
+            .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+        password.as_ref(),
+    );
     let written = session.archive.with_rewrite_payloads(
         &[],
         payloads,
@@ -1471,12 +1612,16 @@ fn verify(
         |what: String| ArchiveError::InvalidArchive(format!("the written RAR archive {what}"));
     verify_program(session, staged, meter, cancel)?;
     let token = ReadCancellation::from_flag(cancel.shared_flag());
+    let password = session.save_password();
     // The archive must start right after the program, if there is one.
     let archive = parse_at(
         staged,
         session.start,
         &meter.counter(),
-        ArchiveReadOptions::new().with_cancellation(&token),
+        with_password(
+            ArchiveReadOptions::new().with_cancellation(&token),
+            password.as_ref(),
+        ),
         &crate::archive::OpenProgressSink::default(),
     )
     .map_err(|error| match map_error(&error, None) {
@@ -1496,16 +1641,17 @@ fn verify(
         || facts.solid != source.solid
         || facts.recovery_record != source.recovery_record
         || facts.locked
-        || facts.headers_encrypted
+        || facts.headers_encrypted != source.headers_encrypted
         || archive.sfx_offset() != 0
-        || facts.encrypted_members != 0
+        || (!source.headers_encrypted && facts.encrypted_members != 0)
     {
         return Err(mismatch(
-            "does not keep the archive's version, solid mode or recovery record".into(),
+            "does not keep the archive's version, solid mode, recovery record or header encryption"
+                .into(),
         ));
     }
     let written_comment = archive
-        .comment(None)
+        .comment(password.as_ref().map(ArchivePassword::expose))
         .map_err(|error| map_error(&error, None))?
         .map(|mut text| {
             while text.last() == Some(&0) {
@@ -1516,6 +1662,13 @@ fn verify(
     if written_comment.as_deref() != comment {
         return Err(mismatch("does not hold the planned comment".into()));
     }
+    if source.headers_encrypted && comment.is_some() && !comment_data_encrypted(&archive) {
+        return Err(mismatch(
+            "writes the comment in the clear behind encrypted headers".into(),
+        ));
+    }
+    verify_quick_open(staged, session, &archive, password.as_ref(), meter)
+        .map_err(|what| mismatch(what.into()))?;
     let source_refs: Vec<ArchiveMemberRef<'_>> = session.archive.member_refs().collect();
     let written_refs: Vec<ArchiveMemberRef<'_>> = archive.member_refs().collect();
     if source_refs.len() != session.members.len() || written_refs.len() != members.len() {
@@ -1527,6 +1680,7 @@ fn verify(
     // stage, compared once rars has finished reading the stage.
     let mut copies = Vec::new();
     let mut all_crc32 = true;
+    let mut written_keys: Vec<(([u8; 16], u8), rars::crypto::rar50::Rar50Keys)> = Vec::new();
     for ((member, planned), written) in members.iter().zip(expected).zip(&written_refs) {
         cancel.check()?;
         let name = String::from_utf8_lossy(&planned.name);
@@ -1540,10 +1694,33 @@ fn verify(
         {
             return Err(mismatch(format!("does not list {name} as planned")));
         }
-        if planned.blake2.is_some() && member_blake2(member) != planned.blake2 {
+        if source.headers_encrypted && kind == MemberKind::File && !member.meta.is_encrypted {
+            return Err(mismatch(format!("does not encrypt {name}")));
+        }
+        // A file packed again gets a key of its own. Where the source's
+        // checksums are MACs, the decoded data is compared with them below.
+        // Where they are not, they must equal the written checksums, MACed
+        // first when those are MACs: behind encrypted headers rars writes
+        // them plain, as RAR 7 does (#505), and MACs them elsewhere.
+        let own_macs = planned.mac.is_some();
+        let written_key = match (&password, checksum_mac_key(*written)) {
+            (Some(password), Some(key)) if planned.copied.is_none() && !own_macs => {
+                Some(derived_key(&mut written_keys, password, key, cancel)?)
+            }
+            _ => None,
+        };
+        let expected_blake2 = match &written_key {
+            Some(keys) => planned.blake2.map(|hash| keys.mac_hash32(hash)),
+            None => planned.blake2,
+        };
+        let expected_crc32 = match &written_key {
+            Some(keys) => planned.crc32.map(|crc32| keys.mac_crc32(crc32)),
+            None => planned.crc32,
+        };
+        if !own_macs && expected_blake2.is_some() && member_blake2(member) != expected_blake2 {
             return Err(mismatch(format!("does not keep the BLAKE2sp of {name}")));
         }
-        if planned.crc32.is_some() && member_crc32(member) != planned.crc32 {
+        if !own_macs && expected_crc32.is_some() && member_crc32(member) != expected_crc32 {
             // rars checked the data against its BLAKE2sp, so a CRC32 that
             // differs is the source's own.
             if planned.blake2.is_some() && member_crc32(member).is_some() {
@@ -1574,11 +1751,12 @@ fn verify(
     // nothing of it.
     let finish = |index: usize, decoded: Decoded| -> Result<(), ArchiveError> {
         let planned = &expected[index];
-        if decoded.size != planned.size
-            || planned
-                .crc32
-                .is_some_and(|crc32| crc32 != decoded.hasher.finalize())
-        {
+        let crc32 = decoded.hasher.finalize();
+        let crc32 = match &planned.mac {
+            Some(keys) => keys.mac_crc32(crc32),
+            None => crc32,
+        };
+        if decoded.size != planned.size || planned.crc32.is_some_and(|planned| planned != crc32) {
             return Err(mismatch(format!(
                 "does not decode {} to the source's data",
                 String::from_utf8_lossy(&planned.name)
@@ -1593,10 +1771,13 @@ fn verify(
     let mut checked_bytes = 0_u64;
     let mut failure: Option<ArchiveError> = None;
     let result = archive.extract_with_control_and_errors(
-        ArchiveReadOptions::new()
-            .with_cancellation(&token)
-            .with_solid_skip_budget(u64::MAX)
-            .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+        with_password(
+            ArchiveReadOptions::new()
+                .with_cancellation(&token)
+                .with_solid_skip_budget(u64::MAX)
+                .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+            password.as_ref(),
+        ),
         |member| {
             if let Some(index) = decoding.take()
                 && let Err(error) = finish(index, std::mem::take(&mut *pending.borrow_mut()))
@@ -1663,6 +1844,117 @@ fn verify(
         }
     }
     Ok(all_crc32)
+}
+
+/// Check the written quick-open record: it is there when the source had one
+/// and only then, each record repeats a header as the stage holds it, and
+/// every file header is among them. Behind encrypted headers its data is
+/// encrypted under the archive's password. Returns what is wrong. The bytes
+/// it reads go to `meter`.
+fn verify_quick_open(
+    staged: &File,
+    session: &RarSession,
+    archive: &Archive,
+    password: Option<&ArchivePassword>,
+    meter: &ReadMeter,
+) -> Result<(), &'static str> {
+    let (Archive::Rar50Plus(source), Archive::Rar50Plus(written)) = (&session.archive, archive)
+    else {
+        return Ok(());
+    };
+    let had = source.services().any(|service| service.name == b"QO");
+    let service = match written.services().find(|service| service.name == b"QO") {
+        None if had => return Err("does not keep the quick-open record"),
+        None => return Ok(()),
+        Some(_) if !had => return Err("has a quick-open record its source does not"),
+        Some(service) => service,
+    };
+    let unreadable = "has a quick-open record that cannot be read";
+    let mut stage = staged.try_clone().map_err(|_| unreadable)?;
+    let mut read = |offset: usize, length: usize| -> Result<Vec<u8>, &'static str> {
+        let at = u64::try_from(offset)
+            .ok()
+            .and_then(|offset| session.start.checked_add(offset))
+            .ok_or(unreadable)?;
+        let mut bytes = vec![0; length];
+        stage.seek(SeekFrom::Start(at)).map_err(|_| unreadable)?;
+        stage.read_exact(&mut bytes).map_err(|_| unreadable)?;
+        meter.add(length as u64);
+        Ok(bytes)
+    };
+    let range = &service.block.data_range;
+    let mut data = read(range.start, range.end.saturating_sub(range.start))?;
+    if service.encrypted {
+        let (Some(encryption), Some(password)) = (&service.encryption, password) else {
+            return Err(unreadable);
+        };
+        let keys = rars::crypto::rar50::Rar50Keys::derive(
+            password.expose(),
+            encryption.salt,
+            encryption.kdf_count,
+        )
+        .map_err(|_| unreadable)?;
+        rars::crypto::rar50::Rar50Cipher::new(keys.key, encryption.iv)
+            .decrypt_in_place(&mut data)
+            .map_err(|_| unreadable)?;
+    } else if password.is_some() {
+        return Err("writes the quick-open record in the clear behind encrypted headers");
+    }
+    let vint = |at: &mut usize| -> Result<usize, &'static str> {
+        let mut value = 0_u64;
+        for shift in (0..64).step_by(7) {
+            let byte = *data.get(*at).ok_or(unreadable)?;
+            *at += 1;
+            value |= u64::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                return usize::try_from(value).map_err(|_| unreadable);
+            }
+        }
+        Err(unreadable)
+    };
+    let mut repeated = BTreeMap::new();
+    let mut next = 0;
+    // Encrypted data ends with zeros up to the cipher block.
+    while data[next..].iter().any(|&byte| byte != 0) {
+        let crc = data
+            .get(next..next + 4)
+            .and_then(|bytes| bytes.try_into().ok())
+            .map(u32::from_le_bytes)
+            .ok_or(unreadable)?;
+        let mut at = next + 4;
+        let end = vint(&mut at)?.checked_add(at).ok_or(unreadable)?;
+        let body = data.get(next + 4..end).ok_or(unreadable)?;
+        if crc32fast::hash(body) != crc || vint(&mut at)? != 0 {
+            return Err(unreadable);
+        }
+        let header_at = service
+            .block
+            .offset
+            .checked_sub(vint(&mut at)?)
+            .ok_or(unreadable)?;
+        let length = vint(&mut at)?;
+        if at.checked_add(length) != Some(end) {
+            return Err(unreadable);
+        }
+        if read(header_at, length)? != data[at..end] {
+            return Err("has a quick-open record that does not repeat a header as written");
+        }
+        repeated.insert(header_at, length);
+        next = end;
+    }
+    if written.files().any(|file| {
+        repeated.get(&file.block.offset)
+            != Some(
+                &file
+                    .block
+                    .data_range
+                    .start
+                    .saturating_sub(file.block.offset),
+            )
+    }) {
+        return Err("has a quick-open record that leaves out a file");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

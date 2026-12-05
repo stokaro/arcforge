@@ -241,6 +241,7 @@ pub(in crate::archive) fn create_zip_at(
         bytes_written,
         post_commit_warnings,
         volumes: Vec::new(),
+        recovery_volumes: Vec::new(),
     };
     let metadata_reads = limits.max_read_bytes - verifier_limits.max_read_bytes;
     let total_reads = metadata_reads + verification_reads;

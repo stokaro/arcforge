@@ -390,6 +390,7 @@ fn password_answer(output: &SecretOutput, confirm: bool) -> Result<PasswordAnswe
             Ok(PasswordAnswer::Typed {
                 password,
                 confirmation,
+                remember: false,
             })
         }
         Some(1) if FAILURES.iter().any(|failure| stderr.contains(failure)) => {
@@ -708,6 +709,8 @@ mod tests {
             cancel: "Cancel",
             appearance: Appearance::System,
             close_requested: None,
+            remember: None,
+            aids: None,
         }
     }
 
@@ -724,6 +727,7 @@ mod tests {
             PasswordAnswer::Typed {
                 password,
                 confirmation,
+                ..
             } => Some((
                 password.as_str(),
                 confirmation.as_deref().map(String::as_str),

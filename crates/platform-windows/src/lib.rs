@@ -501,7 +501,35 @@ pub struct PasswordPrompt<'a> {
     /// Polled about every 100 ms while the dialog is open; once true, the
     /// dialog closes as Cancel.
     pub close_requested: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// A check box above the buttons, such as "Remember in Credential
+    /// Manager", and whether it starts checked. The dialog adds an access
+    /// key.
+    pub remember: Option<(&'a str, bool)>,
+    /// For a new password: a "Show password" check box, a line saying
+    /// whether the two fields match, and a button that fills both with a
+    /// suggested passphrase. OK is enabled only while the fields match.
+    pub new_password: Option<NewPasswordControls<'a>>,
 }
+
+/// The controls of a new-password dialog besides its two fields.
+pub struct NewPasswordControls<'a> {
+    /// The button that fills both fields, such as "Suggest".
+    pub suggest: &'a str,
+    /// The check box that shows the fields' text: "Show password".
+    pub reveal: &'a str,
+    /// The line below the fields while they agree, and while they differ.
+    pub matching: &'a str,
+    pub differing: &'a str,
+    /// Makes a suggestion and passes its text to the function given, which
+    /// puts it in both fields; `false` when no suggestion could be made.
+    /// The caller owns and zeroes the text; the edits are scrubbed when
+    /// the dialog ends.
+    pub make_suggestion: MakeSuggestion<'a>,
+}
+
+/// Makes a suggested passphrase and hands its text to the function given;
+/// `false` when no suggestion could be made.
+pub type MakeSuggestion<'a> = Box<dyn Fn(&dyn Fn(&str)) -> bool + 'a>;
 
 /// What the user did with a [`PasswordPrompt`].
 ///
@@ -513,6 +541,8 @@ pub enum PasswordReply {
     Typed {
         password: String,
         confirmation: Option<String>,
+        /// The remember check box was shown and checked.
+        remember: bool,
     },
     /// Cancel, Escape, the close box, or a dismissal request.
     Cancel,
@@ -523,10 +553,15 @@ pub enum PasswordReply {
 impl std::fmt::Debug for PasswordReply {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Typed { confirmation, .. } => f
+            Self::Typed {
+                confirmation,
+                remember,
+                ..
+            } => f
                 .debug_struct("Typed")
                 .field("password", &"<redacted>")
                 .field("confirmation", &confirmation.as_ref().map(|_| "<redacted>"))
+                .field("remember", remember)
                 .finish(),
             Self::Cancel => f.write_str("Cancel"),
             Self::Unavailable(reason) => f.debug_tuple("Unavailable").field(reason).finish(),
@@ -571,6 +606,7 @@ mod tests {
         let reply = PasswordReply::Typed {
             password: "sentinel-reply".into(),
             confirmation: Some("sentinel-reply".into()),
+            remember: false,
         };
         let debug = format!("{reply:?}");
         // No message: a failure must not print the text either.
@@ -589,6 +625,8 @@ mod tests {
             accept: "OK",
             cancel: "Cancel",
             close_requested: None,
+            remember: None,
+            new_password: None,
         };
         assert!(matches!(
             ask_password(None, &prompt),

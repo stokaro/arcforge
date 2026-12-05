@@ -161,8 +161,11 @@ fn rar4_encrypted_headers_open_with_the_password_and_a_wrong_one_is_not_called_c
     );
     let snapshot = open_with(&path, "password").unwrap();
     assert_eq!(snapshot.entries[0].name.display, "file1.txt");
-    assert_eq!(preview(&snapshot, 0).unwrap(), b"file1\n");
+    // The headers decrypted, which does not prove the files use the same
+    // password; a file that decrypts with it does.
     assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+    assert_eq!(preview(&snapshot, 0).unwrap(), b"file1\n");
+    assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
 }
 
 #[test]
@@ -252,6 +255,61 @@ fn a_rar4_file_password_is_tried_when_read_and_a_wrong_one_names_both_causes() {
             .unwrap()
             .ends_with("AES-128")
     );
+}
+
+#[test]
+fn a_rar4_password_is_checked_once_an_encrypted_file_decrypts_with_it() {
+    // A file read whole, as a preview reads it.
+    let path = fixture("rar15_40/encrypted/rar4_password.rar");
+    let snapshot = open(&path).unwrap();
+    snapshot
+        .unlock(&password("password"), Some(0), &CancellationToken::new())
+        .unwrap();
+    assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+    assert_eq!(preview(&snapshot, 0).unwrap(), b"file1\n");
+    assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
+
+    // A file streamed, as Test, Extract and Open With stream them. An
+    // empty encrypted file decrypts nothing and proves nothing.
+    let scratch = Scratch::new();
+    let path = scratch.0.join("files.rar");
+    fs::write(
+        &path,
+        written(
+            ArchiveVersion::Rar29,
+            false,
+            &[("empty.txt", b""), ("full.txt", b"some data\n")],
+        ),
+    )
+    .unwrap();
+    let snapshot = open(&path).unwrap();
+    snapshot
+        .unlock(&password("not it"), None, &CancellationToken::new())
+        .unwrap();
+    let report = test(&snapshot);
+    assert!(report.entries[0].verdict.verified(), "{report:?}");
+    assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+    snapshot.forget_password();
+    snapshot
+        .unlock(&password(SENTINEL), None, &CancellationToken::new())
+        .unwrap();
+    let only_empty = test_archive(
+        &snapshot,
+        &BTreeSet::from([0]),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(only_empty.entries[0].verdict.verified(), "{only_empty:?}");
+    assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+    let report = test(&snapshot);
+    assert!(
+        report.entries.iter().all(|entry| entry.verdict.verified()),
+        "{report:?}"
+    );
+    assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
 }
 
 #[test]
@@ -539,6 +597,108 @@ fn new_rar5_and_rar4_archives_take_a_password_and_reopen_with_it() {
             unrar_accepts_with(&destination, "not the password"),
             Some(true),
             "{label}: unrar accepted a wrong password"
+        );
+    }
+}
+
+/// RAR 7.23 stores a file's checksums as MACs keyed by the password with
+/// `-p`, where its headers are readable, and as plain checksums with
+/// `-hp`, where the encrypted headers hide them (#505). A part of a split
+/// file that continues in the next volume checks only its own packed data,
+/// with a plain CRC32 under `-p` too, as RAR writes it. ArcForge writes
+/// the same forms, in one archive and in each volume of a set, and UnRAR
+/// tests both with the password.
+#[test]
+fn new_rar5_archives_store_checksums_in_the_form_rar_does() {
+    use super::super::{
+        CreateFormat, CreateOptions, NewArchiveEncryption, create_archive_encrypted,
+    };
+    use super::tests::{plan, rar_options, sample_folder};
+    use super::{RarVersion, RarWriteOptions};
+
+    for (encrypt_names, volume_size) in [
+        (false, None),
+        (true, None),
+        (false, Some(32 * 1024)),
+        (true, Some(32 * 1024)),
+    ] {
+        let label = format!("encrypt_names={encrypt_names} volume_size={volume_size:?}");
+        let scratch = Scratch::new();
+        let (root, mut files) = sample_folder(&scratch, true);
+        // Data that does not compress, to fill more than two volumes.
+        let spread = super::volume_tests::noise(100_000, 505);
+        fs::write(root.join("spread.bin"), &spread).unwrap();
+        files.push(("Field Notes/spread.bin".to_owned(), spread));
+        let destination = scratch.0.join("forms.rar");
+        let mut options: CreateOptions = rar_options(RarVersion::Rar5, 3, false);
+        if let CreateFormat::Rar(RarWriteOptions {
+            volume_size: size, ..
+        }) = &mut options.format
+        {
+            *size = volume_size;
+        }
+        let created = create_archive_encrypted(
+            &plan(&[root]),
+            &destination,
+            &options,
+            Some(&NewArchiveEncryption {
+                password: password(SENTINEL),
+                encrypt_names,
+            }),
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{label}: {error}"));
+        let volumes = if volume_size.is_some() {
+            created.report.volumes.clone()
+        } else {
+            vec![destination.clone()]
+        };
+        assert!(
+            volume_size.is_none() || volumes.len() > 2,
+            "{label}: {volumes:?}"
+        );
+
+        let mut checked = 0;
+        for volume in &volumes {
+            let bytes = fs::read(volume).unwrap();
+            let parsed =
+                rars::rar50::Archive::parse_with_password(&bytes, Some(SENTINEL.as_bytes()))
+                    .unwrap_or_else(|error| panic!("{label}: {error}"));
+            for file in parsed.files().filter(|file| !file.is_directory()) {
+                let name = String::from_utf8_lossy(&file.name).into_owned();
+                let Some(encryption) = file.encryption.as_ref() else {
+                    continue;
+                };
+                // Bit 2 of the encryption record: checksums are MACs.
+                let keyed = encryption.flags & 0x0002 != 0;
+                assert_eq!(
+                    keyed,
+                    !encrypt_names && !file.is_split_after(),
+                    "{label}: {name}"
+                );
+                checked += 1;
+                // In one archive a file's checksum covers its whole data.
+                if volume_size.is_none()
+                    && let (Some(stored), Some((_, data))) = (
+                        file.data_crc32,
+                        files.iter().find(|(path, _)| *path == name),
+                    )
+                {
+                    assert_eq!(
+                        stored == crc32fast::hash(data),
+                        encrypt_names,
+                        "{label}: {name}"
+                    );
+                }
+            }
+        }
+        assert!(checked >= files.len() - 1, "{label}: {checked}");
+        assert_ne!(
+            unrar_accepts_with(&volumes[0], SENTINEL),
+            Some(false),
+            "{label}: unrar t"
         );
     }
 }

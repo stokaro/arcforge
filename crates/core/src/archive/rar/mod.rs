@@ -23,7 +23,12 @@
 
 mod create;
 #[cfg(test)]
+mod header_encrypted_tests;
+#[cfg(test)]
 mod password_tests;
+mod recovery;
+#[cfg(test)]
+mod recovery_tests;
 mod rewrite;
 #[cfg(test)]
 mod rewrite_tests;
@@ -42,9 +47,15 @@ mod volumes;
 
 pub(in crate::archive) use create::new_rar_destination;
 pub use create::{
-    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
-    RAR_VOLUME_SIZES, RAR4_ENCRYPTED_VOLUMES, RarVersion, RarWriteOptions, SOLID_RAR4_WARNING,
-    check_rar_creation, create_rar, volume_size_label,
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES,
+    RAR_RECOVERY_VOLUMES_NEED_SET, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RAR_VOLUME_SIZES,
+    RAR4_ENCRYPTED_VOLUMES, RAR4_RECOVERY_RECORD_VOLUMES, RarRecoveryVolumes, RarVersion,
+    RarWriteOptions, SOLID_RAR4_WARNING, check_rar_creation, create_rar, volume_size_label,
+};
+pub use recovery::{
+    CheckedRecoveryVolume, CheckedVolume, RebuildReport, RepairReport, VolumeCondition,
+    VolumeSetCheck, check_rar_volume_set, rebuild_rar_volume_set, recovery_volumes_beside,
+    repair_rar,
 };
 
 use std::fmt::Write as _;
@@ -77,8 +88,8 @@ use super::{
     EntryLink, FilenameChoice, FilenameEncoding, FilenamePolicy, FormatCapabilities, FormatDetail,
     ModifiedTime, NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress,
     OpenProgressSink, PasswordEvidence, PasswordStatus, ProviderDescriptor,
-    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, StreamLimits,
-    UnsupportedLayout,
+    ProviderMetadataProperties, Publication, RecoveryData, ReviewRewrite, RewriteMetadataPreview,
+    StreamLimits, UnsupportedLayout,
 };
 
 /// The provider ID in descriptors and support records.
@@ -110,6 +121,7 @@ const OPERATIONS: &[ArchiveCapability] = &[
     ArchiveCapability::EditComment,
     ArchiveCapability::SaveCopy,
     ArchiveCapability::ReplaceArchive,
+    ArchiveCapability::Repair,
 ];
 
 const RAR_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
@@ -676,6 +688,10 @@ impl RarProvider {
             warnings.push(format!("Editing is turned off: {reason}."));
             disabled.push(ArchiveCapability::SaveCopy);
         }
+        // Repairing needs a recovery record, rebuilding a volume set.
+        if !facts.recovery_record && !facts.volume && set.is_none() {
+            disabled.push(ArchiveCapability::Repair);
+        }
         let legacy_separator = b"\\/".iter().copied().find(|separator| {
             members
                 .iter()
@@ -752,6 +768,8 @@ struct ArchiveFacts {
     solid: bool,
     locked: bool,
     recovery_record: bool,
+    /// The main header says the archive is a volume of a set.
+    volume: bool,
     headers_encrypted: bool,
     encrypted_members: usize,
     comment_encrypted: bool,
@@ -765,6 +783,7 @@ impl ArchiveFacts {
                 .filter(|member| member.meta.is_encrypted)
                 .count(),
             comment_encrypted: comment == CommentRead::Encrypted,
+            volume: archive.is_volume(),
             ..Self::default()
         };
         match archive {
@@ -1577,6 +1596,11 @@ pub(super) fn map_error(error: &rars::Error, entry: Option<EntryId>) -> ArchiveE
             ArchiveError::Unsupported(message)
         }
         ErrorKind::Io => ArchiveError::Io(message),
+        // rars's own checksum error already says so, after the offset of
+        // the header when it gives one.
+        ErrorKind::ChecksumMismatch if message.contains("checksum mismatch") => {
+            ArchiveError::InvalidArchive(message)
+        }
         ErrorKind::ChecksumMismatch => {
             ArchiveError::InvalidArchive(format!("checksum mismatch: {message}"))
         }
@@ -1888,6 +1912,29 @@ impl RarSession {
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
             .map(|kept| kept.password.share())
+    }
+
+    /// After the member at `index` decoded with `used` and matched its
+    /// checksum: if the member is encrypted, `used` is right, which is the
+    /// only check a RAR 1.5-4 file has. A password the session no longer
+    /// holds says nothing about the one it holds now, and an empty file
+    /// decrypts nothing.
+    pub(super) fn password_proven(&self, index: usize, used: Option<&ArchivePassword>) {
+        let (Some(member), Some(used)) = (self.members.get(index), used) else {
+            return;
+        };
+        if !member.meta.is_encrypted || member.meta.unpacked_size == 0 || !data_is_checked(member) {
+            return;
+        }
+        if let Some(kept) = self
+            .password
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            && kept.password.same(used)
+        {
+            kept.checked = true;
+        }
     }
 
     fn keep_password(&self, password: &ArchivePassword, checked: bool) {
@@ -2284,6 +2331,13 @@ impl ArchiveSession for RarSession {
         self.password()
     }
 
+    fn recovery_data(&self) -> RecoveryData {
+        RecoveryData {
+            record: self.facts.recovery_record,
+            volume_set: self.facts.volume || self.volumes.is_some(),
+        }
+    }
+
     fn password_status(&self) -> PasswordStatus {
         if !self.facts.needs_password() {
             return PasswordStatus::NotNeeded;
@@ -2361,6 +2415,7 @@ impl ArchiveSession for RarSession {
         .map_err(|error| self.password_failure(map_error(&error, Some(entry))))?
         .ok_or(ArchiveError::EntryNotFound(entry))?;
         self.check_unchanged()?;
+        self.password_proven(index, password.as_ref());
         cancel.check()?;
         Ok(bytes)
     }
@@ -2385,6 +2440,12 @@ impl ArchiveSession for RarSession {
     }
 
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        if capability == ArchiveCapability::Repair {
+            let data = self.recovery_data();
+            return (!data.record && !data.volume_set).then(|| {
+                "this RAR archive has no recovery record and is not a volume set, so it has no recovery data to repair it from".to_owned()
+            });
+        }
         // The edit blocker turns off editing and saving, not reading.
         matches!(
             capability,

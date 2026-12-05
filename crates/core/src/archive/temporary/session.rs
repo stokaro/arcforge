@@ -227,6 +227,24 @@ impl Session {
         Ok((parent, folder))
     }
 
+    /// Write the record `name` in the session folder in one rename, under
+    /// the same lock as [`Self::create_folder`], so a record is never
+    /// written into a folder [`Self::end`] has removed. The record is not
+    /// flushed: it describes work for a later scan after this process
+    /// ends, and the system keeps written data when a process ends.
+    pub(super) fn write_record(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let slot = self.dir.lock().unwrap_or_else(PoisonError::into_inner);
+        let dir = slot.as_ref().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "the temporary session has ended")
+        })?;
+        write_atomic_with(dir, name, bytes, false)
+    }
+
+    /// Remove the record `name` from the session folder.
+    pub(super) fn remove_record(&self, name: &str) -> io::Result<()> {
+        self.dir()?.remove_file(name)
+    }
+
     /// Whether [`Self::end`] removed the session's folder.
     pub fn has_ended(&self) -> bool {
         self.dir
@@ -376,12 +394,22 @@ impl Drop for Session {
 /// Write `name` in `dir` in one rename, so a reader sees the old file or the
 /// complete new one, never part of it.
 pub(super) fn write_atomic(dir: &Dir, name: &str, bytes: &[u8]) -> io::Result<()> {
+    write_atomic_with(dir, name, bytes, true)
+}
+
+/// [`write_atomic`], flushing the new file before the rename only when
+/// `flush` asks for it.
+fn write_atomic_with(dir: &Dir, name: &str, bytes: &[u8], flush: bool) -> io::Result<()> {
     let temporary = format!(".{name}.new");
     let _ = dir.remove_file(&temporary);
     let mut file = dir.open_with(&temporary, OpenOptions::new().write(true).create_new(true))?;
-    let written = file
-        .write_all(bytes)
-        .and_then(|()| crate::durable::sync_all(&file));
+    let written = file.write_all(bytes).and_then(|()| {
+        if flush {
+            crate::durable::sync_all(&file)
+        } else {
+            Ok(())
+        }
+    });
     drop(file);
     if let Err(error) = written.and_then(|()| dir.rename(&temporary, dir, name)) {
         let _ = dir.remove_file(&temporary);

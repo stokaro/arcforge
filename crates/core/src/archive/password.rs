@@ -82,6 +82,12 @@ impl ArchivePassword {
         Self(Arc::clone(&self.0))
     }
 
+    /// Whether `other` is a handle to this password's own bytes, as
+    /// [`Self::share`] gives, rather than another password.
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     /// The bytes, for the provider that decrypts with them.
     pub(crate) fn expose(&self) -> &[u8] {
         &self.0
@@ -116,8 +122,9 @@ pub enum PasswordStatus {
     NotNeeded,
     /// Something is encrypted and no password was given.
     Missing,
-    /// A password was given for this session and the format's check value
-    /// accepted it.
+    /// A password was given for this session, and the format's check
+    /// value accepted it, or an encrypted file decrypted with it and
+    /// matched its checksum.
     Checked,
     /// A password was given for this session, and nothing has checked it
     /// yet: the format has no check value, so only reading the data shows

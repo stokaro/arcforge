@@ -153,6 +153,7 @@ impl SupportOperation {
             ArchiveCapability::Preview | ArchiveCapability::Hash => Self::ReadStream,
             ArchiveCapability::Extract => Self::RawExtract,
             ArchiveCapability::Test => Self::Test,
+            ArchiveCapability::Repair => Self::Repair,
             ArchiveCapability::Create => Self::Create,
             ArchiveCapability::Delete
             | ArchiveCapability::Rename
@@ -611,6 +612,7 @@ pub const fn capability_label(capability: ArchiveCapability) -> &'static str {
         ArchiveCapability::ConvertFilenames => "Converting filenames",
         ArchiveCapability::SaveCopy => "Saving",
         ArchiveCapability::ReplaceArchive => "Saving over the archive",
+        ArchiveCapability::Repair => "Repairing",
     }
 }
 

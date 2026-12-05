@@ -22,3 +22,6 @@ integrations/midnight-commander/host/extfs-4.8.33.patch -whitespace
 
 # Keep the rars fixtures byte-identical to the copies in rars.
 tests/fixtures/rars/** -text
+
+# Keep the unchanged EFF word list byte for byte, tabs included.
+crates/core/src/archive/passphrase/eff_large_wordlist.txt -whitespace

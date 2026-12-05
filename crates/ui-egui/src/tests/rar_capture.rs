@@ -62,6 +62,13 @@ fn write_tar_fixture(path: &Path) {
     )
     .unwrap();
     fs::write(root.join("About.txt"), b"Field notes from the station.\n").unwrap();
+    // The TAR records each file's mode, which the test checks; a file the
+    // test writes would take it from the umask.
+    #[cfg(unix)]
+    for file in ["Data/readings.csv", "About.txt"] {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(root.join(file), fs::Permissions::from_mode(0o644)).unwrap();
+    }
     let inputs = plan_new_archive_inputs(
         &[root],
         &InputLimits::from(&StreamLimits::default()),
@@ -244,18 +251,18 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         Box::pin(PromptUntilCanceled(canceled.clone()))
     }));
 
-    let mut frame = 0;
-    let mut ready = |workspace: &mut ArchiveWorkspace, scene: Scene| {
+    let frame = std::cell::Cell::new(0);
+    let ready = |workspace: &mut ArchiveWorkspace, scene: Scene| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         loop {
             native_workspace_frame(
                 &context,
                 workspace,
                 egui::vec2(1280.0, 800.0),
-                frame,
+                frame.get(),
                 Vec::new(),
             );
-            frame += 1;
+            frame.set(frame.get() + 1);
             // The session's order: after the frame, before the native shell.
             let prepared = workspace
                 .prepare_native_capture(scene, &context, &saved_copy)
@@ -270,6 +277,26 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
                 "{} did not become ready",
                 scene.name()
             );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+
+    // The frames after a scene was recorded and before the next one starts,
+    // as the session runs them: the native picker and alerts are serviced
+    // only when the capture lets them be.
+    let between = |workspace: &mut ArchiveWorkspace, scene: Scene| {
+        for _ in 0..8 {
+            native_workspace_frame(
+                &context,
+                workspace,
+                egui::vec2(1280.0, 800.0),
+                frame.get(),
+                Vec::new(),
+            );
+            frame.set(frame.get() + 1);
+            if workspace.capture_creation_destination(scene, false, &saved_copy, &context) {
+                workspace.service_native_picker(&NoNativeParent, &context);
+            }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
     };
@@ -356,6 +383,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
             "Compression Options…",
             "Password…",
             "Volumes…",
+            "Recovery…",
             "Add More Inputs…"
         ]
     );
@@ -769,6 +797,145 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert!(!tar_info.dirty && tar_info.error.is_none());
     assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
     assert_eq!(stages(), 0);
+
+    // Scenes 89 and 90: New Archive for the Station Log folder walks to
+    // RAR 5 in 100 MB volumes and Recovery…, from the TAR of scene 88.
+    let asked_before = asked.lock().unwrap().len();
+    let ReadyScene::NewArchive(record) = ready(&mut workspace, Scene::NewRarRecoveryRecord) else {
+        panic!("scene 89 must report the New Archive record");
+    };
+    let alert = record.alert.expect("scene 89 shows an alert");
+    assert_eq!(alert.question, "Recovery Record");
+    assert_eq!(alert.actions, ["No Recovery Record", "3%", "5%", "10%"]);
+    assert!(
+        alert.detail.contains(&crate::recovery::repair_menu_path()),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(record.archive_name, "Field Notes.tar.gz");
+    // The capture answered the review and the steps before it.
+    assert_eq!(asked.lock().unwrap()[asked_before..], ["Recovery Record"]);
+    // The observer can answer before the next scene starts, as Linux's
+    // does: the review it returns to waits for that scene's walk instead
+    // of being presented as an alert in between.
+    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+    between(&mut workspace, Scene::NewRarRecoveryRecord);
+
+    let ReadyScene::NewArchive(volumes_step) = ready(&mut workspace, Scene::NewRarRecoveryVolumes)
+    else {
+        panic!("scene 90 must report the New Archive record");
+    };
+    let alert = volumes_step.alert.expect("scene 90 shows an alert");
+    assert_eq!(alert.question, "Recovery Volumes");
+    assert_eq!(
+        alert.actions,
+        [
+            "No Recovery Volumes",
+            "10% of the Volumes",
+            "30% of the Volumes",
+            "50% of the Volumes"
+        ]
+    );
+    assert_eq!(
+        asked.lock().unwrap()[asked_before..],
+        ["Recovery Record", "Recovery Volumes"]
+    );
+    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+    between(&mut workspace, Scene::NewRarRecoveryVolumes);
+
+    // Scene 91: the set whose second volume is missing, as the harness
+    // writes it beside scene 85's set, checked from the empty window.
+    let sets = tempfile::tempdir().unwrap();
+    super::open_failure::recovery_sets(sets.path());
+    for name in [
+        "rev5.part1.rar",
+        "rev5.part3.rar",
+        "rev5.part4.rar",
+        "rev5.part1.rev",
+        "rev5.part2.rev",
+    ] {
+        fs::copy(sets.path().join(name), volumes.join(name)).unwrap();
+    }
+    let mut damaged =
+        include_bytes!("../../../../tests/fixtures/rars/rar15_40/rar300/with_recovery_rar300.rar")
+            .to_vec();
+    damaged[5_000] ^= 0x55;
+    fs::write(volumes.join("Notes.rar"), &damaged).unwrap();
+    let before: Vec<_> = fs::read_dir(&volumes)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    let ReadyScene::Recovery(check) = ready(&mut workspace, Scene::RebuildVolumesCheck) else {
+        panic!("scene 91 must report the recovery record");
+    };
+    assert!(workspace.new_archive.is_none(), "New Archive ended");
+    assert!(workspace.document.is_none(), "the window is empty");
+    assert_eq!(check.file_name, "rev5.part1.rar");
+    assert!(!check.archive_open);
+    assert_eq!(
+        check.question,
+        "Rebuild the missing volume of “rev5.part1.rar”?"
+    );
+    assert!(
+        check.detail.starts_with("Missing: “rev5.part2.rar”."),
+        "{}",
+        check.detail
+    );
+    let into = if cfg!(windows) {
+        "Rebuild into folder…"
+    } else {
+        "Rebuild into Folder…"
+    };
+    assert_eq!(check.actions, ["Rebuild", into]);
+    assert_eq!(
+        (check.dismiss, check.default_button.as_str()),
+        ("Cancel", "Rebuild")
+    );
+    assert!(check.written.is_empty());
+    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+
+    // Scene 92: the damaged RAR repaired into a copy beside it.
+    let ReadyScene::Recovery(repaired) = ready(&mut workspace, Scene::RepairResult) else {
+        panic!("scene 92 must report the recovery record");
+    };
+    assert!(
+        !volumes.join("rev5.part2.rar").exists(),
+        "Cancel wrote nothing"
+    );
+    assert_eq!(repaired.file_name, "Notes.rar");
+    assert!(repaired.archive_open);
+    assert_eq!(repaired.question, "Repaired “Notes.rar”.");
+    assert!(
+        repaired.detail.contains("The copy is “Notes repaired.rar”"),
+        "{}",
+        repaired.detail
+    );
+    let open = if cfg!(windows) {
+        "Open repaired archive"
+    } else {
+        "Open Repaired Archive"
+    };
+    assert_eq!(
+        repaired.actions,
+        [open, crate::open_failure::reveal_label()]
+    );
+    assert_eq!(
+        (repaired.dismiss, repaired.default_button.as_str()),
+        ("OK", "OK")
+    );
+    assert_eq!(repaired.written, ["Notes repaired.rar"]);
+    assert_eq!(fs::read(volumes.join("Notes.rar")).unwrap(), damaged);
+    assert_eq!(
+        fs::read(volumes.join("Notes repaired.rar")).unwrap(),
+        include_bytes!("../../../../tests/fixtures/rars/rar15_40/rar300/with_recovery_rar300.rar")
+    );
+    let mut after: Vec<_> = fs::read_dir(&volumes)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    after.retain(|name| name != "Notes repaired.rar");
+    assert_eq!(after.len(), before.len(), "{after:?}");
+    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
 }
 
 /// In a short window the pinned folder's rows do not fit below its own

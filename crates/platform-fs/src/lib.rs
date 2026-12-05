@@ -34,3 +34,23 @@ pub use macos::{
     InheritedAcl, clear_staging_acl, directory_has_mutating_grants,
     directory_inherits_mutating_grants, has_extended_acl, inherited_acl,
 };
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+#[path = "../../platform-macos/src/keychain.rs"]
+mod macos_keychain;
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+#[path = "../../platform-windows/src/credentials.rs"]
+mod windows_credentials;
+
+#[cfg(target_os = "linux")]
+#[path = "../../platform-linux/src/secret_service.rs"]
+mod linux_secret_service;
+
+mod credentials;
+
+/// The operating system's credential store, for remembered archive
+/// passwords (#49).
+pub use credentials::{NativeCredentials, NativeKind, StoreFailure};

@@ -31,6 +31,8 @@ use cap_std::fs::{Dir, OpenOptions};
 use super::super::super::ArchiveError;
 use super::super::super::destination::DestinationParent;
 use super::super::super::source::FileKey;
+#[cfg(test)]
+use super::super::super::temporary::crash;
 use super::{StagingZip, open_regular_nofollow};
 
 /// How a staged file got its name.
@@ -102,6 +104,13 @@ impl StagingZip<'_> {
         }
         match self.link(name, leaf) {
             Ok(()) if self.names(leaf, &source) => {
+                self.linked_as(name, leaf);
+                #[cfg(test)]
+                crash::point(crash::Step::Placed)?;
+                #[cfg(test)]
+                if let Some(intrude) = INTRUDE_AFTER_LINK.with(std::cell::Cell::take) {
+                    intrude(&self.cleanup.target.parent_path.join(leaf));
+                }
                 return Ok(Published {
                     placement: Placement::Linked,
                     key: staged,
@@ -117,6 +126,8 @@ impl StagingZip<'_> {
         match self.rename_exclusive(name, leaf, staged) {
             Ok(()) => {
                 self.forget(name);
+                #[cfg(test)]
+                crash::point(crash::Step::Placed)?;
                 if self.names(leaf, &source) {
                     return Ok(Published {
                         placement: Placement::Renamed,
@@ -136,6 +147,8 @@ impl StagingZip<'_> {
         let key =
             rename_over_placeholder(&self.directory, name, &source, self.cleanup.target, leaf)?;
         self.forget(name);
+        #[cfg(test)]
+        crash::point(crash::Step::Placed)?;
         Ok(Published {
             placement: Placement::OverPlaceholder,
             key,
@@ -158,7 +171,12 @@ impl StagingZip<'_> {
             },
             Pin::Released => return false,
         };
-        self.names(leaf, held) && self.cleanup.target.parent.remove_file(leaf).is_ok()
+        let removed =
+            self.names(leaf, held) && self.cleanup.target.parent.remove_file(leaf).is_ok();
+        if removed && let Pin::Staged(name) = &published.pin {
+            self.unlinked(name);
+        }
+        removed
     }
 
     /// Whether `leaf` in the destination folder names the file `held`,
@@ -260,6 +278,7 @@ impl StagingZip<'_> {
                 self.forget(name);
                 Pin::Open(source)
             } else {
+                self.linked_as(name, leaf);
                 Pin::Staged(name.to_owned())
             };
             return Ok(Published {
@@ -325,6 +344,8 @@ fn rename_over_placeholder(
             )));
         }
     };
+    #[cfg(test)]
+    crash::point(crash::Step::Placeholder)?;
     let names_placeholder = || {
         names(&target.parent, leaf, &placeholder)
             && placeholder.metadata().is_ok_and(|meta| meta.len() == 0)
@@ -358,7 +379,7 @@ fn rename_over_placeholder(
 
 /// Whether `leaf` in `folder` names the open file `held`. An open file
 /// keeps its identity, so no other file can have it meanwhile.
-fn names(folder: &Dir, leaf: &Path, held: &File) -> bool {
+pub(super) fn names(folder: &Dir, leaf: &Path, held: &File) -> bool {
     open_regular_nofollow(folder, leaf)
         .map_err(ArchiveError::from)
         .and_then(|by_name| Ok(FileKey::of(&by_name)? == FileKey::of(held)?))
@@ -371,6 +392,10 @@ thread_local! {
     /// renamed over, with the placeholder's path: a test puts another file
     /// there.
     pub(in crate::archive) static INTRUDE_BEFORE_RENAME: std::cell::Cell<Option<fn(&Path)>> =
+        const { std::cell::Cell::new(None) };
+    /// Run once after the next hard link publishes a file, with its
+    /// published path: a test puts another file under the name.
+    pub(in crate::archive) static INTRUDE_AFTER_LINK: std::cell::Cell<Option<fn(&Path)>> =
         const { std::cell::Cell::new(None) };
 }
 

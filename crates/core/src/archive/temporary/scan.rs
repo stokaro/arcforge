@@ -10,6 +10,7 @@ use cap_std::fs::{Dir, OpenOptions};
 
 use super::copy::{CopyRecord, CopyState, Naming, PAYLOAD_DIR, RECORD_FILE, compare, place_new};
 use super::folder::FOLDER_PREFIX;
+use super::save::{self, Finding, FoundSave, Settled};
 use super::session::{
     APPLICATION, COPY_PREFIX, LOCK_FILE, MARKER_FILE, Marker, SESSION_PREFIX, Session,
 };
@@ -28,8 +29,11 @@ pub struct ScanLimits {
     pub copies: usize,
     /// Folder levels searched below a copy's payload folder.
     pub depth: usize,
-    /// The size of a marker or a record.
+    /// The size of a marker or a copy's record.
     pub record_bytes: u64,
+    /// The size of a save's record, which lists every file of the stage: a
+    /// volume set or a split of many parts lists one per part.
+    pub save_record_bytes: u64,
     /// Bytes read to compare copies with their recorded SHA-256.
     pub hash_bytes: u64,
     pub time: Duration,
@@ -47,6 +51,7 @@ impl Default for ScanLimits {
             copies: 256,
             depth: 72,
             record_bytes: 64 * 1024,
+            save_record_bytes: 64 * 1024 * 1024,
             hash_bytes: 1024 * 1024 * 1024,
             time: Duration::from_secs(10),
             spool_age: Duration::from_secs(24 * 60 * 60),
@@ -122,9 +127,19 @@ pub struct AbandonedSession {
     /// When it started, in milliseconds since the Unix epoch.
     pub started: u64,
     pub copies: Vec<FoundCopy>,
+    /// Checked archives of saves that did not finish, left beside the
+    /// archives they were writing.
+    pub saves: Vec<FoundSave>,
     /// Private folders of other components, such as spools. They hold no
     /// work of the user and are deleted, never recovered.
     pub work_folders: usize,
+    /// Saves that left nothing to keep, with what of their stages is left.
+    settled: Vec<Settled>,
+    /// Records kept when everything else goes, because their stage could
+    /// not be removed.
+    kept_records: Vec<String>,
+    /// The most entries read from one folder.
+    entries: usize,
 }
 
 /// The outcome of [`AbandonedSession::recover_into`].
@@ -139,7 +154,8 @@ pub struct Recovered {
 }
 
 enum Examined {
-    Abandoned(AbandonedSession),
+    // Boxed: a session with its saves is far larger than the other cases.
+    Abandoned(Box<AbandonedSession>),
     Active,
     Foreign,
     Unrelated,
@@ -218,15 +234,13 @@ impl Session {
                 break;
             }
             match examine(self, name, id, &user, limits, &mut hash_budget, &expired) {
-                Examined::Abandoned(session)
-                    if session.copies.is_empty() && session.work_folders == 0 =>
-                {
+                Examined::Abandoned(session) if session.holds_nothing() => {
                     match session.discard() {
                         Ok(()) => scan.cleared += 1,
                         Err(problem) => scan.problems.push(problem),
                     }
                 }
-                Examined::Abandoned(session) => scan.sessions.push(session),
+                Examined::Abandoned(session) => scan.sessions.push(*session),
                 Examined::Active => scan.active += 1,
                 Examined::Foreign => scan.foreign += 1,
                 Examined::Unrelated => scan.unrelated += 1,
@@ -258,7 +272,7 @@ impl Session {
         let mut cleared = scan.cleared;
         for session in scan.sessions {
             // Dropping the others unlocks them and changes nothing.
-            if session.copies.is_empty() && session.discard().is_ok() {
+            if session.copies.is_empty() && session.saves.is_empty() && session.discard().is_ok() {
                 cleared += 1;
             }
         }
@@ -277,7 +291,7 @@ fn session_id(name: &str) -> Option<&str> {
 }
 
 /// Read a small file of `dir` through a handle that does not follow a link.
-fn read_bounded(dir: &Dir, name: &Path, limit: u64) -> io::Result<Vec<u8>> {
+pub(super) fn read_bounded(dir: &Dir, name: &Path, limit: u64) -> io::Result<Vec<u8>> {
     let file = dir.open_with(
         name,
         OpenOptions::new().read(true).follow(FollowSymlinks::No),
@@ -347,15 +361,35 @@ fn examine(
         return Examined::Unexamined;
     };
     let mut copies = Vec::new();
+    let mut saves = Vec::new();
+    let mut settled = Vec::new();
+    let mut absent = Vec::new();
     let mut work_folders = 0;
     for (index, entry) in entries.enumerate() {
-        if index >= limits.entries || copies.len() >= limits.copies || expired() {
+        if index >= limits.entries || copies.len() + saves.len() >= limits.copies || expired() {
             return Examined::Unexamined;
         }
         let Ok(entry) = entry else {
             return Examined::Unexamined;
         };
         let file_name = entry.file_name();
+        if let Some(name) = file_name.to_str().filter(|name| save::record_name(name)) {
+            match dir.symlink_metadata(name) {
+                Ok(metadata) if metadata.is_file() && !private::is_link(&metadata) => {}
+                // Anything else is removed with the session.
+                Ok(_) => continue,
+                Err(_) => return Examined::Unexamined,
+            }
+            match save::examine(&dir, name, limits) {
+                Ok(Finding::Kept(found)) => saves.push(found),
+                Ok(Finding::Settled(save)) => settled.push(save),
+                // Kept for a later scan; the rest of the session is
+                // examined and offered as usual.
+                Ok(Finding::Absent(record)) => absent.push(record),
+                Err(()) => return Examined::Unexamined,
+            }
+            continue;
+        }
         if let Some(name) = file_name
             .to_str()
             .filter(|name| name.starts_with(FOLDER_PREFIX))
@@ -390,7 +424,7 @@ fn examine(
     let Ok(root) = root.try_clone() else {
         return Examined::Unexamined;
     };
-    Examined::Abandoned(AbandonedSession {
+    Examined::Abandoned(Box::new(AbandonedSession {
         root,
         root_path: session.root().to_path_buf(),
         name: name.to_owned(),
@@ -399,8 +433,12 @@ fn examine(
         pid: marker.pid,
         started: marker.started,
         copies,
+        saves,
         work_folders,
-    })
+        settled,
+        kept_records: absent,
+        entries: limits.entries,
+    }))
 }
 
 /// The copy in `directory` of a session folder, if it is worth keeping.
@@ -568,20 +606,56 @@ impl AbandonedSession {
         &self.name
     }
 
+    /// Nothing in it is worth keeping or asking about.
+    fn holds_nothing(&self) -> bool {
+        self.copies.is_empty() && self.saves.is_empty() && self.work_folders == 0
+    }
+
     /// Delete everything the session left. The recursive removal works
     /// through handles opened inside the recovery root and never follows a
     /// link, so it cannot reach anything outside the session's folder. The
-    /// marker goes last, so a failed removal is found again next time.
+    /// stage a save left beside its archive goes first, through a handle to
+    /// that folder, and only its files: a checked archive that is not in
+    /// place, partial output, and the stage's own names of published files,
+    /// each only while its published name still names it. A save's record
+    /// goes only once its stage is gone. The marker goes last, so a failed
+    /// removal is found again next time.
     pub fn discard(mut self) -> Result<(), String> {
         let Some(dir) = self.dir.take() else {
             return Ok(());
         };
         let mut failed = 0_usize;
         let mut reason = None;
+        let mut kept = std::mem::take(&mut self.kept_records);
+        let cleaned = self
+            .settled
+            .iter()
+            .map(|save| (&save.record, save.clean(self.entries)))
+            .chain(
+                self.saves
+                    .iter()
+                    .map(|save| (&save.record, save.discard(self.entries))),
+            );
+        for (record, result) in cleaned {
+            if let Err(error) = result {
+                failed += 1;
+                reason.get_or_insert_with(|| {
+                    if private::locked(&error) {
+                        "another app has a file open".to_owned()
+                    } else {
+                        error.to_string()
+                    }
+                });
+                kept.push(record.clone());
+            }
+        }
         if let Ok(entries) = dir.entries() {
             for entry in entries.flatten() {
                 let name = entry.file_name();
-                if name == LOCK_FILE || name == MARKER_FILE {
+                if name == LOCK_FILE
+                    || name == MARKER_FILE
+                    || kept.iter().any(|record| name == record.as_str())
+                {
                     continue;
                 }
                 let result = match dir.symlink_metadata(&name) {
@@ -609,6 +683,11 @@ impl AbandonedSession {
                 reason.unwrap_or_default()
             ));
         }
+        if !kept.is_empty() {
+            // The marker stays with the records, so the next scan finds
+            // what is left of their stages.
+            return Ok(());
+        }
         let _ = dir.remove_file(MARKER_FILE);
         drop(dir);
         drop(self.lock.take());
@@ -619,8 +698,11 @@ impl AbandonedSession {
 
     /// Move every copy worth keeping into `folder`, under its own name, or
     /// with " (recovered)" added where that name is taken; nothing in
-    /// `folder` is replaced. When everything was moved, the session's
-    /// folder is removed.
+    /// `folder` is replaced. The checked archive of a save that did not
+    /// finish goes there under the name of the archive it was writing, and
+    /// a volume set into a new folder named after it; the archive on disk
+    /// is not changed. When everything was moved, the session's folder is
+    /// removed.
     pub fn recover_into(mut self, folder: &Path) -> Recovered {
         let mut recovered = Recovered::default();
         let Some(dir) = self.dir.as_ref() else {
@@ -635,6 +717,26 @@ impl AbandonedSession {
                     .push(format!("{} could not be moved: {error}", copy.describe())),
             }
         }
+        let mut unmoved = Vec::new();
+        for save in std::mem::take(&mut self.saves) {
+            match save.recover_into(folder, self.entries) {
+                Ok((path, cleaned)) => {
+                    recovered.moved.push(path);
+                    // What is left of a stage that could not be removed
+                    // is looked at again next time.
+                    if !cleaned {
+                        self.kept_records.push(save.record.clone());
+                    }
+                }
+                Err(error) => {
+                    recovered
+                        .failed
+                        .push(format!("{} could not be moved: {error}", save.describe()));
+                    unmoved.push(save);
+                }
+            }
+        }
+        self.saves = unmoved;
         if recovered.failed.is_empty() {
             self.copies.clear();
             match self.discard() {

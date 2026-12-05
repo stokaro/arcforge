@@ -6,6 +6,7 @@ mod appearance;
 mod changes;
 mod columns;
 mod comment;
+mod credentials;
 mod edits;
 mod entry_views;
 mod extract_into;
@@ -40,6 +41,7 @@ mod preview_syntax;
 mod quick_look;
 #[cfg(target_os = "macos")]
 pub use quick_look::QuickLookImage;
+mod recovery;
 mod relocation;
 mod rename;
 mod row_menu;
@@ -76,7 +78,10 @@ pub use lifecycle::{
     NativeAlertFuture, NativeAlertPresenter, answer_from_callback, answer_on_thread,
     password_from_callback, password_on_thread,
 };
-pub use password_prompt::{PasswordAnswer, PasswordFuture, PasswordPresenter, PasswordRequest};
+pub use password_prompt::{
+    NewPasswordAids, PasswordAnswer, PasswordFuture, PasswordPresenter, PasswordRequest,
+    RememberChoice, Suggest,
+};
 pub use zeroize::Zeroizing;
 
 #[cfg(feature = "native-capture")]
@@ -172,6 +177,18 @@ pub enum WorkspaceCommand {
     ExtractAll,
     ExtractSelected,
     TestArchive,
+    /// Remove the open archive's password from the system's credential
+    /// store (#49). The session keeps it while the archive stays open.
+    ForgetRememberedPassword,
+    /// Remove every archive password ArcForge remembered, after a native
+    /// confirmation.
+    ForgetAllRememberedPasswords,
+    /// File > Repair Archive: write a repaired copy of the open RAR from
+    /// its recovery record (#83).
+    RepairArchive,
+    /// File > Rebuild Volumes: check the open RAR's volume set against its
+    /// recovery volumes and rebuild the volumes it lacks (#83).
+    RebuildVolumes,
     PreviewSelected,
     OpenPreviewWindow,
     SelectAllPreview,
@@ -255,6 +272,15 @@ pub struct ToolbarState {
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
     pub can_test: bool,
+    /// A credential store is installed, so the commands that forget
+    /// remembered passwords exist.
+    pub remembers_passwords: bool,
+    pub can_forget_password: bool,
+    pub can_forget_all_passwords: bool,
+    /// File > Repair Archive and File > Rebuild Volumes: the open archive's
+    /// format repairs, as RAR does, and nothing else runs.
+    pub can_repair: bool,
+    pub can_rebuild_volumes: bool,
     pub can_preview: bool,
     pub can_select_all: bool,
     pub can_cancel: bool,
@@ -338,6 +364,11 @@ enum NativePickerPurpose {
     /// archive, such as a volume of a set (#84); what it is for waits in
     /// `open_failure::SidecarChoice`.
     Sidecar,
+    /// Rebuild into Folder…: a folder for the rebuilt volumes of a RAR set
+    /// (#83); the set waits in `recovery::RecoveryState`.
+    RebuildFolder,
+    /// Repair Archive: a new file for the repaired copy of a RAR (#83).
+    RepairDestination,
 }
 
 #[derive(Default)]
@@ -637,6 +668,30 @@ pub struct ArchiveWorkspace {
     /// The platform's password prompt, installed by the desktop shell.
     native_passwords: Option<password_prompt::PasswordPresenter>,
     password_prompt: Option<password_prompt::Pending>,
+    /// The system's credential store for remembered passwords (#49).
+    credentials: Option<arcforge_core::archive::credentials::RememberedPasswords>,
+    /// Store calls whose answers are reported when they come.
+    store_jobs: Vec<credentials::StoreJob>,
+    /// File > Forget All Remembered Passwords is asking to confirm.
+    forget_all_dialog: Option<credentials::ForgetAllDialog>,
+    /// The archive opening with a password, to say where it came from.
+    password_open: Option<password_prompt::OpenAttempt>,
+    /// Where the password of the document with this token came from, so
+    /// a refused one also leaves the store.
+    password_source: Option<(u64, password_prompt::Source)>,
+    /// The document whose typed password the user chose to remember, while
+    /// nothing has checked it yet: a RAR 1.5-4 file has no check value, so
+    /// it is remembered once a file decrypts with it.
+    remember_when_checked: Option<u64>,
+    /// The user's last answer to the choice to remember, kept for the
+    /// prompt that asks again.
+    remember_checked: bool,
+    /// The word that a remembered password was used, put before the
+    /// resumed action's own status.
+    resume_note: Option<String>,
+    /// Asks for a frame when a background thread has an answer. Set on
+    /// each frame the shell services.
+    repaint: Option<egui::Context>,
     /// The unlock the worker is running.
     unlocking: Option<password_prompt::Unlocking>,
     /// The action to repeat on the next frame, now that the session has
@@ -644,6 +699,7 @@ pub struct ArchiveWorkspace {
     resume_after_unlock: Option<(Arc<PreparedDocument>, password_prompt::Resume)>,
     /// File > Test Archive: the running test and the last result.
     testing: testing::TestState,
+    recovery: recovery::RecoveryState,
     /// Scene 45 has opened its cut-off fixture.
     #[cfg(feature = "native-capture")]
     capture_open_failure_requested: bool,
@@ -952,9 +1008,19 @@ impl ArchiveWorkspace {
             sidecar_files: None,
             native_passwords: None,
             password_prompt: None,
+            credentials: None,
+            store_jobs: Vec::new(),
+            forget_all_dialog: None,
+            password_open: None,
+            password_source: None,
+            remember_when_checked: None,
+            remember_checked: false,
+            resume_note: None,
+            repaint: None,
             unlocking: None,
             resume_after_unlock: None,
             testing: testing::TestState::default(),
+            recovery: recovery::RecoveryState::default(),
             #[cfg(feature = "native-capture")]
             capture_open_failure_requested: false,
             #[cfg(feature = "native-capture")]
@@ -1156,6 +1222,11 @@ impl ArchiveWorkspace {
                     .is_some_and(|doc| doc.totals.entries != 0 || !dirty),
             can_extract_selected: can_extract && self.archive_selection_count() > 0,
             can_test: self.can_test(ready),
+            remembers_passwords: self.credentials.is_some(),
+            can_forget_password: self.can_forget_remembered_password(),
+            can_forget_all_passwords: self.can_forget_all_passwords(),
+            can_repair: self.can_use_recovery(ready, |data| data.record),
+            can_rebuild_volumes: self.can_use_recovery(ready, |data| data.volume_set),
             can_preview: ready
                 && supports(ArchiveCapability::Preview)
                 && self
@@ -1178,6 +1249,7 @@ impl ArchiveWorkspace {
                         .is_some_and(|creation| creation.cancel_requested)
                     && self.opening_file != Some(true)
                     && self.testing.running != Some(true)
+                    && !self.recovery.cancel_requested()
                     && !matches!(
                         self.extraction.state,
                         ExtractionState::Running {
@@ -1816,6 +1888,19 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
             WorkspaceCommand::TestArchive => self.start_test(context),
+            WorkspaceCommand::ForgetRememberedPassword => self.forget_remembered_password(),
+            WorkspaceCommand::ForgetAllRememberedPasswords => self.request_forget_all_passwords(),
+            WorkspaceCommand::RepairArchive if self.toolbar_state().can_repair => {
+                if let Some(document) = &self.document {
+                    self.start_repair(document.snapshot.path().to_owned());
+                }
+            }
+            WorkspaceCommand::RebuildVolumes if self.toolbar_state().can_rebuild_volumes => {
+                if let Some(document) = &self.document {
+                    let path = document.snapshot.path().to_owned();
+                    self.start_rebuild(path, context);
+                }
+            }
             WorkspaceCommand::PreviewSelected if self.toolbar_state().can_preview => {
                 self.show_inspector = true;
                 if self.uses_inspector_tabs() {
@@ -2008,8 +2093,12 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
+        self.repaint = Some(context.clone());
         self.service_password_prompt(parent, context);
+        self.service_store_jobs();
+        self.service_forget_all(parent, context);
         self.service_test_alert(parent, context);
+        self.service_recovery_alert(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
@@ -2133,6 +2222,15 @@ impl ArchiveWorkspace {
                     || "Choose File".to_owned(),
                     open_failure::SidecarChoice::panel_title,
                 ),
+                NativePickerPurpose::RebuildFolder | NativePickerPurpose::RepairDestination => {
+                    self.recovery_panel(&purpose).0
+                }
+            };
+            let recovery_folder = match purpose {
+                NativePickerPurpose::RebuildFolder | NativePickerPurpose::RepairDestination => {
+                    self.recovery_panel(&purpose).1
+                }
+                _ => None,
             };
             let archive_directory = self
                 .document
@@ -2152,6 +2250,9 @@ impl ArchiveWorkspace {
                     .sidecar_choice
                     .as_ref()
                     .and_then(|choice| choice.path.parent()),
+                NativePickerPurpose::RebuildFolder | NativePickerPurpose::RepairDestination => {
+                    recovery_folder.as_deref()
+                }
                 _ => archive_directory,
             };
             use FilePickerMode::{Files, Folders, Save};
@@ -2163,8 +2264,18 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::Favorite
                 | NativePickerPurpose::ExtractionParent { .. }
                 | NativePickerPurpose::MoveFolder
+                | NativePickerPurpose::RebuildFolder
                 | NativePickerPurpose::CreateDestination { separate: true } => {
                     Folders { multiple: false }
+                }
+                NativePickerPurpose::RepairDestination => {
+                    let Some(source) = &self.recovery.repair_source else {
+                        return;
+                    };
+                    filter = Some(("RAR archive".into(), "rar".into()));
+                    Save {
+                        name: recovery::repaired_name(source),
+                    }
                 }
                 NativePickerPurpose::Add(target) if target.folder_picker => {
                     Folders { multiple: false }
@@ -2334,6 +2445,12 @@ impl ArchiveWorkspace {
                     (NativePickerPurpose::MoveFolder, Some(path)) => self.move_into(path, context),
                     (NativePickerPurpose::MoveAs, Some(path)) => self.move_as(path, context),
                     (NativePickerPurpose::Sidecar, chosen) => self.sidecar_chosen(chosen, context),
+                    (NativePickerPurpose::RebuildFolder, chosen) => {
+                        self.rebuild_folder_chosen(chosen, context);
+                    }
+                    (NativePickerPurpose::RepairDestination, chosen) => {
+                        self.repair_destination_chosen(chosen, context);
+                    }
                     (_, None)
                     | (
                         NativePickerPurpose::Add(_) | NativePickerPurpose::CreateSources { .. },
@@ -2927,6 +3044,7 @@ impl ArchiveWorkspace {
         let opening_file = self.opening_file.take().is_some();
         let exporting_listing = self.exporting_listing.take().is_some();
         let testing = self.testing.running.take().is_some();
+        let recovering = self.recovery.running();
         let hash_entry = self.testing.hash_entry.take();
         let preparing_listing = std::mem::take(&mut self.listing.preparing);
         let preparing_filenames = std::mem::take(&mut self.filename_review.preparing);
@@ -3009,6 +3127,7 @@ impl ArchiveWorkspace {
                         self.status = status;
                     }
                     self.describe_recovered();
+                    self.opened_with_password();
                 }
             },
             Ok(Completed::OpenFailed(failed)) => self.report_open_failure(*failed),
@@ -3165,6 +3284,8 @@ impl ArchiveWorkspace {
             }
             Err(error) if hash_entry.is_some() => self.entry_hash_failed(&error),
             Err(error) if testing => self.test_failed(&error),
+            Ok(Completed::Recovery(completed)) => self.finish_recovery(Ok(completed)),
+            Err(error) if recovering => self.finish_recovery(Err(error)),
             Err(error) if exporting_listing => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.status =
@@ -3621,7 +3742,7 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
-        if self.request_test_cancel() {
+        if self.request_test_cancel() || self.request_recovery_cancel() {
             return;
         }
         if self.filename_review.applying {
@@ -4426,6 +4547,7 @@ impl ArchiveWorkspace {
             || self.relocating.is_some()
             || self.trash_request.is_some()
             || self.testing.running.is_some()
+            || self.recovery.running()
     }
 
     fn can_choose_write_limits(&self) -> bool {
@@ -4437,6 +4559,7 @@ impl ArchiveWorkspace {
         self.alert_pending()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
+            || self.recovery_alert_on_screen()
             || self.native_open_path_draft().is_some()
             || self.temporary.on_screen()
     }
@@ -4861,6 +4984,10 @@ impl ArchiveWorkspace {
             }
             jobs::JobProgress::PreparingList(entries) => {
                 self.status = format!("Preparing the list of {entries} entries…");
+                return;
+            }
+            jobs::JobProgress::Recovery(sample) => {
+                self.show_recovery_progress(&sample);
                 return;
             }
             jobs::JobProgress::Work { action, progress } => {
@@ -5821,6 +5948,24 @@ impl ArchiveWorkspace {
         {
             self.dispatch_command(WorkspaceCommand::TestArchive, ui.ctx());
             ui.close();
+        }
+        let state = self.toolbar_state();
+        for (enabled, label, command) in [
+            (
+                state.can_repair,
+                recovery::repair_title(),
+                WorkspaceCommand::RepairArchive,
+            ),
+            (
+                state.can_rebuild_volumes,
+                recovery::rebuild_title(),
+                WorkspaceCommand::RebuildVolumes,
+            ),
+        ] {
+            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                self.dispatch_command(command, ui.ctx());
+                ui.close();
+            }
         }
         ui.separator();
         ui.menu_button("View", |ui| self.view_menu(ui));

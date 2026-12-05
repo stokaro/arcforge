@@ -2137,6 +2137,9 @@ mod volumes;
 #[path = "archive/layouts.rs"]
 mod layouts;
 
+#[path = "archive/recovery.rs"]
+mod recovery;
+
 #[path = "archive/passwords.rs"]
 mod passwords;
 

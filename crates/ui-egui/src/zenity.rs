@@ -343,6 +343,7 @@ fn password_answer(output: &SecretOutput, confirm: bool) -> PasswordAnswer {
             PasswordAnswer::Typed {
                 password,
                 confirmation,
+                remember: false,
             }
         }
         Some(1) if !unseen => PasswordAnswer::Cancel,
@@ -622,6 +623,8 @@ mod tests {
             cancel: "Cancel",
             appearance: Appearance::System,
             close_requested: None,
+            remember: None,
+            aids: None,
         }
     }
 
@@ -638,6 +641,7 @@ mod tests {
             PasswordAnswer::Typed {
                 password,
                 confirmation,
+                ..
             } => Some((
                 password.as_str().to_owned(),
                 confirmation.as_deref().cloned(),

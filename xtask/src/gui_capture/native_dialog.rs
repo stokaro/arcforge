@@ -258,7 +258,8 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
 /// The buttons the scene's alert shows, left to right: the password
 /// prompt's OK and Cancel, the open-failure alert's actions then Cancel,
 /// the test alert's actions then OK, an alert about temporary copies'
-/// actions then Cancel, or the unsaved-changes alert's choices.
+/// actions then Cancel, a RAR check's actions then Cancel or a RAR
+/// repair's then OK, or the unsaved-changes alert's choices.
 fn alert_buttons(observed: &Value) -> Vec<String> {
     let listed = |actions: &Vec<Value>, last: &'static str| {
         actions
@@ -293,6 +294,17 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["temporary_alert"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
+    let recovery = &observed["recovery_alert"];
+    if let Some(actions) = recovery["actions"].as_array() {
+        return listed(
+            actions,
+            if recovery["dismiss"] == "OK" {
+                "OK"
+            } else {
+                "Cancel"
+            },
+        );
+    }
     match observed["open_failure"]["actions"].as_array() {
         Some(actions) => listed(actions, "Cancel"),
         None => ["Save", "Don't Save", "Cancel"].map(str::to_owned).to_vec(),
@@ -313,7 +325,8 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["save_review"]["question"] == title
                 || value["zip_write_limits"]["question"] == title
                 || value["new_archive_review"]["question"] == title
-                || value["temporary_alert"]["question"] == title))
+                || value["temporary_alert"]["question"] == title
+                || value["recovery_alert"]["question"] == title))
 }
 
 fn validate_report(
@@ -792,6 +805,56 @@ mod tests {
             cfg!(target_os = "linux")
         );
         assert!(!alert_title(&observed, "Do you want to keep it?"));
+    }
+
+    #[test]
+    fn a_rar_check_ends_with_cancel_and_a_repair_with_ok() {
+        let mut observed = json!({"recovery_alert": {
+            "question": "Rebuild the missing volume of “rev5.part1.rar”?",
+            "actions": ["Rebuild", "Rebuild into folder…"],
+            "dismiss": "Cancel",
+        }});
+        assert_eq!(
+            alert_buttons(&observed),
+            ["Rebuild", "Rebuild into folder…", "Cancel"]
+        );
+        assert!(alert_title(&observed, "ArcForge"));
+        assert_eq!(
+            alert_title(&observed, "Rebuild the missing volume of “rev5.part1.rar”?"),
+            cfg!(target_os = "linux")
+        );
+        observed["recovery_alert"] = json!({
+            "question": "Repaired “Notes.rar”.",
+            "actions": ["Open repaired archive", "Open file location"],
+            "dismiss": "OK",
+        });
+        let buttons = alert_buttons(&observed);
+        assert_eq!(
+            buttons,
+            ["Open repaired archive", "Open file location", "OK"]
+        );
+        // OK closes the report as Cancel closes a question: the task
+        // dialog gives it IDCANCEL.
+        let mut alert = report("windows");
+        alert["title"] = json!("ArcForge");
+        alert["window_role"] = json!("alert");
+        alert["dialog_backend"] = json!("TaskDialogIndirect");
+        alert["button_labels"] = json!(buttons);
+        alert["button_ids"] = json!([100, 101, 2]);
+        let validate = |value: &Value| {
+            validate_report(
+                value,
+                41,
+                "ArcForge",
+                [800, 600],
+                "windows",
+                "alert",
+                &buttons,
+            )
+        };
+        assert!(validate(&alert).is_ok());
+        alert["button_labels"] = json!(["Open repaired archive", "Open file location", "Cancel"]);
+        assert!(validate(&alert).is_err());
     }
 
     #[test]

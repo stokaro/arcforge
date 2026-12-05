@@ -1219,6 +1219,9 @@ pub(super) enum Task {
         document: Arc<PreparedDocument>,
         hash_entry: Option<EntryId>,
     },
+    /// Check or rebuild a RAR volume set from its recovery volumes, or
+    /// repair a RAR from its recovery record (#83).
+    Recovery(super::recovery::RecoveryTask),
     /// Check an existing folder for the outputs of an extraction without
     /// writing, to list the items that need a choice.
     PreviewExtraction {
@@ -1296,6 +1299,7 @@ pub(super) enum Completed {
     Extraction(ExtractionReport),
     ExtractionPreview(Box<ExtractionPreview>),
     Tested(Box<arcforge_core::archive::TestReport>),
+    Recovery(super::recovery::RecoveryCompleted),
     Edited {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
@@ -1383,6 +1387,9 @@ pub(super) enum JobProgress {
         action: &'static str,
         progress: WorkProgress,
     },
+    /// How far a check, rebuild or repair with RAR recovery data has come,
+    /// in MiB.
+    Recovery(WorkProgress),
 }
 
 /// Where a job reports progress. A reader that a library keeps may hold it,
@@ -1508,6 +1515,7 @@ impl Worker {
                 | Task::Create { .. }
                 | Task::OpenFile { .. }
                 | Task::Integrity { .. }
+                | Task::Recovery(_)
         ) || matches!(
             &request.task,
             Task::Filenames(task) if task.exclusive()
@@ -1697,6 +1705,13 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             return task
                 .execute(&request.cancel, progress)
                 .map(Completed::Filenames);
+        }
+        // A rebuild or a repair publishes its files before it answers, so
+        // a late cancellation still delivers what it wrote.
+        Task::Recovery(task) => {
+            return task
+                .execute(&request.cancel, progress)
+                .map(Completed::Recovery);
         }
         Task::ListingDetails {
             document,

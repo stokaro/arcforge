@@ -122,7 +122,36 @@ pub struct PasswordPrompt<'a> {
     pub retry: bool,
     /// Setting it ends the sheet with [`PasswordReply::Cancel`].
     pub close_requested: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// A check box below the fields, such as "Remember this password in my
+    /// keychain", and whether it starts checked.
+    pub remember: Option<(&'a str, bool)>,
+    /// For a new password: a Show Password check box, a live line saying
+    /// whether the fields match, and a button that fills both fields with
+    /// a suggested passphrase. Return chooses the default button only once
+    /// the fields match.
+    pub new_password: Option<NewPasswordControls<'a>>,
 }
+
+/// The controls of a new-password sheet besides its two fields.
+#[cfg(target_os = "macos")]
+pub struct NewPasswordControls<'a> {
+    /// The button that fills both fields, such as "Suggest Password".
+    pub suggest: &'a str,
+    /// The check box that shows the fields' text: "Show Password".
+    pub reveal: &'a str,
+    /// The line below the fields while they agree, and while they differ.
+    pub matching: &'a str,
+    pub differing: &'a str,
+    /// Makes a suggestion and passes its text to the function given, which
+    /// puts it in both fields; `false` when no suggestion could be made.
+    /// The caller owns and zeroes the text; AppKit's copies in the fields
+    /// are emptied when the sheet ends.
+    pub make_suggestion: MakeSuggestion,
+}
+
+/// Makes a suggested passphrase and hands its text to the function given;
+/// `false` when no suggestion could be made.
+pub type MakeSuggestion = Box<dyn Fn(&dyn Fn(&str)) -> bool>;
 
 /// How a [`PasswordPrompt`] ended. The text is read once the sheet has
 /// ended, and the fields are emptied before the alert is released.
@@ -133,6 +162,8 @@ pub enum PasswordReply {
     Typed {
         password: String,
         confirmation: Option<String>,
+        /// The remember check box was shown and checked.
+        remember: bool,
     },
     /// Cancel, Escape, or a close request.
     Cancel,
@@ -142,10 +173,15 @@ pub enum PasswordReply {
 impl std::fmt::Debug for PasswordReply {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Typed { confirmation, .. } => f
+            Self::Typed {
+                confirmation,
+                remember,
+                ..
+            } => f
                 .debug_struct("Typed")
                 .field("password", &"<redacted>")
                 .field("confirmation", &confirmation.as_ref().map(|_| "<redacted>"))
+                .field("remember", remember)
                 .finish(),
             Self::Cancel => f.write_str("Cancel"),
         }
@@ -291,6 +327,10 @@ pub enum Command {
     OpenByPath,
     /// File > Open As…: open the archive file another way (#53).
     OpenAs,
+    /// File > Forget Remembered Password (#49).
+    ForgetRememberedPassword,
+    /// File > Forget All Remembered Passwords… (#49).
+    ForgetAllRememberedPasswords,
     OpenPathAnswered {
         draft: String,
         accepted: bool,
@@ -335,6 +375,11 @@ pub enum Command {
     ExtractAll,
     ExtractSelected,
     TestArchive,
+    /// File > Repair Archive: a repaired copy of the open RAR.
+    RepairArchive,
+    /// File > Rebuild Volumes: rebuild the open RAR set's volumes from its
+    /// recovery volumes.
+    RebuildVolumes,
     PreviewSelected,
     ViewOutline,
     ViewFlat,
@@ -489,6 +534,11 @@ pub struct State {
     pub can_reopen: bool,
     /// The archive file can be read another way, and nothing is staged.
     pub can_open_as: bool,
+    /// The keychain holds a password ArcForge may remember for the open
+    /// archive, and one archive is open.
+    pub can_forget_password: bool,
+    /// A keychain store is installed.
+    pub can_forget_all_passwords: bool,
     pub can_filename_encoding: bool,
     pub can_cleanup: bool,
     pub can_convert_filenames: bool,
@@ -501,6 +551,8 @@ pub struct State {
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
     pub can_test: bool,
+    pub can_repair: bool,
+    pub can_rebuild_volumes: bool,
     pub can_preview: bool,
     pub can_select_all: bool,
     pub can_cancel: bool,
@@ -553,6 +605,8 @@ impl Default for State {
             can_save_as: false,
             can_reopen: false,
             can_open_as: false,
+            can_forget_password: false,
+            can_forget_all_passwords: false,
             can_filename_encoding: false,
             can_cleanup: false,
             can_convert_filenames: false,
@@ -565,6 +619,8 @@ impl Default for State {
             can_extract_all: false,
             can_extract_selected: false,
             can_test: false,
+            can_repair: false,
+            can_rebuild_volumes: false,
             can_preview: false,
             can_select_all: false,
             can_cancel: false,
@@ -779,9 +835,11 @@ mod tests {
         let reply = PasswordReply::Typed {
             password: "sentinel-macos-password".into(),
             confirmation: Some("sentinel-macos-password".into()),
+            remember: true,
         };
         let debug = format!("{reply:?}");
         assert!(!debug.contains("sentinel"), "{debug}");
+        assert!(debug.contains("remember: true"), "{debug}");
         assert_eq!(format!("{:?}", PasswordReply::Cancel), "Cancel");
     }
 
@@ -829,6 +887,8 @@ mod tests {
                 cancel: "Cancel",
                 retry: false,
                 close_requested: None,
+                remember: Some(("Remember this password in my keychain", false)),
+                new_password: None,
             };
             let result = ask_password(parent, prompt, move |_| flag.set(true));
             (result, answered.get())

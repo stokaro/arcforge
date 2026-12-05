@@ -129,7 +129,7 @@ fn concatenated_zips_exit_9_as_damaged_not_as_a_split_zip() {
 /// The RAR 3 and RAR 5 sets with recovery volumes that RAR 6.24 wrote
 /// (`tests/fixtures/rar-recovery-volumes.hex`, see THIRD_PARTY_NOTICES.md),
 /// in the fixture's folder.
-fn recovery_sets(fixture: &Fixture) {
+pub(super) fn recovery_sets(fixture: &Fixture) {
     let text = include_str!("../../../../tests/fixtures/rar-recovery-volumes.hex");
     let mut files: Vec<(String, String)> = Vec::new();
     for line in text.lines() {

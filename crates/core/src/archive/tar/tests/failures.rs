@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -38,11 +38,16 @@ impl Damage {
         let length = stage.metadata().unwrap().len();
         match self {
             Self::Byte => {
-                // Raw: the first member's data starts after its header.
+                // Raw: the first member's data starts after its header. The
+                // byte is inverted: a compressed stream differs from run to
+                // run, and a fixed value is sometimes the one already there.
                 let at = if compressed { length / 2 } else { 600 };
                 let mut handle = stage;
+                let mut byte = [0];
                 handle.seek(SeekFrom::Start(at)).unwrap();
-                handle.write_all(&[0x5a]).unwrap();
+                handle.read_exact(&mut byte).unwrap();
+                handle.seek(SeekFrom::Start(at)).unwrap();
+                handle.write_all(&[!byte[0]]).unwrap();
                 handle.flush().unwrap();
             }
             Self::Truncated => stage

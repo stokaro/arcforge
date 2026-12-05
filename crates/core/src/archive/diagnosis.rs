@@ -187,7 +187,7 @@ impl OpenFailure {
             } => "A split ZIP keeps one archive in several files, name.z01, name.z02 and so on, with name.zip last. ArcForge does not read that layout yet (#491), and it does not open one of the files, or the files joined, as a ZIP: either would list the wrong entries. Another application may open it. The file was not changed.".into(),
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::RarRecoveryVolume,
-            } => "RAR uses a recovery volume to rebuild a missing or damaged volume of its set; it holds no files of its own. Open the set from one of its volumes. ArcForge does not rebuild volumes from recovery volumes yet (#83).".into(),
+            } => "RAR uses a recovery volume to rebuild a missing or damaged volume of its set; it holds no files of its own. Open the set from one of its volumes, or rebuild its missing or damaged volumes from its recovery volumes. The file was not changed.".into(),
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EnclosedRarVolume,
             } => "ArcForge opens a volume set only from its own files in a folder, where it finds the other volumes. Extract the volumes into one folder and open the first one there. Nothing was changed.".into(),

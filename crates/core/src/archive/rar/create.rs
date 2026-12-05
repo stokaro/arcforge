@@ -136,7 +136,56 @@ pub struct RarWriteOptions {
     /// Write a volume set whose volumes hold at most this many bytes each,
     /// as `rar -v` does, instead of one file.
     pub volume_size: Option<u64>,
+    /// Add a recovery record of this percent of the archive's size, 1 to
+    /// 100, as `rar -rrN%` does: RAR and ArcForge repair damage of up to
+    /// about that size from it. Each volume of a set gets its own.
+    pub recovery_record: Option<u8>,
+    /// Write recovery volumes (`.rev` files) beside a RAR 5 volume set, as
+    /// `rar -rvN` does: any as many missing or damaged volumes of the set
+    /// can be rebuilt from them.
+    pub recovery_volumes: Option<RarRecoveryVolumes>,
 }
+
+/// How many recovery volumes a new RAR 5 volume set gets.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "unit", content = "value")]
+pub enum RarRecoveryVolumes {
+    /// This many, 1 or more.
+    Count(u16),
+    /// This percent of the data volumes, 1 to 100, rounded up, as
+    /// `rar -rvN%` counts.
+    Percent(u8),
+}
+
+impl RarRecoveryVolumes {
+    /// The recovery volumes for a set of `data` volumes: at least one.
+    pub fn count(self, data: usize) -> usize {
+        match self {
+            Self::Count(count) => usize::from(count).max(1),
+            Self::Percent(percent) => (data * usize::from(percent)).div_ceil(100).max(1),
+        }
+    }
+
+    /// "2 recovery volumes", "Recovery volumes 10%".
+    pub fn label(self) -> String {
+        match self {
+            Self::Count(1) => "1 recovery volume".into(),
+            Self::Count(count) => format!("{count} recovery volumes"),
+            Self::Percent(percent) => format!("Recovery volumes {percent}%"),
+        }
+    }
+}
+
+/// The recovery record sizes the desktop offers, in percent: RAR's default
+/// of 3% and two larger ones.
+pub const RAR_RECOVERY_RECORDS: [u8; 3] = [3, 5, 10];
+/// The recovery volume shares the desktop offers, in percent of the data
+/// volumes.
+pub const RAR_RECOVERY_VOLUMES: [u8; 3] = [10, 30, 50];
+/// Why a RAR 4 volume set gets no recovery record.
+pub const RAR4_RECOVERY_RECORD_VOLUMES: &str = "ArcForge adds a recovery record to a RAR 4 archive only when it is one file. Choose RAR 5 for a volume set with recovery records, or one file.";
+/// Why recovery volumes need a RAR 5 volume set.
+pub const RAR_RECOVERY_VOLUMES_NEED_SET: &str = "Recovery volumes rebuild missing volumes of a volume set, so they need volumes. ArcForge writes them for RAR 5 sets only; RAR 4 sets get none.";
 
 /// The volume sizes the desktop offers, with their labels: removable media
 /// and the largest file FAT32 holds, as RAR's own list offers them.
@@ -156,6 +205,8 @@ impl Default for RarWriteOptions {
             level: RAR_DEFAULT_LEVEL,
             solid: false,
             volume_size: None,
+            recovery_record: None,
+            recovery_volumes: None,
         }
     }
 }
@@ -204,7 +255,63 @@ impl RarWriteOptions {
             summary.push_str(" · Volumes of ");
             summary.push_str(&volume_size_label(size));
         }
+        if let Some(percent) = self.recovery_record {
+            summary.push_str(&format!(" · Recovery record {percent}%"));
+        }
+        if let Some(volumes) = self.recovery_volumes {
+            summary.push_str(" · ");
+            summary.push_str(&volumes.label());
+        }
         summary
+    }
+
+    /// Why the recovery data asked for cannot be written with these
+    /// options, when it cannot.
+    pub fn recovery_problem(&self) -> Option<String> {
+        if let Some(percent) = self.recovery_record {
+            if !(1..=100).contains(&percent) {
+                return Some(format!(
+                    "a recovery record must be 1% to 100% of the archive, not {percent}%"
+                ));
+            }
+            if self.version == RarVersion::Rar4 && self.volume_size.is_some() {
+                return Some(RAR4_RECOVERY_RECORD_VOLUMES.into());
+            }
+        }
+        match self.recovery_volumes {
+            None => None,
+            Some(_) if self.version != RarVersion::Rar5 || self.volume_size.is_none() => {
+                Some(RAR_RECOVERY_VOLUMES_NEED_SET.into())
+            }
+            Some(RarRecoveryVolumes::Count(0)) => {
+                Some("a set with recovery volumes needs at least one".into())
+            }
+            Some(RarRecoveryVolumes::Percent(percent)) if !(1..=100).contains(&percent) => Some(
+                format!("recovery volumes must be 1% to 100% of the volumes, not {percent}%"),
+            ),
+            Some(_) => None,
+        }
+    }
+
+    /// Drop the recovery data these options cannot carry, after the format
+    /// or the volume size changed: recovery volumes without a RAR 5 set, and
+    /// a recovery record in a RAR 4 set. Says what was dropped and why.
+    pub fn drop_unwritable_recovery(&mut self) -> Option<&'static str> {
+        let mut dropped = None;
+        if self.recovery_volumes.is_some()
+            && (self.version != RarVersion::Rar5 || self.volume_size.is_none())
+        {
+            self.recovery_volumes = None;
+            dropped = Some(RAR_RECOVERY_VOLUMES_NEED_SET);
+        }
+        if self.recovery_record.is_some()
+            && self.version == RarVersion::Rar4
+            && self.volume_size.is_some()
+        {
+            self.recovery_record = None;
+            dropped = Some(RAR4_RECOVERY_RECORD_VOLUMES);
+        }
+        dropped
     }
 
     /// A warning about who cannot open the result, shown with the choice.
@@ -315,7 +422,7 @@ pub(in crate::archive) fn new_rar_destination(
         "choose a RAR filename under an existing parent",
     )?;
     if options.volume_size.is_some() {
-        check_volume_names(&target, options.version)?;
+        check_volume_names(&target, options)?;
     } else {
         target.refuse_stage_name(&target.leaf)?;
         check_zip_destination(&target)?;
@@ -330,11 +437,16 @@ const OLD_STYLE_NAMES: usize = 900;
 /// destination folder, before anything is written. The number of volumes
 /// is known only once the set is written, so every name the set can have
 /// counts: `name.partNN.rar` with two digits or more for RAR 5, and
-/// `name.rar`, `name.r00` on for RAR 4, in any case. A file with another
-/// name, such as `name.rar` beside a RAR 5 set, is left alone. Publication
-/// checks the actual names again, and never replaces a file.
-fn check_volume_names(target: &DestinationParent, version: RarVersion) -> Result<(), ArchiveError> {
-    let naming = VolumeNaming::of(version.archive_version());
+/// `name.rar`, `name.r00` on for RAR 4, in any case, and `name.partNN.rev`
+/// for a set with recovery volumes. A file with another name, such as
+/// `name.rar` beside a RAR 5 set, is left alone. Publication checks the
+/// actual names again, and never replaces a file.
+fn check_volume_names(
+    target: &DestinationParent,
+    options: &RarWriteOptions,
+) -> Result<(), ArchiveError> {
+    let naming = VolumeNaming::of(options.version.archive_version());
+    let recovery = options.recovery_volumes.is_some();
     let no_name = || ArchiveError::InvalidDestination("the set has no first volume name".into());
     // Every old-style name: name.rar, then name.r00 to name.z99.
     let old: Vec<std::ffi::OsString> = if naming == VolumeNaming::Old {
@@ -362,6 +474,13 @@ fn check_volume_names(target: &DestinationParent, version: RarVersion) -> Result
     }
     for entry in target.parent.entries()? {
         let name = entry?.file_name();
+        // A recovery volume `name.partNN.rev` is checked as the volume
+        // `name.partNN.rar` it shares a number with.
+        let as_volume = recovery_volume_as_volume(&name).filter(|_| recovery);
+        let name = as_volume
+            .as_ref()
+            .map_or(name.as_os_str(), |(_, rev)| rev.as_os_str())
+            .to_owned();
         let could_be_ours = if naming == VolumeNaming::Old {
             old.iter().any(|old| old.eq_ignore_ascii_case(&name))
         } else {
@@ -376,16 +495,27 @@ fn check_volume_names(target: &DestinationParent, version: RarVersion) -> Result
                 })
         };
         if could_be_ours {
+            let found = as_volume.map_or(name, |(found, _)| found);
             return Err(ArchiveError::DestinationExists(
                 target
                     .parent_path
-                    .join(&name)
+                    .join(&found)
                     .to_string_lossy()
                     .into_owned(),
             ));
         }
     }
     Ok(())
+}
+
+/// For `name.partNN.rev`, the name as found and `name.partNN.rar`.
+fn recovery_volume_as_volume(
+    name: &std::ffi::OsStr,
+) -> Option<(std::ffi::OsString, std::ffi::OsString)> {
+    let path = Path::new(name);
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("rev"))
+        .then(|| (name.to_owned(), path.with_extension("rar").into_os_string()))
 }
 
 /// One planned entry: its name in the archive and its disk input.
@@ -424,6 +554,9 @@ fn planned<'a>(
         if let Some(problem) = options.encryption_problem(encrypted) {
             return Err(ArchiveError::Unsupported(problem.into()));
         }
+    }
+    if let Some(problem) = options.recovery_problem() {
+        return Err(ArchiveError::Unsupported(problem));
     }
     if !skip_problems
         && let Some(problem) = inputs.preview().problems().next()
@@ -618,7 +751,8 @@ fn builder(
         .compression_level(Some(level))
         .store(level == 0)
         .solid(options.solid_stream())
-        .compression_tuning(tuning);
+        .compression_tuning(tuning)
+        .recovery_percent(options.recovery_record.map(u64::from));
     if let Some(encryption) = encryption {
         // rars keeps its own copy of the bytes while it writes; it drops
         // the builder, and that copy, when the write ends. RAR 5 encrypts
@@ -871,6 +1005,7 @@ fn create_single(
             bytes_written,
             post_commit_warnings: warning.into_iter().collect(),
             volumes: Vec::new(),
+            recovery_volumes: Vec::new(),
         },
         metadata_policy: RAR_CREATE_POLICY,
         snapshot,
@@ -1159,16 +1294,55 @@ fn create_volumes(
         },
     )?;
 
-    sample.phase = CreatePhase::Publishing;
-    sample.entries_done = planned.len() as u64;
-    progress(sample);
-    cancel.check()?;
-    budget.check()?;
-    let linked: Vec<(PathBuf, FileKey)> = staged
-        .into_iter()
+    let mut linked: Vec<(PathBuf, FileKey)> = staged
+        .iter()
         .zip(&names)
         .filter_map(|(volume, name)| Some((name.clone(), volume.key?)))
         .collect();
+    let mut recovery_names = Vec::new();
+    if let Some(recovery) = options.recovery_volumes {
+        // Read the staged set once more, a stripe at a time, for the
+        // recovery volumes; then read them back.
+        let count = recovery.count(names.len());
+        recovery_names =
+            super::recovery::recovery_volume_names(&names[0], count).ok_or_else(|| {
+                ArchiveError::InvalidDestination("the set's recovery volumes have no names".into())
+            })?;
+        let volumes: Vec<(PathBuf, FileKey, u64)> = staged
+            .iter()
+            .zip(&names)
+            .filter_map(|(volume, name)| Some((name.clone(), volume.key?, volume.length?)))
+            .collect();
+        sample.phase = CreatePhase::RecoveryVolumes;
+        sample.entries_done = 0;
+        sample.entries_total = count as u64;
+        sample.bytes_done = 0;
+        sample.bytes_total = bytes_written;
+        progress(sample);
+        let revs = super::recovery::write_recovery_volumes(
+            &staging,
+            &volumes,
+            &recovery_names,
+            &space,
+            cancel,
+            &mut |done, total| {
+                sample.bytes_done = done;
+                sample.bytes_total = total;
+                progress(sample);
+            },
+        )?;
+        sample.entries_done = count as u64;
+        progress(sample);
+        linked.extend(revs);
+    }
+
+    sample.phase = CreatePhase::Publishing;
+    sample.entries_done = planned.len() as u64;
+    sample.entries_total = planned.len() as u64;
+    progress(sample);
+    cancel.check()?;
+    budget.check()?;
+    drop(staged);
     let published = staging.publish_all(&linked)?;
     #[cfg(test)]
     if CANCEL_AFTER_PUBLICATION.with(std::cell::Cell::take) {
@@ -1187,6 +1361,10 @@ fn create_volumes(
         .into_iter()
         .collect();
     let paths: Vec<PathBuf> = names
+        .iter()
+        .map(|name| target.parent_path.join(name))
+        .collect();
+    let recovery_paths: Vec<PathBuf> = recovery_names
         .iter()
         .map(|name| target.parent_path.join(name))
         .collect();
@@ -1230,6 +1408,7 @@ fn create_volumes(
             bytes_written,
             post_commit_warnings: warnings,
             volumes: paths,
+            recovery_volumes: recovery_paths,
         },
         metadata_policy: RAR_CREATE_POLICY,
         snapshot: snapshot.0,

@@ -119,6 +119,9 @@ pub struct NewArchiveEncryption {
 pub enum CreatePhase {
     Writing,
     Verifying,
+    /// Writing the recovery volumes of a new RAR volume set; the bytes
+    /// count the set's volumes as they are read.
+    RecoveryVolumes,
     Publishing,
 }
 
@@ -149,6 +152,13 @@ pub struct CreateReport {
         serialize_with = "super::inventory::native_paths"
     )]
     pub volumes: Vec<std::path::PathBuf>,
+    /// The recovery volumes (`.rev` files) written beside a new RAR volume
+    /// set, in order; written to JSON as `volumes` is.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "super::inventory::native_paths"
+    )]
+    pub recovery_volumes: Vec<std::path::PathBuf>,
 }
 
 #[derive(Debug)]

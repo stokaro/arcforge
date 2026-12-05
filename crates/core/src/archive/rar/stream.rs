@@ -99,6 +99,8 @@ struct Producer {
     /// The members this producer will deliver.
     wanted: BTreeSet<usize>,
     ended: bool,
+    /// The password the thread decrypts with.
+    password: Option<ArchivePassword>,
 }
 
 impl Producer {
@@ -117,6 +119,7 @@ impl Producer {
         // The thread holds its own handle to the session's password; the
         // bytes are not copied.
         let password = session.password();
+        let used = password.as_ref().map(ArchivePassword::share);
         let last = wanted.last().copied().unwrap_or(0);
         let own = ReadCancellation::from_flag(cancel.shared_flag()).child();
         let token = own.clone();
@@ -238,6 +241,7 @@ impl Producer {
             position: None,
             wanted,
             ended: false,
+            password: used,
         })
     }
 
@@ -463,6 +467,10 @@ impl<'a> RarEntries<'a> {
             Verdict::Verified => {
                 self.pending.remove(&index);
                 self.totals.entries += 1;
+                if let Some(producer) = &self.producer {
+                    self.session
+                        .password_proven(index, producer.password.as_ref());
+                }
                 Ok(StreamedEntry {
                     entry_id: entry,
                     bytes_written: pumped.written,

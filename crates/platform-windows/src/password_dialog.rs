@@ -26,6 +26,7 @@ pub(crate) const ES_PASSWORD: u32 = 0x20;
 pub(crate) const ES_AUTOHSCROLL: u32 = 0x80;
 pub(crate) const BS_PUSHBUTTON: u32 = 0x00;
 pub(crate) const BS_DEFPUSHBUTTON: u32 = 0x01;
+pub(crate) const BS_AUTOCHECKBOX: u32 = 0x03;
 pub(crate) const SS_LEFT: u32 = 0x00;
 pub(crate) const SS_NOPREFIX: u32 = 0x80;
 pub(crate) const SS_EDITCONTROL: u32 = 0x2000;
@@ -45,6 +46,11 @@ pub(crate) const FIELD_LABEL: u16 = 102;
 pub(crate) const FIELD: u16 = 103;
 pub(crate) const CONFIRM_LABEL: u16 = 104;
 pub(crate) const CONFIRM: u16 = 105;
+/// The line saying whether the two fields match.
+pub(crate) const MATCH: u16 = 106;
+pub(crate) const REVEAL: u16 = 107;
+pub(crate) const SUGGEST: u16 = 108;
+pub(crate) const REMEMBER: u16 = 109;
 
 /// The client width in dialog units: room for an archive name in the
 /// heading before it wraps.
@@ -105,6 +111,11 @@ pub(crate) struct Texts {
     /// The password field's label, with its access key.
     pub field: String,
     pub confirm: Option<String>,
+    /// For a new password, with the confirmation: the Show password check
+    /// box and the Suggest button, each with its access key.
+    pub aids: Option<(String, String)>,
+    /// The remember check box, with its access key.
+    pub remember: Option<String>,
     pub accept: String,
     pub cancel: String,
 }
@@ -114,21 +125,42 @@ impl Texts {
         let mut used = Vec::new();
         let field = label(prompt.field, &mut used);
         let confirm = prompt.confirm.map(|text| label(text, &mut used));
+        let aids = prompt
+            .new_password
+            .as_ref()
+            .filter(|_| confirm.is_some())
+            .map(|aids| {
+                let reveal = mnemonic(aids.reveal, &mut used);
+                (reveal, mnemonic(aids.suggest, &mut used))
+            });
+        let remember = prompt.remember.map(|(text, _)| mnemonic(text, &mut used));
         Self {
             heading: prompt.heading.to_owned(),
             detail: prompt.detail.to_owned(),
             field,
             confirm,
+            aids,
+            remember,
             accept: literal(prompt.accept),
             cancel: literal(prompt.cancel),
         }
     }
 }
 
-/// A label for a field: an `&` before the first letter or digit that no
-/// earlier label uses, so Alt with it moves to the field, and a colon at
-/// the end, as Windows labels text boxes. A literal `&` is doubled.
+/// A label for a field: its text with an access key, see [`mnemonic`], and
+/// a colon at the end, as Windows labels text boxes.
 fn label(text: &str, used: &mut Vec<char>) -> String {
+    let mut label = mnemonic(text, used);
+    if !(label.ends_with(':') || label.ends_with('\u{ff1a}')) {
+        label.push(':');
+    }
+    label
+}
+
+/// `text` with an `&` before the first letter or digit that no earlier
+/// control uses, so Alt with it chooses the control. A literal `&` is
+/// doubled.
+fn mnemonic(text: &str, used: &mut Vec<char>) -> String {
     fn fold(letter: char) -> char {
         letter.to_lowercase().next().unwrap_or(letter)
     }
@@ -147,9 +179,6 @@ fn label(text: &str, used: &mut Vec<char>) -> String {
             label.push('&');
         }
         label.push(letter);
-    }
-    if !(label.ends_with(':') || label.ends_with('\u{ff1a}')) {
-        label.push(':');
     }
     label
 }
@@ -200,6 +229,8 @@ pub(crate) struct Spacing {
     pub button_padding: i32,
     pub button_height: i32,
     pub edit_height: i32,
+    /// A check box with one line of text.
+    pub check_height: i32,
     /// One line of text in the dialog font.
     pub line: i32,
 }
@@ -218,6 +249,7 @@ impl Spacing {
         button_padding: 6,
         button_height: 14,
         edit_height: 14,
+        check_height: 10,
         line: 8,
     };
 
@@ -240,6 +272,7 @@ impl Spacing {
             button_padding: x(self.button_padding),
             button_height: y(self.button_height),
             edit_height: y(self.edit_height),
+            check_height: y(self.check_height),
             line: y(self.line),
         }
     }
@@ -252,6 +285,11 @@ pub(crate) struct Heights {
     pub detail: i32,
     pub field: i32,
     pub confirm: Option<i32>,
+    /// For a new password: the width the Suggest button's label needs.
+    /// The match line is one line high.
+    pub suggest: Option<i32>,
+    /// The remember check box is shown.
+    pub remember: bool,
 }
 
 /// Where each control goes.
@@ -263,6 +301,9 @@ pub(crate) struct Layout {
     pub field: Frame,
     /// The second field's label and field.
     pub confirm: Option<(Frame, Frame)>,
+    /// The match line, the Show password check box and the Suggest button.
+    pub aids: Option<(Frame, Frame, Frame)>,
+    pub remember: Option<Frame>,
     pub accept: Frame,
     pub cancel: Frame,
     /// The client height that holds them and the bottom margin.
@@ -312,6 +353,37 @@ pub(crate) fn layout(
     } else {
         None
     };
+    // The match line under the fields, then Show password at the left and
+    // Suggest at the right on one row.
+    let aids = heights
+        .suggest
+        .filter(|_| confirm.is_some())
+        .map(|label_width| {
+            y += spacing.label;
+            let line = row(y, spacing.line);
+            y += spacing.line + spacing.paragraph;
+            let suggest_width = label_width.max(spacing.button_width);
+            let suggest = Frame {
+                x: width - spacing.margin_x - suggest_width,
+                y,
+                width: suggest_width,
+                height: spacing.button_height,
+            };
+            let reveal = Frame {
+                x,
+                y: y + (spacing.button_height - spacing.check_height) / 2,
+                width: (suggest.x - spacing.button_gap - x).max(1),
+                height: spacing.check_height,
+            };
+            y += spacing.button_height;
+            (line, reveal, suggest)
+        });
+    let remember = heights.remember.then(|| {
+        y += spacing.fields;
+        let frame = row(y, spacing.check_height);
+        y += spacing.check_height;
+        frame
+    });
     y += spacing.buttons_above;
     let cancel_width = buttons.1.max(spacing.button_width);
     let accept_width = buttons.0.max(spacing.button_width);
@@ -334,6 +406,8 @@ pub(crate) fn layout(
         field_label,
         field,
         confirm,
+        aids,
+        remember,
         accept,
         cancel,
         height: y,
@@ -374,13 +448,15 @@ pub(crate) fn template(title: &str, texts: &Texts, font: &Font<'_>) -> Vec<u32> 
     // An average character is 4 horizontal units wide in the dialog font
     // and a line 8 units high; the heading's font is a third larger.
     let heading_lines = estimated_lines(&texts.heading, text_width * 3 / 16).max(1);
+    let width = |label: &str| estimated_lines(label, 1) * 4 + 2 * spacing.button_padding;
     let heights = Heights {
         heading: heading_lines * (spacing.line * 4 + 2) / 3,
         detail: estimated_lines(&texts.detail, text_width / 4) * spacing.line,
         field: spacing.line,
         confirm: texts.confirm.as_ref().map(|_| spacing.line),
+        suggest: texts.aids.as_ref().map(|(_, suggest)| width(suggest)),
+        remember: texts.remember.is_some(),
     };
-    let width = |label: &str| estimated_lines(label, 1) * 4 + 2 * spacing.button_padding;
     let layout = layout(
         WIDTH,
         &spacing,
@@ -389,7 +465,10 @@ pub(crate) fn template(title: &str, texts: &Texts, font: &Font<'_>) -> Vec<u32> 
     );
 
     let mut out = Writer(Vec::new());
-    let count = if texts.confirm.is_some() { 8 } else { 6 };
+    let count = 6
+        + if texts.confirm.is_some() { 2 } else { 0 }
+        + if layout.aids.is_some() { 3 } else { 0 }
+        + u16::from(layout.remember.is_some());
     out.u32(WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_SETFONT);
     out.u32(0);
     out.u16(count);
@@ -443,6 +522,32 @@ pub(crate) fn template(title: &str, texts: &Texts, font: &Font<'_>) -> Vec<u32> 
         out.item(edit, WS_EX_CLIENTEDGE, edit_frame, CONFIRM, EDIT, "");
     }
     let button = WS_CHILD | WS_VISIBLE | WS_TABSTOP;
+    let check = button | BS_AUTOCHECKBOX;
+    if let (Some((reveal, suggest)), Some((line, reveal_frame, suggest_frame))) =
+        (&texts.aids, layout.aids)
+    {
+        // Empty until the fields hold text; the dialog fills it.
+        out.item(
+            WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+            0,
+            line,
+            MATCH,
+            STATIC,
+            "",
+        );
+        out.item(check, 0, reveal_frame, REVEAL, BUTTON, reveal);
+        out.item(
+            button | BS_PUSHBUTTON,
+            0,
+            suggest_frame,
+            SUGGEST,
+            BUTTON,
+            suggest,
+        );
+    }
+    if let (Some(text), Some(frame)) = (&texts.remember, layout.remember) {
+        out.item(check, 0, frame, REMEMBER, BUTTON, text);
+    }
     out.item(
         button | WS_GROUP | BS_DEFPUSHBUTTON,
         0,
@@ -531,6 +636,18 @@ mod tests {
             accept: "OK",
             cancel: "Cancel",
             close_requested: None,
+            remember: None,
+            new_password: None,
+        }
+    }
+
+    fn aids() -> crate::NewPasswordControls<'static> {
+        crate::NewPasswordControls {
+            suggest: "Suggest",
+            reveal: "Show password",
+            matching: "The passwords match.",
+            differing: "The passwords do not match.",
+            make_suggestion: Box::new(|_| false),
         }
     }
 
@@ -741,6 +858,8 @@ mod tests {
             detail: 15,
             field: 15,
             confirm: Some(15),
+            suggest: None,
+            remember: false,
         };
         let layout = layout(406, &spacing, &heights, (40, 120));
         assert_eq!(
@@ -791,11 +910,148 @@ mod tests {
             detail: 0,
             field: 15,
             confirm: None,
+            suggest: None,
+            remember: false,
         };
         let layout = layout(406, &spacing, &heights, (0, 0));
         assert_eq!(layout.detail, None);
         assert_eq!(layout.confirm, None);
+        assert_eq!(layout.aids, None);
+        assert_eq!(layout.remember, None);
         assert_eq!(layout.field_label.y, spacing.margin_y + 21 + spacing.group);
+    }
+
+    #[test]
+    fn a_new_password_offers_a_match_line_show_password_and_suggest_then_remember() {
+        let mut new = prompt(Some("Confirm password"));
+        new.new_password = Some(aids());
+        new.remember = Some(("Remember in Credential Manager", false));
+        let texts = Texts::new(&new);
+        assert_eq!(
+            texts
+                .aids
+                .as_ref()
+                .map(|(reveal, suggest)| (reveal.as_str(), suggest.as_str())),
+            Some(("&Show password", "S&uggest"))
+        );
+        assert_eq!(
+            texts.remember.as_deref(),
+            Some("&Remember in Credential Manager")
+        );
+        let font = Font {
+            face: "Segoe UI",
+            points: 9,
+        };
+        let (_, frame, _, _, _, items) = parse(&template("ArcForge", &texts, &font));
+        let ids: Vec<u16> = items.iter().map(|item| item.id).collect();
+        assert_eq!(
+            ids,
+            [
+                HEADING,
+                DETAIL,
+                FIELD_LABEL,
+                FIELD,
+                CONFIRM_LABEL,
+                CONFIRM,
+                MATCH,
+                REVEAL,
+                SUGGEST,
+                REMEMBER,
+                IDOK,
+                IDCANCEL
+            ]
+        );
+        let by_id = |id| items.iter().find(|item| item.id == id).unwrap();
+        assert_eq!(by_id(MATCH).text, "", "the dialog fills the match line");
+        assert_eq!(by_id(MATCH).style & WS_TABSTOP, 0);
+        assert_eq!(by_id(REVEAL).style & 0xF, BS_AUTOCHECKBOX);
+        assert_eq!(by_id(REMEMBER).style & 0xF, BS_AUTOCHECKBOX);
+        assert_eq!(by_id(SUGGEST).style & 0xF, BS_PUSHBUTTON);
+        // Tab order: the fields, Show password, Suggest, Remember, OK, Cancel.
+        let stops: Vec<u16> = items
+            .iter()
+            .filter(|item| item.style & WS_TABSTOP != 0)
+            .map(|item| item.id)
+            .collect();
+        assert_eq!(
+            stops,
+            [FIELD, CONFIRM, REVEAL, SUGGEST, REMEMBER, IDOK, IDCANCEL]
+        );
+        // Suggest ends at the right margin on the row of Show password,
+        // and Remember sits between it and the buttons.
+        let (reveal, suggest, remember, ok) = (
+            by_id(REVEAL).frame,
+            by_id(SUGGEST).frame,
+            by_id(REMEMBER).frame,
+            by_id(IDOK).frame,
+        );
+        assert_eq!(suggest[0] + suggest[2], WIDTH as i16 - 7);
+        assert!(reveal[0] + reveal[2] < suggest[0]);
+        assert!(reveal[1] >= suggest[1] && reveal[1] + reveal[3] <= suggest[1] + suggest[3]);
+        assert!(remember[1] > suggest[1] + suggest[3]);
+        assert!(ok[1] > remember[1] + remember[3]);
+        assert_eq!(ok[1] + ok[3] + 7, frame[3]);
+    }
+
+    #[test]
+    fn an_open_prompt_offers_only_remember_and_aids_need_a_confirmation() {
+        let mut open = prompt(None);
+        open.remember = Some(("Remember in Credential Manager", true));
+        // Without a second field there is nothing to match or suggest into.
+        open.new_password = Some(aids());
+        let texts = Texts::new(&open);
+        assert!(texts.aids.is_none());
+        let font = Font {
+            face: "Segoe UI",
+            points: 9,
+        };
+        let (_, _, _, _, _, items) = parse(&template("ArcForge", &texts, &font));
+        let ids: Vec<u16> = items.iter().map(|item| item.id).collect();
+        assert_eq!(
+            ids,
+            [
+                HEADING,
+                DETAIL,
+                FIELD_LABEL,
+                FIELD,
+                REMEMBER,
+                IDOK,
+                IDCANCEL
+            ]
+        );
+    }
+
+    #[test]
+    fn layout_puts_the_aids_under_the_fields_and_remember_above_the_buttons() {
+        let spacing = spacing();
+        let heights = Heights {
+            heading: 21,
+            detail: 15,
+            field: 15,
+            confirm: Some(15),
+            suggest: Some(60),
+            remember: true,
+        };
+        let layout = layout(406, &spacing, &heights, (0, 0));
+        let (_, edit) = layout.confirm.unwrap();
+        let (line, reveal, suggest) = layout.aids.unwrap();
+        assert_eq!(line.y, edit.y + edit.height + spacing.label);
+        assert_eq!(line.height, spacing.line);
+        assert_eq!(suggest.y, line.y + line.height + spacing.paragraph);
+        assert_eq!(
+            suggest.width, spacing.button_width,
+            "a short label keeps the minimum"
+        );
+        assert_eq!(suggest.x + suggest.width, 406 - spacing.margin_x);
+        assert_eq!(reveal.x, spacing.margin_x);
+        assert_eq!(reveal.x + reveal.width + spacing.button_gap, suggest.x);
+        let remember = layout.remember.unwrap();
+        assert_eq!(remember.y, suggest.y + suggest.height + spacing.fields);
+        assert_eq!(remember.height, spacing.check_height);
+        assert_eq!(
+            layout.accept.y,
+            remember.y + remember.height + spacing.buttons_above
+        );
     }
 
     #[test]

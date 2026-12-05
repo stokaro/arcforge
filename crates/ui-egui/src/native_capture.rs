@@ -12,9 +12,11 @@ mod new_archive;
 mod passwords;
 mod rar;
 mod rar_edit;
+mod recovery;
 mod temporary;
 
 pub use passwords::ReadyPassword;
+pub use recovery::ReadyRecovery;
 pub use temporary::{CopyEdit, ReadyTemporaryAlert};
 
 use super::lifecycle::{Decision, Transition};
@@ -202,6 +204,23 @@ pub enum Scene {
     /// The same TAR with nothing selected: its format and compression in
     /// the Info tab.
     TarInfo,
+    /// New Archive for the Station Log folder as a RAR 5 set of 100 MB
+    /// volumes: Recovery… in its review asks for a recovery record (#83).
+    /// The observer cancels, which goes back to the review.
+    NewRarRecoveryRecord,
+    /// The same set with a 3% record: the step after it asks for recovery
+    /// volumes. The observer cancels, and the capture ends New Archive.
+    NewRarRecoveryVolumes,
+    /// From the empty window, Rebuild Volumes… for a RAR 5 set whose
+    /// second volume is missing and whose two recovery volumes are beside
+    /// it: the check names the missing volume and offers Rebuild and
+    /// Rebuild into Folder…. The observer cancels; nothing is written.
+    RebuildVolumesCheck,
+    /// A RAR 3 archive with damaged data and a recovery record, opened and
+    /// repaired with File > Repair Archive… into a copy beside it: the
+    /// result alert says what was repaired and offers Open Repaired
+    /// Archive and the file manager's Show action. The observer chooses OK.
+    RepairResult,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -302,6 +321,10 @@ impl Scene {
         Self::VolumeSetInfo,
         Self::TarEntry,
         Self::TarInfo,
+        Self::NewRarRecoveryRecord,
+        Self::NewRarRecoveryVolumes,
+        Self::RebuildVolumesCheck,
+        Self::RepairResult,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -398,6 +421,10 @@ impl Scene {
             Self::VolumeSetInfo => "85-volume-set-info",
             Self::TarEntry => "87-compressed-tar-entry",
             Self::TarInfo => "88-compressed-tar-info",
+            Self::NewRarRecoveryRecord => "89-new-rar-recovery-record",
+            Self::NewRarRecoveryVolumes => "90-new-rar-recovery-volumes",
+            Self::RebuildVolumesCheck => "91-rebuild-volumes-check",
+            Self::RepairResult => "92-repair-result",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -455,6 +482,10 @@ impl Scene {
                 | Self::RarSaveReview
                 | Self::ChangedCopyQuestion
                 | Self::RecoveryAlert
+                | Self::NewRarRecoveryRecord
+                | Self::NewRarRecoveryVolumes
+                | Self::RebuildVolumesCheck
+                | Self::RepairResult
         )
     }
 
@@ -525,6 +556,8 @@ pub enum ReadyScene {
     Rar(ReadyRar),
     /// Scenes 87 and 88, with the record of scenes 70 and 71.
     Tar(ReadyRar),
+    /// Scenes 91 and 92: the check or the repair's alert.
+    Recovery(ReadyRecovery),
     RarEdit(ReadyRarEdit),
     FilesSidebar(ReadyFilesSidebar),
     #[cfg(target_os = "macos")]
@@ -1111,6 +1144,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_creation_alert())
             .or_else(|| self.capture_write_limits_alert())
             .or_else(|| self.capture_reset_settings_alert())
+            .or_else(|| self.recovery_alert())
             .or_else(|| {
                 self.temporary
                     .shown_alert(self.appearance)
@@ -1695,10 +1729,17 @@ impl ArchiveWorkspace {
             }
             Scene::ChangedCopyQuestion => return self.prepare_changed_copy_capture(),
             Scene::RecoveryAlert => return self.prepare_recovery_capture(context),
+            Scene::NewRarRecoveryRecord | Scene::NewRarRecoveryVolumes => {
+                return self.prepare_new_rar_recovery_capture(scene, context, saved_copy);
+            }
+            Scene::RebuildVolumesCheck | Scene::RepairResult => {
+                return self.prepare_rar_recovery_capture(scene, context, saved_copy);
+            }
             _ => {}
         }
-        // The open-failure alert closes before the next scene starts.
-        if self.open_failure.is_some() {
+        // The open-failure alert, and scene 92's report, close before the
+        // next scene starts.
+        if self.open_failure.is_some() || self.recovery_alert().is_some() {
             return Ok(None);
         }
         if scene.entry_name().is_empty() {

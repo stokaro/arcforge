@@ -118,14 +118,20 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("85-volume-set-info", None),
     ("87-compressed-tar-entry", None),
     ("88-compressed-tar-info", None),
+    // Scenes 89 and 90 keep scene 88's TAR open behind New Archive; scene
+    // 91 closes it, and scene 92 opens its RAR in the empty window.
+    ("89-new-rar-recovery-record", None),
+    ("90-new-rar-recovery-volumes", None),
+    ("91-rebuild-volumes-check", None),
+    ("92-repair-result", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
 const PROCESS_DEADLINE: Duration = Duration::from_secs(300);
 
 /// Scenes whose subject is a native alert: unsaved changes, a file that
-/// did not open, a test that found damage, a password prompt, or a
-/// question about temporary copies.
+/// did not open, a test that found damage, a password prompt, a question
+/// about temporary copies, or a RAR set's check and a RAR's repair.
 pub(super) fn alert_scene(scene: &str) -> bool {
     matches!(
         scene,
@@ -154,7 +160,18 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "81-wrong-password-retry"
             | "83-changed-copy-question"
             | "84-recovery-alert"
+            | "89-new-rar-recovery-record"
+            | "90-new-rar-recovery-volumes"
+            | "91-rebuild-volumes-check"
+            | "92-repair-result"
     )
+}
+
+/// Scenes whose subject is the alert after checking a RAR set against its
+/// recovery volumes, or after repairing a RAR from its recovery record
+/// (#83).
+pub(super) fn rar_recovery_scene(scene: &str) -> bool {
+    matches!(scene, "91-rebuild-volumes-check" | "92-repair-result")
 }
 
 /// Scenes whose subject is an alert about temporary copies (#39): the
@@ -298,6 +315,28 @@ const VOLUME_SET_FIXTURE: &str = "Survey.part06.rar";
 const MISSING_VOLUME_SOURCE: &str = "tests/fixtures/rars/rar50/multivol";
 const MISSING_VOLUME_FIXTURE: &str = "Holiday.part1.rar";
 const MISSING_VOLUME_NAME: &str = "Holiday.part2.rar";
+/// Scene 91's set: the RAR 5 set with recovery volumes that RAR 6.24 wrote
+/// as `rev5.part1.rar` to `part4` and `rev5.part1.rev` and `part2.rev`,
+/// decoded from this fixture into `VOLUME_FOLDER` without its second
+/// volume. The names stay as RAR wrote them.
+const RECOVERY_SET_SOURCE: &str = "tests/fixtures/rar-recovery-volumes.hex";
+const RECOVERY_SET_FILES: [&str; 5] = [
+    "rev5.part1.rar",
+    "rev5.part3.rar",
+    "rev5.part4.rar",
+    "rev5.part1.rev",
+    "rev5.part2.rev",
+];
+const RECOVERY_SET_FIXTURE: &str = "rev5.part1.rar";
+const RECOVERY_SET_MISSING: &str = "rev5.part2.rar";
+/// Scene 92's RAR: rars's RAR 3.00 archive with a recovery record, with
+/// one byte of its packed data XORed, which Repair Archive… restores.
+const REPAIR_SOURCE: &str = "tests/fixtures/rars/rar15_40/rar300/with_recovery_rar300.rar";
+const REPAIR_FIXTURE: &str = "Notes.rar";
+const REPAIR_DAMAGED_OFFSET: usize = 5_000;
+const REPAIR_DAMAGE_MASK: u8 = 0x55;
+/// The copy scene 92 writes beside it, the name the save panel suggests.
+const REPAIRED_COPY: &str = "Notes repaired.rar";
 /// Scenes 87 and 88's TAR, which `tar_fixture` writes with the `tar` and
 /// `flate2` crates, not with ArcForge. Files lists it in scene 79 too.
 const TAR_FIXTURE: &str = "Field Notes.tar.gz";
@@ -652,6 +691,24 @@ fn capture(
         "opened": MISSING_VOLUME_FIXTURE,
         "copied_from": format!("{MISSING_VOLUME_SOURCE}.part1.rar and .part3.rar"),
         "missing": MISSING_VOLUME_NAME,
+    });
+    evidence["recovery_set_fixture"] = json!({
+        "folder": VOLUME_FOLDER,
+        "checked": RECOVERY_SET_FIXTURE,
+        "fixture_source": RECOVERY_SET_SOURCE,
+        "made_by": "RAR 6.24, a RAR 5 set of four volumes with two recovery volumes",
+        "files": RECOVERY_SET_FILES,
+        "missing": RECOVERY_SET_MISSING,
+    });
+    let repair_source_hash = file_sha256(&root.join(REPAIR_SOURCE))?;
+    evidence["repair_fixture"] = json!({
+        "folder": VOLUME_FOLDER,
+        "file": REPAIR_FIXTURE,
+        "derived_from": REPAIR_SOURCE,
+        "derived_from_sha256": repair_source_hash,
+        "xor_byte_offset": REPAIR_DAMAGED_OFFSET,
+        "xor_mask": REPAIR_DAMAGE_MASK,
+        "repaired_copy": REPAIRED_COPY,
     });
     let tar_fixture_path = directory.join(TAR_FIXTURE);
     fs::write(&tar_fixture_path, tar_fixture()?)?;
@@ -1308,7 +1365,7 @@ fn capture(
             }
             if matches!(*scene, "85-volume-set-info" | "86-missing-volume-alert") {
                 // Opening a set reads its volumes and writes nothing.
-                verify_volume_fixtures(directory, &volume_hashes)?;
+                verify_volume_fixtures(directory, &volume_hashes, None)?;
                 recorded["volume_fixtures_unchanged_and_staging_removed"] = json!(true);
             }
             if *scene == "80-sfx-archive-info" {
@@ -1343,6 +1400,39 @@ fn capture(
                 }
                 reject_save_staging(directory)?;
                 recorded["tar_fixture_unchanged_and_staging_removed"] = json!(true);
+            }
+            if matches!(
+                *scene,
+                "89-new-rar-recovery-record" | "90-new-rar-recovery-volumes"
+            ) {
+                // New Archive runs in front of scene 88's TAR, and the
+                // observer cancels each step, so no RAR is written.
+                let tar = read_json(&clients.join("88-compressed-tar-info.json"))?;
+                if observed["snapshot_id"] != tar["snapshot_id"] {
+                    return Err(format!("{scene} no longer shows scene 88's TAR").into());
+                }
+                if file_sha256(&directory.join(TAR_FIXTURE))? != tar_hash {
+                    return Err(format!("{scene} changed {TAR_FIXTURE}").into());
+                }
+                verify_rar_inputs(directory, &locked_hash, &rar_target_hash, true)?;
+                reject_save_staging(directory)?;
+                recorded["tar_and_rar_inputs_unchanged_and_no_rar_written"] = json!(true);
+            }
+            if rar_recovery_scene(scene) {
+                // The check writes nothing; the repair writes only its copy,
+                // which is the archive before it was damaged.
+                let repaired = *scene == "92-repair-result";
+                verify_volume_fixtures(
+                    directory,
+                    &volume_hashes,
+                    repaired.then_some(repair_source_hash.as_str()),
+                )?;
+                verify_rar_inputs(directory, &locked_hash, &rar_target_hash, true)?;
+                recorded[if repaired {
+                    "repaired_copy_matches_the_undamaged_archive_and_sources_unchanged"
+                } else {
+                    "volume_fixtures_unchanged_and_nothing_rebuilt"
+                }] = json!(true);
             }
             captured.push(recorded);
             // The application advances only after the exact scene's native
@@ -1405,8 +1495,10 @@ fn capture(
     evidence["rar_save_review_target"]["unchanged_after_capture"] = json!(true);
     verify_sfx_fixture(directory, &sfx_hash)?;
     evidence["sfx_rar_fixture"]["unchanged_after_capture"] = json!(true);
-    verify_volume_fixtures(directory, &volume_hashes)?;
+    verify_volume_fixtures(directory, &volume_hashes, Some(&repair_source_hash))?;
     evidence["volume_set_fixture"]["unchanged_after_capture"] = json!(true);
+    evidence["recovery_set_fixture"]["unchanged_and_missing_volume_not_rebuilt"] = json!(true);
+    evidence["repair_fixture"]["unchanged_and_repaired_copy_matches_source"] = json!(true);
     if file_sha256(&directory.join(TAR_FIXTURE))? != tar_hash {
         return Err(format!("the capture changed {TAR_FIXTURE}").into());
     }
@@ -2726,6 +2818,13 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     let answer = match scene {
         "50-save-review" => "expiry",
         "76-rar-save-review" => "escape",
+        // AppKit puts Cancel after the first action of the recovery steps
+        // and of the check, so button 1 cancels and nothing is written.
+        "89-new-rar-recovery-record"
+        | "90-new-rar-recovery-volumes"
+        | "91-rebuild-volumes-check" => "button 1",
+        // The repair's report puts OK first, as its default button.
+        "92-repair-result" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -2763,6 +2862,15 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene.contains("-new-stream-") {
         return validate_new_stream_state(value, scene);
+    }
+    if matches!(
+        scene,
+        "89-new-rar-recovery-record" | "90-new-rar-recovery-volumes"
+    ) {
+        return validate_new_rar_recovery_state(value, scene);
+    }
+    if rar_recovery_scene(scene) {
+        return validate_rar_recovery_state(value, scene);
     }
     if scene.contains("-new-rar-") {
         return validate_new_rar_state(value, scene);
@@ -3127,6 +3235,7 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
                             "Compression Options…",
                             "Password…",
                             "Volumes…",
+                            "Recovery…",
                             "Add More Inputs…"
                         ])
                     && detail.contains("3 entries")
@@ -3671,7 +3780,8 @@ fn validate_volume_set_info_state(value: &Value) -> Result<()> {
 }
 
 /// Copy scene 85's six volumes and scene 86's two into `VOLUME_FOLDER`,
-/// renamed, and return each file's name and SHA-256.
+/// renamed, decode scene 91's set without its second volume, write scene
+/// 92's damaged RAR, and return each file's name and SHA-256.
 fn write_volume_fixtures(root: &Path, directory: &Path) -> Result<Value> {
     let folder = directory.join(VOLUME_FOLDER);
     fs::create_dir(&folder)?;
@@ -3694,22 +3804,95 @@ fn write_volume_fixtures(root: &Path, directory: &Path) -> Result<Value> {
         fs::copy(root.join(source), &copy)?;
         hashes.insert(name, json!(file_sha256(&copy)?));
     }
+    let set = decode_named_hex(include_str!(
+        "../../tests/fixtures/rar-recovery-volumes.hex"
+    ))?;
+    for name in RECOVERY_SET_FILES {
+        let (_, bytes) = set
+            .iter()
+            .find(|(file, _)| file == name)
+            .ok_or_else(|| format!("{RECOVERY_SET_SOURCE} lacks {name}"))?;
+        let file = folder.join(name);
+        fs::write(&file, bytes)?;
+        hashes.insert(name.to_owned(), json!(file_sha256(&file)?));
+    }
+    let mut damaged = fs::read(root.join(REPAIR_SOURCE))?;
+    *damaged
+        .get_mut(REPAIR_DAMAGED_OFFSET)
+        .ok_or_else(|| format!("{REPAIR_SOURCE} is too short to damage"))? ^= REPAIR_DAMAGE_MASK;
+    let file = folder.join(REPAIR_FIXTURE);
+    fs::write(&file, damaged)?;
+    hashes.insert(REPAIR_FIXTURE.to_owned(), json!(file_sha256(&file)?));
     Ok(Value::Object(hashes))
 }
 
-/// The volume fixtures keep their bytes, the missing volume stays missing
-/// and no stage is left beside them.
-fn verify_volume_fixtures(directory: &Path, hashes: &Value) -> Result<()> {
+/// The files of a committed hex fixture that holds several: each file's
+/// name on a line of its own, then its bytes in hex.
+fn decode_named_hex(text: &str) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut files: Vec<(String, String)> = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.contains('.') {
+            files.push((line.to_owned(), String::new()));
+        } else if let Some((_, hex)) = files.last_mut() {
+            hex.push_str(line);
+        } else if !line.is_empty() {
+            return Err("a named hex fixture must start with a file name".into());
+        }
+    }
+    files
+        .into_iter()
+        .map(|(name, hex)| Ok((name, decode_hex(&hex)?)))
+        .collect()
+}
+
+/// The volume fixtures keep their bytes, the missing volumes stay missing,
+/// and the folder holds nothing else: no stage and no rebuilt volume. Once
+/// scene 92 has repaired its RAR, `repaired` is the SHA-256 the copy must
+/// have, that of the archive before it was damaged; the copy is the one
+/// file the folder may gain.
+fn verify_volume_fixtures(directory: &Path, hashes: &Value, repaired: Option<&str>) -> Result<()> {
     let folder = directory.join(VOLUME_FOLDER);
-    for (name, hash) in hashes.as_object().into_iter().flatten() {
+    let hashes = hashes
+        .as_object()
+        .ok_or("the volume fixtures have no recorded hashes")?;
+    for (name, hash) in hashes {
         if file_sha256(&folder.join(name))? != hash.as_str().unwrap_or_default() {
             return Err(format!("the capture changed {VOLUME_FOLDER}/{name}").into());
         }
     }
-    if folder.join(MISSING_VOLUME_NAME).try_exists()? {
-        return Err(format!("{MISSING_VOLUME_NAME} appeared during the capture").into());
+    for missing in [MISSING_VOLUME_NAME, RECOVERY_SET_MISSING] {
+        if folder.join(missing).try_exists()? {
+            return Err(format!("{missing} appeared during the capture").into());
+        }
     }
-    reject_save_staging(&folder)
+    let copy = folder.join(REPAIRED_COPY);
+    match repaired {
+        Some(_) if !copy.try_exists()? => {
+            return Err(format!("the repair did not write {REPAIRED_COPY}").into());
+        }
+        Some(hash) if file_sha256(&copy)? != hash => {
+            return Err(
+                format!("{REPAIRED_COPY} differs from the archive before it was damaged").into(),
+            );
+        }
+        None if copy.try_exists()? => {
+            return Err(format!("{REPAIRED_COPY} appeared before scene 92").into());
+        }
+        _ => {}
+    }
+    reject_save_staging(&folder)?;
+    let mut others = Vec::new();
+    for entry in fs::read_dir(&folder)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if !hashes.contains_key(&name) && (repaired.is_none() || name != REPAIRED_COPY) {
+            others.push(name);
+        }
+    }
+    if !others.is_empty() {
+        others.sort_unstable();
+        return Err(format!("the capture left {others:?} in {VOLUME_FOLDER}").into());
+    }
+    Ok(())
 }
 
 /// Scene 74 opens rars's RAR whose headers are encrypted in place of the
@@ -3827,6 +4010,132 @@ fn validate_test_failure_state(value: &Value) -> Result<()> {
     } else {
         Err("the test alert does not report the damaged demo entry".into())
     }
+}
+
+/// Scenes 89 and 90: from scene 88's TAR, New Archive plans the Station Log
+/// folder; the capture chooses RAR 5, Normal, Not Solid, 100 MB volumes and
+/// Recovery… before any of those dialogs is shown. Scene 89 asks for a
+/// recovery record. The observer cancels, which goes back to the review;
+/// the capture chooses Recovery… and 3% again, and scene 90 asks for
+/// recovery volumes. The observer cancels again and the capture ends New
+/// Archive, so no RAR is written.
+fn validate_new_rar_recovery_state(value: &Value, scene: &str) -> Result<()> {
+    if value["archive_open"] != true
+        || value["archive_name"] != TAR_FIXTURE
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["document_dirty"] != false
+        || !value["staged_path"].is_null()
+        || !value["workspace_error"].is_null()
+    {
+        return Err(format!("{scene} has the wrong document, edits or error").into());
+    }
+    let review = &value["new_archive_review"];
+    let detail = review["detail"].as_str().unwrap_or_default();
+    let valid = review["kind"] == "question"
+        && review["details"].is_null()
+        && match scene {
+            "89-new-rar-recovery-record" => {
+                review["question"] == "Recovery Record"
+                    && review["actions"] == json!(["No Recovery Record", "3%", "5%", "10%"])
+                    && review["default_button"] == "No Recovery Record"
+                    // "Repair archive" in Windows' sentence case.
+                    && detail.to_lowercase().contains("file > repair archive")
+                    && detail.contains("Each volume of a set gets its own.")
+            }
+            "90-new-rar-recovery-volumes" => {
+                review["question"] == "Recovery Volumes"
+                    && review["actions"]
+                        == json!([
+                            "No Recovery Volumes",
+                            "10% of the Volumes",
+                            "30% of the Volumes",
+                            "50% of the Volumes"
+                        ])
+                    && review["default_button"] == "No Recovery Volumes"
+                    && detail.contains("Archive.part01.rev")
+                    && detail.to_lowercase().contains("file > rebuild volumes")
+            }
+            _ => false,
+        };
+    if !valid {
+        return Err(format!("{scene} did not present the expected RAR recovery step").into());
+    }
+    Ok(())
+}
+
+/// Scene 91: from the empty window, the set in `VOLUME_FOLDER` whose second
+/// volume is missing is checked against its two recovery volumes, as
+/// Rebuild Volumes… in the alert about the missing volume does. The alert
+/// names the missing volume and offers Rebuild, which writes it beside the
+/// set, and Rebuild into Folder…; the observer cancels. Scene 92 opens the
+/// damaged RAR beside it and repairs it with File > Repair Archive… into
+/// the name the save panel suggests: the report says what was repaired and
+/// offers to open the copy or show it, and the observer chooses OK.
+fn validate_rar_recovery_state(value: &Value, scene: &str) -> Result<()> {
+    let os = value["os"].as_str().unwrap_or_default();
+    let alert = &value["recovery_alert"];
+    let detail = alert["detail"].as_str().unwrap_or_default();
+    let details = alert["details"].as_str().unwrap_or_default();
+    let status = value["workspace_status"].as_str().unwrap_or_default();
+    let valid = alert["kind"] == "question"
+        && value["native_picker_pending"] == false
+        && match scene {
+            "91-rebuild-volumes-check" => {
+                let into = if os == "windows" {
+                    "Rebuild into folder…"
+                } else {
+                    "Rebuild into Folder…"
+                };
+                value["archive_open"] == false
+                    && value["archive_name"] == RECOVERY_SET_FIXTURE
+                    && alert["question"]
+                        == format!("Rebuild the missing volume of “{RECOVERY_SET_FIXTURE}”?")
+                            .as_str()
+                    && detail.starts_with(&format!("Missing: “{RECOVERY_SET_MISSING}”."))
+                    && detail.contains(&format!(
+                        "Rebuild writes it into “{VOLUME_FOLDER}”, beside the set, and changes no file of the set."
+                    ))
+                    && !details.is_empty()
+                    && alert["actions"] == json!(["Rebuild", into])
+                    && alert["dismiss"] == "Cancel"
+                    && alert["default_button"] == "Rebuild"
+                    && value["recovery_written"] == json!([])
+                    // The status is the check's summary, which the detail
+                    // repeats.
+                    && status.starts_with("Of 4 volumes, 1 missing;")
+                    && detail.contains(status)
+            }
+            "92-repair-result" => {
+                let (open, show) = match os {
+                    "windows" => ("Open repaired archive", "Open file location"),
+                    "macos" => ("Open Repaired Archive", "Show in Finder"),
+                    _ => ("Open Repaired Archive", "Show in Folder"),
+                };
+                value["archive_open"] == true
+                    && value["archive_name"] == REPAIR_FIXTURE
+                    && alert["question"] == format!("Repaired “{REPAIR_FIXTURE}”.").as_str()
+                    && detail.starts_with("Repaired damaged data")
+                    && detail.contains(&format!(
+                        "The copy is “{REPAIRED_COPY}” in “{VOLUME_FOLDER}”; “{REPAIR_FIXTURE}” was not changed."
+                    ))
+                    && details.ends_with(REPAIRED_COPY)
+                    && alert["actions"] == json!([open, show])
+                    && alert["dismiss"] == "OK"
+                    && alert["default_button"] == "OK"
+                    && value["recovery_written"] == json!([REPAIRED_COPY])
+                    && status
+                        == format!(
+                            "Wrote the repaired copy “{REPAIRED_COPY}” · “{REPAIR_FIXTURE}” unchanged"
+                        )
+            }
+            _ => false,
+        };
+    if !valid {
+        return Err(
+            format!("{scene} did not present the expected RAR recovery alert: {value}").into(),
+        );
+    }
+    Ok(())
 }
 
 /// The bytes of a committed hex fixture; whitespace carries no meaning.
@@ -4681,6 +4990,8 @@ fn capture_mac_window(
                 | "82-open-as-alert"
                 | "86-missing-volume-alert"
                 | "46-test-damaged-alert"
+                | "91-rebuild-volumes-check"
+                | "92-repair-result"
                 | "74-encrypted-open-alert"
                 | "81-wrong-password-retry"
                 | "83-changed-copy-question"
@@ -5958,6 +6269,7 @@ mod tests {
             "Compression Options…",
             "Password…",
             "Volumes…",
+            "Recovery…",
             "Add More Inputs…"
         ]);
         assert!(alert_scene("73-new-rar-review"));
@@ -7507,6 +7819,282 @@ mod tests {
                 "{pointer}"
             );
         }
+    }
+
+    #[test]
+    fn the_recovery_scenes_follow_the_tar_and_are_alerts() {
+        let names: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
+        let tar = names
+            .iter()
+            .position(|name| *name == "88-compressed-tar-info")
+            .unwrap();
+        assert_eq!(
+            names[tar + 1..tar + 5],
+            [
+                "89-new-rar-recovery-record",
+                "90-new-rar-recovery-volumes",
+                "91-rebuild-volumes-check",
+                "92-repair-result"
+            ]
+        );
+        for scene in &names[tar + 1..tar + 5] {
+            assert!(alert_scene(scene), "{scene}");
+            assert!(!password_scene(scene) && !temporary_scene(scene), "{scene}");
+            assert_eq!(expected_theme(scene), "light");
+        }
+        assert!(rar_recovery_scene("91-rebuild-volumes-check"));
+        assert!(rar_recovery_scene("92-repair-result"));
+        assert!(!rar_recovery_scene("89-new-rar-recovery-record"));
+    }
+
+    #[test]
+    fn the_recovery_steps_require_the_record_and_volume_choices_over_the_tar() {
+        let mut record = json!({
+            "archive_open": true,
+            "archive_name": TAR_FIXTURE,
+            "snapshot_id": "tar",
+            "document_dirty": false,
+            "staged_path": null,
+            "workspace_error": null,
+            "new_archive_review": {
+                "question": "Recovery Record",
+                "detail": "A recovery record repairs damage of up to about its size with File > Repair Archive, as RAR repairs it. 3%, RAR's default, suits most archives; more protects against more damage and makes the archive that much larger. Each volume of a set gets its own.",
+                "details": null,
+                "actions": ["No Recovery Record", "3%", "5%", "10%"],
+                "default_button": "No Recovery Record",
+                "kind": "question",
+            },
+        });
+        assert!(validate_alert_state(&record, "89-new-rar-recovery-record").is_ok());
+        // Scene 89's step is not scene 90's, nor the solid question.
+        assert!(validate_alert_state(&record, "90-new-rar-recovery-volumes").is_err());
+        assert!(validate_alert_state(&record, "72-new-rar-solid").is_err());
+        let mut volumes = record.clone();
+        volumes["new_archive_review"] = json!({
+            "question": "Recovery Volumes",
+            "detail": "Recovery volumes are files named Archive.part01.rev and on, written beside the set. Each one rebuilds one missing or damaged volume with File > Rebuild Volumes, as RAR rebuilds them, so 10% of 20 volumes rebuilds any 2.",
+            "details": null,
+            "actions": [
+                "No Recovery Volumes",
+                "10% of the Volumes",
+                "30% of the Volumes",
+                "50% of the Volumes"
+            ],
+            "default_button": "No Recovery Volumes",
+            "kind": "question",
+        });
+        assert!(validate_alert_state(&volumes, "90-new-rar-recovery-volumes").is_ok());
+        for (scene, value) in [
+            ("89-new-rar-recovery-record", &mut record),
+            ("90-new-rar-recovery-volumes", &mut volumes),
+        ] {
+            for (pointer, wrong) in [
+                ("/archive_name", json!(RAR_FIXTURE)),
+                ("/snapshot_id", json!("")),
+                ("/document_dirty", json!(true)),
+                ("/staged_path", json!("Revised.txt")),
+                ("/workspace_error", json!("failed")),
+                ("/new_archive_review/kind", json!("warning")),
+                ("/new_archive_review/details", json!("Station Log/")),
+                ("/new_archive_review/actions", json!(["No Recovery Record"])),
+                ("/new_archive_review/default_button", json!("3%")),
+                ("/new_archive_review/detail", json!("Recovery.")),
+            ] {
+                let mut invalid = value.clone();
+                *invalid.pointer_mut(pointer).unwrap() = wrong;
+                assert!(
+                    validate_alert_state(&invalid, scene).is_err(),
+                    "{scene} {pointer}"
+                );
+            }
+        }
+    }
+
+    fn recovery_alert_scenes() -> [(&'static str, Value); 2] {
+        let mut check = scene();
+        let os = check["os"].as_str().unwrap().to_owned();
+        check["scene"] = json!("91-rebuild-volumes-check");
+        check["archive_open"] = json!(false);
+        check["native_picker_pending"] = json!(false);
+        check["archive_name"] = json!(RECOVERY_SET_FIXTURE);
+        let summary =
+            "Of 4 volumes, 1 missing; 2 of 2 recovery volumes usable, ArcForge can rebuild them.";
+        check["recovery_alert"] = json!({
+            "question": "Rebuild the missing volume of “rev5.part1.rar”?",
+            "detail": format!("Missing: “rev5.part2.rar”. {summary} Rebuild writes it into “Volume sets”, beside the set, and changes no file of the set."),
+            "actions": ["Rebuild", if os == "windows" { "Rebuild into folder…" } else { "Rebuild into Folder…" }],
+            "details": "rev5.part1.rar: intact\nrev5.part2.rar: missing\nrev5.part3.rar: intact\nrev5.part4.rar: intact",
+            "kind": "question",
+            "dismiss": "Cancel",
+            "default_button": "Rebuild",
+        });
+        check["recovery_written"] = json!([]);
+        check["workspace_status"] = json!(summary);
+        let mut repair = scene();
+        repair["scene"] = json!("92-repair-result");
+        repair["archive_open"] = json!(true);
+        repair["native_picker_pending"] = json!(false);
+        repair["archive_name"] = json!(REPAIR_FIXTURE);
+        let (open, show) = match os.as_str() {
+            "windows" => ("Open repaired archive", "Open file location"),
+            "macos" => ("Open Repaired Archive", "Show in Finder"),
+            _ => ("Open Repaired Archive", "Show in Folder"),
+        };
+        repair["recovery_alert"] = json!({
+            "question": "Repaired “Notes.rar”.",
+            "detail": "Repaired damaged data; the repaired copy checks out against its recovery record. The copy is “Notes repaired.rar” in “Volume sets”; “Notes.rar” was not changed.",
+            "actions": [open, show],
+            "details": "/capture/Volume sets/Notes repaired.rar",
+            "kind": "question",
+            "dismiss": "OK",
+            "default_button": "OK",
+        });
+        repair["recovery_written"] = json!([REPAIRED_COPY]);
+        repair["workspace_status"] =
+            json!("Wrote the repaired copy “Notes repaired.rar” · “Notes.rar” unchanged");
+        [
+            ("91-rebuild-volumes-check", check),
+            ("92-repair-result", repair),
+        ]
+    }
+
+    #[test]
+    fn the_check_names_the_missing_volume_and_the_repair_its_copy() {
+        let scenes = recovery_alert_scenes();
+        for (scene, value) in &scenes {
+            assert!(validate_alert_state(value, scene).is_ok(), "{scene}");
+            let other = if *scene == "92-repair-result" {
+                "91-rebuild-volumes-check"
+            } else {
+                "92-repair-result"
+            };
+            assert!(validate_alert_state(value, other).is_err(), "{scene}");
+            for (pointer, wrong) in [
+                ("/archive_name", json!("Holiday.part1.rar")),
+                ("/native_picker_pending", json!(true)),
+                ("/recovery_alert/kind", json!("error")),
+                (
+                    "/recovery_alert/question",
+                    json!("The volumes could not be checked."),
+                ),
+                ("/recovery_alert/detail", json!("Nothing was written.")),
+                ("/recovery_alert/details", json!(null)),
+                ("/recovery_alert/actions", json!(["Rebuild"])),
+                ("/recovery_alert/default_button", json!("Cancel")),
+                (
+                    "/recovery_written",
+                    json!(["rev5.part2.rar", REPAIRED_COPY]),
+                ),
+                ("/workspace_status", json!("Reading archive metadata…")),
+            ] {
+                let mut invalid = value.clone();
+                *invalid.pointer_mut(pointer).unwrap() = wrong;
+                assert!(
+                    validate_alert_state(&invalid, scene).is_err(),
+                    "{scene} {pointer}"
+                );
+            }
+        }
+        // The check is answered with Cancel and leaves the window empty;
+        // the repair opened its RAR and ends with OK.
+        let [(_, check), (_, repair)] = scenes;
+        let mut opened = check.clone();
+        opened["archive_open"] = json!(true);
+        assert!(validate_alert_state(&opened, "91-rebuild-volumes-check").is_err());
+        let mut canceled = repair.clone();
+        canceled["recovery_alert"]["dismiss"] = json!("Cancel");
+        assert!(validate_alert_state(&canceled, "92-repair-result").is_err());
+        for (scene, answer, wrong) in [
+            ("89-new-rar-recovery-record", "button 1", "button 2"),
+            ("90-new-rar-recovery-volumes", "button 1", "button 0"),
+            ("91-rebuild-volumes-check", "button 1", "button 0"),
+            ("92-repair-result", "button 0", "button 1"),
+        ] {
+            let sheet = |answer: &str| json!({"default_button": null, "answer": answer});
+            assert!(
+                validate_sheet_buttons(&sheet(answer), scene).is_ok(),
+                "{scene}"
+            );
+            assert!(
+                validate_sheet_buttons(&sheet(wrong), scene).is_err(),
+                "{scene}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_recovery_fixtures_keep_their_bytes_and_gain_only_the_repaired_copy() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let set = decode_named_hex(include_str!(
+            "../../tests/fixtures/rar-recovery-volumes.hex"
+        ))
+        .unwrap();
+        assert_eq!(set.len(), 12);
+        for name in RECOVERY_SET_FILES.iter().chain([&RECOVERY_SET_MISSING]) {
+            let (_, bytes) = set.iter().find(|(file, _)| file == name).unwrap();
+            // RAR 5 volumes, and recovery volumes with their own signature.
+            let signature: &[u8] = if name.ends_with(".rev") {
+                b"Rar!\x1aRev"
+            } else {
+                b"Rar!\x1a\x07\x01\x00"
+            };
+            assert!(bytes.starts_with(signature), "{name}");
+        }
+        assert!(decode_named_hex("5261").is_err());
+        assert_eq!(
+            decode_named_hex("a.rar\n52 61\n72\nb.rev\n00\n").unwrap(),
+            [
+                ("a.rar".to_owned(), b"Rar".to_vec()),
+                ("b.rev".to_owned(), vec![0])
+            ]
+        );
+
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-recovery-fixtures-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let hashes = write_volume_fixtures(&root, &directory).unwrap();
+        let folder = directory.join(VOLUME_FOLDER);
+        let original = fs::read(root.join(REPAIR_SOURCE)).unwrap();
+        let damaged = fs::read(folder.join(REPAIR_FIXTURE)).unwrap();
+        assert_eq!(damaged.len(), original.len());
+        let changed: Vec<usize> = (0..original.len())
+            .filter(|&index| original[index] != damaged[index])
+            .collect();
+        assert_eq!(changed, [REPAIR_DAMAGED_OFFSET]);
+        assert!(!folder.join(RECOVERY_SET_MISSING).exists());
+        let source_hash = file_sha256(&root.join(REPAIR_SOURCE)).unwrap();
+        verify_volume_fixtures(&directory, &hashes, None).unwrap();
+        // Before scene 92 the copy is expected nowhere; after it, with the
+        // bytes of the archive before it was damaged.
+        assert!(verify_volume_fixtures(&directory, &hashes, Some(&source_hash)).is_err());
+        let copy = folder.join(REPAIRED_COPY);
+        fs::write(&copy, &damaged).unwrap();
+        assert!(verify_volume_fixtures(&directory, &hashes, Some(&source_hash)).is_err());
+        fs::write(&copy, &original).unwrap();
+        assert!(verify_volume_fixtures(&directory, &hashes, None).is_err());
+        verify_volume_fixtures(&directory, &hashes, Some(&source_hash)).unwrap();
+        // A rebuilt volume, a stray file, a stage or a changed fixture fails
+        // the scene.
+        for stray in [
+            RECOVERY_SET_MISSING,
+            "rev5.part5.rev",
+            ".arcforge-rebuild-left",
+        ] {
+            fs::write(folder.join(stray), b"left").unwrap();
+            assert!(
+                verify_volume_fixtures(&directory, &hashes, Some(&source_hash)).is_err(),
+                "{stray}"
+            );
+            fs::remove_file(folder.join(stray)).unwrap();
+        }
+        let stage = folder.join(".arcforge-save-left");
+        fs::create_dir(&stage).unwrap();
+        assert!(verify_volume_fixtures(&directory, &hashes, Some(&source_hash)).is_err());
+        fs::remove_dir(&stage).unwrap();
+        fs::write(folder.join(REPAIR_FIXTURE), &original).unwrap();
+        assert!(verify_volume_fixtures(&directory, &hashes, Some(&source_hash)).is_err());
+        fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

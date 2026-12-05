@@ -6,7 +6,11 @@
 //!
 //! A shell answers with the text typed. The workspace turns it into an
 //! [`ArchivePassword`] at once, moving the buffer, and gives it to the
-//! document's session on the worker; nothing else keeps it.
+//! document's session on the worker; nothing else keeps it, unless the user
+//! checks the prompt's choice to remember it in the system's credential
+//! store. Before asking, the workspace tries a password remembered there
+//! once, on the store's own thread, and says so in the status line; a wrong
+//! one asks with the remember choice checked, so the right one replaces it.
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -15,12 +19,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::archive::credentials::{StoreError, StoreKind};
 use arcforge_core::archive::{
     ArchiveError, ArchivePassword, EntryId, PasswordEvidence, PasswordStatus,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use zeroize::Zeroizing;
 
+use super::credentials::{self, Reply};
 use super::jobs::{PreparedDocument, Task};
 use super::lifecycle::AlertParent;
 use super::{ArchiveWorkspace, PickerRepaint, archive_label};
@@ -49,6 +55,69 @@ pub struct PasswordRequest {
     pub appearance: arcforge_core::settings::Appearance,
     /// Requests that the presenter dismiss this exact prompt as Cancel.
     pub close_requested: Option<Arc<AtomicBool>>,
+    /// The choice to remember the password in the system's credential
+    /// store, a native check box; `None` without a store.
+    pub remember: Option<RememberChoice>,
+    /// For a new password: a Suggest button, a reveal toggle and a live
+    /// indicator of whether the two fields match.
+    pub aids: Option<NewPasswordAids>,
+}
+
+/// A check box that keeps the password in the system's store.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RememberChoice {
+    /// The label, naming the store as the platform does.
+    pub label: &'static str,
+    /// Checked when the prompt opens. Remembering is opt-in, so only a
+    /// prompt that replaces a wrong remembered password starts checked.
+    pub checked: bool,
+}
+
+/// What a new-password dialog offers besides its two fields.
+#[derive(Clone, Debug)]
+pub struct NewPasswordAids {
+    /// The button that fills both fields with a suggestion.
+    pub suggest_label: &'static str,
+    /// The check box that shows the fields' text, where the platform's
+    /// password field has no reveal control of its own.
+    pub reveal_label: &'static str,
+    /// The indicator's text while the fields agree, and while they differ.
+    pub matching: &'static str,
+    pub differing: &'static str,
+    /// Makes a suggestion; see [`Suggest`].
+    pub suggest: Suggest,
+}
+
+/// Makes a passphrase suggestion for the Suggest button, from the system's
+/// random source: six words of a built-in list (see
+/// `arcforge_core::archive::passphrase`). `None` when the random source
+/// failed. The text is zeroed when dropped and never logged.
+#[derive(Clone)]
+pub struct Suggest(Arc<dyn Fn() -> Option<Zeroizing<String>> + Send + Sync>);
+
+impl Suggest {
+    pub fn new(make: impl Fn() -> Option<Zeroizing<String>> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(make))
+    }
+
+    /// A suggestion from `arcforge_core::archive::passphrase`.
+    pub fn passphrase() -> Self {
+        Self::new(|| {
+            arcforge_core::archive::passphrase::suggest()
+                .map(arcforge_core::archive::passphrase::Passphrase::into_text)
+                .ok()
+        })
+    }
+
+    pub fn make(&self) -> Option<Zeroizing<String>> {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for Suggest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Suggest")
+    }
 }
 
 /// What the user did with a [`PasswordRequest`].
@@ -58,6 +127,8 @@ pub enum PasswordAnswer {
     Typed {
         password: Zeroizing<String>,
         confirmation: Option<Zeroizing<String>>,
+        /// The remember check box was checked.
+        remember: bool,
     },
     Cancel,
     /// The dialog could not be shown; the reason goes to the log.
@@ -67,10 +138,15 @@ pub enum PasswordAnswer {
 impl std::fmt::Debug for PasswordAnswer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Typed { confirmation, .. } => f
+            Self::Typed {
+                confirmation,
+                remember,
+                ..
+            } => f
                 .debug_struct("Typed")
                 .field("password", &"<redacted>")
                 .field("confirmation", &confirmation.as_ref().map(|_| "<redacted>"))
+                .field("remember", remember)
                 .finish(),
             Self::Cancel => f.write_str("Cancel"),
             Self::Unavailable(reason) => f.debug_tuple("Unavailable").field(reason).finish(),
@@ -94,6 +170,11 @@ pub(super) enum Entered {
 }
 
 impl PasswordAnswer {
+    /// Whether the user checked the choice to remember the password.
+    pub(super) fn remember(&self) -> bool {
+        matches!(self, Self::Typed { remember: true, .. })
+    }
+
     /// Check the typed text and make it a password, moving the buffer.
     /// `confirmed` requires the second field, for a new password; an
     /// answer without it counts as a mismatch.
@@ -101,6 +182,7 @@ impl PasswordAnswer {
         let Self::Typed {
             mut password,
             confirmation,
+            ..
         } = self
         else {
             return None;
@@ -125,6 +207,8 @@ impl PasswordAnswer {
 pub(super) enum Retry {
     /// The archive refused the password.
     Wrong(PasswordEvidence),
+    /// The archive refused the password remembered in the store.
+    Remembered(StoreKind, PasswordEvidence),
     /// OK was chosen with an empty field.
     Empty,
     /// The two fields of a new password differ.
@@ -138,9 +222,88 @@ impl Retry {
             Self::Wrong(PasswordEvidence::Checksum) => {
                 "The archive could not be decrypted with that password. The password may be wrong, or the archive damaged. Try again."
             }
+            Self::Remembered(StoreKind::Keychain, _) => {
+                "The password remembered in the keychain does not open the archive. Enter the password."
+            }
+            Self::Remembered(StoreKind::CredentialManager, _) => {
+                "The password remembered in Credential Manager does not open the archive. Enter the password."
+            }
+            Self::Remembered(StoreKind::SecretService, _) => {
+                "The password remembered in the keyring does not open the archive. Enter the password."
+            }
             Self::Empty => "Enter the password, or choose Cancel.",
             Self::Mismatch => "The passwords do not match. Try again.",
         }
+    }
+}
+
+/// Where a password came from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Source {
+    /// Typed into the prompt; `remember` when the user checked the choice
+    /// to keep it in the store.
+    Typed { remember: bool },
+    /// Found in the store, tried once without asking.
+    Remembered(StoreKind),
+}
+
+/// What the store said when the workspace looked for a remembered
+/// password, added to the prompt's detail.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum StoreNote {
+    /// Locked, and not unlocked: the password can still be remembered.
+    Locked(StoreKind),
+    /// Unusable: the password is kept for the session only.
+    Unavailable(StoreKind),
+}
+
+impl StoreNote {
+    fn of(kind: StoreKind, error: &StoreError) -> Self {
+        match error {
+            StoreError::Locked => Self::Locked(kind),
+            StoreError::Unavailable(_) | StoreError::Failed(_) => Self::Unavailable(kind),
+        }
+    }
+
+    fn text(self) -> String {
+        match self {
+            Self::Locked(kind) => format!(
+                "{} is locked, so ArcForge could not look for a remembered password.",
+                kind.title()
+            ),
+            Self::Unavailable(kind) => format!(
+                "{} cannot be used now; ArcForge keeps the password only while the archive is open.",
+                kind.title()
+            ),
+        }
+    }
+}
+
+/// The check box's label on each platform, from the store's kind.
+fn remember_choice(kind: StoreKind, checked: bool) -> RememberChoice {
+    RememberChoice {
+        label: kind.remember_label(),
+        checked,
+    }
+}
+
+/// The Suggest button, reveal toggle and match indicator of a new-password
+/// dialog, in each platform's wording.
+pub(super) fn new_password_aids() -> NewPasswordAids {
+    NewPasswordAids {
+        suggest_label: if cfg!(target_os = "macos") {
+            "Suggest Password"
+        } else {
+            "Suggest"
+        },
+        reveal_label: if cfg!(target_os = "macos") {
+            "Show Password"
+        } else {
+            "Show password"
+        },
+        matching: "The passwords match.",
+        differing: "The passwords do not match.",
+        suggest: Suggest::passphrase(),
     }
 }
 
@@ -191,9 +354,17 @@ pub(super) enum Resume {
 
 /// The password prompt, from the request to the worker taking the answer.
 pub(super) enum Pending {
+    /// Looking for a password remembered in the store, on its thread,
+    /// before asking.
+    Lookup {
+        purpose: Purpose,
+        kind: StoreKind,
+        reply: Reply<Option<ArchivePassword>>,
+    },
     Ask {
         purpose: Purpose,
         retry: Option<Retry>,
+        note: Option<StoreNote>,
     },
     Asking {
         purpose: Purpose,
@@ -205,13 +376,25 @@ pub(super) enum Pending {
         withdrawn: bool,
         /// A newer request, shown once the withdrawn prompt has closed.
         next: Option<Box<(Purpose, Option<Retry>)>>,
+        /// The prompt showed the choice to remember; an answer from one
+        /// that did not is never remembered.
+        offered_remember: bool,
     },
     /// Answered; waits for the worker to finish what it is doing, so the
     /// prompt never cancels an unrelated job.
     Ready {
         purpose: Purpose,
         password: ArchivePassword,
+        source: Source,
     },
+}
+
+/// A file opening with a password, kept until the open finishes to say
+/// where the password came from, to remember it, or to ask again.
+pub(super) struct OpenAttempt {
+    pub path: PathBuf,
+    pub generation: u64,
+    pub source: Source,
 }
 
 /// Whether reading `entries` of `document` needs a password first.
@@ -232,6 +415,9 @@ impl Purpose {
     fn request(
         &self,
         retry: Option<Retry>,
+        note: Option<StoreNote>,
+        store: Option<StoreKind>,
+        checked: bool,
         appearance: arcforge_core::settings::Appearance,
     ) -> PasswordRequest {
         let (name, detail) = match self {
@@ -244,9 +430,21 @@ impl Purpose {
                 "Its files are encrypted. ArcForge uses the password for every file in this archive until you close it.",
             ),
         };
+        let mut detail = retry.map_or(detail, Retry::text).to_owned();
+        if let Some(note) = note {
+            detail.push(' ');
+            detail.push_str(&note.text());
+        }
+        // An unusable store offers no choice to remember. Replacing a wrong
+        // remembered password starts checked, and asking again keeps the
+        // user's last choice.
+        let checked = matches!(retry, Some(Retry::Remembered(..))) || (retry.is_some() && checked);
+        let remember = store
+            .filter(|_| !matches!(note, Some(StoreNote::Unavailable(_))))
+            .map(|kind| remember_choice(kind, checked));
         PasswordRequest {
             heading: format!("Enter the password for “{name}”."),
-            detail: retry.map_or(detail, Retry::text).into(),
+            detail,
             retry: retry.is_some(),
             field: FIELD,
             confirm: None,
@@ -254,6 +452,16 @@ impl Purpose {
             cancel: CANCEL,
             appearance,
             close_requested: None,
+            remember,
+            aids: None,
+        }
+    }
+
+    /// The archive the password is for.
+    fn path(&self) -> &std::path::Path {
+        match self {
+            Self::Open { path, .. } => path,
+            Self::Unlock { document, .. } => document.snapshot.path(),
         }
     }
 
@@ -271,6 +479,7 @@ pub(super) struct Unlocking {
     pub document: Arc<PreparedDocument>,
     pub entry: Option<EntryId>,
     pub resume: Resume,
+    pub source: Source,
 }
 
 impl ArchiveWorkspace {
@@ -286,7 +495,6 @@ impl ArchiveWorkspace {
             );
             return;
         }
-        self.status = format!("Enter the password for “{name}”.");
         self.error = None;
         // A prompt on screen is withdrawn, and this one follows once it
         // has closed.
@@ -297,12 +505,40 @@ impl ArchiveWorkspace {
             ..
         }) = &mut self.password_prompt
         {
+            self.status = format!("Enter the password for “{name}”.");
             close.store(true, Ordering::Relaxed);
             *withdrawn = true;
             *next = Some(Box::new((purpose, retry)));
             return;
         }
-        self.password_prompt = Some(Pending::Ask { purpose, retry });
+        if retry.is_none() {
+            self.remember_checked = false;
+        }
+        // The first time an action needs the password, a remembered one is
+        // tried once before asking. A retry never looks again, so a wrong
+        // remembered password costs one attempt.
+        if retry.is_none()
+            && let Some(store) = &self.credentials
+        {
+            let kind = store.kind();
+            self.status = format!("Looking for the password for “{name}” in {}…", kind.name());
+            let path = purpose.path().to_path_buf();
+            let reply = credentials::spawn(store, self.repaint.as_ref(), move |store| {
+                store.find(&credentials::key(&path)?)
+            });
+            self.password_prompt = Some(Pending::Lookup {
+                purpose,
+                kind,
+                reply,
+            });
+            return;
+        }
+        self.status = format!("Enter the password for “{name}”.");
+        self.password_prompt = Some(Pending::Ask {
+            purpose,
+            retry,
+            note: None,
+        });
     }
 
     /// The document is closing or another one is opening: a prompt not yet
@@ -324,6 +560,7 @@ impl ArchiveWorkspace {
             _ => self.password_prompt = None,
         }
         self.resume_after_unlock = None;
+        self.password_open = None;
     }
 
     /// The worker's task was canceled: an unlock it was running is lost,
@@ -351,15 +588,29 @@ impl ArchiveWorkspace {
     ) {
         if let Some((document, resume)) = self.resume_after_unlock.take() {
             self.resume(&document, resume, context);
+            // The action's own status follows the word that a remembered
+            // password was used, so the attempt stays visible.
+            if let Some(note) = self.resume_note.take()
+                && !self.status.starts_with(&note)
+            {
+                self.status = format!("{note} {}", self.status);
+            }
         }
+        self.service_password_lookup(context);
         if !self.show_open_path
             && matches!(self.password_prompt, Some(Pending::Ask { .. }))
-            && let Some(Pending::Ask { purpose, retry }) = self.password_prompt.take()
+            && let Some(Pending::Ask {
+                purpose,
+                retry,
+                note,
+            }) = self.password_prompt.take()
         {
+            let store = self.credentials.as_ref().map(|store| store.kind());
             let Some(present) = &mut self.native_passwords else {
                 return;
             };
-            let mut request = purpose.request(retry, self.appearance);
+            let mut request =
+                purpose.request(retry, note, store, self.remember_checked, self.appearance);
             let close = Arc::new(AtomicBool::new(false));
             request.close_requested = Some(close.clone());
             // Scenes 74 and 81 report the request the shell was given.
@@ -367,6 +618,7 @@ impl ArchiveWorkspace {
             {
                 self.capture_unlock_prompt_request = Some(request.clone());
             }
+            let offered_remember = request.remember.is_some();
             let future = present(request, AlertParent::of(parent));
             let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
             self.password_prompt = Some(Pending::Asking {
@@ -376,6 +628,7 @@ impl ArchiveWorkspace {
                 close,
                 withdrawn: false,
                 next: None,
+                offered_remember,
             });
         }
         let answer = match &mut self.password_prompt {
@@ -392,6 +645,7 @@ impl ArchiveWorkspace {
                 purpose,
                 withdrawn,
                 next,
+                offered_remember,
                 ..
             }) = self.password_prompt.take()
         {
@@ -400,11 +654,15 @@ impl ArchiveWorkspace {
                 drop(answer);
                 if let Some(next) = next {
                     let (purpose, retry) = *next;
-                    self.password_prompt = Some(Pending::Ask { purpose, retry });
+                    self.password_prompt = Some(Pending::Ask {
+                        purpose,
+                        retry,
+                        note: None,
+                    });
                     context.request_repaint();
                 }
             } else {
-                self.password_answered(purpose, answer);
+                self.password_answered(purpose, answer, offered_remember);
             }
         }
         // The worker cancels its current task when another is submitted,
@@ -414,14 +672,101 @@ impl ArchiveWorkspace {
             && self.current.is_none()
             && self.workspace_idle()
         {
-            let Some(Pending::Ready { purpose, password }) = self.password_prompt.take() else {
+            let Some(Pending::Ready {
+                purpose,
+                password,
+                source,
+            }) = self.password_prompt.take()
+            else {
                 return;
             };
-            self.use_password(purpose, password, context);
+            self.use_password(purpose, password, source, context);
         }
     }
 
-    fn password_answered(&mut self, purpose: Purpose, answer: PasswordAnswer) {
+    /// After a file opened with a password: say where the password came
+    /// from, and remember a typed one the user chose to remember.
+    pub(super) fn opened_with_password(&mut self) {
+        let Some(attempt) = self
+            .password_open
+            .take()
+            .filter(|attempt| attempt.generation == self.generation)
+        else {
+            return;
+        };
+        self.password_source = Some((self.document_token, attempt.source));
+        match attempt.source {
+            Source::Remembered(kind) => {
+                let note = format!("Used the password remembered in {}.", kind.name());
+                self.status = if self.status.is_empty() {
+                    note
+                } else {
+                    format!("{note} {}", self.status)
+                };
+            }
+            Source::Typed { remember: true } => {
+                let password = self
+                    .document
+                    .as_ref()
+                    .and_then(|document| document.snapshot.password_for_reopen());
+                self.remember_password(&attempt.path, password);
+            }
+            Source::Typed { remember: false } => {}
+        }
+    }
+
+    /// Take the store's answer about a remembered password: try it, or
+    /// ask with what the store said.
+    fn service_password_lookup(&mut self, context: &egui::Context) {
+        let Some(Pending::Lookup { reply, .. }) = &self.password_prompt else {
+            return;
+        };
+        let Some(found) = credentials::poll(reply) else {
+            return;
+        };
+        let Some(Pending::Lookup { purpose, kind, .. }) = self.password_prompt.take() else {
+            return;
+        };
+        let name = purpose.name();
+        match found {
+            Ok(Some(password)) => {
+                self.status = format!(
+                    "Trying the password remembered in {} for “{name}”…",
+                    kind.name()
+                );
+                self.password_prompt = Some(Pending::Ready {
+                    purpose,
+                    password,
+                    source: Source::Remembered(kind),
+                });
+            }
+            Ok(None) => {
+                self.status = format!("Enter the password for “{name}”.");
+                self.password_prompt = Some(Pending::Ask {
+                    purpose,
+                    retry: None,
+                    note: None,
+                });
+            }
+            Err(error) => {
+                eprintln!("arcforge: looking for a remembered password: {error}");
+                self.status = format!("Enter the password for “{name}”.");
+                self.password_prompt = Some(Pending::Ask {
+                    purpose,
+                    retry: None,
+                    note: Some(StoreNote::of(kind, &error)),
+                });
+            }
+        }
+        context.request_repaint();
+    }
+
+    fn password_answered(
+        &mut self,
+        purpose: Purpose,
+        answer: PasswordAnswer,
+        offered_remember: bool,
+    ) {
         let name = purpose.name();
         if let PasswordAnswer::Unavailable(reason) = &answer {
             eprintln!("arcforge: the password prompt could not be shown: {reason}");
@@ -432,15 +777,22 @@ impl ArchiveWorkspace {
             );
             return;
         }
+        let remember = answer.remember() && offered_remember && self.credentials.is_some();
+        self.remember_checked = remember;
         match answer.entered(false) {
             Some(Entered::Password(password)) => {
                 self.status = format!("Checking the password for “{name}”…");
-                self.password_prompt = Some(Pending::Ready { purpose, password });
+                self.password_prompt = Some(Pending::Ready {
+                    purpose,
+                    password,
+                    source: Source::Typed { remember },
+                });
             }
             Some(Entered::Empty) => {
                 self.password_prompt = Some(Pending::Ask {
                     purpose,
                     retry: Some(Retry::Empty),
+                    note: None,
                 });
             }
             Some(Entered::Mismatch) | None => {
@@ -461,6 +813,7 @@ impl ArchiveWorkspace {
         &mut self,
         purpose: Purpose,
         password: ArchivePassword,
+        source: Source,
         context: &egui::Context,
     ) {
         let name = purpose.name();
@@ -479,7 +832,20 @@ impl ArchiveWorkspace {
                         format!("“{name}” was not opened: wait for the current task to finish.");
                     return;
                 }
-                self.open_document_with(path, Some(password), open_as, context);
+                self.open_document_with(path.clone(), Some(password), open_as, context);
+                if self.current.is_some() {
+                    self.password_open = Some(OpenAttempt {
+                        path,
+                        generation: self.generation,
+                        source,
+                    });
+                    if let Source::Remembered(kind) = source {
+                        self.status = format!(
+                            "Opening “{name}” with the password remembered in {}…",
+                            kind.name()
+                        );
+                    }
+                }
             }
             Purpose::Unlock {
                 document,
@@ -514,12 +880,45 @@ impl ArchiveWorkspace {
                         document,
                         entry,
                         resume,
+                        source,
                     });
+                    if let Source::Remembered(kind) = source {
+                        self.status = format!(
+                            "Trying the password remembered in {} for “{name}”…",
+                            kind.name()
+                        );
+                    }
                 } else {
                     self.status = format!("The password for “{name}” was not checked.");
                 }
             }
         }
+    }
+
+    /// Remember the typed password the user chose to keep, once the
+    /// archive has checked it: at once where the format has a check value,
+    /// otherwise after a file decrypted with it and matched its checksum.
+    /// A password that only seemed to work is never stored.
+    fn remember_if_checked(&mut self) {
+        let Some(token) = self.remember_when_checked else {
+            return;
+        };
+        let Some(document) = self
+            .document
+            .clone()
+            .filter(|_| token == self.document_token)
+        else {
+            self.remember_when_checked = None;
+            return;
+        };
+        if document.snapshot.password_status() != PasswordStatus::Checked {
+            return;
+        }
+        self.remember_when_checked = None;
+        self.remember_password(
+            document.snapshot.path(),
+            document.snapshot.password_for_reopen(),
+        );
     }
 
     /// The worker checked the password: repeat the action, or ask again.
@@ -528,22 +927,39 @@ impl ArchiveWorkspace {
             document,
             entry,
             resume,
+            source,
             ..
         } = unlocking;
         let name = archive_label(document.snapshot.path());
         match result {
             Ok(()) => {
-                self.status = format!("Password accepted for “{name}”.");
+                self.status = match source {
+                    Source::Remembered(kind) => format!(
+                        "Used the password remembered in {} for “{name}”.",
+                        kind.name()
+                    ),
+                    Source::Typed { .. } => format!("Password accepted for “{name}”."),
+                };
+                self.remember_when_checked =
+                    (source == Source::Typed { remember: true }).then_some(self.document_token);
+                self.password_source = Some((self.document_token, source));
+                self.remember_if_checked();
+                self.resume_note =
+                    matches!(source, Source::Remembered(_)).then(|| self.status.clone());
                 self.resume_after_unlock = Some((document, resume));
             }
             Err(ArchiveError::WrongPassword { evidence, .. }) => {
+                let retry = match source {
+                    Source::Remembered(kind) => Retry::Remembered(kind, evidence),
+                    Source::Typed { .. } => Retry::Wrong(evidence),
+                };
                 self.ask_password(
                     Purpose::Unlock {
                         document,
                         entry,
                         resume,
                     },
-                    Some(Retry::Wrong(evidence)),
+                    Some(retry),
                 );
             }
             Err(ArchiveError::Cancelled) => {
@@ -645,9 +1061,24 @@ impl ArchiveWorkspace {
             _ => false,
         };
         let Some(document) = self.document.clone().filter(|_| refused) else {
+            self.remember_if_checked();
             return false;
         };
+        self.remember_when_checked = None;
         document.snapshot.forget_password();
+        // A password from the store, or put there, that an entry refused
+        // leaves the store too; the next prompt starts with the choice to
+        // remember checked, so the right password replaces it.
+        let remembered = match self.password_source.take() {
+            Some((token, Source::Remembered(kind))) if token == self.document_token => Some(kind),
+            Some((token, Source::Typed { remember: true })) if token == self.document_token => {
+                self.credential_store()
+            }
+            _ => None,
+        };
+        if remembered.is_some() {
+            self.discard_remembered_password(document.snapshot.path());
+        }
         // Decrypted copies go with the password that made them.
         self.release_sensitive_copies(
             self.document_token,
@@ -669,7 +1100,10 @@ impl ArchiveWorkspace {
                     entry: Some(entry),
                     resume: Resume::Preview(entry),
                 },
-                Some(Retry::Wrong(evidence)),
+                Some(match remembered {
+                    Some(kind) => Retry::Remembered(kind, evidence),
+                    None => Retry::Wrong(evidence),
+                }),
             );
             return true;
         }
@@ -685,6 +1119,7 @@ mod tests {
         PasswordAnswer::Typed {
             password: Zeroizing::new(password.into()),
             confirmation: confirmation.map(|text| Zeroizing::new(text.into())),
+            remember: false,
         }
     }
 
