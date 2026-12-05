@@ -270,11 +270,12 @@ function Submit-FileDialog([IntPtr]$Dialog, [string]$Action, [string]$Path) {
         [PreviewDesktop]::Key($Dialog, 0x43, 0x11)
         if ((Get-Clipboard -Raw) -cne $Path) { throw 'The native dialog did not retain the fixture path.' }
     }
-    $accept = Find-Control $Dialog $Action
-    if (-not $accept -or $accept.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) {
-        throw 'The native dialog has no accessible accept button.'
+    if ($Action -eq 'Select Folder') {
+        $accept = Wait-For 'Select Folder in the native chooser' { Find-Control $Dialog $Action }
+        Click-Center $Dialog $accept
+    } else {
+        [PreviewDesktop]::Key($Dialog, 0x0d, 0)
     }
-    $accept.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
 function Capture([IntPtr]$Window, [string]$Name) {
