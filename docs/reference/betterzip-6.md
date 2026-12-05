@@ -615,6 +615,7 @@ side by side, it places the label above the value. The narrower margins
 leave room for both to wrap. The File tab accounts for the taller card
 when sizing a prepared preview and keeps the existing preview floor. The
 ordinary Inspector retains its aligned, single-line rows.
+[Compact Inspector captures](../../screenshots/compact-inspector-properties/README.md) ·
 [Windows responsive layout](https://learn.microsoft.com/en-us/windows/apps/design/layout/responsive-design)
 
 **File tab height (#435).** For a file with a preview, the File tab gives the

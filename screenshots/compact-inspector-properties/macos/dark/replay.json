@@ -1,0 +1,86 @@
+{
+  "build": {
+    "schema_version": 1,
+    "source_commit": "5af03c6ac043fc578eee73fded2178da3a908b38",
+    "source_dirty": false,
+    "target": "aarch64-apple-darwin",
+    "target_manifest_sha256": "17d10fee0b0049249b82b0a8d26e3705c55b4b42adbf31fc507591585c8fac5e",
+    "version": "0.1.0-dev"
+  },
+  "replay": {
+    "backing_scale": 1,
+    "capture": "Composed desktop region including macOS window chrome",
+    "dark": {
+      "archive_unchanged": true,
+      "label_height_ratio": 2,
+      "normal_size_row": [
+        {
+          "label": "Size",
+          "normalized_screen_bounds": [
+            0.6288888892222222,
+            0.6666666668181818,
+            0.033333333333333326,
+            0.021212121212121238
+          ]
+        },
+        {
+          "label": "96 bytes",
+          "normalized_screen_bounds": [
+            0.9088567169331974,
+            0.6664897906189726,
+            0.06228656768798835,
+            0.02156587369514229
+          ]
+        }
+      ],
+      "points": [
+        900,
+        660
+      ],
+      "restored_size_row": [
+        {
+          "label": "Size",
+          "normalized_screen_bounds": [
+            0.6288888892222222,
+            0.6666666668181818,
+            0.033333333333333326,
+            0.021212121212121238
+          ]
+        },
+        {
+          "label": "96 bytes",
+          "normalized_screen_bounds": [
+            0.9088567169331974,
+            0.6664897906189726,
+            0.06228656768798835,
+            0.02156587369514229
+          ]
+        }
+      ],
+      "stacked_size_row": [
+        {
+          "label": "Size",
+          "normalized_screen_bounds": [
+            0.8199999994814814,
+            0.2575757573737374,
+            0.06222222222222229,
+            0.042424242424242475
+          ]
+        },
+        {
+          "label": "96 bytes",
+          "normalized_screen_bounds": [
+            0.8219532864149498,
+            0.18934889657461507,
+            0.14720453898111974,
+            0.05160523616906376
+          ]
+        }
+      ]
+    },
+    "failures": [],
+    "platform": "Version 26.7.2 (Build 25G332)",
+    "product_commit": "5af03c6ac043fc578eee73fded2178da3a908b38",
+    "zoom_in_commands": 14
+  }
+}
