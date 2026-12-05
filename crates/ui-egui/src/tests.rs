@@ -10327,6 +10327,53 @@ fn files_horizontal_scroll_reaches_long_names_inside_deep_folders() {
     );
 }
 
+#[test]
+fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let checking = filesystem::PlaceStatus::Checking.detail().unwrap();
+    let missing = filesystem::PlaceStatus::Missing.detail().unwrap();
+    let folder = |label: &str, status: &str| FavoritesRow {
+        path: PathBuf::from(label),
+        label: label.to_owned(),
+        depth: 0,
+        kind: FavoritesRowKind::Directory {
+            expanded: false,
+            count: None,
+        },
+        status: Some(status.to_owned()),
+    };
+    let mut workspace = ArchiveWorkspace {
+        show_sidebar: true,
+        sidebar_width: 170.0,
+        favorites_rows: vec![
+            folder("Atlas", checking),
+            folder("Birch", missing),
+            FavoritesRow {
+                path: PathBuf::from("Long example archive.zip"),
+                label: "Long example archive inside many nested folders.zip".into(),
+                depth: 7,
+                kind: FavoritesRowKind::Archive,
+                status: None,
+            },
+        ],
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
+    let size = egui::vec2(1280.0, 650.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let narrow = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(workspace.favorites_content_width > 170.0);
+    for (name, status) in [("Atlas", checking), ("Birch", missing)] {
+        let (label, _) = painted_text_rect(&narrow, name).expect("pinned folder name");
+        let (text, clip) = painted_text_rect(&narrow, status).expect("pinned folder status");
+        assert!(
+            text.width() > 0.0 && text.left() >= label.right() && text.right() <= clip.right(),
+            "{status}: {text:?} overlaps {label:?} or extends past {clip:?}"
+        );
+    }
+}
+
 fn archive_key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
     [true, false]
         .map(|pressed| egui::Event::Key {

@@ -560,8 +560,11 @@ large-icon list setting and a native path bar for the selected item. **Files**
 shows folders and ZIPs, progressively loading large listings as users scroll.
 The list scrolls horizontally when indentation and filenames exceed the
 pane width. The heading and footer stay in place, and the macOS name fade
-follows the visible trailing edge. Its macOS footer uses an AppKit search field and a button with the system
-refresh symbol. Keeping these controls in Files scopes the filter and refresh
+follows the visible trailing edge. Pinned folder status text fits within the
+visible row at the smaller sidebar type size. A long status ends with an
+ellipsis, and the folder name takes priority when the pane is too narrow.
+The row tooltip retains the full status. The macOS footer uses an AppKit
+search field and a button with the system refresh symbol. Keeping these controls in Files scopes the filter and refresh
 action to that pane. The clear button belongs to the search field.
 The [macOS captures and interaction notes](../../screenshots/macos-archive-table/README.md)
 record the window's one-pixel separators, typography and native controls.

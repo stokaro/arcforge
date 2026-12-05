@@ -6911,32 +6911,38 @@ impl ArchiveWorkspace {
                                         label_right = badge.left() - 3.0;
                                     }
                                     if !prioritize_names && let Some(status) = &row.status {
-                                        let status = bounded_display(status);
-                                        // Font shaping holds the context lock. Look up the
-                                        // desktop palette before entering its callback.
-                                        let status_color = if contrast.is_some() {
-                                            color
-                                        } else {
-                                            quiet_color(ui)
-                                        };
-                                        let status_width = ui.fonts_mut(|fonts| {
-                                            fonts
-                                                .layout_no_wrap(
-                                                    status.to_string(),
-                                                    typography::regular(METRICS.small),
-                                                    status_color,
-                                                )
-                                                .size()
-                                                .x
-                                        });
-                                        let status_left = (row_right - status_width)
-                                            .max(icon_left + icon_size + LABEL_GAP);
-                                        let rect = egui::Rect::from_min_max(
-                                            egui::pos2(status_left, rect.top()),
-                                            egui::pos2(row_right, rect.bottom()),
-                                        );
-                                        paint_clipped_cell(ui, rect, &status, status_color);
-                                        label_right = status_left - 5.0;
+                                        let clip = rect.intersect(ui.clip_rect());
+                                        let status_right = row_right.min(clip.right());
+                                        let name_left = (icon_rect.right() + CELL_HORIZONTAL_INSET)
+                                            .max(clip.left());
+                                        // Keep room for the name and fit the status in the visible row.
+                                        let status_max_width = status_right - name_left - 40.0;
+                                        if status_max_width >= 2.0 * METRICS.small {
+                                            let status_color = if contrast.is_some() {
+                                                color
+                                            } else {
+                                                quiet_color(ui)
+                                            };
+                                            let mut job = egui::text::LayoutJob::simple_singleline(
+                                                bounded_display(status),
+                                                typography::regular(METRICS.small),
+                                                status_color,
+                                            );
+                                            job.wrap.max_width = status_max_width;
+                                            job.wrap.max_rows = 1;
+                                            job.wrap.break_anywhere = true;
+                                            let galley = ui.painter().layout_job(job);
+                                            let position = egui::pos2(
+                                                status_right - galley.size().x,
+                                                rect.center().y - galley.size().y / 2.0,
+                                            );
+                                            ui.painter().with_clip_rect(clip).galley(
+                                                position,
+                                                galley,
+                                                status_color,
+                                            );
+                                            label_right = position.x - 5.0;
+                                        }
                                     }
                                 }
                                 FavoritesRowKind::Archive if !prioritize_names => {
