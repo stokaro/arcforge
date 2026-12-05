@@ -1490,9 +1490,10 @@ fn scene_metadata(
                 });
             }
         }
-        ReadyScene::TarMetadata(alert) => {
+        ReadyScene::TarMetadata { snapshot_id, alert } => {
             value["archive_open"] = json!(true);
             value["archive_name"] = json!("Field Notes.tar.gz");
+            value["snapshot_id"] = json!(snapshot_id);
             value["tar_metadata"] = json!({
                 "question": alert.question,
                 "detail": alert.detail,

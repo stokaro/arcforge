@@ -600,7 +600,10 @@ pub enum ReadyScene {
     TestFailure(ReadyTestFailure),
     WriteLimits(ReadyInputAlert),
     /// Scene 100: the macOS Metadata in TAR alert.
-    TarMetadata(ReadyInputAlert),
+    TarMetadata {
+        snapshot_id: String,
+        alert: ReadyInputAlert,
+    },
     Add(ReadyAdd),
     AddPicker(ReadyAdd),
     SaveReview(ReadySaveReview),
@@ -2220,11 +2223,13 @@ impl ArchiveWorkspace {
             return Err(format!("macOS Metadata in TAR capture failed: {error}"));
         }
         let fixture = saved_copy.with_file_name(rar::TAR_FIXTURE);
-        if !self.document.as_ref().is_some_and(|document| {
-            document.snapshot.path() == fixture && !document.edits.is_dirty()
-        }) {
+        let Some(document) = self
+            .document
+            .as_ref()
+            .filter(|document| document.snapshot.path() == fixture && !document.edits.is_dirty())
+        else {
             return Err("macOS Metadata in TAR must open over scene 88's unchanged TAR".into());
-        }
+        };
         if context.global_style().visuals.dark_mode {
             return Ok(None);
         }
@@ -2261,7 +2266,10 @@ impl ArchiveWorkspace {
                 "macOS Metadata in TAR capture has the wrong active choice or actions".into(),
             );
         }
-        Ok(Some(ReadyScene::TarMetadata(alert.into())))
+        Ok(Some(ReadyScene::TarMetadata {
+            snapshot_id: document.snapshot.id.clone(),
+            alert: alert.into(),
+        }))
     }
 
     fn prepare_add_capture(

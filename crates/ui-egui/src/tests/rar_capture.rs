@@ -998,9 +998,14 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     // (#494). The system's default is active, stated and the default
     // button; the observer cancels, so the choice and the TAR stay.
     let asked_before = asked.lock().unwrap().len();
-    let ReadyScene::TarMetadata(choice) = ready(&mut workspace, Scene::TarMetadata) else {
+    let ReadyScene::TarMetadata {
+        snapshot_id,
+        alert: choice,
+    } = ready(&mut workspace, Scene::TarMetadata)
+    else {
         panic!("scene 100 must report the alert");
     };
+    assert_eq!(snapshot_id, tar_info.snapshot_id);
     let default = arcforge_core::archive::AppleDoubleChoice::default();
     let name = crate::preferences::tar_metadata_name(default);
     assert_eq!(choice.question, platform_case("macOS Metadata in TAR"));

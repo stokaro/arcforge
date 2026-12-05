@@ -3031,6 +3031,9 @@ fn validate_tar_metadata_state(value: &Value) -> Result<()> {
         &["Leave Out", "Keep as ._ Files"]
     };
     let active = format!("Active · {} · ", case_of(value, actions[0]));
+    if value["snapshot_id"].as_str().is_none_or(str::is_empty) {
+        return Err("macOS Metadata in TAR did not record the open archive snapshot".into());
+    }
     if value["archive_open"] != true
         || value["archive_name"] != TAR_FIXTURE
         || alert["question"] != case_of(value, "macOS Metadata in TAR")
@@ -5847,6 +5850,7 @@ mod tests {
             "os": "macos",
             "archive_open": true,
             "archive_name": TAR_FIXTURE,
+            "snapshot_id": "tar-snapshot",
             "tar_metadata": {
                 "question": "macOS Metadata in TAR",
                 "detail": detail("Apply to Files", &["Keep as ._ Files", "Leave Out"]),
@@ -5869,6 +5873,8 @@ mod tests {
         for (pointer, invalid) in [
             ("/archive_open", json!(false)),
             ("/archive_name", json!("workspace-demo.zip")),
+            ("/snapshot_id", Value::Null),
+            ("/snapshot_id", json!("")),
             ("/tar_metadata/question", json!("TAR Metadata")),
             ("/tar_metadata/default_button", json!("Leave Out")),
             (
