@@ -47,7 +47,9 @@ finds no complete member, the file opens as the stream with a warning that
 says why. A TAR inside another archive, compressed or not, opens the same
 way with the CLI's `--inner`, from a private copy of that one entry. The
 desktop does not open an archive inside another one yet; that is planned in
-[#54](https://github.com/stokaro/arcforge/issues/54).
+[#54](https://github.com/stokaro/arcforge/issues/54), and the
+[nested archive decision](decisions/nested-archives.md) measures a TAR.gz
+opened this way.
 
 Opening is work the user started, so it has no entry, metadata, read or
 time limit (`ArchiveLimits::user_started()`). It reports through the shared
