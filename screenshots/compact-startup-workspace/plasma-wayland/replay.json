@@ -1,0 +1,201 @@
+{
+  "baseline": [
+    {
+      "appearance": "light",
+      "application_zoom": 2.4,
+      "architecture": "aarch64",
+      "display": {
+        "pixels": [
+          2880,
+          1800
+        ],
+        "scale": 2.0
+      },
+      "error": "Timed out waiting for both archive actions above the status footer",
+      "observed_bounds": {
+        "ArcForge 0.1.0-dev": [
+          628.0,
+          604.5,
+          247.5,
+          39.0
+        ],
+        "Drop an archive here to open": [
+          172.5,
+          595.5,
+          479.5,
+          48.0
+        ],
+        "More commands": [
+          468.0,
+          72.0,
+          108.0,
+          81.5
+        ],
+        "New Archive…": null,
+        "Open archive…": null
+      },
+      "passed": false,
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "source_commit": "0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4",
+      "window": {
+        "decoration_mode": 2,
+        "keyboard_focus": true,
+        "surface": "28"
+      }
+    },
+    {
+      "appearance": "dark",
+      "application_zoom": 2.4,
+      "architecture": "aarch64",
+      "display": {
+        "pixels": [
+          2880,
+          1800
+        ],
+        "scale": 2.0
+      },
+      "error": "Timed out waiting for both archive actions above the status footer",
+      "observed_bounds": {
+        "ArcForge 0.1.0-dev": [
+          628.0,
+          604.5,
+          247.5,
+          39.0
+        ],
+        "Drop an archive here to open": [
+          172.5,
+          595.5,
+          479.5,
+          48.0
+        ],
+        "More commands": [
+          468.0,
+          72.0,
+          108.0,
+          81.5
+        ],
+        "New Archive…": null,
+        "Open archive…": null
+      },
+      "passed": false,
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "source_commit": "0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4",
+      "window": {
+        "decoration_mode": 2,
+        "keyboard_focus": true,
+        "surface": "28"
+      }
+    }
+  ],
+  "build": {
+    "binary_sha256": "4381db571f79abd448380a0b59f18a0c50eabc33091e07978dc67f865d64a1db",
+    "profile": "debug",
+    "source_commit": "a8dd26e48ca9f614e9dfbf52628647eef97f7fc3",
+    "source_dirty": false
+  },
+  "candidate": [
+    {
+      "appearance": "light",
+      "application_zoom": 2.4,
+      "architecture": "aarch64",
+      "display": {
+        "pixels": [
+          2880,
+          1800
+        ],
+        "scale": 2.0
+      },
+      "footer_top": 604.5,
+      "passed": true,
+      "preferred_scales": [
+        "240"
+      ],
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "source_commit": "a8dd26e48ca9f614e9dfbf52628647eef97f7fc3",
+      "startup_controls": {
+        "Drop an archive here to open": [
+          172.5,
+          324.0,
+          479.5,
+          48.0
+        ],
+        "New Archive…": [
+          278.0,
+          487.0,
+          268.5,
+          67.0
+        ],
+        "Open archive…": [
+          232.5,
+          398.0,
+          360.0,
+          76.5
+        ]
+      },
+      "toolbar_bottom": 153.5,
+      "window": {
+        "decoration_mode": 2,
+        "keyboard_focus": true,
+        "surface": "28"
+      }
+    },
+    {
+      "appearance": "dark",
+      "application_zoom": 2.4,
+      "architecture": "aarch64",
+      "display": {
+        "pixels": [
+          2880,
+          1800
+        ],
+        "scale": 2.0
+      },
+      "footer_top": 604.5,
+      "passed": true,
+      "preferred_scales": [
+        "240"
+      ],
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "source_commit": "a8dd26e48ca9f614e9dfbf52628647eef97f7fc3",
+      "startup_controls": {
+        "Drop an archive here to open": [
+          172.5,
+          324.0,
+          479.5,
+          48.0
+        ],
+        "New Archive…": [
+          278.0,
+          487.0,
+          268.5,
+          67.0
+        ],
+        "Open archive…": [
+          232.5,
+          398.0,
+          360.0,
+          76.5
+        ]
+      },
+      "toolbar_bottom": 153.5,
+      "window": {
+        "decoration_mode": 2,
+        "keyboard_focus": true,
+        "surface": "28"
+      }
+    }
+  ],
+  "coordinates": "client-relative points, ordered x, y, width, height"
+}

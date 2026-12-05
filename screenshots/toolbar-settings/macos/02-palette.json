@@ -1,0 +1,1215 @@
+[
+  {
+    "AXRole" : "AXWindow",
+    "AXSubrole" : "AXStandardWindow",
+    "AXTitle" : "workspace-demo.zip",
+    "bounds" : [
+      160,
+      104,
+      1280,
+      800
+    ]
+  },
+  {
+    "AXRole" : "AXSplitGroup",
+    "bounds" : [
+      160,
+      104,
+      1280,
+      800
+    ]
+  },
+  {
+    "AXRole" : "AXSplitter"
+  },
+  {
+    "AXRole" : "AXSplitter"
+  },
+  {
+    "AXRole" : "AXGroup",
+    "bounds" : [
+      160,
+      104,
+      1280,
+      800
+    ]
+  },
+  {
+    "AXRole" : "AXUnknown"
+  },
+  {
+    "AXRole" : "AXUnknown"
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Pin Folder to Sidebar",
+    "bounds" : [
+      169,
+      870,
+      29,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Unpin Folder",
+    "bounds" : [
+      205,
+      870,
+      29,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Rename Pinned Folder",
+    "bounds" : [
+      241,
+      870,
+      29,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Move Location Up",
+    "bounds" : [
+      277,
+      870,
+      29,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Move Location Down",
+    "bounds" : [
+      313,
+      870,
+      29,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Files",
+    "bounds" : [
+      169,
+      171,
+      23.84375,
+      13
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "bounds" : [
+      169,
+      197,
+      212,
+      24
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "bounds" : [
+      169,
+      221,
+      212,
+      24
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "bounds" : [
+      169,
+      245,
+      212,
+      24
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "bounds" : [
+      169,
+      269,
+      212,
+      24
+    ]
+  },
+  {
+    "AXRole" : "AXSplitter",
+    "AXTitle" : "Resize panel",
+    "bounds" : [
+      387.40625,
+      156,
+      6,
+      748
+    ]
+  },
+  {
+    "AXRole" : "AXUnknown"
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Archive info",
+    "bounds" : [
+      1185.4375,
+      220,
+      87.125,
+      18
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Entries",
+    "bounds" : [
+      1046,
+      271.5,
+      42.4375,
+      15
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "14",
+    "bounds" : [
+      1397.625,
+      271.5,
+      14.375,
+      15
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Size",
+    "bounds" : [
+      1046,
+      307.5,
+      25.75,
+      15
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "10.4 KiB (10,635 bytes)",
+    "bounds" : [
+      1270,
+      307.5,
+      142,
+      15
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Compressed",
+    "bounds" : [
+      1046,
+      343.5,
+      77.3125,
+      15
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "2.4 KiB (2,496 bytes)",
+    "bounds" : [
+      1282,
+      343.5,
+      130,
+      15
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Select an item to see its properties and preview.",
+    "bounds" : [
+      1030,
+      392,
+      294.09375,
+      15
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Comment",
+    "bounds" : [
+      1030,
+      444,
+      59.34375,
+      15
+    ]
+  },
+  {
+    "AXRole" : "AXTextArea",
+    "AXValue" : "ArcForge native interface fixture, original MIT content",
+    "bounds" : [
+      1030,
+      464,
+      398,
+      69.25
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Archive metadata",
+    "bounds" : [
+      1030,
+      548.25,
+      133.21875,
+      23
+    ]
+  },
+  {
+    "AXRole" : "AXSplitter",
+    "AXTitle" : "Resize panel",
+    "bounds" : [
+      1014.59375,
+      156,
+      6,
+      748
+    ]
+  },
+  {
+    "AXRole" : "AXUnknown"
+  },
+  {
+    "AXRole" : "AXUnknown"
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Back",
+    "bounds" : [
+      396.40625,
+      162,
+      29,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Forward",
+    "bounds" : [
+      432.40625,
+      162,
+      29,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "workspace-demo.zip",
+    "bounds" : [
+      481.40625,
+      165.5,
+      128.28125,
+      20
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Outline",
+    "bounds" : [
+      968.15625,
+      168,
+      43.4375,
+      15
+    ]
+  },
+  {
+    "AXRole" : "AXCell",
+    "AXTitle" : "Name",
+    "bounds" : [
+      396,
+      200,
+      196,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXUnknown",
+    "bounds" : [
+      592,
+      200,
+      8,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXCell",
+    "AXTitle" : "Modified",
+    "bounds" : [
+      600,
+      200,
+      175,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXUnknown",
+    "bounds" : [
+      775,
+      200,
+      8,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXCell",
+    "AXTitle" : "Size",
+    "bounds" : [
+      783,
+      200,
+      66,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXUnknown",
+    "bounds" : [
+      849,
+      200,
+      8,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXCell",
+    "AXTitle" : "Kind",
+    "bounds" : [
+      857,
+      200,
+      92,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXUnknown",
+    "bounds" : [
+      949,
+      200,
+      8,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXCell",
+    "AXTitle" : "Ratio",
+    "bounds" : [
+      957,
+      200,
+      51,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXUnknown",
+    "bounds" : [
+      1008,
+      200,
+      8,
+      27
+    ]
+  },
+  {
+    "AXRole" : "AXRow",
+    "AXTitle" : "Data",
+    "bounds" : [
+      396,
+      227,
+      616,
+      20
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Expand folder",
+    "bounds" : [
+      400,
+      227,
+      16,
+      20
+    ]
+  },
+  {
+    "AXRole" : "AXRow",
+    "AXTitle" : "Documents",
+    "bounds" : [
+      396,
+      247,
+      616,
+      20
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Expand folder",
+    "bounds" : [
+      400,
+      247,
+      16,
+      20
+    ]
+  },
+  {
+    "AXRole" : "AXRow",
+    "AXTitle" : "Photos",
+    "bounds" : [
+      396,
+      267,
+      616,
+      20
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Expand folder",
+    "bounds" : [
+      400,
+      267,
+      16,
+      20
+    ]
+  },
+  {
+    "AXRole" : "AXRow",
+    "AXTitle" : "README.txt",
+    "bounds" : [
+      396,
+      287,
+      616,
+      20
+    ]
+  },
+  {
+    "AXRole" : "AXRow",
+    "AXTitle" : "Source",
+    "bounds" : [
+      396,
+      307,
+      616,
+      20
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXTitle" : "Expand folder",
+    "bounds" : [
+      400,
+      307,
+      16,
+      20
+    ]
+  },
+  {
+    "AXRole" : "AXUnknown",
+    "bounds" : [
+      396,
+      327,
+      616,
+      544
+    ]
+  },
+  {
+    "AXRole" : "AXToolbar",
+    "bounds" : [
+      160,
+      104,
+      1280,
+      52
+    ]
+  },
+  {
+    "AXDescription" : "Sidebar",
+    "AXRole" : "AXButton",
+    "bounds" : [
+      346,
+      104,
+      44,
+      52
+    ]
+  },
+  {
+    "AXRole" : "AXGroup",
+    "bounds" : [
+      734,
+      104,
+      185,
+      52
+    ]
+  },
+  {
+    "AXDescription" : "Extract",
+    "AXRole" : "AXMenuButton",
+    "AXTitle" : "",
+    "bounds" : [
+      735,
+      111,
+      49,
+      38
+    ]
+  },
+  {
+    "AXDescription" : "Save",
+    "AXRole" : "AXButton",
+    "AXTitle" : "",
+    "bounds" : [
+      786.5,
+      111,
+      38,
+      38
+    ]
+  },
+  {
+    "AXDescription" : "Test",
+    "AXRole" : "AXButton",
+    "AXTitle" : "",
+    "bounds" : [
+      827,
+      111,
+      38,
+      38
+    ]
+  },
+  {
+    "AXDescription" : "Move",
+    "AXRole" : "AXMenuButton",
+    "AXTitle" : "",
+    "bounds" : [
+      867.5,
+      111,
+      50,
+      38
+    ]
+  },
+  {
+    "AXRole" : "AXGroup",
+    "bounds" : [
+      919,
+      104,
+      181,
+      52
+    ]
+  },
+  {
+    "AXDescription" : "Add",
+    "AXRole" : "AXButton",
+    "AXTitle" : "",
+    "bounds" : [
+      922,
+      111,
+      39,
+      38
+    ]
+  },
+  {
+    "AXDescription" : "View",
+    "AXRole" : "AXButton",
+    "AXTitle" : "",
+    "bounds" : [
+      967,
+      111,
+      38,
+      38
+    ]
+  },
+  {
+    "AXDescription" : "Delete",
+    "AXRole" : "AXButton",
+    "AXTitle" : "",
+    "bounds" : [
+      1011,
+      111,
+      38,
+      38
+    ]
+  },
+  {
+    "AXDescription" : "New Folder",
+    "AXRole" : "AXButton",
+    "AXTitle" : "",
+    "bounds" : [
+      1055,
+      111,
+      42,
+      38
+    ]
+  },
+  {
+    "AXRole" : "AXGroup",
+    "bounds" : [
+      1108,
+      104,
+      82,
+      52
+    ]
+  },
+  {
+    "AXRole" : "AXGroup",
+    "bounds" : [
+      1111,
+      111,
+      76,
+      38
+    ]
+  },
+  {
+    "AXDescription" : "Inspector",
+    "AXRole" : "AXCheckBox",
+    "AXSubrole" : "AXSegment",
+    "bounds" : [
+      1112,
+      112,
+      37,
+      36
+    ]
+  },
+  {
+    "AXDescription" : "Share",
+    "AXRole" : "AXCheckBox",
+    "AXSubrole" : "AXSegment",
+    "bounds" : [
+      1150,
+      112,
+      36,
+      36
+    ]
+  },
+  {
+    "AXRole" : "AXGroup",
+    "bounds" : [
+      1198,
+      104,
+      238,
+      52
+    ]
+  },
+  {
+    "AXPlaceholderValue" : "Search",
+    "AXRole" : "AXTextField",
+    "AXSubrole" : "AXSearchField",
+    "AXValue" : "",
+    "bounds" : [
+      1201,
+      111,
+      232,
+      38
+    ]
+  },
+  {
+    "AXDescription" : "Search",
+    "AXRole" : "AXButton",
+    "AXTitle" : "",
+    "bounds" : [
+      1212,
+      126,
+      15,
+      9
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXSubrole" : "AXCloseButton",
+    "bounds" : [
+      178,
+      122,
+      16,
+      16
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXSubrole" : "AXZoomButton",
+    "bounds" : [
+      224,
+      122,
+      16,
+      16
+    ]
+  },
+  {
+    "AXRole" : "AXGroup",
+    "bounds" : [
+      225,
+      123,
+      14,
+      14
+    ]
+  },
+  {
+    "AXRole" : "AXGroup",
+    "bounds" : [
+      225,
+      123,
+      14,
+      14
+    ]
+  },
+  {
+    "AXRole" : "AXButton",
+    "AXSubrole" : "AXMinimizeButton",
+    "bounds" : [
+      201,
+      122,
+      16,
+      16
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "workspace-demo.zip",
+    "bounds" : [
+      394,
+      104,
+      332,
+      52
+    ]
+  },
+  {
+    "AXIdentifier" : "_NS:215",
+    "AXRole" : "AXSheet",
+    "AXSubrole" : "AXToolbarConfig",
+    "bounds" : [
+      193,
+      156,
+      1215,
+      402
+    ]
+  },
+  {
+    "AXIdentifier" : "_NS:14",
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Drag your favorite items into the toolbar…",
+    "bounds" : [
+      220,
+      172,
+      253,
+      18
+    ]
+  },
+  {
+    "AXIdentifier" : "_NS:32",
+    "AXRole" : "AXScrollArea",
+    "bounds" : [
+      193,
+      205,
+      1215,
+      150
+    ]
+  },
+  {
+    "AXIdentifier" : "_NS:38",
+    "AXRole" : "AXList",
+    "AXSubrole" : "AXCollectionList",
+    "bounds" : [
+      193,
+      205,
+      1215,
+      150
+    ]
+  },
+  {
+    "AXRole" : "AXList",
+    "AXSubrole" : "AXSectionList",
+    "bounds" : [
+      251,
+      205,
+      308,
+      130
+    ]
+  },
+  {
+    "AXDescription" : "Sidebar toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      251,
+      205,
+      100,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      282,
+      208,
+      38,
+      26
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Sidebar",
+    "bounds" : [
+      278,
+      236,
+      47,
+      30
+    ]
+  },
+  {
+    "AXDescription" : "Archive toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      357,
+      205,
+      173,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      356,
+      208,
+      175,
+      26
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Archive",
+    "bounds" : [
+      421,
+      236,
+      46,
+      30
+    ]
+  },
+  {
+    "AXDescription" : "Files toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      536,
+      205,
+      154,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      535,
+      208,
+      156,
+      26
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Files",
+    "bounds" : [
+      598,
+      236,
+      31,
+      30
+    ]
+  },
+  {
+    "AXDescription" : "Inspector and Share toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      696,
+      205,
+      100,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      714,
+      208,
+      64,
+      26
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Inspector and Share",
+    "bounds" : [
+      695,
+      236,
+      102,
+      30
+    ]
+  },
+  {
+    "AXDescription" : "Space toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      802,
+      205,
+      100,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      835,
+      204,
+      34,
+      34
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Space",
+    "bounds" : [
+      833,
+      236,
+      39,
+      30
+    ]
+  },
+  {
+    "AXDescription" : "Search toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      908,
+      205,
+      230,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      907,
+      208,
+      232,
+      26
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Search",
+    "bounds" : [
+      1002,
+      236,
+      43,
+      30
+    ]
+  },
+  {
+    "AXDescription" : "Modes toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      1144,
+      205,
+      100,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      1155,
+      208,
+      79,
+      26
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Modes",
+    "bounds" : [
+      1173,
+      236,
+      42,
+      30
+    ]
+  },
+  {
+    "AXDescription" : "Inspector toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      1250,
+      205,
+      100,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      1281,
+      208,
+      38,
+      26
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Inspector",
+    "bounds" : [
+      1272,
+      236,
+      56,
+      30
+    ]
+  },
+  {
+    "AXDescription" : "Share toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      251,
+      275,
+      100,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      285,
+      278,
+      33,
+      26
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Share",
+    "bounds" : [
+      283,
+      306,
+      37,
+      30
+    ]
+  },
+  {
+    "AXDescription" : "Space toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      355,
+      275,
+      100,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      388,
+      274,
+      34,
+      34
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Space",
+    "bounds" : [
+      386,
+      306,
+      39,
+      30
+    ]
+  },
+  {
+    "AXDescription" : "Flexible Space toolbar item",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      459,
+      275,
+      100,
+      60
+    ]
+  },
+  {
+    "AXDescription" : "",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      492,
+      274,
+      34,
+      34
+    ]
+  },
+  {
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Flexible Space",
+    "bounds" : [
+      468,
+      306,
+      82,
+      30
+    ]
+  },
+  {
+    "AXIdentifier" : "_NS:78",
+    "AXRole" : "AXStaticText",
+    "AXValue" : "… or drag the default set into the toolbar.",
+    "bounds" : [
+      220,
+      370,
+      1161,
+      18
+    ]
+  },
+  {
+    "AXIdentifier" : "_NS:83",
+    "AXRole" : "AXGroup",
+    "bounds" : [
+      221,
+      403,
+      1159,
+      78
+    ]
+  },
+  {
+    "AXDescription" : "default set of toolbar items",
+    "AXIdentifier" : "_NS:87",
+    "AXRole" : "AXImage",
+    "bounds" : [
+      225,
+      408,
+      1151,
+      67
+    ]
+  },
+  {
+    "AXIdentifier" : "_NS:131",
+    "AXRole" : "AXStaticText",
+    "AXValue" : "Show",
+    "bounds" : [
+      220,
+      517,
+      36,
+      18
+    ]
+  },
+  {
+    "AXIdentifier" : "_NS:137",
+    "AXRole" : "AXPopUpButton",
+    "AXValue" : "Icon Only",
+    "bounds" : [
+      262,
+      513,
+      131,
+      26
+    ]
+  },
+  {
+    "AXIdentifier" : "_NS:183",
+    "AXRole" : "AXButton",
+    "AXTitle" : "Done",
+    "bounds" : [
+      1307,
+      513,
+      74,
+      26
+    ]
+  }
+]

@@ -1,0 +1,328 @@
+{
+  "build": {
+    "source_commit": "4f1d309d9a4a9a1dfb6867d8559e6e1498b8d288",
+    "source_dirty": false,
+    "profile": "debug",
+    "binary_sha256": "39d3524497722aecb76416d7d698865f75efcdd579b9b26c52fc004ee0b2cd71"
+  },
+  "replays": {
+    "light": {
+      "source_commit": "4f1d309d9a4a9a1dfb6867d8559e6e1498b8d288",
+      "architecture": "aarch64",
+      "appearance": "light",
+      "display": {
+        "scale": 2.0,
+        "pixels": [
+          2880,
+          1800
+        ]
+      },
+      "application_zoom": 2.4,
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "fixture_sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+      "scenes": {
+        "empty": {
+          "passed": true,
+          "workspace_before": {
+            "surface": "28",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "client_origin_desktop_pixels": [
+            540.0,
+            330.0
+          ],
+          "scrollbar_window_bounds": [
+            494.0,
+            69.5,
+            24.0,
+            573.5
+          ],
+          "pointer_settings": {
+            "surface": "47",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "reopened_at_top": [
+            36.0,
+            69.5,
+            482.0,
+            48.0
+          ],
+          "keyboard_revealed_settings": [
+            36.0,
+            583.0,
+            482.0,
+            48.0
+          ],
+          "returned_to_file_top": [
+            36.0,
+            69.5,
+            482.0,
+            48.0
+          ],
+          "keyboard_settings": {
+            "surface": "60",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "workspace_after": {
+            "surface": "28",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "view_toolbar_cycle": true,
+          "pointer_button_sequence": [
+            "1",
+            "1",
+            "0",
+            "0",
+            "1",
+            "1",
+            "0",
+            "0",
+            "1",
+            "1",
+            "0",
+            "0"
+          ],
+          "preferred_scales": [
+            "240"
+          ]
+        },
+        "archive": {
+          "passed": true,
+          "workspace_before": {
+            "surface": "28",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "client_origin_desktop_pixels": [
+            540.0,
+            290.0
+          ],
+          "scrollbar_window_bounds": [
+            494.0,
+            69.5,
+            24.0,
+            573.5
+          ],
+          "pointer_settings": {
+            "surface": "46",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "reopened_at_top": [
+            36.0,
+            69.5,
+            482.0,
+            48.0
+          ],
+          "keyboard_revealed_settings": [
+            36.0,
+            583.0,
+            482.0,
+            48.0
+          ],
+          "returned_to_file_top": [
+            36.0,
+            69.5,
+            482.0,
+            48.0
+          ],
+          "keyboard_settings": {
+            "surface": "66",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "workspace_after": {
+            "surface": "28",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "view_toolbar_cycle": true,
+          "pointer_button_sequence": [
+            "1",
+            "1",
+            "0",
+            "0",
+            "1",
+            "1",
+            "0",
+            "0",
+            "1",
+            "1",
+            "0",
+            "0"
+          ],
+          "preferred_scales": [
+            "240"
+          ]
+        }
+      },
+      "archive_unchanged": true
+    },
+    "dark": {
+      "source_commit": "4f1d309d9a4a9a1dfb6867d8559e6e1498b8d288",
+      "architecture": "aarch64",
+      "appearance": "dark",
+      "display": {
+        "scale": 2.0,
+        "pixels": [
+          2880,
+          1800
+        ]
+      },
+      "application_zoom": 2.4,
+      "requested_client_size": [
+        900,
+        660
+      ],
+      "fixture_sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+      "scenes": {
+        "empty": {
+          "passed": true,
+          "workspace_before": {
+            "surface": "28",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "client_origin_desktop_pixels": [
+            540.0,
+            290.0
+          ],
+          "scrollbar_window_bounds": [
+            494.0,
+            69.5,
+            24.0,
+            573.5
+          ],
+          "pointer_settings": {
+            "surface": "47",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "reopened_at_top": [
+            36.0,
+            69.5,
+            482.0,
+            48.0
+          ],
+          "keyboard_revealed_settings": [
+            36.0,
+            583.0,
+            482.0,
+            48.0
+          ],
+          "returned_to_file_top": [
+            36.0,
+            69.5,
+            482.0,
+            48.0
+          ],
+          "keyboard_settings": {
+            "surface": "66",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "workspace_after": {
+            "surface": "28",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "view_toolbar_cycle": true,
+          "pointer_button_sequence": [
+            "1",
+            "1",
+            "0",
+            "0",
+            "1",
+            "1",
+            "0",
+            "0",
+            "1",
+            "1",
+            "0",
+            "0"
+          ],
+          "preferred_scales": [
+            "240"
+          ]
+        },
+        "archive": {
+          "passed": true,
+          "workspace_before": {
+            "surface": "28",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "client_origin_desktop_pixels": [
+            540.0,
+            290.0
+          ],
+          "scrollbar_window_bounds": [
+            494.0,
+            69.5,
+            24.0,
+            573.5
+          ],
+          "pointer_settings": {
+            "surface": "46",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "reopened_at_top": [
+            36.0,
+            69.5,
+            482.0,
+            48.0
+          ],
+          "keyboard_revealed_settings": [
+            36.0,
+            583.0,
+            482.0,
+            48.0
+          ],
+          "returned_to_file_top": [
+            36.0,
+            69.5,
+            482.0,
+            48.0
+          ],
+          "keyboard_settings": {
+            "surface": "60",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "workspace_after": {
+            "surface": "28",
+            "keyboard_focus": true,
+            "decoration_mode": 2
+          },
+          "view_toolbar_cycle": true,
+          "pointer_button_sequence": [
+            "1",
+            "1",
+            "0",
+            "0",
+            "1",
+            "1",
+            "0",
+            "0",
+            "1",
+            "1",
+            "0",
+            "0"
+          ],
+          "preferred_scales": [
+            "240"
+          ]
+        }
+      },
+      "archive_unchanged": true
+    }
+  }
+}

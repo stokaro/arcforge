@@ -623,8 +623,7 @@ fn editing_is_off(name: &str, bytes: &[u8], reason: &str) {
             .warnings
             .iter()
             .any(|warning| warning.starts_with("Editing is turned off") && warning.contains(reason)),
-        "{name}: {:?}",
-        snapshot.warnings
+        "{name}: the warning must explain why editing is disabled"
     );
     let renamed = rename_readme(&snapshot);
     let target = folder.path("saved.tar");

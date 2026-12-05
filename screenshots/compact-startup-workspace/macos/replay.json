@@ -1,0 +1,236 @@
+{
+  "dark": {
+    "backing_scale": 1,
+    "capture": "Composed desktop region including macOS window chrome",
+    "dark": {
+      "after": [
+        {
+          "label": "Drop an archive here to open",
+          "normalized_screen_bounds": [
+            0.22222221827777788,
+            0.33939393929292927,
+            0.47333333333333327,
+            0.048484848484848464
+          ]
+        },
+        {
+          "label": "Open Archive...",
+          "normalized_screen_bounds": [
+            0.40666666844444432,
+            0.23030303035353539,
+            0.10666666666666669,
+            0.021212121212121127
+          ]
+        },
+        {
+          "label": "New Archive...",
+          "normalized_screen_bounds": [
+            0.40877867480847185,
+            0.090136574329326757,
+            0.10022043016221782,
+            0.02881776058312624
+          ]
+        }
+      ],
+      "before": [
+        {
+          "label": "Drop an archive here to open",
+          "normalized_screen_bounds": [
+            0.3244444477777777,
+            0.41515151530303029,
+            0.19999999999999996,
+            0.021212121212121127
+          ]
+        },
+        {
+          "label": "Open Archive...",
+          "normalized_screen_bounds": [
+            0.37111111285185178,
+            0.34848484853535355,
+            0.10444444444444445,
+            0.021212121212121127
+          ]
+        },
+        {
+          "label": "New Archive...",
+          "normalized_screen_bounds": [
+            0.37333333381481476,
+            0.29090909131313136,
+            0.10000000000000003,
+            0.024242423519943657
+          ]
+        }
+      ],
+      "hint_height_ratio": 2.285714285714294,
+      "native_buttons_after": [
+        {
+          "enabled": true,
+          "identifier": "ArcForge.StartupOpenArchive",
+          "window_relative_points": [
+            231.50001525878906,
+            460.7750244140625,
+            362,
+            78.800003051757812
+          ]
+        },
+        {
+          "enabled": true,
+          "identifier": "ArcForge.StartupNewArchive",
+          "window_relative_points": [
+            231.50001525878906,
+            549.57501220703125,
+            362,
+            78.800003051757812
+          ]
+        }
+      ],
+      "native_buttons_before": [
+        {
+          "enabled": true,
+          "identifier": "ArcForge.StartupOpenArchive",
+          "window_relative_points": [
+            304,
+            405,
+            152,
+            34
+          ]
+        },
+        {
+          "enabled": true,
+          "identifier": "ArcForge.StartupNewArchive",
+          "window_relative_points": [
+            304,
+            442,
+            152,
+            34
+          ]
+        }
+      ],
+      "points": [
+        900,
+        660
+      ]
+    },
+    "failures": [],
+    "platform": "Version 26.7.2 (Build 25G332)",
+    "product_commit": "126385f2e499b9904240878954dee14df9e74fb0",
+    "zoom_in_commands": 14
+  },
+  "light": {
+    "backing_scale": 1,
+    "capture": "Composed desktop region including macOS window chrome",
+    "failures": [],
+    "light": {
+      "after": [
+        {
+          "label": "Drop an archive here to open",
+          "normalized_screen_bounds": [
+            0.22500000470833326,
+            0.3409090911363637,
+            0.47083333333333344,
+            0.045454545454545414
+          ]
+        },
+        {
+          "label": "Open Archive...",
+          "normalized_screen_bounds": [
+            0.40664541163155871,
+            0.22107529943999316,
+            0.10448695712619355,
+            0.030576674143473315
+          ]
+        },
+        {
+          "label": "New Archive...",
+          "normalized_screen_bounds": [
+            0.40650968450401237,
+            0.086861417831873844,
+            0.10253618876139325,
+            0.032337769595059518
+          ]
+        }
+      ],
+      "before": [
+        {
+          "label": "Drop an archive here to open",
+          "normalized_screen_bounds": [
+            0.3244444477777777,
+            0.41515151530303029,
+            0.19999999999999996,
+            0.021212121212121127
+          ]
+        },
+        {
+          "label": "Open Archive...",
+          "normalized_screen_bounds": [
+            0.37111110944444453,
+            0.34848484883838393,
+            0.10444444444444445,
+            0.021212121212121127
+          ]
+        },
+        {
+          "label": "New Archive....",
+          "normalized_screen_bounds": [
+            0.37555555718518513,
+            0.29090909095959594,
+            0.097777777777777797,
+            0.021212121212121238
+          ]
+        }
+      ],
+      "hint_height_ratio": 2.1428571428571495,
+      "native_buttons_after": [
+        {
+          "enabled": true,
+          "identifier": "ArcForge.StartupOpenArchive",
+          "window_relative_points": [
+            231.50001525878906,
+            460.7750244140625,
+            362,
+            78.800003051757812
+          ]
+        },
+        {
+          "enabled": true,
+          "identifier": "ArcForge.StartupNewArchive",
+          "window_relative_points": [
+            231.50001525878906,
+            549.57501220703125,
+            362,
+            78.800003051757812
+          ]
+        }
+      ],
+      "native_buttons_before": [
+        {
+          "enabled": true,
+          "identifier": "ArcForge.StartupOpenArchive",
+          "window_relative_points": [
+            304,
+            405,
+            152,
+            34
+          ]
+        },
+        {
+          "enabled": true,
+          "identifier": "ArcForge.StartupNewArchive",
+          "window_relative_points": [
+            304,
+            442,
+            152,
+            34
+          ]
+        }
+      ],
+      "points": [
+        900,
+        660
+      ]
+    },
+    "platform": "Version 26.7.2 (Build 25G332)",
+    "product_commit": "126385f2e499b9904240878954dee14df9e74fb0",
+    "zoom_in_commands": 14
+  }
+}

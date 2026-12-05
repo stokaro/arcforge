@@ -259,7 +259,10 @@ fn opening_reports_progress_and_stops_when_canceled() {
         &OpenProgressSink::new(move |_| stop.cancel()),
     )
     .unwrap_err();
-    assert!(matches!(error, ArchiveError::Cancelled), "{error:?}");
+    assert!(
+        matches!(error, ArchiveError::Cancelled),
+        "the interrupted open must report cancellation"
+    );
 }
 
 #[test]
@@ -302,7 +305,7 @@ fn a_spilled_index_lives_in_a_session_folder_and_goes_with_the_document() {
         .unwrap_err();
         assert!(
             matches!(error, ArchiveError::Cancelled),
-            "{name}: {error:?}"
+            "{name}: the canceled open must report cancellation"
         );
         let spill = last_spill_folder_for_tests().expect("the index moved to a file");
         assert_ne!(spill, opened, "{name}: the canceled open spilled too");

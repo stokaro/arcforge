@@ -980,7 +980,7 @@ pub(super) struct PreparedPreview {
     pub preview: EntryPreviewPayload,
     pub text_rows: Option<PreviewText>,
     pub syntax_rows: Vec<Vec<super::preview_syntax::Span>>,
-    pub image: Option<egui::ColorImage>,
+    pub image: Option<Arc<egui::ColorImage>>,
     pub pdf: bool,
     pub image_error: Option<String>,
 }
@@ -995,7 +995,7 @@ impl PreparedPreview {
         let pdf = super::preview_pdf::recognizes(&preview.bytes);
         let decoded = super::preview_image::decode(&preview.bytes, name);
         let (image, image_error) = match decoded {
-            Some(Ok(image)) => (Some(image), None),
+            Some(Ok(image)) => (Some(Arc::new(image)), None),
             Some(Err(error)) => (None, Some(error)),
             None => (None, None),
         };
