@@ -154,7 +154,10 @@ public static class PreviewDesktop
 
     public static void Move(IntPtr owner, int x, int y)
     {
-        if (GetForegroundWindow() != owner) throw new InvalidOperationException("The menu owner lost focus.");
+        GetWindowThreadProcessId(owner, out uint ownerPid);
+        GetWindowThreadProcessId(GetForegroundWindow(), out uint foregroundPid);
+        if (ownerPid == 0 || foregroundPid != ownerPid)
+            throw new InvalidOperationException("The menu owner lost focus.");
         if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error());
         Thread.Sleep(60);
     }
@@ -260,6 +263,31 @@ function Find-StagedFile([IntPtr]$Window, [string]$Name) {
     }
 }
 
+function Find-ArchiveFolder([string]$Name) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($workspace)
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+    foreach ($node in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
+        # A breadcrumb or selection heading may share the name. The archive
+        # row spans the table, and the other controls are compact.
+        if (-not $node.Current.IsOffscreen -and $node.Current.BoundingRectangle.Width -ge 300) {
+            return $node
+        }
+    }
+}
+
+function Find-SelectableFolder([IntPtr]$Dialog, [string]$Name) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Dialog)
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+    foreach ($node in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
+        $pattern = $null
+        if ($node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+            return @{ node = $node; selection = $pattern }
+        }
+    }
+}
+
 function Find-PopupItem([string]$Label) {
     $name = $Label -replace '[^a-z]', ''
     foreach ($handle in [PreviewDesktop]::PopupMenus($process.Id)) {
@@ -287,15 +315,17 @@ function Wait-FileDialog([IntPtr]$Workspace, [int]$ProcessId, [string]$Title, [s
 }
 
 function Submit-FileDialog([IntPtr]$Dialog, [string]$Action, [string]$Path) {
-    Set-Clipboard -Value $Path
     if ($Action -eq 'Select Folder') {
-        [PreviewDesktop]::Key($Dialog, 0x44, 0x12)
-        [PreviewDesktop]::Key($Dialog, 0x56, 0x11)
-        [PreviewDesktop]::Key($Dialog, 0x0d, 0)
-        $null = Wait-For 'the selected folder in the native chooser' {
-            Find-Control $Dialog 'DiskSource'
+        $name = [IO.Path]::GetFileName($Path)
+        $folder = Wait-For 'the fixture directory item in the native chooser' {
+            Find-SelectableFolder $Dialog $name
         }
+        Click-Center $Dialog $folder.node
+        $null = Wait-For 'the fixture directory becomes selected' { $folder.selection.Current.IsSelected }
+        $accept = Wait-For 'Select Folder in the native chooser' { Find-Control $Dialog $Action }
+        Click-Center $Dialog $accept
     } else {
+        Set-Clipboard -Value $Path
         [PreviewDesktop]::Key($Dialog, 0x4e, 0x12)
         [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
         [PreviewDesktop]::Key($Dialog, 0x56, 0x11)
@@ -303,11 +333,6 @@ function Submit-FileDialog([IntPtr]$Dialog, [string]$Action, [string]$Path) {
         [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
         [PreviewDesktop]::Key($Dialog, 0x43, 0x11)
         if ((Get-Clipboard -Raw) -cne $Path) { throw 'The native dialog did not retain the fixture path.' }
-    }
-    if ($Action -eq 'Select Folder') {
-        $accept = Wait-For 'Select Folder in the native chooser' { Find-Control $Dialog $Action }
-        Click-Center $Dialog $accept
-    } else {
         [PreviewDesktop]::Key($Dialog, 0x0d, 0)
     }
 }
@@ -346,6 +371,9 @@ function Review([string]$Title, [string]$Scene, [string[]]$Expected) {
     $labels = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join "`n"
     $report.steps[$Scene] = $labels
+    if ($labels -notmatch '(?m)^Archive folder · Scope\r?$') {
+        throw 'The native review did not use the exact selected archive scope.'
+    }
     foreach ($text in $Expected) {
         if (-not $labels.Contains($text)) { throw "$Title did not present $text." }
     }
@@ -373,12 +401,12 @@ try {
     [PreviewDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
     $report.dpi = [PreviewDesktop]::GetDpiForWindow($workspace)
     $report.client = [PreviewDesktop]::ClientSize($workspace)
-    Click-Center $workspace (Wait-For 'Scope archive folder' { Find-Control $workspace 'Scope' })
+    Click-Center $workspace (Wait-For 'Scope archive folder' { Find-ArchiveFolder 'Scope' })
     [PreviewDesktop]::Key($workspace, 0x27, 0)
-    Click-Center $workspace (Wait-For 'DiskSource under Scope' { Find-Control $workspace 'DiskSource' })
+    Click-Center $workspace (Wait-For 'DiskSource under Scope' { Find-ArchiveFolder 'DiskSource' })
     [PreviewDesktop]::Key($workspace, 0x27, 0)
     $null = Wait-For 'nested folder contents' { Find-Control $workspace 'Archive-only.txt' }
-    $scope = Wait-For 'Scope archive folder' { Find-Control $workspace 'Scope' }
+    $scope = Wait-For 'Scope archive folder' { Find-ArchiveFolder 'Scope' }
     Click-Center $workspace $scope
     Capture $workspace '00-original-scope'
 
@@ -394,7 +422,7 @@ try {
     $report.steps.cancel_restored_focus = $true
 
     $report.stage = 'row menu'
-    $scopeRect = (Wait-For 'Scope after cancellation' { Find-Control $workspace 'Scope' }).Current.BoundingRectangle
+    $scopeRect = (Wait-For 'Scope after cancellation' { Find-ArchiveFolder 'Scope' }).Current.BoundingRectangle
     [PreviewDesktop]::Click($workspace, [int]($scopeRect.X + $scopeRect.Width / 2),
         [int]($scopeRect.Y + $scopeRect.Height / 2), $true)
     $entry = Wait-For 'Update from Disk in the native row popup' { Find-PopupItem 'Update from Disk' }
