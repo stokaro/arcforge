@@ -1,46 +1,36 @@
-name: Windows 11 compact Files footer probe
+name: Windows 11 compact startup controls replay
 
 on:
   push:
-    branches: [probe/windows-files-footer-475]
+    branches: [probe/windows-compact-empty-workspace]
 
 permissions:
   actions: read
   contents: read
 
-env:
-  SOURCE: 2f263f889376bf879ce88ad8469ac9d92a25f218
-  PACKAGE_RUN: 47362427033
-  FIXTURE_SHA256: eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e
-
 jobs:
-  fixture:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Generate and verify the shared workspace fixture
-        run: |
-          python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
-          printf '%s  %s\n' "$FIXTURE_SHA256" "$RUNNER_TEMP/workspace-demo.zip" | sha256sum -c
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: workspace-fixture
-          path: ${{ runner.temp }}/workspace-demo.zip
-          retention-days: 7
-
   windows:
-    if: github.ref_name == 'probe/windows-files-footer-475'
-    needs: fixture
+    name: Windows 11 ARM64 compact startup (${{ matrix.case }})
     runs-on: windows-11-arm
-    timeout-minutes: 15
+    timeout-minutes: 27
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: baseline
+            source: 0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4
+            package_run: '47454346159'
+          - case: candidate
+            source: 126385f2e499b9904240878954dee14df9e74fb0
+            package_run: '47475046008'
     defaults:
       run:
         shell: pwsh
     env:
       ARCFORGE_PROBE_DPI: '120'
+      ARCFORGE_PROBE_CASE: ${{ matrix.case }}
+      SOURCE: ${{ matrix.source }}
+      PACKAGE_RUN: ${{ matrix.package_run }}
       TARGET: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -50,13 +40,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download $env:GITHUB_RUN_ID -R $env:GITHUB_REPOSITORY -n workspace-fixture -D $env:RUNNER_TEMP
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash (Join-Path $env:RUNNER_TEMP 'workspace-demo.zip')).Hash -ne $env:FIXTURE_SHA256) {
-            throw 'The downloaded fixture failed checksum verification.'
-          }
           $dist = Join-Path $env:RUNNER_TEMP 'package'
           $bundle = "arcforge-0.1.0-dev-$env:TARGET"
-          gh run download $env:PACKAGE_RUN -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          $artifact = "arcforge-$env:TARGET"
+          $api = "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PACKAGE_RUN"
+          $deadline = [DateTime]::UtcNow.AddMinutes(12)
+          do {
+            $listing = gh api "$api/artifacts" --method GET -f per_page=100 | ConvertFrom-Json
+            if ($LASTEXITCODE -eq 0 -and @($listing.artifacts | Where-Object { $_.name -eq $artifact -and -not $_.expired }).Count -eq 1) {
+              break
+            }
+            $run = gh api $api | ConvertFrom-Json
+            if ($LASTEXITCODE -eq 0 -and $run.status -eq 'completed') {
+              throw 'The completed package workflow did not publish its Windows ARM64 bundle.'
+            }
+            if ([DateTime]::UtcNow -ge $deadline) { throw 'Timed out waiting for the Windows ARM64 bundle.' }
+            Start-Sleep -Seconds 20
+          } while ($true)
+          gh run download $env:PACKAGE_RUN -R $env:GITHUB_REPOSITORY -n $artifact -D $dist
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the build.' }
           $zip = Join-Path $dist "$bundle.zip"
           $evidencePath = Join-Path $dist "$bundle.evidence.json"
@@ -85,7 +86,7 @@ jobs:
             throw 'Windows did not apply 120 DPI to a new per-monitor window.'
           }
           Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }
-      - name: Replay Files and status in four Windows 11 high-zoom scenes
+      - name: Replay compact startup in both appearances
         run: ./scripts/probe_windows_workspace_475_display.ps1
       - name: Restore the original Windows scale
         if: always()
@@ -105,7 +106,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: workspace-layout-windows
+          name: compact-startup-windows-${{ matrix.case }}
           path: |
             ${{ runner.temp }}/workspace-layout-windows/**/*.png
             ${{ runner.temp }}/workspace-layout-windows/**/replay.json

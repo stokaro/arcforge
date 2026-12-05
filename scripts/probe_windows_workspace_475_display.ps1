@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-    $env:GITHUB_REF_NAME -ne 'probe/windows-files-footer-475') {
+    $env:GITHUB_REF_NAME -ne 'probe/windows-compact-empty-workspace') {
     throw 'The display change is restricted to this isolated capture job.'
 }
 
@@ -62,7 +62,7 @@ $original = [ArcForge.WideOutline.Native]::ReadCurrentMode()
 $reportPath = Join-Path $env:RUNNER_TEMP 'workspace-layout-display.json'
 $capture = Join-Path $env:RUNNER_TEMP 'workspace-layout-windows'
 $report = [ordered]@{
-    source_commit = $env:GITHUB_SHA
+    source_commit = $env:SOURCE
     original_size = @($original.Width, $original.Height)
     observed_size = @($original.Width, $original.Height)
     attempts = @()

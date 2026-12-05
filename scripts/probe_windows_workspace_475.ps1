@@ -94,17 +94,6 @@ public static class WorkspaceReplay
             throw new Win32Exception(Marshal.GetLastWin32Error(), "SendInput failed.");
     }
 
-    public static void Key(IntPtr window, ushort code)
-    {
-        var input = new Input { Type = 1, Data = new InputData {
-            Keyboard = new KeyboardInput { Key = code, Flags = 1 },
-        }};
-        Send(window, input);
-        Thread.Sleep(45);
-        input.Data.Keyboard.Flags |= 2;
-        Send(window, input);
-    }
-
     public static void ControlShortcut(IntPtr window, ushort code)
     {
         var control = new Input { Type = 1, Data = new InputData {
@@ -123,18 +112,6 @@ public static class WorkspaceReplay
             control.Data.Keyboard.Flags = 2;
             Send(window, control);
         }
-    }
-
-    public static void Click(IntPtr window, int x, int y)
-    {
-        Move(x, y);
-        var input = new Input { Type = 0, Data = new InputData {
-            Mouse = new MouseInput { Flags = 2 },
-        }};
-        Send(window, input);
-        Thread.Sleep(45);
-        input.Data.Mouse.Flags = 4;
-        Send(window, input);
     }
 
     public static void Capture(IntPtr window, string output)
@@ -182,6 +159,7 @@ function Read-VisibleControls([IntPtr]$Window) {
                 y = ($bounds.Top + $bounds.Height / 2 - $frame.Top) / $frame.Height
                 row = $info.ControlType -eq [System.Windows.Automation.ControlType]::DataItem
                 enabled = $info.IsEnabled
+                focusable = $info.IsKeyboardFocusable
                 role = $info.ControlType.ProgrammaticName
                 left = $bounds.Left - $frame.Left; top = $bounds.Top - $frame.Top
                 right = $bounds.Right - $frame.Left; bottom = $bounds.Bottom - $frame.Top
@@ -191,96 +169,49 @@ function Read-VisibleControls([IntPtr]$Window) {
     }
 }
 
-function Test-CompactFilesFooter([IntPtr]$Window, [int]$ProcessId, [string]$Scene, [string]$Folder, $Case) {
-    $before = Wait-For 'the regular Files controls and status strip' {
-        $controls = @(Read-VisibleControls $Window)
-        $refresh = $controls | Where-Object { $_.key -eq 'refreshfolder' -and $_.x -lt 0.3 } | Select-Object -First 1
-        $search = $controls | Where-Object { $_.key -eq 'searchfiles' -and $_.x -lt 0.3 } | Select-Object -First 1
-        $version = $controls | Where-Object { $_.key -match '^arcforge010' -and $_.y -gt 0.86 } | Select-Object -First 1
-        if ($refresh -and $search -and $version) { @{refresh = $refresh; search = $search; version = $version} }
-    }
-    [WorkspaceReplay]::Capture($Window, (Join-Path $Folder '01-default-zoom.png'))
-    for ($step = 0; $step -lt 14; $step++) {
-        # Ctrl+= is egui's standard secondary Zoom In shortcut on Windows.
-        [WorkspaceReplay]::ControlShortcut($Window, 0xBB)
-        Start-Sleep -Milliseconds 110
-    }
-
-    $statusPattern = if ($Scene -eq 'archive') { '^previewed7782bytes' } else { '^openanarchiveordroponefile' }
-    $after = Wait-For 'the visible Files menu, first location, and status labels' {
-        $controls = @(Read-VisibleControls $Window)
-        $actions = $controls | Where-Object { $_.key -eq 'filesactions' -and $_.x -lt 0.25 } | Select-Object -First 1
-        $search = $controls | Where-Object { $_.key -eq 'searchfiles' -and $_.x -lt 0.25 } | Select-Object -First 1
-        $location = $controls | Where-Object { $_.key -match '^(home|desktop)([0-9]+)?$' -and $_.x -lt 0.25 } |
-            Sort-Object top | Select-Object -First 1
-        $status = $controls | Where-Object { $_.key -match $statusPattern -and $_.x -lt 0.7 -and $_.y -gt 0.86 } | Select-Object -First 1
-        $version = $controls | Where-Object { $_.key -match '^arcforge010' -and $_.y -gt 0.86 } | Select-Object -First 1
-        if ($actions -and $search -and $location -and $status -and $version) {
-            @{actions = $actions; search = $search; location = $location; status = $status; version = $version}
+function Measure-Workspace([IntPtr]$Window) {
+    $controls = @(Read-VisibleControls $Window)
+    $search = $controls | Where-Object { $_.key -eq 'searchfiles' -and $_.x -lt 0.3 } | Select-Object -First 1
+    $version = $controls | Where-Object { $_.key -match '^arcforge010' -and $_.y -gt 0.86 } | Select-Object -First 1
+    if ($search -and $version) {
+        $central = @($controls | Where-Object { $_.x -gt 0.25 -and $_.x -lt 0.75 })
+        @{
+            search = $search
+            footer = $version
+            hint = $central | Where-Object { $_.key -eq 'dropanarchiveheretoopen' } | Select-Object -First 1
+            open = $central | Where-Object { $_.key -eq 'openarchive' -and $_.role -eq 'ControlType.Button' } | Select-Object -First 1
+            create = $central | Where-Object { $_.key -eq 'newarchive' -and $_.role -eq 'ControlType.Button' } | Select-Object -First 1
         }
-    }
-    $frame = [WorkspaceReplay]::Frame($Window)
-    $Case.bounds = $after
-    $Case.default_refresh_enabled = $before.refresh.enabled
-    $Case.search_height_ratio = [Math]::Round($after.search.height / $before.search.height, 3)
-    if ([Math]::Abs($Case.search_height_ratio - 2.4) -gt 0.25) {
-        throw "The Files editor height ratio was $($Case.search_height_ratio), expected about 2.4."
-    }
-    if ($after.location.bottom -gt ($after.search.top + 2) -or $after.search.bottom -gt ($after.actions.top + 2) -or
-        $after.actions.bottom -gt $after.status.top -or [Math]::Abs($after.status.top - $after.version.top) -gt 4 -or
-        $after.status.right -gt ($after.version.left + 2) -or $after.version.right -gt $frame.Width -or
-        $after.status.bottom -gt $frame.Height -or ($frame.Height - $after.status.bottom) -gt 50) {
-        throw 'Files and the status strip overlap, or one of them extends outside the window.'
-    }
-    [WorkspaceReplay]::Capture($Window, (Join-Path $Folder '02-compact-files-and-status.png'))
-    $expected = [ordered]@{
-        'Refresh Folder' = $before.refresh.enabled
-        'Pin Folder to Sidebar' = $true
-        'Unpin Folder' = $false
-        'Rename Pinned Folder' = $false
-        'Move Location Up' = $false
-        'Move Location Down' = $false
-    }
-    $x = [int]($frame.Left + $after.actions.x * $frame.Width)
-    $y = [int]($frame.Top + $after.actions.y * $frame.Height)
-    $Case.files_actions_click = @($x, $y)
-    [WorkspaceReplay]::Click($Window, $x, $y)
-    try {
-        $captureScript = Join-Path $PSScriptRoot 'capture_windows_menu.ps1'
-        $popup = Join-Path $Folder '03-files-actions.png'
-        $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $captureScript `
-            -AppProcessId $ProcessId -Output $popup
-        if ($LASTEXITCODE -ne 0) { throw "Could not capture ArcForge's Files actions menu: $output" }
-        $menu = $output | ConvertFrom-Json
-        $Case.native_menu = $menu
-        if (-not $menu.ownership_verified -or $menu.capture_mode -ne 'desktop-copy') {
-            throw 'The Files actions popup was not an unobscured, ArcForge-owned native menu.'
-        }
-        foreach ($label in $expected.Keys) {
-            $position = [Array]::IndexOf($menu.menu_items, $label)
-            if ($position -lt 0 -or $menu.menu_items_enabled[$position] -ne $expected[$label]) {
-                throw "Unexpected Files menu state for $label."
-            }
-        }
-    } finally {
-        [WorkspaceReplay]::Key($Window, 0x1B)
     }
 }
 
-function Start-WorkspaceScene([string]$Appearance, [int]$Width, [int]$Height,
-                              [string]$Scene, [string]$Fixture, $Case) {
-    $folder = Join-Path $Output "$Appearance-$Width-$Scene"
+function Test-StartupBounds($Layout, [Drawing.Rectangle]$Frame) {
+    $hint = $Layout.hint
+    $open = $Layout.open
+    $create = $Layout.create
+    if (-not ($hint -and $open -and $create)) { return $false }
+    foreach ($control in @($hint, $open, $create)) {
+        if ($control.left -lt 0 -or $control.right -gt $Frame.Width -or
+            $control.top -lt ($Frame.Height * 0.2) -or $control.bottom -gt $Layout.footer.top) {
+            return $false
+        }
+    }
+    return ($hint.bottom -le $open.top -and $open.bottom -le $create.top -and
+        $open.enabled -and $open.focusable -and $create.enabled -and $create.focusable)
+}
+
+function Start-WorkspaceScene([string]$Appearance, $Case) {
+    $folder = Join-Path $Output $Appearance
     $portable = Join-Path $folder 'settings'
     $null = New-Item -ItemType Directory -Path $portable -Force
     [ordered]@{
         appearance = $Appearance
-        window = @{ width = $Width; height = $Height }
+        window = @{ width = 900; height = 660 }
         pane_sizes = @{ favorites = 220; inspector = 360 }
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portable
-    if ($Scene -eq 'archive') { $start.ArgumentList.Add($Fixture) }
     $process = [Diagnostics.Process]::Start($start)
     $window = [IntPtr]::Zero
     try {
@@ -291,43 +222,42 @@ function Start-WorkspaceScene([string]$Appearance, [int]$Width, [int]$Height,
                 $handle
             }
         }
-        [WorkspaceReplay]::Resize($window, $Width, $Height)
+        [WorkspaceReplay]::Resize($window, 900, 660)
         [WorkspaceReplay]::Move(2, 2)
-        Start-Sleep -Milliseconds 500
-        $frame = [WorkspaceReplay]::Frame($window)
         $Case.dpi = [WorkspaceReplay]::GetDpiForWindow($window)
         if ($Case.dpi -ne [int]$env:ARCFORGE_PROBE_DPI) {
             throw "ArcForge reported $($Case.dpi) DPI rather than the requested $env:ARCFORGE_PROBE_DPI."
         }
+        $before = Wait-For 'the normal startup layout' {
+            $layout = Measure-Workspace $window
+            if ($layout -and (Test-StartupBounds $layout ([WorkspaceReplay]::Frame($window)))) { $layout }
+        }
+        $Case.before = $before
+        [WorkspaceReplay]::Capture($window, (Join-Path $folder '01-default-zoom.png'))
+        for ($step = 0; $step -lt 14; $step++) {
+            [WorkspaceReplay]::ControlShortcut($window, 0xBB)
+            Start-Sleep -Milliseconds 110
+        }
+        $after = Wait-For '2.4× app zoom and the status footer' {
+            $layout = Measure-Workspace $window
+            if ($layout -and [Math]::Abs($layout.search.height / $before.search.height - 2.4) -lt 0.25) { $layout }
+        }
+        if ($env:ARCFORGE_PROBE_CASE -eq 'candidate') {
+            $after = Wait-For 'both fully visible compact startup buttons' {
+                $layout = Measure-Workspace $window
+                if ($layout -and (Test-StartupBounds $layout ([WorkspaceReplay]::Frame($window)))) { $layout }
+            }
+        }
+        $frame = [WorkspaceReplay]::Frame($window)
         $Case.pixel_dimensions = @($frame.Width, $frame.Height)
-        if ($Scene -eq 'empty') {
-            $null = Wait-For 'Open archive and New Archive controls' {
-                $names = @(Read-VisibleControls $window | ForEach-Object key)
-                $names -contains 'openarchive' -and $names -contains 'newarchive'
-            }
-            Test-CompactFilesFooter $window $process.Id $Scene $folder $Case
-            return
-        }
-        $photos = Wait-For 'the Photos outline row' {
-            Read-VisibleControls $window | Where-Object { $_.row -and $_.key -eq 'photos' } | Select-Object -First 1
-        }
-        # Data, Documents, Photos, then expand Photos and select its first file.
-        foreach ($code in @(0x28, 0x28, 0x28, 0x27, 0x28)) {
-            [WorkspaceReplay]::Key($window, $code)
-            Start-Sleep -Milliseconds 240
-        }
-        $null = Wait-For 'the verified PNG preview' {
-            $observed = @(Read-VisibleControls $window)
-            if (($observed | Where-Object { $_.key -match '7782bytes.*crc32verified' }) -and
-                ($observed | Where-Object { $_.key -eq 'colorstudypng' -and $_.x -gt 0.6 -and -not $_.row })) {
-                $observed
-            }
-        }
-        Test-CompactFilesFooter $window $process.Id $Scene $folder $Case
+        $Case.after = $after
+        $Case.search_height_ratio = [Math]::Round($after.search.height / $before.search.height, 3)
+        $Case.startup_controls_fit = Test-StartupBounds $after $frame
+        [WorkspaceReplay]::Capture($window, (Join-Path $folder '02-compact-startup.png'))
     } catch {
         if ($window -ne [IntPtr]::Zero -and [WorkspaceReplay]::GetForegroundWindow() -eq $window) {
-            [WorkspaceReplay]::Capture($window, (Join-Path $folder 'failure.png'))
-            $Case.visible_names = @(Read-VisibleControls $window | ForEach-Object name)
+            $Case.observed = Measure-Workspace $window
+            [WorkspaceReplay]::Capture($window, (Join-Path $folder '00-failure.png'))
         }
         throw
     } finally {
@@ -340,29 +270,28 @@ function Start-WorkspaceScene([string]$Appearance, [int]$Width, [int]$Height,
 }
 
 [WorkspaceReplay]::SetNativeScale()
-$fixture = Join-Path $env:RUNNER_TEMP 'workspace-demo.zip'
-$original = (Get-FileHash -LiteralPath $fixture).Hash
 $report = [ordered]@{
-    source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
+    source_commit = $env:SOURCE
+    build_case = $env:ARCFORGE_PROBE_CASE
+    os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+    requested_outer_window = @(900, 660)
     requested_app_zoom = 2.4
     capture = 'Composed ArcForge window via DWM frame and Desktop CopyFromScreen'
-    cases = [ordered]@{}
+    scenes = [ordered]@{}
 }
 $failed = $false
 foreach ($appearance in @('light', 'dark')) {
-    foreach ($scene in @('empty', 'archive')) {
-        $case = [ordered]@{ status = 'failed' }
-        $report.cases["$appearance-900-$scene"] = $case
-        try {
-            Start-WorkspaceScene $appearance 900 660 $scene $fixture $case
-            $case.status = 'passed'
-        } catch {
-            $case.error = $_.Exception.Message
-            $failed = $true
-        }
+    $case = [ordered]@{ status = 'failed' }
+    $report.scenes[$appearance] = $case
+    try {
+        Start-WorkspaceScene $appearance $case
+        $case.status = 'captured'
+    } catch {
+        $case.error = $_.Exception.Message
+        Write-Warning "${appearance}: $($case.error)"
+        $failed = $true
     }
 }
-$report.archive_unchanged = (Get-FileHash -LiteralPath $fixture).Hash -ceq $original
 $report | ConvertTo-Json -Depth 9 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
-if ($failed -or -not $report.archive_unchanged) { throw 'One or more workspace scenes did not pass.' }
+if ($failed) { throw 'One or more startup scenes could not be verified.' }
