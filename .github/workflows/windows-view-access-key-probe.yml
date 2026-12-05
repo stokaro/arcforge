@@ -1,0 +1,58 @@
+name: Replay Windows caption access keys at startup
+
+on:
+  push:
+    branches: [probe/windows-view-access-key]
+
+permissions:
+  contents: read
+
+env:
+  TARGET: x86_64-pc-windows-msvc
+  SOURCE: b7488217a3e742cd8fcbc23a133320d7dabf1c09
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  replay:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm product source
+        shell: bash
+        run: git diff --exit-code "$SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor scripts/capture_windows_menu.ps1 scripts/capture_windows_workspace.ps1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: files-search-focus
+          cache-on-failure: true
+      - name: Build the merged product tree
+        shell: bash
+        run: cargo build --locked --target "$TARGET" -p arcforge
+      - name: Install the pinned software OpenGL driver
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay access keys with the foreground window
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'windows-view-access-key'
+          New-Item -ItemType Directory -Force $output | Out-Null
+          $fixture = Join-Path $output 'ViewMenu.zip'
+          python -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1], 'x'); z.writestr(zipfile.ZipInfo('Guide.txt', (2026,1,15,10,30,0)), 'ArcForge guide.\n'); z.close()" $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture creation failed.' }
+          ./scripts/probe_windows_caption_keys.ps1 -Application "$pwd/target/$env:TARGET/debug/arcforge.exe" -Fixture $fixture -Output $output
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: windows-view-access-key-x64
+          path: |
+            ${{ runner.temp }}/windows-view-access-key/**/*.png
+            ${{ runner.temp }}/windows-view-access-key/**/*.json
+            !${{ runner.temp }}/windows-view-access-key/**/settings/*.json
+          retention-days: 7
+      - name: Remove the Windows capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
