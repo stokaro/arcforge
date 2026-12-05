@@ -62,6 +62,13 @@ fn write_tar_fixture(path: &Path) {
     )
     .unwrap();
     fs::write(root.join("About.txt"), b"Field notes from the station.\n").unwrap();
+    // The TAR records each file's mode, which the test checks; a file the
+    // test writes would take it from the umask.
+    #[cfg(unix)]
+    for file in ["Data/readings.csv", "About.txt"] {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(root.join(file), fs::Permissions::from_mode(0o644)).unwrap();
+    }
     let inputs = plan_new_archive_inputs(
         &[root],
         &InputLimits::from(&StreamLimits::default()),
