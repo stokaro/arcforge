@@ -29,14 +29,22 @@ jobs:
           persist-credentials: false
       - name: Parse equivalent paths to the same synthetic files
         run: ./scripts/probe_windows_shell_file_paths.ps1 -Report (Join-Path $env:RUNNER_TEMP 'shell-paths.json')
+      - name: Check out the exact Windows fix
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 78b7b2f5b2eebb4cbc9f678684f18e57a2546df3
+          path: candidate
+          persist-credentials: false
       - name: Install pinned Rust
         run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          key: ${{ matrix.target }}
+          workspaces: candidate
+          key: shell-fix-${{ matrix.target }}
           save-if: false
       - name: Exercise ArcForge's focused Shell regression
-        run: cargo test --locked --target $env:TARGET -p arcforge-platform-windows shell_opens_a_canonicalized_file
+        working-directory: candidate
+        run: cargo test --locked --target $env:TARGET -p arcforge-platform-windows shell_opens_a_
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
