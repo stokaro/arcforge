@@ -797,6 +797,12 @@ impl ArchiveWorkspace {
                 extract(state),
             ),
             action("Test archive", state.can_test, Command::TestArchive),
+            action("Repair archive…", state.can_repair, Command::RepairArchive),
+            action(
+                "Rebuild volumes…",
+                state.can_rebuild_volumes,
+                Command::RebuildVolumes,
+            ),
             submenu("Export listing", state.can_export_listing, export.into()),
             action(
                 "Add folder…",

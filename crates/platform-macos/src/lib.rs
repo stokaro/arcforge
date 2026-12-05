@@ -374,6 +374,11 @@ pub enum Command {
     ExtractAll,
     ExtractSelected,
     TestArchive,
+    /// File > Repair Archive: a repaired copy of the open RAR.
+    RepairArchive,
+    /// File > Rebuild Volumes: rebuild the open RAR set's volumes from its
+    /// recovery volumes.
+    RebuildVolumes,
     PreviewSelected,
     ViewOutline,
     ViewFlat,
@@ -545,6 +550,8 @@ pub struct State {
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
     pub can_test: bool,
+    pub can_repair: bool,
+    pub can_rebuild_volumes: bool,
     pub can_preview: bool,
     pub can_select_all: bool,
     pub can_cancel: bool,
@@ -611,6 +618,8 @@ impl Default for State {
             can_extract_all: false,
             can_extract_selected: false,
             can_test: false,
+            can_repair: false,
+            can_rebuild_volumes: false,
             can_preview: false,
             can_select_all: false,
             can_cancel: false,

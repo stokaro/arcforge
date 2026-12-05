@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::rar::{
-    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
-    RAR_VOLUME_SIZES, RarVersion, RarWriteOptions,
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES,
+    RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RAR_VOLUME_SIZES, RAR4_RECOVERY_RECORD_VOLUMES,
+    RarRecoveryVolumes, RarVersion, RarWriteOptions,
 };
 use arcforge_core::archive::sevenz::{
     SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SevenZipWriteOptions,
@@ -72,6 +73,10 @@ enum Step {
     /// One file, or a volume set of a preset size, three sizes at a time
     /// from this index (#84).
     RarVolumes(usize),
+    /// No recovery record, or one of a preset size (#83).
+    RarRecoveryRecord,
+    /// No recovery volumes beside a RAR 5 volume set, or a preset share.
+    RarRecoveryVolumes,
     /// The platform's password prompt for the new archive, with a second
     /// field to confirm it; `names` encrypts the list of entries as well.
     Password {
@@ -299,6 +304,15 @@ impl NewArchive {
     fn rar(&self) -> Option<RarWriteOptions> {
         match self.options.format {
             CreateFormat::Rar(rar) => Some(rar),
+            _ => None,
+        }
+    }
+
+    /// Drop the recovery data the RAR options no longer carry after a
+    /// change of format or volume size, and say why for the review.
+    fn drop_unwritable_recovery(&mut self) -> Option<String> {
+        match &mut self.options.format {
+            CreateFormat::Rar(rar) => rar.drop_unwritable_recovery().map(str::to_owned),
             _ => None,
         }
     }
@@ -558,6 +572,7 @@ impl NewArchive {
                 if can_choose_destination && rar.is_some() {
                     actions.push(("Password…", 'P', Choice::RarPasswords));
                     actions.push(("Volumes…", 'V', Choice::RarVolumeSizes(0)));
+                    actions.push(("Recovery…", 'R', Choice::RarRecovery));
                 }
                 // A stream holds one file and One ZIP per Input writes ZIPs;
                 // Compression Options leads back to a ZIP.
@@ -737,7 +752,7 @@ impl NewArchive {
                     version,
                     level,
                     solid: true,
-                    volume_size: None,
+                    ..RarWriteOptions::default()
                 })
                 .warning() {
                     warning = true;
@@ -775,6 +790,48 @@ impl NewArchive {
                     "Volumes",
                     format!(
                         "A volume set splits the archive into files of at most the chosen size, named {names}. Extracting needs every volume. ArcForge writes and checks the whole set before any volume appears in the folder; if that fails or you cancel, no volume is left, and a file that is already there is not replaced."
+                    ),
+                    actions,
+                )
+            }
+            Step::RarRecoveryRecord => {
+                let rar4_set = self
+                    .rar()
+                    .is_some_and(|rar| rar.version == RarVersion::Rar4 && rar.volume_size.is_some());
+                let mut actions = vec![("No Recovery Record", 'N', Choice::RarRecoveryRecord(None))];
+                let detail = if rar4_set {
+                    RAR4_RECOVERY_RECORD_VOLUMES.to_owned()
+                } else {
+                    actions.extend(RAR_RECOVERY_RECORDS.iter().map(|&percent| {
+                        let (label, key) = match percent {
+                            3 => ("3%", '3'),
+                            5 => ("5%", '5'),
+                            _ => ("10%", '1'),
+                        };
+                        (label, key, Choice::RarRecoveryRecord(Some(percent)))
+                    }));
+                    format!(
+                        "A recovery record repairs damage of up to about its size with {}, as RAR repairs it. 3%, RAR's default, suits most archives; more protects against more damage and makes the archive that much larger. Each volume of a set gets its own.",
+                        super::recovery::repair_menu_path()
+                    )
+                };
+                ("Recovery Record", detail, actions)
+            }
+            Step::RarRecoveryVolumes => {
+                let mut actions = vec![("No Recovery Volumes", 'N', Choice::RarRecoveryVolumes(None))];
+                actions.extend(RAR_RECOVERY_VOLUMES.iter().map(|&percent| {
+                    let (label, key) = match percent {
+                        10 => ("10% of the Volumes", '1'),
+                        30 => ("30% of the Volumes", '3'),
+                        _ => ("50% of the Volumes", '5'),
+                    };
+                    (label, key, Choice::RarRecoveryVolumes(Some(percent)))
+                }));
+                (
+                    "Recovery Volumes",
+                    format!(
+                        "Recovery volumes are files named Archive.part01.rev and on, written beside the set. Each one rebuilds one missing or damaged volume with {}, as RAR rebuilds them, so 10% of 20 volumes rebuilds any 2.",
+                        super::recovery::rebuild_menu_path()
                     ),
                     actions,
                 )
@@ -926,6 +983,12 @@ enum Choice {
     RarVolumeSizes(usize),
     /// One file, or volumes of at most this many bytes.
     RarVolumeSize(Option<u64>),
+    /// Recovery, from the review of a RAR archive.
+    RarRecovery,
+    /// No recovery record, or one of this percent.
+    RarRecoveryRecord(Option<u8>),
+    /// No recovery volumes, or this percent of the volumes.
+    RarRecoveryVolumes(Option<u8>),
     Destination,
 }
 
@@ -987,8 +1050,59 @@ impl ArchiveWorkspace {
         {
             return false;
         }
+        self.capture_walk(
+            &["Compression Options…", "RAR Archive…", "RAR 4…", "Normal"],
+            context,
+        );
+        true
+    }
+
+    /// Scenes 89 to 91 (#83), before the review is presented again: from
+    /// the planned ZIP review, RAR 5, Normal and Not Solid; once the RAR
+    /// review is planned, 100 MB volumes and Recovery…; after the observer
+    /// cancels the Recovery Record step, Recovery… and 3%; after it cancels
+    /// the Recovery Volumes step, end New Archive. The state decides, so an
+    /// answer that arrives before or after the next scene starts takes the
+    /// same path. Returns whether the wizard moved on.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_open_rar_recovery(&mut self, context: &egui::Context) -> bool {
+        let Some(creation) = &self.new_archive else {
+            return false;
+        };
+        if creation.step != Step::Review || creation.alert_open() {
+            return false;
+        }
+        match creation.rar() {
+            None if creation.stream().is_none() => self.capture_walk(
+                &[
+                    "Compression Options…",
+                    "RAR Archive…",
+                    "RAR 5…",
+                    "Normal",
+                    "Not Solid",
+                ],
+                context,
+            ),
+            Some(rar) if rar.recovery_record.is_none() && rar.volume_size.is_none() => {
+                self.capture_walk(&["Volumes…", "100 MB", "Recovery…"], context);
+            }
+            Some(rar) if rar.recovery_record.is_none() => {
+                self.capture_walk(&["Recovery…", "3%"], context);
+            }
+            Some(rar) if rar.recovery_record.is_some() => self.cancel_new_archive(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Answer each step with the action labeled `labels[n]` in the step's
+    /// own offer, through the ordinary choice handler, so a step that no
+    /// longer offers the label ends the wizard with an error instead of
+    /// taking another path.
+    #[cfg(feature = "native-capture")]
+    fn capture_walk(&mut self, labels: &[&str], context: &egui::Context) {
         let scroll = self.native_input_review.is_some();
-        for label in ["Compression Options…", "RAR Archive…", "RAR 4…", "Normal"] {
+        for &label in labels {
             let offered = self
                 .new_archive
                 .as_ref()
@@ -1002,11 +1116,10 @@ impl ArchiveWorkspace {
             }) else {
                 self.cancel_new_archive();
                 self.error = Some(format!("New Archive did not offer {label}"));
-                return true;
+                return;
             };
             self.answer_creation_alert(NativeAlertAnswer::Action(index), Some(choice), context);
         }
-        true
     }
 
     pub(super) fn begin_new_archive(&mut self) {
@@ -1207,6 +1320,8 @@ impl ArchiveWorkspace {
                     | Step::TarCompression(..)
                     | Step::TarLevel(..)
                     | Step::RarVolumes(_)
+                    | Step::RarRecoveryRecord
+                    | Step::RarRecoveryVolumes
             );
             if creation.step == Step::WriteLimits {
                 creation.step = Step::Sources;
@@ -1308,8 +1423,10 @@ impl ArchiveWorkspace {
                     level: 0,
                     solid: false,
                     volume_size: creation.rar().and_then(|rar| rar.volume_size),
+                    recovery_record: creation.rar().and_then(|rar| rar.recovery_record),
+                    recovery_volumes: creation.rar().and_then(|rar| rar.recovery_volumes),
                 });
-                creation.problem = None;
+                creation.problem = creation.drop_unwritable_recovery();
                 creation.step = Step::Review;
             }
             Choice::RarLevel(version, level) => creation.step = Step::RarSolid(version, level),
@@ -1319,8 +1436,10 @@ impl ArchiveWorkspace {
                     level,
                     solid,
                     volume_size: creation.rar().and_then(|rar| rar.volume_size),
+                    recovery_record: creation.rar().and_then(|rar| rar.recovery_record),
+                    recovery_volumes: creation.rar().and_then(|rar| rar.recovery_volumes),
                 });
-                creation.problem = None;
+                creation.problem = creation.drop_unwritable_recovery();
                 creation.step = Step::Review;
             }
             Choice::RarPasswords => creation.step = Step::RarPassword,
@@ -1328,6 +1447,28 @@ impl ArchiveWorkspace {
             Choice::RarVolumeSize(size) => {
                 if let CreateFormat::Rar(rar) = &mut creation.options.format {
                     rar.volume_size = size;
+                }
+                creation.problem = creation.drop_unwritable_recovery();
+                creation.step = Step::Review;
+            }
+            Choice::RarRecovery => creation.step = Step::RarRecoveryRecord,
+            Choice::RarRecoveryRecord(percent) => {
+                let set = creation.rar().is_some_and(|rar| {
+                    rar.version == RarVersion::Rar5 && rar.volume_size.is_some()
+                });
+                if let CreateFormat::Rar(rar) = &mut creation.options.format {
+                    rar.recovery_record = percent;
+                }
+                creation.problem = None;
+                creation.step = if set {
+                    Step::RarRecoveryVolumes
+                } else {
+                    Step::Review
+                };
+            }
+            Choice::RarRecoveryVolumes(percent) => {
+                if let CreateFormat::Rar(rar) = &mut creation.options.format {
+                    rar.recovery_volumes = percent.map(RarRecoveryVolumes::Percent);
                 }
                 creation.problem = None;
                 creation.step = Step::Review;
@@ -1605,6 +1746,15 @@ impl ArchiveWorkspace {
         let phase = match sample.phase {
             CreatePhase::Writing => "Writing",
             CreatePhase::Verifying => "Verifying",
+            CreatePhase::RecoveryVolumes => {
+                self.status = format!(
+                    "Writing {} · {} of {} read",
+                    super::counted(sample.entries_total, "recovery volume", "recovery volumes"),
+                    super::format_bytes(sample.bytes_done),
+                    super::format_bytes(sample.bytes_total)
+                );
+                return;
+            }
             CreatePhase::Publishing => "Saving",
         };
         let output = self
@@ -1762,6 +1912,17 @@ impl ArchiveWorkspace {
             super::counted((report.files + report.folders) as u64, "entry", "entries"),
             super::format_bytes(report.bytes_written)
         );
+        if !report.recovery_volumes.is_empty() {
+            let _ = write!(
+                self.status,
+                " · {}",
+                super::counted(
+                    report.recovery_volumes.len() as u64,
+                    "recovery volume",
+                    "recovery volumes"
+                )
+            );
+        }
     }
 }
 
@@ -1774,7 +1935,9 @@ fn stream_progress(sample: CreateProgress, format: &str, file: Option<&std::ffi:
     );
     let phase = match sample.phase {
         CreatePhase::Writing => format!("Compressing {file} as {format}"),
-        CreatePhase::Verifying => format!("Verifying the {format} file"),
+        CreatePhase::Verifying | CreatePhase::RecoveryVolumes => {
+            format!("Verifying the {format} file")
+        }
         CreatePhase::Publishing => return format!("Saving the {format} file…"),
     };
     let percent = if sample.bytes_total == 0 {
@@ -2589,6 +2752,233 @@ mod tests {
         );
     }
 
+    /// The RAR review of `source` as RAR 5 or RAR 4, Normal, not solid.
+    fn rar_review(
+        workspace: &mut ArchiveWorkspace,
+        context: &egui::Context,
+        source: &std::path::Path,
+        version: &str,
+    ) {
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, context);
+        workspace.creation_sources_picked(Some(vec![source.to_owned()]));
+        choose(workspace, context, "Review Contents…");
+        finish_job(workspace);
+        choose(workspace, context, "Compression Options…");
+        choose(workspace, context, "RAR Archive…");
+        choose(workspace, context, version);
+        choose(workspace, context, "Normal");
+        choose(workspace, context, "Not Solid");
+        finish_job(workspace);
+    }
+
+    fn offered(workspace: &ArchiveWorkspace) -> (NativeAlert, Vec<String>) {
+        let (alert, _) = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .offer(workspace.appearance, true)
+            .unwrap();
+        let labels = alert
+            .actions
+            .iter()
+            .map(|action| action.label.to_string())
+            .collect();
+        (alert, labels)
+    }
+
+    /// Recovery… on the review of a RAR 5 volume set asks for a recovery
+    /// record and then for recovery volumes, and the review lists both;
+    /// One File drops the recovery volumes and says why (#83).
+    #[test]
+    fn a_rar5_volume_set_takes_a_recovery_record_and_recovery_volumes() {
+        use arcforge_core::archive::rar::RAR_RECOVERY_VOLUMES_NEED_SET;
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("README.txt"), b"Read me.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        rar_review(&mut workspace, &context, &source, "RAR 5…");
+        choose(&mut workspace, &context, "Volumes…");
+        choose(&mut workspace, &context, "100 MB");
+        choose(&mut workspace, &context, "Recovery…");
+        let (record, labels) = offered(&workspace);
+        assert_eq!(record.question, "Recovery Record");
+        assert_eq!(labels, ["No Recovery Record", "3%", "5%", "10%"]);
+        assert!(
+            record.detail.contains(&crate::recovery::repair_menu_path()),
+            "{}",
+            record.detail
+        );
+        choose(&mut workspace, &context, "5%");
+        let (volumes, labels) = offered(&workspace);
+        assert_eq!(volumes.question, "Recovery Volumes");
+        assert_eq!(
+            labels,
+            [
+                "No Recovery Volumes",
+                "10% of the Volumes",
+                "30% of the Volumes",
+                "50% of the Volumes"
+            ]
+        );
+        assert!(
+            volumes
+                .detail
+                .contains(&crate::recovery::rebuild_menu_path()),
+            "{}",
+            volumes.detail
+        );
+        choose(&mut workspace, &context, "30% of the Volumes");
+        let (review, _) = offered(&workspace);
+        assert!(
+            review.detail.contains(
+                "RAR 5 · Normal · Volumes of 100 MB · Recovery record 5% · Recovery volumes 30% · RAR volume set"
+            ),
+            "{}",
+            review.detail
+        );
+
+        // One file has no volumes to rebuild: the recovery volumes go, the
+        // record stays, and the review says why.
+        choose(&mut workspace, &context, "Volumes…");
+        choose(&mut workspace, &context, "One File");
+        let (review, _) = offered(&workspace);
+        assert!(
+            review
+                .detail
+                .contains("RAR 5 · Normal · Recovery record 5% · RAR archive"),
+            "{}",
+            review.detail
+        );
+        assert!(
+            review.detail.contains(RAR_RECOVERY_VOLUMES_NEED_SET),
+            "{}",
+            review.detail
+        );
+        let rar = workspace.new_archive.as_ref().unwrap().rar().unwrap();
+        assert_eq!(rar.recovery_volumes, None);
+        assert_eq!(rar.recovery_record, Some(5));
+
+        // Cancel in a recovery step goes back to the review and keeps
+        // the earlier choices, as Cancel in Volumes does.
+        choose(&mut workspace, &context, "Recovery…");
+        workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+        let creation = workspace.new_archive.as_ref().expect("still open");
+        assert!(creation.step == Step::Review);
+        assert_eq!(creation.rar().unwrap().recovery_record, Some(5));
+
+        // A single file is asked only for a record.
+        choose(&mut workspace, &context, "Recovery…");
+        choose(&mut workspace, &context, "No Recovery Record");
+        assert!(workspace.new_archive.as_ref().unwrap().step == Step::Review);
+        let rar = workspace.new_archive.as_ref().unwrap().rar().unwrap();
+        assert_eq!(rar.recovery_record, None);
+    }
+
+    /// A RAR 4 set gets no recovery record, so Recovery… offers only No
+    /// Recovery Record and says why; one RAR 4 file gets a record and is
+    /// not asked for recovery volumes (#83).
+    #[test]
+    fn a_rar4_volume_set_is_offered_no_recovery_record() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("README.txt"), b"Read me.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        rar_review(&mut workspace, &context, &source, "RAR 4…");
+        choose(&mut workspace, &context, "Volumes…");
+        choose(&mut workspace, &context, "100 MB");
+        choose(&mut workspace, &context, "Recovery…");
+        let (record, labels) = offered(&workspace);
+        assert_eq!(record.question, "Recovery Record");
+        assert_eq!(labels, ["No Recovery Record"]);
+        assert_eq!(record.detail, RAR4_RECOVERY_RECORD_VOLUMES);
+        choose(&mut workspace, &context, "No Recovery Record");
+        assert!(workspace.new_archive.as_ref().unwrap().step == Step::Review);
+
+        choose(&mut workspace, &context, "Volumes…");
+        choose(&mut workspace, &context, "One File");
+        choose(&mut workspace, &context, "Recovery…");
+        let (_, labels) = offered(&workspace);
+        assert_eq!(labels, ["No Recovery Record", "3%", "5%", "10%"]);
+        choose(&mut workspace, &context, "3%");
+        assert!(workspace.new_archive.as_ref().unwrap().step == Step::Review);
+        let (review, _) = offered(&workspace);
+        assert!(
+            review
+                .detail
+                .contains("RAR 4 · Normal · Recovery record 3% · RAR archive"),
+            "{}",
+            review.detail
+        );
+
+        // Volumes again: a RAR 4 set cannot keep the record.
+        choose(&mut workspace, &context, "Volumes…");
+        choose(&mut workspace, &context, "100 MB");
+        let (review, _) = offered(&workspace);
+        assert!(
+            review.detail.contains(RAR4_RECOVERY_RECORD_VOLUMES),
+            "{}",
+            review.detail
+        );
+        assert_eq!(
+            workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .rar()
+                .unwrap()
+                .recovery_record,
+            None
+        );
+    }
+
+    /// A RAR 5 set created with recovery volumes has its .rev files beside
+    /// it, the status says so, and Rebuild Volumes finds the set intact
+    /// against them (#83).
+    #[test]
+    fn a_created_rar5_set_has_its_recovery_volumes() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("README.txt"), b"Read me.\n".repeat(400)).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        rar_review(&mut workspace, &context, &source, "RAR 5…");
+        choose(&mut workspace, &context, "Volumes…");
+        choose(&mut workspace, &context, "100 MB");
+        choose(&mut workspace, &context, "Recovery…");
+        choose(&mut workspace, &context, "3%");
+        choose(&mut workspace, &context, "10% of the Volumes");
+        choose_destination(&mut workspace, &context);
+        workspace
+            .creation_destination_picked(Some(folder.path().join("Field Notes.rar")), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let first = folder.path().join("Field Notes.part01.rar");
+        let recovery = folder.path().join("Field Notes.part01.rev");
+        assert!(first.is_file());
+        assert!(recovery.is_file(), "the recovery volume is written");
+        assert!(
+            workspace.status.ends_with(" · 1 recovery volume"),
+            "{}",
+            workspace.status
+        );
+        assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), first);
+
+        workspace.dispatch_command(WorkspaceCommand::RebuildVolumes, &context);
+        finish_job(&mut workspace);
+        let alert = workspace.recovery_alert().expect("the check's report");
+        assert_eq!(
+            alert.question,
+            "Nothing in the set of “Field Notes.part01.rar” needs rebuilding."
+        );
+        assert!(alert.detail.contains("intact"), "{}", alert.detail);
+        assert!(alert.actions.is_empty());
+    }
+
     /// RAR 4 sets are not written with a password: the review says so as
     /// soon as both are chosen, and the check refuses a destination (#84).
     #[test]
@@ -2715,6 +3105,7 @@ mod tests {
                 "Compression Options…",
                 "Password…",
                 "Volumes…",
+                "Recovery…",
                 "Add More Inputs…"
             ]
         );

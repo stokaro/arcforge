@@ -597,7 +597,10 @@ fn a_save_that_did_not_finish_is_offered_and_recovered_beside_the_original() {
     let [request] = requests.as_slice() else {
         panic!("{requests:?}");
     };
-    assert_eq!(request.directory.as_deref(), Some(fixture.directory.as_path()));
+    assert_eq!(
+        request.directory.as_deref(),
+        Some(fixture.directory.as_path())
+    );
     assert_eq!(workspace.status, "Recovered 1 file to “recovered”.");
     assert_eq!(fs::read(recovered.join("fixture.zip")).unwrap(), saved);
     assert_eq!(fs::read(&fixture.path).unwrap(), original);

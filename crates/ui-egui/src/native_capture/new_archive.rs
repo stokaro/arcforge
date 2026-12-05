@@ -11,7 +11,7 @@ const CREATED_ARCHIVE: &str = "Meeting Pack.zip";
 pub(super) const CREATED_STREAM: &str = "Agenda.txt.xz";
 const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
 /// The folder the harness writes for the RAR walkthrough.
-const RAR_INPUT: &str = "Station Log";
+pub(super) const RAR_INPUT: &str = "Station Log";
 /// The settings the observer's Solid choice produces after the capture
 /// chose RAR 4 and Normal.
 const RAR_SETTINGS: &str = "RAR 4 · Normal · Solid · RAR archive";
@@ -35,6 +35,15 @@ impl ArchiveWorkspace {
         // The RAR walkthrough starts at the solid question; the review and
         // the compression step it passes through look as in scenes 55 and 56.
         if scene == Scene::NewRarSolid && preparing && self.capture_open_rar_solid(context) {
+            return true;
+        }
+        // The recovery walkthrough passes the same steps to its own.
+        if matches!(
+            scene,
+            Scene::NewRarRecoveryRecord | Scene::NewRarRecoveryVolumes | Scene::RebuildVolumesCheck
+        ) && preparing
+            && self.capture_open_rar_recovery(context)
+        {
             return true;
         }
         if !matches!(

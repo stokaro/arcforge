@@ -737,10 +737,18 @@ fn save_lines(saves: &[&FoundSave]) -> String {
     let mut lines = String::new();
     for save in saves.iter().take(SAVES) {
         if save.files > 1 {
-            let _ = write!(lines, "{} of ", counted(save.files as u64, "volume", "volumes"));
+            let _ = write!(
+                lines,
+                "{} of ",
+                counted(save.files as u64, "volume", "volumes")
+            );
         }
         let _ = write!(lines, "“{}”", archive_label(&save.target));
-        if let Some(folder) = save.target.parent().filter(|folder| folder.file_name().is_some()) {
+        if let Some(folder) = save
+            .target
+            .parent()
+            .filter(|folder| folder.file_name().is_some())
+        {
             let _ = write!(lines, " in “{}”", archive_label(folder));
         }
         lines.push_str(if save.target_present {
@@ -1111,9 +1119,7 @@ impl ArchiveWorkspace {
             (prompt, NativeAlertAnswer::Unavailable(reason)) => {
                 self.temporary_unavailable(prompt, &reason);
             }
-            (Prompt::Recovery(recovery), NativeAlertAnswer::Action(0))
-                if !recovery.has_work() =>
-            {
+            (Prompt::Recovery(recovery), NativeAlertAnswer::Action(0)) if !recovery.has_work() => {
                 self.temporary.spawn(Job::Discard(recovery));
             }
             (

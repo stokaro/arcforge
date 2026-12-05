@@ -7,7 +7,7 @@ use crate::open_failure::{FailureAction, Pending};
 
 /// A desktop that only records what it was asked to show.
 #[derive(Default)]
-pub(super) struct Shown(std::sync::Mutex<Vec<PathBuf>>);
+pub(super) struct Shown(pub(super) std::sync::Mutex<Vec<PathBuf>>);
 
 impl crate::Desktop for Shown {
     fn reveal(&self, path: &Path) -> Result<(), String> {
@@ -172,8 +172,9 @@ fn each_case_offers_only_the_actions_that_can_work() {
         [FailureAction::OpenInDefaultApp.label(), reveal]
     );
 
-    // A RAR that ArcForge reads but this file breaks: another archiver may
-    // repair it, so it is offered, never ArcForge itself.
+    // A RAR that ArcForge reads but this file breaks: Repair… writes a
+    // repaired copy from a recovery record found in its bytes (#83), and
+    // another archiver is offered too.
     let (_fixture, _, alert) = failed_open(b"Rar!\x1a\x07\x01\x00more", desktop(), &context);
     let alert = alert.unwrap();
     assert_eq!(alert.question, "“fixture.zip” is damaged.");
@@ -184,7 +185,10 @@ fn each_case_offers_only_the_actions_that_can_work() {
     );
     assert_eq!(
         labels(&alert),
-        [FailureAction::OpenInDefaultApp.label(), reveal]
+        [
+            FailureAction::Repair.label(),
+            FailureAction::OpenInDefaultApp.label()
+        ]
     );
 
     let (_fixture, _, alert) = failed_open(b"", desktop(), &context);
@@ -554,6 +558,8 @@ fn program_with_rar_and_zip(fixture: &Fixture) -> (Vec<u8>, u64) {
                 level: 1,
                 solid: false,
                 volume_size: None,
+                recovery_record: None,
+                recovery_volumes: None,
             }),
             ..CreateOptions::default()
         },
@@ -950,7 +956,7 @@ fn a_split_zip_says_what_it_is_and_offers_only_show() {
 }
 
 /// The sets with recovery volumes that RAR 6.24 wrote, in `folder`.
-fn recovery_sets(folder: &Path) {
+pub(super) fn recovery_sets(folder: &Path) {
     let text = include_str!("../../../../tests/fixtures/rar-recovery-volumes.hex");
     let mut files: Vec<(String, String)> = Vec::new();
     for line in text.lines() {
@@ -969,9 +975,10 @@ fn recovery_sets(folder: &Path) {
     }
 }
 
-/// A RAR recovery volume says it is one and offers only Show in Finder;
-/// a set missing a volume asks for it with Choose File… although recovery
-/// volumes sit beside it, as the CLI exits 7 and 17 (#84).
+/// A RAR recovery volume says it is one and offers Rebuild Volumes… and
+/// Show in Finder; a set missing a volume still asks for it with Choose
+/// File…, and offers Rebuild Volumes… once recovery volumes of the set sit
+/// beside it, as the CLI exits 7 and 17 (#83, #84).
 #[test]
 fn a_recovery_volume_says_what_it_is_and_a_missing_volume_is_still_asked_for() {
     let context = egui::Context::default();
@@ -985,8 +992,20 @@ fn a_recovery_volume_says_what_it_is_and_a_missing_volume_is_still_asked_for() {
             alert.question,
             format!("“{name}” is a RAR recovery volume, not an archive.")
         );
-        assert!(alert.detail.contains("(#83)"), "{}", alert.detail);
-        assert_eq!(labels(&alert), [FailureAction::Reveal.label()], "{name}");
+        assert!(!alert.detail.contains("(#83)"), "{}", alert.detail);
+        assert!(
+            alert.detail.contains("choose Rebuild Volumes…"),
+            "{}",
+            alert.detail
+        );
+        assert_eq!(
+            labels(&alert),
+            [
+                FailureAction::RebuildVolumes.label(),
+                FailureAction::Reveal.label()
+            ],
+            "{name}"
+        );
     }
     fs::remove_file(folder.join("rev5.part2.rar")).unwrap();
     let (_, alert) = open_failing(&folder.join("rev5.part1.rar"), &context);
@@ -999,6 +1018,27 @@ fn a_recovery_volume_says_what_it_is_and_a_missing_volume_is_still_asked_for() {
         "{}",
         alert.detail
     );
+    assert!(
+        alert
+            .detail
+            .contains("Recovery volumes of the set are beside it"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(
+        labels(&alert),
+        [
+            FailureAction::ChooseFile.label(),
+            FailureAction::RebuildVolumes.label()
+        ]
+    );
+    assert!(!folder.join("rev5.part2.rar").exists());
+
+    // Without its recovery volumes the set only asks for the volume.
+    for name in ["rev5.part1.rev", "rev5.part2.rev"] {
+        fs::remove_file(folder.join(name)).unwrap();
+    }
+    let (_, alert) = open_failing(&folder.join("rev5.part1.rar"), &context);
     assert_eq!(
         labels(&alert),
         [
@@ -1006,7 +1046,11 @@ fn a_recovery_volume_says_what_it_is_and_a_missing_volume_is_still_asked_for() {
             FailureAction::Reveal.label()
         ]
     );
-    assert!(!folder.join("rev5.part2.rar").exists());
+    assert!(
+        !alert.detail.contains("Recovery volumes"),
+        "{}",
+        alert.detail
+    );
 }
 
 /// The alert for one volume of a RAR set read from inside another file,

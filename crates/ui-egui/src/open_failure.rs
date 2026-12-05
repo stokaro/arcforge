@@ -7,8 +7,11 @@
 //! the same alert offers the other interpretations of a file that opened.
 //! A missing or refused part of an archive, such as a volume of a set, is
 //! chosen in the platform's open panel and the archive opened again with
-//! it (#84).
+//! it (#84). A RAR recovery volume, and a RAR set missing a volume with
+//! recovery volumes beside it, offer Rebuild Volumes…; a damaged RAR offers
+//! Repair… from its recovery record (#83).
 
+use std::fmt::Write as _;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -16,7 +19,9 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::source::Interpretation;
-use arcforge_core::archive::{ArchiveError, OpenDiagnosis, OpenFailure, diagnose_open};
+use arcforge_core::archive::{
+    ArchiveError, OpenDiagnosis, OpenFailure, UnsupportedLayout, diagnose_open,
+};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::jobs::Task;
@@ -40,18 +45,28 @@ pub(super) struct OpenFailed {
     /// The file opened, and the alert offers the other ways to read it
     /// (File > Open As) instead of reporting a failure.
     pub reopen: bool,
+    /// A RAR volume is missing and files named as recovery volumes (.rev)
+    /// of its set are beside it, so Rebuild Volumes… may rebuild it.
+    pub recovery_volumes_beside: bool,
 }
 
 impl OpenFailed {
     /// Read the file's start and end to say why it did not open. Blocking;
     /// called on the worker.
     pub(super) fn new(path: &Path, error: &ArchiveError) -> Self {
+        let diagnosis = diagnose_open(path, error);
+        let recovery_volumes_beside =
+            matches!(
+                &diagnosis.failure,
+                OpenFailure::MissingSidecar { kind, .. } if kind.starts_with("volume")
+            ) && arcforge_core::archive::rar::recovery_volumes_beside(path);
         Self {
             path: path.to_owned(),
-            diagnosis: diagnose_open(path, error),
+            diagnosis,
             generation: 0,
             open_as: None,
             reopen: false,
+            recovery_volumes_beside,
         }
     }
 
@@ -77,6 +92,7 @@ impl OpenFailed {
             generation,
             open_as: None,
             reopen: true,
+            recovery_volumes_beside: false,
         })
     }
 
@@ -92,6 +108,12 @@ impl OpenFailed {
         let mut actions = Vec::new();
         if self.sidecar().is_some() {
             actions.push(FailureAction::ChooseFile);
+        }
+        if self.rebuilds() {
+            actions.push(FailureAction::RebuildVolumes);
+        }
+        if self.repairs() {
+            actions.push(FailureAction::Repair);
         }
         // One button per way to read the file, in detection order. The
         // Windows task dialog, the GTK helper, zenity and the macOS NSAlert
@@ -128,6 +150,57 @@ impl OpenFailed {
             actions.push(FailureAction::Reveal);
         }
         actions
+    }
+
+    /// A RAR recovery volume, or a RAR set missing a volume with recovery
+    /// volumes beside it: Rebuild Volumes… checks the set and rebuilds it.
+    fn rebuilds(&self) -> bool {
+        self.recovery_volumes_beside
+            || matches!(
+                self.diagnosis.failure,
+                OpenFailure::UnsupportedLayout {
+                    layout: UnsupportedLayout::RarRecoveryVolume
+                }
+            )
+    }
+
+    /// A RAR whose headers cannot be read: Repair… writes a repaired copy
+    /// from its recovery record, if it has one.
+    fn repairs(&self) -> bool {
+        matches!(
+            self.diagnosis.failure,
+            OpenFailure::BrokenArchive { format: "RAR", .. }
+        )
+    }
+
+    /// What the failure means and what can be done, with the desktop's own
+    /// steps for RAR recovery data named.
+    pub(super) fn explanation(&self) -> String {
+        if matches!(
+            self.diagnosis.failure,
+            OpenFailure::UnsupportedLayout {
+                layout: UnsupportedLayout::RarRecoveryVolume
+            }
+        ) {
+            return format!(
+                "RAR uses a recovery volume to rebuild a missing or damaged volume of its set; it holds no files of its own. Open the set from one of its volumes, or choose {} to check the set and rebuild the volumes it lacks into new files.",
+                super::recovery::rebuild_title()
+            );
+        }
+        let mut explanation = self.diagnosis.failure.explanation();
+        if self.recovery_volumes_beside {
+            let _ = write!(
+                explanation,
+                " Recovery volumes of the set are beside it: {} checks the set and can rebuild the missing volume from them.",
+                super::recovery::rebuild_title()
+            );
+        }
+        if self.repairs() {
+            explanation.push_str(
+                " If it has a recovery record, Repair… writes a repaired copy and leaves this file as it is.",
+            );
+        }
+        explanation
     }
 
     /// The part a Choose File… button chooses a file for, a missing one or
@@ -188,7 +261,7 @@ impl OpenFailed {
         } else {
             (
                 self.diagnosis.failure.summary(&self.name()),
-                self.diagnosis.failure.explanation(),
+                self.explanation(),
                 Some(self.diagnosis.technical.clone()),
             )
         };
@@ -265,6 +338,18 @@ pub(super) fn group_digits(value: u64) -> String {
     grouped
 }
 
+/// Each file manager's own name for showing a file: title case on macOS
+/// and GNOME, sentence case on Windows.
+pub(super) fn reveal_label() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Show in Finder"
+    } else if cfg!(target_os = "windows") {
+        "Open file location"
+    } else {
+        "Show in Folder"
+    }
+}
+
 /// A step the alert offers.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum FailureAction {
@@ -286,6 +371,11 @@ pub(super) enum FailureAction {
     /// Choose the missing or refused part, such as a volume of a set, in
     /// an open panel and open the archive again with it.
     ChooseFile,
+    /// Check the RAR set against its recovery volumes and rebuild the
+    /// volumes it lacks (#83).
+    RebuildVolumes,
+    /// Write a repaired copy of a RAR from its recovery record (#83).
+    Repair,
 }
 
 impl FailureAction {
@@ -300,11 +390,11 @@ impl FailureAction {
             Self::ScanEntries => "Scan for Entries",
             Self::OpenInDefaultApp if windows => "Open in default app",
             Self::OpenInDefaultApp => "Open in Default App",
-            Self::Reveal if cfg!(target_os = "macos") => "Show in Finder",
-            Self::Reveal if windows => "Open file location",
-            Self::Reveal => "Show in Folder",
+            Self::Reveal => reveal_label(),
             Self::ChooseFile if windows => "Choose file…",
             Self::ChooseFile => "Choose File…",
+            Self::RebuildVolumes => super::recovery::rebuild_title(),
+            Self::Repair => "Repair…",
         }
     }
 
@@ -318,6 +408,7 @@ impl FailureAction {
                 Self::Reveal if cfg!(target_os = "windows") => 'l',
                 Self::Reveal => 'F',
                 Self::ChooseFile => 'C',
+                Self::RebuildVolumes | Self::Repair => 'R',
             },
         }
     }
@@ -457,14 +548,14 @@ impl ArchiveWorkspace {
             files.retain(|(chosen, _)| chosen != native);
         }
         self.status = failure.summary(&failed.name());
+        let explanation = failed.explanation();
         let asks = !self.failure_actions(&failed).is_empty();
         // A choice of how to read the file is the alert's question, not an
         // error: the error bar would repeat the alert behind it.
         self.error = (!asks || !matches!(failure, OpenFailure::InterpretationRequired { .. }))
             .then(|| {
                 format!(
-                    "{} Technical detail: {}",
-                    failure.explanation(),
+                    "{explanation} Technical detail: {}",
                     failed.diagnosis.technical
                 )
             });
@@ -677,6 +768,12 @@ impl ArchiveWorkspace {
                 });
                 self.native_picker_request = Some(super::NativePickerPurpose::Sidecar);
             }
+            Some(FailureAction::RebuildVolumes) => {
+                // The check writes nothing and replaces no document, so the
+                // open that failed need not still be the latest.
+                self.start_rebuild(failed.path.clone(), context);
+            }
+            Some(FailureAction::Repair) => self.start_repair(failed.path.clone()),
             Some(FailureAction::Reveal) => {
                 let Some(desktop) = self.help.desktop.clone() else {
                     return;
@@ -828,7 +925,7 @@ impl ArchiveWorkspace {
 
     /// Run a desktop hand-off off the event loop; its error, if any, comes
     /// back through the Help results.
-    fn on_helper_thread(
+    pub(super) fn on_helper_thread(
         &mut self,
         name: &str,
         context: &egui::Context,

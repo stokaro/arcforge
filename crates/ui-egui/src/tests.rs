@@ -8636,6 +8636,7 @@ mod palette;
 mod passwords;
 #[cfg(feature = "native-capture")]
 mod rar_capture;
+mod recovery;
 mod relocation;
 mod staged_changes;
 mod support;

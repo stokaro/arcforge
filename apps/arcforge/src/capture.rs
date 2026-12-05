@@ -903,6 +903,14 @@ impl Session {
                     // Keep…, Cancel, Delete and Recover…, Cancel, Discard:
                     // Cancel keeps the copies.
                     Scene::ChangedCopyQuestion | Scene::RecoveryAlert => AlertAnswer::Button(1),
+                    // No Recovery Record, Cancel, 3%…; No Recovery Volumes,
+                    // Cancel…; Rebuild, Cancel, Rebuild into Folder…: Cancel
+                    // goes back to the review or writes nothing.
+                    Scene::NewRarRecoveryRecord
+                    | Scene::NewRarRecoveryVolumes
+                    | Scene::RebuildVolumesCheck => AlertAnswer::Button(1),
+                    // A report: OK comes first and is the default.
+                    Scene::RepairResult => AlertAnswer::Button(0),
                     _ => AlertAnswer::Button(1),
                 };
                 metadata["capture_api"] =
@@ -1611,6 +1619,22 @@ fn scene_metadata(
                     "default_button": alert.default_button,
                 });
             }
+        }
+        ReadyScene::Recovery(recovery) => {
+            value["archive_open"] = json!(recovery.archive_open);
+            value["native_picker_pending"] = json!(false);
+            value["archive_name"] = json!(recovery.file_name);
+            value["recovery_alert"] = json!({
+                "question": recovery.question,
+                "detail": recovery.detail,
+                "actions": recovery.actions,
+                "details": recovery.details,
+                "kind": recovery.kind,
+                "dismiss": recovery.dismiss,
+                "default_button": recovery.default_button,
+            });
+            value["recovery_written"] = json!(recovery.written);
+            value["workspace_status"] = json!(recovery.status);
         }
         ReadyScene::TestFailure(failure) => {
             value["archive_open"] = json!(true);
