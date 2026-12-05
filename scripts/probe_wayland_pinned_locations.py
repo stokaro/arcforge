@@ -145,6 +145,7 @@ try:
     activate(root, "Documents")
     expect_order(root, ["Atlas", "Birch"])
     snapshot("01-pinned.png")
+    activate(root, "Birch")
     activate(root, "Move Location Up")
     expect_order(root, ["Birch", "Atlas"])
     activate(root, "Move Location Down")
