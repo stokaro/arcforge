@@ -27,6 +27,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Close archive search](close-archive-search/README.md) | Clear a filter, hide Search, and reopen it with the command strip shown or hidden |
 | [Window captions on Linux Wayland](wayland-window-captions/README.md) | Archive, Settings, and empty-window captions, plus pointer drag, maximize, and restore in GNOME Shell, standalone Mutter, and Plasma |
 | [Wayland child window redraw](wayland-child-redraw/README.md) | Settings and detached Preview at high app zoom with native frame callbacks and focus restoration |
+| [View menu state marks](desktop-menu-marks/README.md) | Check marks, view choices, shortcuts and Files toggles on macOS, Windows, GNOME Wayland, and Plasma Wayland |
 | [Linux application menu keyboard access](desktop-menu-keyboard/README.md) | F10, Alt access keys, pointer switching, Search focus, and archive row menu priority |
 | [Archive column keyboard menu](column-keyboard-menu/README.md) | Openbox X11 at 2.4× app zoom, keyboard focus, scroll to Method, and retained file selection |
 | [Linux compact View popup](linux-compact-menu/README.md) | Scrollbar, arrow-key navigation, and Settings command dispatch at 2.4× app zoom on GNOME Wayland |

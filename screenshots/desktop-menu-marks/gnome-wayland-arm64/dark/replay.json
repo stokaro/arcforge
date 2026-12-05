@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "product_commit": "fc6e06a00d4ef6811dcb800c4c33cedcd297d9ff",
+  "desktop": "GNOME Wayland",
+  "appearance": "dark",
+  "window": [
+    1180,
+    690
+  ],
+  "files": [
+    true,
+    false,
+    true
+  ],
+  "inspector": true,
+  "outline": true,
+  "outline_accessible_name": "Outline Ctrl+2"
+}
