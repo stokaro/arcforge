@@ -1,0 +1,180 @@
+{
+  "windows_server_2025_light": {
+    "status": "passed",
+    "source": "4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2",
+    "os": "Microsoft Windows NT 10.0.26100.0",
+    "architecture": "X64",
+    "appearance": "light",
+    "steps": {
+      "selection_disabled_without_selection": true,
+      "Current view Text": {
+        "suggested_name": "Scoped current view listing",
+        "completion": "Exported 3 records · 926 B · Source archive unchanged",
+        "canceled_first": true
+      },
+      "Current view CSV": {
+        "suggested_name": "Scoped current view listing",
+        "completion": "Exported 3 records · 1.2 KiB · Source archive unchanged",
+        "canceled_first": false
+      },
+      "Selection CSV": {
+        "suggested_name": "Scoped selection listing",
+        "completion": "Exported 1 records · 817 B · Source archive unchanged",
+        "canceled_first": true
+      },
+      "Selection Text": {
+        "suggested_name": "Scoped selection listing",
+        "completion": "Exported 1 records · 658 B · Source archive unchanged",
+        "canceled_first": false
+      }
+    },
+    "dpi": 96,
+    "client_pixels": [
+      900,
+      660
+    ],
+    "original_archive_unchanged": true,
+    "verified_exports": {
+      "current_view": {
+        "csv": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ],
+        "txt": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ]
+      },
+      "selection": {
+        "csv": [
+          "Guide 02 日本語.txt"
+        ],
+        "txt": [
+          "Guide 02 日本語.txt"
+        ]
+      }
+    }
+  },
+  "kwin_light": {
+    "status": "passed",
+    "source": "8eeb16b31ba9e3692f6235aa4516c2f53f47b2b3",
+    "appearance": "light",
+    "client_points": [
+      900,
+      660
+    ],
+    "steps": {
+      "selection_disabled_without_selection": true,
+      "Current view Text": {
+        "chooser_application": "org.stokaro.arcforge",
+        "file": "Scoped current view listing.txt",
+        "canceled_first": true
+      },
+      "Current view CSV": {
+        "chooser_application": "org.stokaro.arcforge",
+        "file": "Scoped current view listing.csv",
+        "canceled_first": false
+      },
+      "Selection CSV": {
+        "chooser_application": "org.stokaro.arcforge",
+        "file": "Scoped selection listing.csv",
+        "canceled_first": true
+      },
+      "Selection Text": {
+        "chooser_application": "org.stokaro.arcforge",
+        "file": "Scoped selection listing.txt",
+        "canceled_first": false
+      }
+    },
+    "client_origin": [
+      270,
+      133
+    ],
+    "decoration_mode": 2,
+    "original_archive_unchanged": true,
+    "verified_exports": {
+      "current_view": {
+        "csv": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ],
+        "txt": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ]
+      },
+      "selection": {
+        "csv": [
+          "Guide 02 日本語.txt"
+        ],
+        "txt": [
+          "Guide 02 日本語.txt"
+        ]
+      }
+    }
+  },
+  "kwin_dark": {
+    "status": "passed",
+    "source": "8eeb16b31ba9e3692f6235aa4516c2f53f47b2b3",
+    "appearance": "dark",
+    "client_points": [
+      900,
+      660
+    ],
+    "steps": {
+      "selection_disabled_without_selection": true,
+      "Current view Text": {
+        "chooser_application": "org.stokaro.arcforge",
+        "file": "Scoped current view listing.txt",
+        "canceled_first": true
+      },
+      "Current view CSV": {
+        "chooser_application": "org.stokaro.arcforge",
+        "file": "Scoped current view listing.csv",
+        "canceled_first": false
+      },
+      "Selection CSV": {
+        "chooser_application": "org.stokaro.arcforge",
+        "file": "Scoped selection listing.csv",
+        "canceled_first": true
+      },
+      "Selection Text": {
+        "chooser_application": "org.stokaro.arcforge",
+        "file": "Scoped selection listing.txt",
+        "canceled_first": false
+      }
+    },
+    "client_origin": [
+      270,
+      133
+    ],
+    "decoration_mode": 2,
+    "original_archive_unchanged": true,
+    "verified_exports": {
+      "current_view": {
+        "csv": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ],
+        "txt": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ]
+      },
+      "selection": {
+        "csv": [
+          "Guide 02 日本語.txt"
+        ],
+        "txt": [
+          "Guide 02 日本語.txt"
+        ]
+      }
+    }
+  }
+}
