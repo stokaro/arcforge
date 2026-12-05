@@ -853,6 +853,7 @@ fn reviewed(
         metadata_policy: None,
         single_top_level: None,
         warnings: vec![warning.into()],
+        apple_double: Vec::new(),
     }
 }
 

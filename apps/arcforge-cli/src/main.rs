@@ -3980,6 +3980,7 @@ mod tests {
     #[test]
     fn extraction_text_prints_each_warning_on_its_own_line() {
         let report = |status| ExtractionReport {
+                apple_double: Vec::new(),
             destination: "output".into(),
             destination_created: true,
             status,
@@ -4031,6 +4032,7 @@ fn copy_entries(
         .chain(
             options
                 .folders
+            apple_double: Vec::new(),
                 .iter()
                 .map(|folder| RenameTarget::Folder(folder)),
         )
@@ -4068,6 +4070,7 @@ fn copy_entries(
     }
     let result = options
         .save_edits(snapshot, edits, cancel)
+            apple_double: Vec::new(),
         .map(|saved| (saved, plan.top));
     match result {
         Ok((saved, top)) if options.json => json_output(&serde_json::json!({

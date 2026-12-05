@@ -1,5 +1,6 @@
 //! Archive snapshots and operations shared by the GUI and standalone CLI.
 
+mod apple_double;
 mod capabilities;
 mod checksums;
 mod container;
@@ -48,6 +49,10 @@ mod zip_metadata;
 #[cfg(test)]
 mod provider_tests;
 
+pub use apple_double::{
+    AppleDoubleAction, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome, AppleDoubleResult,
+    AppleDoubleSkip, NotAppliedMetadata,
+};
 pub use capabilities::*;
 pub use checksums::{
     ChecksumCheck, ChecksumListError, ChecksumReport, ChecksumResult, ListedChecksum,
