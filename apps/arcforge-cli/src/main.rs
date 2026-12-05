@@ -255,10 +255,11 @@ copy before it takes the old name. Keep newer compares modification times and
 skips when the archive time zone is unknown. Failure retains created files and
 reports the incomplete entry. Delete uses exact entry IDs, including for directory records,
 and checks each retained payload before publishing the new archive. delete, rename,
-move and comment also save RAR 1.5 to 5 archives that are not encrypted, locked or
-split into volumes: the whole archive is written again, each retained file packed again
-at its level, and the result is decoded and compared with the source before it is
-published. The other edit commands are for ZIP only.
+move and comment also save RAR 1.5 to 5 archives that are not locked or split into
+volumes: the whole archive is written again, and the result is read back and compared
+with the source before it is published. An encrypted one is saved with the password
+from --ask-password or --password-stdin, which must open every file it keeps, and
+stays encrypted. The other edit commands are for ZIP only.
 Test reads every selected entry to its end and checks its size and CRC32; it goes on
 past damaged entries. hash digests uncompressed file contents, not the ZIP file; use
 sha256sum on the ZIP itself for that. A digest identifies bytes, not who made them.
@@ -3126,11 +3127,24 @@ const fn reads_entry_data(operation: ArchiveOperation) -> bool {
     )
 }
 
+/// Whether `operation` saves the archive again, which writes its encrypted
+/// files and comment with the password (#507).
+const fn saves_with_password(operation: ArchiveOperation) -> bool {
+    matches!(
+        operation,
+        ArchiveOperation::Delete
+            | ArchiveOperation::Rename
+            | ArchiveOperation::Move
+            | ArchiveOperation::Comment
+    )
+}
+
 /// Open the archive with the password the flags provide. With
 /// `--ask-password` the terminal is asked when the headers are encrypted,
-/// or when an entry the operation reads is, and asked again after a wrong
-/// password, at most [`password::TERMINAL_ATTEMPTS`] times. Only the
-/// password given for this command is tried; nothing is guessed. Each
+/// or when an entry the operation reads or a save writes again is, and
+/// asked again after a wrong password, at most
+/// [`password::TERMINAL_ATTEMPTS`] times. Only the password given for this
+/// command is tried; nothing is guessed. Each
 /// `--inner` archive is opened as [`open_inner`] says.
 fn open_with_password(
     operation: ArchiveOperation,
@@ -3201,8 +3215,9 @@ fn open_with_password(
         }
     };
     // Opening an --inner entry reads the entry's data.
-    let reads_data = reads_entry_data(operation) || !options.inner.is_empty();
-    if terminal && reads_data && snapshot.password_status() == PasswordStatus::Missing {
+    let uses_password =
+        reads_entry_data(operation) || saves_with_password(operation) || !options.inner.is_empty();
+    if terminal && uses_password && snapshot.password_status() == PasswordStatus::Missing {
         let mut wrong = None;
         while attempts < password::TERMINAL_ATTEMPTS {
             attempts += 1;

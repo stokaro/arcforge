@@ -1,8 +1,8 @@
 # Browse, create and edit RAR archives
 
-Scenes 70–78 of the native capture sequence open a solid RAR 5 archive, plan a
-solid RAR 4 archive, open a RAR whose headers are encrypted, and save a deleted
-and a renamed entry to a new RAR. Each platform shows its own dialogs.
+Scenes 70–78 and 81 of the native capture sequence open a solid RAR 5 archive,
+plan a solid RAR 4 archive, ask for the password of a RAR whose headers are
+encrypted, and save a deleted and a renamed entry to a new RAR. Each platform shows its own dialogs.
 
 `Field Notes.rar` is decoded from `tests/fixtures/rar-field-notes.hex`. RAR 6.24
 made it with `rar a -ma5 -m3 -s -rr3% -zcomment.txt -tl -idq` from the inputs of
@@ -40,7 +40,8 @@ changes, built with the pinned Rust 1.100.1 toolchain, locked dependencies and
 the `native-capture` debug build. Every scene is in the light appearance at 1×.
 Scene 73 (`04-new-rar-review.png`) on every platform and scene 76
 (`07-save-review.png`) on macOS were captured again for PR #488; see
-[Recapture for PR #488](#recapture-for-pr-488).
+[Recapture for PR #488](#recapture-for-pr-488). Scenes 74 and 81, the password
+prompt, come from a later run; see [Recapture for PR #516](#recapture-for-pr-516).
 
 | Scene | Capture | File |
 | --- | --- | --- |
@@ -48,11 +49,12 @@ Scene 73 (`04-new-rar-review.png`) on every platform and scene 76
 | 71 | Archive Info | `02-archive-info.png` |
 | 72 | Solid Compression warning | `03-new-rar-solid.png` |
 | 73 | Review New RAR Archive | `04-new-rar-review.png` |
-| 74 | Encrypted archive alert | `05-encrypted-open.png` |
+| 74 | Password prompt for encrypted headers | `05-encrypted-open.png` |
 | 75 | Staged deletion and rename | `06-staged-edit.png` |
 | 76 | Replace review for Save As | `07-save-review.png` |
 | 77 | After the review was canceled | `08-save-canceled.png` |
 | 78 | Saved and reopened copy | `09-saved-copy.png` |
+| 81 | Password prompt after a wrong password | `10-wrong-password-retry.png` |
 
 ## macOS 26
 
@@ -71,7 +73,8 @@ with its sheet.
 | [02 Archive info](aarch64-apple-darwin/02-archive-info.png) | Nothing is selected and the Info tab is chosen. Archive metadata lists Provider rars 0.13.2+arcforge, Volumes 1, Encrypted entries 0, Header encryption No, Save copy Supported, Version RAR 5, Solid Yes, Recovery record Yes and Dictionary 1 MiB, then Implementation Native Rust, bundled, and the note that payload integrity has not been verified for the entire archive. No operation is listed as unavailable. View and Delete are dimmed. |
 | [03 Solid warning](aarch64-apple-darwin/03-new-rar-solid.png) | The 260 × 388 sheet is titled Solid Compression. It explains that extracting one file decodes the files before it, and that programs built on libarchive, such as tar on Windows, cannot open solid RAR 4 archives (libarchive pull request 3936). Not Solid is the default button, followed by Solid and Cancel. All text fits. The observer chooses Solid. |
 | [04 Review](aarch64-apple-darwin/04-new-rar-review.png) | Recaptured for PR #488. The 492 × 551 sheet is titled Review New RAR Archive and reads 3 entries · 64 B · RAR 4 · Normal · Solid · RAR archive, No password., and No time or size limit · progress is shown and Stop cancels. The metadata note and the same libarchive warning follow. The read-only list shows Station Log/, Station Log/notes.txt and Station Log/readings.csv. Six buttons are stacked: Choose Destination… (default, with the accent fill), Compression Options…, Password…, Volumes…, Add More Inputs… and Cancel, with no One ZIP per Input. All labels fit. The observer cancels, so no RAR is written. |
-| [05 Encrypted](aarch64-apple-darwin/05-encrypted-open.png) | The 1280 × 800 window has no document open and is titled Untitled. It holds the 260 × 254 sheet “locked.rar” is encrypted. Its text says even the list of entries is encrypted, ArcForge cannot ask for archive passwords yet (#49), and another application may open it. Open in Default App is the default, then Show in Finder and Cancel. Behind the dimmed window the red error bar repeats the text with the technical detail, the archive's headers are encrypted and need a password, and the status bar repeats the question. The harness answers Cancel. |
+| [05 Password](aarch64-apple-darwin/05-encrypted-open.png) | Recaptured for PR #516. The 1280 × 800 window has no document open and is titled Untitled. It holds the 312 × 202 sheet Enter the password for “locked.rar”. with the detail Its list of files is encrypted. ArcForge keeps the password only while the archive is open., one secure field with the Password placeholder and the focus ring, the unchecked Remember this password in my keychain, and Cancel and OK side by side, OK as the default with the accent fill. No error bar is behind the sheet. The harness answers Cancel. |
+| [10 Wrong password](aarch64-apple-darwin/10-wrong-password-retry.png) | Recaptured for PR #516. The same 312 × 186 sheet after a wrong password: the detail reads The password is not correct. Try again., the field is empty and focused, and the keychain choice and buttons are unchanged. The request uses the warning style, which the sheet does not show without an icon. |
 | [06 Staged edit](aarch64-apple-darwin/06-staged-edit.png) | The title shows Edited under Field Notes.rar and the close button has the unsaved dot. Every folder is expanded; 2026-11-28.txt is gone from Journal, and About.txt replaces README.txt with the rename badge on its icon and the selection. Field Notes totals 2.1 KiB and Journal 153 B. The File tab shows 368 bytes · CRC32 verified, the text preview, Compressed 212 bytes, Dictionary 1 MiB and Solid Yes. The status bar reads 1 pending rename or move, 1 pending deletion, 1 selected and Previewed 368 bytes · CRC32 verified. Save is enabled. |
 | [07 Save review](aarch64-apple-darwin/07-save-review.png) | Recaptured for PR #488. The 260 × 256 sheet asks Replace this file?. Under Destination the runner path to Field Notes copy.rar wraps over five lines, followed by This save replaces the existing file at this location. Cancel is on the left with the accent fill, as the default button, and Replace File is on the right without it; AppKit lays out a two-button sheet this way, and ArcForge keeps it. The readiness record names Cancel as the AppKit sheet's default button. The sheet does not name RAR; the status line behind it reads Review the RAR metadata before saving. The capture presses Escape, which chose Cancel. |
 | [08 Canceled](aarch64-apple-darwin/08-save-canceled.png) | The sheet is gone and the status bar reads Save cancelled. Your changes are still staged. after the two pending-change counts. The title still shows Edited, and the outline, badge and inspector match scene 06. |
@@ -97,7 +100,8 @@ chrome, so the caption buttons are not in them.
 | [02 Archive info](x86_64-pc-windows-msvc/02-archive-info.png) | The Info tab lists the same archive rows as on macOS. Delete is dimmed. With nothing selected, the status bar still reads Previewed 1629 bytes · CRC32 verified from scene 01. |
 | [03 Solid warning](x86_64-pc-windows-msvc/03-new-rar-solid.png) | The 352 × 269 TaskDialog has the caption ArcForge, the warning icon, Solid Compression as the main instruction and the full explanation. Not Solid (default), Solid and Cancel share one row. The observer chooses Solid. |
 | [04 Review](x86_64-pc-windows-msvc/04-new-rar-review.png) | Recaptured for PR #488. The 790 × 314 TaskDialog has the warning icon, the summary with No password., the metadata note and libarchive warning, and the three Station Log paths in the text. Choose Destination… (default), Compression Options…, Password…, Volumes…, Add More Inputs… and Cancel fit in one row. The observer presses Cancel (button 2). |
-| [05 Encrypted](x86_64-pc-windows-msvc/05-encrypted-open.png) | The 501 × 174 TaskDialog has the error icon, “locked.rar” is encrypted. and the explanation, the technical reason under a collapsed See details, and Open in default app (default), Open file location and Cancel. The harness presses Cancel. |
+| [05 Password](x86_64-pc-windows-msvc/05-encrypted-open.png) | Recaptured for PR #516. ArcForge's 408 × 256 Win32 dialog (class `#32770`) is captioned ArcForge with a close button. The main instruction Enter the password for “locked.rar”. is in the blue instruction style over the detail, then the Password: label, one secure edit with the caret, the unchecked Remember in Credential Manager, and OK and Cancel at the bottom right. The observer cancels it without typing. |
+| [10 Wrong password](x86_64-pc-windows-msvc/10-wrong-password-retry.png) | Recaptured for PR #516. The same dialog, 408 × 241, with the detail The password is not correct. Try again. and an empty edit. Nothing else marks the retry. |
 | [06 Staged edit](x86_64-pc-windows-msvc/06-staged-edit.png) | Client area. The title band reads *Field Notes.rar - ArcForge. About.txt has the rename badge and the selection, 2026-11-28.txt is gone, and the status bar lists the pending rename and deletion. The Name column cuts 2026-11-29.txt to 2026-11-29.t with no ellipsis. The preview shows Field Notes, its underline and the top pixels of a later line. |
 | [07 Save review](x86_64-pc-windows-msvc/07-save-review.png) | The 360 × 254 TaskDialog has the warning icon and asks Replace this file?. The destination wraps at its separators and a hyphen over four lines; its mixed `\` and `/` come from the CI output directory. This save replaces the existing file at this location. and Archive file attributes could not be fully inventoried. follow; the second line appears only on Windows, as in the ZIP Save review. Replace File and Cancel follow, with Cancel as the default. The observer presses Cancel. |
 | [08 Canceled](x86_64-pc-windows-msvc/08-save-canceled.png) | Client area. The status bar reads Save cancelled. Your changes are still staged. The title keeps its asterisk and the rows match scene 06. |
@@ -122,7 +126,8 @@ window.
 | [02 Archive info](x86_64-unknown-linux-gnu/02-archive-info.png) | Client area. The Info tab lists the same archive rows as on macOS. Delete is dimmed. As on Windows, the status bar still reads Previewed 1629 bytes · CRC32 verified with nothing selected. |
 | [03 Solid warning](x86_64-unknown-linux-gnu/03-new-rar-solid.png) | The 387 × 306 dialog has the heading Solid Compression and the centered explanation. Cancel, Solid and Not Solid read from left to right, with Not Solid in the suggested style at the trailing edge. The observer chooses Solid. |
 | [04 Review](x86_64-unknown-linux-gnu/04-new-rar-review.png) | Recaptured for PR #488. The 310 × 749 dialog wraps the heading over two lines and sets the summary with No password., the metadata note, libarchive warning and the three Station Log paths in a narrow centered column. The six actions are stacked, Choose Destination… suggested first, then Compression Options…, Password…, Volumes…, Add More Inputs… and Cancel last. The harness closes it with `WM_DELETE_WINDOW`, which ArcForge reads as Cancel. |
-| [05 Encrypted](x86_64-unknown-linux-gnu/05-encrypted-open.png) | The 552 × 197 dialog has the heading “locked.rar” is encrypted., the explanation and a collapsed Details expander. Cancel, Show in Folder and Open in Default App read from left to right, the last in the suggested style. The harness closes it as Cancel. |
+| [05 Password](x86_64-unknown-linux-gnu/05-encrypted-open.png) | Recaptured for PR #516. The 374 × 301 libadwaita dialog has the heading Enter the password for “locked.rar”. over the centered detail, the Password label, a password entry with the show-text icon, the unchecked Remember password in the keyring, and Cancel and OK, OK dimmed while the entry is empty. The observer cancels it without typing. |
+| [10 Wrong password](x86_64-unknown-linux-gnu/10-wrong-password-retry.png) | Recaptured for PR #516. The same dialog, 333 × 284, with the detail The password is not correct. Try again.; the entry has the red error style. |
 | [06 Staged edit](x86_64-unknown-linux-gnu/06-staged-edit.png) | Client area. About.txt has the rename badge and the selection, and 2026-11-28.txt is gone. The window title, recorded as *Field Notes.rar — ArcForge, is in the Openbox frame outside the image. The preview shows the heading and four lines of text, three of them cut at the pane edge. The status bar lists the pending rename and deletion. |
 | [07 Save review](x86_64-unknown-linux-gnu/07-save-review.png) | The 381 × 255 dialog asks Replace this file?, wraps the destination over three lines and states that the save replaces the existing file. Cancel is on the left and Replace File on the right in the destructive red style; no action is suggested. The harness closes it as Cancel. |
 | [08 Canceled](x86_64-unknown-linux-gnu/08-save-canceled.png) | Client area. The status bar reads Save cancelled. Your changes are still staged.; the rows and inspector match scene 06. |
@@ -237,3 +242,30 @@ The same run's scene 50, the ZIP Replace review, shows Cancel as the default
 in the macOS sheet in the same way. The earlier
 [ZIP Save review capture](../zip-save-review/README.md#macos-26) still shows
 that sheet without a default button and has not been replaced.
+
+## Recapture for PR #516
+
+The stack before PR #516 replaced the encrypted archive alert of scene 74
+with a password prompt (#49) and added scene 81, the prompt after a wrong
+password, with the choice to remember the password in the system's store.
+05 and 10 on every platform come from CI run
+[47506754874](https://github.com/stokaro/arcforge/actions/runs/47506754874) on
+PR #516's merge snapshot `0b8fb98f1b998025e7c933385a3711543155c560` at head
+`585eb860`, with no local changes and the same toolchain and build. They used
+macOS 26.7.2 (25G332) on GitHub image macos-26-arm64 20261130.0538.1, Windows
+Server 2025 build 26100.33828 on win25-vs2026 20261129.326.1, and Ubuntu 24.04
+on ubuntu24 20261129.29.1. On macOS the PNG is the whole window with its
+sheet. On Windows the prompt is ArcForge's own Win32 dialog, not a
+TaskDialog, since a TaskDialog has no text field; it is a desktop copy with
+its native frame. On Linux it is the `arcforge-alert-gtk` dialog captured
+from X11. The PNGs are the unaltered artifact files; their SHA-256 values
+match the run's `capture-run.json`.
+[macOS 26](https://github.com/stokaro/arcforge/actions/runs/47506754874/artifacts/15927596655) ·
+[Windows x86-64](https://github.com/stokaro/arcforge/actions/runs/47506754874/artifacts/15927244241) ·
+[Linux x86-64](https://github.com/stokaro/arcforge/actions/runs/47506754874/artifacts/15927328661)
+
+The prompt asks for one password, without a confirmation field, and says the
+password is kept only while the archive is open; remembering it is opt-in on
+every platform. OK is the default on macOS and Windows; GTK keeps it dimmed
+until the entry has text. On a retry the GTK entry turns red, while the macOS
+and Windows prompts change only the detail.

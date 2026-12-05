@@ -628,7 +628,7 @@ fn a_save_without_a_recovery_record_says_it_copied_kept_files_unchecked() {
 }
 
 #[test]
-fn an_encrypted_rar_archive_is_not_edited() {
+fn an_encrypted_rar_archive_is_edited_only_with_its_password() {
     let fixture = Fixture::new();
     let path = fixture.0.join("locked.rar");
     fs::copy(
@@ -639,23 +639,48 @@ fn an_encrypted_rar_archive_is_not_edited() {
         &path,
     )
     .unwrap();
-    let output = fixture.0.join("never.rar");
-    let failure = archive_failure(cli(
-        "delete",
+    let original = fs::read(&path).unwrap();
+    let output = fixture.0.join("saved.rar");
+    let args = [
+        "--json",
+        "--entry",
+        "0",
+        "--output",
+        output.to_str().unwrap(),
+    ];
+    let missing = cli(
+        "rename",
         &path,
-        &[
-            "--json",
-            "--entry",
-            "0",
-            "--output",
-            output.to_str().unwrap(),
-        ],
-    ));
-    let message = failure["data"]["error"]["detail"]
-        .as_str()
-        .unwrap_or_default();
-    assert!(message.contains("encrypted RAR archives"), "{failure}");
+        &[&args[..], &["--name", "renamed.txt"]].concat(),
+    );
+    assert_eq!(missing.status.code(), Some(15));
+    let failure: Value = serde_json::from_slice(&missing.stderr).expect("structured failure");
+    assert_eq!(failure["data"]["exit_code"], 15, "{failure}");
     assert!(!output.exists());
+
+    let saved = super::passwords::archive_command(
+        "rename",
+        &path,
+        &[&args[..], &["--name", "renamed.txt", "--password-stdin"]].concat(),
+        "password\n",
+    );
+    assert!(
+        saved.status.success(),
+        "{}",
+        String::from_utf8_lossy(&saved.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let tested = super::passwords::archive_command(
+        "test",
+        &output,
+        &["--json", "--password-stdin"],
+        "password\n",
+    );
+    assert!(
+        tested.status.success(),
+        "{}",
+        String::from_utf8_lossy(&tested.stderr)
+    );
 }
 
 /// The first bytes of a Windows program, then noise without a RAR

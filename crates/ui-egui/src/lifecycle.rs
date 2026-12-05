@@ -83,8 +83,12 @@ pub struct NativeAlert {
     /// The choice loses changes, so Return must not choose it.
     pub loses_data: bool,
     /// The action that discards the user's work, such as Don't Save, for a
-    /// platform that marks it: GNOME draws it in the destructive style.
+    /// platform that marks it: GNOME draws it in the destructive style, and
+    /// macOS in red, except in a document's close alert (#503).
     pub destructive: Option<usize>,
+    /// A document's close alert: Save, Cancel, Don't Save. macOS leaves its
+    /// Don't Save unmarked, as AppKit's own close alert does.
+    pub document_close: bool,
     pub kind: AlertKind,
     pub dismiss: Dismiss,
     /// The View > Appearance choice. AppKit sheets follow the window by
@@ -458,6 +462,7 @@ impl Prompt {
             loses_data: self != Self::SaveChanges,
             // Don't Save, Discard and Revert each drop the staged edits.
             destructive: Some(usize::from(self == Self::SaveChanges)),
+            document_close: self == Self::SaveChanges,
             kind: if self == Self::SaveChanges {
                 AlertKind::Question
             } else {
@@ -669,7 +674,11 @@ impl ArchiveWorkspace {
     /// whose Save panel was cancelled. Called right after the native picker
     /// is polled, so a later Save from a menu is never taken as this one.
     pub(super) fn settle_transition_save(&mut self) {
+        // A save that asked for the archive's password starts once it has
+        // it.
         if self.saving.is_some()
+            || self.password_pending()
+            || self.resume_after_unlock.is_some()
             || self.native_picker_pending()
             || !self
                 .transition
@@ -861,6 +870,13 @@ fn rfd_transition_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
 }
 
 impl NativeAlert {
+    /// The action macOS draws in red: the destructive one, apart from
+    /// Don't Save in a document's close alert, which AppKit's own close
+    /// alert leaves as it is (#503).
+    pub fn macos_destructive(&self) -> Option<usize> {
+        self.destructive.filter(|_| !self.document_close)
+    }
+
     /// The index of the first action Return chooses, or None when it
     /// chooses Cancel or OK.
     pub fn default_action(&self) -> Option<usize> {
@@ -1003,9 +1019,32 @@ mod tests {
             close_requested: None,
             loses_data: false,
             destructive: None,
+            document_close: false,
             kind: AlertKind::Error,
             dismiss,
             appearance: arcforge_core::settings::Appearance::System,
+        }
+    }
+
+    /// macOS draws Discard and Revert in red, and leaves Don't Save in the
+    /// close alert as AppKit's own close alert does; GNOME marks all three
+    /// (#503).
+    #[test]
+    fn macos_marks_discard_and_revert_but_not_dont_save() {
+        let close = Prompt::SaveChanges.native_alert("report.zip");
+        assert_eq!(close.destructive, Some(1));
+        assert_eq!(close.macos_destructive(), None);
+        for prompt in [
+            Prompt::Discard {
+                source_changed: false,
+            },
+            Prompt::Revert {
+                source_changed: true,
+            },
+        ] {
+            let alert = prompt.native_alert("report.zip");
+            assert_eq!(alert.macos_destructive(), Some(0), "{prompt:?}");
+            assert_eq!(alert.default_action(), None, "Return keeps the edits");
         }
     }
 
@@ -1070,6 +1109,7 @@ mod tests {
         let replace = NativeAlert {
             loses_data: true,
             destructive: Some(0),
+            document_close: false,
             ..alert(&["Replace File"], Dismiss::Cancel)
         };
         assert_eq!(replace.default_action(), None);

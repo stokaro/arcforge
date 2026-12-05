@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CopyPlan, EditReport, EntryId, InputPlan,
-    NewFolders, PathPlan, Renames, StagedFiles, StagedInput, Utf8Conversion, Utf8Conversions,
+    NewFolders, PasswordStatus, PathPlan, Renames, StagedFiles, StagedInput, Utf8Conversion,
+    Utf8Conversions,
 };
 
 use super::jobs::{PreparedDocument, SaveDestination, Task, ViewRow};
@@ -855,6 +856,23 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        // A save writes encrypted files and comments again with the
+        // session's password, so it asks for one first, as extracting does,
+        // and saves once the session has it (#507).
+        if document.snapshot.password_status() == PasswordStatus::Missing {
+            self.ask_password(
+                super::password_prompt::Purpose::Unlock {
+                    document,
+                    entry: None,
+                    resume: super::password_prompt::Resume::Save {
+                        destination,
+                        review_timeout,
+                    },
+                },
+                None,
+            );
+            return;
+        }
         let comment = self.pending_comment_draft();
         if !self.next_generation() {
             return;
@@ -871,7 +889,7 @@ impl ArchiveWorkspace {
         self.submit(
             Task::Save {
                 document,
-                destination,
+                destination: destination.clone(),
                 comment,
                 mode: self.view_mode,
                 review_timeout,
@@ -880,8 +898,9 @@ impl ArchiveWorkspace {
             status,
             context,
         );
-        if self.current.is_some() {
+        if let Some(ticket) = self.current {
             self.saving = Some(false);
+            self.save_request = Some((ticket, destination, review_timeout));
         }
     }
 

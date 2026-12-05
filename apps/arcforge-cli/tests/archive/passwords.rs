@@ -29,7 +29,7 @@ fn vendored(name: &str, fixture: &Fixture) -> PathBuf {
 }
 
 /// Run the CLI with `input` on its standard input.
-fn with_stdin(args: &[&std::ffi::OsStr], input: &[u8]) -> Output {
+pub(super) fn with_stdin(args: &[&std::ffi::OsStr], input: &[u8]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
         .args(args)
         .env_remove("DISPLAY")
@@ -47,7 +47,12 @@ fn with_stdin(args: &[&std::ffi::OsStr], input: &[u8]) -> Output {
     child.wait_with_output().unwrap()
 }
 
-fn archive_command(command: &str, archive: &Path, flags: &[&str], input: &str) -> Output {
+pub(super) fn archive_command(
+    command: &str,
+    archive: &Path,
+    flags: &[&str],
+    input: &str,
+) -> Output {
     let mut args: Vec<&std::ffi::OsStr> = vec![command.as_ref()];
     args.extend(flags.iter().map(std::ffi::OsStr::new));
     args.push("--".as_ref());
@@ -394,6 +399,128 @@ fn a_rar_with_encrypted_headers_and_quick_open_is_edited_with_its_password() {
     assert!(tested.status.success(), "{}", text(&tested));
     let tested: Value = serde_json::from_slice(&tested.stdout).unwrap();
     assert_eq!(tested["data"]["report"]["outcome"], "verified");
+}
+
+/// RAR 5 and RAR 4 archives whose files are encrypted behind readable
+/// headers (#507): delete and rename save them with the password from
+/// standard input; without it they exit 15 and with a wrong one 14, and
+/// neither writes anything.
+#[test]
+fn encrypted_files_behind_readable_headers_are_edited_with_the_password() {
+    for format in ["rar", "rar4"] {
+        let fixture = Fixture::new();
+        let input = fixture.0.join("notes");
+        fs::create_dir(&input).unwrap();
+        fs::write(input.join("a.txt"), "first file\n".repeat(50)).unwrap();
+        fs::write(input.join("b.txt"), "second file\n".repeat(50)).unwrap();
+        let path = fixture.0.join("locked.rar");
+        let created = with_stdin(
+            &[
+                "create".as_ref(),
+                "--format".as_ref(),
+                format.as_ref(),
+                "--password-stdin".as_ref(),
+                "--output".as_ref(),
+                path.as_os_str(),
+                input.as_os_str(),
+            ],
+            format!("{SENTINEL}\n").as_bytes(),
+        );
+        assert!(created.status.success(), "{format}: {}", text(&created));
+        let original = fs::read(&path).unwrap();
+        // The names are readable without the password.
+        let listed = cli("list", &path, &["--json"]);
+        assert!(listed.status.success(), "{format}: {}", text(&listed));
+        let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
+        let id = |name: &str| {
+            listed["data"]["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["name"]["display"] == name)
+                .unwrap_or_else(|| panic!("{name}"))["id"]
+                .to_string()
+        };
+        let output = fixture.0.join("saved.rar");
+        let delete = |input: &str| {
+            archive_command(
+                "delete",
+                &path,
+                &[
+                    "--entry",
+                    &id("notes/a.txt"),
+                    "--output",
+                    output.to_str().unwrap(),
+                    "--password-stdin",
+                ],
+                input,
+            )
+        };
+        let missing = cli(
+            "delete",
+            &path,
+            &[
+                "--entry",
+                &id("notes/a.txt"),
+                "--output",
+                output.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(
+            missing.status.code(),
+            Some(15),
+            "{format}: {}",
+            text(&missing)
+        );
+        assert!(
+            text(&missing).contains(&format!(
+                "entry {} is encrypted and needs a password",
+                id("notes/a.txt")
+            )),
+            "{format}: {}",
+            text(&missing)
+        );
+        let wrong = delete("not the password\n");
+        assert_eq!(wrong.status.code(), Some(14), "{format}: {}", text(&wrong));
+        assert!(!output.exists());
+        assert_eq!(fs::read(&path).unwrap(), original);
+
+        let saved = delete(&format!("{SENTINEL}\n"));
+        assert!(saved.status.success(), "{format}: {}", text(&saved));
+        let renamed = archive_command(
+            "rename",
+            &output,
+            &[
+                "--entry",
+                "1",
+                "--name",
+                "renamed.txt",
+                "--in-place",
+                "--password-stdin",
+            ],
+            &format!("{SENTINEL}\n"),
+        );
+        assert!(renamed.status.success(), "{format}: {}", text(&renamed));
+        let tested = archive_command(
+            "test",
+            &output,
+            &["--json", "--password-stdin"],
+            &format!("{SENTINEL}\n"),
+        );
+        assert!(tested.status.success(), "{format}: {}", text(&tested));
+        let tested: Value = serde_json::from_slice(&tested.stdout).unwrap();
+        assert_eq!(tested["data"]["report"]["outcome"], "verified", "{format}");
+        let entries = tested["data"]["report"]["entries"].as_array().unwrap();
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry["name"] == "notes/renamed.txt" && entry["result"] == "verified"),
+            "{format}: {tested}"
+        );
+        for output in [&missing, &wrong, &saved, &renamed] {
+            assert!(!text(output).contains(SENTINEL), "{format}");
+        }
+    }
 }
 
 #[test]
@@ -982,6 +1109,63 @@ mod terminal {
                 "{args:?}"
             );
         }
+    }
+
+    /// An edit of a RAR whose headers are readable asks for the password
+    /// its save writes the encrypted file with, and asks again after a
+    /// wrong one (#507).
+    #[test]
+    fn an_edit_asks_for_the_password_its_save_needs() {
+        become_cli();
+        let fixture = Fixture::new();
+        let path = vendored("rar50/password_aes.rar", &fixture);
+        let listed: Value =
+            serde_json::from_slice(&cli("list", &path, &["--json"]).stdout).unwrap();
+        let entry = listed["data"]["entries"][0]["id"].to_string();
+        let output_path = fixture.0.join("renamed.rar");
+        let mut pty = pty();
+        let child = spawn(
+            "passwords::terminal::an_edit_asks_for_the_password_its_save_needs",
+            &pty.slave,
+            &[
+                "rename".as_ref(),
+                "--entry".as_ref(),
+                entry.as_ref(),
+                "--name".as_ref(),
+                "renamed.txt".as_ref(),
+                "--output".as_ref(),
+                output_path.as_os_str(),
+                "--ask-password".as_ref(),
+                "--".as_ref(),
+                path.as_os_str(),
+            ],
+        );
+        pty.wait_for("Password for “password_aes.rar”: ");
+        pty.master.write_all(b"wrong-typed\r").unwrap();
+        pty.wait_for("is not correct");
+        pty.wait_for("Password for");
+        pty.master.write_all(b"password\r").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let listed: Value =
+            serde_json::from_slice(&cli("list", &output_path, &["--json"]).stdout).unwrap();
+        assert_eq!(
+            listed["data"]["entries"][0]["name"]["display"],
+            "renamed.txt"
+        );
+        let tested = archive_command(
+            "test",
+            &output_path,
+            &["--json", "--password-stdin"],
+            "password\n",
+        );
+        assert!(tested.status.success(), "{}", text(&tested));
+        assert!(!pty.transcript().contains("wrong-typed"));
     }
 
     #[test]

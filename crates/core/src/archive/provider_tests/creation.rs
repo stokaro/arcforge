@@ -537,6 +537,52 @@ fn separate_creation_counts_physical_verification_reads_across_outputs() {
     assert!(!destination.join("b.txt.zip").exists());
 }
 
+/// A ZIP whose link reported an error but exists is one of the batch's
+/// archives: Separate Outputs reports it and goes on (#227).
+#[test]
+fn separate_creation_keeps_a_zip_whose_link_reply_was_lost() {
+    use crate::archive::{CreateOptions, InputLimits, create_archive_batch, plan_create_batch};
+    let fixture = TempArchive::new(b"other");
+    let a = fixture.directory.join("a.txt");
+    let b = fixture.directory.join("b.txt");
+    let destination = fixture.directory.join("destination");
+    fs::create_dir(&destination).unwrap();
+    fs::write(&a, b"first").unwrap();
+    fs::write(&b, b"second").unwrap();
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::default();
+    let plan = plan_create_batch(&[a, b], &InputLimits::from(&limits), &cancel).unwrap();
+    provider::lose_next_link_reply();
+    let created = create_archive_batch(
+        &plan,
+        &destination,
+        &CreateOptions::default(),
+        &limits,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let published: Vec<_> = created
+        .archives
+        .iter()
+        .map(|report| PathBuf::from(&report.destination))
+        .collect();
+    assert_eq!(
+        published,
+        [destination.join("a.txt.zip"), destination.join("b.txt.zip")]
+    );
+    for path in &published {
+        let opened = open_archive(
+            path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(opened.entries.len(), 1);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn separate_creation_reports_publication_time_paths_after_destination_moves() {

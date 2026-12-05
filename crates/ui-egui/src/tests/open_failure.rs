@@ -143,12 +143,9 @@ fn each_case_offers_only_the_actions_that_can_work() {
     );
     assert!(workspace.document.is_none());
     assert_eq!(workspace.status, alert.question);
-    assert!(
-        workspace
-            .error
-            .as_deref()
-            .is_some_and(|error| error.contains("Technical detail: "))
-    );
+    // The alert shows the explanation and the technical reason; the error
+    // bar does not repeat them behind it (#504).
+    assert_eq!(workspace.error, None);
 
     let (_fixture, _, alert) = failed_open(b"%PDF-1.7\n%...", desktop(), &context);
     let alert = alert.unwrap();
@@ -262,6 +259,27 @@ fn the_owned_open_failure_blocks_the_workspace_until_answered() {
     assert!(workspace.toolbar_state().can_open);
     workspace.request_open_archive();
     assert!(workspace.native_picker_request.is_some());
+}
+
+/// The error bar stays empty behind an alert that shows the reason, and
+/// says it when the alert cannot be shown at all (#504).
+#[test]
+fn the_error_bar_explains_an_open_failure_only_when_no_alert_can() {
+    let context = egui::Context::default();
+    let (_fixture, mut workspace, alert) = failed_open(&incomplete(), None, &context);
+    let technical = alert.and_then(|alert| alert.details).expect("details");
+    assert_eq!(workspace.error, None);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(
+            "no alert helper".into(),
+        )))
+    }));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.open_failure.is_none());
+    let error = workspace.error.as_deref().expect("the window says why");
+    assert!(error.contains("Technical detail: "), "{error}");
+    assert!(error.contains(&technical), "{error}");
+    assert_eq!(workspace.status, "“fixture.zip” is incomplete.");
 }
 
 #[test]

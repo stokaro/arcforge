@@ -7,20 +7,25 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use block2::RcBlock;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua,
-    NSAppearanceNameDarkAqua, NSApplication, NSEvent, NSModalPanelRunLoopMode, NSWindow,
+    NSAppearanceNameDarkAqua, NSApplication, NSBezelStyle, NSBorderType, NSButton, NSButtonType,
+    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSFont, NSModalPanelRunLoopMode,
+    NSScrollView, NSTextView, NSView, NSWindow,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSDefaultRunLoopMode, NSObject, NSRunLoop, NSRunLoopCommonModes, NSString,
-    NSTimer,
+    MainThreadMarker, NSDefaultRunLoopMode, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
+    NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::RawWindowHandle;
 
-use crate::{Alert, AlertButton, Appearance, alert_answer, alert_buttons};
+use crate::{
+    Alert, AlertButton, Appearance, DETAILS_GAP, DETAILS_ROW, DETAILS_WIDTH, alert_answer,
+    alert_buttons, destructive_button, details_frame, details_text_height,
+};
 
 /// Show `alert` as a sheet on the window that holds the `parent` view, or
 /// modal to the application when there is no such window, and call
@@ -43,8 +48,20 @@ pub fn show_alert(
     let buttons = alert_buttons(alert.actions.len(), alert.dismiss_is_default);
     let shown = new_alert(mtm, alert.question, alert.detail, alert.warning);
     add_buttons(&shown, &buttons, alert.actions, alert.dismiss);
+    mark_destructive(&shown, &buttons, alert.destructive);
+    let details = alert
+        .details
+        .filter(|details| !details.trim().is_empty())
+        .map(|details| Retained::into_super(details_accessory(mtm, &shown, details)));
     match parent.and_then(|parent| owning_window(mtm, parent)) {
-        Some(window) => begin_sheet(window, shown, buttons, alert.close_requested, answer),
+        Some(window) => begin_sheet(
+            window,
+            shown,
+            buttons,
+            alert.close_requested,
+            details,
+            answer,
+        ),
         None => run_app_modal(
             mtm,
             ModalAlert {
@@ -52,6 +69,7 @@ pub fn show_alert(
                 buttons,
                 close_requested: alert.close_requested,
                 answer: Cell::new(Some(Box::new(answer))),
+                _details: details,
             },
             alert.appearance,
         ),
@@ -108,6 +126,171 @@ pub(super) fn add_buttons(
     }
 }
 
+/// The Details disclosure of an alert (#504): a disclosure triangle titled
+/// Details, closed, over the technical text in the small system font,
+/// selectable and scrolling when long. AppKit's alert has no Details
+/// control of its own.
+struct Details {
+    alert: Weak<NSAlert>,
+    container: Retained<NSView>,
+    triangle: Retained<NSButton>,
+    title: Retained<NSButton>,
+    scroll: Retained<NSScrollView>,
+    text_height: f64,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclass invariants; this class has no custom
+    // Drop. MainThreadOnly keeps AppKit state and callbacks on the main
+    // thread.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Details]
+    struct DetailsTarget;
+
+    // SAFETY: NSObjectProtocol imposes no additional safety requirements.
+    unsafe impl NSObjectProtocol for DetailsTarget {}
+
+    impl DetailsTarget {
+        // SAFETY: NSButton sends this action with itself as the sole
+        // argument: the triangle, or the title beside it.
+        #[unsafe(method(toggleDetails:))]
+        fn toggle_details(&self, sender: &NSButton) {
+            let triangle = &self.ivars().triangle;
+            if !std::ptr::eq(sender, &**triangle) {
+                triangle.setState(if triangle.state() == NSControlStateValueOn {
+                    NSControlStateValueOff
+                } else {
+                    NSControlStateValueOn
+                });
+            }
+            self.show(triangle.state() == NSControlStateValueOn);
+        }
+    }
+);
+
+impl DetailsTarget {
+    /// Open or close the text, and lay the alert out around it.
+    fn show(&self, open: bool) {
+        let state = self.ivars();
+        let (height, row) = details_frame(open, state.text_height);
+        state
+            .container
+            .setFrameSize(NSSize::new(DETAILS_WIDTH, height));
+        state.triangle.setFrameOrigin(NSPoint::new(0.0, row));
+        state.title.setFrameOrigin(NSPoint::new(DETAILS_ROW, row));
+        state.scroll.setHidden(!open);
+        if let Some(alert) = state.alert.load() {
+            alert.layout();
+        }
+    }
+}
+
+/// A closed Details disclosure for `details`, set as `alert`'s accessory
+/// view. The returned target opens it; the caller keeps it while the alert
+/// is shown, since a button does not retain its target.
+fn details_accessory(
+    mtm: MainThreadMarker,
+    alert: &Retained<NSAlert>,
+    details: &str,
+) -> Retained<DetailsTarget> {
+    let frame = |x: f64, y: f64, width: f64, height: f64| {
+        NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+    };
+    let small = NSFont::systemFontOfSize(NSFont::smallSystemFontSize());
+    let text_height = details_text_height(details);
+    let container = NSView::initWithFrame(
+        NSView::alloc(mtm),
+        frame(0.0, 0.0, DETAILS_WIDTH, DETAILS_ROW),
+    );
+    let triangle = NSButton::initWithFrame(
+        NSButton::alloc(mtm),
+        frame(0.0, 0.0, DETAILS_ROW, DETAILS_ROW),
+    );
+    triangle.setButtonType(NSButtonType::PushOnPushOff);
+    triangle.setBezelStyle(NSBezelStyle::Disclosure);
+    triangle.setTitle(&NSString::from_str(""));
+    triangle.setState(NSControlStateValueOff);
+    let title = NSButton::initWithFrame(
+        NSButton::alloc(mtm),
+        frame(DETAILS_ROW, 0.0, DETAILS_WIDTH - DETAILS_ROW, DETAILS_ROW),
+    );
+    title.setBordered(false);
+    title.setTitle(&NSString::from_str("Details"));
+    title.setFont(Some(&small));
+    title.setAlignment(objc2_app_kit::NSTextAlignment::Left);
+    let scroll = NSScrollView::initWithFrame(
+        NSScrollView::alloc(mtm),
+        frame(0.0, 0.0, DETAILS_WIDTH, text_height),
+    );
+    scroll.setHasVerticalScroller(true);
+    scroll.setAutohidesScrollers(true);
+    scroll.setBorderType(NSBorderType::BezelBorder);
+    scroll.setHidden(true);
+    let text = NSTextView::initWithFrame(
+        NSTextView::alloc(mtm),
+        frame(0.0, 0.0, DETAILS_WIDTH, text_height),
+    );
+    text.setEditable(false);
+    text.setSelectable(true);
+    text.setVerticallyResizable(true);
+    text.setHorizontallyResizable(false);
+    text.setMaxSize(NSSize::new(DETAILS_WIDTH, 1_000_000.0));
+    text.setTextContainerInset(NSSize::new(3.0, DETAILS_GAP / 2.0));
+    text.setFont(Some(&small));
+    text.setString(&NSString::from_str(details));
+    scroll.setDocumentView(Some(&text));
+    container.addSubview(&triangle);
+    container.addSubview(&title);
+    container.addSubview(&scroll);
+
+    let target = DetailsTarget::alloc(mtm).set_ivars(Details {
+        alert: Weak::from_retained(alert),
+        container: container.clone(),
+        triangle: triangle.clone(),
+        title: title.clone(),
+        scroll,
+        text_height,
+    });
+    // SAFETY: NSObject's designated initializer.
+    let target: Retained<DetailsTarget> = unsafe { msg_send![super(target), init] };
+    let object: &AnyObject = target.as_ref();
+    // SAFETY: A button does not retain its target; the caller keeps
+    // `target` until the alert has ended. The selector is this class's
+    // one-argument action method.
+    unsafe {
+        triangle.setTarget(Some(object));
+        triangle.setAction(Some(sel!(toggleDetails:)));
+        title.setTarget(Some(object));
+        title.setAction(Some(sel!(toggleDetails:)));
+        let label = NSString::from_str("Details");
+        let _: () = msg_send![&*triangle, setAccessibilityLabel: &*label];
+    }
+    alert.setAccessoryView(Some(&container));
+    alert.layout();
+    target
+}
+
+/// Draw the `destructive` action's button in red, as AppKit's own alerts
+/// draw Delete. `hasDestructiveAction` is new in macOS 11; an older system
+/// draws the button as it is.
+pub(super) fn mark_destructive(
+    alert: &NSAlert,
+    buttons: &[AlertButton],
+    destructive: Option<usize>,
+) {
+    let Some(position) = destructive_button(buttons, destructive) else {
+        return;
+    };
+    let shown = alert.buttons();
+    if position < shown.count() {
+        let button = shown.objectAtIndex(position);
+        if button.respondsToSelector(sel!(setHasDestructiveAction:)) {
+            button.setHasDestructiveAction(true);
+        }
+    }
+}
+
 /// AppKit gives Return to the first button and Escape to a button titled
 /// Cancel. A Cancel added first gets only Escape, which leaves the alert
 /// without a default button (#434). Give it Return, which makes it the
@@ -127,11 +310,14 @@ fn default_cancel(alert: &NSAlert) -> Option<Retained<AnyObject>> {
 }
 
 /// Show `alert`, whose buttons are `buttons`, as a sheet on `window`.
+/// `keep`, such as the target of a Details disclosure, lives as long as the
+/// sheet.
 pub(super) fn begin_sheet(
     window: Retained<NSWindow>,
     alert: Retained<NSAlert>,
     buttons: Vec<AlertButton>,
     close_requested: Option<Arc<AtomicBool>>,
+    keep: Option<Retained<NSObject>>,
     answer: impl FnOnce(Option<usize>) + 'static,
 ) {
     let mtm = window.mtm();
@@ -146,6 +332,7 @@ pub(super) fn begin_sheet(
         // AppKit retains the block until it ends the sheet. Keep the alert
         // and its accessory controls alive through the response.
         let _held = &held;
+        let _keep = &keep;
         if let Some(monitor) = cancel_keys.take() {
             // SAFETY: The token from the matching registration, removed
             // once: take() leaves None for any later call.
@@ -174,6 +361,9 @@ struct ModalAlert {
     close_requested: Option<Arc<AtomicBool>>,
     /// Taken once, when the alert runs or is dismissed before it runs.
     answer: Cell<Option<Answer>>,
+    /// The target of the alert's Details disclosure, if it has one, kept
+    /// as long as the alert since its buttons do not retain it.
+    _details: Option<Retained<NSObject>>,
 }
 
 define_class!(

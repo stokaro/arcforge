@@ -2614,6 +2614,8 @@ thread_local! {
     static REPLACE_FAILURE: std::cell::Cell<Option<io::ErrorKind>> =
         const { std::cell::Cell::new(None) };
     static LINK_REPLY_LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static LINK_FAILURE: std::cell::Cell<Option<Option<&'static [u8]>>> =
+        const { std::cell::Cell::new(None) };
     static PAUSE_AFTER_STAMP: std::cell::Cell<std::time::Duration> =
         const { std::cell::Cell::new(std::time::Duration::ZERO) };
 }
@@ -2629,6 +2631,15 @@ pub(in crate::archive) fn pause_after_next_publication_stamp(pause: std::time::D
 #[cfg(test)]
 pub(in crate::archive) fn lose_next_link_reply() {
     LINK_REPLY_LOST.with(|failed| failed.set(true));
+}
+
+/// Make the next exclusive hard link on this thread fail with an error
+/// that does not say whether it took effect, as a network file system can
+/// (#227), without linking. With `other`, a file of those bytes takes the
+/// name first, as another program's would.
+#[cfg(test)]
+pub(in crate::archive) fn fail_next_link(other: Option<&'static [u8]>) {
+    LINK_FAILURE.with(|failure| failure.set(Some(other)));
 }
 
 /// Make the next replacement on this thread fail after full verification.

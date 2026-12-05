@@ -286,6 +286,7 @@ pub(super) fn finding(
             close_requested: None,
             loses_data: false,
             destructive: None,
+            document_close: false,
             kind,
             dismiss: Dismiss::Ok,
             appearance,

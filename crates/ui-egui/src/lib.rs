@@ -822,6 +822,8 @@ pub struct ArchiveWorkspace {
     transition: Option<PendingTransition>,
     preview: Option<PreparedPreview>,
     preview_request: Option<(Ticket, EntryId)>,
+    /// The running save, so a wrong password can ask again and repeat it.
+    save_request: Option<(Ticket, jobs::SaveDestination, Option<std::time::Duration>)>,
     preview_window: Option<(u64, EntryId)>,
     preview_all_text_selected: bool,
     preview_copy_requested: bool,
@@ -1098,6 +1100,7 @@ impl ArchiveWorkspace {
             transition: None,
             preview: None,
             preview_request: None,
+            save_request: None,
             preview_window: None,
             preview_all_text_selected: false,
             preview_copy_requested: false,

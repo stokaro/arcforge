@@ -350,6 +350,12 @@ pub(super) enum Resume {
     Extract,
     Test,
     HashEntry(EntryId),
+    /// A save writes encrypted files again with the session's password
+    /// (#507).
+    Save {
+        destination: super::jobs::SaveDestination,
+        review_timeout: Option<std::time::Duration>,
+    },
 }
 
 /// The password prompt, from the request to the worker taking the answer.
@@ -425,6 +431,19 @@ impl Purpose {
                 archive_label(path),
                 "Its list of files is encrypted. ArcForge keeps the password only while the archive is open.",
             ),
+            // Only the comment is encrypted: a save writes it again.
+            Self::Unlock { document, .. }
+                if !document
+                    .snapshot
+                    .entries
+                    .iter()
+                    .any(|entry| entry.encrypted && !entry.is_directory) =>
+            {
+                (
+                    archive_label(document.snapshot.path()),
+                    "Its comment is encrypted, and saving writes it again with the password. ArcForge keeps the password until you close the archive.",
+                )
+            }
             Self::Unlock { document, .. } => (
                 archive_label(document.snapshot.path()),
                 "Its files are encrypted. ArcForge uses the password for every file in this archive until you close it.",
@@ -1005,6 +1024,10 @@ impl ArchiveWorkspace {
             Resume::Extract => self.start_extraction(context),
             Resume::Test => self.start_test(context),
             Resume::HashEntry(entry) => self.start_entry_hash(entry, context),
+            Resume::Save {
+                destination,
+                review_timeout,
+            } => self.start_save_with_review_timeout(destination, context, review_timeout),
         }
     }
 
@@ -1035,6 +1058,12 @@ impl ArchiveWorkspace {
             Some(Err(ArchiveError::WrongPassword {
                 entry_id: Some(_), ..
             })) => true,
+            // A save refuses a password that does not open the encrypted
+            // comment without naming an entry.
+            Some(Err(ArchiveError::WrongPassword { .. })) => self
+                .save_request
+                .as_ref()
+                .is_some_and(|(saved, ..)| *saved == ticket),
             // An encrypted entry that passed shows the password decrypts
             // this archive; the refused ones are then damaged or use
             // another password, and the session keeps it.
@@ -1099,6 +1128,35 @@ impl ArchiveWorkspace {
                     document,
                     entry: Some(entry),
                     resume: Resume::Preview(entry),
+                },
+                Some(match remembered {
+                    Some(kind) => Retry::Remembered(kind, evidence),
+                    None => Retry::Wrong(evidence),
+                }),
+            );
+            return true;
+        }
+        // A save refuses a wrong password before it writes anything, so it
+        // asks again and repeats the save with the new one.
+        if let Some(Err(ArchiveError::WrongPassword { evidence, .. })) = result.as_ref()
+            && let Some((_, destination, review_timeout)) = self
+                .save_request
+                .take()
+                .filter(|(saved, ..)| *saved == ticket)
+        {
+            let evidence = *evidence;
+            self.status = format!(
+                "The password for “{}” is wrong; nothing was saved.",
+                archive_label(document.snapshot.path())
+            );
+            self.ask_password(
+                Purpose::Unlock {
+                    document,
+                    entry: None,
+                    resume: Resume::Save {
+                        destination,
+                        review_timeout,
+                    },
                 },
                 Some(match remembered {
                     Some(kind) => Retry::Remembered(kind, evidence),

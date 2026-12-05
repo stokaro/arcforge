@@ -26,10 +26,10 @@ means and what to do.
 
 On macOS the alert is an AppKit sheet on the empty ArcForge window. macOS 26
 stacks the buttons: Scan for Entries as the default, Show in Finder and
-Cancel. The status bar repeats the question, and the error bar keeps the
-explanation with the provider's technical reason, since NSAlert has no
-disclosure for it. The harness captured the window with its sheet by window
-ID and answered Cancel.
+Cancel. A collapsed Details disclosure under the explanation holds the
+provider's technical reason (#504), so the window behind the sheet shows no
+error bar. The harness captured the window with its sheet by window ID and
+answered Cancel.
 
 On Windows the alert is a TaskDialog owned by the ArcForge window: the
 caption "ArcForge", the error icon (#191), the question as the main
@@ -46,9 +46,6 @@ with Scan for Entries in the suggested style at the trailing edge, as the
 GNOME guidelines place the affirmative action. The technical reason is under
 the collapsed Details expander (#205). The harness closed it with
 `WM_DELETE_WINDOW`, which ArcForge reads as Cancel.
-
-Known difference: on macOS the technical reason is in the error bar, not in
-the alert.
 
 ## Plasma Wayland open failure and recovery
 
@@ -90,6 +87,10 @@ which built the PR #202 merge commit `84e10ee`. Its tree, `3c01cae`, is the
 tree of PR head
 [`67df744`](https://github.com/stokaro/arcforge/tree/67df7448598b52380ec321c4902f27bfc4a510e9).
 They replace the captures from #187, taken before the alerts had icons.
+The macOS ARM64 PNG came later, from
+[native CI run 47506754874](https://github.com/stokaro/arcforge/actions/runs/47506754874),
+which built PR #516's merge snapshot `0b8fb98` at head `585eb860`, after the
+AppKit sheet gained its Details disclosure.
 The Linux PNG came later, from [native CI run 46318824240](https://github.com/stokaro/arcforge/actions/runs/46318824240), which built the PR #209 merge commit `b88c20f`. Its tree, `edb91ef`, is the tree of PR head [`5001a64`](https://github.com/stokaro/arcforge/tree/5001a64).
 The same run captured Windows ARM64, Linux ARM64 and macOS on x86_64 with
 the same layout. Each platform folder has a `capture-provenance.json` with
@@ -98,7 +99,7 @@ and image hash.
 
 | Platform | Captured area | Renderer |
 | --- | --- | --- |
-| macOS 26.7.2, ARM64 | 1280 × 884 pixels, 1×, light. AppKit window with its toolbar, traffic lights and alert sheet | Glow with the native AppKit shell |
+| macOS 26.7.2, ARM64 | 1280 × 800 pixels, 1×, light. AppKit window with its toolbar, traffic lights and the 332 × 274 alert sheet | Metal with the native AppKit shell |
 | Windows x64 | 479 × 189 pixels, 96 DPI, light. The TaskDialog with its native frame, copied from the desktop | Glow; the dialog is comctl32 v6 |
 | Linux x64 | 456 × 214 pixels, light. The libadwaita dialog, client-side decorated | Glow; the dialog is libadwaita on Openbox under Xvfb |
 

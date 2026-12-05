@@ -972,6 +972,42 @@ fn save_copy_reports_success_when_the_link_exists_after_a_lost_reply() {
     assert_eq!(fs::read(file.path.as_path()).unwrap(), original.bytes);
 }
 
+/// A link that failed without saying whether it took effect, and did not,
+/// keeps its error, and a file another program put under the name stays
+/// as it is (#227).
+#[test]
+fn save_copy_keeps_the_error_of_a_link_that_did_not_take_effect() {
+    let original = zip_fixture(&[EntryFixture::stored(b"source", b"data")], b"");
+    for other in [None, Some(&b"another program's file"[..])] {
+        let file = TempArchive::new(&original.bytes);
+        let destination = file.directory.join("copy.zip");
+        let before = directory_names(&file.directory);
+        provider::fail_next_link(other);
+        let error = provider::save_with_publish_hook(
+            &file.path,
+            &BTreeSet::from([0]),
+            &destination,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            || {},
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::Io(text) if text.contains("injected link failure")
+                && text.contains("an exclusive hard link")),
+            "{error:?}"
+        );
+        match other {
+            None => {
+                assert!(!destination.exists());
+                assert_eq!(directory_names(&file.directory), before);
+            }
+            Some(bytes) => assert_eq!(fs::read(&destination).unwrap(), bytes),
+        }
+        assert_eq!(fs::read(file.path.as_path()).unwrap(), original.bytes);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_fifo_claiming_the_save_name_does_not_block_publication() {

@@ -198,7 +198,7 @@ A file that opened and lists **Can also open as** is reopened another way with *
 
 **Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 
-Show in Finder is **Open file location** on Windows and **Show in Folder** on Linux; Windows writes the other buttons in sentence case. Every alert ends with Cancel. When nothing but Cancel would be left, for example in a build without a file manager hand-off, there is no alert, and the window says the same. The status bar repeats the question, and the error bar keeps the technical reason for a bug report; on Windows it is also under the task dialog's **See details**. A helper for more formats (#144) is not offered yet.
+Show in Finder is **Open file location** on Windows and **Show in Folder** on Linux; Windows writes the other buttons in sentence case. Every alert ends with Cancel. When nothing but Cancel would be left, for example in a build without a file manager hand-off, there is no alert, and the window says the same. The status bar repeats the question. The technical reason, for a bug report, is under the alert's details: **See details** in the Windows task dialog, a closed **Details** disclosure in the macOS sheet, the GTK alert's Details control, and after the explanation in a zenity question (#504). The error bar shows it only when there is no alert, or when the alert cannot be shown. A helper for more formats (#144) is not offered yet.
 
 **Scan for Entries** reads the entries from the local header in front of each one, starting at the beginning of the file. It stops at the central directory, at the first byte that is not a header, or at a limit, and the window says where. It never writes to the file. The listing is read-only: it can be browsed, previewed, tested and extracted, but not edited or saved. Every entry carries the warning that it was recovered from its local header and that the archive's directory does not confirm it. Stored and Deflate entries that are not encrypted are read, and each is checked against its size and CRC as it is read; an entry cut off by the end of the file is listed but cannot be read. Names, sizes and dates come from the local headers, sizes stored after the data come from the entry's data descriptor (with its signature, or without one when the next ZIP record or the end of the file follows and the data matches the descriptor's size and CRC; an encrypted entry or one in a method ArcForge does not read cannot be decoded for that comparison, so its descriptor is taken as written and the entry stays unreadable), and links and Unix permissions, which only the directory records, are not restored. The user starts the scan and can stop it, so like opening an archive it has no entry, metadata, read or time limit, and it shows how far into the file it has come. Finding an entry whose sizes are written after its data means reading that data, as Finder and many other writers record every entry, so the scan may read the whole file: when a script sets limits, the read limit is the one given plus twice the file's length, and the time limit the one given plus one second for every 32 MiB. The search for each entry's end starts with a 512-byte read and doubles, so small entries cost small reads. The scan can be cancelled, and the reads stop if the file changes.
 
@@ -1313,7 +1313,7 @@ file. The active [ZIP write limits](#zip-write-limits) apply. Files planned for 
 
 **Delete Selected** stages removal of the selected files or complete folders. Delete or Backspace works in the archive table. Through the CLI, pass explicit entry IDs for deletion, including each descendant of a removed folder. A folder operation uses one Undo/Redo step. Pending rename or move, deletion and new-folder counts appear in the status bar. On Windows and Linux the window title starts with `*` while edits are staged; on macOS the close button shows the edited dot.
 
-Opening another archive, Close Archive, closing the window and Quit all go through one decision when edits are staged. A native alert asks **Save**, **Don't Save** or **Cancel**: an AppKit sheet on the window on macOS; on Windows a task dialog owned by the window, with the question as its main instruction, no icon, and Alt+S and Alt+N for Save and Don't Save; on Linux a libadwaita message dialog attached to the window, with the question as its heading and Cancel, Don't Save (in the destructive style) and Save (the suggested action) from left to right. Return chooses Save on Windows and Linux; in an alert that loses data it chooses Cancel. Save runs the ordinary save first and continues the transition once, after it succeeds; a failed or cancelled save, or a cancelled Save panel, keeps the document and drops the transition. While the alert or its save is pending, repeated close events, Quit and a second Open are ignored rather than asked again. If the archive changed on disk, so that it cannot be saved, the alert offers **Discard Changes** or **Cancel** instead. On Linux the dialog comes from the `arcforge-alert-gtk` helper next to the application; under KDE Plasma on X11 it is a kdialog question in the Plasma style, with Save first and as the default. Without GTK 4 and libadwaita it falls back to a zenity question, which only zenity 3 attaches to the window. When the alert cannot be shown at all (on Linux without the helper's libraries and without `zenity`), ArcForge says so and keeps the document; repeating the action without new edits discards them.
+Opening another archive, Close Archive, closing the window and Quit all go through one decision when edits are staged. A native alert asks **Save**, **Don't Save** or **Cancel**: an AppKit sheet on the window on macOS, where Don't Save is drawn as AppKit's own close alert draws it, while Discard Changes and Revert are drawn in red as destructive actions (#503); on Windows a task dialog owned by the window, with the question as its main instruction, no icon, and Alt+S and Alt+N for Save and Don't Save; on Linux a libadwaita message dialog attached to the window, with the question as its heading and Cancel, Don't Save (in the destructive style) and Save (the suggested action) from left to right. Return chooses Save on Windows and Linux; in an alert that loses data it chooses Cancel. Save runs the ordinary save first and continues the transition once, after it succeeds; a failed or cancelled save, or a cancelled Save panel, keeps the document and drops the transition. While the alert or its save is pending, repeated close events, Quit and a second Open are ignored rather than asked again. If the archive changed on disk, so that it cannot be saved, the alert offers **Discard Changes** or **Cancel** instead. On Linux the dialog comes from the `arcforge-alert-gtk` helper next to the application; under KDE Plasma on X11 it is a kdialog question in the Plasma style, with Save first and as the default. Without GTK 4 and libadwaita it falls back to a zenity question, which only zenity 3 attaches to the window. When the alert cannot be shown at all (on Linux without the helper's libraries and without `zenity`), ArcForge says so and keeps the document; repeating the action without new edits discards them.
 
 **Revert to Saved** (File menu on macOS, Archive menu on Windows and Linux) reloads the archive from disk. With staged edits it asks Revert or Cancel first. The document, its staged edits and its undo history stay until the reload succeeds; a failed reload keeps all of them and reports the error. The status says whether the file on disk had changed after it was opened.
 
@@ -1433,11 +1433,30 @@ producer record after the files there; an archive comment stays in front of
 them, where RAR writes it, so UnRAR does not use the record of an archive with
 a comment, RAR's own included.
 
-Editing is turned off, with the reason in Info, for any other encrypted
-archive: one whose files or comment are encrypted behind readable headers,
-or a RAR 1.5 to 4 archive with encrypted headers, because ArcForge does not
-write those again yet ([#49](https://github.com/stokaro/arcforge/issues/49)).
-It is also off for an archive whose comment is damaged or larger
+An archive whose files or comment are encrypted behind readable headers, and
+a RAR 2.9 to 4 archive with encrypted headers, are saved the same way, with
+the session's password
+([#507](https://github.com/stokaro/arcforge/issues/507)). Each file keeps
+its encryption: an encrypted one is written again with the cipher it has,
+from RAR 1.5's to AES-256, and a plain one stays plain; an encrypted comment
+stays encrypted. Whether the comment is encrypted comes from the archive, not
+from whether it could be read, so an archive whose comment alone is
+encrypted also needs the password to be saved, and a comment that was not
+shown before the password was given is read with it and kept. When the
+session has no password, Save asks for it with the
+platform's password prompt, as Extract does, and saves once it has it; Save
+in the close alert waits for the answer. Before anything is written the save
+checks that the password opens every encrypted file it keeps, by RAR 5's
+check value or by decoding a RAR 1.5 to 4 file against its checksum, and
+reads an encrypted comment with it. A wrong password is refused and asked for
+again, and nothing is written; a file that
+the password does not open while others do has another password or is
+damaged, and the save names it and refuses, since one password writes the
+whole archive. Deleting that file lets the save go on. The CLI takes the
+password from `--ask-password`, which asks before the save whenever the
+archive needs one, or from `--password-stdin`; it exits 15 without one and
+14 with a wrong one.
+Editing is off for an archive whose comment is damaged or larger
 than the 1 MiB ArcForge decodes, which a save would lose, a locked archive, a
 RAR 1.3 archive, which records no CRC32 to check the output against, a
 solid archive with files packed with RAR 7 compression, which a save would

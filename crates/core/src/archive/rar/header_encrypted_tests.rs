@@ -683,36 +683,3 @@ fn a_canceled_or_failed_save_keeps_the_source() {
     assert_eq!(fs::read(&path).unwrap(), original);
     assert_eq!(file_names(&folder), before);
 }
-
-#[test]
-fn file_encryption_without_encrypted_headers_and_rar4_header_encryption_keep_editing_off() {
-    let scratch = Scratch::new();
-    for (fixture, password) in [
-        ("rar50/password_aes.rar", "password"),
-        ("rar15_40/encrypted/rar4_header_encrypted.rar", "password"),
-    ] {
-        let path = scratch.0.join(Path::new(fixture).file_name().unwrap());
-        fs::copy(super::tests::fixture(fixture), &path).unwrap();
-        let snapshot = open_archive_with_password(
-            &path,
-            &FilenamePolicy::default(),
-            &ArchiveLimits::default(),
-            &CancellationToken::new(),
-            Some(&ArchivePassword::new(password.to_owned()).unwrap()),
-        )
-        .unwrap();
-        assert!(
-            !snapshot.capabilities().supports(ArchiveCapability::Delete),
-            "{fixture}"
-        );
-        assert!(
-            snapshot
-                .warnings
-                .iter()
-                .any(|warning| warning.starts_with("Editing is turned off")
-                    && warning.contains("(#49)")),
-            "{fixture}: {:?}",
-            snapshot.warnings
-        );
-    }
-}

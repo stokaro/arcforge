@@ -3654,6 +3654,9 @@ fn validate_open_failure_state(value: &Value) -> Result<()> {
                 && !actions.iter().any(|action| action == "Cancel")
         })
         && value["workspace_status"] == failure["question"]
+        // The alert shows the technical reason under Details; no error bar
+        // repeats it behind the sheet (#504).
+        && value["workspace_error"].is_null()
     {
         Ok(())
     } else {
@@ -7615,6 +7618,7 @@ mod tests {
             "details": true,
         });
         failed["workspace_status"] = json!("“Download.zip” is incomplete.");
+        failed["workspace_error"] = json!(null);
         assert!(alert_scene("45-open-failure-alert"));
         assert_eq!(expected_theme("45-open-failure-alert"), "light");
         assert!(validate_alert_state(&failed, "45-open-failure-alert").is_ok());
@@ -7627,6 +7631,11 @@ mod tests {
             ("/open_failure/actions", json!(["Show in Finder", scan])),
             ("/open_failure/actions", json!([scan, "Cancel"])),
             ("/open_failure/details", json!(false)),
+            // The error bar repeating the alert behind the sheet (#504).
+            (
+                "/workspace_error",
+                json!("The end of this ZIP archive is missing. Technical detail: no end record"),
+            ),
         ] {
             let mut invalid = failed.clone();
             *invalid.pointer_mut(pointer).unwrap() = value;

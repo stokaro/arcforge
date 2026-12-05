@@ -30,6 +30,9 @@ pub struct Alert<'a> {
     pub question: &'a str,
     /// The informative text below it.
     pub detail: &'a str,
+    /// Technical text, such as the reason a file did not open, behind a
+    /// closed Details disclosure (#504).
+    pub details: Option<&'a str>,
     /// The buttons besides the dismiss button, in the caller's order.
     pub actions: &'a [&'a str],
     /// The button every alert ends with: Cancel, or OK after a report.
@@ -40,6 +43,9 @@ pub struct Alert<'a> {
     /// The warning style instead of the informational one. Both show the
     /// application icon.
     pub warning: bool,
+    /// The action that deletes data, drawn in red as AppKit's own alerts
+    /// draw Delete (#503).
+    pub destructive: Option<usize>,
     /// View > Appearance, for an alert without a window to follow.
     pub appearance: Appearance,
     /// Setting it ends the alert as dismissed.
@@ -71,6 +77,57 @@ pub(crate) fn alert_buttons(actions: usize, dismiss_is_default: bool) -> Vec<Ale
         .chain(std::iter::once(AlertButton::Dismiss))
         .chain((leading..actions).map(AlertButton::Action))
         .collect()
+}
+
+/// The width of an alert's Details text, in points.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const DETAILS_WIDTH: f64 = 300.0;
+/// The height of the Details disclosure row, and the gap below it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const DETAILS_ROW: f64 = 20.0;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const DETAILS_GAP: f64 = 6.0;
+/// One line of the small system font, and the characters that fit one
+/// line of the Details text.
+const DETAILS_LINE: f64 = 14.0;
+const DETAILS_COLUMNS: usize = 46;
+
+/// The height of the Details text for `details`: three to ten lines of the
+/// small system font, wrapped at its width, and a scroller beyond that.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn details_text_height(details: &str) -> f64 {
+    let lines: usize = details
+        .lines()
+        .map(|line| line.chars().count().div_ceil(DETAILS_COLUMNS).max(1))
+        .sum();
+    lines.clamp(3, 10) as f64 * DETAILS_LINE + 10.0
+}
+
+/// The height of the Details accessory and the bottom of its disclosure
+/// row, closed or open over text `text_height` high.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn details_frame(open: bool, text_height: f64) -> (f64, f64) {
+    if open {
+        (
+            DETAILS_ROW + DETAILS_GAP + text_height,
+            DETAILS_GAP + text_height,
+        )
+    } else {
+        (DETAILS_ROW, 0.0)
+    }
+}
+
+/// The position among `buttons`, as they are added to an `NSAlert`, of the
+/// `destructive` action, if it has a button.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn destructive_button(
+    buttons: &[AlertButton],
+    destructive: Option<usize>,
+) -> Option<usize> {
+    let action = destructive?;
+    buttons
+        .iter()
+        .position(|button| *button == AlertButton::Action(action))
 }
 
 /// The action that `response` from an `NSAlert` with `buttons` stands
@@ -701,7 +758,10 @@ pub struct FilePanelInfo {
 
 #[cfg(test)]
 mod alert_tests {
-    use super::{AlertButton, alert_answer, alert_buttons};
+    use super::{
+        AlertButton, DETAILS_GAP, DETAILS_ROW, alert_answer, alert_buttons, destructive_button,
+        details_frame, details_text_height,
+    };
     use AlertButton::{Action, Dismiss};
 
     /// NSAlertFirstButtonReturn.
@@ -719,6 +779,42 @@ mod alert_tests {
         assert_eq!(alert_buttons(1, false), [Action(0), Dismiss]);
         // Nothing but Cancel.
         assert_eq!(alert_buttons(0, false), [Dismiss]);
+    }
+
+    /// Details are closed at first, and open over text that grows with
+    /// them from three to ten lines and then scrolls (#504).
+    #[test]
+    fn details_open_below_their_row_and_scroll_when_long() {
+        let short = details_text_height("not a ZIP archive");
+        assert_eq!(short, details_text_height("a\nb\nc"));
+        let wrapped = details_text_height(&"x".repeat(46 * 5));
+        assert!(wrapped > short, "a long line wraps");
+        let long = details_text_height(&"line\n".repeat(400));
+        assert_eq!(long, details_text_height(&"line\n".repeat(10)));
+        assert!(long > wrapped);
+        assert_eq!(details_frame(false, long), (DETAILS_ROW, 0.0));
+        assert_eq!(
+            details_frame(true, long),
+            (DETAILS_ROW + DETAILS_GAP + long, DETAILS_GAP + long)
+        );
+    }
+
+    #[test]
+    fn the_destructive_action_marks_its_own_button_wherever_it_sits() {
+        // Recover…, Cancel, Discard: Discard is the third button added.
+        let recovery = alert_buttons(2, false);
+        assert_eq!(destructive_button(&recovery, Some(1)), Some(2));
+        // Cancel, Delete: Cancel takes Return and Delete follows it.
+        let delete = alert_buttons(1, true);
+        assert_eq!(destructive_button(&delete, Some(0)), Some(1));
+        // Discard and Revert with Cancel first, an action that has no
+        // button, and none at all.
+        assert_eq!(
+            destructive_button(&alert_buttons(1, true), Some(0)),
+            Some(1)
+        );
+        assert_eq!(destructive_button(&recovery, Some(5)), None);
+        assert_eq!(destructive_button(&recovery, None), None);
     }
 
     #[test]
@@ -851,10 +947,12 @@ mod tests {
             let alert = Alert {
                 question: "Do you want to save the changes?",
                 detail: "",
+                details: None,
                 actions: &["Save", "Don't Save"],
                 dismiss: "Cancel",
                 dismiss_is_default: false,
                 warning: false,
+                destructive: None,
                 appearance: Appearance::System,
                 close_requested: None,
             };

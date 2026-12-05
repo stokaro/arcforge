@@ -930,6 +930,7 @@ impl NewArchive {
                 close_requested: None,
                 loses_data: false,
                 destructive: None,
+                document_close: false,
                 kind: if warning {
                     AlertKind::Warning
                 } else {

@@ -104,11 +104,17 @@ fn invocation(alert: &NativeAlert, modern: bool) -> Invocation {
             .rev()
             .map(|(index, action)| (with_mnemonic(&action.label, action.access_key), Some(index))),
     );
-    let text = if modern {
+    let mut text = if modern {
         alert.detail.to_owned()
     } else {
         format!("{}\n\n{}", alert.question, alert.detail)
     };
+    // zenity has no Details control: the technical text follows the
+    // explanation, where the window's error bar no longer repeats it (#504).
+    if let Some(details) = alert.details.as_deref().filter(|text| !text.is_empty()) {
+        text.push_str("\n\nDetails: ");
+        text.push_str(details);
+    }
     let mut arguments = vec![
         "--question".to_owned(),
         "--switch".to_owned(),
@@ -214,12 +220,14 @@ fn text_locale_key(
     })
 }
 
-/// zenity with `arguments`, shown in `appearance`, attached by `attach`.
+/// zenity with `arguments`, shown in `appearance`, attached by `attach`,
+/// and in the C.UTF-8 locale when `utf8` is set.
 fn command(
     arguments: &[String],
     appearance: Appearance,
     modern: bool,
     attach: &[String],
+    utf8: bool,
 ) -> Command {
     let theme_set = std::env::var_os("GTK_THEME").is_some();
     let text_locale = text_locale_key(
@@ -233,7 +241,9 @@ fn command(
         .args(attach)
         .envs(appearance_environment(appearance, modern, theme_set))
         .stdin(Stdio::null());
-    if let Some(key) = text_locale {
+    if utf8 {
+        command.env("LC_ALL", "C.UTF-8");
+    } else if let Some(key) = text_locale {
         command.env(key, "C.UTF-8");
     }
     if !attach.is_empty() {
@@ -243,23 +253,39 @@ fn command(
     command
 }
 
-/// Run zenity attached to `parent` where it can be, and again without the
-/// options when they are refused: 255 is an option zenity does not know, a
-/// build without --attach, or a zenity 4 whose version could not be read.
+/// Run zenity attached to `parent` where it can be. zenity exits with 255,
+/// before it shows anything, for an option it refuses, so a refused run is
+/// tried again: without the attach options, for a build without --attach,
+/// and then in the C.UTF-8 locale, with and without them. The user's own
+/// locale is kept while zenity accepts the options in it.
+///
+/// A locale the C library does not have, such as an `en_US.UTF-8` that was
+/// never generated, leaves GTK in the C locale, where zenity 3 and 4 refuse
+/// every option with text beyond ASCII (#238): a label with an ellipsis, a
+/// quoted file name, any translated text.
 fn run<T>(
     parent: Option<&str>,
     modern: bool,
-    mut run: impl FnMut(&[String]) -> std::io::Result<T>,
+    mut run: impl FnMut(&[String], bool) -> std::io::Result<T>,
     status: impl Fn(&T) -> Option<i32>,
 ) -> std::io::Result<T> {
     let attach = attach(parent, modern);
-    let output = run(&attach);
-    if !attach.is_empty()
-        && output
+    let refused = |output: &std::io::Result<T>| {
+        output
             .as_ref()
             .is_ok_and(|output| status(output) == Some(255))
-    {
-        return run(&[]);
+    };
+    let attempts: &[(bool, bool)] = if attach.is_empty() {
+        &[(false, false), (false, true)]
+    } else {
+        &[(true, false), (false, false), (true, true), (false, true)]
+    };
+    let mut output = run(&attach, false);
+    for &(attached, utf8) in &attempts[1..] {
+        if !refused(&output) {
+            break;
+        }
+        output = run(if attached { &attach } else { &[] }, utf8);
     }
     output
 }
@@ -272,7 +298,16 @@ pub(crate) fn ask(alert: &NativeAlert, parent: Option<&str>) -> NativeAlertAnswe
     let output = run(
         parent,
         modern,
-        |attach| command(&invocation.arguments, alert.appearance, modern, attach).output(),
+        |attach, utf8| {
+            command(
+                &invocation.arguments,
+                alert.appearance,
+                modern,
+                attach,
+                utf8,
+            )
+            .output()
+        },
         |output| output.status.code(),
     );
     match output {
@@ -362,9 +397,9 @@ pub(crate) fn password(request: &PasswordRequest, parent: Option<&str>) -> Passw
     let output = run(
         parent,
         modern,
-        |attach| {
+        |attach, utf8| {
             alert_process::secret_output(
-                &mut command(&arguments, request.appearance, modern, attach),
+                &mut command(&arguments, request.appearance, modern, attach, utf8),
                 request.close_requested.as_deref(),
                 Withdraw::Kill,
             )
@@ -386,7 +421,55 @@ pub fn presenter() -> NativeAlertPresenter {
 
 #[cfg(test)]
 mod attach_tests {
-    use super::attach;
+    use super::{attach, run};
+
+    /// The runs zenity gets when each run exits with the next of `codes`:
+    /// (attached, in C.UTF-8).
+    fn runs(parent: Option<&str>, codes: &[i32]) -> (Vec<(bool, bool)>, i32) {
+        let mut tried = Vec::new();
+        let mut codes = codes.iter().copied();
+        let code = run(
+            parent,
+            false,
+            |attach, utf8| {
+                tried.push((!attach.is_empty(), utf8));
+                Ok(codes.next().expect("no more runs"))
+            },
+            |code| Some(*code),
+        )
+        .unwrap();
+        (tried, code)
+    }
+
+    /// A refused run is tried again without the window, and only then in
+    /// C.UTF-8; one that zenity answered, or that failed otherwise, is not
+    /// (#238).
+    #[test]
+    fn a_refused_run_is_tried_unattached_then_in_utf8() {
+        let window = Some("x11:1a00007");
+        assert_eq!(runs(window, &[0]), (vec![(true, false)], 0));
+        assert_eq!(runs(window, &[1]), (vec![(true, false)], 1));
+        // A build without --attach keeps the user's locale.
+        assert_eq!(
+            runs(window, &[255, 0]),
+            (vec![(true, false), (false, false)], 0)
+        );
+        assert_eq!(
+            runs(window, &[255, 255, 1]),
+            (vec![(true, false), (false, false), (true, true)], 1)
+        );
+        assert_eq!(
+            runs(window, &[255, 255, 255, 255]),
+            (
+                vec![(true, false), (false, false), (true, true), (false, true)],
+                255
+            )
+        );
+        assert_eq!(
+            runs(None, &[255, 255]),
+            (vec![(false, false), (false, true)], 255)
+        );
+    }
 
     #[test]
     fn only_zenity_3_attaches_and_only_to_an_x11_window() {
@@ -494,6 +577,7 @@ mod tests {
             close_requested: None,
             loses_data: false,
             destructive: None,
+            document_close: false,
             kind: crate::AlertKind::Error,
             dismiss: crate::Dismiss::Ok,
             appearance: Appearance::System,
@@ -503,6 +587,29 @@ mod tests {
             "--extra-button=_OK".to_owned(),
             "--extra-button=_Select Damaged Entries".to_owned(),
         ]));
+        assert!(
+            invocation
+                .arguments
+                .contains(&"--text=2 other entries are intact.".to_owned())
+        );
+        // Without a Details control, the technical text follows (#504).
+        let detailed = crate::NativeAlert {
+            details: Some("Guide.txt: the CRC32 does not match".into()),
+            ..alert
+        };
+        for modern in [true, false] {
+            let text = super::invocation(&detailed, modern)
+                .arguments
+                .into_iter()
+                .find(|argument| argument.starts_with("--text="))
+                .unwrap();
+            assert!(
+                text.ends_with(
+                    "2 other entries are intact.\n\nDetails: Guide.txt: the CRC32 does not match"
+                ),
+                "{text}"
+            );
+        }
         assert_eq!(
             answer(&output(1, "_OK\n"), &invocation.labels),
             NativeAlertAnswer::Cancel

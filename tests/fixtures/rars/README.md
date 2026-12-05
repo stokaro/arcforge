@@ -8,7 +8,9 @@ that ArcForge's `Cargo.toml` pins (see
 layout is the same, so a path here names the same file there, where its
 `LICENSES.md` and README files describe how each was made.
 
-The encrypted archives use the password `password`.
+The encrypted archives use the password `password`, except
+`rar15_40/encrypted/rar4_mixed_visible_names_password.rar`, whose password is
+`known-pass`.
 
 ## Licenses
 
@@ -24,7 +26,9 @@ projects' test suites:
 | `rar50/wild/hardlink.rar` | [libarchive](https://github.com/libarchive/libarchive) `libarchive/test/test_read_format_rar5_hardlink.rar.uu`, uudecoded | BSD-2-Clause |
 | `rar50/wild/symlink.rar` | libarchive `libarchive/test/test_read_format_rar5_symlink.rar.uu`, uudecoded | BSD-2-Clause |
 | `rar50/wild/libarchive_multiple_files_solid.rar` | libarchive `libarchive/test/test_read_format_rar5_multiple_files_solid.rar.uu`, uudecoded | BSD-2-Clause |
+| `rar15_40/encrypted/per_file_rar4_libarchive_mixed.rar` | libarchive `libarchive/test/test_read_format_rar4_encrypted.rar.uu`, uudecoded | BSD-2-Clause |
 | `rar15_40/rar202/comment_nopsw.rar` | [rarfile](https://github.com/markokr/rarfile) `test/files/rar202-comment-nopsw.rar` | ISC |
+| `rar15_40/rar202/comment_psw.rar` | rarfile `test/files/rar202-comment-psw.rar` | ISC |
 | `rar50/wild/rarfile_hlink.rar` | rarfile `test/files/rar5-hlink.rar` | ISC |
 
 ### libarchive (BSD-2-Clause)

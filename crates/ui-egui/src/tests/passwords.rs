@@ -814,3 +814,187 @@ mod remembered {
         assert!(!toolbar.can_forget_all_passwords);
     }
 }
+
+/// Open the RAR 4 sample whose file is encrypted behind readable headers,
+/// with its one file renamed.
+fn renamed_rar4(context: &egui::Context, workspace: &mut ArchiveWorkspace) -> Fixture {
+    let fixture = rar_copy("rar15_40/encrypted/rar4_password.rar", "old.rar");
+    workspace.open(fixture.path.clone(), context);
+    settle(workspace, context);
+    workspace.edit(
+        crate::edits::EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "renamed.txt".into(),
+        },
+        context,
+    );
+    settle(workspace, context);
+    assert!(workspace.has_staged_edits(), "{:?}", workspace.error);
+    fixture
+}
+
+/// A save writes encrypted files again with the session's password, so it
+/// asks for one first. A RAR 4 file shows a wrong password only once it is
+/// decoded, which the save does before it writes anything; it then asks
+/// again and saves with the right one (#507).
+#[test]
+fn a_save_asks_for_the_password_again_after_a_wrong_one_and_then_saves() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = prompt_answers(&mut workspace, &[Some(SENTINEL), Some("password")]);
+    let fixture = renamed_rar4(&context, &mut workspace);
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "readable headers open as they are"
+    );
+    let original = fs::read(&fixture.path).unwrap();
+    let output = fixture.directory.join("saved.rar");
+    workspace.start_save(SaveDestination::NewFile(output.clone()), &context);
+    settle(&mut workspace, &context);
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(
+        asked[1].detail,
+        Retry::Wrong(PasswordEvidence::Checksum).text()
+    );
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    let saved = arcforge_core::archive::open_archive_with_password(
+        &output,
+        &arcforge_core::archive::FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &arcforge_core::archive::CancellationToken::new(),
+        Some(&arcforge_core::archive::ArchivePassword::new("password".into()).unwrap()),
+    )
+    .unwrap();
+    assert!(
+        saved
+            .entries
+            .iter()
+            .any(|entry| entry.name.display == "renamed.txt" && entry.encrypted)
+    );
+    assert_no_sentinel(&workspace, &asked);
+}
+
+/// A RAR 5 archive whose files are plain and whose comment is encrypted
+/// with `edit-sentinel-507-Пароль`, as rars wrote it for the core tests.
+fn encrypted_comment_rar() -> Fixture {
+    let mut fixture = Fixture::new(b"unused.txt");
+    fs::remove_file(&fixture.path).unwrap();
+    fixture.path = fixture.directory.join("comment.rar");
+    let hex: String = include_str!("../../../../tests/fixtures/rar-encrypted-comment.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    fs::write(&fixture.path, bytes).unwrap();
+    fixture
+}
+
+/// Only the comment is encrypted, so no file's check value refuses a wrong
+/// password when it is typed. The save refuses it when it reads the
+/// comment, naming no entry, and then asks again and saves (#507).
+#[test]
+fn a_save_asks_again_when_the_encrypted_comment_refuses_the_password() {
+    const PASSWORD: &str = "edit-sentinel-507-Пароль";
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = prompt_answers(&mut workspace, &[Some(SENTINEL), Some(PASSWORD)]);
+    let fixture = encrypted_comment_rar();
+    workspace.open(fixture.path.clone(), &context);
+    settle(&mut workspace, &context);
+    workspace.edit(
+        crate::edits::EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "renamed.txt".into(),
+        },
+        &context,
+    );
+    settle(&mut workspace, &context);
+    assert!(workspace.has_staged_edits(), "{:?}", workspace.error);
+    let original = fs::read(&fixture.path).unwrap();
+    let output = fixture.directory.join("saved.rar");
+    workspace.start_save(SaveDestination::NewFile(output.clone()), &context);
+    settle(&mut workspace, &context);
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(asked[0].detail.starts_with("Its comment is encrypted"));
+    assert_eq!(
+        asked[1].detail,
+        Retry::Wrong(PasswordEvidence::Checksum).text()
+    );
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    let saved = arcforge_core::archive::open_archive_with_password(
+        &output,
+        &arcforge_core::archive::FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &arcforge_core::archive::CancellationToken::new(),
+        Some(&arcforge_core::archive::ArchivePassword::new(PASSWORD.into()).unwrap()),
+    )
+    .unwrap();
+    assert_eq!(saved.entries[0].name.display, "renamed.txt");
+    assert_no_sentinel(&workspace, &asked);
+}
+
+#[test]
+fn a_canceled_password_prompt_saves_nothing_and_keeps_the_edits() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = prompt_answers(&mut workspace, &[None]);
+    let fixture = renamed_rar4(&context, &mut workspace);
+    let original = fs::read(&fixture.path).unwrap();
+    workspace.start_save(SaveDestination::ReplaceSource, &context);
+    settle(&mut workspace, &context);
+
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert!(workspace.has_staged_edits());
+    assert!(workspace.saving.is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(
+        fs::read_dir(&fixture.directory).unwrap().count(),
+        1,
+        "nothing but the archive"
+    );
+}
+
+/// Save in the close alert waits for the password a save asks for, then
+/// saves and closes.
+#[test]
+fn closing_with_save_waits_for_the_password_then_saves_and_closes() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = prompt_answers(&mut workspace, &[Some("password")]);
+    let fixture = renamed_rar4(&context, &mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    workspace.answer_transition(Decision::Save, &context);
+    assert!(workspace.password_pending());
+    workspace.resume_transition(&context);
+    assert!(workspace.transition.is_some(), "{}", workspace.status);
+    for _ in 0..16 {
+        if workspace.document.is_none() {
+            break;
+        }
+        workspace.service_native_picker(&NoNativeParent, &context);
+        finish_job(&mut workspace);
+        workspace.resume_transition(&context);
+    }
+    assert!(workspace.document.is_none(), "{}", workspace.status);
+    assert!(workspace.transition.is_none());
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    let saved = arcforge_core::archive::open_archive_with_password(
+        &fixture.path,
+        &arcforge_core::archive::FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &arcforge_core::archive::CancellationToken::new(),
+        Some(&arcforge_core::archive::ArchivePassword::new("password".into()).unwrap()),
+    )
+    .unwrap();
+    assert_eq!(saved.entries[0].name.display, "renamed.txt");
+}

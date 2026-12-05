@@ -232,6 +232,8 @@ fn a_changed_decrypted_copy_is_asked_about_and_kept_where_the_user_chooses() {
         assert_eq!(alert.actions[0].label, "Keep…");
         assert_eq!(alert.actions[1].label, "Delete");
         assert_eq!(alert.destructive, Some(1));
+        // macOS draws Delete in red too (#503).
+        assert_eq!(alert.macos_destructive(), Some(1));
         assert_eq!(alert.dismiss, Dismiss::Cancel);
     }
     let requests = PANEL_REQUESTS.with(|requests| requests.borrow().clone());
@@ -463,6 +465,8 @@ fn recovery_offers_a_crashed_sessions_changed_copies_without_naming_decrypted_fi
         );
         assert!(!alert.detail.contains(&secret) && !alert.question.contains(&secret));
         assert_eq!(alert.actions[0].label, "Recover…");
+        // Discard deletes the copies, and macOS draws it in red (#503).
+        assert_eq!(alert.macos_destructive(), Some(1));
         assert_eq!(alert.actions[1].label, "Discard");
     }
     assert_eq!(workspace.status, "Recovered 2 files to “recovered”.");

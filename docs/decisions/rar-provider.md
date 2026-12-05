@@ -135,11 +135,18 @@ upstream writes the RAR 2.0 protect header and the RAR 2.9 to 4 recovery
 record again (afdc33e6), archives with one edit too; a RAR 1.5 record
 still turns editing off.
 
-Still refused, before anything is written: RAR 5 archives with encrypted
-headers and a quick-open record, and volume sets (#84). Packing an encrypted
-member again needs its password, so ArcForge turns editing off for encrypted
-archives until a save can use the password the session holds (#507; the
-prompt and the credential store are #49). It also turns editing off for locked
+Encrypted archives are saved with the password the session holds (the prompt
+and the credential store are #49): behind encrypted headers, with the
+quick-open record (#402), and with encrypted files behind readable headers,
+each with its own cipher, from RAR 1.5's to AES-256 (#507). RAR itself no
+longer writes the RAR 1.5 and 2.0 ciphers; rars codes such a file again with
+it, so a renamed file keeps the protection it had. The save asks for a missing
+password and checks the password against every encrypted file it keeps
+before it writes anything: by RAR 5's check value, which costs a key
+derivation per salt, or by decoding a RAR 1.5 to 4 file, which has no check
+value. A file under another password is named and refused, since rars writes
+an archive again with one password. Still refused, before anything is
+written: volume sets (#84). ArcForge also turns editing off for locked
 archives, for RAR 1.3 archives, which record no CRC32 to check the output
 against, and for solid archives with files packed with RAR 7 compression,
 which a save would pack again with output ArcForge has not verified yet. A
@@ -198,8 +205,8 @@ not offered, as rars writes neither.
 ### External `rar`: optional, versioned fallback
 
 When the user has official RAR installed, ArcForge may offer it for what
-rars refuses: editing archives with encrypted headers and quick-open data,
-editing volume sets, creating RAR 7 archives with dictionaries over 4 GiB,
+rars refuses: editing volume sets, editing archives whose files use more than
+one password, creating RAR 7 archives with dictionaries over 4 GiB,
 and recovery data for RAR 4 sets. It is never used silently. The capability
 report names the program's path and version, and the evaluation records the
 version it covers (RAR 7.23).

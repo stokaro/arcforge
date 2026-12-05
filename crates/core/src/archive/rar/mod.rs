@@ -23,6 +23,8 @@
 
 mod create;
 #[cfg(test)]
+mod encrypted_edit_tests;
+#[cfg(test)]
 mod header_encrypted_tests;
 #[cfg(test)]
 mod password_tests;
@@ -613,20 +615,8 @@ impl RarProvider {
         .and_then(filename_encoding);
         let mut warnings = Vec::new();
         let mut comment_read = CommentRead::Read;
-        let mut comment_options = ArchiveReadOptions::new()
-            .with_cancellation(&token)
-            .with_max_member_output_bytes(COMMENT_LIMIT)
-            .with_rar50_dictionary_size_limit(COMMENT_DICTIONARY_LIMIT);
-        comment_options.password = options.password;
-        let comment = match archive.comment_with_options(comment_options) {
-            // RAR's own comment editor ends the text with a NUL, which is
-            // not part of what the user wrote.
-            Ok(comment) => comment.map(|mut comment| {
-                while comment.last() == Some(&0) {
-                    comment.pop();
-                }
-                comment
-            }),
+        let comment = match read_comment(&archive, options.password, &token) {
+            Ok(comment) => comment,
             // An encrypted comment needs the password; the archive still
             // opens. A wrong password shows when an entry is read.
             Err(error) if is_password_error(&error) => {
@@ -761,6 +751,27 @@ impl RarProvider {
     }
 }
 
+/// The archive comment, read within the limits for a comment, without the
+/// NUL that RAR's own comment editor ends the text with: it is not part of
+/// what the user wrote.
+fn read_comment(
+    archive: &Archive,
+    password: Option<&[u8]>,
+    token: &ReadCancellation,
+) -> rars::Result<Option<Vec<u8>>> {
+    let mut options = ArchiveReadOptions::new()
+        .with_cancellation(token)
+        .with_max_member_output_bytes(COMMENT_LIMIT)
+        .with_rar50_dictionary_size_limit(COMMENT_DICTIONARY_LIMIT);
+    options.password = password;
+    Ok(archive.comment_with_options(options)?.map(|mut comment| {
+        while comment.last() == Some(&0) {
+            comment.pop();
+        }
+        comment
+    }))
+}
+
 /// Facts about the whole archive that Info shows.
 #[derive(Clone, Debug, Default)]
 struct ArchiveFacts {
@@ -772,6 +783,8 @@ struct ArchiveFacts {
     volume: bool,
     headers_encrypted: bool,
     encrypted_members: usize,
+    /// The comment's data is encrypted, or could not be read without the
+    /// password.
     comment_encrypted: bool,
 }
 
@@ -782,7 +795,8 @@ impl ArchiveFacts {
                 .iter()
                 .filter(|member| member.meta.is_encrypted)
                 .count(),
-            comment_encrypted: comment == CommentRead::Encrypted,
+            comment_encrypted: comment == CommentRead::Encrypted
+                || rewrite::comment_data_encrypted(archive),
             volume: archive.is_volume(),
             ..Self::default()
         };
