@@ -66,6 +66,20 @@ func press(_ virtualKey: CGKeyCode, flags: CGEventFlags = []) {
     pause(0.24)
 }
 
+func focusArchive(in frame: CGRect, pid: pid_t) throws {
+    let position = CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.70)
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type,
+                                  mouseCursorPosition: position, mouseButton: .left) else {
+            throw ProbeError(description: "Could not create the workspace focus click")
+        }
+        event.post(tap: .cghidEventTap)
+        pause(0.08)
+    }
+    try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                "The ArcForge window lost keyboard focus before Select All")
+}
+
 func windowFrame(for application: Process, size: CGSize, display: CGRect) throws -> (CGRect, CGWindowID, Bool) {
     let app = AXUIElementCreateApplication(application.processIdentifier)
     var value: CFTypeRef?
@@ -186,6 +200,7 @@ do {
     let compact = try overview(output.appendingPathComponent("02-compact-overview.png"), frame: frame)
     let ratio = compact[0].box.height / normal[0].box.height
     try require(ratio >= 1.48, "The compact heading did not grow after fourteen Zoom In commands (\(ratio))")
+    try focusArchive(in: frame, pid: application.processIdentifier)
     press(0, flags: .maskCommand)
     let selected = try waitForFrame(output.appendingPathComponent("03-compact-selected.png"), frame: frame) { labels in
         let inspector = labels.map(\.normalized)
