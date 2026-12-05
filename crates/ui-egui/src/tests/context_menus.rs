@@ -609,17 +609,31 @@ fn a_keyboard_menu_for_a_focused_column_header_keeps_the_file_selection() {
     workspace.set_native_context_menus(false);
     let none = egui::Modifiers::NONE;
     let sort = workspace.list_order.sort;
-    press(&mut workspace, 13, egui::Key::Menu, none);
-    assert!(workspace.drawn_menu.is_some());
-    press(&mut workspace, 14, egui::Key::Escape, none);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        13,
+        vec![egui::Event::PointerMoved(
+            header.left_bottom() + egui::vec2(80.0, 130.0),
+        )],
+    );
+    press(&mut workspace, 14, egui::Key::Menu, none);
+    native_workspace_frame(&context, &mut workspace, size, 15, vec![]);
+    assert_eq!(
+        workspace.drawn_menu.as_ref().expect("drawn menu").focus,
+        Some(0),
+        "the stationary pointer does not change the first keyboard target"
+    );
+    press(&mut workspace, 16, egui::Key::Escape, none);
     assert!(workspace.drawn_menu.is_none());
     assert_eq!(
         context.memory(|memory| memory.focused()),
         Some(header_focus)
     );
-    press(&mut workspace, 15, egui::Key::Menu, none);
-    press(&mut workspace, 16, egui::Key::ArrowUp, none);
-    press(&mut workspace, 17, egui::Key::Enter, none);
+    press(&mut workspace, 17, egui::Key::Menu, none);
+    press(&mut workspace, 18, egui::Key::ArrowUp, none);
+    press(&mut workspace, 19, egui::Key::Enter, none);
     assert!(workspace.drawn_menu.is_none());
     assert_eq!(workspace.column_mask, packed ^ Column::Method.bit());
     assert_eq!(

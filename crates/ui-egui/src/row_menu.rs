@@ -893,6 +893,8 @@ impl ArchiveWorkspace {
         if let Some(pending) = self.opened_menu() {
             pending.focus = first;
             pending.return_focus = return_focus;
+            pending.pointer_focus = false;
+            pending.reveal_focus = first.is_some();
         }
     }
 
