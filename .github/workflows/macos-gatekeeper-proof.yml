@@ -1,0 +1,102 @@
+name: Verify notarized macOS delivery
+
+on:
+  push:
+    branches: [ci/macos-gatekeeper-proof-20261205]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  gatekeeper:
+    if: github.repository == 'stokaro/arcforge'
+    name: Gatekeeper ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test assessment failure handling
+        run: python3 -B -m unittest discover -s scripts -p test_verify_macos_gatekeeper_delivery.py -v
+      - name: Verify the pinned source run, native checks and artifacts
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os, pathlib, sys, urllib.request
+          sys.path.insert(0, 'scripts')
+          import verify_macos_gatekeeper_delivery as proof
+          pin = proof.PINS[os.environ['TARGET']]
+          def get(path):
+              request = urllib.request.Request('https://api.github.com/repos/stokaro/arcforge/' + path,
+                  headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'})
+              with urllib.request.urlopen(request, timeout=60) as response:
+                  return json.load(response)
+          run = get('actions/runs/' + str(proof.SOURCE_RUN))
+          assert run['repository']['full_name'] == run['head_repository']['full_name'] == 'stokaro/arcforge'
+          assert run['head_sha'] == proof.SOURCE_COMMIT and run['head_branch'] == 'main'
+          assert run['event'] == 'workflow_dispatch' and run['path'] == '.github/workflows/ci.yml'
+          job = get('actions/jobs/' + str(pin['job']))
+          assert job['run_id'] == proof.SOURCE_RUN and job['head_sha'] == proof.SOURCE_COMMIT
+          for number in (16, 18, 20):
+              step = next(step for step in job['steps'] if step['number'] == number)
+              assert step['status'] == 'completed' and step['conclusion'] == 'success'
+          output = pathlib.Path(os.environ['RUNNER_TEMP']) / 'gatekeeper-proof'
+          output.mkdir()
+          proof.write_json(output / 'source-run.json', run)
+          proof.write_json(output / 'source-job.json', job)
+          for key, name in [('artifact', 'arcforge-'), ('notary_artifact', 'notarization-')]:
+              artifact = get('actions/artifacts/' + str(pin[key]))
+              assert artifact['name'] == name + os.environ['TARGET'] and artifact['expired'] is False
+              assert artifact['workflow_run']['id'] == proof.SOURCE_RUN
+              assert artifact['workflow_run']['head_sha'] == proof.SOURCE_COMMIT
+              assert artifact['digest'] == 'sha256:' + pin[key + '_sha256']
+              proof.write_json(output / (key + '.json'), artifact)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as result:
+              result.write('artifact=' + str(pin['artifact']) + '\n')
+              result.write('notary_artifact=' + str(pin['notary_artifact']) + '\n')
+          PY
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.source.outputs.artifact }}
+          run-id: 47511941461
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/trusted-source
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.source.outputs.notary_artifact }}
+          run-id: 47511941461
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/trusted-notary
+          merge-multiple: true
+      - name: Assess the unchanged delivered ZIP on the native Mac
+        run: >-
+          python3 -B scripts/verify_macos_gatekeeper_delivery.py
+          --target "$TARGET"
+          --source "$RUNNER_TEMP/trusted-source"
+          --notary "$RUNNER_TEMP/trusted-notary"
+          --output "$RUNNER_TEMP/gatekeeper-proof"
+      - name: Retain complete command output and verification status
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gatekeeper-proof-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/gatekeeper-proof/*.json
+            ${{ runner.temp }}/gatekeeper-proof/*.txt
+          if-no-files-found: warn
+          retention-days: 30

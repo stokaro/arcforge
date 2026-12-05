@@ -150,6 +150,19 @@ independent signature. The release asset count remains 18 because the signing
 report is inside each macOS ZIP. Apple submission responses and logs are
 separate workflow artifacts named `notarization-{target}`.
 
+### Additional verification of the December 5 test delivery
+
+The temporary `ci/macos-gatekeeper-proof-20261205` branch assesses the unchanged
+macOS archives from CI run `47511941461`, source `cb047c9fc305a76413acf62bd267f54b44b78fef`.
+It pins both artifact IDs, ZIP hashes and Accepted submission IDs, then uses
+fresh native runners to require enabled Gatekeeper, successful
+`syspolicy_check distribution`, a `Notarized Developer ID` assessment source,
+valid signatures and stapled ticket, and the standalone CLI's `notarized`
+code requirement. Its evidence retains every command's output and exit status,
+including failure, bound to the exact original ZIP hash. It has no signing
+credentials and performs no build, signing or notarization submission. This is
+command assessment evidence; it does not claim a quarantined GUI launch.
+
 ### Test without creating a release
 
 Run the existing **CI** workflow manually on the intended branch:
