@@ -15,7 +15,24 @@ the first two volumes. The TAR goes to a new, empty test destination.
 | 99, AppleDouble report | The completed extraction reports three files. On macOS, four members supply metadata and one is left out. On Windows and Linux all five are left out. The driver checks each file's contents, the absence of extra output files, and the source inputs. |
 
 The expected files are documented under [Native GUI capture](../../docs/native-captures.md).
-Scenes 95 and 99 capture the application client area. Scenes 96–98 capture
-native dialogs. The macOS, Windows, and Linux PNGs and their source
-revision, OS details, scale, and dimensions are pending a complete native
-capture run.
+## macOS 26 ARM64
+
+The hosted replay ran on macOS 26.7.2 (25G332) with the pinned Rust 1.100.1
+toolchain. The build used clean source
+\`e1cc5096ab4557ae5ce87fa7b75706ad6e6e088d\`, light appearance, 1× app zoom,
+and 1× display scale. The originals match the hashes in the
+[capture manifest](https://github.com/stokaro/arcforge/actions/runs/47556961846/artifacts/15948890211).
+
+| Capture | Size | What to verify |
+| --- | --- | --- |
+| [01 Split ZIP Info](aarch64-apple-darwin/01-split-zip-info.png) | 1280 × 800 | Native window and toolbar. The outline shows Field Notes. Info identifies the three volumes and marks Save copy unavailable. The Volume files row ends in an ellipsis and the read-only explanation appears twice. |
+| [02 Missing volume](aarch64-apple-darwin/02-missing-volume.png) | 1280 × 800 | AppKit sheet over the empty workspace. The message names Field.z02 and the Choose File action is the default. |
+| [03 Damaged set](aarch64-apple-darwin/03-damaged-set.png) | 1280 × 800 | AppKit sheet over the empty workspace. The message explains the swapped volumes and offers Show in Finder and Cancel. |
+| [04 AppleDouble review](aarch64-apple-darwin/04-appledouble-review.png) | 492 × 647 | The sheet region shows all four metadata rows and identifies the existing destination as keeping its metadata. |
+| [05 AppleDouble report](aarch64-apple-darwin/05-appledouble-report.png) | 1280 × 800 | Native window with the extraction report visible. It counts four modification times and four permission settings restored, and three payload files. |
+
+## Windows and Linux
+
+The original Windows and Linux screenshots for these five scenes are pending
+an integrated native run. Their report checks expect four restored times on
+both platforms and four restored permissions on Linux.
