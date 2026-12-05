@@ -7,7 +7,7 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $settings = Join-Path $Output 'settings'
 New-Item -ItemType Directory -Force $settings | Out-Null
-Set-Content (Join-Path $settings 'settings.json') '{"appearance":"light","favorites_visible":false,"window":{"width":1040,"height":680}}'
+Set-Content (Join-Path $settings 'settings.json') '{"appearance":"light","favorites_visible":false,"window":{"width":880,"height":600}}'
 $env:ARCFORGE_PORTABLE_HOME = $settings
 $before = (Get-FileHash $Fixture).Hash
 $app = Start-Process $Application -ArgumentList ('"' + $Fixture + '"') -PassThru
@@ -31,6 +31,11 @@ function Desktop-Keys([string]$keys) {
     [Windows.Forms.SendKeys]::SendWait($keys)
     Start-Sleep -Milliseconds 90
 }
+function Save-Workspace([string]$file) {
+    & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File "$PSScriptRoot/capture_windows_workspace.ps1" `
+        -AppProcessId $app.Id -Title $title -IntegratedTitleBar -Output (Join-Path $Output $file)
+    if ($LASTEXITCODE -ne 0) { throw "Could not capture $file" }
+}
 try {
     $window = Wait-For 'archive window' {
         $app.Refresh()
@@ -41,8 +46,7 @@ try {
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
     $null = Wait-For 'Guide.txt' { Query-Name $root 'Guide.txt' }
     if (Query-Name $root 'Search Files') { throw 'Files is expected to start hidden' }
-    & "$PSScriptRoot/capture_windows_workspace.ps1" -AppProcessId $app.Id -Title $title `
-        -IntegratedTitleBar -Output (Join-Path $Output '01-hidden.png')
+    Save-Workspace '01-hidden.png'
 
     Desktop-Keys '^f'
     Desktop-Keys 'g'
@@ -57,8 +61,7 @@ try {
     if ((-not (Query-Name $root 'Guide.txt')) -or (Query-Name $root 'Notes.txt')) {
         throw 'The archive filter changed.'
     }
-    & "$PSScriptRoot/capture_windows_workspace.ps1" -AppProcessId $app.Id -Title $title `
-        -IntegratedTitleBar -Output (Join-Path $Output '02-focused.png')
+    Save-Workspace '02-focused.png'
     if ((Get-FileHash $Fixture).Hash -ne $before) { throw 'Fixture changed.' }
     @{
         status = 'passed'

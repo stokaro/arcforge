@@ -26,16 +26,16 @@ jobs:
     timeout-minutes: 30
     env:
       TARGET: ${{ matrix.target }}
+      ARCFORGE_PROBE_SOURCE: 3a00241174b9c488c96c650133480cf136622504
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Record clean product source
         shell: bash
         run: |
-          git diff --exit-code HEAD^ HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor
-          echo "ARCFORGE_PROBE_SOURCE=$(git rev-parse HEAD^)" >> "$GITHUB_ENV"
+          git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor
           echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
       - name: Install GNOME and native build prerequisites
         if: matrix.system == 'gnome'

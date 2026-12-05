@@ -58,8 +58,11 @@ def capture(name):
 with (out / "app.log").open("w") as log:
     app = subprocess.Popen([application, fixture], env=env, stdout=log, stderr=log)
     try:
-        root = wait("ArcForge Wayland accessibility", lambda: search(desktop, "ArcForge"))
-        wait("Guide.txt", lambda: search(root, "Guide.txt"))
+        root = wait("Guide.txt in the ArcForge archive table", lambda: next(
+            (application for application in desktop if search(application, "Guide.txt")),
+            None,
+        ))
+        assert search(root, "Notes.txt")
         assert search(root, "Search Files") is None
         capture("01-hidden.png")
         keys("ctrl+f")
