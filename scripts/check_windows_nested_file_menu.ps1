@@ -342,7 +342,7 @@ $report = [ordered]@{
     appearance = $theme; stage = 'launch'; steps = [ordered]@{}
 }
 
-function Wait-For([string]$Name, [scriptblock]$Probe) {
+function Wait-For([string]$Description, [scriptblock]$Probe) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 15) {
         try {
@@ -351,7 +351,7 @@ function Wait-For([string]$Name, [scriptblock]$Probe) {
         } catch [System.Windows.Automation.ElementNotAvailableException] { }
         Start-Sleep -Milliseconds 100
     }
-    throw "Timed out waiting for $Name."
+    throw "Timed out waiting for $Description."
 }
 
 function Find-Control([IntPtr]$Window, [string]$Name) {
@@ -362,9 +362,9 @@ function Find-Control([IntPtr]$Window, [string]$Name) {
 }
 
 function Wait-Archive([string]$Archive) {
-    $name = [IO.Path]::GetFileName($Archive)
-    Wait-For "$name loaded and focused" {
-        $handle = [ArchiveMenuDesktop]::Find($process.Id, $name)
+    $archiveTitle = [IO.Path]::GetFileName($Archive)
+    Wait-For "$archiveTitle loaded and focused" {
+        $handle = [ArchiveMenuDesktop]::Find($process.Id, $archiveTitle)
         if ($handle -eq [IntPtr]::Zero) { return }
         if ($report.stage -eq 'launch' -and [ArchiveMenuDesktop]::GetForegroundWindow() -ne $handle) {
             $null = [ArchiveMenuDesktop]::SetForegroundWindow($handle)
