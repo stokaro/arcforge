@@ -24,6 +24,7 @@ import uuid
 
 TEAM_ID = "G663WAP3L2"
 REPORT = "MACOS-SIGNING.json"
+TEST_REPORT = "MACOS-SIGNED-TEST.json"
 APP = "ArcForge.app"
 SIGNATURE_FILES = (
     f"{APP}/Contents/_CodeSignature/CodeResources",
@@ -133,19 +134,21 @@ def verify(staging):
     print(f"Verified Developer ID signatures and stapled ticket: {report['submission_id']}")
 
 
-def credentials():
-    missing = [key for key in SECRETS if not os.environ.get(key)]
+def credentials(*, test_only=False):
+    required = SECRETS[:4] if test_only else SECRETS
+    missing = [key for key in required if not os.environ.get(key)]
     if missing:
         raise ValueError("Missing signing secrets: " + ", ".join(missing))
-    values = {key: os.environ[key] for key in SECRETS}
+    values = {key: os.environ[key] for key in required}
     if values["APPLE_TEAM_ID"] != TEAM_ID:
         raise ValueError(f"APPLE_TEAM_ID must be the V-Media team {TEAM_ID}")
     return values
 
 
-def sign(staging, diagnostics):
+def sign(staging, diagnostics, *, test_only=False):
     (staging / REPORT).unlink(missing_ok=True)
-    values = credentials()
+    (staging / TEST_REPORT).unlink(missing_ok=True)
+    values = credentials(test_only=test_only)
     build = json.loads((staging / "BUILD-INFO.json").read_text())
     if build.get("source_dirty") is not False:
         raise ValueError("refusing to sign a dirty source snapshot")
@@ -189,6 +192,28 @@ def sign(staging, diagnostics):
         command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
         for relative in PAYLOADS:
             verify_identity(staging / relative)
+        if test_only:
+            for relative in PAYLOADS:
+                command("codesign", "--verify", "--strict", "--verbose=2", staging / relative)
+            (staging / TEST_REPORT).write_text(json.dumps({
+                "schema_version": 1,
+                "kind": "developer-id-signed-test",
+                "build": build,
+                "team_id": TEAM_ID,
+                "notarization_status": "not_requested",
+                "stapled": False,
+                "gatekeeper_assessed": False,
+                "release_ready": False,
+                "sha256": {name: sha256(staging / name) for name in (*PAYLOADS, SIGNATURE_FILES[0])},
+            }, indent=2) + "\n")
+            (staging / "DEVELOPMENT-BUNDLE.txt").write_text(
+                "ArcForge Developer ID signed test build.\n"
+                "The application and CLI have verified hardened-runtime signatures and secure timestamps.\n"
+                "Notarization was not requested. No stapled ticket or Gatekeeper acceptance is claimed.\n"
+                "This test archive is not a verified release bundle.\n"
+            )
+            print("Developer ID test signing passed. No notarization was requested.")
+            return
         submission = work / "submission.zip"
         command("ditto", "-c", "-k", "--keepParent", staging, submission)
         # Apple's key loader requires a regular file. Restrict its lifetime to
@@ -241,6 +266,7 @@ def sign(staging, diagnostics):
         verify(staging)
     except BaseException:
         (staging / REPORT).unlink(missing_ok=True)
+        (staging / TEST_REPORT).unlink(missing_ok=True)
         raise
     finally:
         try:
@@ -295,7 +321,7 @@ def smoke(directory, diagnostics):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("sign", "verify", "smoke"))
+    parser.add_argument("operation", choices=("sign", "sign-test", "verify", "smoke"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--diagnostics", type=Path)
     args = parser.parse_args()
@@ -310,8 +336,8 @@ def main():
             verify(directory)
         else:
             diagnostics = args.diagnostics or Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "arcforge-notarization"
-            if args.operation == "sign":
-                sign(directory, diagnostics)
+            if args.operation in ("sign", "sign-test"):
+                sign(directory, diagnostics, test_only=args.operation == "sign-test")
             else:
                 directory.mkdir(parents=True, exist_ok=True)
                 smoke(directory, diagnostics)

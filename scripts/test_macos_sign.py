@@ -160,6 +160,31 @@ class SigningTests(unittest.TestCase):
                 macos_sign.sign(self.staging, self.diagnostics)
         run.assert_not_called()
 
+    def test_explicit_test_signing_needs_only_certificate_secrets_and_never_uses_notary(self):
+        for name in ("APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER_ID"):
+            os.environ.pop(name)
+        with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+            macos_sign.sign(self.staging, self.diagnostics, test_only=True)
+        report = json.loads((self.staging / macos_sign.TEST_REPORT).read_text())
+        self.assertEqual(report["build"], self.build)
+        self.assertEqual(report["notarization_status"], "not_requested")
+        self.assertFalse(report["release_ready"])
+        self.assertFalse(report["stapled"])
+        self.assertFalse(report["gatekeeper_assessed"])
+        self.assertEqual(self.notary_operations, [])
+        self.assertFalse(any(args[0] == "spctl" or args[:2] == ["xcrun", "stapler"] for args in self.commands))
+        self.assertFalse((self.staging / macos_sign.REPORT).exists())
+        for name, digest in report["sha256"].items():
+            self.assertEqual(macos_sign.sha256(self.staging / name), digest)
+        self.assert_credentials_removed()
+
+    def test_normal_signing_still_requires_notarization_credentials(self):
+        os.environ.pop("APPLE_API_KEY")
+        with patch.object(subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "APPLE_API_KEY"):
+                macos_sign.sign(self.staging, self.diagnostics)
+        run.assert_not_called()
+
     def test_wait_timeout_retains_pending_submission_without_stapling_or_success_evidence(self):
         pending = {"id": SUBMISSION_ID, "status": "In Progress"}
         diagnostic = "Timed out waiting for notarization."

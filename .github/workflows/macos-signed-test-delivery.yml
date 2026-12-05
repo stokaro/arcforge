@@ -1,0 +1,125 @@
+name: Signed macOS test delivery
+
+on:
+  push:
+    branches: [ci/macos-signed-test-delivery-20261205]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  signed-test:
+    if: github.repository == 'stokaro/arcforge'
+    name: Signed test ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
+      SOURCE_RUN: '47510035722'
+      SOURCE_COMMIT: c1b7581473b16b6b37f13cac6a9d9ab2a3ef1741
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check signing-only isolation tests
+        run: python3 -B -m unittest discover -s scripts -p test_macos_sign.py -v
+      - name: Verify the trusted source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          url = 'https://api.github.com/repos/stokaro/arcforge/actions/runs/' + os.environ['SOURCE_RUN']
+          request = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'})
+          with urllib.request.urlopen(request) as response:
+              run = json.load(response)
+          assert run['repository']['full_name'] == 'stokaro/arcforge'
+          assert run['head_sha'] == os.environ['SOURCE_COMMIT']
+          assert run['event'] == 'push' and run['head_branch'] == 'main'
+          assert run['status'] == 'completed' and run['conclusion'] == 'success'
+          PY
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arcforge-${{ matrix.target }}
+          run-id: 47510035722
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/trusted-source
+      - name: Verify source archive checksum and build provenance
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, stat, subprocess, zipfile
+          source = pathlib.Path(os.environ['RUNNER_TEMP']) / 'trusted-source'
+          archives = list(source.glob('*.zip'))
+          assert len(archives) == 1, 'Expected one native product archive'
+          archive = archives[0]
+          assert archive.name.startswith('arcforge-') and archive.name.endswith('-' + os.environ['TARGET'] + '.zip')
+          expected = archive.with_name(archive.name + '.sha256').read_text().split()
+          assert expected == [hashlib.sha256(archive.read_bytes()).hexdigest(), archive.name]
+          with zipfile.ZipFile(archive) as package:
+              for member in package.infolist():
+                  path = pathlib.PurePosixPath(member.filename)
+                  assert not path.is_absolute() and '..' not in path.parts and '\\' not in member.filename
+                  assert path.parts[0] == archive.stem and len(path.parts) >= 2
+                  assert stat.S_IFMT(member.external_attr >> 16) in (0, stat.S_IFREG)
+              build = json.loads(package.read(archive.stem + '/BUILD-INFO.json'))
+              assert build['source_commit'] == os.environ['SOURCE_COMMIT'] and build['source_dirty'] is False
+              assert build['target'] == os.environ['TARGET']
+              assert json.loads(package.read(archive.stem + '/ArcForge.app/Contents/Resources/BUILD-INFO.json')) == build
+          unpacked = pathlib.Path(os.environ['RUNNER_TEMP']) / 'test-input'
+          subprocess.run(['ditto', '-x', '-k', str(archive), str(unpacked)], check=True)
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write('SIGNING_STAGE=' + str(unpacked / archive.stem) + '\n')
+          PY
+      - name: Sign the real application and CLI without requesting notarization
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: python3 -B scripts/macos_sign.py sign-test "$SIGNING_STAGE" --diagnostics "$RUNNER_TEMP/signed-test-diagnostics"
+      - name: Package signed bytes and verify signatures after extraction
+        run: |
+          python3 -B - <<'PY'
+          import json, os, pathlib, sys
+          sys.path.insert(0, 'scripts')
+          import macos_sign as signing
+          staging = pathlib.Path(os.environ['SIGNING_STAGE'])
+          output = pathlib.Path(os.environ['RUNNER_TEMP']) / 'signed-test-output'
+          output.mkdir()
+          archive = output / ('arcforge-signed-test-' + os.environ['TARGET'] + '.zip')
+          signing.command('ditto', '-c', '-k', '--keepParent', staging, archive)
+          extracted = pathlib.Path(os.environ['RUNNER_TEMP']) / 'signed-test-extracted'
+          signing.command('ditto', '-x', '-k', archive, extracted)
+          restored = extracted / staging.name
+          report = json.loads((restored / signing.TEST_REPORT).read_text())
+          assert report['notarization_status'] == 'not_requested' and report['release_ready'] is False
+          assert report['build']['source_commit'] == os.environ['SOURCE_COMMIT']
+          assert not (restored / signing.REPORT).exists()
+          for name, digest in report['sha256'].items():
+              assert signing.sha256(restored / name) == digest, name
+          signing.command('codesign', '--verify', '--deep', '--strict', '--verbose=2', restored / signing.APP)
+          for name in signing.PAYLOADS:
+              signing.command('codesign', '--verify', '--strict', '--verbose=2', restored / name)
+              signing.verify_identity(restored / name)
+              signing.command(restored / name, '--version')
+          archive_hash = signing.sha256(archive)
+          archive.with_name(archive.name + '.sha256').write_text(archive_hash + '  ' + archive.name + '\n')
+          report.update({'source_run': int(os.environ['SOURCE_RUN']), 'archive_sha256': archive_hash, 'signatures_verified_after_extraction': True, 'version_commands_passed': True})
+          (output / 'SIGNATURE-VERIFICATION.json').write_text(json.dumps(report, indent=2) + '\n')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-test-${{ matrix.target }}
+          path: ${{ runner.temp }}/signed-test-output/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

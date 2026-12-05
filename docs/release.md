@@ -170,6 +170,28 @@ Apple submission remains a failed run: its ID and status are retained for
 diagnosis, and no success is claimed for `In Progress`. A wait timeout can leave
 Apple still processing the submission; it does not establish a rejection.
 
+### Explicit signing-only test delivery
+
+`python3 -B scripts/macos_sign.py sign-test PACKAGE_DIRECTORY` uses only the
+four certificate/team secrets to apply and verify the same Developer ID,
+Hardened Runtime and timestamp signatures. It returns before importing an API
+key or calling `notarytool`. It writes `MACOS-SIGNED-TEST.json`, explicitly
+recording `notarization_status: not_requested`, `release_ready: false`, no
+stapled ticket and no Gatekeeper assessment. This report never substitutes for
+the release-only `MACOS-SIGNING.json`.
+
+The temporary `macos-signed-test-delivery.yml` workflow runs only on the
+`ci/macos-signed-test-delivery-20261205` branch. It signs the real Intel and
+Apple Silicon product archives from successful main CI run `47510035722`,
+source commit `c1b7581473b16b6b37f13cac6a9d9ab2a3ef1741`. Before signing, it
+checks the run, archive checksum and embedded clean-source metadata. The
+complete application, CLI, documentation and license notices are retained.
+It then extracts the signed ZIP, verifies each signature and payload hash,
+and runs the version commands. The resulting `signed-test-{target}` artifacts
+include checksums and signature evidence, without requesting notarization or
+creating a release. Ordinary CI and the version-tag Accepted gates are
+unchanged.
+
 References: [Apple distribution signing](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/),
 [custom notarization workflows and stapling limitations](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/),
 [Apple's credential and keychain workflow](https://developer.apple.com/documentation/technotes/tn3147-migrating-to-the-latest-notarization-tool),
