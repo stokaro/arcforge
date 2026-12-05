@@ -7318,6 +7318,36 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
     );
 }
 
+#[test]
+fn short_portable_startup_keeps_the_drop_hint_and_archive_actions_visible() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    // At 2.4× app zoom the toolbar, menu, status, and side panes leave
+    // approximately this much space for the startup content at 900 × 660.
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(250.0, 174.0));
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        },
+        |ui| workspace.empty_workspace(ui),
+    );
+    output.textures_delta.clear();
+    for label in [
+        "Drop an archive here to open",
+        "Open archive…",
+        "New Archive…",
+    ] {
+        let (text, clip) = painted_text_rect(&output, label)
+            .unwrap_or_else(|| panic!("{label} must be painted at compact startup"));
+        assert!(
+            screen.intersect(clip).contains_rect(text),
+            "{label} must fit in the startup area: {text:?}, {clip:?}"
+        );
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn appkit_workspace_reserves_both_startup_buttons_only_without_an_archive() {

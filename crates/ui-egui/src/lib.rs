@@ -4978,7 +4978,7 @@ impl ArchiveWorkspace {
     fn empty_workspace(&mut self, ui: &mut egui::Ui) {
         let native_startup = cfg!(target_os = "macos") && self.native_toolbar_attached;
         let content_height = if native_startup { 270.0 } else { 235.0 };
-        let compact_startup = native_startup && ui.available_height() < content_height;
+        let compact_startup = ui.available_height() < content_height;
         let minimum_top = if compact_startup { 8.0 } else { 24.0 };
         ui.add_space(((ui.available_height() - content_height) / 2.0).max(minimum_top));
         ui.vertical_centered(|ui| {
