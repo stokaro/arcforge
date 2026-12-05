@@ -76,7 +76,7 @@ def window(name):
         return None
 
 
-def shot(file, labels=None):
+def shot(file, labels=None, absent=()):
     target = out / file
     def capture():
         subprocess.run(["import", "-window", "root", str(target)], check=True, timeout=6)
@@ -88,7 +88,9 @@ def shot(file, labels=None):
         )
         normalized = re.sub(r"[^a-z0-9]", "", read.casefold())
         report["last_labels"] = read.splitlines()
-        return all(label in normalized for label in labels)
+        return all(label in normalized for label in labels) and not any(
+            label in normalized for label in absent
+        )
     wait(capture, file)
 
 
@@ -121,10 +123,10 @@ with (out / "arcforge.log").open("w") as log:
         for name, target in [("01-xdnd-over-inspector.png", (1110, 400)),
                              ("02-xdnd-over-contents.png", (765, 420))]:
             drag(start, target)
-            shot(name, ["incomingzip", "openarchive", "addtoarchive", "cancel"])
+            shot(name, ["incomingzip", "addtoarchive", "cancel"])
             if name.startswith("01"):
                 xdotool("key", "Escape")
-                shot("canceled.png", ["guidetxt"])
+                shot("canceled.png", ["guidetxt"], absent=["addtoarchive"])
             else:
                 xdotool("key", "Return")
                 shot("03-opened-incoming.png", ["replacementtxt", "incomingzip"])

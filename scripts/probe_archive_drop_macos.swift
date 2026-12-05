@@ -160,16 +160,22 @@ func waitForElement(_ root: AXUIElement, named name: String) throws -> AXUIEleme
 }
 
 
-func drag(from: CGPoint, to: CGPoint) {
+func drag(from: CGPoint, to: CGPoint, passing waypoint: CGPoint? = nil) {
+    print("Drag from \(from) to \(to), waypoint \(String(describing: waypoint))")
     CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: from, mouseButton: .left)?.post(tap: .cghidEventTap)
     pause(0.10)
     CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: from, mouseButton: .left)?.post(tap: .cghidEventTap)
     pause(0.18)
-    for step in 1...28 {
-        let fraction = CGFloat(step) / 28
-        let point = CGPoint(x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction)
-        CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
-        pause(0.022)
+    var origin = from
+    for target in [waypoint, to].compactMap({ $0 }) {
+        for step in 1...28 {
+            let fraction = CGFloat(step) / 28
+            let point = CGPoint(x: origin.x + (target.x - origin.x) * fraction, y: origin.y + (target.y - origin.y) * fraction)
+            CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+            pause(0.022)
+        }
+        origin = target
+        pause(0.25)
     }
     pause(0.20)
     CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: to, mouseButton: .left)?.post(tap: .cghidEventTap)
@@ -233,18 +239,18 @@ do {
     try source.run()
     let sourceFrame = try shownFrame(source)
     let start = CGPoint(x: sourceFrame.midX, y: sourceFrame.midY + 10)
-    let choice = { (name: String, target: CGPoint) throws in
-        drag(from: start, to: target)
+    let choice = { (name: String, target: CGPoint, waypoint: CGPoint?) throws in
+        drag(from: start, to: target, passing: waypoint)
         _ = try waitForFrame(output.appendingPathComponent(name), frame: frame) { labels in
             let seen = labels.map(\.normalized).joined()
             return seen.contains("incomingzip") && seen.contains("openarchive") && seen.contains("addtoarchive") && seen.contains("cancel")
         }
     }
 
-    try choice("01-drop-over-inspector.png", CGPoint(x: frame.maxX - 100, y: frame.midY))
+    try choice("01-drop-over-inspector.png", CGPoint(x: frame.maxX - 100, y: frame.midY), nil)
     press(53)
     _ = try waitForElement(ax, named: "Guide.txt")
-    try choice("02-drop-over-contents.png", CGPoint(x: frame.midX, y: frame.midY))
+    try choice("02-drop-over-contents.png", CGPoint(x: frame.midX, y: frame.midY), nil)
     let add = try waitForElement(ax, named: "Add to Archive")
     try require(AXUIElementPerformAction(add, kAXPressAction as CFString) == .success, "Could not choose Add to Archive")
     _ = try waitForFrame(output.appendingPathComponent("03-add-review.png"), frame: frame) { labels in
@@ -263,7 +269,7 @@ do {
     (frame, _, _) = try windowFrame(for: app, size: size, display: display)
     ax = AXUIElementCreateApplication(app.processIdentifier)
     _ = try waitForElement(ax, named: "Guide.txt")
-    try choice("04-drop-over-files.png", CGPoint(x: frame.minX + 90, y: frame.maxY - 180))
+    try choice("04-drop-over-files.png", CGPoint(x: frame.minX + 90, y: frame.midY), CGPoint(x: frame.midX, y: frame.midY))
     press(36)
     _ = try waitForElement(ax, named: "Replacement.txt")
     try capture(output.appendingPathComponent("05-opened-incoming.png"), frame: frame)
