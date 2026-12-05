@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE: 79404d2a0b3d3d81b964d8f93fc6792bea5f7d5e
+  SOURCE: 5af03c6ac043fc578eee73fded2178da3a908b38
   FIXTURE_SHA256: 38c77a5c71c197182c75acdd03c6dbfef78084bab1aa48c8687fc33ff75becfd
 
 jobs:
@@ -106,7 +106,11 @@ jobs:
               throw 'The product checkout does not match the candidate commit.'
           }
           cargo build --locked --target $env:TARGET -p arcforge
-      - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Prepare the capture driver beside the verified executable
+        working-directory: product
+        run: |
+          $env:GITHUB_WORKSPACE = (Get-Location).Path
+          ../scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Apply 125% through Windows Display Settings
         shell: powershell
         run: |
