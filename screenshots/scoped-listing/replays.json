@@ -412,5 +412,159 @@
         ]
       }
     }
+  },
+  "plasma_wayland_x64_light": {
+    "status": "passed",
+    "source": "306b7ee07dfeda131289578ff3d264f7610617ad",
+    "appearance": "light",
+    "client_points": [
+      900,
+      660
+    ],
+    "client_origin": [
+      270,
+      138
+    ],
+    "decoration_mode": 2,
+    "steps": {
+      "selection_disabled_without_selection": true,
+      "Current view Text": {
+        "chooser_application": "xdg-desktop-portal-kde",
+        "file": "Scoped current view listing.txt",
+        "canceled_first": true
+      },
+      "Current view CSV": {
+        "chooser_application": "xdg-desktop-portal-kde",
+        "file": "Scoped current view listing.csv",
+        "canceled_first": false
+      },
+      "Selection CSV": {
+        "chooser_application": "xdg-desktop-portal-kde",
+        "file": "Scoped selection listing.csv",
+        "canceled_first": true
+      },
+      "Selection Text": {
+        "chooser_application": "xdg-desktop-portal-kde",
+        "file": "Scoped selection listing.txt",
+        "canceled_first": false
+      }
+    },
+    "original_archive_unchanged": true,
+    "verified_exports": {
+      "current_view": {
+        "csv": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ],
+        "txt": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ]
+      },
+      "selection": {
+        "csv": [
+          "Guide 02 日本語.txt"
+        ],
+        "txt": [
+          "Guide 02 日本語.txt"
+        ]
+      }
+    },
+    "os": "Ubuntu 26.04.1 LTS",
+    "architecture": "x86_64",
+    "plasma": "6.6.7",
+    "kwin": "6.6.7",
+    "wayland_scale": 1,
+    "wayland_output_pixels": [
+      1440,
+      900
+    ],
+    "wayland_output_hz": 60,
+    "file_chooser_interface_version": 4,
+    "kde_backend_owner_verified": true,
+    "kde_save_file_forwards": 6,
+    "save_responses": {
+      "accepted": 4,
+      "canceled": 2
+    }
+  },
+  "plasma_wayland_x64_dark": {
+    "status": "passed",
+    "source": "306b7ee07dfeda131289578ff3d264f7610617ad",
+    "appearance": "dark",
+    "client_points": [
+      900,
+      660
+    ],
+    "client_origin": [
+      270,
+      138
+    ],
+    "decoration_mode": 2,
+    "steps": {
+      "selection_disabled_without_selection": true,
+      "Current view Text": {
+        "chooser_application": "xdg-desktop-portal-kde",
+        "file": "Scoped current view listing.txt",
+        "canceled_first": true
+      },
+      "Current view CSV": {
+        "chooser_application": "xdg-desktop-portal-kde",
+        "file": "Scoped current view listing.csv",
+        "canceled_first": false
+      },
+      "Selection CSV": {
+        "chooser_application": "xdg-desktop-portal-kde",
+        "file": "Scoped selection listing.csv",
+        "canceled_first": true
+      },
+      "Selection Text": {
+        "chooser_application": "xdg-desktop-portal-kde",
+        "file": "Scoped selection listing.txt",
+        "canceled_first": false
+      }
+    },
+    "original_archive_unchanged": true,
+    "verified_exports": {
+      "current_view": {
+        "csv": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ],
+        "txt": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ]
+      },
+      "selection": {
+        "csv": [
+          "Guide 02 日本語.txt"
+        ],
+        "txt": [
+          "Guide 02 日本語.txt"
+        ]
+      }
+    },
+    "os": "Ubuntu 26.04.1 LTS",
+    "architecture": "x86_64",
+    "plasma": "6.6.7",
+    "kwin": "6.6.7",
+    "wayland_scale": 1,
+    "wayland_output_pixels": [
+      1440,
+      900
+    ],
+    "wayland_output_hz": 60,
+    "file_chooser_interface_version": 4,
+    "kde_backend_owner_verified": true,
+    "kde_save_file_forwards": 6,
+    "save_responses": {
+      "accepted": 4,
+      "canceled": 2
+    }
   }
 }

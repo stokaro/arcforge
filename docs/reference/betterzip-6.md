@@ -924,7 +924,9 @@ writing a file and that saving preserves archive entry order.
 
 The scoped replays export the filtered rows in display order through
 Current view and the chosen record through Selection. Both formats
-preserved Unicode in the output on Windows, GNOME and KWin.
+preserved Unicode in the output on Windows, GNOME and Plasma. The KDE
+FileChooser replay verified both scopes in Breeze Light and Dark,
+including focus return on escape and a pointer retry.
 [Scoped listing replays](../../screenshots/scoped-listing/README.md)
 
 #### Linux archive row accessibility
