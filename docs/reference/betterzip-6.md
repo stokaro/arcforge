@@ -551,6 +551,9 @@ refresh symbol. Keeping these controls in Files scopes the filter and refresh
 action to that pane. The clear button belongs to the search field.
 The [macOS captures and interaction notes](../../screenshots/macos-archive-table/README.md)
 record the window's one-pixel separators, typography and native controls.
+During app zoom, macOS keeps cached system file artwork visible while the
+renderer loads the requested resolution.
+[Native file icon zoom replay](../../screenshots/native-file-icon-zoom/README.md)
 
 ### Windows and Linux desktop controls — 2026-12-02
 
@@ -625,6 +628,14 @@ item types. The card uses the workspace renderer and its selectable, accessible
 labels. [Inspector captures](../../screenshots/inspector-property-layout/README.md) ·
 [Windows content layout](https://learn.microsoft.com/en-us/windows/uwp/design/basics/content-basics) ·
 [GNOME boxed lists](https://developer.gnome.org/hig/patterns/containers/boxed-lists.html)
+
+When a narrow card can no longer fit a property label and a typical value
+side by side, it places the label above the value. The narrower margins
+leave room for both to wrap. The File tab accounts for the taller card
+when sizing a prepared preview and keeps the existing preview floor. The
+ordinary Inspector retains its aligned, single-line rows.
+[Compact Inspector captures](../../screenshots/compact-inspector-properties/README.md) ·
+[Windows responsive layout](https://learn.microsoft.com/en-us/windows/apps/design/layout/responsive-design)
 
 **Compact archive overview.** Archive info and Archive metadata use the
 standard heading size when the whole heading fits. A narrow pane uses the
