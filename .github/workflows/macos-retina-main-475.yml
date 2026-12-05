@@ -1,0 +1,85 @@
+name: Replay the packaged macOS workspace on Retina
+
+on:
+  push:
+    branches: [probe/macos-retina-main-475]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: macos-26
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        appearance: [light, dark]
+    env:
+      TARGET: aarch64-apple-darwin
+      PRODUCT_SOURCE: 3798bda8987aff1ca40306a8814a8b8462842e4d
+      ARCFORGE_PROBE_APPEARANCE: ${{ matrix.appearance }}
+      ARCFORGE_PROBE_RENDERER: production-default
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-aarch64-apple-darwin
+          path: ${{ runner.temp }}/package
+          github-token: ${{ github.token }}
+          run-id: 47575587513
+      - name: Replay the original archive on an isolated 2× screen
+        run: |
+          out="$RUNNER_TEMP/retina-replay"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$out"
+          (
+            cd "$RUNNER_TEMP/package"
+            shasum -c "$bundle.zip.sha256"
+            ditto -x -k "$bundle.zip" .
+          )
+          app="$RUNNER_TEMP/package/$bundle"
+          jq -e --arg sha "$PRODUCT_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$app/BUILD-INFO.json"
+          git diff --exit-code "$PRODUCT_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor scripts/generate_ui_fixture.py
+          cp "$app/BUILD-INFO.json" "$out/"
+          clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$RUNNER_TEMP/retina-screen"
+          swiftc scripts/probe_macos_workspace_475.swift -o "$RUNNER_TEMP/workspace-replay"
+          python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
+          "$RUNNER_TEMP/retina-screen" "$out/display.json" > "$out/display.log" 2>&1 &
+          screen_pid=$!
+          trap 'kill "$screen_pid" 2>/dev/null || true' EXIT
+          for _ in {1..120}; do
+            if [[ -s "$out/display.json" ]]; then break; fi
+            kill -0 "$screen_pid" 2>/dev/null || { cat "$out/display.log"; exit 1; }
+            sleep 0.1
+          done
+          jq -e '.active == true' "$out/display.json"
+          ARCFORGE_PROBE_DISPLAY_ID="$(jq -er '.display_id' "$out/display.json")"
+          export ARCFORGE_PROBE_DISPLAY_ID
+          export ARCFORGE_PROBE_SOURCE="$PRODUCT_SOURCE"
+          "$RUNNER_TEMP/workspace-replay" "$app/ArcForge.app/Contents/MacOS/arcforge" "$RUNNER_TEMP/workspace-demo.zip" "$out"
+          jq -e --arg sha "$PRODUCT_SOURCE" --arg appearance "$ARCFORGE_PROBE_APPEARANCE" '
+            .product_commit == $sha and .appearance == $appearance and
+            .backing_scale == 2 and .archive_unchanged and
+            (.cases | length == 6 and all(.[]; .status == "passed")) and
+            (.cases as $cases | all([900, 960][]; . as $width |
+              $cases["\($appearance)-\($width)-archive"] |
+              .metadata_disclosure_visible and
+              (.image_inspector_preserved_after_scroll or (.initial_columns | index("ratio") != null))
+            ))
+          ' "$out/replay.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-retina-workspace-${{ matrix.appearance }}
+          path: |
+            ${{ runner.temp }}/retina-replay/**/*.png
+            ${{ runner.temp }}/retina-replay/*.json
+            ${{ runner.temp }}/retina-replay/*.log
+          if-no-files-found: warn
+          retention-days: 14
