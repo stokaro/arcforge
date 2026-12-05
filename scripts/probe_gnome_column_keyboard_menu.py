@@ -9,6 +9,7 @@ import subprocess
 import time
 
 import pyatspi
+from gi.repository import GLib
 
 from check_wayland_window_captions import window_state
 
@@ -23,7 +24,13 @@ def xdotool(*args):
 
 def walk(node):
     yield node
-    for child in list(node):
+    try:
+        children = list(node)
+    except GLib.Error as error:
+        if "no longer exists" not in str(error):
+            raise
+        return
+    for child in children:
         yield from walk(child)
 
 
@@ -38,8 +45,14 @@ def wait(description, condition, timeout=10):
 
 
 def find(root, name, role=None, state=pyatspi.STATE_SHOWING):
-    return next((node for node in walk(root) if node.name == name and
-                 (role is None or node.getRoleName() == role) and node.getState().contains(state)), None)
+    for node in walk(root):
+        try:
+            if node.name == name and (role is None or node.getRoleName() == role) and node.getState().contains(state):
+                return node
+        except GLib.Error as error:
+            if "no longer exists" not in str(error):
+                raise
+    return None
 
 
 def window_rect(node):
@@ -55,19 +68,12 @@ def focused_header(root):
     return find(root, 'Name', state=pyatspi.STATE_FOCUSED)
 
 
-def click_in_window(node, heading):
+def position_over_file(node, heading):
     _, y, _, height = window_rect(node)
     x, _, width, _ = window_rect(heading)
     point = [x + min(width // 3, 120), y + height // 2]
     # 900 × 660 centered client, 1440 × 900 GNOME output and header inset.
     xdotool('mousemove', str(269 + point[0]), str(124 + point[1]))
-    # Mutter must forward the pointer's new position before it forwards the press.
-    time.sleep(0.25)
-    xdotool('mousedown', '1')
-    try:
-        time.sleep(0.07)
-    finally:
-        xdotool('mouseup', '1')
     return point
 
 
@@ -120,7 +126,8 @@ def main():
             report['header_before'] = window_rect(heading)
             report['header_role'] = heading.getRoleName()
             entry = wait('Guide.txt row', lambda: find(root, 'Guide.txt'))
-            report['row_click'] = click_in_window(entry, heading)
+            report['pointer'] = position_over_file(entry, heading)
+            xdotool('key', '--clearmodifiers', 'ctrl+a')
             wait('selected Guide.txt', lambda: find(root, 'Guide.txt', state=pyatspi.STATE_SELECTED))
             for tabs in range(1, 41):
                 xdotool('key', '--clearmodifiers', 'Tab')
