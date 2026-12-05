@@ -213,6 +213,7 @@ pub enum WorkspaceCommand {
     /// Select one of the native macOS Inspector segments.
     SelectInspectorTab(u8),
     FocusSearch,
+    FocusFilesSearch,
     ToggleSearch,
     SearchQuery(String),
     FilesSearchQuery(String),
@@ -285,6 +286,7 @@ pub struct ToolbarState {
     pub can_select_all: bool,
     pub can_cancel: bool,
     pub can_search: bool,
+    pub can_search_files: bool,
     pub search_visible: bool,
     pub can_change_view: bool,
     pub can_go_back: bool,
@@ -581,6 +583,7 @@ pub struct ArchiveWorkspace {
     navigation_index: usize,
     recent_archives: Vec<PathBuf>,
     favorites_query: String,
+    files_search_focus_pending: bool,
     favorite_places: Vec<FavoritePlace>,
     favorite_label_edit: Option<(usize, String)>,
     filesystem: Option<FilesystemBrowser>,
@@ -935,6 +938,7 @@ impl ArchiveWorkspace {
             navigation_index: 0,
             recent_archives: Vec::new(),
             favorites_query: String::new(),
+            files_search_focus_pending: false,
             favorite_places: Vec::new(),
             favorite_label_edit: None,
             filesystem: None,
@@ -1261,6 +1265,7 @@ impl ArchiveWorkspace {
                         }
                     )),
             can_search: has_archive && !self.source_changed && idle,
+            can_search_files: idle && self.files_search_available(),
             search_visible: self.show_search || !self.query.is_empty(),
             can_change_view: has_archive && !self.source_changed && idle,
             can_go_back: idle && self.history_index(true).is_some(),
@@ -1989,6 +1994,20 @@ impl ArchiveWorkspace {
                 context
                     .memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
             }
+            WorkspaceCommand::FocusFilesSearch
+                if self.workspace_idle()
+                    && self.files_search_available()
+                    && !self.preview_window_focused(context) =>
+            {
+                self.show_sidebar = true;
+                self.files_search_focus_pending = true;
+                if !self.native_toolbar_attached {
+                    context.memory_mut(|memory| {
+                        memory.request_focus(egui::Id::unique("files_search"))
+                    });
+                }
+                context.request_repaint();
+            }
             WorkspaceCommand::ToggleSearch if !self.native_toolbar_attached => {
                 self.toggle_archive_search(context);
             }
@@ -2574,13 +2593,10 @@ impl ArchiveWorkspace {
             self.show_sidebar = !self.show_sidebar;
         }
         if !self.native_toolbar_attached
-            && self.document.is_some()
-            && !self.source_changed
-            && self.workspace_idle()
+            && !self.drawn_menu_open()
             && !egui::Popup::is_any_open(ui.ctx())
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
         {
-            self.dispatch_command(WorkspaceCommand::FocusSearch, ui.ctx());
+            self.desktop_search_shortcut(ui);
         }
         if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
             self.navigate_with_pointer_history(true, ui.ctx());
@@ -2812,7 +2828,19 @@ impl ArchiveWorkspace {
             self.show_desktop_menu_bar(ui);
         }
         let workspace_width = ui.available_width();
-        let sidebar = side_pane::SidePane::Favorites.fraction(ui, self.show_sidebar);
+        let files = side_pane::SidePane::Favorites;
+        if self.files_search_focus_pending {
+            self.files_search_focus_pending = self.show_sidebar
+                && self.workspace_idle()
+                && self.files_search_available()
+                && ui.input(|input| input.focused);
+            if self.files_search_focus_pending {
+                // A focus command accepts typing immediately. The ordinary
+                // pane toggles and divider keep their existing motion.
+                files.reveal_immediately(ui);
+            }
+        }
+        let sidebar = files.fraction(ui, self.show_sidebar);
         if !cfg!(target_os = "macos") {
             self.desktop_toolbar(ui);
         } else if !self.native_toolbar_attached {
@@ -6319,6 +6347,20 @@ impl ArchiveWorkspace {
             )
     }
 
+    fn files_search_available(&self) -> bool {
+        !self.show_open_path
+            && !self.extraction.open
+            && !self.show_settings
+            && self.favorite_label_edit.is_none()
+    }
+
+    /// The native host calls this after laying out the Files controls.
+    pub fn try_focus_native_files_search(&mut self, focus: impl FnOnce() -> bool) {
+        if self.files_search_focus_pending && self.native_files_controls.is_some() && focus() {
+            self.files_search_focus_pending = false;
+        }
+    }
+
     /// Rectangle reserved by Files for the native search and refresh controls.
     pub fn native_files_controls(&self) -> Option<(egui::Rect, &str, bool)> {
         if self.write_limits_dialog.is_some() || self.reset_settings_dialog.is_some() {
@@ -6420,6 +6462,7 @@ impl ArchiveWorkspace {
                                 .add_sized(
                                     [available, 0.0],
                                     egui::TextEdit::singleline(&mut self.favorites_query)
+                                        .id(egui::Id::unique("files_search"))
                                         .text_color_opt(appearance::editor_color(ui))
                                         .hint_text(if compact { "Search" } else { "Search Files" })
                                         .font(typography::regular(METRICS.body))
@@ -6430,6 +6473,12 @@ impl ArchiveWorkspace {
                                 node.set_label("Search Files");
                             });
                             appearance::editor_outline(ui, &edit);
+                            if self.files_search_focus_pending
+                                && ui.clip_rect().contains_rect(edit.rect)
+                            {
+                                edit.request_focus();
+                                self.files_search_focus_pending = false;
+                            }
                             if edit.changed() {
                                 self.rebuild_favorites_rows();
                             }
