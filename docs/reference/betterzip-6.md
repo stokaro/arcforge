@@ -986,6 +986,37 @@ is staged and Windows' menu would act on the selection. A toolbar or menu bar
 command ends the editor the same way and runs once the name is staged, as
 Finder stages the name before acting.
 
+### New Archive type in the save panel — 2026-12-05
+
+**ArcForge decision (#502):** the archive type is chosen in the platform save
+panel, not in an alert. The Compression Method alert had grown to seven
+buttons (Deflate…, Store, RAR Archive…, 7z Archive…, TAR Archive…,
+Single-File Formats… and Cancel): a 957-point row on macOS and a 788-pixel
+TaskDialog on Windows, against Apple's guidance that an alert has few
+buttons. Applications that save in several formats, such as TextEdit and
+Preview on macOS and Paint on Windows, let the user pick the format beside
+the name in the save panel, and the suffix follows the choice.
+
+ArcForge uses each platform's own control for it: an accessory Format
+pop-up in the AppKit save sheet, the `IFileSaveDialog` file types on Windows,
+and the file chooser filters through the portal or ArcForge's GTK helper on
+Linux. No control is drawn. The list is ZIP, 7z, RAR, TAR, TAR with each
+compression and, for one file, the single-file formats, separated into those
+groups where the platform has separators. Changing the type changes the name's
+suffix. Saving with the reviewed type writes; another type asks for its
+method and level in alerts with the default first and at most three buttons
+besides Cancel (levels are paged with Other Levels…), then shows that type's
+review, so the user sees what will be written before anything is. Cancel in
+those alerts keeps the previous type. On Windows the New Archive titles and
+buttons use sentence case as the Windows guidelines ask; macOS and GNOME keep
+title case.
+
+Open gaps: the first alert (Add Files…, Add Folders…, Review Contents…, ZIP
+Write Limits…) has four actions and the RAR review six; they are outside the
+type and method choice. The Windows and Linux observers do not read back the
+selected file type; the captured image shows it. Scenes 56, 57, 66 and 67 need
+a CI recapture.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.
@@ -1008,7 +1039,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Running / cancelled / failed extraction | Documented operations; shared-core safety contract | Actual byte/entry progress, cancellable worker, preserved partial-output report | ETA, independent queued jobs and longer-job cancellation confirmation |
 | Empty document | Owner's `image(20261128-100624).png`, with the current v6 shell reference | The empty workspace keeps the Files pane, the archive drop target with Open Archive and New Archive, and an Inspector with a short hint. The gallery shows a fresh macOS startup and the empty state after Close on Windows and Linux | The macOS evidence covers both startup actions. Fresh-process startup and picker interactions for the other platforms remain outside these scenes |
 | Loading / filtered / error | Reference evidence per state, OpenZip where unclear | Clear status, stable selection and focus, honest action availability | Expanded visual inventory across all OS families |
-| New 7z Archive | Existing ArcForge New Archive action and ZIP input review | 7z Archive is available before input planning and from the existing compression options. Store and LZMA2 use the same source review and system destination panel. The result opens as a new document after verification. [7z contract](../sevenz.md) | Solid creation, encryption and editing are tracked by [#78](https://github.com/stokaro/arcforge/issues/78) |
+| New 7z Archive | Existing ArcForge New Archive action and ZIP input review | 7z archive is a file type in the New Archive save panel (#502); LZMA2 or Store follows in a native alert, and the 7z review uses the same system destination panel. The result opens as a new document after verification. [7z contract](../sevenz.md) | Solid creation, encryption and editing are tracked by [#78](https://github.com/stokaro/arcforge/issues/78) |
 | Archive comment | [Comments](https://macitbetter.com/library/betterzip/docs/comments/) | With nothing selected, the inspector shows an editable archive comment; a draft offers Cancel and Save, and Save stages the comment for the next archive save, as BetterZip's normal (non-direct) mode does. Written as UTF-8. [Native capture](../../screenshots/zip-archive-comment/README.md) | BetterZip edits the comment in an overlay at the bottom of the preview sidebar; ArcForge uses an inline field in the inspector. Entry comments stay read-only in both |
 | Delete / Undo / Save / Save As | [Delete](https://macitbetter.com/library/betterzip/docs/delete/) and [staged document mode](https://macitbetter.com/library/betterzip/docs/) | Delete updates the classic ZIP workspace and creates an undo step. The toolbar Save button and File > Save (Command-S) replace the opened archive after verification; Save As (Shift-Command-S) uses the system file panel, which confirms an existing name. A source changed by another application is not overwritten; the status bar offers Reopen. macOS uses AppKit menu actions and the window's document-edited indicator. Leaving staged edits asks Save, Don't Save or Cancel in the standard AppKit document alert sheet; File > Revert to Saved reloads after a confirmation. [Native captures](../../screenshots/zip-save-transaction/README.md); [unsaved-changes alert](../../screenshots/zip-document-lifecycle/README.md) | Delete with Filter, save settings and external-editor round trips |
 | Password / encryption | Owner's New password sheet | Encrypted RAR archives ask for a session password in the platform's own prompt (an AppKit sheet with secure fields, a Win32 password dialog, the GTK or KDE helper), and ask again after a wrong one. New Archive's Password… types a new password twice, with Password and Verify fields on macOS as in the reference sheet. ArcForge keeps no password manager and no master password: the password lives only as long as the document | Remembered passwords in the OS credential store, passphrase suggestions and a reveal toggle are planned (#49) |

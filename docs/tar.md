@@ -271,10 +271,10 @@ archive reads, compressed bytes for a compressed TAR.
 The desktop opens, browses, previews, extracts and tests a TAR like a ZIP or
 RAR, and Save and Save As write edits. Save As suggests the source's own
 suffix (`.tar.gz`, `.tgz`) and filters the native save panel by its last
-part. New Archive offers TAR Archive in Compression Options, then TAR Format
-(PAX, GNU, USTAR), TAR Compression and the level, all through native
-alerts. The CLI's `list`, `info`, `test`, `hash`, `extract`, `delete`,
-`rename` and `create --format tar...` (with `--tar-format` and `--level`)
+part. New Archive lists TAR archive and TAR archive with each compression in
+the save panel's file types (#502), then asks for the TAR Format (PAX, GNU,
+USTAR) and, for a compressed TAR, the level in native alerts. The CLI's
+`list`, `info`, `test`, `hash`, `extract`, `delete`, `rename` and `create --format tar...` (with `--tar-format` and `--level`)
 use the same operations.
 
 ## Measurements

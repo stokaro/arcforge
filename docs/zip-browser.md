@@ -676,6 +676,24 @@ document stays open until ArcForge publishes a combined ZIP, which opens with
 a clean edit history. Per-input creation leaves the current document open and
 reports all ZIPs it saved.
 
+The archive type is chosen in the Save panel (#502): the Format pop-up on
+macOS, the file type list on Windows and the file filters on Linux. It offers
+ZIP, 7z, RAR, TAR, and TAR with gzip, XZ, Zstandard, bzip2, lzip, Brotli or
+zlib, and, when the plan is exactly one file, the same seven formats as a
+single-file stream. Changing the type changes the suffix in the name field.
+Saving with the reviewed type writes the archive. Saving with another type
+asks for that type's method and level first, each in a short native alert
+with the default first and at most three buttons besides Cancel (Other
+Levels… opens the next page), and then shows that type's review; Choose
+Destination opens the panel again with the name and type filled in. Cancel
+in those alerts keeps the previous type. Compression Options in the review
+changes the method of the reviewed type only. On Windows the New Archive
+titles and buttons use sentence case, such as Choose destination…; macOS and
+GNOME use title case. The first plan is made within the ZIP write limits,
+because no type is chosen yet; for an input beyond them choose ZIP Write
+Limits in the first alert. A 7z, RAR, TAR or stream chosen later is planned
+again without them.
+
 ```sh
 arcforge-cli create --output project.zip --dry-run --json -- notes.txt project
 arcforge-cli create --output project.zip --compression deflate --level 6 -- notes.txt project
@@ -686,7 +704,7 @@ arcforge-cli create --output empty.zip
 `create --format gzip|zlib|bzip2|xz|zstd|brotli|lzip --output FILE -- FILE`
 compresses one file as a single-file stream instead of a ZIP; see
 [single-file streams](streams.md#writing). New Archive offers the same formats
-under Compression Options when exactly one file is selected.
+in the Save panel when exactly one file is selected.
 
 #### RAR archives
 
@@ -696,8 +714,8 @@ under Compression Options when exactly one file is selected.
 (the default), Good and Best. `--solid` compresses the files as one stream,
 as `rar -s` does: similar files take less space, and opening or extracting
 one file decodes the files before it. New Archive offers the same choices
-under **Compression Options > RAR Archive…**, one dialog each for the format,
-the level and solid compression. One ZIP per Input writes ZIPs only.
+after **RAR archive** is chosen in the Save panel, one dialog each for the
+format, the level and solid compression. One ZIP per Input writes ZIPs only.
 
 ```sh
 arcforge-cli create --output project.rar --format rar --solid -- notes.txt project

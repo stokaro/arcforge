@@ -85,3 +85,12 @@ compressed streams shows No ZIP archives. Streams open through File > Open.
 The status line that reports progress
 while a large file is compressed is not captured here; the fixture is too
 small to show it. Unit tests cover its text and the Stop action.
+
+## Type in the save panel (#502)
+
+The single-file formats are now file types in the New Archive save panel, so
+the capture answers that panel with XZ file and the levels follow: scene 66
+(`66-new-stream-default-level`) offers Level 6 and Other Levels…, and scene 67
+offers Level 0, Level 1 and Other Levels…. The images in this folder still
+show the Single-File Format alert and levels 0 to 2 until the next CI capture
+replaces them.
