@@ -51,6 +51,17 @@ jobs:
             '{source_commit:$source, source_dirty:false, profile:"debug", binary_sha256:$digest}' \
             > "$output/build-info.json"
           printf 'WORKSPACE_APP=%s/target/debug/arcforge\n' "$PWD" >> "$GITHUB_ENV"
+      - name: Preserve the exact build for the Plasma replay
+        run: |
+          mkdir -p "$RUNNER_TEMP/plasma-executable"
+          cp "$WORKSPACE_APP" "$RUNNER_TEMP/plasma-executable/arcforge"
+          cp "$RUNNER_TEMP/gnome-workspace/build-info.json" "$RUNNER_TEMP/plasma-executable/BUILD-INFO.json"
+          tar -czf "$RUNNER_TEMP/plasma-executable.tar.gz" -C "$RUNNER_TEMP/plasma-executable" arcforge BUILD-INFO.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: compact-startup-executable-arm64
+          path: ${{ runner.temp }}/plasma-executable.tar.gz
+          retention-days: 7
       - name: Measure and capture the compact startup actions on GNOME Wayland
         run: |
           set -euo pipefail
