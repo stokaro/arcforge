@@ -2,7 +2,7 @@ name: Replay the ArcForge pinned folder status in Mutter
 
 on:
   push:
-    branches: [probe/files-row-status-555]
+    branches: [probe/wayland-files-row-status-555]
 
 permissions:
   contents: read

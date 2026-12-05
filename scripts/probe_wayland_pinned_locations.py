@@ -174,6 +174,19 @@ try:
     process, trace = restart(process, 3)
     root = tree(trace)
     expect_order(root, ["Atlas"])
+    atlas = folders["Atlas"]
+    moved = atlas.with_name("Atlas-temporarily-moved")
+    atlas.rename(moved)
+    try:
+        process, trace = restart(process, 4)
+        root = tree(trace)
+        expect_order(root, ["Atlas"])
+        assert not atlas.exists()
+        screen = Observation(process, out, report)
+        screen.wait("05-unavailable", ("atlas", "location is"), capture=True)
+        report["pinned_path_unavailable"] = True
+    finally:
+        moved.rename(atlas)
     assert marker_bytes_unchanged()
     report["fixture_preserved"] = True
     report["status"] = "passed"
