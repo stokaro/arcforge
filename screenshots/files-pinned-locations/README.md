@@ -19,11 +19,11 @@ All three replays built clean ArcForge source
 show light appearance at 1×. The Mac baseline for this behavior is recorded
 separately. [Desktop parity matrix](../../.research/skills/arcforge-native-ui-ux/references/parity-matrix.md)
 
-| Desktop | Reordered | After restart | Unpinned | Replay |
-| --- | --- | --- | --- | --- |
-| Windows Server 2025 x64 | [Birch above Atlas](windows-server-2025-x64/02-reordered.png) | [Restored order](windows-server-2025-x64/03-after-relaunch.png) | [Atlas remains](windows-server-2025-x64/04-unpinned.png) | [Checks](windows-server-2025-x64/replay.json) |
-| GNOME Wayland ARM64 | [Birch above Atlas](gnome-wayland-arm64/02-reordered.png) | [Restored order](gnome-wayland-arm64/03-after-relaunch.png) | [Atlas remains](gnome-wayland-arm64/04-unpinned.png) | [Checks](gnome-wayland-arm64/replay.json) |
-| Plasma Wayland x64 | [Birch above Atlas](plasma-wayland-x64/02-reordered.png) | [Restored order](plasma-wayland-x64/03-after-relaunch.png) | [Atlas remains](plasma-wayland-x64/04-unpinned.png) | [Checks](plasma-wayland-x64/replay.json) |
+| Desktop | Pinned | Reordered | After restart | Unpinned | Replay |
+| --- | --- | --- | --- | --- | --- |
+| Windows Server 2025 x64 | [Atlas and Birch](windows-server-2025-x64/01-pinned.png) | [Birch above Atlas](windows-server-2025-x64/02-reordered.png) | [Restored order](windows-server-2025-x64/03-after-relaunch.png) | [Atlas remains](windows-server-2025-x64/04-unpinned.png) | [Checks](windows-server-2025-x64/replay.json) |
+| GNOME Wayland ARM64 | [Atlas and Birch](gnome-wayland-arm64/01-pinned.png) | [Birch above Atlas](gnome-wayland-arm64/02-reordered.png) | [Restored order](gnome-wayland-arm64/03-after-relaunch.png) | [Atlas remains](gnome-wayland-arm64/04-unpinned.png) | [Checks](gnome-wayland-arm64/replay.json) |
+| Plasma Wayland x64 | [Atlas and Birch](plasma-wayland-x64/01-pinned.png) | [Birch above Atlas](plasma-wayland-x64/02-reordered.png) | [Restored order](plasma-wayland-x64/03-after-relaunch.png) | [Atlas remains](plasma-wayland-x64/04-unpinned.png) | [Checks](plasma-wayland-x64/replay.json) |
 
 ## Windows Server 2025
 
@@ -32,7 +32,10 @@ Automation located the real Files rows and the footer buttons. Mouse input
 opened the [Win32 Pin menu](windows-server-2025-x64/pin-Atlas.png) and
 chose the command. The driver closed the real main window and relaunched
 the app with the same profile. The restart frame includes the tooltip
-for Move Location Up. [Windows run](https://github.com/stokaro/arcforge/actions/runs/47553589524)
+for Move Location Up. The replay record also names `pin-Birch.png`, the
+menu opened on Birch; it is byte for byte the same as the Atlas menu, so only
+that one is kept here. The run's artifact keeps both and a state record for
+each stage. [Windows run](https://github.com/stokaro/arcforge/actions/runs/47553589524)
 
 ## GNOME and Plasma
 
@@ -45,3 +48,10 @@ was stopped with SIGTERM after each settings write was confirmed. The next
 process loaded the same profile and restored the expected order.
 [GNOME run](https://github.com/stokaro/arcforge/actions/runs/47555615403) ·
 [Plasma run](https://github.com/stokaro/arcforge/actions/runs/47555615428)
+
+## Known gap
+
+In the GNOME and Plasma Pinned frames, the new Birch row's status reads
+"Checkin": "Checking…" is cut off at the pane's right edge, while row names
+fade there. [#555](https://github.com/stokaro/arcforge/issues/555) tracks the
+fix. The order checks are not affected.
