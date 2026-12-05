@@ -191,7 +191,7 @@ public static class PreviewDesktop
 }
 '@
 
-function Wait-For([string]$Name, [scriptblock]$Probe) {
+function Wait-For([string]$Description, [scriptblock]$Probe) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 15) {
         try {
@@ -200,7 +200,7 @@ function Wait-For([string]$Name, [scriptblock]$Probe) {
         } catch [System.Windows.Automation.ElementNotAvailableException] { }
         Start-Sleep -Milliseconds 100
     }
-    throw "Timed out waiting for $Name."
+    throw "Timed out waiting for $Description."
 }
 
 function Find-Control([IntPtr]$Window, [string]$Name) {
@@ -217,7 +217,7 @@ function Capture([IntPtr]$Window, [string]$Name) {
     $report.stages += @{ name = $Name; pixels = @($frame.Width, $frame.Height); dpi = [PreviewDesktop]::GetDpiForWindow($Window) }
 }
 
-function Click-WorkspaceControl([string]$Name, [int]$X, [int]$Y) {
+function Click-WorkspaceControl([string]$Name) {
     $control = Wait-For $Name { Find-Control $workspace $Name }
     $info = $control.Current
     $bounds = $info.BoundingRectangle
@@ -228,11 +228,11 @@ function Click-WorkspaceControl([string]$Name, [int]$X, [int]$Y) {
         control_type = $info.ControlType.ProgrammaticName
         uia_bounds = $bounds.ToString()
     }
-    $frame = [PreviewDesktop]::Frame($workspace)
-    if ($frame.Width -ne 902 -or $frame.Height -ne 621 -or [PreviewDesktop]::GetDpiForWindow($workspace) -ne 96) {
-        throw 'The archived 96-DPI click coordinates do not match this workspace.'
+    if (-not $info.IsEnabled -or $info.IsOffscreen -or $bounds.IsEmpty) {
+        throw "The replay control $Name is outside the visible workspace or disabled."
     }
-    [PreviewDesktop]::Click($workspace, $frame.Left + $X, $frame.Top + $Y)
+    [PreviewDesktop]::Click($workspace, [int]($bounds.X + $bounds.Width / 2),
+        [int]($bounds.Y + $bounds.Height / 2))
 }
 
 function Capture-PdfPage([IntPtr]$Window, [string]$Name, [int[]]$Color, [int]$MinimumWidth) {
@@ -246,7 +246,7 @@ function Capture-PdfPage([IntPtr]$Window, [string]$Name, [int[]]$Color, [int]$Mi
 }
 
 function Open-Preview([string]$FileName) {
-    Click-WorkspaceControl 'Open Preview Window (Space)' 868 156
+    Click-WorkspaceControl 'Open Preview Window (Space)'
     return Wait-For "the separately focused ${FileName} Preview window" {
         $title = "$FileName $([char]0x2014) Preview"
         $handle = [PreviewDesktop]::Find($process.Id, $title)
@@ -320,7 +320,7 @@ try {
     }
     if (Find-Control $workspace "26214401 bytes $bullet CRC32 verified") { throw 'The large file loaded without opt-in.' }
     Capture $workspace '02-load-full-preview'
-    Click-WorkspaceControl 'Load Full Preview' 666 244
+    Click-WorkspaceControl 'Load Full Preview'
     $null = Wait-For 'the complete CRC32-verified preview after opt-in' { Find-Control $workspace "26214401 bytes $bullet CRC32 verified" }
     Capture $workspace '03-verified-full-preview'
 
@@ -339,7 +339,7 @@ try {
     Close-Preview $preview 'Over 25 MiB.txt'
 
     $stage = 'scroll to the fourth PDF page in the Inspector'
-    Click-WorkspaceControl 'Preview pages.pdf' 276 209
+    Click-WorkspaceControl 'Preview pages.pdf'
     $first = Capture-PdfPage $workspace '04-inspector-pdf-first' @(29, 61, 126) 180
     [PreviewDesktop]::Scroll($workspace, $first)
     $null = Capture-PdfPage $workspace '05-inspector-pdf-fourth' @(112, 32, 118) 180
@@ -355,7 +355,7 @@ try {
     Close-Preview $preview 'Preview pages.pdf'
 
     $stage = 'refuse a file above the explicit limit'
-    Click-WorkspaceControl 'Too large.bin' 268 232
+    Click-WorkspaceControl 'Too large.bin'
     $null = Wait-For 'the explanation for a file above the explicit preview limit' { Find-Control $workspace 'This file is too large to preview.' }
     if (Find-Control $workspace 'Load Full Preview') { throw 'The above-limit file exposes an opt-in button.' }
     Capture $workspace '08-preview-unavailable'
