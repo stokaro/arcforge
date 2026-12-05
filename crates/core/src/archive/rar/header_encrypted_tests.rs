@@ -240,6 +240,27 @@ fn unrar(command: &str, path: &Path) -> Option<Output> {
     Some(child.wait_with_output().unwrap())
 }
 
+/// UnRAR's output, with LF line ends: UnRAR for Windows ends lines with
+/// CR LF.
+fn unrar_text(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
+}
+
+/// The names UnRAR lists, with `/` between folders: UnRAR for Windows
+/// writes a backslash.
+fn unrar_names(output: &Output) -> Vec<String> {
+    unrar_text(output)
+        .lines()
+        .map(|name| {
+            if cfg!(windows) {
+                name.replace('\\', "/")
+            } else {
+                name.to_owned()
+            }
+        })
+        .collect()
+}
+
 /// The names UnRAR lists, and the "Details:" line and comment of its
 /// technical listing; `None` without `ARCFORGE_UNRAR`. Testing must pass.
 fn unrar_view(path: &Path) -> Option<(Vec<String>, String, String)> {
@@ -253,14 +274,10 @@ fn unrar_view(path: &Path) -> Option<(Vec<String>, String, String)> {
     );
     let listed = unrar("lb", path)?;
     assert!(listed.status.success(), "unrar lb {}", path.display());
-    let names = String::from_utf8(listed.stdout)
-        .unwrap()
-        .lines()
-        .map(str::to_owned)
-        .collect();
+    let names = unrar_names(&listed);
     let technical = unrar("vt", path)?;
     assert!(technical.status.success(), "unrar vt {}", path.display());
-    let technical = String::from_utf8(technical.stdout).unwrap();
+    let technical = unrar_text(&technical);
     let details = technical
         .lines()
         .find(|line| line.starts_with("Details: "))
@@ -290,11 +307,7 @@ fn unrar_reads_damaged(path: &Path, names: &[String]) -> bool {
     let tested = unrar("t", &damaged).unwrap();
     let listed = unrar("lb", &damaged).unwrap();
     fs::remove_file(&damaged).unwrap();
-    let listed: Vec<String> = String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .map(str::to_owned)
-        .collect();
-    tested.status.success() && listed == names
+    tested.status.success() && unrar_names(&listed) == names
 }
 
 /// UnRAR's view of a source archive, and whether UnRAR reads it through its

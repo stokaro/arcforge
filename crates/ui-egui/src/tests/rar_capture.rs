@@ -251,18 +251,18 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         Box::pin(PromptUntilCanceled(canceled.clone()))
     }));
 
-    let mut frame = 0;
-    let mut ready = |workspace: &mut ArchiveWorkspace, scene: Scene| {
+    let frame = std::cell::Cell::new(0);
+    let ready = |workspace: &mut ArchiveWorkspace, scene: Scene| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         loop {
             native_workspace_frame(
                 &context,
                 workspace,
                 egui::vec2(1280.0, 800.0),
-                frame,
+                frame.get(),
                 Vec::new(),
             );
-            frame += 1;
+            frame.set(frame.get() + 1);
             // The session's order: after the frame, before the native shell.
             let prepared = workspace
                 .prepare_native_capture(scene, &context, &saved_copy)
@@ -277,6 +277,26 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
                 "{} did not become ready",
                 scene.name()
             );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+
+    // The frames after a scene was recorded and before the next one starts,
+    // as the session runs them: the native picker and alerts are serviced
+    // only when the capture lets them be.
+    let between = |workspace: &mut ArchiveWorkspace, scene: Scene| {
+        for _ in 0..8 {
+            native_workspace_frame(
+                &context,
+                workspace,
+                egui::vec2(1280.0, 800.0),
+                frame.get(),
+                Vec::new(),
+            );
+            frame.set(frame.get() + 1);
+            if workspace.capture_creation_destination(scene, false, &saved_copy, &context) {
+                workspace.service_native_picker(&NoNativeParent, &context);
+            }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
     };
@@ -794,7 +814,11 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(record.archive_name, "Field Notes.tar.gz");
     // The capture answered the review and the steps before it.
     assert_eq!(asked.lock().unwrap()[asked_before..], ["Recovery Record"]);
+    // The observer can answer before the next scene starts, as Linux's
+    // does: the review it returns to waits for that scene's walk instead
+    // of being presented as an alert in between.
     *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+    between(&mut workspace, Scene::NewRarRecoveryRecord);
 
     let ReadyScene::NewArchive(volumes_step) = ready(&mut workspace, Scene::NewRarRecoveryVolumes)
     else {
@@ -816,6 +840,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         ["Recovery Record", "Recovery Volumes"]
     );
     *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+    between(&mut workspace, Scene::NewRarRecoveryVolumes);
 
     // Scene 91: the set whose second volume is missing, as the harness
     // writes it beside scene 85's set, checked from the empty window.
