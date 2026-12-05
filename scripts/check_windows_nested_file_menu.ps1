@@ -462,19 +462,24 @@ try {
     $report.stage = 'compact toolbar'
     $initial = (Wait-For 'the accessible Name header before zoom' { Find-Control $workspace 'Name' }).Current.BoundingRectangle.Height
     if ($initial -le 0) { throw 'The original Name header was outside the capture area.' }
-    for ($step = 0; $step -lt 14; $step++) {
+    $report.steps.initial_name_header_height = $initial
+    $report.steps.zoom_input_count = 0
+    $compact = $false
+    for ($step = 0; $step -lt 24; $step++) {
         [ArchiveMenuDesktop]::Key($workspace, 0xbb, 0x11)
-    }
-    $enlarged = Wait-For 'compact command overflow and an enlarged Name header' {
+        $report.steps.zoom_input_count++
+        Start-Sleep -Milliseconds 180
         $header = Find-Control $workspace 'Name'
-        if ($header -and (Find-Control $workspace 'More commands')) {
+        if ($header) {
             $height = $header.Current.BoundingRectangle.Height
-            if ($height -ge $initial * 1.8) { $height }
+            $report.steps.enlarged_name_header_height = $height
+            if ($height -ge $initial * 1.8 -and (Find-Control $workspace 'More commands')) {
+                $compact = $true
+                break
+            }
         }
     }
-    $report.steps.zoom_input_count = 14
-    $report.steps.initial_name_header_height = $initial
-    $report.steps.enlarged_name_header_height = $enlarged
+    if (-not $compact) { throw 'The enlarged Name header and compact command overflow did not appear.' }
 
     $report.stage = 'open oldest recent archive'
     Open-FileMenu

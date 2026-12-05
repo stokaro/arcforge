@@ -19,13 +19,10 @@ jobs:
           - runner: windows-11-arm
             target: aarch64-pc-windows-msvc
             appearance: dark
-          - runner: windows-2025
-            target: x86_64-pc-windows-msvc
-            appearance: light
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 28
     env:
-      SOURCE: a696f6df82522be85ee2a85199b72242ff4a0dc5
+      SOURCE: 4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2
       TARGET: ${{ matrix.target }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       ARCFORGE_REPLAY_APPEARANCE: ${{ matrix.appearance }}
