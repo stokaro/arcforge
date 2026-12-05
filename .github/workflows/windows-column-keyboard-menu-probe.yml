@@ -15,7 +15,7 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE: 312ab331191bcf4e6b8969b355ffc8fa5046854a
+      SOURCE: 00cd12cec76b4c6a92cd3b0291028a50765ed47b
       TARGET: aarch64-pc-windows-msvc
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-pc-windows-msvc
     steps:

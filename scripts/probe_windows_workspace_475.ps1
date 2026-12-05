@@ -120,18 +120,6 @@ public static class WorkspaceReplay
         }
     }
 
-    public static void Click(IntPtr window, int x, int y)
-    {
-        Move(x, y);
-        var mouse = new Input { Type = 0, Data = new InputData {
-            Mouse = new MouseInput { Flags = 0x0002 },
-        }};
-        Send(window, mouse);
-        Thread.Sleep(45);
-        mouse.Data.Mouse.Flags = 0x0004;
-        Send(window, mouse);
-    }
-
     public static Rectangle Display()
     {
         return new Rectangle(GetSystemMetrics(76), GetSystemMetrics(77),
@@ -243,7 +231,9 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
         $file = Wait-For 'the visible Guide.txt row' { Find-Control $window 'Guide.txt' }
         $headerRect = $header.Current.BoundingRectangle
         $rowRect = $file.Current.BoundingRectangle
-        [WorkspaceReplay]::Click($window, [int]($headerRect.Left + 120), [int]($rowRect.Top + $rowRect.Height / 2))
+        $Case.pointer = @([int]($headerRect.Left + 120), [int]($rowRect.Top + $rowRect.Height / 2))
+        [WorkspaceReplay]::Move($Case.pointer[0], $Case.pointer[1])
+        [WorkspaceReplay]::Press($window, 0x41, 0x11)
         $null = Wait-For 'file selected before the column menu' { Find-Control $window '1 selected' }
         $Case.stage = 'Tab to Name'
         for ($tabs = 0; $tabs -lt 50 -and -not (Test-HeaderFocus); $tabs++) {
