@@ -428,9 +428,12 @@ function Navigate-Menu([string]$Label, [int]$Direction = 0x28, [int]$Maximum = 3
     throw "Could not reach $Label by keyboard. $([ArchiveMenuDesktop]::PopupLabels($process.Id))"
 }
 
-function Find-CsvMenu {
+function Find-CsvMenu([switch]$CaptureFileAfterCancel) {
     Open-FileMenu
-    $null = Navigate-Menu 'Export listing'
+    $export = Navigate-Menu 'Export listing'
+    if ($CaptureFileAfterCancel) {
+        [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $export, (Join-Path $Output '05-file-after-cancel.png'))
+    }
     [ArchiveMenuDesktop]::Key($workspace, 0x27, 0)
     $null = Wait-For 'the export scope menu' { [ArchiveMenuDesktop]::PopupItem($process.Id, 'Full archive', $false) }
     $null = Navigate-Menu 'Full archive' -Maximum 4
@@ -497,12 +500,13 @@ try {
     [ArchiveMenuDesktop]::Capture($saveDialog, (Join-Path $Output '03-native-save.png'))
     [ArchiveMenuDesktop]::Key($saveDialog, 0x1b, 0)
     $null = Wait-For 'archive focus after cancelling CSV export' { [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace }
-    $null = Wait-For 'ArcForge to finish cancelling the export' { Find-Control $workspace 'Listing export cancelled.' }
+    $report.stage = 'reopen File immediately after the native Save dialog returns focus'
+    $null = Find-CsvMenu -CaptureFileAfterCancel
+    $report.steps.reopened_file_menu_before_waiting_for_export_cancellation = $true
     if (@(Get-ChildItem -LiteralPath $Output -Filter '*.csv').Count -ne 0) { throw 'Cancel wrote a CSV file.' }
     $report.steps.cancel_restored_focus_with_no_output = $true
 
     $report.stage = 'save CSV using pointer activation'
-    $null = Find-CsvMenu
     [ArchiveMenuDesktop]::ClickHighlightedPopupItem($workspace, $process.Id, 'CSV')
     $saveDialog = Wait-Dialog 'full archive (CSV)' 'Save'
     if ((Read-Filename $saveDialog) -cne $suggestion) { throw 'Pointer activation proposed a different file name.' }

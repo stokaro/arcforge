@@ -1,11 +1,10 @@
-name: Replay Windows native nested File menus
+name: Replay Windows File menu immediately after Save closes
 
 on:
   push:
-    branches: [probe/windows-nested-file-menu]
+    branches: [probe/windows-menu-after-picker]
 
 permissions:
-  actions: read
   contents: read
 
 jobs:
@@ -24,10 +23,11 @@ jobs:
             target: x86_64-pc-windows-msvc
             appearance: light
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 18
+    timeout-minutes: 28
     env:
-      SOURCE: efb7ee91d1b4cd9f718fdb9663dd56c39daea57a
+      SOURCE: a696f6df82522be85ee2a85199b72242ff4a0dc5
       TARGET: ${{ matrix.target }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
       ARCFORGE_REPLAY_APPEARANCE: ${{ matrix.appearance }}
     defaults:
       run:
@@ -36,32 +36,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: arcforge-${{ matrix.target }}
-          github-token: ${{ github.token }}
-          run-id: 47515358509
-          path: ${{ runner.temp }}/arcforge-package
-      - name: Verify the original package and prepare an isolated fixture
+          ref: ${{ env.SOURCE }}
+          path: product
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.target }}
+          workspaces: product -> ../target
+          save-if: false
+      - name: Build the clean pinned product tree
+        working-directory: product
         run: |
-          $dist = Join-Path $env:RUNNER_TEMP 'arcforge-package'
-          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
-          $zip = Join-Path $dist "$bundle.zip"
-          $evidence = Get-Content -Raw -LiteralPath (Join-Path $dist "$bundle.evidence.json") | ConvertFrom-Json
-          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
-              $evidence.build.source_commit -ne $env:SOURCE -or $evidence.build.source_dirty -or
-              $evidence.build.target -ne $env:TARGET) {
-            throw 'The downloaded package does not match the clean pinned build.'
-          }
-          Expand-Archive -LiteralPath $zip -DestinationPath $dist
-          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
-          New-Item -ItemType Directory -Force -Path $target | Out-Null
-          $captureDirectory = Join-Path $target 'debug'
-          Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination $captureDirectory
+          if ((git rev-parse HEAD) -ne $env:SOURCE -or (git status --porcelain)) { throw 'Unexpected product tree.' }
+          rustup target add $env:TARGET
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install the Rust target.' }
+          cargo build --locked --target $env:TARGET -p arcforge
+          if ($LASTEXITCODE -ne 0) { throw 'Product build failed.' }
+      - name: Prepare an isolated fixture
+        run: |
           $fixture = Join-Path $env:RUNNER_TEMP 'workspace-demo.zip'
           python ./scripts/generate_ui_fixture.py $fixture --images
           if ($LASTEXITCODE -ne 0) { throw 'Fixture generation failed.' }
-          "ARCFORGE_REPLAY_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
+          "ARCFORGE_REPLAY_APP=$(Join-Path $env:CARGO_TARGET_DIR "$env:TARGET/debug/arcforge.exe")" >> $env:GITHUB_ENV
           "ARCFORGE_MENU_FIXTURE=$fixture" >> $env:GITHUB_ENV
       - name: Prepare the CI-only Windows capture driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
@@ -85,6 +83,7 @@ jobs:
           report = json.loads(report_path.read_text(encoding="utf-8-sig"))
           assert report["status"] == "passed" and report["source"] == os.environ["SOURCE"]
           assert report["steps"]["cancel_restored_focus_with_no_output"]
+          assert report["steps"]["reopened_file_menu_before_waiting_for_export_cancellation"]
           assert report["steps"]["original_archives_unchanged"]
           assert report["steps"]["saved_file_name"] == "Recent-01 full archive listing.csv"
           with (folder / report["steps"]["saved_file_name"]).open(newline="", encoding="utf-8-sig") as file:
