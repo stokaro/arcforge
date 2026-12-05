@@ -108,7 +108,7 @@ def replay(appearance):
             capture("02-view-files-off.png")
             assert files.queryAction().doAction(0)
             wait("Files restored", lambda: search(root, "Search Files"))
-            assert guide_selected(root)
+            wait("selected row after pane layout and accessibility settle", lambda: guide_selected(root))
             assert Path(fixture).read_bytes() == original
             (scene / "replay.json").write_text(json.dumps({
                 "status": "passed", "product_commit": source,
