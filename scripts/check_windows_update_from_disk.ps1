@@ -253,24 +253,23 @@ function Wait-FileDialog([IntPtr]$Workspace, [int]$ProcessId, [string]$Title, [s
 }
 
 function Submit-FileDialog([IntPtr]$Dialog, [string]$Action, [string]$Path) {
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Dialog)
-    $type = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
-    $names = @(
-        foreach ($field in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $type)) {
-            $properties = $field.Current
-            $parent = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($field)
-            if ($properties.IsOffscreen -or -not $properties.IsEnabled -or
-                ($properties.AutomationId -ne '1148' -and $properties.Name -notin @('File name:', 'File name') -and
-                 (-not $parent -or $parent.Current.AutomationId -ne '1148'))) { continue }
-            $pattern = $null
-            if ($field.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
-                -not $pattern.Current.IsReadOnly) { $pattern }
+    Set-Clipboard -Value $Path
+    if ($Action -eq 'Select Folder') {
+        [PreviewDesktop]::Key($Dialog, 0x44, 0x12)
+        [PreviewDesktop]::Key($Dialog, 0x56, 0x11)
+        [PreviewDesktop]::Key($Dialog, 0x0d, 0)
+        $null = Wait-For 'the selected folder in the native chooser' {
+            Find-Control $Dialog 'DiskSource'
         }
-    )
-    if ($names.Count -ne 1) { throw 'The native dialog needs one writable File name field.' }
-    $names[0].SetValue($Path)
-    if ($names[0].Current.Value -cne $Path) { throw 'The native dialog did not retain the fixture path.' }
+    } else {
+        [PreviewDesktop]::Key($Dialog, 0x4e, 0x12)
+        [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
+        [PreviewDesktop]::Key($Dialog, 0x56, 0x11)
+        Set-Clipboard -Value 'ArcForge synthetic chooser clipboard control'
+        [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
+        [PreviewDesktop]::Key($Dialog, 0x43, 0x11)
+        if ((Get-Clipboard -Raw) -cne $Path) { throw 'The native dialog did not retain the fixture path.' }
+    }
     $accept = Find-Control $Dialog $Action
     if (-not $accept -or $accept.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) {
         throw 'The native dialog has no accessible accept button.'
