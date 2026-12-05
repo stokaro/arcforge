@@ -161,8 +161,11 @@ fn rar4_encrypted_headers_open_with_the_password_and_a_wrong_one_is_not_called_c
     );
     let snapshot = open_with(&path, "password").unwrap();
     assert_eq!(snapshot.entries[0].name.display, "file1.txt");
-    assert_eq!(preview(&snapshot, 0).unwrap(), b"file1\n");
+    // The headers decrypted, which does not prove the files use the same
+    // password; a file that decrypts with it does.
     assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+    assert_eq!(preview(&snapshot, 0).unwrap(), b"file1\n");
+    assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
 }
 
 #[test]
@@ -252,6 +255,61 @@ fn a_rar4_file_password_is_tried_when_read_and_a_wrong_one_names_both_causes() {
             .unwrap()
             .ends_with("AES-128")
     );
+}
+
+#[test]
+fn a_rar4_password_is_checked_once_an_encrypted_file_decrypts_with_it() {
+    // A file read whole, as a preview reads it.
+    let path = fixture("rar15_40/encrypted/rar4_password.rar");
+    let snapshot = open(&path).unwrap();
+    snapshot
+        .unlock(&password("password"), Some(0), &CancellationToken::new())
+        .unwrap();
+    assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+    assert_eq!(preview(&snapshot, 0).unwrap(), b"file1\n");
+    assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
+
+    // A file streamed, as Test, Extract and Open With stream them. An
+    // empty encrypted file decrypts nothing and proves nothing.
+    let scratch = Scratch::new();
+    let path = scratch.0.join("files.rar");
+    fs::write(
+        &path,
+        written(
+            ArchiveVersion::Rar29,
+            false,
+            &[("empty.txt", b""), ("full.txt", b"some data\n")],
+        ),
+    )
+    .unwrap();
+    let snapshot = open(&path).unwrap();
+    snapshot
+        .unlock(&password("not it"), None, &CancellationToken::new())
+        .unwrap();
+    let report = test(&snapshot);
+    assert!(report.entries[0].verdict.verified(), "{report:?}");
+    assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+    snapshot.forget_password();
+    snapshot
+        .unlock(&password(SENTINEL), None, &CancellationToken::new())
+        .unwrap();
+    let only_empty = test_archive(
+        &snapshot,
+        &BTreeSet::from([0]),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(only_empty.entries[0].verdict.verified(), "{only_empty:?}");
+    assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+    let report = test(&snapshot);
+    assert!(
+        report.entries.iter().all(|entry| entry.verdict.verified()),
+        "{report:?}"
+    );
+    assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
 }
 
 #[test]

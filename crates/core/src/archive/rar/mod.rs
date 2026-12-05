@@ -1907,6 +1907,29 @@ impl RarSession {
             .map(|kept| kept.password.share())
     }
 
+    /// After the member at `index` decoded with `used` and matched its
+    /// checksum: if the member is encrypted, `used` is right, which is the
+    /// only check a RAR 1.5-4 file has. A password the session no longer
+    /// holds says nothing about the one it holds now, and an empty file
+    /// decrypts nothing.
+    pub(super) fn password_proven(&self, index: usize, used: Option<&ArchivePassword>) {
+        let (Some(member), Some(used)) = (self.members.get(index), used) else {
+            return;
+        };
+        if !member.meta.is_encrypted || member.meta.unpacked_size == 0 || !data_is_checked(member) {
+            return;
+        }
+        if let Some(kept) = self
+            .password
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            && kept.password.same(used)
+        {
+            kept.checked = true;
+        }
+    }
+
     fn keep_password(&self, password: &ArchivePassword, checked: bool) {
         *self.password.lock().unwrap_or_else(PoisonError::into_inner) = Some(SessionPassword {
             password: password.share(),
@@ -2378,6 +2401,7 @@ impl ArchiveSession for RarSession {
         .map_err(|error| self.password_failure(map_error(&error, Some(entry))))?
         .ok_or(ArchiveError::EntryNotFound(entry))?;
         self.check_unchanged()?;
+        self.password_proven(index, password.as_ref());
         cancel.check()?;
         Ok(bytes)
     }

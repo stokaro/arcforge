@@ -286,10 +286,8 @@ fn a_wrong_rar4_password_is_forgotten_so_the_next_read_asks_again() {
         workspace.status,
         workspace.error
     );
-    assert_eq!(
-        document.snapshot.password_status(),
-        PasswordStatus::Unchecked
-    );
+    // The file decrypted with it and matched its checksum.
+    assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
 }
 
 #[test]
@@ -588,6 +586,49 @@ mod remembered {
             "{}",
             workspace.status
         );
+        assert_no_sentinel(&workspace, &asked);
+    }
+
+    #[test]
+    fn a_rar4_password_is_remembered_only_after_a_file_decrypts_with_it() {
+        let fixture = rar_copy("rar15_40/encrypted/rar4_password.rar", "old.rar");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let store = with_store(&mut workspace);
+        let asked = answers(&mut workspace, &[(SENTINEL, true), ("password", true)]);
+        workspace.open(fixture.path.clone(), &context);
+        settle_store(&mut workspace, &context);
+        let document = workspace.document.clone().expect("the archive opened");
+        workspace.selected = Some(0);
+        workspace.ask_password(
+            crate::password_prompt::Purpose::Unlock {
+                document: document.clone(),
+                entry: Some(0),
+                resume: crate::password_prompt::Resume::Preview(0),
+            },
+            None,
+        );
+        settle_store(&mut workspace, &context);
+
+        // RAR 4 takes any password until a file decrypts: the wrong one
+        // was refused by the preview and never stored; the right one was
+        // stored after the preview showed it.
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
+        let account = account(&fixture.path);
+        assert_eq!(
+            store
+                .calls()
+                .iter()
+                .filter(|call| **call == format!("write {account}"))
+                .count(),
+            1,
+            "{:?}",
+            store.calls()
+        );
+        assert!(store.holds(b"password"));
+        assert!(!store.holds(SENTINEL.as_bytes()));
         assert_no_sentinel(&workspace, &asked);
     }
 

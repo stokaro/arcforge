@@ -671,6 +671,10 @@ pub struct ArchiveWorkspace {
     /// Where the password of the document with this token came from, so
     /// a refused one also leaves the store.
     password_source: Option<(u64, password_prompt::Source)>,
+    /// The document whose typed password the user chose to remember, while
+    /// nothing has checked it yet: a RAR 1.5-4 file has no check value, so
+    /// it is remembered once a file decrypts with it.
+    remember_when_checked: Option<u64>,
     /// The user's last answer to the choice to remember, kept for the
     /// prompt that asks again.
     remember_checked: bool,
@@ -997,6 +1001,7 @@ impl ArchiveWorkspace {
             forget_all_dialog: None,
             password_open: None,
             password_source: None,
+            remember_when_checked: None,
             remember_checked: false,
             resume_note: None,
             repaint: None,

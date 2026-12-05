@@ -895,6 +895,32 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Remember the typed password the user chose to keep, once the
+    /// archive has checked it: at once where the format has a check value,
+    /// otherwise after a file decrypted with it and matched its checksum.
+    /// A password that only seemed to work is never stored.
+    fn remember_if_checked(&mut self) {
+        let Some(token) = self.remember_when_checked else {
+            return;
+        };
+        let Some(document) = self
+            .document
+            .clone()
+            .filter(|_| token == self.document_token)
+        else {
+            self.remember_when_checked = None;
+            return;
+        };
+        if document.snapshot.password_status() != PasswordStatus::Checked {
+            return;
+        }
+        self.remember_when_checked = None;
+        self.remember_password(
+            document.snapshot.path(),
+            document.snapshot.password_for_reopen(),
+        );
+    }
+
     /// The worker checked the password: repeat the action, or ask again.
     pub(super) fn finish_unlock(&mut self, unlocking: Unlocking, result: Result<(), ArchiveError>) {
         let Unlocking {
@@ -914,13 +940,10 @@ impl ArchiveWorkspace {
                     ),
                     Source::Typed { .. } => format!("Password accepted for “{name}”."),
                 };
-                if source == (Source::Typed { remember: true }) {
-                    self.remember_password(
-                        document.snapshot.path(),
-                        document.snapshot.password_for_reopen(),
-                    );
-                }
+                self.remember_when_checked =
+                    (source == Source::Typed { remember: true }).then_some(self.document_token);
                 self.password_source = Some((self.document_token, source));
+                self.remember_if_checked();
                 self.resume_note =
                     matches!(source, Source::Remembered(_)).then(|| self.status.clone());
                 self.resume_after_unlock = Some((document, resume));
@@ -1038,8 +1061,10 @@ impl ArchiveWorkspace {
             _ => false,
         };
         let Some(document) = self.document.clone().filter(|_| refused) else {
+            self.remember_if_checked();
             return false;
         };
+        self.remember_when_checked = None;
         document.snapshot.forget_password();
         // A password from the store, or put there, that an entry refused
         // leaves the store too; the next prompt starts with the choice to
