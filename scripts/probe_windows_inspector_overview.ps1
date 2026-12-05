@@ -90,6 +90,13 @@ public static class WorkspaceReplay
         if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
+    public static void Scroll(IntPtr window, int delta)
+    {
+        Send(window, new Input { Type = 0, Data = new InputData {
+            Mouse = new MouseInput { Data = unchecked((uint)delta), Flags = 0x0800 },
+        }});
+    }
+
     static void Send(IntPtr window, Input input)
     {
         IntPtr foreground = GetForegroundWindow();
@@ -195,6 +202,30 @@ function Find-EntriesRow([IntPtr]$Window, [bool]$Stacked) {
     }
 }
 
+function Reveal-Property([IntPtr]$Window, [string]$Name, [int]$MaximumOffset) {
+    $frame = [WorkspaceReplay]::Frame($Window)
+    [WorkspaceReplay]::Move($frame.Right - 105, $frame.Top + 544)
+    for ($step = 0; $step -lt 12; $step++) {
+        $delta = -60
+        try {
+            $item = Find-Control $Window $Name
+            if ($item) {
+                $bounds = $item.Current.BoundingRectangle
+                if ($bounds -is [System.Windows.Rect]) {
+                    $top = $bounds.Top - $frame.Top
+                    if ($top -ge 400 -and $top -le $MaximumOffset) {
+                        return @($bounds.Left, $bounds.Top, $bounds.Width, $bounds.Height)
+                    }
+                    if ($top -lt 400) { $delta = 60 }
+                }
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] { }
+        [WorkspaceReplay]::Scroll($Window, $delta)
+        Start-Sleep -Milliseconds 180
+    }
+    throw "Could not scroll $Name into the visible Inspector."
+}
+
 function Start-WorkspaceScene([string]$Appearance, $Case) {
     $folder = Join-Path $Output $Appearance
     $portable = Join-Path $folder 'settings'
@@ -243,10 +274,11 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
         $bounds = $overview.Current.BoundingRectangle
         $Case.overview_bounds = @($bounds.Left, $bounds.Top, $bounds.Width, $bounds.Height)
         $Case.stacked_entries_row = Wait-For 'Entries above the count' { Find-EntriesRow $window $true }
-        $compressed = Wait-For 'Compressed label' { Find-Control $window 'Compressed' }
-        $bounds = $compressed.Current.BoundingRectangle
-        $Case.compressed_bounds = @($bounds.Left, $bounds.Top, $bounds.Width, $bounds.Height)
+        $Case.revealed_entries_label = Reveal-Property $window 'Entries' 522
         [WorkspaceReplay]::Capture($window, (Join-Path $folder '02-compact-overview.png'))
+        $Case.revealed_compressed_label = Reveal-Property $window 'Compressed' 488
+        [WorkspaceReplay]::Capture($window, (Join-Path $folder '03-compact-compressed.png'))
+        [WorkspaceReplay]::Move($frame.Left + 40, $frame.Bottom - 15)
         $Case.stage = 'restore the original app zoom'
         for ($step = 0; $step -lt 14; $step++) {
             [WorkspaceReplay]::Press($window, 0xBD, 0x11)
@@ -257,7 +289,7 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
             if ($element -and [Math]::Abs($element.Current.BoundingRectangle.Height / $initialHeight - 1.0) -lt 0.1) { $element }
         }
         $Case.restored_entries_row = Wait-For 'restored side-by-side Entries and count' { Find-EntriesRow $window $false }
-        [WorkspaceReplay]::Capture($window, (Join-Path $folder '03-restored-overview.png'))
+        [WorkspaceReplay]::Capture($window, (Join-Path $folder '04-restored-overview.png'))
         $Case.archive_unchanged = $before -eq (Get-FileHash -LiteralPath $env:ARCFORGE_INSPECTOR_FIXTURE).Hash
         if (-not $Case.archive_unchanged) { throw 'The ZIP fixture changed.' }
     } catch {
