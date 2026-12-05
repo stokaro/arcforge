@@ -495,7 +495,7 @@ metadata columns. Heading dividers can be dragged to set persistent manual
 widths. On Windows and Linux, Shift+F10 or the Menu key opens the menu for
 the focused heading. Using the menu retains the file selection and returns
 focus to the heading when it remains visible.
-[Windows keyboard navigation](https://support.microsoft.com/en-gb/accessibility/windows/use-a-screen-reader-to-explore-and-navigate-the-windows-desktop) · [GTK keyboard focus](https://gnome.pages.gitlab.gnome.org/gtk/gtk4/input-handling.html)
+[Windows keyboard navigation](https://support.microsoft.com/en-gb/accessibility/windows/use-a-screen-reader-to-explore-and-navigate-the-windows-desktop) · [GTK keyboard focus](https://gnome.pages.gitlab.gnome.org/gtk/gtk4/input-handling.html) · [Column menu capture and replay](../../screenshots/column-keyboard-menu/README.md)
 
 The interoperable ZIP metadata remains available
 through ArcForge's own outline and inspector. macOS also has an independent

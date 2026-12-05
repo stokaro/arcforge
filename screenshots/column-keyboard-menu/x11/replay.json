@@ -1,0 +1,110 @@
+{
+  "baseline": {
+    "app_zoom": 2.4,
+    "appearance": "light",
+    "archive_unchanged": true,
+    "client_points": [
+      900,
+      660
+    ],
+    "expected": "row-menu",
+    "fixture_sha256": "e2fc7de0e90236e8df0eb6d2570c7205826c775ec815b3fef0695388485a2bbf",
+    "header_before": [
+      126,
+      270,
+      424,
+      64
+    ],
+    "header_role": "column header",
+    "observed": "row-menu",
+    "passed": true,
+    "row_click": [
+      246,
+      369
+    ],
+    "selection_retained": true,
+    "source": "0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4",
+    "tabs_to_header": 26,
+    "window_geometry": [
+      "X=351",
+      "Y=197",
+      "WIDTH=900",
+      "HEIGHT=660",
+      "SCREEN=0"
+    ]
+  },
+  "candidate": [
+    {
+      "app_zoom": 2.4,
+      "appearance": "light",
+      "archive_columns": 8239,
+      "archive_unchanged": true,
+      "client_points": [
+        900,
+        660
+      ],
+      "expected": "column-menu",
+      "fixture_sha256": "e2fc7de0e90236e8df0eb6d2570c7205826c775ec815b3fef0695388485a2bbf",
+      "header_before": [
+        126,
+        270,
+        424,
+        64
+      ],
+      "header_role": "column header",
+      "method_enabled": true,
+      "observed": "column-menu",
+      "passed": true,
+      "row_click": [
+        246,
+        369
+      ],
+      "selection_retained": true,
+      "source": "312ab331191bcf4e6b8969b355ffc8fa5046854a",
+      "tabs_to_header": 26,
+      "window_geometry": [
+        "X=351",
+        "Y=197",
+        "WIDTH=900",
+        "HEIGHT=660",
+        "SCREEN=0"
+      ]
+    },
+    {
+      "app_zoom": 2.4,
+      "appearance": "dark",
+      "archive_columns": 8239,
+      "archive_unchanged": true,
+      "client_points": [
+        900,
+        660
+      ],
+      "expected": "column-menu",
+      "fixture_sha256": "e2fc7de0e90236e8df0eb6d2570c7205826c775ec815b3fef0695388485a2bbf",
+      "header_before": [
+        126,
+        270,
+        424,
+        64
+      ],
+      "header_role": "column header",
+      "method_enabled": true,
+      "observed": "column-menu",
+      "passed": true,
+      "row_click": [
+        246,
+        369
+      ],
+      "selection_retained": true,
+      "source": "312ab331191bcf4e6b8969b355ffc8fa5046854a",
+      "tabs_to_header": 26,
+      "window_geometry": [
+        "X=351",
+        "Y=197",
+        "WIDTH=900",
+        "HEIGHT=660",
+        "SCREEN=0"
+      ]
+    }
+  ]
+}

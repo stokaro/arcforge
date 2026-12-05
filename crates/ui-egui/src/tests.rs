@@ -5698,6 +5698,21 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
         assert!((menu.center().y - caption.center().y).abs() < 2.0);
         assert!(clip.contains_rect(caption));
     }
+    let context_key = |pressed| egui::Event::Key {
+        key: egui::Key::F10,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::SHIFT,
+    };
+    render(&mut workspace, 980.0, vec![context_key(true)]);
+    assert!(
+        context.input(|input| input.events.contains(&context_key(true))),
+        "Windows title bar consumed the archive context-menu shortcut"
+    );
+    assert!(context.memory(|memory| memory.focused()).is_none());
+    render(&mut workspace, 980.0, vec![context_key(false)]);
+
     render(
         &mut workspace,
         980.0,
