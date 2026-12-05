@@ -4328,7 +4328,8 @@ impl ArchiveWorkspace {
             ui.vertical_centered(|ui| {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(&title).font(typography::semibold(METRICS.heading)),
+                        egui::RichText::new(&title)
+                            .font(typography::semibold(typography::INSPECTOR_HEADING)),
                     )
                     .truncate(),
                 )
@@ -4341,7 +4342,8 @@ impl ArchiveWorkspace {
                 ui.add_sized(
                     [name_width, 27.0],
                     egui::Label::new(
-                        egui::RichText::new(&title).font(typography::semibold(METRICS.heading)),
+                        egui::RichText::new(&title)
+                            .font(typography::semibold(typography::INSPECTOR_HEADING)),
                     )
                     .truncate(),
                 )
@@ -8178,6 +8180,16 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
+                if cfg!(target_os = "macos") {
+                    let styles = &mut ui.style_mut().text_styles;
+                    let body = typography::regular(typography::INSPECTOR_BODY);
+                    styles.insert(egui::TextStyle::Body, body.clone());
+                    styles.insert(egui::TextStyle::Button, body);
+                    styles.insert(
+                        egui::TextStyle::Heading,
+                        typography::semibold(typography::INSPECTOR_HEADING),
+                    );
+                }
                 let Some(document) = document else {
                     Self::empty_inspector(ui);
                     return;
@@ -8262,7 +8274,7 @@ impl ArchiveWorkspace {
                         } else if preview_exceeds_limit(&document.snapshot, entry) {
                             self.large_preview_controls(ui, entry);
                         } else {
-                            ui.label(egui::RichText::new("Preview").font(typography::semibold(METRICS.section)));
+                            ui.label(egui::RichText::new("Preview").font(typography::semibold(typography::INSPECTOR_SECTION)));
                             ui.add_space(8.0);
                             ui.weak("Select a small file to preview its text, image, or bytes.");
                             ui.small("Stored/Deflate, up to 25 MiB. The complete payload is checked against its CRC32.");
@@ -8366,7 +8378,8 @@ impl ArchiveWorkspace {
                 .inner_margin(egui::Margin::symmetric(12, 12))
                 .show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new("Hex").font(typography::semibold(METRICS.section)),
+                        egui::RichText::new("Hex")
+                            .font(typography::semibold(typography::INSPECTOR_SECTION)),
                     );
                     self.inspector_file_preview(ui, document, PreviewDisplay::Hex);
                 });
@@ -11490,8 +11503,10 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Opti
 fn centered_heading(ui: &mut egui::Ui, text: &str) {
     ui.vertical_centered(|ui| {
         ui.add(
-            egui::Label::new(egui::RichText::new(text).font(typography::semibold(METRICS.heading)))
-                .wrap(),
+            egui::Label::new(
+                egui::RichText::new(text).font(typography::semibold(typography::INSPECTOR_HEADING)),
+            )
+            .wrap(),
         );
     });
 }
@@ -11505,11 +11520,11 @@ fn inspector_section_heading(ui: &mut egui::Ui, text: &str) {
             .x
             <= width
     };
-    let heading = typography::semibold(METRICS.heading);
+    let heading = typography::semibold(typography::INSPECTOR_HEADING);
     let font = if fits(text, &heading) {
         heading
     } else {
-        typography::semibold(METRICS.section)
+        typography::semibold(typography::INSPECTOR_SECTION)
     };
     let words_fit = text.split_whitespace().all(|word| fits(word, &font));
     let label = egui::Label::new(egui::RichText::new(text).font(font));
@@ -11605,7 +11620,7 @@ struct InspectorCardLayout {
 impl InspectorCardLayout {
     fn measure<S: AsRef<str>>(ui: &egui::Ui, rows: &[(S, String)]) -> Self {
         let width = ui.available_width();
-        let body = typography::regular(METRICS.body);
+        let body = typography::regular(typography::INSPECTOR_BODY);
         let text_width = |text: &str, font: &egui::FontId| {
             ui.painter()
                 .layout_no_wrap(text.into(), font.clone(), egui::Color32::WHITE)
@@ -11615,7 +11630,7 @@ impl InspectorCardLayout {
         // Keep room for a typical size or file kind in the two-column card.
         // A very long path does not turn a wide card into a stacked one.
         let gap = ui.spacing().item_spacing.x;
-        let value_budget = 7.0 * METRICS.body;
+        let value_budget = 7.0 * typography::INSPECTOR_BODY;
         let stacked = rows.iter().any(|(name, value)| {
             text_width(name.as_ref(), &body) + gap + text_width(value, &body).min(value_budget)
                 > width - 2.0 * PROPERTY_CARD_INSET
@@ -11742,11 +11757,11 @@ impl InspectorCardLayout {
             if stacked {
                 row_ui.spacing_mut().item_spacing.y = STACKED_PROPERTY_GAP;
                 row_ui.add(label(name.as_ref(), METRICS.small, strong).wrap());
-                row_ui.add(label(value, METRICS.body, strong).wrap());
+                row_ui.add(label(value, typography::INSPECTOR_BODY, strong).wrap());
             } else {
-                row_ui.add(label(name.as_ref(), METRICS.body, strong).truncate());
+                row_ui.add(label(name.as_ref(), typography::INSPECTOR_BODY, strong).truncate());
                 row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add(label(value, METRICS.body, quiet).truncate());
+                    ui.add(label(value, typography::INSPECTOR_BODY, quiet).truncate());
                 });
             }
             if index + 1 != rows.len() {
