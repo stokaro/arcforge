@@ -51,3 +51,80 @@ file during the drag. The Hex window retains readable monospaced text
 and both preview tabs. This recording covers live divider motion at 1×.
 The pane-toggle animation gate, Retina visuals, and older macOS builds
 have separate acceptance checks.
+
+## Physical Retina pane toggles
+
+The light workspace ran on an ARM64 Mac with macOS 27.2.1 at Retina 2×.
+Source `b6ec8d10190c2c371185622a7c38123a45af507e` was clean. Build with
+`cargo build --locked --offline --release -p arcforge --bin arcforge --features native-capture`
+and generate `workspace-demo.zip` with `scripts/generate_ui_fixture.py --images`.
+Start the built executable with `--capture-native <new-client-directory> -- <fixture>`.
+After each `.ready` file for `01-text-preview`, `61-compact-toolbar`, and
+`62-zoomed-workspace` appears, acknowledge it with the matching `.continue`
+file. Read `63-pane-motion.json` before advancing to subsequent scenarios.
+
+Scene 63 uses the AppKit toolbar and View menu and exercises the Command-B
+reversal. The driver requires archive focus, the original Guide.txt preview with
+verified CRC32, and restoration of both pane widths. The stable frame is
+2560 × 1600 client pixels at 1280 × 800 window points. The existing macOS
+motion setting allowed animation and stayed unchanged. The fixture ZIP was
+byte-identical after all four attempts.
+
+| Measured outcome | Completed attempt 3 | Completed attempt 4 |
+| --- | ---: | ---: |
+| Intermediate updates per full transition | 28–44 | 29–49 |
+| Full transition duration | 250.93–257.24 ms | 251.23–260.10 ms |
+| Longest interval between changed workspace frames | 21.51 ms | 23.52 ms |
+| Inspector closing, longest interval | 16.73 ms | 16.53 ms |
+
+The first attempt reached the zoomed workspace and stopped in Scene 63
+when the capture reported lost archive focus. The second stopped in the same
+scene because no intermediate update was observed while Inspector closed.
+Neither failure yielded a timing trace. Their causes remain unverified. The timings above
+come from changed workspace frames recorded by the renderer. Compositor
+presentation intervals and held-drag seam alignment on the physical display
+remain open. The client images include the local Files pane and stay on the
+physical Mac. [Measured traces and all four outcomes](physical-retina-pane-toggles.json)
+
+### Intermittent Metal wait
+
+A local build from the same source logged the current probe trace before
+returning an error and timed the Metal paint call and resize-state update. The
+instrumentation did not change rendering or scheduling. Run the same Scene 63
+on the physical Retina display. Watch elapsed time around
+`Painter::paint_and_update_textures` and compare it with its GPU wait duration.
+During the zoomed workspace acknowledgment, sample the capture process with
+`sample PID 3 5 -file <report>`.
+
+Five of eight attempts in the initial trace-only series skipped a transition.
+All eight attempts in the series with paint timing skipped a transition.
+The trace jumped directly between the boundary widths across an interval just
+over one second. On the slow frames, GPU waits took approximately 1.002
+seconds and accounted for nearly the whole time spent painting.
+
+The process samples caught the ArcForge main thread in
+`CAMetalLayer nextDrawable` during the stall. The renderer waits for a Metal
+drawable before the next pane layout can run. This locates the measured stall
+while leaving the cause of the delayed drawable and the remedy open. The
+sample summary omits process identifiers, memory addresses, and local paths.
+[Measured failures and blocking stack counts](physical-retina-pane-diagnostics.json)
+
+In a same-binary comparison on the same display, the normal dynamic policy
+completed one of eight attempts. Keeping the main surface transactional for
+its lifetime completed eight of eight. The longest interval with the persistent
+policy was 20.58 ms. This keeps both AppKit transaction presentation and the
+transactional three-drawable pool steady, so the comparison does not isolate a
+change in either one. The local binary contained the timing diagnostics and
+selected the persistent policy before the first paint. All tries left the
+fixture byte-identical.
+
+### Implementation replay
+
+The release-profile implementation candidate `19910808` completed 15 of 16
+separate physical Retina runs in the same scene. A first run stopped on the
+archive-focus assertion. The eight-run repeat completed in full. The longest
+interval between changes during any completed transition was 15.32 ms. There
+was no observed one-second stall in either set. The test kept the preview's
+verified bytes and both pane widths on every completed run. The ZIP remained
+byte-identical across all runs. The compositor and held-drag checks are
+separate.
