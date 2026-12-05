@@ -1969,6 +1969,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tar_metadata_alert_serializes_the_open_snapshot() {
+        use arcforge_ui_egui::native_capture::ReadyInputAlert;
+
+        let context = egui::Context::default();
+        let ready = ReadyScene::TarMetadata {
+            snapshot_id: "open-tar-snapshot".into(),
+            alert: ReadyInputAlert {
+                question: "macOS Metadata in TAR".into(),
+                detail: String::new(),
+                details: None,
+                actions: vec!["Leave Out".into(), "Keep as ._ Files".into()],
+                kind: "question",
+                default_button: "Leave Out".into(),
+            },
+        };
+        let metadata = scene_metadata(Scene::TarMetadata, &ready, &context, None);
+        let encoded = serde_json::to_vec(&metadata).unwrap();
+        let recorded: Value = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(recorded["snapshot_id"], "open-tar-snapshot");
+        assert_eq!(recorded["archive_name"], "Field Notes.tar.gz");
+    }
+
+    #[test]
     fn native_capture_allows_slow_progress_but_bounds_a_stalled_scene() {
         assert_eq!(
             capture_timeout(Duration::from_secs(240), Duration::from_secs(4)),
