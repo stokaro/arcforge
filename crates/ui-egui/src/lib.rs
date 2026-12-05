@@ -7991,13 +7991,7 @@ impl ArchiveWorkspace {
                 "Size",
                 total_size(document.totals.size, document.totals.size_unknown),
             ),
-            (
-                "Compressed",
-                total_size(
-                    document.totals.compressed_size,
-                    document.totals.packed_unknown,
-                ),
-            ),
+            ("Compressed", compressed_total(document.totals)),
         ];
         macos_inspector_card(ui, &rows);
         ui.add_space(18.0);
@@ -8077,21 +8071,14 @@ impl ArchiveWorkspace {
                 ("Path", bounded_display(path)),
                 ("Kind", entry_kind(entry)),
                 ("Size", total_size(own.size, own.size_unknown)),
+                ("Compressed", compressed_total(own)),
             ];
-            if totals.is_some_and(|totals| totals.pending_compression) {
-                rows.push(("Compressed", "After Save".into()));
-            } else {
-                rows.push((
-                    "Compressed",
-                    total_size(own.compressed_size, own.packed_unknown),
-                ));
-            }
             rows.push((
                 "Modified",
                 entry.modified.as_deref().unwrap_or("Unknown").into(),
             ));
             rows.push(("Attributes", unix_permissions(entry)));
-            if !totals.is_some_and(|totals| totals.pending_compression) {
+            if !own.pending_compression {
                 rows.push(("Ratio", known_ratio(size, packed)));
             }
             if let Some(totals) = totals {
@@ -8302,18 +8289,13 @@ impl ArchiveWorkspace {
             if let Ok(index) = document.folders.binary_search(folder) {
                 let totals = document.folder_totals[index];
                 rows.push(("Size", total_size(totals.size, totals.size_unknown)));
-                if totals.pending_compression {
-                    rows.push(("Compressed", "After Save".into()));
-                } else {
+                rows.push(("Compressed", compressed_total(totals)));
+                if !totals.pending_compression {
                     rows.push((
-                        "Compressed",
-                        total_size(totals.compressed_size, totals.packed_unknown),
+                        "Ratio",
+                        known_ratio(totals.known_size(), totals.known_packed()),
                     ));
                 }
-                rows.push((
-                    "Ratio",
-                    known_ratio(totals.known_size(), totals.known_packed()),
-                ));
                 rows.push(("Items", totals.entries.to_string()));
             }
             self.inspector_properties(ui, &rows, MACOS_PROPERTY_ROW_HEIGHT);
@@ -8340,14 +8322,7 @@ impl ArchiveWorkspace {
                 "Size",
                 &total_size(document.totals.size, document.totals.size_unknown),
             );
-            inspector_property(
-                ui,
-                "Compressed",
-                &total_size(
-                    document.totals.compressed_size,
-                    document.totals.packed_unknown,
-                ),
-            );
+            inspector_property(ui, "Compressed", &compressed_total(document.totals));
             ui.add_space(16.0);
             ui.weak("Select an item to see its properties and preview.");
             self.archive_comment_editor(ui, document);
@@ -11117,6 +11092,14 @@ fn total_size(bytes: u64, incomplete: bool) -> String {
         (false, _) => detailed_size(bytes),
         (true, 0) => "Unknown".into(),
         (true, _) => format!("At least {}", detailed_size(bytes)),
+    }
+}
+
+fn compressed_total(totals: jobs::FolderTotals) -> String {
+    if totals.pending_compression {
+        "After Save".into()
+    } else {
+        total_size(totals.compressed_size, totals.packed_unknown)
     }
 }
 

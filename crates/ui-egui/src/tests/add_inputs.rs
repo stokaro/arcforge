@@ -197,6 +197,111 @@ fn a_reviewed_sync_is_one_undo_step_and_saves_verified_payloads() {
 }
 
 #[test]
+fn pending_disk_files_hide_packed_totals_until_saved() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Root/", b""),
+            (b"Root/Nested/replace.txt", b"old"),
+            (b"Root/Nested/keep.txt", b"saved"),
+            (b"Other/item.txt", b"other"),
+        ]),
+    )
+    .unwrap();
+    let input = fixture.directory.join("replace.txt");
+    let added = fixture.directory.join("added.txt");
+    fs::write(&input, b"replacement").unwrap();
+    fs::write(&added, b"new").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.toggle_folder("Root/".into(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(
+        &RowKey::Folder("Root/Nested/".into()),
+        egui::Modifiers::NONE,
+        &context,
+    );
+    choose_inputs(
+        &mut workspace,
+        &context,
+        WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+        Some(vec![input, added]),
+    );
+    workspace.answer_add_alert(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+
+    let document = workspace.document.clone().unwrap();
+    assert!(
+        document
+            .edits
+            .files()
+            .added
+            .contains_key("Root/Nested/added.txt")
+    );
+    assert_eq!(document.totals.known_size(), Some(24));
+    assert_eq!(document.totals.known_packed(), None, "archive packed size");
+    for (name, packed) in [("Root/", None), ("Root/Nested/", None), ("Other/", Some(5))] {
+        let folder = document.folders.binary_search(&name.to_owned()).unwrap();
+        let totals = document.folder_totals[folder];
+        let row = ViewRow {
+            entry: None,
+            folder: Some(folder),
+            depth: 0,
+            column: None,
+        };
+        assert_eq!(
+            totals.known_size(),
+            Some(if packed.is_some() { 5 } else { 19 })
+        );
+        assert_eq!(totals.known_packed(), packed, "{name}");
+        let ratio = if packed.is_some() { "100%" } else { "—" };
+        assert_eq!(
+            columns::cell(&document, row, Column::Ratio),
+            ratio,
+            "{name}"
+        );
+        if packed.is_none() {
+            assert_eq!(columns::cell(&document, row, Column::Packed), "—", "{name}");
+        }
+    }
+
+    for path in ["Root/", "Root/Nested/"] {
+        workspace.select_row_key(
+            &RowKey::Folder(path.into()),
+            egui::Modifiers::NONE,
+            &context,
+        );
+        assert_eq!(workspace.selected_folder.as_deref(), Some(path));
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            workspace.inspector_info(ui, &document);
+        });
+        output.textures_delta.clear();
+        assert!(painted_text_rect(&output, "After Save").is_some(), "{path}");
+        assert!(painted_text_rect(&output, "Ratio").is_none(), "{path}");
+    }
+
+    workspace.clear_selection();
+    for render in [
+        ArchiveWorkspace::inspector_overview,
+        ArchiveWorkspace::inspector_info,
+    ] {
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            render(&mut workspace, ui, &document);
+        });
+        output.textures_delta.clear();
+        assert!(painted_text_rect(&output, "After Save").is_some());
+    }
+
+    workspace.start_save_as(fixture.directory.join("saved.zip"), &context);
+    finish_job(&mut workspace);
+    let saved = workspace.document.as_ref().unwrap();
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(saved.totals.known_size(), Some(24));
+    assert!(saved.totals.known_packed().is_some());
+}
+
+#[test]
 fn a_canceled_picker_or_preview_keeps_all_prior_staged_edits() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();

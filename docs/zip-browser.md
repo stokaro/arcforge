@@ -1123,8 +1123,10 @@ files on disk again and publishes only after validating the new archive.
 On Windows, Create and Save hold each disk input against concurrent writes
 while streaming it. Close any application holding a conflicting write
 handle and retry. A conflict leaves existing archives and staged edits intact.
-Save to include the new disk payloads in preview or extraction. Until the
-save succeeds, compression ratios for pending disk payloads are unavailable.
+Save to include the new disk payloads in preview or extraction. While a
+folder or archive contains pending disk payloads, its Inspector shows
+**After Save** for the compressed size. The affected file and folder rows
+show dashes in **Packed** and **Ratio** until the save succeeds.
 
 ### Portable cleanup
 
