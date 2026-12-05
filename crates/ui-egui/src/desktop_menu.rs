@@ -798,6 +798,9 @@ impl ArchiveWorkspace {
         menu_height: f32,
     ) -> MenuItemFocus {
         let mut focus = MenuItemFocus::None;
+        // AT-SPI does not expose keyboard_shortcut yet. Read the OS here
+        // because widget_info can call its closure with the context locked.
+        let shortcut_in_accessible_name = ui.ctx().os() == egui::os::OperatingSystem::Nix;
         let mark_column = entries.iter().any(|entry| {
             matches!(
                 entry,
@@ -825,11 +828,8 @@ impl ArchiveWorkspace {
                     }
                     let response = ui.add_enabled(*enabled, button);
                     response.widget_info(|| {
-                        // The AT-SPI adapter does not expose keyboard_shortcut yet.
                         let accessible_name = match &shortcut {
-                            Some(key) if ui.ctx().os() == egui::os::OperatingSystem::Nix => {
-                                format!("{title} {key}")
-                            }
+                            Some(key) if shortcut_in_accessible_name => format!("{title} {key}"),
                             _ => title.clone(),
                         };
                         super::row_menu::menu_item_info(
