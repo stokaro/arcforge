@@ -102,6 +102,7 @@ namespace ArcForge.Capture
         public int X, Y, Width, Height;
         public uint Dpi;
         public string[] Items;
+        public int[] RequestedItemCenter;
         public bool[] Enabled;
         public string Mode;
         public string Occluder;
@@ -460,11 +461,28 @@ namespace ArcForge.Capture
                     destination.Flush(true);
                 }
             }
+            int[] requestedItemCenter = null;
+            string requestedItem = Environment.GetEnvironmentVariable("ARCFORGE_PROBE_MENU_ITEM");
+            if (!String.IsNullOrEmpty(requestedItem))
+            {
+                foreach (AutomationElement item in AutomationElement.FromHandle(menu).FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem)))
+                {
+                    if (item.Current.ProcessId != appProcessId || item.Current.Name != requestedItem
+                        || item.Current.IsOffscreen || !item.Current.IsEnabled)
+                        continue;
+                    System.Windows.Rect hit = item.Current.BoundingRectangle;
+                    requestedItemCenter = new int[] { (int)(hit.X + hit.Width / 2), (int)(hit.Y + hit.Height / 2) };
+                    break;
+                }
+            }
             return new MenuCaptureResult {
                 WindowId = unchecked((ulong)menu.ToInt64()), ProcessId = WindowProcess(menu),
                 X = bounds.Left, Y = bounds.Top, Width = bounds.Width, Height = bounds.Height,
                 Dpi = dpi, Items = items, Enabled = enabled,
-                Mode = fromScreen ? "desktop-copy" : "print-window", Occluder = occluder
+                Mode = fromScreen ? "desktop-copy" : "print-window", Occluder = occluder,
+                RequestedItemCenter = requestedItemCenter
             };
         }
     }
@@ -489,6 +507,7 @@ namespace ArcForge.Capture
         menu_backend = 'TrackPopupMenuEx'
         menu_items = $Captured.Items
         menu_items_enabled = $Captured.Enabled
+        requested_item_center = $Captured.RequestedItemCenter
         item_inspection = 'UI Automation (ControlType.MenuItem Name, IsEnabled)'
         window_id = $Captured.WindowId
         process_id = $Captured.ProcessId
