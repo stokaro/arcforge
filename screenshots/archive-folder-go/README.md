@@ -152,3 +152,10 @@ fresh profiles. The latter adds README screenshots. `cargo xtask check`
 passed again after those two changes. [#396](https://github.com/stokaro/arcforge/pull/396)
 then added shortcut labels, Ctrl+W and archive-close search reset. The ARM64
 replays use the source after that merge.
+
+## Pending recapture for #502 menus
+
+The Go menu's folder commands are now Open folder and Enclosing folder on
+Windows, in sentence case as the rest of the Windows menus. The Windows
+Enclosing Folder image above still shows the title case, until the next
+Windows capture replaces it. macOS and Linux are unchanged.

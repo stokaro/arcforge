@@ -70,3 +70,11 @@ pointer over the file row. Use Tab to focus Name and press Shift+F10. Check
 that Auto Size Columns is offered and Escape returns focus to Name. Reopen
 with the Menu key and press Up and Enter. Verify that only Method was added,
 Guide.txt remains selected, and the archive digest is unchanged.
+
+## Pending recapture for #502 menus
+
+On Windows the column menu is now in sentence case: Folders first, Auto
+size columns and Total size; CRC-32 keeps its case. The Windows images above
+still show the title case, until the next Windows capture replaces them. The
+column headings themselves are not menus and are unchanged. Openbox and GNOME
+are unchanged.

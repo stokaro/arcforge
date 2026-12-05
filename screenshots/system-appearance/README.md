@@ -49,3 +49,10 @@ Known differences:
 Run `cargo xtask gui-capture --directory target/native-gui/appearance` in a
 [supported desktop session](../../docs/native-captures.md). Scenes 41 to 43
 of the full sequence produce these images.
+
+## Pending recapture for #502 menus
+
+On Windows the row menu is now in sentence case: Open in default app,
+Extract selected…, New folder and Delete selected. The Windows image of
+scene 03 still shows the title case, until the next Windows capture of scene
+43 replaces it. macOS and Linux are unchanged.
