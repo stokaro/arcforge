@@ -7,6 +7,7 @@ mod changes;
 mod columns;
 mod comment;
 mod credentials;
+mod disk_drop;
 mod edits;
 mod entry_views;
 mod extract_into;
@@ -653,6 +654,8 @@ pub struct ArchiveWorkspace {
     inspector_tab: u8,
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
+    drop_choice: Option<disk_drop::DropChoice>,
+    deferred_disk_drop: Option<(u64, Vec<PathBuf>)>,
     add_review: Option<add_inputs::AddReview>,
     cleanup_review: Option<portable_cleanup::CleanupReview>,
     new_archive: Option<new_archive::NewArchive>,
@@ -1001,6 +1004,8 @@ impl ArchiveWorkspace {
             native_inspector_in_titlebar: true,
             inspector_tab: 0,
             native_alerts: None,
+            drop_choice: None,
+            deferred_disk_drop: None,
             add_review: None,
             cleanup_review: None,
             new_archive: None,
@@ -2094,6 +2099,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.service_transition_alert(parent, context);
+        self.service_drop_choice(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
         self.repaint = Some(context.clone());
@@ -2416,7 +2422,7 @@ impl ArchiveWorkspace {
                 };
                 if let NativePickerPurpose::Add(target) = purpose {
                     if let Some(paths) = paths {
-                        self.plan_add_inputs(target, paths, context);
+                        self.plan_add_inputs(target, paths, false, context);
                     }
                     return;
                 }
@@ -2534,22 +2540,15 @@ impl ArchiveWorkspace {
         }
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         if !dropped.is_empty() {
-            // The native window event supplies paths without the drop
-            // coordinates on several platforms. An editable document adds
-            // them to its open folder regardless of ordinary pointer state.
-            if self.can_add() {
-                self.add_dropped_inputs(
-                    dropped
-                        .iter()
-                        .map(|file| file.path().to_path_buf())
-                        .collect(),
-                    ui.ctx(),
-                );
-            } else if self.workspace_idle() && dropped.len() == 1 {
-                self.open(dropped[0].path().to_path_buf(), ui.ctx());
-            } else if self.workspace_idle() {
-                self.error = Some("Drop one archive at a time.".into());
-            }
+            self.handle_disk_drop(
+                dropped
+                    .iter()
+                    .map(|file| file.path().to_path_buf())
+                    .collect(),
+                ui.ctx(),
+            );
+        } else {
+            self.resume_disk_drop(ui.ctx());
         }
         if ui.input(|input| input.viewport().close_requested()) && self.hold_window_close() {
             ui.ctx()
@@ -3092,6 +3091,7 @@ impl ArchiveWorkspace {
             }) => self.creation_finished(report, &path, mode, view),
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::CleanupPlanned(plan)) => self.cleanup_ready(plan),
+            Ok(Completed::DroppedArchive(path)) => self.ask_disk_drop(path),
             Ok(Completed::InputsPlanned {
                 plan,
                 summary,
@@ -4562,6 +4562,7 @@ impl ArchiveWorkspace {
     /// Some compositors still route input to the workspace behind a native alert.
     fn modal_archive_alert_pending(&self) -> bool {
         self.alert_pending()
+            || self.drop_choice.is_some()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
             || self.recovery_alert_on_screen()

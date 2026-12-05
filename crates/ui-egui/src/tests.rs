@@ -9177,6 +9177,7 @@ mod add_inputs;
 mod appearance;
 mod context_menus;
 mod copying;
+mod disk_drop;
 mod drag_targets;
 mod extraction_sheet;
 mod help;
