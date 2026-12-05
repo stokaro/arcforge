@@ -840,6 +840,25 @@ Linux. The command reveals a hidden Files pane immediately so users can type
 as soon as they invoke the shortcut. Opening Files search preserves the
 archive query and selected rows. Command+F and Ctrl+F focus archive search.
 
+#### Move focus between workspace panes
+
+**View > Focus Next Pane** and **Focus Previous Pane** cycle through Files,
+archive contents, and the Inspector in visual order. A hidden pane is
+skipped. A menu command starts from the pane active before the menu opened.
+Files focuses its search field. Archive contents keeps the selected rows
+and accepts the archive's navigation keys. In the Inspector, Tab moves
+into its controls.
+
+On macOS, use **Option+Command+Right Arrow** and **Option+Command+Left
+Arrow**, which follow the BetterZip shortcuts recorded in [#146](https://github.com/stokaro/arcforge/issues/146).
+On Windows and Linux, use **F6** and **Shift+F6**. Windows File Explorer
+uses the same key pair for major regions. ArcForge uses that pair across
+its portable frontends to keep pane navigation consistent and keep plain
+arrow keys available to the focused view. [Apple keyboard guidance](https://developer.apple.com/design/human-interface-guidelines/keyboards/) ·
+[File Explorer keyboard navigation](https://support.microsoft.com/en-us/accessibility/windows/use-a-screen-reader-to-explore-and-navigate-file-explorer-in-windows)
+
+[Workspace pane focus replays and screenshots](../../screenshots/workspace-pane-focus/README.md)
+
 #### Back and Forward keyboard shortcuts
 
 The Go menu uses the archive's navigation history and disables directions that
