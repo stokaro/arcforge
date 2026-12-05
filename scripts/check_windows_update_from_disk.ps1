@@ -292,9 +292,13 @@ function Open-UpdateCommand([string]$Label, [string]$Title, [string]$Button, [st
     [PreviewDesktop]::Key($workspace, 0x46, 0x12)
     # The Win32 parent popup uses the underlined U for Update from disk.
     [PreviewDesktop]::Key($workspace, 0x55, 0)
-    $item = Wait-For "the enabled $Label submenu command" { Find-MenuItem $process.Id $Label }
+    $arrowCount = @{ 'Update files' = 0; 'Freshen files' = 2; 'Synchronize folder' = 4 }[$Label]
+    if ($null -eq $arrowCount) { throw "Unexpected update option $Label." }
+    for ($i = 0; $i -lt $arrowCount; $i++) {
+        [PreviewDesktop]::Key($workspace, 0x28, 0)
+    }
     [PreviewDesktop]::Capture($workspace, (Join-Path $Output "$Name.png"))
-    Click-Center $workspace $item
+    [PreviewDesktop]::Key($workspace, 0x0d, 0)
     Wait-FileDialog $workspace $process.Id $Title $Button
 }
 
