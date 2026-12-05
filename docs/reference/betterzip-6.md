@@ -270,6 +270,9 @@ by a view change and shown again. [Linux X11 capture](../../screenshots/archive-
 
 The [workspace screenshot gallery](../../screenshots/workspace-refinements/README.md)
 records the toolbar, compact and zoomed layouts, and file-type rendering.
+The [packaged macOS Retina replay](../../screenshots/desktop-workspace/macos-retina-main/README.md)
+shows the selected image, its properties, and the collapsed metadata while the
+compact table scrolls to the trailing columns in both appearances.
 
 ### Empty archive workspace — 2026-12-03
 
