@@ -60,7 +60,14 @@ def click_in_window(node, heading):
     x, _, width, _ = window_rect(heading)
     point = [x + min(width // 3, 120), y + height // 2]
     # 900 × 660 centered client, 1440 × 900 GNOME output and header inset.
-    xdotool('mousemove', str(269 + point[0]), str(124 + point[1]), 'click', '1')
+    xdotool('mousemove', str(269 + point[0]), str(124 + point[1]))
+    # Mutter must forward the pointer's new position before it forwards the press.
+    time.sleep(0.25)
+    xdotool('mousedown', '1')
+    try:
+        time.sleep(0.07)
+    finally:
+        xdotool('mouseup', '1')
     return point
 
 
