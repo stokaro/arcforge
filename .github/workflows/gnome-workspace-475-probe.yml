@@ -39,6 +39,7 @@ jobs:
         with:
           workspaces: product
       - name: Build and verify the exact ArcForge candidate
+        id: build
         working-directory: product
         run: |
           set -euo pipefail
@@ -52,24 +53,6 @@ jobs:
             '{source_commit:$source, source_dirty:false, profile:"debug", binary_sha256:$digest}' \
             > "$output/build-info.json"
           printf 'WORKSPACE_APP=%s/target/debug/arcforge\n' "$PWD" >> "$GITHUB_ENV"
-      - name: Stage the exact Linux ARM64 executable for the Plasma replay
-        run: |
-          set -euo pipefail
-          upload="$RUNNER_TEMP/arcforge-for-plasma"
-          mkdir -p "$upload"
-          cp "$WORKSPACE_APP" "$upload/arcforge"
-          cp "$RUNNER_TEMP/gnome-workspace/build-info.json" "$upload/BUILD-INFO.json"
-          tar -czf "$upload/arcforge-gnome-probe-arm64.tar.gz" -C "$upload" arcforge BUILD-INFO.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: compact-file-menu-executable-arm64
-          path: ${{ runner.temp }}/arcforge-for-plasma/arcforge-gnome-probe-arm64.tar.gz
-          retention-days: 7
-      - name: Test File reopening and View focus restoration on Linux ARM64
-        working-directory: product
-        run: |
-          cargo test --locked -p arcforge-ui-egui --lib compact_application_
-          cargo test --locked -p arcforge-ui-egui --lib clicking_show_toolbar_after_alt_v_preserves_archive_search_focus
       - name: Scroll and invoke the compact File menu on GNOME Wayland
         run: |
           set -euo pipefail
@@ -78,6 +61,16 @@ jobs:
           python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
           printf '%s  %s\n' "$FIXTURE_SHA256" "$RUNNER_TEMP/workspace-demo.zip" | sha256sum -c
           bash scripts/probe_gnome_workspace_475.sh "$WORKSPACE_APP" "$RUNNER_TEMP/workspace-demo.zip" "$output" "$SOURCE"
+      - name: Trace File reopening in the Linux ARM64 regression
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          python3 scripts/trace_compact_menu_test.py product
+          cd product
+          cargo test --locked -p arcforge-ui-egui --lib compact_application_file_menu_reaches_settings_with_mouse_and_keyboard -- --nocapture
+      - name: Verify View focus restoration on Linux ARM64
+        if: always() && steps.build.outcome == 'success'
+        working-directory: product
+        run: cargo test --locked -p arcforge-ui-egui --lib clicking_show_toolbar_after_alt_v_preserves_archive_search_focus
       - name: Upload the original composed frames and checks
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
