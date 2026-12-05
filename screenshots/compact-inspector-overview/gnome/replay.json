@@ -1,0 +1,84 @@
+{
+  "build": {
+    "source_commit": "e3d37587bbd29069cddaefea4e1fbccd37c83ad3",
+    "source_dirty": false,
+    "profile": "debug",
+    "binary_sha256": "0e408e39cd07c1b20a2f12ddc781526b5c08e75d27fedc42b0f28ad5a153552f"
+  },
+  "runs": [
+    {
+      "source": "e3d37587bbd29069cddaefea4e1fbccd37c83ad3",
+      "appearance": "light",
+      "client_points": [
+        900,
+        660
+      ],
+      "app_zoom": 2.4,
+      "passed": true,
+      "fixture_sha256": "e2fc7de0e90236e8df0eb6d2570c7205826c775ec815b3fef0695388485a2bbf",
+      "wayland_focus_before": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "normal_overview_bounds": [
+        668,
+        137,
+        103,
+        25
+      ],
+      "table_header": [
+        126,
+        270,
+        424,
+        64
+      ],
+      "compact_overview_bounds": [
+        743,
+        405,
+        126,
+        96
+      ],
+      "verified_preview": true,
+      "selection_retained": true,
+      "archive_unchanged": true
+    },
+    {
+      "source": "e3d37587bbd29069cddaefea4e1fbccd37c83ad3",
+      "appearance": "dark",
+      "client_points": [
+        900,
+        660
+      ],
+      "app_zoom": 2.4,
+      "passed": true,
+      "fixture_sha256": "e2fc7de0e90236e8df0eb6d2570c7205826c775ec815b3fef0695388485a2bbf",
+      "wayland_focus_before": {
+        "surface": "23",
+        "keyboard_focus": true,
+        "decoration_mode": null
+      },
+      "normal_overview_bounds": [
+        668,
+        137,
+        103,
+        25
+      ],
+      "table_header": [
+        126,
+        270,
+        424,
+        64
+      ],
+      "compact_overview_bounds": [
+        743,
+        405,
+        126,
+        96
+      ],
+      "verified_preview": true,
+      "selection_retained": true,
+      "archive_unchanged": true
+    }
+  ]
+}

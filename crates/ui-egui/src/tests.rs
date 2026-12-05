@@ -4926,7 +4926,7 @@ fn modifier_and_range_selection_include_synthetic_folders_without_checkboxes() {
     );
     assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
     assert_eq!(workspace.selected, Some(0));
-    workspace.select_all_visible();
+    workspace.select_all_visible(&egui::Context::default());
     assert_eq!(workspace.selection_count(), 3);
     let (worker, incoming, _outgoing) = Worker::test_channels();
     workspace.worker = Some(worker);
@@ -5233,8 +5233,8 @@ fn right_click_on_a_selected_folder_keeps_the_group_for_delete() {
         worker: Some(worker),
         ..Default::default()
     };
-    workspace.select_all_visible();
     let context = egui::Context::default();
+    workspace.select_all_visible(&context);
     let size = egui::vec2(1300.0, 780.0);
     let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
     let (label, _) = painted_text_rect(&output, "nested").expect("folder row");
@@ -5993,6 +5993,21 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
         assert!((menu.center().y - caption.center().y).abs() < 2.0);
         assert!(clip.contains_rect(caption));
     }
+    let context_key = |pressed| egui::Event::Key {
+        key: egui::Key::F10,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::SHIFT,
+    };
+    render(&mut workspace, 980.0, vec![context_key(true)]);
+    assert!(
+        context.input(|input| input.events.contains(&context_key(true))),
+        "Windows title bar consumed the archive context-menu shortcut"
+    );
+    assert!(context.memory(|memory| memory.focused()).is_none());
+    render(&mut workspace, 980.0, vec![context_key(false)]);
+
     render(
         &mut workspace,
         980.0,
@@ -7506,6 +7521,88 @@ fn narrow_inspector_shows_metadata_disclosure_and_scrolls_expanded_details() {
         assert!(workspace.preview.is_some());
         assert!(workspace.worker.is_none());
     }
+}
+
+#[test]
+fn narrow_archive_overview_wraps_its_heading_between_words() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let document = workspace.document.clone().unwrap();
+    let mut narrow_width = 0.0;
+    let mut measure = context.run_ui(egui::RawInput::default(), |ui| {
+        let measure = |size| {
+            ui.painter()
+                .layout_no_wrap(
+                    "Archive".into(),
+                    typography::semibold(size),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x
+        };
+        narrow_width = (measure(METRICS.heading) + measure(METRICS.section)) / 2.0;
+    });
+    measure.textures_delta.clear();
+
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(narrow_width, 480.0),
+            )),
+            ..Default::default()
+        },
+        |ui| workspace.inspector_overview(ui, &document),
+    );
+    output.textures_delta.clear();
+    let rows = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == "Archive info" => {
+                Some(&text.galley.rows)
+            }
+            _ => None,
+        })
+        .expect("archive overview heading");
+    let words: Vec<_> = rows
+        .iter()
+        .flat_map(|row| {
+            row.text()
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(words, ["Archive", "info"]);
+}
+
+#[test]
+fn select_all_previews_the_only_visible_file_without_reloading_it() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::SelectAll, &context);
+    assert_eq!(workspace.selection_count(), 1);
+    assert_eq!(
+        workspace.selected,
+        Some(0),
+        "the Inspector must follow the only selected file"
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.preview.as_ref().is_some_and(|preview| {
+        preview.preview.entry_id == 0 && preview.preview.crc32_verified
+    }));
+    let request = workspace.request;
+    workspace.dispatch_command(WorkspaceCommand::SelectAll, &context);
+    assert_eq!(
+        workspace.request, request,
+        "the current preview should be reused"
+    );
+    assert!(workspace.preview.is_some());
 }
 
 #[test]

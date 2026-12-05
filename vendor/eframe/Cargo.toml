@@ -101,6 +101,10 @@ web_screen_reader = [
     "web-sys/SpeechSynthesis",
     "web-sys/SpeechSynthesisUtterance",
 ]
+macos-transactional-present = [
+    "wgpu_no_default_features",
+    "egui-wgpu/macos-window-resize-jitter-fix",
+]
 wgpu = [
     "wgpu_no_default_features",
     "egui-wgpu/default",

@@ -9,6 +9,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact empty Inspector](compact-empty-inspector/README.md) | Empty Inspector copy at default and high app zoom in both appearances |
 | [Compact startup workspace](compact-startup-workspace/README.md) | Drop hint and both archive actions at 2.4× app zoom on macOS, Windows 11, Plasma Wayland, and GNOME Wayland |
 | [Desktop workspace controls](desktop-workspace/README.md) | README workspace gallery on macOS, Windows, and Plasma Wayland, plus window controls, compact layout, and file drag evidence |
+| [Compact archive overview](compact-inspector-overview/README.md) | Whole-word heading wrapping and the single-file preview after Select All on macOS, Windows, and GNOME Wayland |
 | [Inspector property layout](inspector-property-layout/README.md) | Folder and staged-item properties on macOS, Windows Server, GNOME Wayland, and Plasma Wayland |
 | [Inspector file checksums](inspector-checksums/README.md) | AppKit and Win32 checksum menus, on-demand SHA-256, and system clipboard readback on macOS, Windows Server, and Openbox X11 |
 | [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Windows and Plasma Wayland |
@@ -21,6 +22,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Window captions on Linux Wayland](wayland-window-captions/README.md) | Archive, Settings, and empty-window captions, plus pointer drag, maximize, and restore in GNOME Shell, standalone Mutter, and Plasma |
 | [Wayland child window redraw](wayland-child-redraw/README.md) | Settings and detached Preview at high app zoom with native frame callbacks and focus restoration |
 | [Linux application menu keyboard access](desktop-menu-keyboard/README.md) | F10, Alt access keys, pointer switching, Search focus, and archive row menu priority |
+| [Archive column keyboard menu](column-keyboard-menu/README.md) | Openbox X11 at 2.4× app zoom, keyboard focus, scroll to Method, and retained file selection |
 | [Linux compact View popup](linux-compact-menu/README.md) | Scrollbar, arrow-key navigation, and Settings command dispatch at 2.4× app zoom on GNOME Wayland |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, arrow navigation, Settings activation, and focus return at 2.4× app zoom on GNOME Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
@@ -30,6 +32,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Open by Path on Linux](linux-open-by-path/README.md) | Owned GTK and Qt/Breeze path prompts on X11, GNOME Shell Wayland, and Plasma Wayland. Cancel and reopen the retained path |
 | [Linux Wayland archive chooser](linux-file-chooser/README.md) | GTK and KDE portal choosers, Zenity fallback, parent stacking, focus, archive selection, and KDE folder and Save flows |
 | [Linux Open With application chooser](linux-open-with/README.md) | Owned application dialogs on GNOME and Plasma Wayland, confirmed handoff, cancellation, and Stop |
+| [macOS workspace pane presentation](macos-transactional-workspace/README.md) | Composed divider alignment under held drags, native Settings and Preview, and accessibility focus return |
 | [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Windows workspace contrast](windows-contrast-workspace/README.md) | Live system theme transition, selected row, preview and ordinary appearance restoration on Windows 11 ARM64 and Server 2025 x64 |
 | [Toolbar settings](toolbar-settings/README.md) | Windows 11 ARM64, Windows Server 2025 x64, Linux X11, Mutter Wayland, and Plasma Wayland customization, restart, and Restore defaults |
