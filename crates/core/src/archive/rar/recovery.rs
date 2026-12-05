@@ -1359,6 +1359,10 @@ fn watched<T: Send>(
             let bytes = read.load(Ordering::Relaxed).min(total);
             progress.step(phase, mib(bytes), mib(total), bytes);
         }
+        // The phase reports where it ended, even when it took less than one
+        // interval; the caller checks for a cancel right after.
+        let bytes = read.load(Ordering::Relaxed).min(total);
+        progress.step(phase, mib(bytes), mib(total), bytes);
         worker
             .join()
             .unwrap_or(Err(rars::Error::InvalidArgument("the RAR repair panicked")))
