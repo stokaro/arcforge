@@ -13,9 +13,8 @@ from zipfile import ZipFile
 from gi.repository import GLib
 import pyatspi
 
-from check_wayland_archive_close import active_helper, click
+from check_wayland_archive_close import click
 from check_wayland_archive_go import walk
-from check_wayland_open_path import wait_for_path
 from check_wayland_window_captions import capture, key, wait, window_state
 
 
@@ -101,22 +100,43 @@ def run(app, fixture, output, source, appearance):
                 click((720, 130))
             wait("first archive focused", lambda: active(archives[0]))
 
+            def editor(value, focus=False):
+                for app_node in desktop:
+                    owned = app_node.get_process_id() == process.pid
+                    for node in walk(app_node):
+                        try:
+                            if node.getRoleName() not in ("text", "entry"):
+                                continue
+                            state = node.getState()
+                            if not state.contains(pyatspi.STATE_EDITABLE):
+                                continue
+                            if focus and not state.contains(pyatspi.STATE_FOCUSED):
+                                continue
+                            text = node.queryText()
+                            if text.getText(0, text.characterCount) == str(value):
+                                return ("portable" if owned else "native", node)
+                        except (GLib.Error, LookupError, RuntimeError, NotImplementedError):
+                            continue
+                return None
+
+            report["native_path_fallbacks"] = []
             for previous, following in zip(archives, archives[1:]):
                 key("alt+f")
                 field = wait("the Open by path command", lambda: visible(root, "Open by path…"))
                 click_row(field)
-                wait("the GTK path helper", lambda: active_helper(process, "arcforge-alert-gtk"))
-                wait("the path field to be shown", lambda: any(
-                    node.name == "Archive path:" and node.getState().contains(pyatspi.STATE_SHOWING)
-                    for node in walk(desktop)))
-                # Explicitly focus the field while preparing the recent archives.
-                # This precondition does not measure focus on opening the prompt.
-                click((420, 224))
-                wait_for_path(process, "arcforge-alert-gtk", previous)
+                route, node = wait("the current path in its editor", lambda: editor(previous))
+                if route == "portable":
+                    report["native_path_fallbacks"].append(previous.name)
+                if not editor(previous, focus=True):
+                    if route == "native":
+                        click((700, 451))
+                    else:
+                        click_row(bounds(node))
+                wait("focus in the path editor", lambda: editor(previous, focus=True))
                 key("ctrl+a")
                 subprocess.run(["xdotool", "type", "--clearmodifiers", str(following)],
                                check=True, timeout=8)
-                wait_for_path(process, "arcforge-alert-gtk", following)
+                wait("replacement path in its focused editor", lambda: editor(following, focus=True))
                 key("Return")
                 wait(f"{following.name} focused", lambda: active(following))
             report["recent_seeded"] = len(archives)
