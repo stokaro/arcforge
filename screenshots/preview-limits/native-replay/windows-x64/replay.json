@@ -1,0 +1,127 @@
+{
+  "status": "passed",
+  "source": "3798bda8987aff1ca40306a8814a8b8462842e4d",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "appearance": "light",
+  "stages": [
+    {
+      "name": "01-automatic-preview",
+      "dpi": 96,
+      "pixels": [
+        902,
+        621
+      ]
+    },
+    {
+      "name": "02-load-full-preview",
+      "dpi": 96,
+      "pixels": [
+        902,
+        621
+      ]
+    },
+    {
+      "name": "03-verified-full-preview",
+      "dpi": 96,
+      "pixels": [
+        902,
+        621
+      ]
+    },
+    {
+      "name": "04-inspector-pdf-first",
+      "dpi": 96,
+      "pixels": [
+        902,
+        621
+      ]
+    },
+    {
+      "name": "05-inspector-pdf-fourth",
+      "dpi": 96,
+      "pixels": [
+        902,
+        621
+      ]
+    },
+    {
+      "name": "06-detached-pdf-first",
+      "dpi": 96,
+      "pixels": [
+        782,
+        572
+      ]
+    },
+    {
+      "name": "07-detached-pdf-fourth",
+      "dpi": 96,
+      "pixels": [
+        782,
+        572
+      ]
+    },
+    {
+      "name": "08-preview-unavailable",
+      "dpi": 96,
+      "pixels": [
+        902,
+        621
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "name": "Load Full Preview",
+      "control_type": "ControlType.Button",
+      "is_enabled": true,
+      "uia_bounds": "632,243,107,24",
+      "is_offscreen": false
+    },
+    {
+      "name": "Open Preview Window (Space)",
+      "control_type": "ControlType.Button",
+      "is_enabled": true,
+      "uia_bounds": "872,155,29,27",
+      "is_offscreen": false
+    },
+    {
+      "name": "Preview pages.pdf",
+      "control_type": "ControlType.DataItem",
+      "is_enabled": true,
+      "uia_bounds": "211,208,499,24",
+      "is_offscreen": false
+    },
+    {
+      "name": "Open Preview Window (Space)",
+      "control_type": "ControlType.Button",
+      "is_enabled": true,
+      "uia_bounds": "872,155,29,27",
+      "is_offscreen": false
+    },
+    {
+      "name": "Too large.bin",
+      "control_type": "ControlType.DataItem",
+      "is_enabled": true,
+      "uia_bounds": "211,232,499,24",
+      "is_offscreen": false
+    }
+  ],
+  "reason": null,
+  "workspace_client": [
+    900,
+    620
+  ],
+  "observed_clipboard_bytes": 26214401,
+  "clipboard_ends_with_fixture_tail": true,
+  "copied_bytes": 26214401,
+  "copied_sha256": "41f3ec247934092f2d7a0691424761912a8efad40a7e43c52996c886ee0cdd16",
+  "inspector_pdf_fourth": true,
+  "detached_pdf_client": [
+    780,
+    540
+  ],
+  "detached_pdf_fourth": true,
+  "archive_unchanged": true,
+  "stage": "source validation"
+}
