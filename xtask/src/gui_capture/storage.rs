@@ -266,12 +266,23 @@ pub(super) fn validate_split_zip_failure(value: &Value, scene: &str) -> Result<(
 
 pub(super) fn validate_apple_double_review(value: &Value) -> Result<()> {
     let review = &value["appledouble_review"];
+    let default_choice = if value["os"] == "macos" {
+        "Apply to Files"
+    } else {
+        "Leave Out"
+    };
+    let active_choice = format!(
+        "macOS metadata in ._ files: {}.",
+        super::case_of(value, default_choice)
+    );
     if review["question"] == "Review Extraction Metadata"
         && review["actions"]
             .get(0)
             .is_some_and(|action| action == "Extract with Metadata")
         && review["detail"].as_str().is_some_and(|detail| {
-            detail.contains(EXTRACTION_FOLDER) && detail.contains(apple_double_summary(value))
+            detail.contains(EXTRACTION_FOLDER)
+                && detail.contains(apple_double_summary(value))
+                && detail.contains(&active_choice)
         })
     {
         Ok(())
@@ -302,7 +313,7 @@ fn apple_double_summary(value: &Value) -> &'static str {
     if value["os"] == "macos" {
         "4 applied as macOS metadata · 1 left out (the folder it describes existed before and keeps its own metadata)"
     } else {
-        "5 left out (this system does not store macOS metadata)"
+        "5 left out (Leave Out is chosen for macOS metadata)"
     }
 }
 
@@ -311,17 +322,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn apple_double_report_requires_platform_outcomes_and_all_outputs() {
-        for os in ["macos", "windows", "linux"] {
+    fn apple_double_capture_requires_the_platform_default_and_all_outputs() {
+        for (os, choice, outcomes) in [
+            (
+                "macos",
+                "Apply to Files",
+                "4 applied as macOS metadata · 1 left out (the folder it describes existed before and keeps its own metadata)",
+            ),
+            (
+                "windows",
+                "Leave out",
+                "5 left out (Leave Out is chosen for macOS metadata)",
+            ),
+            (
+                "linux",
+                "Leave Out",
+                "5 left out (Leave Out is chosen for macOS metadata)",
+            ),
+        ] {
             let mut ready = json!({"os": os});
+            let summary = format!("AppleDouble members (._ files): {outcomes}");
+            ready["appledouble_review"] = json!({
+                "question": "Review Extraction Metadata",
+                "actions": ["Extract with Metadata"],
+                "detail": format!("Destination\n{EXTRACTION_FOLDER}\n\n{summary}\nmacOS metadata in ._ files: {choice}."),
+            });
             ready["appledouble_report"] = json!({
                 "files_written": 3,
                 "modification_times_restored": 4,
                 "permissions_restored": if os == "windows" { 0 } else { 4 },
                 "members": 5,
-                "summary": format!("AppleDouble members (._ files) are not written as files: {}", apple_double_summary(&ready)),
+                "summary": summary,
             });
-            assert!(validate_apple_double_report(&ready).is_ok());
+            validate_apple_double_review(&ready).unwrap();
+            validate_apple_double_report(&ready).unwrap();
+            let mut other_choice = ready.clone();
+            other_choice["appledouble_review"]["detail"] = json!(format!(
+                "Destination\n{EXTRACTION_FOLDER}\n\n{summary}\nmacOS metadata in ._ files: Keep as ._ Files."
+            ));
+            assert!(validate_apple_double_review(&other_choice).is_err());
             let mut fewer = ready.clone();
             fewer["appledouble_report"]["members"] = json!(4);
             assert!(validate_apple_double_report(&fewer).is_err());
