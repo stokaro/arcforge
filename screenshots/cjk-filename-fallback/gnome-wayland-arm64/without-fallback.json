@@ -1,0 +1,26 @@
+{
+  "wide/light": {
+    "ascii_width_points": 79.21875,
+    "discovered_faces": [],
+    "regular": false,
+    "semibold": false
+  },
+  "wide/dark": {
+    "ascii_width_points": 79.21875,
+    "discovered_faces": [],
+    "regular": false,
+    "semibold": false
+  },
+  "compact/light": {
+    "ascii_width_points": 79.21875,
+    "discovered_faces": [],
+    "regular": false,
+    "semibold": false
+  },
+  "compact/dark": {
+    "ascii_width_points": 79.21875,
+    "discovered_faces": [],
+    "regular": false,
+    "semibold": false
+  }
+}
