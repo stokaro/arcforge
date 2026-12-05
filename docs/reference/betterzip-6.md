@@ -814,6 +814,12 @@ reveal the highlighted command when it moves offscreen. Each submenu opens
 at the top, and returning restores the parent menu's scroll position.
 [Compact View popup replay](../../screenshots/linux-compact-menu/README.md)
 
+The portable application menu also fits inside a short window. File
+opens at its first command after dismissal or after switching from a
+different heading. The scroll track and arrow keys reach Settings, and
+dismissing Settings returns focus to the workspace.
+[Compact File menu replay on GNOME Wayland](../../screenshots/linux-compact-file-menu/README.md)
+
 #### Linux archive row accessibility
 
 Outline exposes a named tree grid and virtual rows with stable identities

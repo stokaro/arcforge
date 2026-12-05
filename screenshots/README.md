@@ -20,6 +20,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Wayland child window redraw](wayland-child-redraw/README.md) | Settings and detached Preview at high app zoom with native frame callbacks and focus restoration |
 | [Linux application menu keyboard access](desktop-menu-keyboard/README.md) | F10, Alt access keys, pointer switching, Search focus, and archive row menu priority |
 | [Linux compact View popup](linux-compact-menu/README.md) | Scrollbar, arrow-key navigation, and Settings command dispatch at 2.4× app zoom on GNOME Wayland |
+| [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, arrow navigation, Settings activation, and focus return at 2.4× app zoom on GNOME Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
 | [Detached Preview on Linux Wayland](wayland-detached-preview/README.md) | Native caption and resizing, AT-SPI Text and Hex actions, byte-checked clipboard, and return to the archive on GNOME and Plasma |
