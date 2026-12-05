@@ -90,18 +90,13 @@ func capture(_ window: AXUIElement, at url: URL) throws {
     try require(process.terminationStatus == 0, "Could not capture \(url.lastPathComponent)")
 }
 
-func press(_ element: AXUIElement, _ name: String) throws {
-    let result = AXUIElementPerformAction(element, kAXPressAction as CFString)
-    try require(result == .success, "Could not press \(name): AXError \(result.rawValue)")
-}
-
 func viewItem(_ app: AXUIElement, _ title: String) throws -> AXUIElement {
     let view = try wait("View menu is unavailable") {
         element(app, "AXMenuBar").flatMap { children($0).first { string($0, "AXTitle") == "View" } }
     }
-    try press(view, "View")
-    return try wait("View does not expose \(title)") {
-        tree(view, depth: 4).first { string($0, "AXTitle") == title }
+    try click(view, name: "View")
+    return try wait("View does not expose a visible \(title)") {
+        tree(view, depth: 4).first { string($0, "AXTitle") == title && bounds($0) != nil }
     }
 }
 
@@ -181,6 +176,7 @@ func click(_ element: AXUIElement, name: String) throws {
     guard let rect = bounds(element) else { throw ReplayFailure(description: "No bounds for \(name)") }
     let center = CGPoint(x: rect.midX, y: rect.midY)
     try postMouse(.mouseMoved, center)
+    pause(0.10)
     try postMouse(.leftMouseDown, center)
     pause(0.06)
     try postMouse(.leftMouseUp, center)
@@ -249,10 +245,10 @@ func save(_ window: AXUIElement, _ name: String) throws {
 
 func openPalette(_ app: AXUIElement, window: AXUIElement, name: String) throws -> AXUIElement {
     let panel = try viewItem(app, "Customize Toolbar…")
-    let pressed = AXUIElementPerformAction(panel, kAXPressAction as CFString)
+    try click(panel, name: "Customize Toolbar")
     do {
-        return try wait("The native palette did not open after AXPress \(pressed.rawValue)") {
-            tree(window, limit: 180).first { string($0, "AXSubrole") == "AXToolbarConfig" }
+        return try wait("The native palette did not open after clicking Customize Toolbar") {
+            children(window).first { string($0, "AXSubrole") == "AXToolbarConfig" }
         }
     } catch {
         try save(window, name + "-diagnostic")
@@ -285,7 +281,7 @@ func run() throws {
         try save(window, "03-remove-diagnostic")
         throw error
     }
-    try press(viewItem(target, "Toolbar Text Only"), "Toolbar Text Only")
+    try click(viewItem(target, "Toolbar Text Only"), name: "Toolbar Text Only")
     try verifyDisplayMode("Toolbar Text Only", app: target, saveTo: output.appendingPathComponent("03-customized-mode.json"))
     try save(window, "03-customized")
     try quit(app)
@@ -309,7 +305,7 @@ func run() throws {
         try save(newWindow, "06-reset-diagnostic")
         throw error
     }
-    try press(viewItem(newTarget, "Toolbar Icons Only"), "Toolbar Icons Only")
+    try click(viewItem(newTarget, "Toolbar Icons Only"), name: "Toolbar Icons Only")
     try verifyDisplayMode("Toolbar Icons Only", app: newTarget, saveTo: output.appendingPathComponent("06-restored-mode.json"))
     try save(newWindow, "06-restored")
     try quit(restarted)
