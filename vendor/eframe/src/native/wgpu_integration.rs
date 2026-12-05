@@ -1030,10 +1030,8 @@ impl WgpuWinitRunning<'_> {
                 .get(&ViewportId::ROOT)
                 .is_some_and(|output| output.repaint_delay.is_zero())
         {
-            // Enqueue the next requested frame from the native redraw handler.
-            // AppKit can delay the equivalent egui proxy event during a slide.
-            super::run::pane_probe_event(format_args!("schedule-next-root-redraw"));
-            return Ok(EventResult::RepaintNext(window_id));
+            super::run::pane_probe_event(format_args!("schedule-next-root-redraw-with-wakeup"));
+            return Ok(EventResult::WorkspaceRepaint(window_id));
         }
         Ok(EventResult::Wait)
     }

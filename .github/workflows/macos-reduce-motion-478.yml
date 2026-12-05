@@ -15,7 +15,7 @@ jobs:
       TARGET: aarch64-apple-darwin
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
       ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted macOS 26 native desktop session
-      PRODUCT_SOURCE: b9163ac9b7ae0ce3c4f83a078c04189c04e0bfdb
+      PRODUCT_SOURCE: 72cfbe1483b8ea8a0d6e4d4457c3ea9d083f7d41
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -43,7 +43,7 @@ jobs:
         with:
           key: native-pane-toggle-release-macos-26
           save-if: false
-      - name: Measure three AppKit transitions with animation enabled
+      - name: Replay pane animation with the independent native wakeup
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/pane-motion"
