@@ -362,6 +362,12 @@ function Find-Control([IntPtr]$Window, [string]$Name) {
     $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
+function Read-Controls([IntPtr]$Window) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
+    $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+}
+
 function Wait-Archive([string]$Archive) {
     $archiveTitle = [IO.Path]::GetFileName($Archive)
     Wait-For "$archiveTitle loaded and focused" {
@@ -491,6 +497,7 @@ try {
     [ArchiveMenuDesktop]::Capture($saveDialog, (Join-Path $Output '03-native-save.png'))
     [ArchiveMenuDesktop]::Key($saveDialog, 0x1b, 0)
     $null = Wait-For 'archive focus after cancelling CSV export' { [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace }
+    $null = Wait-For 'ArcForge to finish cancelling the export' { Find-Control $workspace 'Listing export cancelled.' }
     if (@(Get-ChildItem -LiteralPath $Output -Filter '*.csv').Count -ne 0) { throw 'Cancel wrote a CSV file.' }
     $report.steps.cancel_restored_focus_with_no_output = $true
 
@@ -500,8 +507,10 @@ try {
     $saveDialog = Wait-Dialog 'full archive (CSV)' 'Save'
     if ((Read-Filename $saveDialog) -cne $suggestion) { throw 'Pointer activation proposed a different file name.' }
     [ArchiveMenuDesktop]::Key($saveDialog, 0x0d, 0)
-    $null = Wait-For 'saved CSV and restored archive focus' {
-        (Test-Path -LiteralPath $destination -PathType Leaf) -and [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace
+    $report.steps.export_completion_status = Wait-For 'a completed CSV export and restored archive focus' {
+        if ((Test-Path -LiteralPath $destination -PathType Leaf) -and [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace) {
+            Read-Controls $workspace | Where-Object { $_ -like 'Exported 14 records *' } | Select-Object -First 1
+        }
     }
     foreach ($archive in $archives) {
         if ((Get-FileHash -LiteralPath $archive).Hash -cne $fixtureHash) { throw 'The replay changed an input archive.' }
@@ -520,10 +529,7 @@ try {
         if ($workspace -eq [IntPtr]::Zero) { $workspace = [ArchiveMenuDesktop]::Find($process.Id, '') }
         if ($workspace -ne [IntPtr]::Zero) {
             try {
-                $root = [System.Windows.Automation.AutomationElement]::FromHandle($workspace)
-                $report.accessible_names_at_failure = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                    [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } |
-                    Where-Object { $_ } | Select-Object -First 100)
+                $report.accessible_names_at_failure = @(Read-Controls $workspace | Where-Object { $_ } | Select-Object -First 100)
             } catch { }
         }
     }
