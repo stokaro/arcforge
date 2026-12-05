@@ -824,7 +824,10 @@ from the RAR 5 record found in its bytes. Damage the record does not cover,
 such as the main header of a RAR 2.0 to 4 archive, which RAR cannot repair
 either, is refused with the reason, as is an archive without a record. A
 password reads an archive whose headers are encrypted (`--ask-password`,
-`--password-stdin`).
+`--password-stdin`). The File menu item is available only for an open
+archive whose main header says it has a record, and Rebuild Volumes… only
+for a volume of a set; an archive with neither does not offer Repair as an
+operation, and says why.
 
 **Rebuild Volumes…** in the File menu, in the alert for a set with a missing
 volume when recovery volumes of the set are beside it, and in the alert for

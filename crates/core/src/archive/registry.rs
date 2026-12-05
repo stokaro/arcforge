@@ -294,6 +294,18 @@ pub trait ArchiveProvider: Send + Sync {
 }
 
 /// What a provider's search after a program found.
+/// What recovery data can do for an open archive: repair it from its
+/// recovery record, or rebuild its volume set from recovery volumes.
+/// Formats without recovery data have neither.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RecoveryData {
+    /// The archive has a recovery record to repair it from.
+    pub record: bool,
+    /// The archive is a volume of a set, whose missing or damaged volumes
+    /// recovery volumes may rebuild.
+    pub volume_set: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProgramSearch {
     /// Bytes the search read.
@@ -380,6 +392,11 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// What the session knows about its password.
     fn password_status(&self) -> PasswordStatus {
         PasswordStatus::NotNeeded
+    }
+
+    /// What recovery data can do for the archive; see [`RecoveryData`].
+    fn recovery_data(&self) -> RecoveryData {
+        RecoveryData::default()
     }
 
     /// Drop a password that reading an entry has shown to be wrong, so the
@@ -1387,6 +1404,12 @@ impl ArchiveSnapshot {
     /// What the document's session knows about its password.
     pub fn password_status(&self) -> PasswordStatus {
         self.session.password_status()
+    }
+
+    /// What recovery data can do for the archive: File > Repair Archive
+    /// needs its record, File > Rebuild Volumes a volume set.
+    pub fn recovery_data(&self) -> RecoveryData {
+        self.session.recovery_data()
     }
 
     /// Forget a password that an entry read has shown to be wrong; see

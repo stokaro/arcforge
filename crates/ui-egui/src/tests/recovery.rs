@@ -75,7 +75,7 @@ fn file_item(workspace: &ArchiveWorkspace, title: &str) -> (bool, WorkspaceComma
 }
 
 #[test]
-fn the_file_menu_offers_repair_and_rebuild_for_an_open_rar_only() {
+fn the_file_menu_offers_repair_and_rebuild_only_where_recovery_data_can_help() {
     let fixture = Fixture::new(b"entry.txt");
     let folder = set_folder(&fixture);
     let context = egui::Context::default();
@@ -90,14 +90,44 @@ fn the_file_menu_offers_repair_and_rebuild_for_an_open_rar_only() {
         (false, WorkspaceCommand::RepairArchive)
     );
 
+    // A RAR without a recovery record that is not a volume set has
+    // nothing either step could use.
+    let plain = fixture.directory.join("plain.rar");
+    fs::write(
+        &plain,
+        include_bytes!("../../../../tests/fixtures/rars/rar50/multifile.rar"),
+    )
+    .unwrap();
+    workspace.open(plain, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    let state = workspace.toolbar_state();
+    assert!(!state.can_repair && !state.can_rebuild_volumes);
+    let document = workspace.document.as_ref().unwrap();
+    assert!(
+        !document
+            .snapshot
+            .capabilities()
+            .supports(arcforge_core::archive::ArchiveCapability::Repair)
+    );
+
+    // A recovery record repairs; one archive has no volumes to rebuild.
+    let (with_record, _, _) = damaged_rar(&fixture);
+    workspace.open(with_record, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    let state = workspace.toolbar_state();
+    assert!(state.can_repair && !state.can_rebuild_volumes);
+
+    // A set with recovery volumes and no recovery record rebuilds only.
     workspace.open(folder.join("rev5.part1.rar"), &context);
     finish_job(&mut workspace);
     assert!(workspace.document.is_some(), "{:?}", workspace.error);
     let state = workspace.toolbar_state();
-    assert!(state.can_repair && state.can_rebuild_volumes);
+    assert!(!state.can_repair && state.can_rebuild_volumes);
     assert_eq!(
         file_item(&workspace, "Repair archive…"),
-        (true, WorkspaceCommand::RepairArchive)
+        (false, WorkspaceCommand::RepairArchive)
     );
     assert_eq!(
         file_item(&workspace, "Rebuild volumes…"),

@@ -30,8 +30,8 @@ use arcforge_core::archive::rar::{
     rebuild_rar_volume_set, repair_rar,
 };
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveError, ArchivePassword, CancellationToken, WorkPhase, WorkProgress,
-    WorkProgressSink, escape_display,
+    ArchiveCapability, ArchiveError, ArchivePassword, CancellationToken, RecoveryData, WorkPhase,
+    WorkProgress, WorkProgressSink, escape_display,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -714,9 +714,11 @@ pub(super) fn repaired_name(source: &Path) -> String {
 
 impl ArchiveWorkspace {
     /// File > Repair Archive and File > Rebuild Volumes: the open archive's
-    /// provider repairs its format, as RAR does, and no alert of an earlier
-    /// check or repair is still open.
-    pub(super) fn can_use_recovery(&self, ready: bool) -> bool {
+    /// provider repairs its format, as RAR does, the archive has the
+    /// recovery data the step needs, a recovery record to repair from or a
+    /// volume set to rebuild, and no alert of an earlier check or repair is
+    /// still open.
+    pub(super) fn can_use_recovery(&self, ready: bool, needs: fn(RecoveryData) -> bool) -> bool {
         ready
             && self.recovery.alert.is_none()
             && self.document.as_ref().is_some_and(|document| {
@@ -724,6 +726,7 @@ impl ArchiveWorkspace {
                     .snapshot
                     .capabilities()
                     .supports(ArchiveCapability::Repair)
+                    && needs(document.snapshot.recovery_data())
             })
     }
 

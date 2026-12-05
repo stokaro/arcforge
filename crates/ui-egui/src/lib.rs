@@ -1213,8 +1213,8 @@ impl ArchiveWorkspace {
             remembers_passwords: self.credentials.is_some(),
             can_forget_password: self.can_forget_remembered_password(),
             can_forget_all_passwords: self.can_forget_all_passwords(),
-            can_repair: self.can_use_recovery(ready),
-            can_rebuild_volumes: self.can_use_recovery(ready),
+            can_repair: self.can_use_recovery(ready, |data| data.record),
+            can_rebuild_volumes: self.can_use_recovery(ready, |data| data.volume_set),
             can_preview: ready
                 && supports(ArchiveCapability::Preview)
                 && self

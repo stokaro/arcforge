@@ -8,8 +8,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::super::{ArchiveError, CancellationToken, WorkProgressSink};
-use super::tests::{Scratch, fixture, hex_files, sha256};
+use super::super::{
+    ArchiveCapability, ArchiveError, CancellationToken, RecoveryData, WorkProgressSink,
+};
+use super::tests::{Scratch, fixture, hex_files, open, sha256};
 use super::{VolumeCondition, check_rar_volume_set, rebuild_rar_volume_set, repair_rar};
 
 /// The files of both sets, written into `scratch`.
@@ -323,6 +325,54 @@ fn a_recovery_record_repairs_damaged_data_into_a_new_file() {
         "{error:?}"
     );
     assert_eq!(fs::read(&copy).unwrap(), original);
+}
+
+#[test]
+fn an_open_archive_says_what_its_recovery_data_can_do() {
+    let scratch = Scratch::new();
+    let files = sets(&scratch);
+    let cases = [
+        (
+            fixture("rar15_40/rar300/with_recovery_rar300.rar"),
+            RecoveryData {
+                record: true,
+                volume_set: false,
+            },
+        ),
+        (
+            named(&files, "rev5.part1.rar").to_path_buf(),
+            RecoveryData {
+                record: false,
+                volume_set: true,
+            },
+        ),
+        (
+            named(&files, "rev3.part1.rar").to_path_buf(),
+            RecoveryData {
+                record: false,
+                volume_set: true,
+            },
+        ),
+        (fixture("rar50/multifile.rar"), RecoveryData::default()),
+    ];
+    for (path, expected) in cases {
+        let snapshot = open(&path).unwrap();
+        assert_eq!(snapshot.recovery_data(), expected, "{}", path.display());
+        let offered = snapshot.capabilities().supports(ArchiveCapability::Repair);
+        assert_eq!(
+            offered,
+            expected != RecoveryData::default(),
+            "{}",
+            path.display()
+        );
+        if !offered {
+            let reason = snapshot
+                .require(ArchiveCapability::Repair)
+                .unwrap_err()
+                .to_string();
+            assert!(reason.contains("no recovery record"), "{reason}");
+        }
+    }
 }
 
 #[test]

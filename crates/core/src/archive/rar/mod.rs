@@ -88,8 +88,8 @@ use super::{
     EntryLink, FilenameChoice, FilenameEncoding, FilenamePolicy, FormatCapabilities, FormatDetail,
     ModifiedTime, NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress,
     OpenProgressSink, PasswordEvidence, PasswordStatus, ProviderDescriptor,
-    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, StreamLimits,
-    UnsupportedLayout,
+    ProviderMetadataProperties, Publication, RecoveryData, ReviewRewrite, RewriteMetadataPreview,
+    StreamLimits, UnsupportedLayout,
 };
 
 /// The provider ID in descriptors and support records.
@@ -688,6 +688,10 @@ impl RarProvider {
             warnings.push(format!("Editing is turned off: {reason}."));
             disabled.push(ArchiveCapability::SaveCopy);
         }
+        // Repairing needs a recovery record, rebuilding a volume set.
+        if !facts.recovery_record && !facts.volume && set.is_none() {
+            disabled.push(ArchiveCapability::Repair);
+        }
         let legacy_separator = b"\\/".iter().copied().find(|separator| {
             members
                 .iter()
@@ -764,6 +768,8 @@ struct ArchiveFacts {
     solid: bool,
     locked: bool,
     recovery_record: bool,
+    /// The main header says the archive is a volume of a set.
+    volume: bool,
     headers_encrypted: bool,
     encrypted_members: usize,
     comment_encrypted: bool,
@@ -777,6 +783,7 @@ impl ArchiveFacts {
                 .filter(|member| member.meta.is_encrypted)
                 .count(),
             comment_encrypted: comment == CommentRead::Encrypted,
+            volume: archive.is_volume(),
             ..Self::default()
         };
         match archive {
@@ -2324,6 +2331,13 @@ impl ArchiveSession for RarSession {
         self.password()
     }
 
+    fn recovery_data(&self) -> RecoveryData {
+        RecoveryData {
+            record: self.facts.recovery_record,
+            volume_set: self.facts.volume || self.volumes.is_some(),
+        }
+    }
+
     fn password_status(&self) -> PasswordStatus {
         if !self.facts.needs_password() {
             return PasswordStatus::NotNeeded;
@@ -2426,6 +2440,12 @@ impl ArchiveSession for RarSession {
     }
 
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        if capability == ArchiveCapability::Repair {
+            let data = self.recovery_data();
+            return (!data.record && !data.volume_set).then(|| {
+                "this RAR archive has no recovery record and is not a volume set, so it has no recovery data to repair it from".to_owned()
+            });
+        }
         // The edit blocker turns off editing and saving, not reading.
         matches!(
             capability,
