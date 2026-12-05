@@ -13,35 +13,9 @@ env:
   PACKAGE_RUN: 47509422827
 
 jobs:
-  packages:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 32
-    steps:
-      - name: Wait for packages from the candidate CI run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          run="repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN"
-          for attempt in $(seq 1 36); do
-            names=$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[].name')
-            if grep -qx arcforge-x86_64-pc-windows-msvc <<<"$names" &&
-               grep -qx arcforge-aarch64-pc-windows-msvc <<<"$names"; then
-              exit 0
-            fi
-            if [[ $(gh api "$run" --jq .status) == completed ]]; then
-              echo "::error::Candidate CI completed before producing both Windows packages."
-              exit 1
-            fi
-            echo "Waiting for candidate packages (attempt $attempt of 36)"
-            sleep 45
-          done
-          echo "::error::Timed out waiting for the Windows packages."
-          exit 1
   replay:
-    needs: packages
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 18
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +28,21 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
     steps:
+      - name: Wait for the matching candidate package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PACKAGE_RUN"
+          for ($attempt = 1; $attempt -le 40; $attempt++) {
+            $names = @(gh api "$run/artifacts?per_page=100" --jq '.artifacts[].name')
+            if ($LASTEXITCODE -ne 0) { throw 'Could not list candidate artifacts.' }
+            if ("arcforge-$env:TARGET" -in $names) { exit 0 }
+            if ((gh api "$run" --jq .status) -eq 'completed') {
+              throw "Candidate CI completed before producing $env:TARGET."
+            }
+            Start-Sleep -Seconds 30
+          }
+          throw "Timed out waiting for $env:TARGET."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
