@@ -31,6 +31,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [View menu state marks](desktop-menu-marks/README.md) | Check marks, view choices, shortcuts and Files toggles on macOS, Windows, GNOME Wayland, and Plasma Wayland |
 | [Linux application menu keyboard access](desktop-menu-keyboard/README.md) | F10, Alt access keys, pointer switching, Search focus, and archive row menu priority |
 | [Archive column keyboard menu](column-keyboard-menu/README.md) | Openbox X11 at 2.4× app zoom, keyboard focus, scroll to Method, and retained file selection |
+| [Archive column settings](archive-column-settings/README.md) | Outline sorting, folders first, manual divider drag, and restored width on a real desktop |
 | [Linux compact View popup](linux-compact-menu/README.md) | Scrollbar, arrow-key navigation, and Settings command dispatch at 2.4× app zoom on GNOME Wayland |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, Settings, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
