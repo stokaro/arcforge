@@ -26,8 +26,11 @@ The macOS build enables egui-wgpu's Metal live-resize support. During
 pane motion, the root surface presents with the AppKit transaction so a
 sidebar's native material and the content in the fixed-size window update
 together. The renderer releases that transaction after the final changed
-frame. Ordinary native window resize events retain eframe's resize lifecycle.
-The web integration retains the upstream implementation.
+frame. While the visible root workspace is moving, an immediate egui repaint
+request also goes through the current native frame handler. This keeps the
+next frame scheduled when AppKit delays the posted repaint event. Ordinary
+native window resize events retain eframe's resize lifecycle. The web
+integration retains the upstream implementation.
 The [native drag and auxiliary-window replay](../../screenshots/macos-transactional-workspace/README.md)
 records the actual release-profile macOS behavior.
 
