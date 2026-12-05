@@ -627,6 +627,11 @@ The selected archive row clips its fill to the table viewport. The compact
 macOS Outline keeps the highlight and filename visible while the Inspector
 continues showing the selected file. [AppKit resize captures](../../screenshots/macos-archive-table/README.md#selected-row-during-a-compact-resize)
 
+**macOS Inspector typography.** Use the 11-point small system font for
+labels and values, with 13-point semibold titles. The
+[Inspector typography captures](../../screenshots/macos-inspector-typography/README.md)
+show the complete byte count on the archive overview at 296 points.
+
 **Inspector properties.** The tabbed Inspector uses the same property card for
 files, folders inferred from archive paths, and items staged for Save. The
 filename remains above the card and the explanation of any staged change sits
