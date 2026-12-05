@@ -178,9 +178,10 @@ let picker = try waitForFrame(output.appendingPathComponent("02-picker.png"), fr
 click(label(diskName, in: picker)!, in: frame)
 click(label("open", in: picker)!, in: frame)
 let review = try waitForFrame(output.appendingPathComponent("03-review.png"), frame: frame) {
-    label("stagechanges", in: $0) != nil
+    label("addandreplace", in: $0) != nil &&
+        (label("stagechanges", in: $0) != nil || label("sagechanges", in: $0) != nil)
 }
-click(label("stagechanges", in: review)!, in: frame)
+click((label("stagechanges", in: review) ?? label("sagechanges", in: review))!, in: frame)
 let staged = try waitForFrame(output.appendingPathComponent("04-staged.png"), frame: frame) {
     $0.contains { $0.normalized.contains("aftersave") && $0.box.midX > 0.67 }
 }

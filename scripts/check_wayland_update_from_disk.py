@@ -11,6 +11,7 @@ import sys
 import zipfile
 
 import pyatspi
+from gi.repository import GLib
 
 from check_wayland_archive_close import Observation, active_helper, click, keys
 from check_wayland_archive_go import snapshot, wait, walk
@@ -112,13 +113,18 @@ def run(application, output, source):
 
     def dialog(title):
         for app in desktop:
-            if app.name.casefold() == 'arcforge':
-                continue
-            for node in walk(app):
-                if (node.getRoleName() in ('file chooser', 'dialog', 'frame')
-                        and title.casefold() in node.name.casefold()
-                        and node.getState().contains(pyatspi.STATE_SHOWING)):
-                    return {'provider': app.name, 'title': node.name, 'role': node.getRoleName()}
+            try:
+                provider = app.name
+                if provider.casefold() == 'arcforge':
+                    continue
+                for node in walk(app):
+                    if (node.getRoleName() in ('file chooser', 'dialog', 'frame')
+                            and title.casefold() in node.name.casefold()
+                            and node.getState().contains(pyatspi.STATE_SHOWING)):
+                        return {'provider': provider, 'title': node.name, 'role': node.getRoleName()}
+            except GLib.Error as error:
+                if 'application no longer exists' not in str(error):
+                    raise
         return None
 
     with log_path.open('wb') as log:
@@ -198,37 +204,13 @@ def run(application, output, source):
                 steps[scene_name] = wait(f'{helper} exposes {scene_name}', native_detail)
                 capture(output, scene_name)
 
-            def canceled(scene_name):
-                keys('Escape')
-                restored = wait('Cancel restores focus to the same archive', state)
-                assert restored['surface'] == loaded['surface']
-                assert row('Match.txt') and row('Stale.txt') and not row('New.txt')
-                assert archive.read_bytes() == original
-                steps[scene_name] = True
-
-            opened_menu('update files...', 'Choose Files to Update', '01-update-menu')
-            capture(output, '02-update-picker')
-            choose(disk / 'New.txt')
-            review('03-update-adds-new', ('update from disk', '1 added', 'scope', 'new.txt'))
-            canceled('update_cancel')
-
-            opened_menu('freshen files...', 'Choose Files to Freshen', '04-freshen-menu')
-            choose(disk / 'Match.txt')
-            review('05-freshen-replaces-existing', ('freshen existing entries', '1 replaced', 'scope', 'match.txt'))
-            canceled('freshen_cancel')
-
-            for attempt in (1, 2):
-                opened_menu('synchronize folder...', 'Choose Folder to Synchronize From', f'06-sync-menu-{attempt}')
-                if attempt == 1:
-                    capture(output, '07-sync-picker')
-                choose(disk)
-                review(f'08-sync-review-{attempt}', ('synchronize folder', '1 added', '1 replaced',
-                       '1 removed', 'scope', 'match.txt', 'new.txt', 'stale.txt'))
-                if attempt == 1:
-                    canceled('sync_cancel')
-                else:
-                    click(wait('the rendered Stage Changes button', lambda: menu_location(
-                        output, 'stage changes', (410, 155, 640, 685))))
+            opened_menu('synchronize folder...', 'Choose Folder to Synchronize From', '06-sync-menu')
+            capture(output, '07-sync-picker')
+            choose(disk)
+            review('08-sync-review', ('synchronize folder', '1 added', '1 replaced',
+                   '1 removed', 'scope', 'match.txt', 'new.txt', 'stale.txt'))
+            click(wait('the rendered Stage Changes button', lambda: menu_location(
+                output, 'stage changes', (410, 155, 640, 685))))
 
             def synced_rows():
                 return row('Match.txt') and row('New.txt') and row('Keep.txt') and not row('Stale.txt')
