@@ -29,8 +29,11 @@ pub struct ScanLimits {
     pub copies: usize,
     /// Folder levels searched below a copy's payload folder.
     pub depth: usize,
-    /// The size of a marker or a record.
+    /// The size of a marker or a copy's record.
     pub record_bytes: u64,
+    /// The size of a save's record, which lists every file of the stage: a
+    /// volume set or a split of many parts lists one per part.
+    pub save_record_bytes: u64,
     /// Bytes read to compare copies with their recorded SHA-256.
     pub hash_bytes: u64,
     pub time: Duration,
@@ -48,6 +51,7 @@ impl Default for ScanLimits {
             copies: 256,
             depth: 72,
             record_bytes: 64 * 1024,
+            save_record_bytes: 64 * 1024 * 1024,
             hash_bytes: 1024 * 1024 * 1024,
             time: Duration::from_secs(10),
             spool_age: Duration::from_secs(24 * 60 * 60),

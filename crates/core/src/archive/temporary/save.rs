@@ -377,7 +377,7 @@ impl StageRef {
         let Some((parent, dir)) = self.open()? else {
             return Ok(());
         };
-        let names = Self::files_in(&dir, limit)?;
+        let names = Self::files_in(&dir, limit.saturating_add(self.files.len()))?;
         if published {
             for file in &self.files {
                 match open_regular(&dir, &file.staged) {
@@ -556,7 +556,7 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
             published,
         }))
     };
-    let bytes = read_bounded(dir, Path::new(record), limits.record_bytes).map_err(|_| ())?;
+    let bytes = read_bounded(dir, Path::new(record), limits.save_record_bytes).map_err(|_| ())?;
     let Ok(saved) = serde_json::from_slice::<SaveRecord>(&bytes) else {
         // Unreadable: nothing beside the archive is touched for it.
         return settled(None, false);
@@ -606,7 +606,10 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
     let Some((parent, stage_dir)) = stage.open().map_err(|_| ())? else {
         return settled(None, false);
     };
-    let present = StageRef::files_in(&stage_dir, limits.entries).map_err(|_| ())?;
+    // A stage holds the files its record lists, however many parts a set
+    // or a split has, and the scan's own allowance for anything else.
+    let present = StageRef::files_in(&stage_dir, limits.entries.saturating_add(stage.files.len()))
+        .map_err(|_| ())?;
     if present.is_empty() {
         // The files were renamed into place, moved or removed: only the
         // folder is left.

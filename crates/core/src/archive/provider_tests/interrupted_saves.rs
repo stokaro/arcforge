@@ -493,6 +493,83 @@ fn volume_set(place: &Place, lacks: Lacks, step: Step) -> bool {
 }
 
 #[test]
+fn a_set_of_hundreds_of_volumes_is_offered_whole() {
+    let place = Place::new();
+    let folder = place.0.join("input");
+    fs::create_dir_all(&folder).unwrap();
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let noise: Vec<u8> = (0..10 << 20)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 32) as u8
+        })
+        .collect();
+    fs::write(folder.join("noise.bin"), noise).unwrap();
+    let inputs = place.inputs();
+    let target = place.archives().join("set.rar");
+    let stored = CreateFormat::Rar(RarWriteOptions {
+        version: RarVersion::Rar5,
+        level: 0,
+        solid: false,
+        volume_size: Some(16 * 1024),
+        recovery_record: None,
+        recovery_volumes: None,
+    });
+    assert!(interrupted(&place.root(), Step::Placed, || {
+        create(&inputs, &target, stored)
+    }));
+    // The save's record lists every volume and is larger than a copy's
+    // record may be.
+    let records: Vec<u64> = walk(&place.root())
+        .into_iter()
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("save-") && name.ends_with(".json"))
+        })
+        .map(|path| fs::metadata(path).unwrap().len())
+        .collect();
+    assert!(
+        records
+            .iter()
+            .any(|&size| size > ScanLimits::default().record_bytes),
+        "{records:?}"
+    );
+
+    let (_session, mut scan) = next_start(&place.root());
+    assert!(!scan.incomplete, "{scan:?}");
+    let session = scan.sessions.pop().expect("the set is offered");
+    let [found] = session.saves.as_slice() else {
+        panic!("{session:?}");
+    };
+    assert!(found.files > 600, "{found:?}");
+    let files = found.files;
+    let recovered = session.recover_into(&place.rescued());
+    assert!(recovered.failed.is_empty(), "{recovered:?}");
+    let [folder] = recovered.moved.as_slice() else {
+        panic!("{recovered:?}");
+    };
+    assert_eq!(listed(folder).len(), files);
+    assert!(stages(&place.archives()).is_empty());
+}
+
+/// Every file below `folder`.
+fn walk(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(walk(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+#[test]
 fn a_volume_set_interrupted_between_volumes_is_offered_whole() {
     for lacks in [Lacks::Nothing, Lacks::HardLinks] {
         let place = Place::new();
