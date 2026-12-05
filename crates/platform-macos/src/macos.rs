@@ -2162,8 +2162,9 @@ impl NativeShell {
             inspector_preview.setTarget(Some(&*target));
             inspector_preview.setAction(Some(sel!(openInspectorPreview:)));
             let _: () = msg_send![&*inspector_preview, setAccessibilityLabel: &*preview_label];
+            let identifier = NSString::from_str("ArcForge.InspectorPreview");
+            let _: () = msg_send![&*inspector_preview, setAccessibilityIdentifier: &*identifier];
         }
-        render_view.addSubview(&inspector_preview);
         let startup_buttons = [
             target.startup_button("Open Archive…", "ArcForge.StartupOpenArchive", Action::Open),
             target.startup_button(
@@ -2174,7 +2175,7 @@ impl NativeShell {
         ];
         // AccessKit owns the WinitView's accessibility children. Siblings
         // expose the native controls to the window's AppKit accessibility tree.
-        for button in &startup_buttons {
+        for button in std::iter::once(&inspector_preview).chain(&startup_buttons) {
             frame_view.addSubview_positioned_relativeTo(
                 button,
                 NSWindowOrderingMode::Above,
