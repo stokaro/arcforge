@@ -351,5 +351,84 @@
         "next_drawable_stack_samples": 39
       }
     ]
+  },
+  "same_binary_comparison": {
+    "dynamic_root": [
+      {
+        "attempt": 1,
+        "result": "a pane action took focus from the archive window"
+      },
+      {
+        "attempt": 2,
+        "result": "completed",
+        "longest_workspace_interval_ms": 16.62
+      },
+      {
+        "attempt": 3,
+        "result": "no intermediate frame rendered during Sidebar opening again"
+      },
+      {
+        "attempt": 4,
+        "result": "no intermediate frame rendered during Sidebar closing again"
+      },
+      {
+        "attempt": 5,
+        "result": "no intermediate frame rendered during Sidebar closing"
+      },
+      {
+        "attempt": 6,
+        "result": "no intermediate frame rendered during Sidebar closing"
+      },
+      {
+        "attempt": 7,
+        "result": "no intermediate frame rendered during Sidebar closing again"
+      },
+      {
+        "attempt": 8,
+        "result": "Sidebar closed before Command-B could reverse its motion"
+      }
+    ],
+    "persistent_root": [
+      {
+        "attempt": 1,
+        "result": "completed",
+        "longest_workspace_interval_ms": 20.58
+      },
+      {
+        "attempt": 2,
+        "result": "completed",
+        "longest_workspace_interval_ms": 16.8
+      },
+      {
+        "attempt": 3,
+        "result": "completed",
+        "longest_workspace_interval_ms": 16.74
+      },
+      {
+        "attempt": 4,
+        "result": "completed",
+        "longest_workspace_interval_ms": 17.7
+      },
+      {
+        "attempt": 5,
+        "result": "completed",
+        "longest_workspace_interval_ms": 15.36
+      },
+      {
+        "attempt": 6,
+        "result": "completed",
+        "longest_workspace_interval_ms": 16.25
+      },
+      {
+        "attempt": 7,
+        "result": "completed",
+        "longest_workspace_interval_ms": 19.52
+      },
+      {
+        "attempt": 8,
+        "result": "completed",
+        "longest_workspace_interval_ms": 15.75
+      }
+    ]
   }
 }

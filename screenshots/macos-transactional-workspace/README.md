@@ -108,3 +108,12 @@ drawable before the next pane layout can run. This locates the measured stall
 while leaving the cause of the delayed drawable and the remedy open. The
 sample summary omits process identifiers, memory addresses, and local paths.
 [Measured failures and blocking stack counts](physical-retina-pane-diagnostics.json)
+
+In a same-binary comparison on the same display, the normal dynamic policy
+completed one of eight attempts. Keeping the main surface transactional for
+its lifetime completed eight of eight. The longest interval with the persistent
+policy was 20.58 ms. This keeps both AppKit transaction presentation and the
+transactional three-drawable pool steady, so the comparison does not isolate a
+change in either one. The local binary contained the timing diagnostics and
+selected the persistent policy before the first paint. All tries left the
+fixture byte-identical.
