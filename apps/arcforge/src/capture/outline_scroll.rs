@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arcforge_ui_egui::ArchiveWorkspace;
 use eframe::egui;
@@ -13,6 +13,7 @@ const FRAMES_PER_EVENT: usize = 4;
 pub(super) struct Probe {
     directory: PathBuf,
     index: usize,
+    next_trace: Instant,
     pending: Option<(Value, Vec<[f32; 2]>)>,
     awaiting_paint: Option<(Value, Arc<AtomicBool>)>,
 }
@@ -22,6 +23,7 @@ impl Probe {
         (std::env::var("ARCFORGE_CAPTURE_OUTLINE_SCROLL").as_deref() == Ok("1")).then_some(Self {
             directory,
             index: 0,
+            next_trace: Instant::now(),
             pending: None,
             awaiting_paint: None,
         })
@@ -33,6 +35,16 @@ impl Probe {
         context: &egui::Context,
         window_id: u32,
     ) -> Result<bool, String> {
+        let now = Instant::now();
+        if now >= self.next_trace {
+            eprintln!(
+                "[outline-heartbeat] published={} collecting={} awaiting_paint={}",
+                self.index,
+                self.pending.is_some(),
+                self.awaiting_paint.is_some()
+            );
+            self.next_trace = now + Duration::from_secs(1);
+        }
         if self.directory.join("scroll-finished").exists() {
             return Ok(true);
         }
@@ -109,6 +121,7 @@ impl Probe {
                 };
                 let mut event = event.clone();
                 event["pointer_points"] = json!([pointer.x, pointer.y]);
+                eprintln!("[outline-egui] frame={} event={event}", self.index);
                 self.pending = Some((event, Vec::with_capacity(FRAMES_PER_EVENT)));
             } else if !events.is_empty() {
                 return Err("unexpected extra wheel events during the native scroll test".into());
@@ -121,7 +134,9 @@ impl Probe {
                     let painted = Arc::new(AtomicBool::new(false));
                     self.awaiting_paint = Some((report, painted.clone()));
                     let repaint = context.clone();
+                    let index = self.index;
                     context.request_screenshot(move |_| {
+                        eprintln!("[outline-paint] frame={index}");
                         painted.store(true, Ordering::Release);
                         repaint.request_repaint();
                     });

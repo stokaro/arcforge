@@ -1945,6 +1945,7 @@ type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 pub struct NativeShell {
     quick_look: RefCell<Option<quick_look::QuickLook>>,
     swipe_monitor: Option<Retained<AnyObject>>,
+    outline_scroll_monitor: Option<Retained<AnyObject>>,
     window: Retained<NSWindow>,
     toolbar: Retained<NSToolbar>,
     split_controller: Retained<WorkspaceSplitController>,
@@ -2294,9 +2295,14 @@ impl NativeShell {
         app.setWindowsMenu(Some(&windows_menu));
         app.setHelpMenu(Some(&help_menu));
         let swipe_monitor = monitor_history_swipes(&window, &target);
+        let outline_scroll_monitor = (std::env::var("ARCFORGE_PROBE_OUTLINE_ONLY").as_deref()
+            == Ok("1"))
+        .then(monitor_outline_scroll)
+        .flatten();
         let shell = Self {
             quick_look: RefCell::new(None),
             swipe_monitor,
+            outline_scroll_monitor,
             window,
             toolbar,
             split_controller,
@@ -3536,9 +3542,34 @@ fn monitor_history_swipes(window: &NSWindow, target: &ShellTarget) -> Option<Ret
     unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::Swipe, &handler) }
 }
 
+fn monitor_outline_scroll() -> Option<Retained<AnyObject>> {
+    let handler = RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| {
+        // SAFETY: AppKit gives the local monitor a live scroll event.
+        let scroll = unsafe { event.as_ref() };
+        eprintln!(
+            "[outline-appkit] window={} timestamp={} delta_y={} touch={} momentum={}",
+            scroll.windowNumber(),
+            scroll.timestamp(),
+            scroll.scrollingDeltaY(),
+            scroll.phase().bits(),
+            scroll.momentumPhase().bits()
+        );
+        event.as_ptr()
+    });
+    // SAFETY: Install on the AppKit main thread, return the original event,
+    // and remove this registration when the shell is dropped.
+    unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::ScrollWheel, &handler)
+    }
+}
+
 impl Drop for NativeShell {
     fn drop(&mut self) {
         self.close_quick_look();
+        if let Some(monitor) = self.outline_scroll_monitor.take() {
+            // SAFETY: This token belongs to the local monitor above.
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
         if let Some(monitor) = self.swipe_monitor.take() {
             // SAFETY: This is the token returned by the matching registration.
             unsafe { NSEvent::removeMonitor(&monitor) };
