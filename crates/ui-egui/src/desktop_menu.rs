@@ -602,6 +602,7 @@ impl ArchiveWorkspace {
         let mut active = headings
             .iter()
             .position(|heading| Popup::is_id_open(context, heading.popup_id()));
+        let previous = active;
         if active.is_none() {
             context.data_mut(|data| data.remove::<MenuReturnFocus>(return_focus));
         }
@@ -654,32 +655,65 @@ impl ArchiveWorkspace {
             return;
         };
         let heading = &headings[current];
-        let next = Popup::menu(&heading.response).open_memory(None).show(|ui| {
-            let item = self.desktop_menu_lines(ui, heading.entries);
-            if !keyboard_available || (!heading.response.has_focus() && item == MenuItemFocus::None)
-            {
-                return None;
-            }
-            let offset = if consume_plain_key(ui, Key::ArrowLeft) {
-                headings.len() - 1
-            } else if item != MenuItemFocus::Submenu && consume_plain_key(ui, Key::ArrowRight) {
-                1
-            } else {
-                return None;
-            };
-            // Prevent the popup from moving focus back to its own anchor.
-            ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
-            Some((current + offset) % headings.len())
-        });
+        let menu_height = context.content_rect().bottom() - heading.response.rect.bottom();
+        let next = Popup::menu(&heading.response)
+            .open_memory(None)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                let item =
+                    self.desktop_menu_lines(ui, heading.entries, menu_height, previous != active);
+                if !keyboard_available
+                    || (!heading.response.has_focus() && item == MenuItemFocus::None)
+                {
+                    return None;
+                }
+                let offset = if consume_plain_key(ui, Key::ArrowLeft) {
+                    headings.len() - 1
+                } else if item != MenuItemFocus::Submenu && consume_plain_key(ui, Key::ArrowRight) {
+                    1
+                } else {
+                    return None;
+                };
+                // Prevent the popup from moving focus back to its own anchor.
+                ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+                Some((current + offset) % headings.len())
+            });
         if let Some(target) = next.and_then(|popup| popup.inner) {
             headings[target].open(context);
         }
     }
 
-    fn desktop_menu_lines(&mut self, ui: &mut egui::Ui, entries: &[MenuEntry]) -> MenuItemFocus {
+    fn desktop_menu_lines(
+        &mut self,
+        ui: &mut egui::Ui,
+        entries: &[MenuEntry],
+        menu_height: f32,
+        opening: bool,
+    ) -> MenuItemFocus {
+        let frame_height = egui::Frame::popup(ui.style()).total_margin().sum().y;
+        use egui::scroll_area::ScrollSource;
+        let mut scroll = egui::ScrollArea::vertical()
+            .max_height((menu_height - frame_height).max(0.0))
+            .min_scrolled_height(0.0)
+            .scroll_source(ScrollSource::SCROLL_BAR | ScrollSource::MOUSE_WHEEL)
+            .animated(false);
+        if opening {
+            scroll = scroll.vertical_scroll_offset(0.0);
+        }
+        scroll
+            .show(ui, |ui| self.desktop_menu_rows(ui, entries, menu_height))
+            .inner
+    }
+
+    fn desktop_menu_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        entries: &[MenuEntry],
+        menu_height: f32,
+    ) -> MenuItemFocus {
         let mut focus = MenuItemFocus::None;
         for entry in entries {
-            match entry {
+            let (response, item) = match entry {
                 MenuEntry::Item {
                     title,
                     enabled,
@@ -706,34 +740,47 @@ impl ArchiveWorkspace {
                         }
                         ui.add_enabled(*enabled, button)
                     };
-                    if response.has_focus() {
-                        focus = MenuItemFocus::Action;
-                    }
                     if response.clicked() {
                         restore_menu_keyboard_focus(ui.ctx());
                         self.run_menu_command(command.clone(), ui.ctx());
                         ui.close();
                     }
+                    (response, MenuItemFocus::Action)
                 }
                 MenuEntry::Submenu {
                     title,
                     enabled,
                     entries,
                 } => {
-                    let response = ui
-                        .add_enabled_ui(*enabled, |ui| {
-                            ui.menu_button(title, |ui| {
-                                self.desktop_menu_lines(ui, entries);
-                            })
-                            .response
-                        })
-                        .inner;
-                    if response.has_focus() {
-                        focus = MenuItemFocus::Submenu;
+                    use egui::containers::menu::{MenuState, SubMenu, SubMenuButton};
+                    let id = SubMenu::id_from_widget_id(ui.next_auto_id());
+                    let open = MenuState::from_ui(ui, |state, _| state.open_item == Some(id));
+                    let button = egui::Button::new(title)
+                        .right_text(SubMenuButton::arrow_atom(None))
+                        .selected(open);
+                    let response = ui.add_enabled(*enabled, button);
+                    if response.interact_rect.is_positive() {
+                        // Keep the focusable row, but anchor its child to the portion inside the
+                        // scroll viewport so a clipped row cannot open an offscreen submenu.
+                        let mut anchor = response.clone();
+                        anchor.rect = response.interact_rect;
+                        SubMenu::new().show(ui, &anchor, |ui| {
+                            self.desktop_menu_lines(ui, entries, menu_height, !open);
+                        });
+                    } else if open {
+                        MenuState::from_ui(ui, |state, _| state.open_item = None);
                     }
+                    (response, MenuItemFocus::Submenu)
                 }
                 MenuEntry::Separator => {
                     ui.separator();
+                    continue;
+                }
+            };
+            if response.has_focus() {
+                focus = item;
+                if response.gained_focus() && !ui.clip_rect().contains_rect(response.rect) {
+                    response.scroll_to_me(None);
                 }
             }
         }
