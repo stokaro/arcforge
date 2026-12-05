@@ -24,7 +24,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Windows File after canceling Save](windows-file-menu-after-picker/README.md) | Alt+F as soon as the native Save dialog returns focus, with enabled commands and a successful CSV retry |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
-| [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Menu labels, Search, and Close Archive on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
+| [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Windows startup access keys, archive shortcuts on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
 | [Close archive search](close-archive-search/README.md) | Clear a filter, hide Search, and reopen it with the command strip shown or hidden |
 | [Window captions on Linux Wayland](wayland-window-captions/README.md) | Archive, Settings, and empty-window captions, plus pointer drag, maximize, and restore in GNOME Shell, standalone Mutter, and Plasma |
 | [Wayland child window redraw](wayland-child-redraw/README.md) | Settings and detached Preview at high app zoom with native frame callbacks and focus restoration |
