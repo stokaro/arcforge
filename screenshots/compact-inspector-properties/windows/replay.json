@@ -1,0 +1,233 @@
+{
+  "architecture": "Arm64",
+  "binary_sha256": "9c0d2fb3ebc775dd72fb555fda0a7daa302456e6a58d909b89675afba35f5f2f",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "requested_app_zoom": 2.4,
+  "requested_outer_window": [
+    900,
+    660
+  ],
+  "restoration": {
+    "after_dpi": 96,
+    "before_dpi": 120,
+    "display_options": [
+      {
+        "automation_id": "SystemSettings_Display_Scaling_ItemSizeOverride_ComboBox",
+        "name": "Scale"
+      },
+      {
+        "automation_id": "SystemSettings_Display_Resolution_ComboBox",
+        "name": "Display resolution"
+      },
+      {
+        "automation_id": "SystemSettings_Display_Orientation_ComboBox",
+        "name": "Display orientation"
+      }
+    ],
+    "os_build": "10.0.26200.0",
+    "scale_control": {
+      "automation_id": "SystemSettings_Display_Scaling_ItemSizeOverride_ComboBox",
+      "name": "Scale"
+    },
+    "scale_options": [
+      "100% (Recommended)",
+      "125%"
+    ],
+    "source_commit": "e6ba326e846f862a9f905a71e4b3cba5b2f9651f",
+    "status": "observed-target-dpi",
+    "target_dpi": 96,
+    "target_percent": 100
+  },
+  "scale": {
+    "after_dpi": 120,
+    "before_dpi": 96,
+    "display_options": [
+      {
+        "automation_id": "SystemSettings_Display_Scaling_ItemSizeOverride_ComboBox",
+        "name": "Scale"
+      },
+      {
+        "automation_id": "SystemSettings_Display_Resolution_ComboBox",
+        "name": "Display resolution"
+      },
+      {
+        "automation_id": "SystemSettings_Display_Orientation_ComboBox",
+        "name": "Display orientation"
+      }
+    ],
+    "os_build": "10.0.26200.0",
+    "scale_control": {
+      "automation_id": "SystemSettings_Display_Scaling_ItemSizeOverride_ComboBox",
+      "name": "Scale"
+    },
+    "scale_options": [
+      "100% (Recommended)",
+      "125%"
+    ],
+    "source_commit": "e6ba326e846f862a9f905a71e4b3cba5b2f9651f",
+    "status": "observed-target-dpi",
+    "target_dpi": 120,
+    "target_percent": 125
+  },
+  "scenes": {
+    "dark": {
+      "archive_unchanged": true,
+      "display": [
+        0,
+        0,
+        1024,
+        768
+      ],
+      "dpi": 120,
+      "frame": [
+        20,
+        12,
+        984,
+        736
+      ],
+      "header_height_ratio": 2.4545454545454546,
+      "normal_entries_row": {
+        "label": [
+          642.0,
+          253.0,
+          44.0,
+          20.0
+        ],
+        "value": [
+          959.0,
+          253.0,
+          8.0,
+          20.0
+        ]
+      },
+      "overview_bounds": [
+        824.0,
+        459.0,
+        151.0,
+        120.0
+      ],
+      "restored_entries_row": {
+        "label": [
+          642.0,
+          253.0,
+          44.0,
+          20.0
+        ],
+        "value": [
+          959.0,
+          253.0,
+          8.0,
+          20.0
+        ]
+      },
+      "revealed_compressed_label": [
+        826.0,
+        472.0,
+        144.0,
+        88.0
+      ],
+      "revealed_entries_label": [
+        826.0,
+        505.0,
+        97.0,
+        43.0
+      ],
+      "stacked_entries_row": {
+        "label": [
+          826.0,
+          666.0,
+          97.0,
+          43.0
+        ],
+        "value": [
+          826.0,
+          715.0,
+          19.0,
+          48.0
+        ]
+      },
+      "stage": "restore the original app zoom",
+      "status": "captured"
+    },
+    "light": {
+      "archive_unchanged": true,
+      "display": [
+        0,
+        0,
+        1024,
+        768
+      ],
+      "dpi": 120,
+      "frame": [
+        20,
+        12,
+        984,
+        736
+      ],
+      "header_height_ratio": 2.4545454545454546,
+      "normal_entries_row": {
+        "label": [
+          642.0,
+          253.0,
+          44.0,
+          20.0
+        ],
+        "value": [
+          959.0,
+          253.0,
+          8.0,
+          20.0
+        ]
+      },
+      "overview_bounds": [
+        824.0,
+        459.0,
+        151.0,
+        120.0
+      ],
+      "restored_entries_row": {
+        "label": [
+          642.0,
+          253.0,
+          44.0,
+          20.0
+        ],
+        "value": [
+          959.0,
+          253.0,
+          8.0,
+          20.0
+        ]
+      },
+      "revealed_compressed_label": [
+        826.0,
+        485.0,
+        144.0,
+        88.0
+      ],
+      "revealed_entries_label": [
+        826.0,
+        517.0,
+        97.0,
+        43.0
+      ],
+      "stacked_entries_row": {
+        "label": [
+          826.0,
+          666.0,
+          97.0,
+          43.0
+        ],
+        "value": [
+          826.0,
+          715.0,
+          19.0,
+          48.0
+        ]
+      },
+      "stage": "restore the original app zoom",
+      "status": "captured"
+    }
+  },
+  "source_commit": "5af03c6ac043fc578eee73fded2178da3a908b38"
+}

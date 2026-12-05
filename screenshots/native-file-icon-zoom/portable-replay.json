@@ -1,0 +1,124 @@
+{
+  "source": "6c0f75fbd1c7798e41a91129f6323686275f45e3",
+  "windows": {
+    "os": "Microsoft Windows NT 10.0.26200.0",
+    "architecture": "Arm64",
+    "requested_app_zoom": 2.4,
+    "themes": {
+      "light": {
+        "frame": [
+          20,
+          12,
+          984,
+          736
+        ],
+        "dpi": 120,
+        "header_height_ratio": 2.4545454545454546,
+        "normal_guide_bounds": [
+          264.0,
+          197.0,
+          575.0,
+          30.0
+        ],
+        "compact_guide_bounds": [
+          162.0,
+          396.0,
+          1380.0,
+          72.0
+        ],
+        "restored_guide_bounds": [
+          264.0,
+          197.0,
+          575.0,
+          30.0
+        ],
+        "archive_unchanged": true
+      },
+      "dark": {
+        "frame": [
+          20,
+          12,
+          984,
+          736
+        ],
+        "dpi": 120,
+        "header_height_ratio": 2.4545454545454546,
+        "normal_guide_bounds": [
+          264.0,
+          197.0,
+          575.0,
+          30.0
+        ],
+        "compact_guide_bounds": [
+          162.0,
+          396.0,
+          1380.0,
+          72.0
+        ],
+        "restored_guide_bounds": [
+          264.0,
+          197.0,
+          575.0,
+          30.0
+        ],
+        "archive_unchanged": true
+      }
+    }
+  },
+  "gnome": {
+    "light": {
+      "normal_guide_bounds": [
+        226,
+        141,
+        559,
+        28
+      ],
+      "compact_guide_bounds": [
+        126,
+        336,
+        1341,
+        67
+      ],
+      "restored_guide_bounds": [
+        226,
+        141,
+        559,
+        28
+      ],
+      "table_header": [
+        126,
+        270,
+        424,
+        64
+      ],
+      "archive_unchanged": true
+    },
+    "dark": {
+      "normal_guide_bounds": [
+        226,
+        141,
+        559,
+        28
+      ],
+      "compact_guide_bounds": [
+        126,
+        336,
+        1341,
+        67
+      ],
+      "restored_guide_bounds": [
+        226,
+        141,
+        559,
+        28
+      ],
+      "table_header": [
+        126,
+        270,
+        424,
+        64
+      ],
+      "archive_unchanged": true
+    }
+  }
+}
