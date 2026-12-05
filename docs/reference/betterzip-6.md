@@ -555,6 +555,9 @@ A caption access key consumes its press and the text it generates. A focused
 editor keeps its contents and receives subsequent ordinary typing.
 [Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
 record opening Go while Search is focused.
+[Compact File menu captures](../../screenshots/windows-nested-file-menu/README.md)
+record keyboard navigation through recent archives and CSV export, including
+focus after the native Save dialog closes.
 Windows 10 and windows without DWM frame extension use the standard Windows
 title bar and native menu bar. Open with uses the icon reported by each
 Shell association. For an indirect packaged logo reference, ArcForge asks
