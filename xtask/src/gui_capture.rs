@@ -16,6 +16,7 @@ mod native_menu;
 mod native_workspace;
 #[cfg(target_os = "macos")]
 mod outline_scroll;
+mod storage;
 pub(crate) mod type_capture;
 
 const SCENES: &[(&str, Option<&str>)] = &[
@@ -74,6 +75,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // the next.
     ("82-open-as-alert", None),
     ("86-missing-volume-alert", None),
+    ("96-split-zip-missing", None),
+    ("97-split-zip-damaged", None),
     ("45-open-failure-alert", None),
     ("65-scanned-archive-info", None),
     ("46-test-damaged-alert", None),
@@ -90,18 +93,23 @@ const SCENES: &[(&str, Option<&str>)] = &[
     #[cfg(any(windows, target_os = "linux"))]
     ("54-add-staged", None),
     ("55-new-archive-review", None),
-    ("56-new-archive-compression", None),
-    ("57-new-archive-compatibility", None),
+    ("56-new-archive-format", None),
+    ("57-new-archive-method", None),
     ("58-new-archive-destination", None),
     ("59-new-archive-error", None),
     ("60-new-archive-created", None),
-    ("66-new-stream-format", None),
+    ("66-new-stream-default-level", None),
     ("67-new-stream-level", None),
     ("68-new-stream-review", None),
     ("69-new-stream-created", None),
+    // Scene 94 plans Separate Outputs from scene 69's stream; its review
+    // is canceled, and scene 70 opens its RAR in place of the stream.
+    ("94-separate-streams-review", None),
     ("70-rar-entry-details", None),
     ("71-rar-archive-info", None),
     ("72-new-rar-solid", None),
+    // The review Solid leads to opens its Options… first (#502).
+    ("93-new-rar-options", None),
     ("73-new-rar-review", None),
     ("74-encrypted-open-alert", None),
     // Scene 75 starts only after scene 81's prompt was canceled, as scene
@@ -118,12 +126,18 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("85-volume-set-info", None),
     ("87-compressed-tar-entry", None),
     ("88-compressed-tar-info", None),
+    // Scene 100 asks for the macOS metadata choice in front of scene 88's
+    // TAR and is canceled.
+    ("100-tar-metadata-choice", None),
     // Scenes 89 and 90 keep scene 88's TAR open behind New Archive; scene
     // 91 closes it, and scene 92 opens its RAR in the empty window.
     ("89-new-rar-recovery-record", None),
     ("90-new-rar-recovery-volumes", None),
     ("91-rebuild-volumes-check", None),
     ("92-repair-result", None),
+    ("95-split-zip-info", None),
+    ("98-appledouble-review", None),
+    ("99-appledouble-report", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -131,7 +145,8 @@ const PROCESS_DEADLINE: Duration = Duration::from_secs(300);
 
 /// Scenes whose subject is a native alert: unsaved changes, a file that
 /// did not open, a test that found damage, a password prompt, a question
-/// about temporary copies, or a RAR set's check and a RAR's repair.
+/// about temporary copies, a setting's choices, or a RAR set's check and a
+/// RAR's repair.
 pub(super) fn alert_scene(scene: &str) -> bool {
     matches!(
         scene,
@@ -140,20 +155,25 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "45-open-failure-alert"
             | "46-test-damaged-alert"
             | "64-write-limits"
+            | "100-tar-metadata-choice"
             | "82-open-as-alert"
             | "86-missing-volume-alert"
+            | "96-split-zip-missing"
+            | "97-split-zip-damaged"
+            | "98-appledouble-review"
             | "48-add-review"
             | "50-save-review"
             | "53-add-picked-review"
             | "55-new-archive-review"
-            | "56-new-archive-compression"
-            | "57-new-archive-compatibility"
+            | "57-new-archive-method"
             | "58-new-archive-destination"
             | "59-new-archive-error"
-            | "66-new-stream-format"
+            | "66-new-stream-default-level"
             | "67-new-stream-level"
             | "68-new-stream-review"
+            | "94-separate-streams-review"
             | "72-new-rar-solid"
+            | "93-new-rar-options"
             | "73-new-rar-review"
             | "74-encrypted-open-alert"
             | "76-rar-save-review"
@@ -233,6 +253,11 @@ const AGENDA_BYTES: &[u8] = b"Synthetic meeting agenda.\n";
 /// Scenes 66 to 69 choose XZ at level 0 for the same Agenda.txt.
 const CREATED_STREAM: &str = "Agenda.txt.xz";
 const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
+/// Scene 94 makes Agenda.txt and the Station Log folder separate gzip
+/// files at the default level (#379); the review is canceled, so this
+/// output is never written.
+const SEPARATE_STREAM: &str = "Agenda.txt.gz";
+const SEPARATE_STREAM_SETTINGS: &str = "gzip level 6 · Each file on its own, without a ZIP";
 const AGENDA_UTC_SECONDS: u64 = 1_000;
 #[cfg(unix)]
 const AGENDA_SOURCE_MODE: u32 = 0o1644;
@@ -678,6 +703,10 @@ fn capture(
         "archive_sha256": RAR_FIXTURE_SHA256,
         "sha256": sfx_hash,
     });
+    let storage_directory = directory.join(storage::STORAGE_FOLDER);
+    fs::create_dir(&storage_directory)?;
+    let storage_fixtures = storage::Fixtures::write(&storage_directory)?;
+    evidence["split_zip_and_appledouble_fixtures"] = storage_fixtures.evidence();
     let volume_hashes = write_volume_fixtures(root, directory)?;
     evidence["volume_set_fixture"] = json!({
         "folder": VOLUME_FOLDER,
@@ -848,6 +877,9 @@ fn capture(
                 }
                 recorded["private_staging_observed"] = json!(true);
             }
+            if *scene == "98-appledouble-review" {
+                storage_fixtures.verify_unwritten(&storage_directory)?;
+            }
             if temporary_scene(scene) {
                 recorded["temporary_copies"] =
                     verify_temporary_scene(&temporary, &opened_copies, scene, &observed)?;
@@ -928,6 +960,7 @@ fn capture(
                     | "14-listing-save-panel"
                     | "26-filename-conversion-save-panel"
                     | "52-add-picker"
+                    | "56-new-archive-format"
             ) {
                 let mut panel = if cfg!(target_os = "macos") {
                     let panel_id = validate_file_panel(&observed, scene)?;
@@ -1286,20 +1319,53 @@ fn capture(
                 }
                 recorded["input_unchanged_and_stream_published_only_on_success"] = json!(true);
             }
+            // Scene 94 reviews from scene 69's stream and writes nothing;
+            // scene 70 checks that the canceled review wrote nothing either.
+            if matches!(
+                *scene,
+                "94-separate-streams-review" | "70-rar-entry-details"
+            ) {
+                if fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
+                    || !directory.join(CREATED_STREAM).try_exists()?
+                    || directory.join(SEPARATE_STREAM).try_exists()?
+                    || RAR_INPUT_FILES.iter().any(|(name, bytes)| {
+                        fs::read(directory.join(RAR_INPUT).join(name))
+                            .ok()
+                            .as_deref()
+                            != Some(*bytes)
+                    })
+                {
+                    return Err(format!(
+                        "{scene} changed an input or wrote a Separate Outputs file"
+                    )
+                    .into());
+                }
+                if *scene == "94-separate-streams-review" {
+                    let opened = read_json(&clients.join("69-new-stream-created.json"))?;
+                    if observed["snapshot_id"] != opened["snapshot_id"] {
+                        return Err(format!("{scene} no longer shows scene 69's stream").into());
+                    }
+                }
+                recorded["inputs_unchanged_and_no_separate_output_written"] = json!(true);
+            }
             if matches!(
                 *scene,
                 "70-rar-entry-details"
                     | "71-rar-archive-info"
                     | "72-new-rar-solid"
+                    | "93-new-rar-options"
                     | "73-new-rar-review"
                     | "74-encrypted-open-alert"
                     | "81-wrong-password-retry"
             ) {
-                // Scenes 71 to 73 keep the archive scene 70 opened; the
-                // password scenes open none.
+                // Scenes 71 to 73 and 93 keep the archive scene 70 opened;
+                // the password scenes open none.
                 if matches!(
                     *scene,
-                    "71-rar-archive-info" | "72-new-rar-solid" | "73-new-rar-review"
+                    "71-rar-archive-info"
+                        | "72-new-rar-solid"
+                        | "93-new-rar-options"
+                        | "73-new-rar-review"
                 ) {
                     let opened = read_json(&clients.join("70-rar-entry-details.json"))?;
                     if observed["snapshot_id"] != opened["snapshot_id"] {
@@ -1394,6 +1460,19 @@ fn capture(
                         "{scene} does not show the document it should after {previous}"
                     )
                     .into());
+                }
+                if file_sha256(&directory.join(TAR_FIXTURE))? != tar_hash {
+                    return Err(format!("{scene} changed {TAR_FIXTURE}").into());
+                }
+                reject_save_staging(directory)?;
+                recorded["tar_fixture_unchanged_and_staging_removed"] = json!(true);
+            }
+            if *scene == "100-tar-metadata-choice" {
+                // The choice is asked in front of scene 88's TAR and
+                // canceled; asking reads and writes no archive.
+                let tar = read_json(&clients.join("88-compressed-tar-info.json"))?;
+                if observed["snapshot_id"] != tar["snapshot_id"] {
+                    return Err(format!("{scene} no longer shows scene 88's TAR").into());
                 }
                 if file_sha256(&directory.join(TAR_FIXTURE))? != tar_hash {
                     return Err(format!("{scene} changed {TAR_FIXTURE}").into());
@@ -1503,6 +1582,9 @@ fn capture(
         return Err(format!("the capture changed {TAR_FIXTURE}").into());
     }
     evidence["tar_fixture"]["unchanged_after_capture"] = json!(true);
+    storage_fixtures.verify_after_capture(&storage_directory)?;
+    evidence["split_zip_and_appledouble_fixtures"]["inputs_preserved"] = json!(true);
+    evidence["split_zip_and_appledouble_fixtures"]["extracted_files_verified"] = json!(true);
     verify_filename_conversion(root, directory, evidence)?;
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
@@ -2243,6 +2325,10 @@ fn validate_scene(
         validate_sfx_info_state(value)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
+    } else if scene == "95-split-zip-info" {
+        storage::validate_split_zip_info(value)?;
+    } else if scene == "99-appledouble-report" {
+        storage::validate_apple_double_report(value)?;
     } else if matches!(scene, "87-compressed-tar-entry" | "88-compressed-tar-info") {
         validate_tar_state(value, scene)?;
     } else if scene != "03-empty-window"
@@ -2818,13 +2904,17 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     let answer = match scene {
         "50-save-review" => "expiry",
         "76-rar-save-review" => "escape",
-        // AppKit puts Cancel after the first action of the recovery steps
-        // and of the check, so button 1 cancels and nothing is written.
+        // AppKit puts Cancel after the first action of the recovery steps,
+        // of the check, of scene 94's review and of the macOS metadata
+        // choice, so button 1 cancels: nothing is written and the choice
+        // stays.
         "89-new-rar-recovery-record"
         | "90-new-rar-recovery-volumes"
-        | "91-rebuild-volumes-check" => "button 1",
+        | "91-rebuild-volumes-check"
+        | "94-separate-streams-review"
+        | "100-tar-metadata-choice" => "button 1",
         // The repair's report puts OK first, as its default button.
-        "92-repair-result" => "button 0",
+        "92-repair-result" | "98-appledouble-review" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -2845,6 +2935,12 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "86-missing-volume-alert" {
         return validate_missing_volume_state(value);
     }
+    if matches!(scene, "96-split-zip-missing" | "97-split-zip-damaged") {
+        return storage::validate_split_zip_failure(value, scene);
+    }
+    if scene == "98-appledouble-review" {
+        return storage::validate_apple_double_review(value);
+    }
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
     }
@@ -2857,11 +2953,17 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "64-write-limits" {
         return validate_write_limits_state(value);
     }
+    if scene == "100-tar-metadata-choice" {
+        return validate_tar_metadata_state(value);
+    }
     if scene.contains("-new-archive-") {
         return validate_new_archive_state(value, scene);
     }
     if scene.contains("-new-stream-") {
         return validate_new_stream_state(value, scene);
+    }
+    if scene == "94-separate-streams-review" {
+        return validate_separate_streams_state(value);
     }
     if matches!(
         scene,
@@ -2896,8 +2998,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
 
 fn validate_write_limits_state(value: &Value) -> Result<()> {
     let alert = &value["zip_write_limits"];
+    // Windows writes the title and buttons in sentence case (#502).
     if value["archive_open"] != true
-        || alert["question"] != "ZIP Write Limits"
+        || alert["question"] != case_of(value, "ZIP Write Limits")
         || !alert["detail"].as_str().is_some_and(|detail| {
             detail.contains("Active · No Limits · no entry, size, read or time limit.")
                 && detail.contains(
@@ -2908,15 +3011,152 @@ fn validate_write_limits_state(value: &Value) -> Result<()> {
                 )
                 && detail.contains("Applies to New Archive, Add and Replace, and Save.")
         })
-        || alert["actions"] != json!(["Use Standard", "Use Large Archives"])
+        || alert["actions"] != cased(value, &["Use Standard", "Use Large Archives"])
     {
         return Err("ZIP Write Limits did not present the expected native profile review".into());
     }
     Ok(())
 }
 
-fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
-    let created = scene == "60-new-archive-created";
+/// Scene 100: File > macOS Metadata in TAR… in front of scene 88's TAR
+/// (#494). The system's default choice is active, named first and the
+/// default button; macOS offers all three choices, Windows and Linux,
+/// which cannot apply the metadata, two.
+fn validate_tar_metadata_state(value: &Value) -> Result<()> {
+    let alert = &value["tar_metadata"];
+    let macos = value["os"] == "macos";
+    let actions: &[&str] = if macos {
+        &["Apply to Files", "Keep as ._ Files", "Leave Out"]
+    } else {
+        &["Leave Out", "Keep as ._ Files"]
+    };
+    let active = format!("Active · {} · ", case_of(value, actions[0]));
+    if value["snapshot_id"].as_str().is_none_or(str::is_empty) {
+        return Err("macOS Metadata in TAR did not record the open archive snapshot".into());
+    }
+    if value["archive_open"] != true
+        || value["archive_name"] != TAR_FIXTURE
+        || alert["question"] != case_of(value, "macOS Metadata in TAR")
+        || alert["actions"] != cased(value, actions)
+        || alert["default_button"] != case_of(value, actions[0])
+        || !alert["detail"].as_str().is_some_and(|detail| {
+            detail.starts_with(
+                "A TAR made by macOS tar holds the metadata of its files and folders in ._ files (AppleDouble).",
+            ) && detail.contains(&active)
+                && detail.contains("Applies to Extract.")
+        })
+    {
+        return Err(
+            "macOS Metadata in TAR did not present the system's choices with its default active"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// `text` as New Archive and ZIP Write Limits write it on `os`: Windows
+/// writes titles and buttons in sentence case, where every word after the
+/// first that is capitalized as in a title and not a name starts in lower
+/// case; macOS and GNOME keep title case (#502). The same rule as the
+/// application's.
+pub(super) fn os_case(os: &str, text: &str) -> String {
+    const NAMES: [&str; 3] = ["Zstandard", "Brotli", "Unix"];
+    if os != "windows" {
+        return text.to_owned();
+    }
+    let mut words = text.split(' ');
+    let mut sentence = words.next().unwrap_or_default().to_owned();
+    for word in words {
+        sentence.push(' ');
+        let mut letters = word.chars();
+        let titled = letters
+            .next()
+            .is_some_and(|first| first.is_ascii_uppercase())
+            && letters.all(|letter| !letter.is_uppercase() && !letter.is_ascii_digit());
+        if titled && !NAMES.contains(&word.trim_end_matches(['…', ',', '.'])) {
+            let mut chars = word.chars();
+            if let Some(first) = chars.next() {
+                sentence.extend(first.to_lowercase());
+                sentence.push_str(chars.as_str());
+            }
+        } else {
+            sentence.push_str(word);
+        }
+    }
+    sentence
+}
+
+/// Labels as the readiness record's platform writes them.
+fn cased(value: &Value, labels: &[&str]) -> Value {
+    let os = value["os"].as_str().unwrap_or_default();
+    json!(
+        labels
+            .iter()
+            .map(|label| os_case(os, label))
+            .collect::<Vec<_>>()
+    )
+}
+
+/// A label or question as the readiness record's platform writes it.
+fn case_of(value: &Value, text: &str) -> String {
+    os_case(value["os"].as_str().unwrap_or_default(), text)
+}
+
+/// Scene 56: the review's Choose Destination opened the save panel, whose
+/// Format control offers each type with the reviewed ZIP selected and the
+/// one-file plan named after its file (#502). Nothing is written.
+pub(super) fn validate_new_archive_panel(value: &Value) -> Result<()> {
+    validate_new_archive_document(value, false)?;
+    let panel = &value["new_archive_panel"];
+    let formats = panel["formats"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let offered = |name: &str, extension: &str| {
+        formats
+            .iter()
+            .any(|format| format["name"] == name && format["extension"] == extension)
+    };
+    if value["native_picker_pending"] != true
+        || value["native_picker_title"] != case_of(value, "Create Archive")
+        || !value["new_archive_review"].is_null()
+        || !value["workspace_error"].is_null()
+        || panel["name"] != "Agenda.txt.zip"
+        || panel["selected"] != 0
+        || formats.len() != 18
+        || formats.first() != Some(&json!({"name": "ZIP archive", "extension": "zip"}))
+        || !offered("7z archive", "7z")
+        || !offered("RAR archive", "rar")
+        || !offered("TAR archive", "tar")
+        || !offered("TAR archive with gzip", "tar.gz")
+        || !offered("XZ file", "xz")
+    {
+        return Err("56-new-archive-format did not request the save panel with its types".into());
+    }
+    // On macOS the harness read the pop-up from the actual sheet: each type
+    // with its suffix, ZIP selected.
+    if value["os"] == "macos" {
+        let items: Vec<_> = formats
+            .iter()
+            .map(|format| {
+                json!(format!(
+                    "{} (.{})",
+                    format["name"].as_str().unwrap_or_default(),
+                    format["extension"].as_str().unwrap_or_default()
+                ))
+            })
+            .collect();
+        let sheet = &value["native_panel"];
+        if sheet["formats"] != json!(items) || sheet["selected_format"] != "ZIP archive (.zip)" {
+            return Err("the save sheet's Format pop-up does not list the requested types".into());
+        }
+    }
+    Ok(())
+}
+
+/// The document behind New Archive: the prior archive with its staged edit
+/// until the success scene publishes and opens the new ZIP.
+fn validate_new_archive_document(value: &Value, created: bool) -> Result<()> {
     if value["archive_open"] != true
         || value["archive_name"]
             != if created {
@@ -2929,9 +3169,6 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
     {
         return Err("New Archive scene has the wrong document or dirty state".into());
     }
-    let review = &value["new_archive_review"];
-    let problem = &value["workspace_error"];
-    let detail = review["detail"].as_str().unwrap_or_default();
     let staged_path = match (value["os"].as_str(), created) {
         (_, true) => Value::Null,
         (Some("macos"), false) => json!("Revised.txt"),
@@ -2940,18 +3177,32 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
     if value["staged_path"] != staged_path {
         return Err("New Archive did not retain the expected prior edit until publication".into());
     }
-    let review_actions = json!([
-        "Choose Destination…",
-        "Compression Options…",
-        "One ZIP per Input…",
-        "Add More Inputs…"
-    ]);
+    Ok(())
+}
+
+fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
+    let created = scene == "60-new-archive-created";
+    validate_new_archive_document(value, created)?;
+    let review = &value["new_archive_review"];
+    let problem = &value["workspace_error"];
+    let detail = review["detail"].as_str().unwrap_or_default();
+    // The review asks one question; the ZIP's settings are behind
+    // Options… (#502).
+    let review_actions = cased(
+        value,
+        &["Choose Destination…", "Add More Inputs…", "Options…"],
+    );
+    let review_options = cased(
+        value,
+        &["Compression…", "One ZIP per Input…", "ZIP Write Limits…"],
+    );
     let valid = match scene {
         "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
             let initial = scene == "55-new-archive-review";
             let error = scene == "59-new-archive-error";
-            review["question"] == "Review New ZIP Archive"
+            review["question"] == case_of(value, "Review New ZIP Archive")
                 && review["actions"] == review_actions
+                && review["options"] == review_options
                 && detail.contains("1 entry")
                 && detail.contains("Encryption is unavailable.")
                 && detail.contains(if initial {
@@ -2970,21 +3221,11 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
                     problem.is_null()
                 }
         }
-        "56-new-archive-compression" => {
-            review["question"] == "Compression Method"
-                && review["actions"]
-                    == json!([
-                        "Deflate…",
-                        "Store",
-                        "RAR Archive…",
-                        "7z Archive…",
-                        "TAR Archive…",
-                        "Single-File Formats…"
-                    ])
-        }
-        "57-new-archive-compatibility" => {
-            review["question"] == "ZIP Compatibility"
-                && review["actions"] == json!(["Automatic", "Classic ZIP"])
+        // The ZIP's own methods: the save panel chooses another type.
+        "57-new-archive-method" => {
+            review["question"] == case_of(value, "Compression Method")
+                && review["actions"] == cased(value, &["Deflate…", "Store"])
+                && problem.is_null()
         }
         "60-new-archive-created" => {
             review.is_null()
@@ -3001,8 +3242,57 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
     Ok(())
 }
 
-/// Scenes 66 to 69: the one-file plan becomes an XZ stream. The prior ZIP
-/// stays open and clean until the verified stream replaces it.
+/// Scene 94 (#379): Separate Outputs of Agenda.txt and the Station Log
+/// folder as gzip files. The review names the one output, lists the
+/// folder as skipped and says why, and offers Use Eligible Items… in place
+/// of Choose Destination…; Format… comes first behind Options…. Scene
+/// 69's stream stays open and clean.
+fn validate_separate_streams_state(value: &Value) -> Result<()> {
+    let scene = "94-separate-streams-review";
+    if value["archive_open"] != true
+        || value["archive_name"] != CREATED_STREAM
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["document_dirty"] != false
+        || !value["staged_path"].is_null()
+        || !value["workspace_error"].is_null()
+    {
+        return Err(format!("{scene} has the wrong document, edits or error").into());
+    }
+    let review = &value["new_archive_review"];
+    let detail = review["detail"].as_str().unwrap_or_default();
+    let rows = review["details"].as_str().unwrap_or_default();
+    // The rows are in the detail or, where the platform scrolls them, in
+    // the details.
+    let row = |text: &str| detail.contains(text) || rows.contains(text);
+    let valid = review["question"] == case_of(value, "Review New Compressed Files")
+        && review["kind"] == "warning"
+        && review["actions"]
+            == cased(
+                value,
+                &["Use Eligible Items…", "Add More Inputs…", "Options…"],
+            )
+        && review["options"]
+            == cased(value, &["Format…", "Compression…", "Combine in One ZIP…"])
+        && detail.contains(SEPARATE_STREAM_SETTINGS)
+        && detail.contains("1 item will be skipped.")
+        && detail.contains(
+            "Each gzip file is verified and saved separately. If the operation stops, the files already saved stay in the destination folder.",
+        )
+        && detail.contains("A selected folder is skipped: each gzip file holds one file.")
+        && row(SEPARATE_STREAM)
+        && row(&format!(
+            "{RAR_INPUT}/ · Skip · is a folder, and a compressed file holds one file"
+        ))
+        && !row("ZIP mode");
+    if !valid {
+        return Err(format!("{scene} did not present the Separate Outputs review").into());
+    }
+    Ok(())
+}
+
+/// Scenes 66 to 69: the save panel chose an XZ file for the one-file plan,
+/// whose level pages follow, the default first. The prior ZIP stays open
+/// and clean until the verified stream replaces it.
 fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
     let created = scene == "69-new-stream-created";
     if value["archive_open"] != true
@@ -3017,25 +3307,26 @@ fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
     let review = &value["new_archive_review"];
     let detail = review["detail"].as_str().unwrap_or_default();
     let valid = match scene {
-        "66-new-stream-format" => {
-            review["question"] == "Single-File Format"
-                && review["actions"] == json!(["gzip", "XZ", "Zstandard", "Other Formats…"])
-                && detail.contains("without a ZIP")
+        "66-new-stream-default-level" => {
+            review["question"] == case_of(value, "XZ Level")
+                && review["actions"] == cased(value, &["Level 6", "Other Levels…"])
+                && detail.contains("Level 6, the default, gives the smallest files.")
         }
         "67-new-stream-level" => {
-            review["question"] == "XZ Level"
-                && review["actions"] == json!(["Level 0", "Level 1", "Level 2", "Other Levels…"])
+            review["question"] == case_of(value, "XZ Level")
+                && review["actions"] == cased(value, &["Level 0", "Level 1", "Other Levels…"])
                 && detail.contains("Level 6, the default, gives the smallest files.")
         }
         "68-new-stream-review" => {
             let rows = review["details"].as_str().unwrap_or("");
-            review["question"] == "Review New Compressed File"
+            review["question"] == case_of(value, "Review New Compressed File")
                 && review["actions"]
-                    == json!([
-                        "Choose Destination…",
-                        "Compression Options…",
-                        "Add More Inputs…"
-                    ])
+                    == cased(
+                        value,
+                        &["Choose Destination…", "Add More Inputs…", "Options…"],
+                    )
+                // A stream's one setting, its level, opens from Options….
+                && review["options"] == cased(value, &["Compression…"])
                 && detail.contains("1 entry")
                 && detail.contains(STREAM_SETTINGS)
                 // The input row is in the detail or, where the platform
@@ -3202,10 +3493,11 @@ fn validate_rar_state(value: &Value, scene: &str) -> Result<()> {
     }
 }
 
-/// Scenes 72 and 73: from the clean RAR of scenes 70 and 71, the Station
-/// Log folder is planned as a RAR 4 archive at Normal. Solid RAR 4 warns
-/// that libarchive cannot open it, in the question and again in the review,
-/// which the observer cancels.
+/// Scenes 72, 93 and 73: from the clean RAR of scenes 70 and 71, the
+/// Station Log folder is planned as a RAR 4 archive at Normal. Solid RAR 4
+/// warns that libarchive cannot open it, in the question and again in the
+/// review. The review's Options… show its settings three to a page, and
+/// the observer cancels them and then the review.
 fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
     if value["archive_open"] != true
         || value["archive_name"] != RAR_FIXTURE
@@ -3219,25 +3511,37 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
     let review = &value["new_archive_review"];
     let detail = review["detail"].as_str().unwrap_or_default();
     let rows = review["details"].as_str().unwrap_or_default();
+    if scene == "93-new-rar-options" {
+        let valid = review["question"] == case_of(value, "RAR Options")
+            && review["kind"] == "question"
+            && review["actions"] == cased(value, &["Compression…", "Password…", "More Options…"])
+            && detail.contains(&format!("{RAR_SETTINGS}\nNo password."));
+        if !valid {
+            return Err(format!("{scene} did not present the RAR archive's settings").into());
+        }
+        return Ok(());
+    }
     let valid = review["kind"] == "warning"
         && detail.contains(SOLID_RAR4_WARNING)
         && match scene {
             "72-new-rar-solid" => {
-                review["question"] == "Solid Compression"
-                    && review["actions"] == json!(["Not Solid", "Solid"])
+                review["question"] == case_of(value, "Solid Compression")
+                    && review["actions"] == cased(value, &["Not Solid", "Solid"])
                     && detail.contains("A solid archive compresses the files together")
             }
             "73-new-rar-review" => {
-                review["question"] == "Review New RAR Archive"
+                review["question"] == case_of(value, "Review New RAR Archive")
                     && review["actions"]
-                        == json!([
-                            "Choose Destination…",
-                            "Compression Options…",
-                            "Password…",
-                            "Volumes…",
-                            "Recovery…",
-                            "Add More Inputs…"
-                        ])
+                        == cased(
+                            value,
+                            &["Choose Destination…", "Add More Inputs…", "Options…"],
+                        )
+                    // Every RAR setting stays behind Options….
+                    && review["options"]
+                        == cased(
+                            value,
+                            &["Compression…", "Password…", "Volumes…", "Recovery…"],
+                        )
                     && detail.contains("3 entries")
                     && detail.contains(RAR_SETTINGS)
                     && detail.contains("No password.")
@@ -4038,23 +4342,26 @@ fn validate_new_rar_recovery_state(value: &Value, scene: &str) -> Result<()> {
         && review["details"].is_null()
         && match scene {
             "89-new-rar-recovery-record" => {
-                review["question"] == "Recovery Record"
-                    && review["actions"] == json!(["No Recovery Record", "3%", "5%", "10%"])
-                    && review["default_button"] == "No Recovery Record"
+                review["question"] == case_of(value, "Recovery Record")
+                    && review["actions"]
+                        == cased(value, &["No Recovery Record", "3%", "Other Percentages…"])
+                    && review["default_button"] == case_of(value, "No Recovery Record")
                     // "Repair archive" in Windows' sentence case.
                     && detail.to_lowercase().contains("file > repair archive")
                     && detail.contains("Each volume of a set gets its own.")
             }
             "90-new-rar-recovery-volumes" => {
-                review["question"] == "Recovery Volumes"
+                review["question"] == case_of(value, "Recovery Volumes")
                     && review["actions"]
-                        == json!([
-                            "No Recovery Volumes",
-                            "10% of the Volumes",
-                            "30% of the Volumes",
-                            "50% of the Volumes"
-                        ])
-                    && review["default_button"] == "No Recovery Volumes"
+                        == cased(
+                            value,
+                            &[
+                                "No Recovery Volumes",
+                                "10% of the Volumes",
+                                "Other Percentages…",
+                            ],
+                        )
+                    && review["default_button"] == case_of(value, "No Recovery Volumes")
                     && detail.contains("Archive.part01.rev")
                     && detail.to_lowercase().contains("file > rebuild volumes")
             }
@@ -4327,6 +4634,8 @@ fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
         validate_listing_state(value, false)?;
     } else if scene == "26-filename-conversion-save-panel" {
         validate_filename_workflow(value, scene)?;
+    } else if scene == "56-new-archive-format" {
+        validate_new_archive_panel(value)?;
     } else if !opening {
         validate_edit_state(value, scene)?;
     }
@@ -4954,6 +5263,66 @@ fn record_display_after_helper_exit(report: &mut Value, observed: Value) {
     }
 }
 
+/// New Archive's alerts, which AppKit presents as sheets of the workspace
+/// window: the ZIP, stream and RAR walkthroughs, and scene 94's review of
+/// Separate Outputs as compressed files (#379), whose name follows none of
+/// the walkthroughs' patterns.
+fn new_archive_sheet_scene(scene: &str) -> bool {
+    alert_scene(scene)
+        && (scene.contains("-new-archive-")
+            || scene.contains("-new-stream-")
+            || scene.contains("-new-rar-")
+            || scene == "94-separate-streams-review")
+}
+
+/// How the macOS helper captures the sheet a scene shows, if it shows one.
+/// A window-ID screenshot of some sheets, the New Archive alerts among
+/// them, returns the document window behind the sheet, so those are
+/// captured as the screen region at the sheet's bounds (`--sheet-region`);
+/// the other sheets by their window ID (`--sheet`).
+fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
+    if matches!(
+        scene,
+        "48-add-review"
+            | "50-save-review"
+            | "64-write-limits"
+            | "76-rar-save-review"
+            | "98-appledouble-review"
+            | "100-tar-metadata-choice"
+    ) || new_archive_sheet_scene(scene)
+    {
+        Some("--sheet-region")
+    } else if matches!(
+        scene,
+        "04-open-panel"
+            | "06-discard-prompt"
+            | "42-dark-discard-prompt"
+            | "45-open-failure-alert"
+            | "82-open-as-alert"
+            | "86-missing-volume-alert"
+            | "96-split-zip-missing"
+            | "97-split-zip-damaged"
+            | "46-test-damaged-alert"
+            | "91-rebuild-volumes-check"
+            | "92-repair-result"
+            | "74-encrypted-open-alert"
+            | "81-wrong-password-retry"
+            | "83-changed-copy-question"
+            | "84-recovery-alert"
+            | "07-save-panel"
+            | "14-listing-save-panel"
+            | "19-filename-group-preview"
+            | "24-filename-conversion-preview"
+            | "26-filename-conversion-save-panel"
+            | "28-filename-collision"
+            | "56-new-archive-format"
+    ) {
+        Some("--sheet")
+    } else {
+        None
+    }
+}
+
 fn capture_mac_window(
     helper: &Result<PathBuf>,
     directory: &Path,
@@ -4975,38 +5344,8 @@ fn capture_mac_window(
         // Sheets are smaller than an ordinary window and attach to it.
         if let Some(sheet) = sheet_in_region {
             command.arg("--with-sheet").arg(sheet.to_string());
-        } else if matches!(
-            scene,
-            "48-add-review" | "50-save-review" | "64-write-limits" | "76-rar-save-review"
-        ) || ((scene.contains("-new-archive-")
-            || scene.contains("-new-stream-")
-            || scene.contains("-new-rar-"))
-            && alert_scene(scene))
-        {
-            command.arg("--sheet-region");
-        } else if matches!(
-            scene,
-            "04-open-panel"
-                | "06-discard-prompt"
-                | "42-dark-discard-prompt"
-                | "45-open-failure-alert"
-                | "82-open-as-alert"
-                | "86-missing-volume-alert"
-                | "46-test-damaged-alert"
-                | "91-rebuild-volumes-check"
-                | "92-repair-result"
-                | "74-encrypted-open-alert"
-                | "81-wrong-password-retry"
-                | "83-changed-copy-question"
-                | "84-recovery-alert"
-                | "07-save-panel"
-                | "14-listing-save-panel"
-                | "19-filename-group-preview"
-                | "24-filename-conversion-preview"
-                | "26-filename-conversion-save-panel"
-                | "28-filename-collision"
-        ) {
-            command.arg("--sheet");
+        } else if let Some(flag) = mac_sheet_flag(scene) {
+            command.arg(flag);
         }
     }
     let result = logged_command(&mut command, directory, &stem, Duration::from_secs(15))
@@ -5474,9 +5813,228 @@ mod tests {
         assert!(validate_write_limits_state(&scene).is_ok());
         scene["zip_write_limits"]["actions"] = json!(["Use Large Archives"]);
         assert!(validate_write_limits_state(&scene).is_err());
+
+        // Windows writes the title and buttons in sentence case, and only
+        // Windows does.
+        scene["os"] = json!("windows");
+        scene["zip_write_limits"]["actions"] = json!(["Use Standard", "Use Large Archives"]);
+        assert!(validate_write_limits_state(&scene).is_err());
+        scene["zip_write_limits"]["question"] = json!("ZIP write limits");
+        scene["zip_write_limits"]["actions"] = json!(["Use standard", "Use large archives"]);
+        assert!(validate_write_limits_state(&scene).is_ok());
+        for os in ["macos", "linux"] {
+            scene["os"] = json!(os);
+            assert!(validate_write_limits_state(&scene).is_err());
+        }
+
+        scene["os"] = json!("linux");
+        scene["zip_write_limits"]["question"] = json!("ZIP Write Limits");
         scene["zip_write_limits"]["actions"] = json!(["Use Standard", "Use Large Archives"]);
         scene["zip_write_limits"]["detail"] = json!("Active · No Limits");
         assert!(validate_write_limits_state(&scene).is_err());
+    }
+
+    #[test]
+    fn tar_metadata_capture_requires_the_system_choices_with_its_default_first() {
+        let detail = |active: &str, other: &[&str]| {
+            let mut detail = format!(
+                "A TAR made by macOS tar holds the metadata of its files and folders in ._ files (AppleDouble).\n\nActive · {active} · neither applied nor written."
+            );
+            for name in other {
+                detail.push_str(&format!("\n\n{name} · effect."));
+            }
+            detail.push_str("\n\nApplies to Extract. A ._ file that holds more than metadata is always an ordinary file.");
+            detail
+        };
+        let mut scene = json!({
+            "os": "macos",
+            "archive_open": true,
+            "archive_name": TAR_FIXTURE,
+            "snapshot_id": "tar-snapshot",
+            "tar_metadata": {
+                "question": "macOS Metadata in TAR",
+                "detail": detail("Apply to Files", &["Keep as ._ Files", "Leave Out"]),
+                "details": null,
+                "actions": ["Apply to Files", "Keep as ._ Files", "Leave Out"],
+                "default_button": "Apply to Files",
+            },
+        });
+        assert!(alert_scene("100-tar-metadata-choice"));
+        assert_eq!(expected_theme("100-tar-metadata-choice"), "light");
+        assert!(validate_alert_state(&scene, "100-tar-metadata-choice").is_ok());
+        assert_eq!(
+            mac_sheet_flag("100-tar-metadata-choice"),
+            Some("--sheet-region")
+        );
+        // Cancel, AppKit's second button, keeps the choice.
+        let sheet = |answer: &str| json!({"default_button": "Apply to Files", "answer": answer});
+        assert!(validate_sheet_buttons(&sheet("button 1"), "100-tar-metadata-choice").is_ok());
+        assert!(validate_sheet_buttons(&sheet("button 0"), "100-tar-metadata-choice").is_err());
+        for (pointer, invalid) in [
+            ("/archive_open", json!(false)),
+            ("/archive_name", json!("workspace-demo.zip")),
+            ("/snapshot_id", Value::Null),
+            ("/snapshot_id", json!("")),
+            ("/tar_metadata/question", json!("TAR Metadata")),
+            ("/tar_metadata/default_button", json!("Leave Out")),
+            (
+                "/tar_metadata/actions",
+                json!(["Keep as ._ Files", "Leave Out"]),
+            ),
+            (
+                "/tar_metadata/detail",
+                json!(detail("Leave Out", &["Apply to Files"])),
+            ),
+        ] {
+            let mut changed = scene.clone();
+            *changed.pointer_mut(pointer).unwrap() = invalid;
+            assert!(validate_tar_metadata_state(&changed).is_err(), "{pointer}");
+        }
+
+        // Windows and Linux cannot apply the metadata: two choices, Leave
+        // Out first; Windows writes them in sentence case.
+        scene["os"] = json!("linux");
+        assert!(validate_tar_metadata_state(&scene).is_err());
+        scene["tar_metadata"] = json!({
+            "question": "macOS Metadata in TAR",
+            "detail": detail("Leave Out", &["Keep as ._ Files"]),
+            "actions": ["Leave Out", "Keep as ._ Files"],
+            "default_button": "Leave Out",
+        });
+        assert!(validate_tar_metadata_state(&scene).is_ok());
+        scene["os"] = json!("windows");
+        assert!(validate_tar_metadata_state(&scene).is_err());
+        scene["tar_metadata"] = json!({
+            "question": "macOS metadata in TAR",
+            "detail": detail("Leave out", &["Keep as ._ files"]),
+            "actions": ["Leave out", "Keep as ._ files"],
+            "default_button": "Leave out",
+        });
+        assert!(validate_tar_metadata_state(&scene).is_ok());
+    }
+
+    /// Every New Archive alert is an AppKit sheet whose window-ID
+    /// screenshot shows the document window behind it, so the macOS helper
+    /// captures each as the screen region at the sheet's bounds. Scene 94
+    /// was captured by window ID and refused as a window, not a sheet,
+    /// because its name follows none of the walkthroughs' patterns (#379).
+    #[test]
+    fn every_new_archive_alert_is_captured_as_a_sheet_region_on_macos() {
+        let new_archive_alerts = [
+            "55-new-archive-review",
+            "57-new-archive-method",
+            "58-new-archive-destination",
+            "59-new-archive-error",
+            "66-new-stream-default-level",
+            "67-new-stream-level",
+            "68-new-stream-review",
+            "94-separate-streams-review",
+            "72-new-rar-solid",
+            "93-new-rar-options",
+            "73-new-rar-review",
+            "89-new-rar-recovery-record",
+            "90-new-rar-recovery-volumes",
+        ];
+        for scene in new_archive_alerts {
+            assert!(
+                SCENES.iter().any(|(name, _)| *name == scene),
+                "{scene} is not a scene"
+            );
+            assert!(alert_scene(scene), "{scene}");
+            assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"), "{scene}");
+        }
+        // Every other alert scene of New Archive's walkthroughs is listed.
+        for (scene, _) in SCENES {
+            if new_archive_sheet_scene(scene) {
+                assert!(new_archive_alerts.contains(scene), "{scene}");
+            }
+        }
+        // The save panel is a sheet captured by its window ID, and the
+        // created documents are no sheets.
+        assert_eq!(mac_sheet_flag("56-new-archive-format"), Some("--sheet"));
+        assert_eq!(mac_sheet_flag("69-new-stream-created"), None);
+        assert_eq!(mac_sheet_flag("70-rar-entry-details"), None);
+        // The review is answered with Cancel, AppKit's second button, so
+        // nothing is written.
+        let sheet =
+            |answer: &str| json!({"default_button": "Use Eligible Items…", "answer": answer});
+        assert!(validate_sheet_buttons(&sheet("button 1"), "94-separate-streams-review").is_ok());
+        assert!(validate_sheet_buttons(&sheet("button 0"), "94-separate-streams-review").is_err());
+    }
+
+    #[test]
+    fn separate_streams_scene_needs_the_skipped_folder_and_the_gzip_output() {
+        let mut review = json!({
+            "archive_open": true,
+            "archive_name": CREATED_STREAM,
+            "snapshot_id": "stream",
+            "document_dirty": false,
+            "staged_path": null,
+            "workspace_error": null,
+            "new_archive_review": {
+                "question": "Review New Compressed Files",
+                "kind": "warning",
+                "detail": format!(
+                    "1 entry · 26 bytes · {SEPARATE_STREAM_SETTINGS}\n1 item will be skipped.\n\nEach gzip file is verified and saved separately. If the operation stops, the files already saved stay in the destination folder.\n\nA selected folder is skipped: each gzip file holds one file. Choose ZIP Archives in Options…, Format… to include folders."
+                ),
+                "details": "Skipped input\n    Station Log/ · Skip · is a folder, and a compressed file holds one file\nAgenda.txt.gz\n    Agenda.txt",
+                "actions": ["Use Eligible Items…", "Add More Inputs…", "Options…"],
+                "options": ["Format…", "Compression…", "Combine in One ZIP…"],
+            },
+        });
+        assert!(alert_scene("94-separate-streams-review"));
+        assert!(validate_alert_state(&review, "94-separate-streams-review").is_ok());
+        for (pointer, invalid) in [
+            // The folder is listed as skipped and the review says why.
+            (
+                "/new_archive_review/details",
+                json!("Agenda.txt.gz\n    Agenda.txt"),
+            ),
+            (
+                "/new_archive_review/detail",
+                json!(format!(
+                    "1 entry · {SEPARATE_STREAM_SETTINGS}\n1 item will be skipped."
+                )),
+            ),
+            // One ZIP per output is another review.
+            (
+                "/new_archive_review/question",
+                json!("Review New ZIP Archives"),
+            ),
+            // Three actions at most besides Cancel (#502), and the type
+            // of each output first behind Options….
+            (
+                "/new_archive_review/actions",
+                json!([
+                    "Use Eligible Items…",
+                    "Choose Destination…",
+                    "Add More Inputs…",
+                    "Options…"
+                ]),
+            ),
+            (
+                "/new_archive_review/options",
+                json!(["Compression…", "Combine in One ZIP…"]),
+            ),
+            ("/archive_name", json!("Meeting Pack.zip")),
+            ("/document_dirty", json!(true)),
+        ] {
+            let mut changed = review.clone();
+            *changed.pointer_mut(pointer).unwrap() = invalid;
+            assert!(
+                validate_alert_state(&changed, "94-separate-streams-review").is_err(),
+                "{pointer}"
+            );
+        }
+        // Windows writes the title and buttons in sentence case.
+        review["os"] = json!("windows");
+        assert!(validate_alert_state(&review, "94-separate-streams-review").is_err());
+        review["new_archive_review"]["question"] = json!("Review new compressed files");
+        review["new_archive_review"]["actions"] =
+            json!(["Use eligible items…", "Add more inputs…", "Options…"]);
+        review["new_archive_review"]["options"] =
+            json!(["Format…", "Compression…", "Combine in one ZIP…"]);
+        assert!(validate_alert_state(&review, "94-separate-streams-review").is_ok());
     }
 
     #[test]
@@ -5492,25 +6050,28 @@ mod tests {
                 "question": "Review New Compressed File",
                 "detail": format!("1 entry · 26 bytes · {STREAM_SETTINGS}\nEncryption is unavailable."),
                 "details": "Agenda.txt",
-                "actions": ["Choose Destination…", "Compression Options…", "Add More Inputs…"],
+                "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
+                "options": ["Compression…"],
             },
         });
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_ok());
         review["new_archive_review"]["details"] = json!("Agenda.txt · ZIP mode 0644");
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
         review["new_archive_review"]["details"] = json!("Agenda.txt");
+        // A stream has no per-input layout, and the review offers three
+        // actions at most (#502).
+        review["new_archive_review"]["options"] = json!(["Compression…", "One ZIP per Input…"]);
+        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
+        review["new_archive_review"]["options"] = json!(["Compression…"]);
         review["new_archive_review"]["actions"] = json!([
             "Choose Destination…",
             "Compression Options…",
-            "One ZIP per Input…",
-            "Add More Inputs…"
+            "Add More Inputs…",
+            "Options…"
         ]);
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
-        review["new_archive_review"]["actions"] = json!([
-            "Choose Destination…",
-            "Compression Options…",
-            "Add More Inputs…"
-        ]);
+        review["new_archive_review"]["actions"] =
+            json!(["Choose Destination…", "Add More Inputs…", "Options…"]);
         review["new_archive_review"]["detail"] =
             json!("1 entry · XZ level 6 · One file, without a ZIP");
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
@@ -5558,15 +6119,176 @@ mod tests {
                 "question": "Review New ZIP Archive",
                 "detail": format!("1 entry · Store · ZIP64 when needed\nEncryption is unavailable.\n{error}"),
                 "details": format!("Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
-                "actions": ["Choose Destination…", "Compression Options…", "One ZIP per Input…", "Add More Inputs…"],
+                "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
+                "options": ["Compression…", "One ZIP per Input…", "ZIP Write Limits…"],
             },
         });
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_ok());
+        // The ZIP Write Limits stay behind Options….
+        scene["new_archive_review"]["options"] = json!(["Compression…", "One ZIP per Input…"]);
+        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
+        scene["new_archive_review"]["options"] =
+            json!(["Compression…", "One ZIP per Input…", "ZIP Write Limits…"]);
         scene["staged_path"] = json!("Other.txt");
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
         scene["staged_path"] = json!("Revised.txt");
         scene["workspace_error"] = json!("destination already exists: /capture/Other.zip");
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
+    }
+
+    /// Scene 56 is New Archive's save panel: the readiness record lists the
+    /// Format control's types with ZIP selected, and on macOS the sheet's
+    /// own pop-up must show the same (#502).
+    #[test]
+    fn the_new_archive_save_panel_offers_every_type_with_zip_selected() {
+        let streams = [
+            ("gzip", "gz"),
+            ("XZ", "xz"),
+            ("Zstandard", "zst"),
+            ("bzip2", "bz2"),
+            ("lzip", "lz"),
+            ("Brotli", "br"),
+            ("zlib", "zz"),
+        ];
+        let mut types: Vec<(String, String)> = [
+            ("ZIP archive", "zip"),
+            ("7z archive", "7z"),
+            ("RAR archive", "rar"),
+            ("TAR archive", "tar"),
+        ]
+        .map(|(name, extension)| (name.to_owned(), extension.to_owned()))
+        .into();
+        types.extend(streams.iter().map(|(name, extension)| {
+            (
+                format!("TAR archive with {name}"),
+                format!("tar.{extension}"),
+            )
+        }));
+        types.extend(
+            streams
+                .iter()
+                .map(|(name, extension)| (format!("{name} file"), (*extension).to_owned())),
+        );
+        let formats: Vec<_> = types
+            .iter()
+            .map(|(name, extension)| json!({"name": name, "extension": extension}))
+            .collect();
+        let items: Vec<_> = types
+            .iter()
+            .map(|(name, extension)| format!("{name} (.{extension})"))
+            .collect();
+        let mut panel = json!({
+            "os": "macos",
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "prior ZIP",
+            "document_dirty": true,
+            "staged_path": "Revised.txt",
+            "workspace_error": null,
+            "native_picker_pending": true,
+            "native_picker_title": "Create Archive",
+            "new_archive_panel": {"name": "Agenda.txt.zip", "formats": formats, "selected": 0},
+            "native_panel": {"formats": items, "selected_format": "ZIP archive (.zip)"},
+        });
+        assert!(validate_new_archive_panel(&panel).is_ok());
+        for (pointer, wrong) in [
+            ("/native_picker_title", json!("Save ZIP As")),
+            ("/new_archive_panel/name", json!("Untitled.zip")),
+            ("/new_archive_panel/selected", json!(1)),
+            ("/new_archive_panel/formats", json!([])),
+            ("/native_panel/selected_format", json!("XZ file (.xz)")),
+            ("/native_panel/formats", json!(["ZIP archive (.zip)"])),
+            ("/document_dirty", json!(false)),
+            ("/workspace_error", json!("failed")),
+        ] {
+            let mut invalid = panel.clone();
+            *invalid.pointer_mut(pointer).unwrap() = wrong;
+            assert!(validate_new_archive_panel(&invalid).is_err(), "{pointer}");
+        }
+        // Windows writes the panel's title in sentence case; the observer
+        // checks the dialog itself there.
+        panel["os"] = json!("windows");
+        panel["staged_path"] = json!("Agenda.txt");
+        assert!(validate_new_archive_panel(&panel).is_err());
+        panel["native_picker_title"] = json!("Create archive");
+        assert!(validate_new_archive_panel(&panel).is_ok());
+    }
+
+    /// Scenes 57, 66 and 67: Compression Options offers the ZIP's methods
+    /// only, and a level question shows at most three buttons besides
+    /// Cancel, the default level first (#502).
+    #[test]
+    fn method_and_level_questions_have_at_most_three_buttons() {
+        let method = json!({
+            "os": "linux",
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "prior ZIP",
+            "document_dirty": true,
+            "staged_path": "Agenda.txt",
+            "workspace_error": null,
+            "new_archive_review": {
+                "question": "Compression Method",
+                "actions": ["Deflate…", "Store"],
+            },
+        });
+        assert!(validate_new_archive_state(&method, "57-new-archive-method").is_ok());
+        let mut windows = method.clone();
+        windows["os"] = json!("windows");
+        windows["new_archive_review"]["question"] = json!("Compression method");
+        assert!(validate_new_archive_state(&windows, "57-new-archive-method").is_ok());
+        let mut old = method.clone();
+        old["new_archive_review"]["actions"] = json!([
+            "Deflate…",
+            "Store",
+            "RAR Archive…",
+            "7z Archive…",
+            "TAR Archive…",
+            "Single-File Formats…"
+        ]);
+        assert!(validate_new_archive_state(&old, "57-new-archive-method").is_err());
+
+        let detail = "Level 0 is fastest. Level 6, the default, gives the smallest files.";
+        let mut level = json!({
+            "os": "windows",
+            "archive_open": true,
+            "archive_name": CREATED_ZIP,
+            "snapshot_id": "created ZIP",
+            "document_dirty": false,
+            "staged_path": null,
+            "workspace_error": null,
+            "new_archive_review": {
+                "question": "XZ level",
+                "detail": detail,
+                "actions": ["Level 6", "Other levels…"],
+            },
+        });
+        assert!(validate_new_stream_state(&level, "66-new-stream-default-level").is_ok());
+        assert!(validate_new_stream_state(&level, "67-new-stream-level").is_err());
+        level["new_archive_review"]["actions"] = json!(["Level 0", "Level 1", "Other levels…"]);
+        assert!(validate_new_stream_state(&level, "67-new-stream-level").is_ok());
+        level["os"] = json!("macos");
+        assert!(validate_new_stream_state(&level, "67-new-stream-level").is_err());
+    }
+
+    #[test]
+    fn windows_case_lowers_title_words_but_keeps_names() {
+        for (title, windows) in [
+            ("Review New ZIP Archive", "Review new ZIP archive"),
+            ("Choose Destination…", "Choose destination…"),
+            ("10% of the Volumes", "10% of the volumes"),
+            ("Brotli Level", "Brotli level"),
+            ("RAR 5…", "RAR 5…"),
+            ("ZIP Write Limits…", "ZIP write limits…"),
+            ("ZIP Write Limits", "ZIP write limits"),
+            ("Use Large Archives", "Use large archives"),
+            ("Remove Limits", "Remove limits"),
+            ("RAR Options", "RAR options"),
+        ] {
+            assert_eq!(os_case("windows", title), windows);
+            assert_eq!(os_case("linux", title), title);
+            assert_eq!(os_case("macos", title), title);
+        }
     }
 
     #[test]
@@ -5730,7 +6452,7 @@ mod tests {
         fs::write(&path, &header).unwrap();
         assert!(native_png_dimensions(&path, alert_scene("60-new-archive-created")).is_err());
         assert_eq!(
-            native_png_dimensions(&path, alert_scene("56-new-archive-compression")).unwrap(),
+            native_png_dimensions(&path, alert_scene("57-new-archive-method")).unwrap(),
             [260, 222]
         );
         fs::remove_file(&path).unwrap();
@@ -6261,29 +6983,63 @@ mod tests {
             );
         }
 
+        // Scene 93: the review's options, three to a page (#502).
+        let mut options = solid.clone();
+        let page = &mut options["new_archive_review"];
+        page["question"] = json!("RAR Options");
+        page["detail"] = json!(format!(
+            "{RAR_SETTINGS}\nNo password.\n\nThe review shows the new settings before anything is written."
+        ));
+        page["actions"] = json!(["Compression…", "Password…", "More Options…"]);
+        page["kind"] = json!("question");
+        assert!(alert_scene("93-new-rar-options"));
+        assert!(validate_alert_state(&options, "93-new-rar-options").is_ok());
+        for (pointer, value) in [
+            (
+                "/new_archive_review/actions",
+                json!(["Compression…", "Password…", "Volumes…", "Recovery…"]),
+            ),
+            ("/new_archive_review/detail", json!("No password.")),
+            (
+                "/new_archive_review/question",
+                json!("Review New RAR Archive"),
+            ),
+            ("/archive_name", json!(CREATED_STREAM)),
+        ] {
+            let mut invalid = options.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_alert_state(&invalid, "93-new-rar-options").is_err(),
+                "{pointer}"
+            );
+        }
+
         let review = &mut solid["new_archive_review"];
         review["question"] = json!("Review New RAR Archive");
         review["detail"] = json!(format!(
             "3 entries · 87 B · {RAR_SETTINGS}\nNo password.\n\nEach entry keeps its modification time and Unix permissions.\n\n{warning}"
         ));
         review["details"] = json!("Station Log/\nStation Log/notes.txt\nStation Log/readings.csv");
-        review["actions"] = json!([
-            "Choose Destination…",
-            "Compression Options…",
-            "Password…",
-            "Volumes…",
-            "Recovery…",
-            "Add More Inputs…"
-        ]);
+        review["actions"] = json!(["Choose Destination…", "Add More Inputs…", "Options…"]);
+        review["options"] = json!(["Compression…", "Password…", "Volumes…", "Recovery…"]);
         assert!(alert_scene("73-new-rar-review"));
         assert!(validate_alert_state(&solid, "73-new-rar-review").is_ok());
         for (pointer, value) in [
-            // A RAR review offers a password and says there is none.
+            // A RAR review offers a password behind Options… and says
+            // there is none.
+            (
+                "/new_archive_review/options",
+                json!(["Compression…", "Volumes…", "Recovery…"]),
+            ),
+            // At most three actions besides Cancel (#502).
             (
                 "/new_archive_review/actions",
                 json!([
                     "Choose Destination…",
                     "Compression Options…",
+                    "Password…",
+                    "Volumes…",
+                    "Recovery…",
                     "Add More Inputs…"
                 ]),
             ),
@@ -6294,13 +7050,8 @@ mod tests {
                 )),
             ),
             (
-                "/new_archive_review/actions",
-                json!([
-                    "Choose Destination…",
-                    "Compression Options…",
-                    "One ZIP per Input…",
-                    "Add More Inputs…"
-                ]),
+                "/new_archive_review/options",
+                json!(["Compression…", "One ZIP per Input…", "ZIP Write Limits…"]),
             ),
             (
                 "/new_archive_review/detail",
@@ -7837,8 +8588,10 @@ mod tests {
             .iter()
             .position(|name| *name == "88-compressed-tar-info")
             .unwrap();
+        // The macOS metadata choice is asked in front of the TAR first.
+        assert_eq!(names[tar + 1], "100-tar-metadata-choice");
         assert_eq!(
-            names[tar + 1..tar + 5],
+            names[tar + 2..tar + 6],
             [
                 "89-new-rar-recovery-record",
                 "90-new-rar-recovery-volumes",
@@ -7846,7 +8599,7 @@ mod tests {
                 "92-repair-result"
             ]
         );
-        for scene in &names[tar + 1..tar + 5] {
+        for scene in &names[tar + 1..tar + 6] {
             assert!(alert_scene(scene), "{scene}");
             assert!(!password_scene(scene) && !temporary_scene(scene), "{scene}");
             assert_eq!(expected_theme(scene), "light");
@@ -7869,12 +8622,21 @@ mod tests {
                 "question": "Recovery Record",
                 "detail": "A recovery record repairs damage of up to about its size with File > Repair Archive, as RAR repairs it. 3%, RAR's default, suits most archives; more protects against more damage and makes the archive that much larger. Each volume of a set gets its own.",
                 "details": null,
-                "actions": ["No Recovery Record", "3%", "5%", "10%"],
+                "actions": ["No Recovery Record", "3%", "Other Percentages…"],
                 "default_button": "No Recovery Record",
                 "kind": "question",
             },
         });
         assert!(validate_alert_state(&record, "89-new-rar-recovery-record").is_ok());
+        // Windows writes the same step in sentence case (#502).
+        let mut windows = record.clone();
+        windows["os"] = json!("windows");
+        assert!(validate_alert_state(&windows, "89-new-rar-recovery-record").is_err());
+        windows["new_archive_review"]["question"] = json!("Recovery record");
+        windows["new_archive_review"]["actions"] =
+            json!(["No recovery record", "3%", "Other percentages…"]);
+        windows["new_archive_review"]["default_button"] = json!("No recovery record");
+        assert!(validate_alert_state(&windows, "89-new-rar-recovery-record").is_ok());
         // Scene 89's step is not scene 90's, nor the solid question.
         assert!(validate_alert_state(&record, "90-new-rar-recovery-volumes").is_err());
         assert!(validate_alert_state(&record, "72-new-rar-solid").is_err());
@@ -7886,8 +8648,7 @@ mod tests {
             "actions": [
                 "No Recovery Volumes",
                 "10% of the Volumes",
-                "30% of the Volumes",
-                "50% of the Volumes"
+                "Other Percentages…"
             ],
             "default_button": "No Recovery Volumes",
             "kind": "question",

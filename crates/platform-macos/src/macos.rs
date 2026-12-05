@@ -46,6 +46,7 @@ mod filename_review;
 mod open_path;
 mod password;
 mod quick_look;
+mod save_panel;
 mod settings;
 mod sidebar_surface;
 pub use alert::show_alert;
@@ -54,6 +55,7 @@ pub use file_icons::{
     generic_file_icon,
 };
 pub use password::ask_password;
+pub use save_panel::save_panel;
 
 #[cfg(feature = "native-capture")]
 #[derive(Clone, Copy, Debug)]
@@ -358,6 +360,7 @@ enum Action {
     FilesSearch,
     PreviousPane,
     NextPane,
+    TarMetadata,
 }
 
 impl Action {
@@ -448,6 +451,7 @@ impl Action {
             82 => Self::FilesSearch,
             83 => Self::PreviousPane,
             84 => Self::NextPane,
+            85 => Self::TarMetadata,
             _ => return None,
         })
     }
@@ -458,6 +462,7 @@ impl Action {
             Self::NewArchive | Self::Open | Self::Settings => state.can_open,
             Self::OpenByPath => state.can_open_by_path,
             Self::ZipWriteLimits => state.can_choose_write_limits,
+            Self::TarMetadata => state.can_choose_tar_metadata,
             Self::Close => state.can_close,
             Self::ExtractAll => state.can_extract_all,
             Self::ExtractSelected => state.can_extract_selected,
@@ -549,6 +554,7 @@ impl Action {
             Self::OpenByPath => Command::OpenByPath,
             Self::Settings => Command::OpenSettings,
             Self::ZipWriteLimits => Command::ZipWriteLimits,
+            Self::TarMetadata => Command::TarMetadata,
             Self::Close => Command::CloseArchive,
             Self::Delete => Command::DeleteSelected,
             Self::Rename => Command::RenameSelected,
@@ -1621,6 +1627,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
     target.add_menu_item(&file, "ZIP Write Limits…", "", Action::ZipWriteLimits);
+    // What extracting a TAR from macOS tar does with its `._` members.
+    target.add_menu_item(&file, "macOS Metadata in TAR…", "", Action::TarMetadata);
     // The document Rename… and Move To… of the macOS File menu, for the
     // archive file; Edit > Rename… renames entries.
     target.add_menu_item(&file, "Rename…", "", Action::RenameArchive);
@@ -3421,10 +3429,16 @@ impl NativeShell {
         let window_id = u32::try_from(panel.windowNumber())
             .ok()
             .filter(|id| *id != 0)?;
+        let (formats, selected_format) = save_panel::format_items(&panel).map_or_else(
+            || (Vec::new(), None),
+            |(items, selected)| (items, Some(selected)),
+        );
         Some(FilePanelInfo {
             window_id,
             parent_window_id: self.window_id()?,
             is_open: panel.downcast_ref::<NSOpenPanel>().is_some(),
+            formats,
+            selected_format,
         })
     }
 

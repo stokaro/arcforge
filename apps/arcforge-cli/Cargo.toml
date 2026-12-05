@@ -29,6 +29,10 @@ tempfile = "=3.27.0"
 [target.'cfg(target_os = "macos")'.dependencies]
 arcforge-platform-fs.workspace = true
 
+[dev-dependencies]
+# Inflates the split ZIP fixture sets.
+flate2.workspace = true
+
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
 rustix = { workspace = true, features = ["pty"] }
 

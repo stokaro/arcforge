@@ -18,7 +18,7 @@ No version has been released yet. Development bundles contain the following.
 - A file that does not open says why, from its content: empty, not an archive (naming a PDF, an image or other kinds), an incomplete download, a format ArcForge does not read yet, or a damaged archive. The alert offers only what can work for that case, such as Open in Default App or Show in Finder.
 - Scan for Entries lists the entries of an incomplete or damaged ZIP from their local headers, read-only and marked as recovered, and extracts the intact ones after checking their CRC.
 - A file is read by the signature at its start, never by an archive signature found further in. A program with one ZIP or RAR archive after it opens that archive read-only; an image or other file with an archive appended, or a file with more than one, asks which one to open with one Open As button per interpretation in the platform's alert, and an image with an archive appended can still open in the image's application. Info shows how the archive was read and the other ways it could have been; File > Open As… and the Info card's context menu reopen the file as one of them.
-- A RAR volume set opens from any of its volumes, checks every volume before decoding, and names a missing, swapped, duplicated or cut-short one. A missing part can be chosen with Choose File… in the alert, which opens the platform's open panel. Numbered byte splits such as `name.zip.001` and `name.7z.001` open from any part. A file of a split ZIP (`name.z01` … `name.zip`), a RAR recovery volume and a volume inside another archive are refused with that reason. New Archive writes RAR volume sets with Volumes… in the review.
+- A RAR volume set opens from any of its volumes, checks every volume before decoding, and names a missing, swapped, duplicated or cut-short one. A missing part can be chosen with Choose File… in the alert, which opens the platform's open panel. Numbered byte splits such as `name.zip.001` and `name.7z.001` open from any part. A split ZIP (`name.z01` … `name.zip`), ZIP64 sets included, opens read only from any of its files, which are read where they are, and names a missing, swapped, repeated or cut-short file. A split ZIP's file that cannot be read with its set, a RAR recovery volume and a volume inside another archive are refused with that reason. New Archive writes RAR volume sets with Volumes… in the review.
 - Encrypted RAR archives ask for their password in the platform's own prompt and keep it only while the archive is open. A wrong password asks again; Info shows content encryption and header encryption separately. New Archive can set a password for a RAR archive, typed twice, and encrypt the file names too.
 
 ### Editing
@@ -26,11 +26,13 @@ No version has been released yet. Development bundles contain the following.
 - Stage renames, deletions, moves between folders, new folders, copies, added files and the archive comment, with Undo and Redo, a staged-changes view and markers on the changed rows.
 - Save in place through a verified replacement, or Save As to a new file. Leaving staged edits asks Save, Don't Save or Cancel.
 - Move, rename or trash the opened archive file from the toolbar's Move menu and the File menu. A move across volumes copies and verifies the file before removing the original.
+- New Archive's One ZIP per Input… can make each selected file a compressed file of its own instead of a ZIP: Format… in its options chooses gzip, XZ, Zstandard, bzip2, lzip, Brotli or zlib. A selected folder is listed as skipped, and the files already saved stay if the operation stops. `arcforge-cli create --separate-into DIR --format FORMAT` does the same.
 
 ### Extraction
 
 - Extract selected items or the whole archive into a new or an existing folder, with a list of existing items and a choice for each.
 - Extraction rejects unsafe paths, links, special files and encrypted content, and carries the download mark to extracted files.
+- File > macOS Metadata in TAR… chooses what happens to the `._` files that macOS tar stores beside each item: Apply to Files sets them as the item's macOS metadata (macOS only, the default there), Keep as ._ Files writes them as ordinary files, and Leave Out skips them (the default on Windows and Linux). The extraction review names the choice and each member's result. `arcforge-cli extract --apple-double apply|keep|skip` does the same.
 
 ### Testing and checksums
 

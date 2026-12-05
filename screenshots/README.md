@@ -93,8 +93,8 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Update from Disk](native-update-from-disk/README.md) | Native reviews for Update, Freshen and scoped Synchronize, plus the folder commands from File and archive row menus on Windows, GNOME and Plasma |
 | [Add and Replace](zip-add-and-replace/README.md) | The macOS 26 workspace with the AppKit review, the Windows TaskDialog and outline, and the Linux libadwaita review, Cancel, and Stage Changes |
 | [Packed totals after staging disk files](pending-compression/README.md) | The affected folder and entries show their packed totals after saving |
-| [New Archive](zip-creation/README.md) | Native review, compression and compatibility settings, occupied destination, and verified output after retry |
-| [Compress one file without a ZIP](stream-creation/README.md) | Single-File Format, XZ level and stream review dialogs, and the created XZ document with its check, on macOS 26, Windows and Linux |
+| [New Archive](zip-creation/README.md) | Native review, the type in the save panel (#502), compression and compatibility settings, occupied destination, and verified output after retry |
+| [Compress one file without a ZIP](stream-creation/README.md) | XZ chosen in the save panel (#502), XZ level and stream review dialogs, and the created XZ document with its check, on macOS 26, Windows and Linux |
 | [Reviewed ZIP input permissions](zip-input-permissions/README.md) | Native Add and New Archive reviews for macOS, Windows, and Linux, plus the Linux Save refusal after a disk permission change |
 | [ZIP write limits](zip-write-limits/README.md) | No Limits as the default in the ZIP Write Limits dialog and the Add review on macOS 26, Windows and Linux, earlier Linux large-file write scenes, and complete UTC modification labels on macOS, Windows, and Linux |
 | [Extraction metadata review](extraction-metadata/README.md) | Linux libadwaita choice, per-entry preview, and applied results. macOS and Windows captures pending |
@@ -107,7 +107,9 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Temporary copies changed in another app](temporary-copies/README.md) | The question on quitting with a changed copy and the startup offer of copies a crashed session left, with Keep… and Recover… as the default, on macOS 26, Windows and Linux |
 | [RAR volume sets](volume-sets/README.md) | Info for a six-volume RAR set opened from its last volume, and the missing-volume alert with Choose File…, on macOS 26, Windows and Linux x64 and ARM64 |
 | [RAR recovery data](rar-recovery/README.md) | The New Archive steps for a recovery record and recovery volumes, the check before rebuilding a missing volume, and the Repair Archive result, on macOS 26, Windows and Linux |
+| [Split ZIP and AppleDouble](split-zip-appledouble/README.md) | Split ZIP Info and volume alerts, plus AppleDouble extraction review and report on macOS 26, Windows, and Linux |
 | [Compressed TAR archives](compressed-tar/README.md) | A `.tar.gz` opened as TAR in one step: a member's USTAR and PAX rows and the archive Info, on macOS 26, Windows and Linux |
+| [macOS metadata in TAR](tar-macos-metadata/README.md) | Native AppleDouble settings dialogs on macOS 26, Windows, and Linux |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Add or update a scene

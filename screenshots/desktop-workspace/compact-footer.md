@@ -130,3 +130,11 @@ columns and the startup actions have their own reachability checks.
 | Dark | Startup | [Native Files actions popup](windows-compact-footer/dark-900-empty/03-files-actions.png) | 262 × 162 | `a55b45f72e4efebe9b03d048d84d60b2e72c57ce20311b3fc36025d581ef240e` |
 | Dark | PNG selected | [2.4× window](windows-compact-footer/dark-900-archive/02-compact-files-and-status.png) | 1109 × 817 | `e8a6ba19db478ec5675e4b81254d4bdec92a32c44b691d2b9fba38b0eed2877f` |
 | Dark | PNG selected | [Native Files actions popup](windows-compact-footer/dark-900-archive/03-files-actions.png) | 262 × 162 | `a55b45f72e4efebe9b03d048d84d60b2e72c57ce20311b3fc36025d581ef240e` |
+
+## Pending recapture for #502 menus
+
+The Windows Files actions popup is now in sentence case: Refresh folder,
+Pin folder to sidebar, Unpin folder, Rename pinned folder, Move location up
+and Move location down. The Windows popup images above still show the title
+case, until the next Windows capture replaces them. GNOME, Plasma and macOS
+are unchanged.

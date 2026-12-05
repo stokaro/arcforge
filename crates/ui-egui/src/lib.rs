@@ -78,7 +78,7 @@ pub use row_menu::{ChecksumAlgorithm, ContextMenu, FilesAction, MenuCommand, Men
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
     NativeAlertFuture, NativeAlertPresenter, answer_from_callback, answer_on_thread,
-    password_from_callback, password_on_thread,
+    password_from_callback, password_on_thread, picked_from_callback, picked_on_thread,
 };
 pub use password_prompt::{
     NewPasswordAids, PasswordAnswer, PasswordFuture, PasswordPresenter, PasswordRequest,
@@ -92,7 +92,10 @@ pub mod native_capture;
 #[cfg(test)]
 mod tests;
 
-pub use file_picker::{FilePickerFuture, FilePickerMode, FilePickerPresenter, FilePickerRequest};
+pub use file_picker::{
+    FilePickerFuture, FilePickerMode, FilePickerPresenter, FilePickerRequest, Picked, SaveFormat,
+    SaveFormats,
+};
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -102,11 +105,12 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, ConflictChoice,
-    DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
-    ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
-    FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId,
-    NameProvenance, NameState, Placement, UpdateMode, escape_display,
+    AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
+    ConflictChoice, DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits,
+    ExtractionOptions, ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection,
+    ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat,
+    ListingScope, NameCandidateId, NameProvenance, NameState, Placement, UpdateMode,
+    escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::EditAction;
@@ -158,6 +162,9 @@ pub enum WorkspaceCommand {
     },
     ResetWorkspaceSettings,
     ZipWriteLimits,
+    /// File > macOS Metadata in TAR…: what extracting a TAR does with its
+    /// AppleDouble members (#494).
+    TarMetadata,
     CloseArchive,
     CloseWindow,
     DeleteSelected,
@@ -273,6 +280,7 @@ pub struct ToolbarState {
     pub can_open: bool,
     pub can_open_by_path: bool,
     pub can_choose_write_limits: bool,
+    pub can_choose_tar_metadata: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
@@ -630,6 +638,9 @@ pub struct ArchiveWorkspace {
     show_desktop_toolbar: bool,
     zip_write_profile: arcforge_core::settings::ZipWriteProfile,
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
+    /// What extracting a TAR does with its AppleDouble members.
+    tar_apple_double: AppleDoubleChoice,
+    tar_metadata_dialog: Option<preferences::TarMetadataDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
     #[cfg(windows)]
@@ -987,6 +998,8 @@ impl ArchiveWorkspace {
             show_desktop_toolbar: true,
             zip_write_profile: arcforge_core::settings::ZipWriteProfile::default(),
             write_limits_dialog: None,
+            tar_apple_double: AppleDoubleChoice::default(),
+            tar_metadata_dialog: None,
             reset_settings_dialog: None,
             native_toolbar_attached: false,
             #[cfg(windows)]
@@ -1236,6 +1249,7 @@ impl ArchiveWorkspace {
             can_open: idle,
             can_open_by_path: self.can_open_by_path(),
             can_choose_write_limits: self.can_choose_write_limits(),
+            can_choose_tar_metadata: self.can_choose_write_limits(),
             can_close: has_archive && idle,
             can_extract_all: can_extract
                 && self
@@ -1771,6 +1785,7 @@ impl ArchiveWorkspace {
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
         if self.write_limits_dialog.is_some()
+            || self.tar_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.modal_archive_alert_pending()
         {
@@ -1858,6 +1873,10 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ZipWriteLimits if self.can_choose_write_limits() => {
                 self.write_limits_dialog = Some(preferences::WriteLimitsDialog::default());
+                context.request_repaint();
+            }
+            WorkspaceCommand::TarMetadata if self.can_choose_write_limits() => {
+                self.tar_metadata_dialog = Some(preferences::TarMetadataDialog::default());
                 context.request_repaint();
             }
             WorkspaceCommand::CloseArchive if !self.native_picker_pending() => self.close(context),
@@ -2153,6 +2172,7 @@ impl ArchiveWorkspace {
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
         self.service_write_limits(parent, context);
+        self.service_tar_metadata(parent, context);
         self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
         self.service_temporary_work(parent, context);
@@ -2236,12 +2256,15 @@ impl ArchiveWorkspace {
                 }
                 NativePickerPurpose::CreateDestination { separate: false } => {
                     self.new_archive.as_ref().map_or_else(
-                        || "Create ZIP Archive".into(),
-                        |creation| creation.destination_panel().0,
+                        || "Create Archive".into(),
+                        |creation| creation.destination_request().0,
                     )
                 }
                 NativePickerPurpose::CreateDestination { separate: true } => {
-                    "Choose Folder for New ZIP Archives".into()
+                    self.new_archive.as_ref().map_or_else(
+                        || "Choose Folder for New ZIP Archives".into(),
+                        new_archive::NewArchive::folder_panel_title,
+                    )
                 }
                 NativePickerPurpose::Add(ref target) => match (target.mode, target.folder_picker) {
                     (UpdateMode::AddReplace, false) => "Add Files",
@@ -2307,6 +2330,8 @@ impl ArchiveWorkspace {
             };
             use FilePickerMode::{Files, Folders, Save};
             let mut filter = None;
+            let mut formats = None;
+            let mut panel_folder = None;
             let mode = match &purpose {
                 NativePickerPurpose::OpenArchive | NativePickerPurpose::Sidecar => {
                     Files { multiple: false }
@@ -2337,15 +2362,17 @@ impl ArchiveWorkspace {
                     filter = Some(("Applications".into(), "app".into()));
                     Files { multiple: false }
                 }
+                // The panel chooses the new archive's type (#502).
                 NativePickerPurpose::CreateDestination { separate: false } => {
-                    let (_, label, extension, name) = self
+                    let Some((_, name, folder, types)) = self
                         .new_archive
                         .as_ref()
-                        .map(new_archive::NewArchive::destination_panel)
-                        .unwrap_or_else(|| {
-                            (String::new(), "ZIP archive", "zip", "Untitled.zip".into())
-                        });
-                    filter = Some((label.into(), extension.into()));
+                        .map(new_archive::NewArchive::destination_request)
+                    else {
+                        return;
+                    };
+                    panel_folder = folder;
+                    formats = Some(types);
                     Save { name }
                 }
                 NativePickerPurpose::SaveAs => {
@@ -2402,9 +2429,10 @@ impl ArchiveWorkspace {
             };
             let request = FilePickerRequest {
                 title,
-                directory: directory.map(Path::to_path_buf),
+                directory: panel_folder.or_else(|| directory.map(Path::to_path_buf)),
                 mode,
                 filter,
+                formats,
             };
             let future = self
                 .native_picker_presenter
@@ -2442,8 +2470,11 @@ impl ArchiveWorkspace {
             // A later drop/open/close takes precedence over an older chooser.
             // Cancellation leaves the document, selection, preview and worker untouched.
             if generation == self.generation && !self.file_job_active() {
-                let paths = match paths {
-                    Ok(paths) => paths,
+                let (paths, format) = match paths {
+                    Ok(picked) => match picked {
+                        Some(picked) => (Some(picked.paths), picked.format),
+                        None => (None, None),
+                    },
                     Err(error) => {
                         if purpose == NativePickerPurpose::ExportListing {
                             self.listing = listing::ListingExportState::default();
@@ -2476,7 +2507,7 @@ impl ArchiveWorkspace {
                     (NativePickerPurpose::OpenArchive, Some(path)) => self.open(path, context),
                     (NativePickerPurpose::Favorite, Some(path)) => self.add_favorite(path, context),
                     (NativePickerPurpose::CreateDestination { .. }, path) => {
-                        self.creation_destination_picked(path, context)
+                        self.creation_destination_picked(path, format, context)
                     }
                     (NativePickerPurpose::Application(entry), Some(path)) => {
                         self.open_with_picked(entry, &path, context)
@@ -4656,6 +4687,7 @@ impl ArchiveWorkspace {
             && self.extraction.metadata_review.is_none()
             && self.new_archive.is_none()
             && self.write_limits_dialog.is_none()
+            && self.tar_metadata_dialog.is_none()
             && self.reset_settings_dialog.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement
@@ -4663,6 +4695,7 @@ impl ArchiveWorkspace {
 
     fn reject_during_file_job(&mut self) -> bool {
         if self.write_limits_dialog.is_some()
+            || self.tar_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.extraction.metadata_review.is_some()
             || self.save_review.is_some()
@@ -4798,6 +4831,7 @@ impl ArchiveWorkspace {
             self.selected_folders.hash(&mut hasher);
         }
         self.extraction_defaults.flatten.hash(&mut hasher);
+        self.tar_apple_double.hash(&mut hasher);
         hasher.finish()
     }
 
@@ -4848,12 +4882,14 @@ impl ArchiveWorkspace {
             .selected_entries
             .iter()
             .filter_map(|id| document.entry(*id))
+            .filter(|entry| extract_into::is_output(document, entry, self.tar_apple_double))
             .map(|entry| entry.name.display.as_str());
         let folders = self.selected_folders.iter().map(String::as_str);
         extract_into::top_level(
             document,
             entries.chain(folders),
             scope == ExtractionScope::All,
+            self.tar_apple_double,
         )
     }
 
@@ -4910,8 +4946,16 @@ impl ArchiveWorkspace {
             return;
         }
         self.error = None;
-        let options = self.extraction_defaults.options(self.extraction.placement);
+        let options = self
+            .extraction_defaults
+            .options(self.extraction.placement, self.tar_apple_double);
         let policy = options.metadata_policy(&document.snapshot);
+        // A TAR from macOS tar: say what happens to its `._` members and
+        // where that is chosen.
+        let apple_double = document
+            .snapshot
+            .has_apple_double()
+            .then(|| preferences::tar_metadata_line(self.tar_apple_double));
         self.extraction.request = Some(ExtractionRequest {
             document,
             selection,
@@ -4922,7 +4966,8 @@ impl ArchiveWorkspace {
         if self.extraction.metadata_review_unavailable {
             self.run_extraction(false, context);
         } else {
-            self.extraction.metadata_review = Some(extraction_metadata::Review::choose(policy));
+            self.extraction.metadata_review =
+                Some(extraction_metadata::Review::choose(policy, apple_double));
             context.request_repaint();
         }
     }
@@ -6155,6 +6200,16 @@ impl ArchiveWorkspace {
             ui.close();
         }
         if ui
+            .add_enabled(
+                self.can_choose_write_limits(),
+                egui::Button::new(preferences::TAR_METADATA),
+            )
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::TarMetadata, ui.ctx());
+            ui.close();
+        }
+        if ui
             .add_enabled(idle, egui::Button::new("Settings…"))
             .clicked()
         {
@@ -6415,7 +6470,10 @@ impl ArchiveWorkspace {
 
     /// Rectangle reserved by Files for the native search and refresh controls.
     pub fn native_files_controls(&self) -> Option<(egui::Rect, &str, bool)> {
-        if self.write_limits_dialog.is_some() || self.reset_settings_dialog.is_some() {
+        if self.write_limits_dialog.is_some()
+            || self.tar_metadata_dialog.is_some()
+            || self.reset_settings_dialog.is_some()
+        {
             return None;
         }
         let bounds = self.native_files_controls?;
@@ -8570,7 +8628,7 @@ impl ArchiveWorkspace {
                                             || bounded_display(&detail.value),
                                             str::to_owned,
                                         ),
-                                    _ => bounded_display(&detail.value),
+                                    _ => detail_display(detail),
                                 };
                                 (detail.label, value)
                             }));
@@ -8578,21 +8636,8 @@ impl ArchiveWorkspace {
                             // Its context menu opens the file another way
                             // when Info lists "Can also open as" (#53).
                             self.info_card_context_menu(ui, card);
-                            // The card truncates; why saving is off gets
-                            // its own wrapped line below it.
-                            if let Some(reason) =
-                                document.snapshot.capabilities().read_only.as_deref()
-                            {
-                                ui.add_space(8.0);
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(bounded_display(reason))
-                                            .font(typography::regular(METRICS.small))
-                                            .color(quiet_color(ui)),
-                                    )
-                                    .wrap(),
-                                );
-                            }
+                            // Why the archive is read only is given once,
+                            // with the other unavailable operations below.
                             ui.add_space(12.0);
                             if self.selected_preview_entry(document).is_some() {
                                 ui.add_space(12.0);
@@ -9901,6 +9946,9 @@ impl ArchiveWorkspace {
                     ui.label(format!("{} of {} planned entries completed", report.completed_entries.len(), report.entries_planned));
                     if let Some(counts) = extract_into::report_counts(report) {
                         ui.label(counts);
+                    }
+                    if let Some(line) = extract_into::report_apple_double(report) {
+                        ui.label(line);
                     }
                     if report.status == ExtractionStatus::Completed {
                         ui.small("The source archive is unchanged.");
@@ -11808,9 +11856,21 @@ impl InspectorCardLayout {
         }
         let stacked = self.stacked_rows.is_some();
         let row_heights = self.stacked_rows.as_deref();
-        let height = row_heights.map_or(row_height * rows.len() as f32, |heights| {
-            heights.iter().sum()
-        });
+        // A value of several lines, such as a set's files, shows each line
+        // under the one before; its row grows by a line for each.
+        let line_height = ui
+            .fonts_mut(|fonts| fonts.row_height(&typography::regular(typography::INSPECTOR_BODY)));
+        let height_of = |index: usize, value: &str| {
+            row_heights.map_or_else(
+                || row_height + value.matches('\n').count() as f32 * line_height,
+                |heights| heights[index],
+            )
+        };
+        let height = rows
+            .iter()
+            .enumerate()
+            .map(|(index, (_, value))| height_of(index, value))
+            .sum();
         let (rect, _) =
             ui.allocate_exact_size(egui::vec2(self.width, height), egui::Sense::hover());
         let fill = if ui.visuals().dark_mode {
@@ -11836,7 +11896,7 @@ impl InspectorCardLayout {
             )
         };
         for (index, (name, value)) in rows.iter().enumerate() {
-            let height = row_heights.map_or(row_height, |heights| heights[index]);
+            let height = height_of(index, value);
             let row = egui::Rect::from_min_size(
                 egui::pos2(rect.left(), top),
                 egui::vec2(rect.width(), height),
@@ -11862,6 +11922,31 @@ impl InspectorCardLayout {
                 row_ui.spacing_mut().item_spacing.y = STACKED_PROPERTY_GAP;
                 row_ui.add(label(name.as_ref(), METRICS.small, strong).wrap());
                 row_ui.add(label(value, typography::INSPECTOR_BODY, strong).wrap());
+            } else if value.contains('\n') {
+                // The name beside the first line, the lines right-aligned
+                // under each other and centered in the row together.
+                let lines: Vec<&str> = value.split('\n').collect();
+                let top =
+                    content.top() + (content.height() - lines.len() as f32 * line_height) / 2.0;
+                for (line_index, line) in lines.iter().enumerate() {
+                    let band = egui::Rect::from_min_size(
+                        egui::pos2(content.left(), top + line_index as f32 * line_height),
+                        egui::vec2(content.width(), line_height),
+                    );
+                    let mut line_ui = row_ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(band)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    );
+                    if line_index == 0 {
+                        line_ui.add(
+                            label(name.as_ref(), typography::INSPECTOR_BODY, strong).truncate(),
+                        );
+                    }
+                    line_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add(label(line, typography::INSPECTOR_BODY, quiet).truncate());
+                    });
+                }
             } else {
                 row_ui.add(label(name.as_ref(), typography::INSPECTOR_BODY, strong).truncate());
                 row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -12612,6 +12697,20 @@ fn location_rows(
     rows
 }
 
+/// A format detail as the Info card shows it: a list one item to a line,
+/// each escaped, as any value is.
+fn detail_display(detail: &arcforge_core::archive::FormatDetail) -> String {
+    if detail.items.is_empty() {
+        return bounded_display(&detail.value);
+    }
+    detail
+        .items
+        .iter()
+        .map(|item| bounded_display(item))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn bounded_display(value: &str) -> String {
     let mut display = escape_display(&value.chars().take(1024).collect::<String>());
     if value.chars().nth(1024).is_some() {
@@ -12815,7 +12914,8 @@ fn show_unavailable_reasons(ui: &mut egui::Ui, document: &PreparedDocument) {
     }
     ui.add_space(6.0);
     for reason in reasons {
-        ui.small(reason);
+        // A reason can name a file, such as the archive this one is in.
+        ui.small(bounded_display(&reason));
     }
 }
 
@@ -12835,7 +12935,8 @@ fn provider_implementation(provider: &str) -> Option<String> {
 }
 
 /// Why the commands this archive cannot offer are off, from the format
-/// support records, once per distinct reason.
+/// support records, and why the archive is read only, once per distinct
+/// reason: the one place Info gives them.
 fn unavailable_reasons(capabilities: &arcforge_core::archive::ArchiveCapabilities) -> Vec<String> {
     let mut reasons = Vec::new();
     for capability in [
@@ -12849,6 +12950,13 @@ fn unavailable_reasons(capabilities: &arcforge_core::archive::ArchiveCapabilitie
         {
             reasons.push(reason);
         }
+    }
+    // A format that cannot save gives its own reason for Save; the archive
+    // is read only for another one too, such as being inside another file.
+    if let Some(reason) = &capabilities.read_only
+        && !reasons.contains(reason)
+    {
+        reasons.push(reason.clone());
     }
     reasons
 }

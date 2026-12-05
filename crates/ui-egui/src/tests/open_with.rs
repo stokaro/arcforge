@@ -160,6 +160,12 @@ fn editor(default: bool) -> Application {
     }
 }
 
+/// A menu title as this platform writes it: Windows in sentence case
+/// (#502).
+fn shown(title: &str) -> String {
+    crate::new_archive::platform_case(title)
+}
+
 fn titles(entries: &[MenuEntry]) -> Vec<&str> {
     entries
         .iter()
@@ -230,7 +236,9 @@ fn submenu(menu: &ContextMenu) -> &[MenuEntry] {
     menu.entries
         .iter()
         .find_map(|entry| match entry {
-            MenuEntry::Submenu { title, entries, .. } if title == TITLE => Some(entries.as_slice()),
+            MenuEntry::Submenu { title, entries, .. } if *title == shown(TITLE) => {
+                Some(entries.as_slice())
+            }
             _ => None,
         })
         .expect("an Open With submenu")
@@ -243,7 +251,7 @@ fn without_the_platforms_applications_there_is_no_open_with() {
     let mut workspace = workspace_with(&fixture, &context, None);
     open_row_menu(&mut workspace);
     let menu = workspace.take_context_menu().unwrap();
-    assert!(!titles(&menu.entries).contains(&TITLE));
+    assert!(!titles(&menu.entries).contains(&shown(TITLE).as_str()));
 }
 
 #[test]
@@ -262,9 +270,9 @@ fn open_with_lists_the_default_first_below_open_and_opens_the_temporary_copy() {
     let top = titles(&menu.entries);
     let open = top
         .iter()
-        .position(|title| *title == "Open in Default App")
+        .position(|title| *title == shown("Open in Default App"))
         .unwrap();
-    assert_eq!(top[open + 1], TITLE, "Open With follows Open");
+    assert_eq!(top[open + 1], shown(TITLE), "Open With follows Open");
     let default = if cfg!(windows) {
         "TextEdit"
     } else {
@@ -317,10 +325,11 @@ fn a_native_menu_waits_briefly_for_a_list_and_then_opens_without_it() {
     );
     let menu = take_menu(&mut workspace, &context);
     // macOS always has its Open panel of applications for Other….
+    let first = shown("Looking for Applications…");
     let looking: &[&str] = if cfg!(target_os = "macos") {
-        &["Looking for Applications…", "-", OTHER]
+        &[first.as_str(), "-", OTHER]
     } else {
-        &["Looking for Applications…"]
+        &[first.as_str()]
     };
     assert_eq!(titles(submenu(&menu)), looking);
     assert!(matches!(

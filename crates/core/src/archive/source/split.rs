@@ -102,7 +102,7 @@ impl SplitName {
 
 /// An OS string from bytes that are an OS string's encoded bytes followed
 /// by ASCII.
-fn os_string_from_bytes(bytes: Vec<u8>) -> OsString {
+pub(super) fn os_string_from_bytes(bytes: Vec<u8>) -> OsString {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt;

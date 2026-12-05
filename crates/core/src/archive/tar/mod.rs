@@ -167,11 +167,7 @@ const TAR_EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
             action: MetadataAction::Unsupported,
             description: "Owners, groups and ACLs are shown, not applied: outputs belong to the user who extracts them.",
         },
-        MetadataRule {
-            field: MetadataField::ExtendedAttributesAndResourceForks,
-            action: MetadataAction::Unsupported,
-            description: "Extended attributes stay in the archive.",
-        },
+        EXTENDED_ATTRIBUTES,
         MetadataRule {
             field: MetadataField::LinksAndSpecialFiles,
             action: MetadataAction::Transform,
@@ -180,15 +176,42 @@ const TAR_EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
     ],
 };
 
+/// AppleDouble members (`._name` beside `name`) carry macOS metadata.
+/// The extraction's choice decides what happens to them: macOS applies
+/// them by default, and every system can keep them as `._` files or leave
+/// them out, the default elsewhere.
+#[cfg(target_os = "macos")]
+const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
+    field: MetadataField::ExtendedAttributesAndResourceForks,
+    action: MetadataAction::Transform,
+    description: "AppleDouble members (._name beside name, and ._. for the archive's folder) follow the macOS metadata choice. Apply to Files, the default, sets each as the extended attributes, Finder info and resource fork of the file or folder the extraction writes and writes no ._ file; the quarantine attribute, ACLs and attributes the system manages are not applied, and an item that existed before keeps its own. Keep as ._ Files writes each as an ordinary file with its bytes, and Leave Out writes nothing. Extended attributes in PAX records stay in the archive.",
+};
+#[cfg(not(target_os = "macos"))]
+const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
+    field: MetadataField::ExtendedAttributesAndResourceForks,
+    action: MetadataAction::Unsupported,
+    description: "Extended attributes stay in the archive. AppleDouble members (._name beside name, and ._. for the archive's folder) hold macOS metadata this system does not store: Leave Out, the default, lists them and writes nothing, and Keep as ._ Files writes each as an ordinary file with its bytes.",
+};
+
+#[cfg(target_os = "macos")]
+const EXTRACT_SUMMARY: &str = "Extraction uses filesystem times and default output permissions. AppleDouble members are applied as macOS metadata, kept as ._ files or left out, as chosen. Owners, ACLs, other extended attributes and devices stay in the archive.";
+#[cfg(not(target_os = "macos"))]
+const EXTRACT_SUMMARY: &str = "Extraction uses filesystem times and default output permissions. Owners, ACLs, extended attributes and devices stay in the archive, and AppleDouble members are left out or kept as ._ files, as chosen.";
+
+#[cfg(target_os = "macos")]
+const EXTRACT_WITH_METADATA_SUMMARY: &str = "Modification times and safe POSIX modes can be restored. AppleDouble members are applied as macOS metadata, kept as ._ files or left out, as chosen. Setuid, setgid and sticky bits, owners, ACLs, other extended attributes and devices are never applied.";
+#[cfg(not(target_os = "macos"))]
+const EXTRACT_WITH_METADATA_SUMMARY: &str = "Modification times and safe POSIX modes can be restored. Setuid, setgid and sticky bits, owners, ACLs, extended attributes and devices are never applied, and AppleDouble members are left out or kept as ._ files, as chosen.";
+
 pub(super) const TAR_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extraction uses filesystem times and default output permissions. Owners, ACLs, extended attributes and devices stay in the archive.",
+    EXTRACT_SUMMARY,
     &[EXTRACT_DEFAULT, TAR_EXTRACT_SHARED],
 );
 
 pub(super) const TAR_EXTRACT_WITH_METADATA_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::ExtractWithMetadata,
-    "Modification times and safe POSIX modes can be restored. Setuid, setgid and sticky bits, owners, ACLs, extended attributes and devices are never applied.",
+    EXTRACT_WITH_METADATA_SUMMARY,
     &[EXTRACT_SELECTED, TAR_EXTRACT_SHARED],
 );
 
@@ -592,6 +615,7 @@ fn finish_open(
         data: built.data,
         targets: built.targets,
         skips: built.skips,
+        apple_double: built.apple_double,
         revision: revision.clone(),
         edit_blocker: None,
         legacy_names,

@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use arcforge_core::archive::{
+    AppleDoubleAction, AppleDoubleChoice, AppleDoubleResult, AppleDoubleSkip, ArchiveEntry,
     BlockReason, ConflictChoice, ExistingKind, ExtractionOptions, ExtractionPreview,
     ExtractionReport, OutputAction, Placement, PreviewItem, escape_display,
 };
@@ -55,9 +56,14 @@ impl ExtractionDefaults {
         }
     }
 
-    pub(super) fn options(&self, placement: Placement) -> ExtractionOptions {
+    pub(super) fn options(
+        &self,
+        placement: Placement,
+        apple_double: AppleDoubleChoice,
+    ) -> ExtractionOptions {
         ExtractionOptions {
             placement,
+            apple_double,
             preserve_metadata: false,
             flatten: self.flatten,
             skip_empty_folders: self.skip_empty_folders,
@@ -97,12 +103,28 @@ impl TopLevel {
     }
 }
 
+/// Whether extracting `entry` writes it. An AppleDouble member (`._name`)
+/// is the metadata of another item and is an output only when `apple_double`
+/// keeps it as a file, and `._.`, a name that ends in a dot, never is.
+pub(super) fn is_output(
+    document: &PreparedDocument,
+    entry: &ArchiveEntry,
+    apple_double: AppleDoubleChoice,
+) -> bool {
+    document.snapshot.apple_double(entry.id).is_none()
+        || (apple_double == AppleDoubleChoice::Keep
+            && entry.name.display != "._."
+            && !entry.name.display.ends_with("/._."))
+}
+
 /// The top-level outputs of the whole archive, or of the selected rows. The
-/// scan ends at the second distinct name.
+/// scan ends at the second distinct name. AppleDouble members count as
+/// [`is_output`] says.
 pub(super) fn top_level<'a>(
     document: &'a PreparedDocument,
     paths: impl IntoIterator<Item = &'a str>,
     all: bool,
+    apple_double: AppleDoubleChoice,
 ) -> TopLevel {
     let mut found: Option<&str> = None;
     // A path with a slash after its first name, or a folder path, makes the
@@ -131,6 +153,7 @@ pub(super) fn top_level<'a>(
             .entries
             .iter()
             .filter(|entry| !document.edits.removed.contains(&entry.id))
+            .filter(|entry| is_output(document, entry, apple_double))
             .all(|entry| check(&entry.name.display))
     } else {
         paths.into_iter().all(&mut check)
@@ -410,6 +433,77 @@ pub(super) fn report_counts(report: &ExtractionReport) -> Option<String> {
         ));
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// What became of one AppleDouble member, for [`apple_double_line`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum AppleDoubleFate {
+    Applied,
+    Kept,
+    LeftOut(AppleDoubleSkip),
+}
+
+/// What happens to AppleDouble members (`._name`, macOS metadata), or `None`
+/// when there are none: how many are applied, how many are kept as `._`
+/// files, and why the rest are left out.
+pub(super) fn apple_double_line(
+    fates: impl IntoIterator<Item = AppleDoubleFate>,
+) -> Option<String> {
+    let mut applied = 0;
+    let mut kept = 0;
+    let mut reasons: Vec<(AppleDoubleSkip, u64)> = Vec::new();
+    for fate in fates {
+        match fate {
+            AppleDoubleFate::Applied => applied += 1,
+            AppleDoubleFate::Kept => kept += 1,
+            AppleDoubleFate::LeftOut(reason) => {
+                match reasons.iter_mut().find(|(seen, _)| *seen == reason) {
+                    Some((_, count)) => *count += 1,
+                    None => reasons.push((reason, 1)),
+                }
+            }
+        }
+    }
+    if applied == 0 && kept == 0 && reasons.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if applied > 0 {
+        parts.push(format!("{applied} applied as macOS metadata"));
+    }
+    if kept > 0 {
+        parts.push(format!("{kept} kept as ._ files"));
+    }
+    for (reason, count) in reasons {
+        parts.push(format!("{count} left out ({})", reason.label()));
+    }
+    Some(format!(
+        "AppleDouble members (._ files): {}",
+        parts.join(" · ")
+    ))
+}
+
+/// The AppleDouble line of a preview.
+pub(super) fn preview_apple_double(preview: &ExtractionPreview) -> Option<String> {
+    apple_double_line(preview.apple_double.iter().map(|item| match item.action {
+        AppleDoubleAction::Apply => AppleDoubleFate::Applied,
+        AppleDoubleAction::Keep { .. } => AppleDoubleFate::Kept,
+        AppleDoubleAction::Skip { reason } => AppleDoubleFate::LeftOut(reason),
+    }))
+}
+
+/// The AppleDouble line of a finished extraction.
+pub(super) fn report_apple_double(report: &ExtractionReport) -> Option<String> {
+    apple_double_line(
+        report
+            .apple_double
+            .iter()
+            .map(|outcome| match &outcome.result {
+                AppleDoubleResult::Applied { .. } => AppleDoubleFate::Applied,
+                AppleDoubleResult::Kept { .. } => AppleDoubleFate::Kept,
+                AppleDoubleResult::Skipped { reason } => AppleDoubleFate::LeftOut(*reason),
+            }),
+    )
 }
 
 /// A popup that picks one of `choices`.

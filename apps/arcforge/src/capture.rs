@@ -886,18 +886,17 @@ impl Session {
                 }
                 self.alert_answer = match scene {
                     // AppKit inserts Cancel after the first action: index 2
-                    // is the second action (Compression Options…, Store,
-                    // XZ, Solid), index 0 the first (Level 0, Choose
-                    // Destination…).
+                    // is the second action (Store, Other Levels…, Solid),
+                    // index 0 the first (Choose Destination…, Level 0).
+                    Scene::NewArchiveMethod | Scene::NewStreamDefaultLevel | Scene::NewRarSolid => {
+                        AlertAnswer::Button(2)
+                    }
                     Scene::NewArchiveReview
-                    | Scene::NewArchiveCompression
-                    | Scene::NewStreamFormat
-                    | Scene::NewRarSolid => AlertAnswer::Button(2),
-                    Scene::NewArchiveCompatibility
                     | Scene::NewArchiveDestination
                     | Scene::NewArchiveError
                     | Scene::NewStreamLevel
                     | Scene::NewStreamReview
+                    | Scene::AppleDoubleReview
                     | Scene::TestFailure => AlertAnswer::Button(0),
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
@@ -910,11 +909,18 @@ impl Session {
                     // Cancel keeps the copies.
                     Scene::ChangedCopyQuestion | Scene::RecoveryAlert => AlertAnswer::Button(1),
                     // No Recovery Record, Cancel, 3%…; No Recovery Volumes,
-                    // Cancel…; Rebuild, Cancel, Rebuild into Folder…: Cancel
-                    // goes back to the review or writes nothing.
-                    Scene::NewRarRecoveryRecord
+                    // Cancel…; Compression…, Cancel, Password…, More
+                    // Options…; Rebuild, Cancel, Rebuild into Folder…; Use
+                    // Eligible Items…, Cancel, Add More Inputs…, Options…:
+                    // Cancel goes back to the review or writes nothing.
+                    Scene::NewRarOptions
+                    | Scene::SeparateStreamsReview
+                    | Scene::NewRarRecoveryRecord
                     | Scene::NewRarRecoveryVolumes
                     | Scene::RebuildVolumesCheck => AlertAnswer::Button(1),
+                    // Apply to Files, Cancel, Keep as ._ Files, Leave Out:
+                    // Cancel keeps the choice.
+                    Scene::TarMetadata => AlertAnswer::Button(1),
                     // A report: OK comes first and is the default.
                     Scene::RepairResult => AlertAnswer::Button(0),
                     _ => AlertAnswer::Button(1),
@@ -1003,6 +1009,9 @@ impl Session {
                     "class": if panel.is_open { "NSOpenPanel" } else { "NSSavePanel" },
                     "window_id": panel.window_id,
                     "parent_window_id": panel.parent_window_id,
+                    // New Archive's Format pop-up, read from the sheet.
+                    "formats": panel.formats,
+                    "selected_format": panel.selected_format,
                 });
                 self.panel_window_id = Some(panel.window_id);
             }
@@ -1481,6 +1490,18 @@ fn scene_metadata(
                 });
             }
         }
+        ReadyScene::TarMetadata { snapshot_id, alert } => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!("Field Notes.tar.gz");
+            value["snapshot_id"] = json!(snapshot_id);
+            value["tar_metadata"] = json!({
+                "question": alert.question,
+                "detail": alert.detail,
+                "details": alert.details,
+                "actions": alert.actions,
+                "default_button": alert.default_button,
+            });
+        }
         ReadyScene::WriteLimits(alert) => {
             value["archive_open"] = json!(true);
             value["zip_write_limits"] = json!({
@@ -1517,6 +1538,19 @@ fn scene_metadata(
                 value["inspector_visible"] = json!(stream.inspector_visible);
                 value["format_details"] = json!(stream.format_details);
             }
+            if let Some(panel) = &creation.panel {
+                value["native_picker_pending"] = json!(true);
+                value["native_picker_title"] = json!(panel.title);
+                value["new_archive_panel"] = json!({
+                    "name": panel.name,
+                    "formats": panel
+                        .formats
+                        .iter()
+                        .map(|(name, extension)| json!({"name": name, "extension": extension}))
+                        .collect::<Vec<_>>(),
+                    "selected": panel.selected,
+                });
+            }
             if let Some(alert) = &creation.alert {
                 value["new_archive_review"] = json!({
                     "question": alert.question,
@@ -1525,6 +1559,7 @@ fn scene_metadata(
                     "actions": alert.actions,
                     "default_button": alert.default_button,
                     "kind": alert.kind,
+                    "options": creation.options,
                 });
             }
         }
@@ -1670,6 +1705,34 @@ fn scene_metadata(
             value["document_dirty"] = json!(info.dirty);
             value["workspace_status"] = json!(info.status);
             value["workspace_error"] = json!(info.error);
+        }
+        ReadyScene::SplitZip(info) => {
+            value["snapshot_id"] = json!(info.snapshot_id);
+            value["split_zip"] = json!({
+                "format": info.format,
+                "entries": info.entries,
+                "rows": info.rows,
+                "unavailable_reasons": info.reasons,
+                "inspector_tab": info.inspector_tab,
+            });
+        }
+        ReadyScene::AppleDoubleReview(alert) => {
+            value["appledouble_review"] = json!({
+                "question": alert.question,
+                "detail": alert.detail,
+                "details": alert.details,
+                "actions": alert.actions,
+                "default_button": alert.default_button,
+            });
+        }
+        ReadyScene::AppleDoubleReport(report) => {
+            value["appledouble_report"] = json!({
+                "files_written": report.files_written,
+                "modification_times_restored": report.modification_times_restored,
+                "permissions_restored": report.permissions_restored,
+                "members": report.members,
+                "summary": report.summary,
+            });
         }
         ReadyScene::OpenFailure(failure) => {
             value["archive_open"] = json!(false);
@@ -1904,6 +1967,29 @@ pub(crate) fn write_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tar_metadata_alert_serializes_the_open_snapshot() {
+        use arcforge_ui_egui::native_capture::ReadyInputAlert;
+
+        let context = egui::Context::default();
+        let ready = ReadyScene::TarMetadata {
+            snapshot_id: "open-tar-snapshot".into(),
+            alert: ReadyInputAlert {
+                question: "macOS Metadata in TAR".into(),
+                detail: String::new(),
+                details: None,
+                actions: vec!["Leave Out".into(), "Keep as ._ Files".into()],
+                kind: "question",
+                default_button: "Leave Out".into(),
+            },
+        };
+        let metadata = scene_metadata(Scene::TarMetadata, &ready, &context, None);
+        let encoded = serde_json::to_vec(&metadata).unwrap();
+        let recorded: Value = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(recorded["snapshot_id"], "open-tar-snapshot");
+        assert_eq!(recorded["archive_name"], "Field Notes.tar.gz");
+    }
 
     #[test]
     fn native_capture_allows_slow_progress_but_bounds_a_stalled_scene() {

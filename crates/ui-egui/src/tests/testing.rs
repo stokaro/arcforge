@@ -345,7 +345,9 @@ fn inspector_sha256_reads_the_complete_selected_file_beyond_preview_size() {
     );
     workspace.start_entry_hash(entry, &context);
     assert!(workspace.toolbar_state().can_cancel);
-    finish_job(&mut workspace);
+    // A debug build hashes the 25 MiB member in about 3 seconds on an idle
+    // machine, so the default 10-second wait fails on a loaded one.
+    finish_job_with_timeout(&mut workspace, std::time::Duration::from_secs(120));
 
     assert_eq!(
         workspace

@@ -269,3 +269,14 @@ password is kept only while the archive is open; remembering it is opt-in on
 every platform. OK is the default on macOS and Windows; GTK keeps it dimmed
 until the entry has text. On a retry the GTK entry turns red, while the macOS
 and Windows prompts change only the detail.
+
+## Pending recapture for #502
+
+The New RAR review now has three buttons besides Cancel: Choose Destination…
+(the default), Add More Inputs… and Options…. Options… opens RAR Options, a
+new scene 93 (`93-new-rar-options`) captured between scenes 72 and 73: it
+states the settings and offers Compression…, Password… and More Options…,
+which leads to Volumes… and Recovery…; the observer cancels it, which returns
+to the review. The 04 Review images above still show the six stacked buttons,
+and no image of scene 93 is committed, until the next CI capture replaces and
+adds them; no image here comes from a local run.

@@ -14,6 +14,8 @@ pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
 pub use macos::ask_password;
 #[cfg(target_os = "macos")]
+pub use macos::save_panel;
+#[cfg(target_os = "macos")]
 pub use macos::{
     NativeShell, disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
     generic_file_icon, persistent_scrollbars, reduce_motion, review_inputs, show_alert,
@@ -142,6 +144,53 @@ pub(crate) fn alert_answer(buttons: &[AlertButton], response: isize) -> Option<u
         AlertButton::Action(action) => Some(*action),
         AlertButton::Dismiss => None,
     }
+}
+
+/// A save sheet that chooses the new file's type in a Format pop-up below
+/// the file browser, as Archive Utility's and Preview's do (#502).
+/// [`save_panel`] shows it.
+#[cfg(target_os = "macos")]
+pub struct SavePanel<'a> {
+    /// The panel's window title, which VoiceOver reads; a sheet shows none.
+    pub title: &'a str,
+    /// The folder the panel opens in, or the last one it showed.
+    pub directory: Option<&'a std::path::Path>,
+    /// The suggested name, ending in the selected type's suffix.
+    pub name: &'a str,
+    /// The label before the pop-up: "Format:".
+    pub label: &'a str,
+    pub formats: &'a [SaveType<'a>],
+    /// The type selected when the panel opens.
+    pub selected: usize,
+    /// The name of the one file the new file is made of, when it is one,
+    /// which keeps its own suffix before a single-file type's: a gzip file
+    /// of Notes.tar is Notes.tar.gz.
+    pub input: Option<&'a str>,
+}
+
+/// One type of a [`SavePanel`]'s Format pop-up.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SaveType<'a> {
+    /// The item's name, such as "ZIP archive". The pop-up adds the suffix.
+    pub name: &'a str,
+    /// The suffix without its dot; a compressed TAR's stays whole: tar.gz.
+    pub extension: &'a str,
+    /// A separator comes before this type, to group it with the next ones.
+    pub separated: bool,
+}
+
+/// `name` with the suffix of `extensions[chosen]` after the Format pop-up
+/// changed from `extensions[previous]`, as the pop-up changes the name
+/// field, by the rule every platform's save panel follows
+/// ([`arcforge_save_name::SaveTypes::name_for`]).
+pub fn name_for_type(
+    name: &str,
+    extensions: &[&str],
+    input: Option<&str>,
+    previous: usize,
+    chosen: usize,
+) -> String {
+    arcforge_save_name::SaveTypes { extensions, input }.name_for(name, Some(previous), chosen)
 }
 
 /// A native document sheet for reviewing archive changes.
@@ -402,6 +451,8 @@ pub enum Command {
     ResetWorkspaceSettings,
     ConfirmedSettingsReset,
     ZipWriteLimits,
+    /// File > macOS Metadata in TAR… (#494).
+    TarMetadata,
     CloseArchive,
     CloseWindow,
     DeleteSelected,
@@ -607,6 +658,7 @@ pub struct State {
     pub can_open: bool,
     pub can_open_by_path: bool,
     pub can_choose_write_limits: bool,
+    pub can_choose_tar_metadata: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
@@ -677,6 +729,7 @@ impl Default for State {
             can_open: true,
             can_open_by_path: true,
             can_choose_write_limits: true,
+            can_choose_tar_metadata: true,
             can_close: false,
             can_extract_all: false,
             can_extract_selected: false,
@@ -756,11 +809,59 @@ pub struct AlertSheetInfo {
 
 /// Identity of a filesystem sheet attached to this shell's exact window.
 #[cfg(feature = "native-capture")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FilePanelInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
     pub is_open: bool,
+    /// The types of a save panel's Format pop-up, without separators,
+    /// and the selected one; empty for a panel without the pop-up.
+    pub formats: Vec<String>,
+    pub selected_format: Option<String>,
+}
+
+#[cfg(test)]
+mod save_panel_tests {
+    use super::name_for_type;
+
+    #[test]
+    fn the_format_pop_up_replaces_the_longest_known_suffix() {
+        let types = ["zip", "tar", "tar.gz", "gz"];
+        let change = |name, previous, chosen| name_for_type(name, &types, None, previous, chosen);
+        assert_eq!(change("Notes.zip", 0, 2), "Notes.tar.gz");
+        assert_eq!(change("Notes.TAR.GZ", 2, 0), "Notes.zip");
+        assert_eq!(change("Notes.tar.gz", 2, 1), "Notes.tar");
+        assert_eq!(change("notes.txt", 0, 3), "notes.txt.gz");
+        assert_eq!(change("Notes.ZIP", 1, 0), "Notes.ZIP");
+        assert_eq!(change("Notes", 0, 9), "Notes");
+        // The input's own name keeps its suffix before a gzip file's, and
+        // stays the stem when the type changes again.
+        let notes_tar = |name, previous, chosen| {
+            name_for_type(name, &types, Some("Notes.tar"), previous, chosen)
+        };
+        assert_eq!(notes_tar("Notes.tar.zip", 0, 3), "Notes.tar.gz");
+        assert_eq!(notes_tar("Notes.tar.gz", 3, 2), "Notes.tar.tar.gz");
+        assert_eq!(notes_tar("Notes.tar.tar.gz", 2, 3), "Notes.tar.gz");
+    }
+
+    /// From TAR with gzip to a gzip file, the pop-up left notes.txt.tar.gz,
+    /// and a gzip stream was written under the TAR's suffix (#549).
+    #[test]
+    fn a_gzip_file_never_keeps_the_tar_suffix() {
+        let types = ["zip", "7z", "rar", "tar", "tar.gz", "tar.xz", "gz", "xz"];
+        let change = |name, previous, chosen| {
+            name_for_type(name, &types, Some("notes.txt"), previous, chosen)
+        };
+        let tar_gz = change("notes.txt.zip", 0, 4);
+        assert_eq!(tar_gz, "notes.txt.tar.gz");
+        assert_eq!(change(&tar_gz, 4, 6), "notes.txt.gz");
+        assert_eq!(change("notes.txt.tar.xz", 5, 7), "notes.txt.xz");
+        // Without the input's name, as a typed Backup.tar.gz.
+        assert_eq!(
+            name_for_type("Backup.tar.gz", &types, None, 4, 6),
+            "Backup.gz"
+        );
+    }
 }
 
 #[cfg(test)]

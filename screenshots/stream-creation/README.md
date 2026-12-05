@@ -85,3 +85,32 @@ compressed streams shows No ZIP archives. Streams open through File > Open.
 The status line that reports progress
 while a large file is compressed is not captured here; the fixture is too
 small to show it. Unit tests cover its text and the Stop action.
+
+## Type in the save panel (#502)
+
+The single-file formats are now file types in the New Archive save panel, so
+the capture answers that panel with XZ file and the levels follow: scene 66
+(`66-new-stream-default-level`) offers Level 6 and Other Levels…, and scene 67
+offers Level 0, Level 1 and Other Levels…. The images in this folder still
+show the Single-File Format alert and levels 0 to 2 until the next CI capture
+replaces them. Scene 68's review now offers Choose Destination…, Add More
+Inputs… and Options…, which opens the level at once; the 03 Review image still
+shows Compression Options… until then.
+
+## Separate Outputs as compressed files (#379)
+
+Scene 94 (`94-separate-streams-review`) starts from scene 69's Agenda.txt.xz.
+New Archive plans Agenda.txt and the Station Log folder, and the capture
+chooses One ZIP per Input…, then Format…, gzip Files and Level 6 behind the
+review's Options… before either review is shown. The native warning dialog
+Review New Compressed Files names Agenda.txt.gz, lists Station Log/ as skipped
+because a gzip file holds one file, and offers Use Eligible Items…, Add More
+Inputs… and Options…. The observer cancels it, so nothing is written, and the
+driver checks that no Agenda.txt.gz exists.
+
+Not captured yet: this folder has no image of scene 94 on any platform. The
+scene was added without access to a desktop session that allows screen
+recording, so its macOS, Windows and Linux images need the next CI capture
+run. The scene's readiness record is checked by a unit test
+(`separate_streams_scene_reviews_a_gzip_file_and_skips_the_folder`), which
+proves the state, not the pixels.

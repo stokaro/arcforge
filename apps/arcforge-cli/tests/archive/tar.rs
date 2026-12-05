@@ -463,3 +463,262 @@ fn the_dry_run_lists_what_a_save_changes_in_the_stream() {
     );
     assert!(!saved.exists());
 }
+
+/// A TAR made by macOS tar (#494) carries `._name` AppleDouble members
+/// beside its items and `._.` for its own folder. Extraction succeeds, no
+/// member is written as a file, and the dry run, the report text and the
+/// JSON name each one. On macOS they are applied as metadata; other
+/// systems leave them out.
+#[test]
+fn a_tar_from_macos_tar_extracts_with_its_apple_double_members_reported() {
+    let fixture = Fixture::new();
+    let archive = fixture.0.join("macos.tar.gz");
+    fs::write(
+        &archive,
+        fixture_bytes(include_str!(
+            "../../../../tests/fixtures/bsdtar-3.5.3-macos-appledouble.hex"
+        )),
+    )
+    .unwrap();
+    let destination = fixture.0.join("out");
+    let applied = cfg!(target_os = "macos");
+
+    let preview = success(extract(&archive, &destination, &["--dry-run"]));
+    assert!(!destination.exists());
+    let planned = preview["data"]["apple_double"].as_array().unwrap();
+    assert_eq!(planned.len(), 5);
+    assert_eq!(planned[0]["path"], "._.");
+    assert_eq!(planned[0]["describes"], "");
+    for item in planned {
+        assert_eq!(
+            item["action"],
+            if applied { "apply" } else { "skip" },
+            "{item}"
+        );
+    }
+    let text = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["extract", "--dry-run", "--output"])
+        .arg(&destination)
+        .arg("--")
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    let expected = if applied {
+        "macOS metadata Notes/._a.txt: apply to Notes/a.txt\n"
+    } else {
+        "macOS metadata Notes/._a.txt: leave out (Leave Out is chosen for macOS metadata)\n"
+    };
+    assert!(text.contains(expected), "{text}");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["extract", "--output"])
+        .arg(&destination)
+        .arg("--")
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    let expected = if applied {
+        "macOS metadata Notes/._a.txt: applied com.example.note, com.apple.FinderInfo to Notes/a.txt; not applied: com.apple.provenance (the system manages it)\n"
+    } else {
+        "macOS metadata Notes/._a.txt: left out (Leave Out is chosen for macOS metadata)\n"
+    };
+    assert!(text.contains(expected), "{text}");
+    let mut written = Vec::new();
+    for item in fs::read_dir(destination.join("Notes")).unwrap() {
+        written.push(item.unwrap().file_name().to_string_lossy().into_owned());
+    }
+    written.sort();
+    assert_eq!(written, ["a.txt", "b.txt", "c.txt"]);
+    assert_eq!(
+        fs::read(destination.join("Notes/a.txt")).unwrap(),
+        b"alpha\n"
+    );
+    #[cfg(target_os = "macos")]
+    {
+        let mut value = [0; 64];
+        let length = rustix::fs::getxattr(
+            destination.join("Notes/a.txt"),
+            "com.example.note",
+            &mut value[..],
+        )
+        .unwrap();
+        assert_eq!(&value[..length], b"tagged by test");
+        let length =
+            rustix::fs::getxattr(&destination, "com.example.root", &mut value[..]).unwrap();
+        assert_eq!(&value[..length], b"root attr");
+    }
+
+    let again = fixture.0.join("again");
+    let report = success(extract(&archive, &again, &[]));
+    let outcomes = report["data"]["report"]["apple_double"].as_array().unwrap();
+    assert_eq!(outcomes.len(), 5);
+    let a = outcomes
+        .iter()
+        .find(|outcome| outcome["path"] == "Notes/._a.txt")
+        .unwrap();
+    assert_eq!(a["describes"], "Notes/a.txt");
+    if applied {
+        assert_eq!(a["result"], "applied");
+        assert_eq!(
+            a["applied"],
+            json!(["com.example.note", "com.apple.FinderInfo"])
+        );
+    } else {
+        assert_eq!(a["result"], "skipped");
+        assert_eq!(a["reason"], "left_out");
+    }
+}
+
+/// `--apple-double` chooses what happens to those members (#494): keep
+/// writes each as an ordinary file with its bytes on every system, skip
+/// leaves them out, and apply, the default on macOS, is a usage error
+/// elsewhere.
+#[test]
+fn apple_double_keeps_leaves_out_or_applies_the_members() {
+    let fixture = Fixture::new();
+    let archive = fixture.0.join("macos.tar.gz");
+    fs::write(
+        &archive,
+        fixture_bytes(include_str!(
+            "../../../../tests/fixtures/bsdtar-3.5.3-macos-appledouble.hex"
+        )),
+    )
+    .unwrap();
+    let member = |items: &[Value], path: &str| {
+        items
+            .iter()
+            .find(|item| item["path"] == path)
+            .unwrap_or_else(|| panic!("{path} is named"))
+            .clone()
+    };
+
+    let kept = fixture.0.join("kept");
+    let preview = success(extract(
+        &archive,
+        &kept,
+        &["--dry-run", "--apple-double", "keep"],
+    ));
+    let planned = preview["data"]["apple_double"].as_array().unwrap();
+    let root = member(planned, "._.");
+    assert_eq!(root["action"], "skip");
+    assert_eq!(root["reason"], "trailing_dot");
+    let a = member(planned, "Notes/._a.txt");
+    assert_eq!(a["action"], "keep");
+    assert_eq!(a["written"], "Notes/._a.txt");
+    assert!(!kept.exists());
+
+    let report = success(extract(&archive, &kept, &["--apple-double", "keep"]));
+    let outcomes = report["data"]["report"]["apple_double"].as_array().unwrap();
+    assert_eq!(outcomes.len(), 5);
+    let a = member(outcomes, "Notes/._a.txt");
+    assert_eq!(a["result"], "kept");
+    assert_eq!(a["written"], "Notes/._a.txt");
+    assert_eq!(member(outcomes, "._.")["reason"], "trailing_dot");
+    let mut written: Vec<String> = fs::read_dir(kept.join("Notes"))
+        .unwrap()
+        .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    written.sort();
+    assert_eq!(
+        written,
+        ["._a.txt", "._b.txt", "._c.txt", "a.txt", "b.txt", "c.txt"]
+    );
+    assert!(kept.join("._Notes").is_file());
+    let listed = success(cli("list", &archive, &["--json"]));
+    let size = listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"]["display"] == "Notes/._a.txt")
+        .unwrap()["size"]
+        .as_u64()
+        .unwrap();
+    let bytes = fs::read(kept.join("Notes/._a.txt")).unwrap();
+    assert_eq!(bytes.len() as u64, size);
+    assert_eq!(bytes[..8], [0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00]);
+    assert!(bytes.windows(14).any(|window| window == b"tagged by test"));
+    #[cfg(target_os = "macos")]
+    assert!(
+        rustix::fs::getxattr(
+            kept.join("Notes/a.txt"),
+            "com.example.note",
+            &mut [0; 64][..]
+        )
+        .is_err()
+    );
+    let text = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["extract", "--apple-double", "keep", "--output"])
+        .arg(fixture.0.join("kept text"))
+        .arg("--")
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        text.contains("macOS metadata Notes/._a.txt: kept as file Notes/._a.txt\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "macOS metadata ._.: left out (a name that ends in a dot cannot be written)\n"
+        ),
+        "{text}"
+    );
+
+    let left_out = fixture.0.join("left out");
+    let report = success(extract(&archive, &left_out, &["--apple-double", "skip"]));
+    for outcome in report["data"]["report"]["apple_double"].as_array().unwrap() {
+        assert_eq!(outcome["result"], "skipped", "{outcome}");
+        assert_eq!(outcome["reason"], "left_out", "{outcome}");
+    }
+    assert!(!left_out.join("Notes/._a.txt").exists());
+    assert!(!left_out.join("._Notes").exists());
+
+    let applied = fixture.0.join("applied");
+    let output = extract(&archive, &applied, &["--apple-double", "apply"]);
+    if cfg!(target_os = "macos") {
+        let report = success(output);
+        let outcomes = report["data"]["report"]["apple_double"].as_array().unwrap();
+        assert_eq!(member(outcomes, "Notes/._a.txt")["result"], "applied");
+    } else {
+        assert_eq!(output.status.code(), Some(2));
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            message.contains(
+                "--apple-double apply needs macOS, which stores this metadata; use keep or skip"
+            ),
+            "{message}"
+        );
+        assert!(!applied.exists());
+    }
+
+    let unknown = extract(
+        &archive,
+        &fixture.0.join("unknown"),
+        &["--apple-double", "maybe"],
+    );
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&unknown.stderr)
+            .contains("--apple-double must be apply (macOS only), keep or skip")
+    );
+    let elsewhere = cli("list", &archive, &["--apple-double", "keep"]);
+    assert_eq!(elsewhere.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&elsewhere.stderr).contains("--apple-double is an extract option")
+    );
+    let help = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--apple-double CHOICE"));
+}

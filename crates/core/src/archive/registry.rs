@@ -159,6 +159,33 @@ pub trait ArchiveProvider: Send + Sync {
         false
     }
 
+    /// Whether [`Self::open_set`] reads a set of files where they are,
+    /// such as a split ZIP's (#491), instead of a private copy of them.
+    fn reads_sets(&self) -> bool {
+        false
+    }
+
+    /// Open the archive `set` holds, a set of files read where they are,
+    /// as one run of bytes; `selected` is the file the user selected among
+    /// them. Reads are added to `meter`, as [`Self::open_window`] adds
+    /// them, and the open reports to `progress`.
+    #[allow(clippy::too_many_arguments)]
+    fn open_set(
+        &self,
+        _selected: ProviderSource,
+        _set: std::sync::Arc<dyn super::source::ReadSource>,
+        _meter: &super::source::ReadMeter,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+        _password: Option<&ArchivePassword>,
+        _progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "provider does not read a set of files".into(),
+        ))
+    }
+
     /// Open the archive in `window` of `source.file`; offsets inside it
     /// count from `window.start`, and nothing outside it is read. Reads
     /// are added to `meter`, so the traversal budget can charge them, and
@@ -477,6 +504,18 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// the provider knows more than the entry's kind says.
     fn extraction_skip(&self, _entry: EntryId) -> Option<SkipReason> {
         None
+    }
+
+    /// What `entry` describes when it is an AppleDouble member: macOS
+    /// metadata stored as `._name` beside `name`, which extraction applies
+    /// on macOS and otherwise leaves out, but never writes as a file.
+    fn apple_double(&self, _entry: EntryId) -> Option<super::AppleDoubleOf> {
+        None
+    }
+
+    /// Whether any entry is an AppleDouble member.
+    fn has_apple_double(&self) -> bool {
+        false
     }
 
     /// Whether a later entry with the same path replaces an earlier one, as
@@ -1346,6 +1385,16 @@ pub fn revalidate_archive_with_progress(
     let mut request = super::source::OpenRequest::new(&snapshot.policy, limits, &budget);
     request.open_as = layer.map(|layer| layer.interpretation.id.as_str());
     request.progress = progress.clone();
+    // An archive read from one file that now asks for others, as the last
+    // file of a split ZIP does (#491), is another file. A set that asks
+    // for a missing file still says which.
+    let one_file = snapshot.session.source_length().is_none()
+        && layer.is_none_or(|layer| {
+            !layer
+                .interpretation
+                .id
+                .starts_with(super::source::SPLIT_PREFIX)
+        });
     let current = match builtin_registry().open_request(snapshot.path(), &request) {
         Ok(current) => current,
         Err(
@@ -1354,6 +1403,11 @@ pub fn revalidate_archive_with_progress(
             | ArchiveError::UnsupportedLayout(_)
             | ArchiveError::InterpretationRequired { .. },
         ) => {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Err(ArchiveError::MissingSidecar { .. } | ArchiveError::SidecarDenied { .. })
+            if one_file =>
+        {
             return Err(ArchiveError::SourceChanged);
         }
         Err(_) if matches!(snapshot.path().try_exists(), Ok(false)) => {
@@ -1394,6 +1448,18 @@ pub fn save_without_entries(
 }
 
 impl ArchiveSnapshot {
+    /// What `entry` describes when it is an AppleDouble member, macOS
+    /// metadata that extraction applies or leaves out but never writes as
+    /// a file. Only a TAR has them.
+    pub fn apple_double(&self, entry: EntryId) -> Option<super::AppleDoubleOf> {
+        self.session.apple_double(entry)
+    }
+
+    /// Whether any entry is an AppleDouble member.
+    pub fn has_apple_double(&self) -> bool {
+        self.session.has_apple_double()
+    }
+
     /// Give this document's session the password the user typed for its
     /// encrypted entries; see [`ArchiveSession::unlock`]. Every snapshot of
     /// the document shares it until the document closes. Blocking: a

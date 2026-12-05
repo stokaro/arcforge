@@ -53,6 +53,7 @@ use zip::read::{ArchiveOffset, Config, OwnedZipFileEntry};
 use zip::unstable::read::ZipIterable;
 use zip::{HasZipMetadata, ZipReadOptions};
 
+use super::source::{ReadMeter, ReadSource};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
     ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, CommentChoice,
@@ -132,7 +133,8 @@ impl super::ArchiveProvider for ZipProvider {
             // only when they use one of them.
             write_compression: codecs,
             encrypted_content: false,
-            multi_disk: false,
+            // A split ZIP's files are read as one archive (#491).
+            multi_disk: true,
             encrypted_headers: false,
             solid_streams: false,
             metadata_policies: super::zip_metadata::policy::ZIP_METADATA_POLICIES.to_vec(),
@@ -166,6 +168,10 @@ impl super::ArchiveProvider for ZipProvider {
         true
     }
 
+    fn reads_sets(&self) -> bool {
+        true
+    }
+
     fn meters_reads(&self) -> bool {
         true
     }
@@ -184,6 +190,44 @@ impl super::ArchiveProvider for ZipProvider {
         let opened = read_zip_window(
             source,
             Some((window, meter.clone())),
+            policy,
+            limits,
+            cancel,
+            progress,
+            #[cfg(test)]
+            None,
+        )?;
+        Ok(opened_archive(opened))
+    }
+
+    fn open_set(
+        &self,
+        selected: ProviderSource,
+        set: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        cancel.check()?;
+        validate_policy(policy, None)?;
+        let ProviderSource { path, file, .. } = selected;
+        let stamp = SourceStamp::of(&file)?;
+        let identity = Handle::from_file(file)?;
+        let window = super::source::SourceWindow::whole(set.len());
+        let reader =
+            BudgetReader::over_source(Arc::clone(&set), Some(meter.clone()), limits, cancel);
+        let opened = read_zip_from(
+            ZipOrigin {
+                path,
+                identity,
+                stamp,
+                window,
+                set: Some(set),
+            },
+            reader,
             policy,
             limits,
             cancel,
@@ -258,6 +302,11 @@ struct SourceState {
     // Where the archive is in the file: all of it, or the part after a
     // program or inside another file. Archive offsets count from its start.
     window: super::source::SourceWindow,
+    /// The files of a split ZIP (#491), read where they are as one disk,
+    /// when the archive is one. `path`, `identity` and `stamp` are then the
+    /// file the user selected, and every read goes through the set, which
+    /// checks each of its files.
+    set: Option<Arc<dyn ReadSource>>,
     // Central-directory/footer digest, checked before reading local evidence.
     fingerprint: [u8; 32],
     metadata_revision: [u8; 32],
@@ -302,7 +351,9 @@ impl SourceState {
         // A ZIP64 extensible sector can describe an index or another feature
         // tied to the original directory. Its semantics aren't verified.
         // A ZIP in part of a file would be saved without the rest of it.
+        // A split ZIP is read only: its directory is rewritten in memory.
         if self.footer.has_zip64_extension
+            || self.set.is_some()
             || self.window.start() != 0
             || self.window.len() != self.stamp.len
         {
@@ -528,7 +579,52 @@ fn read_zip_window(
         return invalid("the archive's window ends past the file");
     }
     let identity = Handle::from_file(file.try_clone()?)?;
-    let mut reader = BudgetReader::windowed(file, window, meter, limits, cancel);
+    let reader = BudgetReader::windowed(file, window, meter, limits, cancel);
+    read_zip_from(
+        ZipOrigin {
+            path,
+            identity,
+            stamp,
+            window,
+            set: None,
+        },
+        reader,
+        policy,
+        limits,
+        cancel,
+        progress,
+        #[cfg(test)]
+        mutation_hook,
+    )
+}
+
+/// Where a ZIP is read from: a window of one file, or the files of a split
+/// ZIP read as one disk.
+struct ZipOrigin {
+    path: PathBuf,
+    identity: Handle,
+    stamp: SourceStamp,
+    window: super::source::SourceWindow,
+    set: Option<Arc<dyn ReadSource>>,
+}
+
+/// Read the ZIP that `reader` reads, from `origin`.
+fn read_zip_from(
+    origin: ZipOrigin,
+    mut reader: BudgetReader,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+    #[cfg(test)] mutation_hook: Option<MetadataMutationHook<'_>>,
+) -> Result<OpenedZip, ArchiveError> {
+    let ZipOrigin {
+        path,
+        identity,
+        stamp,
+        window,
+        set,
+    } = origin;
     let footer = preflight(&mut reader, window.len(), limits)?;
     validate_policy(policy, Some(footer.count))?;
     #[cfg(test)]
@@ -671,6 +767,7 @@ fn read_zip_window(
             identity,
             stamp,
             window,
+            set,
             fingerprint,
             metadata_revision,
             metadata_bytes,
@@ -743,11 +840,26 @@ impl ArchiveSession for SourceState {
                     .iter()
                     .all(|record| record.raw.flags() & (1 << 13) == 0)
             }),
-            volume_count: entry.is_none().then_some(1),
+            volume_count: entry.is_none().then(|| {
+                self.set
+                    .as_ref()
+                    .and_then(|set| set.in_place_set())
+                    .map_or(1, |set| u32::try_from(set.volumes).unwrap_or(u32::MAX))
+            }),
             comment_encoding: decoded_comment.as_ref().and(encoding),
             decoded_comment,
-            format_details: Vec::new(),
+            format_details: match (entry, self.set.as_ref().and_then(|set| set.in_place_set())) {
+                (None, Some(set)) => set.details.clone(),
+                _ => Vec::new(),
+            },
         }
+    }
+
+    fn source_length(&self) -> Option<u64> {
+        self.set
+            .as_ref()
+            .and_then(|set| set.in_place_set())
+            .map(|set| set.total)
     }
 
     fn verify_metadata(
@@ -1373,6 +1485,15 @@ fn open_source_reader(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<BudgetReader, ArchiveError> {
+    if let Some(set) = &source.set {
+        set.check_unchanged()?;
+        return Ok(BudgetReader::over_source(
+            Arc::clone(set),
+            None,
+            limits,
+            cancel,
+        ));
+    }
     SourceStamp::from_metadata(
         fs::metadata(&source.path).map_err(|_| ArchiveError::SourceChanged)?,
     )
@@ -1407,7 +1528,15 @@ fn check_source_identity(
     stamp: &SourceStamp,
 ) -> Result<(), ArchiveError> {
     reader.check()?;
-    let current = SourceStamp::of(&reader.file)?;
+    let Some(file) = reader.file() else {
+        // A split ZIP's set checks each of its files, the selected one
+        // among them, by identity and stamp.
+        if let Some(set) = reader.source() {
+            set.check_unchanged()?;
+        }
+        return reader.check();
+    };
+    let current = SourceStamp::of(file)?;
     let path_stamp = SourceStamp::of_path(path).ok();
     if &current != stamp || path_stamp.as_ref() != Some(stamp) {
         return Err(ArchiveError::SourceChanged);

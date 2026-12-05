@@ -45,6 +45,9 @@ use super::{HostFile, ReadSource, TraversalBudget};
 pub enum SidecarKind {
     /// Another volume of a volume set, with its index from 0.
     Volume { index: u64 },
+    /// The last volume of a set whose last volume says how many it has,
+    /// as a split ZIP's `name.zip` does (#491).
+    LastVolume,
     /// The next or previous cabinet of a cabinet set.
     Cabinet,
     /// A part of a disk image stored in a file of its own.
@@ -57,6 +60,7 @@ impl SidecarKind {
     pub fn label(self) -> String {
         match self {
             Self::Volume { index } => format!("volume {}", index.saturating_add(1)),
+            Self::LastVolume => "last volume".into(),
             Self::Cabinet => "cabinet".into(),
             Self::Extent => "image extent".into(),
             Self::BackingFile => "backing file".into(),
@@ -66,7 +70,7 @@ impl SidecarKind {
     /// Whether a root may provide this kind without the user choosing it.
     fn sibling(self, policy: &SidecarPolicy) -> bool {
         match self {
-            Self::Volume { .. } | Self::Cabinet | Self::Extent => true,
+            Self::Volume { .. } | Self::LastVolume | Self::Cabinet | Self::Extent => true,
             Self::BackingFile => policy.backing_files_in_roots,
         }
     }

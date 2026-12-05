@@ -22,7 +22,8 @@ pub(super) struct MenuScene {
     pub scene: &'static str,
     /// The scene metadata key that describes the menu.
     key: &'static str,
-    /// Items the menu must offer, in this order.
+    /// Items the menu must offer, in this order, in macOS and GNOME title
+    /// case; Windows writes them in sentence case (#502).
     required: &'static [&'static str],
     /// The menu is shown in the dark appearance.
     dark: bool,
@@ -141,18 +142,20 @@ pub(super) fn validate_metadata(
         .ok_or("the row menu items are not all text")?;
     let mut remaining = items.iter();
     for required in scene.required {
-        if !remaining.any(|item| item == required) {
+        let required = super::os_case(os, required);
+        if !remaining.any(|item| *item == required) {
             return Err(format!("the row menu lacks {required} in its place: {items:?}").into());
         }
     }
     if scene.open_with {
+        let open = super::os_case(os, "Open in Default App");
         let after_open = items
             .iter()
-            .position(|item| item == "Open in Default App")
+            .position(|item| *item == open)
             .and_then(|index| items.get(index + 1));
         if after_open.map(String::as_str) != Some(open_with_title(os)) {
             return Err(format!(
-                "the file's menu lacks {} after Open in Default App: {items:?}",
+                "the file's menu lacks {} after {open}: {items:?}",
                 open_with_title(os)
             )
             .into());
@@ -294,7 +297,10 @@ fn validate_windows_open_with(
         || report["pixel_dimensions"] != json!(dimensions)
         || report["dpi"].as_u64().is_none_or(|dpi| dpi == 0)
         || items.last().and_then(Value::as_str) != Some("Choose another app")
-        || items.iter().any(|name| name == "Looking for Applications…")
+        || items.iter().any(|name| {
+            name.as_str()
+                .is_some_and(|name| name.starts_with("Looking for"))
+        })
         || icons.is_empty()
         || icons.iter().any(|name| {
             name.as_str().is_none_or(str::is_empty)
@@ -443,7 +449,7 @@ mod tests {
             "-",
             info_title(os),
         ]
-        .map(str::to_owned)
+        .map(|item| super::super::os_case(os, item))
         .to_vec()
     }
 
@@ -500,7 +506,7 @@ mod tests {
             ("bitmap_positions", json!([0, 1])),
             (
                 "menu_items",
-                json!(["Notepad", "Looking for Applications…", "Choose another app"]),
+                json!(["Notepad", "Looking for applications…", "Choose another app"]),
             ),
         ] {
             let mut altered = report.clone();
@@ -577,6 +583,11 @@ mod tests {
         assert_eq!(windows[1], "Open with");
         assert!(validate_metadata(&observed("native", &windows), "windows", entry()).is_ok());
         assert!(validate_metadata(&observed("native", &windows), "macos", entry()).is_err());
+        // Windows writes the row commands in sentence case (#502).
+        assert_eq!(windows[0], "Open in default app");
+        assert_eq!(windows[13], "Delete selected");
+        let macos = items_on("macos");
+        assert!(validate_metadata(&observed("native", &macos), "windows", entry()).is_err());
         let mut moved = items();
         moved.swap(1, 2);
         assert!(validate_metadata(&observed("drawn", &moved), "linux", entry()).is_err());

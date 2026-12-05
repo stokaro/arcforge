@@ -59,6 +59,15 @@ only, where upstream removed the path on purpose (with the commit); or not
 offered yet. ArcForge sends nothing upstream on its own; the owner decides
 what to offer.
 
+Two forks have separate jobs. stokaro/rars, an organization fork, holds only
+the `arcforge` branch and other ArcForge work that will not go upstream.
+Pull requests to bitplane/rars come from the owner's personal fork,
+[denisvmedia/rars](https://github.com/denisvmedia/rars), on a branch rebased
+onto upstream `master`: GitHub lets upstream's maintainers push to a pull
+request's branch only when it comes from a personal fork, so they can adjust
+an offer before merging it. bitplane/rars#1096 and #1098, merged on
+5 December 2026, were the last offers made from stokaro/rars.
+
 The rebase from `24db4147` onto `98d1ed26` dropped no modification and met
 no conflict. The 11 upstream commits in between fold and drop duplicated
 tests, move the man page check from a CI step into a test of

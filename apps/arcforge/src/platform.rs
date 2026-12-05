@@ -56,6 +56,10 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
         workspace.set_native_file_picker(linux_file_picker);
         workspace.set_open_path_presenter(linux_open_path);
     }
+    #[cfg(target_os = "macos")]
+    workspace.set_native_file_picker(macos_file_picker);
+    #[cfg(windows)]
+    workspace.set_native_file_picker(windows_file_picker);
 
     // An NSAlert of ArcForge: a sheet on the archive window, or modal to
     // the application when there is no window.
@@ -187,13 +191,116 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     let _ = workspace;
 }
 
+/// New Archive's save sheet with its Format pop-up (#502). Other panels
+/// stay rfd's NSOpenPanel and NSSavePanel.
+#[cfg(target_os = "macos")]
+fn macos_file_picker(
+    request: &arcforge_ui_egui::FilePickerRequest,
+    parent: arcforge_ui_egui::AlertParent,
+) -> Option<arcforge_ui_egui::FilePickerFuture> {
+    use arcforge_platform_macos::{SavePanel, SaveType, save_panel};
+    use arcforge_ui_egui::{FilePickerMode, Picked, picked_from_callback};
+
+    let (FilePickerMode::Save { name }, Some(formats)) = (&request.mode, &request.formats) else {
+        return None;
+    };
+    let window = parent.window?;
+    let types: Vec<_> = formats
+        .formats
+        .iter()
+        .map(|format| SaveType {
+            name: &format.name,
+            extension: &format.extension,
+            separated: format.separated,
+        })
+        .collect();
+    let panel = SavePanel {
+        title: &request.title,
+        directory: request.directory.as_deref(),
+        name,
+        label: &formats.label,
+        formats: &types,
+        selected: formats.selected,
+        input: formats.input.as_deref(),
+    };
+    Some(picked_from_callback(|answer| {
+        save_panel(window, panel, move |chosen| {
+            answer(Ok(chosen.map(|(path, format)| Picked {
+                paths: vec![path],
+                format: Some(format),
+            })))
+        })
+    }))
+}
+
+/// New Archive's Save dialog with its "Save as type" list (#502). Other
+/// panels stay rfd's common item dialogs.
+#[cfg(windows)]
+fn windows_file_picker(
+    request: &arcforge_ui_egui::FilePickerRequest,
+    parent: arcforge_ui_egui::AlertParent,
+) -> Option<arcforge_ui_egui::FilePickerFuture> {
+    use arcforge_platform_windows::{SaveDialog, save_file};
+    use arcforge_ui_egui::{FilePickerMode, Picked, picked_on_thread};
+    use raw_window_handle::RawWindowHandle;
+
+    let (FilePickerMode::Save { name }, Some(formats)) = (&request.mode, &request.formats) else {
+        return None;
+    };
+    let owner = match parent.window {
+        Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
+        _ => None,
+    };
+    // Windows lists each type with its pattern, as Paint and WordPad do.
+    let types: Vec<(String, String)> = formats
+        .formats
+        .iter()
+        .map(|format| {
+            (
+                format!("{} (*.{})", format.name, format.extension),
+                format.extension.clone(),
+            )
+        })
+        .collect();
+    let (title, directory, name, selected, input) = (
+        request.title.clone(),
+        request.directory.clone(),
+        name.clone(),
+        formats.selected,
+        formats.input.clone(),
+    );
+    // The common item dialog runs its own modal loop until it ends.
+    Some(picked_on_thread(move || {
+        let types: Vec<_> = types
+            .iter()
+            .map(|(name, extension)| (name.as_str(), extension.as_str()))
+            .collect();
+        let dialog = SaveDialog {
+            title: &title,
+            directory: directory.as_deref(),
+            name: &name,
+            types: &types,
+            selected,
+            input: input.as_deref(),
+        };
+        save_file(owner, &dialog).map(|chosen| {
+            chosen.map(|(path, format)| Picked {
+                paths: vec![path],
+                format: Some(format),
+            })
+        })
+    }))
+}
+
 #[cfg(target_os = "linux")]
 fn linux_file_picker(
     request: &arcforge_ui_egui::FilePickerRequest,
     parent: arcforge_ui_egui::AlertParent,
 ) -> Option<arcforge_ui_egui::FilePickerFuture> {
-    use arcforge_platform_linux::{ChooserMode, ChooserRequest, choose_files, export_window_async};
-    use arcforge_ui_egui::FilePickerMode;
+    use arcforge_platform_linux::{
+        ChooserFormats, ChooserMode, ChooserRequest, choose_files, export_window_async,
+    };
+    use arcforge_ui_egui::{FilePickerMode, Picked};
 
     let helper = arcforge_ui_egui::gtk_alert::helper()?;
     let mode = match &request.mode {
@@ -205,18 +312,39 @@ fn linux_file_picker(
         },
         FilePickerMode::Save { name } => ChooserMode::Save { name: name.clone() },
     };
+    // The file chooser's type filters, each with its suffix in parentheses.
+    let formats = request.formats.as_ref().map(|formats| ChooserFormats {
+        formats: formats
+            .formats
+            .iter()
+            .map(|format| {
+                (
+                    format!("{} (.{})", format.name, format.extension),
+                    format.extension.clone(),
+                )
+            })
+            .collect(),
+        selected: formats.selected,
+        input: formats.input.clone(),
+    });
     let request = ChooserRequest {
         title: request.title.clone(),
         directory: request.directory.clone(),
         mode,
         filter: request.filter.clone(),
+        formats,
     };
     Some(Box::pin(async move {
         let export = match parent.window {
             Some(window) => export_window_async(&window, parent.display.as_ref()).await,
             None => None,
         };
-        choose_files(request, export, helper).await
+        choose_files(request, export, helper).await.map(|chosen| {
+            chosen.map(|chosen| Picked {
+                paths: chosen.paths,
+                format: chosen.format,
+            })
+        })
     }))
 }
 
@@ -251,10 +379,39 @@ mod windows_alerts {
     };
     use raw_window_handle::RawWindowHandle;
 
-    /// Mark the access key with `&` and keep any literal `&`.
+    /// Mark the access key with `&` and keep any literal `&`. A label in
+    /// sentence case may hold the key in lower case only, as in "Choose
+    /// destination…" for D. The first letter of a word is preferred, so
+    /// "Use standard" marks the S of "standard", not of "Use".
     fn with_access_key(label: &str, key: char) -> String {
         let escaped = label.replace('&', "&&");
-        match escaped.find(key) {
+        let mut previous = None;
+        let letters: Vec<_> = escaped
+            .char_indices()
+            .map(|(index, letter)| {
+                let initial = previous.is_none_or(char::is_whitespace);
+                previous = Some(letter);
+                (index, letter, initial)
+            })
+            .collect();
+        let find = |initial_only: bool, exact: bool| {
+            letters
+                .iter()
+                .find(|(_, letter, initial)| {
+                    (*initial || !initial_only)
+                        && if exact {
+                            *letter == key
+                        } else {
+                            letter.eq_ignore_ascii_case(&key)
+                        }
+                })
+                .map(|(index, ..)| *index)
+        };
+        let index = find(true, true)
+            .or_else(|| find(true, false))
+            .or_else(|| find(false, true))
+            .or_else(|| find(false, false));
+        match index {
             Some(index) => format!("{}&{}", &escaped[..index], &escaped[index..]),
             None => escaped,
         }
@@ -365,6 +522,22 @@ mod windows_alerts {
             assert_eq!(with_access_key("Don't Save", 'n'), "Do&n't Save");
             assert_eq!(with_access_key("R&D", 'D'), "R&&&D");
             assert_eq!(with_access_key("Revert", 'x'), "Revert");
+            // Sentence case leaves the key in lower case (#502).
+            assert_eq!(
+                with_access_key("Choose destination…", 'D'),
+                "Choose &destination…"
+            );
+            // The first letter of a word comes first.
+            assert_eq!(with_access_key("Use standard", 'S'), "Use &standard");
+            assert_eq!(
+                with_access_key("Use large archives", 'L'),
+                "Use &large archives"
+            );
+            assert_eq!(with_access_key("Remove limits", 'R'), "&Remove limits");
+            assert_eq!(
+                with_access_key("One ZIP per input…", 'I'),
+                "One ZIP per &input…"
+            );
         }
     }
 }
@@ -1185,6 +1358,8 @@ impl NativeShell {
                 window_id: panel.window_id,
                 parent_window_id: panel.parent_window_id,
                 is_open: panel.is_open,
+                formats: panel.formats,
+                selected_format: panel.selected_format,
             })
         }
         #[cfg(not(target_os = "macos"))]
@@ -1212,6 +1387,12 @@ pub(crate) struct FilePanelInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
     pub is_open: bool,
+    /// The types of a save panel's Format pop-up and the selected one,
+    /// read from the AppKit sheet.
+    #[cfg(target_os = "macos")]
+    pub formats: Vec<String>,
+    #[cfg(target_os = "macos")]
+    pub selected_format: Option<String>,
 }
 
 #[cfg(feature = "native-capture")]
@@ -1477,6 +1658,7 @@ fn workspace_command(
             }
         }
         Native::ZipWriteLimits => Workspace::ZipWriteLimits,
+        Native::TarMetadata => Workspace::TarMetadata,
         Native::CloseArchive => Workspace::CloseArchive,
         Native::CloseWindow => Workspace::CloseWindow,
         Native::DeleteSelected => Workspace::DeleteSelected,
@@ -1664,6 +1846,7 @@ fn native_state(
         can_open: state.can_open,
         can_open_by_path: state.can_open_by_path,
         can_choose_write_limits: state.can_choose_write_limits,
+        can_choose_tar_metadata: state.can_choose_tar_metadata,
         can_close: state.can_close,
         can_extract_all: state.can_extract_all,
         can_extract_selected: state.can_extract_selected,

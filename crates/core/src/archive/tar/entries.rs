@@ -6,9 +6,10 @@ use std::fmt::Write as _;
 
 use super::super::stream::StreamFormat;
 use super::super::{
-    ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, EntryKind, EntryLink,
-    FilenameChoice, FilenameEncoding, FilenamePolicy, FormatDetail, ModifiedTime, NameProvenance,
-    NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink, SkipReason,
+    AppleDoubleOf, ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, EntryKind,
+    EntryLink, FilenameChoice, FilenameEncoding, FilenamePolicy, FormatDetail, ModifiedTime,
+    NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink,
+    SkipReason,
 };
 use super::TarVariant;
 use super::header::HeaderFormat;
@@ -28,6 +29,8 @@ pub(super) struct Built {
     pub targets: HashMap<EntryId, usize>,
     /// Entries with nothing to create, and why extraction skips them.
     pub skips: HashMap<EntryId, SkipReason>,
+    /// The AppleDouble members, and what each describes.
+    pub apple_double: HashMap<EntryId, AppleDoubleOf>,
     pub warnings: Vec<String>,
     /// Some name is neither UTF-8 nor declared UTF-8.
     pub legacy_names: bool,
@@ -222,6 +225,8 @@ pub(super) fn build(
     // Hard links without data, resolved once every entry is known.
     let mut links: Vec<HardLink> = Vec::new();
     let mut skips = HashMap::new();
+    // Regular files named `._name` that start with the AppleDouble header.
+    let mut apple_candidates: Vec<(EntryId, Vec<u8>)> = Vec::new();
     let mut displays: HashMap<String, EntryId> = HashMap::new();
     let mut folded: HashMap<String, EntryId> = HashMap::new();
     let codec = outer.map_or("stored", StreamFormat::codec);
@@ -361,12 +366,19 @@ pub(super) fn build(
             name,
         };
         by_name.insert(stored.to_vec(), id);
+        if member.apple_double && entry.kind == EntryKind::File && entry.link.is_none() {
+            apple_candidates.push((id, stored.to_vec()));
+        }
         entries.push(entry);
         data.push(data_member);
         members.push(index);
         Ok(())
     })?;
     cancel.check()?;
+    let apple_double = apple_candidates
+        .into_iter()
+        .filter_map(|(id, stored)| Some((id, apple_double_of(&stored, &by_name)?)))
+        .collect();
     let targets = resolve_links(
         links,
         &by_name,
@@ -384,9 +396,46 @@ pub(super) fn build(
         data,
         targets,
         skips,
+        apple_double,
         warnings,
         legacy_names,
     })
+}
+
+/// What the AppleDouble member stored as `stored` describes: the latest
+/// entry `name` for `._name` in the same folder, or the archive's own
+/// folder for `._.` at the top. `None` when nothing in the archive has that
+/// name, so the member is an ordinary file.
+fn apple_double_of(stored: &[u8], by_name: &HashMap<Vec<u8>, EntryId>) -> Option<AppleDoubleOf> {
+    if stored == b"._." {
+        return Some(AppleDoubleOf::Root);
+    }
+    // The folder part keeps its slash, so an absolute name pairs only with
+    // an absolute name, which extraction refuses.
+    let leaf_start = stored
+        .iter()
+        .rposition(|&byte| byte == b'/')
+        .map_or(0, |slash| slash + 1);
+    let (folder, leaf) = stored.split_at(leaf_start);
+    let companion = leaf.strip_prefix(b"._")?;
+    let name = if companion == b"." {
+        // `folder/._.` describes the folder itself.
+        folder
+            .strip_suffix(b"/")
+            .filter(|name| !name.is_empty())?
+            .to_vec()
+    } else {
+        [folder, companion].concat()
+    };
+    let mut slashed = name.clone();
+    slashed.push(b'/');
+    // A later member with the name replaces an earlier one.
+    [by_name.get(&name), by_name.get(&slashed)]
+        .into_iter()
+        .flatten()
+        .copied()
+        .max()
+        .map(AppleDoubleOf::Entry)
 }
 
 /// A hard link without data, as the listing found it.
@@ -540,7 +589,7 @@ pub(super) fn shown(items: impl Iterator<Item = String>, more: u64) -> String {
 /// What Info shows for one member.
 pub(super) fn member_details(member: &Member) -> Vec<FormatDetail> {
     let mut details = Vec::new();
-    let mut push = |label, value: String| details.push(FormatDetail { label, value });
+    let mut push = |label, value: String| details.push(FormatDetail::new(label, value));
     let kind = match member.kind {
         MemberKind::File => "File".to_owned(),
         MemberKind::Directory => "Folder".to_owned(),

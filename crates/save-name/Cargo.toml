@@ -1,0 +1,11 @@
+[package]
+name = "arcforge-save-name"
+description = "The name a save panel gives a new file for the type chosen in it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true

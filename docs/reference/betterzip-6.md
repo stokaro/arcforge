@@ -101,6 +101,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Preview | Full-size preview of the selected file, including rendered PDFs, also for ordinary files in Favorites; wrap lines, preview font size, slideshow | Platform preview service on a bounded copy for broad formats; Favorites file preview kept as a low-priority idea | #52 |
 | Window and Help | Transcript (operation log), Drop Bar and queue, Welcome Screen; Help has release notes, contact, support and settings folders | An Activity window with copyable reports; Help with release notes, issue reporting and diagnostics without personal data | #147, #103, #148 |
 | Open failure | "An error occurred opening (null)" with Cancel Opening, Open Anyway, Test Archive for a non-archive the sidebar listed | Implemented: the native alert names the case found from the file's content (empty, not an archive with its kind, incomplete, unsupported format, damaged) and offers only Scan for Entries, Open in Default App and Show in Finder where they can work; no "Open Anyway", whose effect would be unclear. Scan for Entries is read-only and marks every entry as recovered, and its listing can be tested (#190). Captures: [why a file did not open](../../screenshots/zip-open-failure/README.md). A file with an archive inside other content, such as an image with a ZIP appended, opens only after the user chooses how to read it: [Open As captures](../../screenshots/open-as/README.md). The Favorites content filter waits for #67 | #150, #53 |
+| Nested archives | Double-click, Command-Return or View opens any entry, an archive included, from a temporary folder in the app macOS associates with its type; the documentation and version histories say nothing about browsing an archive inside another, and it was not exercised | Proposed: open the child in the same window as one more navigation level, with the chain in the path bar and title, Enclosing Folder and Back to return to the entry, and a read-only first slice. 7-Zip File Manager browses nested archives in place the same way; Ark and File Roller open a new window. [Decision and measurements](../decisions/nested-archives.md) | #331, #54 |
 | Test | Toolbar Test action next to Extract and Save; the BetterZip scripting reference shows test commands for one or several archives | Implemented for the whole archive: it runs in the background with a count in the status bar and Cancel Operation, says "all N entries are intact" in the status bar without interrupting, and reports damaged, unchecked or incomplete results in the platform's alert, ending with OK, with an action that selects the entries concerned and a per-entry result in the inspector. A report that found nothing wrong does not need an alert; a damaged archive does. Testing a selection and testing several archives at once are not offered in the window yet; the CLI tests a selection. Captures: [test an archive](../../screenshots/archive-test/README.md) | #45 |
 | About | Version with build number, author, acknowledgments of bundled engines | Version, build date and source commit with a copy action; acknowledgments open the bundled notices | #148 |
 
@@ -1066,6 +1067,141 @@ is staged and Windows' menu would act on the selection. A toolbar or menu bar
 command ends the editor the same way and runs once the name is staged, as
 Finder stages the name before acting.
 
+### New Archive type in the save panel — 2026-12-05
+
+**ArcForge decision (#502):** the archive type is chosen in the platform save
+panel, not in an alert. The Compression Method alert had grown to seven
+buttons (Deflate…, Store, RAR Archive…, 7z Archive…, TAR Archive…,
+Single-File Formats… and Cancel): a 957-point row on macOS and a 788-pixel
+TaskDialog on Windows, against Apple's guidance that an alert has few
+buttons. Applications that save in several formats, such as TextEdit and
+Preview on macOS and Paint on Windows, let the user pick the format beside
+the name in the save panel, and the suffix follows the choice.
+
+ArcForge uses each platform's own control for it: an accessory Format
+pop-up in the AppKit save sheet, the `IFileSaveDialog` file types on Windows,
+and the file chooser filters through the portal or ArcForge's GTK helper on
+Linux. No control is drawn. The list is ZIP, 7z, RAR, TAR, TAR with each
+compression and, for one file, the single-file formats, separated into those
+groups where the platform has separators. Changing the type changes the name's
+suffix. Saving with the reviewed type writes; another type asks for its
+method and level in alerts with the default first and at most three buttons
+besides Cancel (levels are paged with Other Levels…), then shows that type's
+review, so the user sees what will be written before anything is. Cancel in
+those alerts keeps the previous type. On Windows the New Archive titles and
+buttons use sentence case as the Windows guidelines ask; macOS and GNOME keep
+title case.
+
+**Review and settings (#502):** no alert of New Archive has more than three
+buttons besides Cancel on any platform. The first alert offers Add Files…,
+Add Folders… and Review Contents…; ZIP Write Limits… takes the place of
+Review Contents… only after the limits refused an input, and is otherwise in
+the ZIP review's Options… and the File menu. Each review asks one question,
+with Choose Destination… as the default, Add More Inputs… and Options…; where
+Windows and Linux page the rows, Next Page takes the place of Add More
+Inputs…, which moves into Options…. Options… opens the reviewed type's
+settings as their own alert, three to a page with More Options…:
+Compression… for every type, One ZIP per Input… and ZIP Write Limits… for a
+ZIP, Password…, Volumes… and Recovery… for RAR. A 7z, TAR or stream has one
+setting, so Options… asks for its method or level at once. Every choice
+returns to the review, which still states each setting that will be
+written. Finder's Compress and Windows' Send to compressed folder ask nothing;
+BetterZip 6 keeps such settings in its save presets (see the Presets image
+above). ArcForge keeps them one step from the review, so the default path
+stays one click.
+
+We chose Options… alerts over controls in the macOS save panel's accessory
+view next to Format. A password needs its own secure prompt with a
+confirmation field, and volume and recovery sizes are paged lists that would
+crowd an accessory view built for one pop-up. Windows' `IFileSaveDialog` can
+add controls through `IFileDialogCustomize`, but the portal's save dialog on
+Linux offers only simple choices, so accessory controls would split the flow
+three ways. One flow of native alerts keeps the three platforms alike and
+lets the capture scenes check the same labels everywhere.
+
+**One suffix rule (#549):** the macOS Format pop-up, the Windows type list's
+event sink, the GTK helper and ArcForge's check of the answer each had their
+own way of changing the suffix, and they disagreed: the pop-up and the check
+kept `notes.txt.tar.gz` for a gzip file, so a gzip stream was written under
+a compressed TAR's name, and Windows could double the TAR part. One rule in
+`crates/save-name` now serves all of them: the longest known suffix is
+replaced, the input's own name keeps its suffix before a stream's and stays
+the stem when the type changes, and a suffix the dialog already swapped
+gives the same name.
+
+**A typed suffix of another type (#502, 2026-12-05):** decided without the
+owner's answer, so it can be revised. A suffix typed for another offered
+type chooses that type, and the flow goes on as when the type is changed in
+the panel's list: that type's method and level, then its review, with the
+chosen folder and name. Until then the panel's type won and the typed
+suffix was replaced without a question (#549). We had looked for a native
+way to ask. With `allowedContentTypes` set, NSSavePanel asks whether to use
+the typed or the standard extension, but it compares the last path
+extension with a content type's, no system content type has `.tar.gz` as
+its suffix, and its answer changes only the name, not the Format pop-up.
+`IFileSaveDialog` and the portal have no such question. Following the
+typed suffix needs no question, and the review that follows names the type
+before anything is written. `SaveTypes::answer` in `crates/save-name` holds
+the rule; the macOS, Windows and GTK panels still rename when their own
+type changes. Three choices follow. The longest typed suffix decides also
+over a selected stream: `Report.tar.gz` saved as a gzip file is a TAR with
+gzip under that name, never `Report.gz`. Only the one input's name with the
+selected stream's suffix stays that stream, as `Notes.tar.gz` for a gzip file
+of `Notes.tar`. A first version kept the stream for its own TAR twin's
+suffix and wrote `Report.gz`; review chose the single rule instead. The name
+the panel opened with, left as it was, counts as not typed, because a
+chooser that does not rename when its filter changes, such as the portal's
+GTK backend, answers with the old suffix. On Windows, a default suffix the
+dialog adds to an unknown typed one (`Notes.rar.zip`) is left out:
+`OnFileOk` reads the name field as typed.
+
+Open gaps: the Windows and Linux observers do not read back the selected file
+type; the captured image shows it. Linux without ArcForge's GTK helper uses
+rfd's chooser, which does not report the chosen filter, so the name alone
+decides there: for one input `Notes.tar`, `Notes.tar.gz` is the gzip file,
+and a TAR with gzip needs `Notes.tar.tar.gz`. Whether the Windows dialog
+adds its suffix to a typed `Notes.rar` depends on the suffixes registered on
+the machine; the switch was checked by cross-compiling and unit tests, not
+in a Windows session. Scenes 55 to 59, 66 to 68, 72, 73, 89, 90 and the new
+93 (RAR Options) need a CI recapture.
+
+### Separate Outputs as compressed files — 2026-12-05
+
+**ArcForge decision (#379):** One ZIP per Input… can make each selected file
+a single-file stream (gzip, XZ, Zstandard, bzip2, lzip, Brotli or zlib)
+instead of a ZIP. Finder's Compress and Windows' Send to compressed folder
+write ZIPs only; how BetterZip 6's save presets handle several items was not
+checked for this decision. Command-line users get the same result with
+`gzip file1 file2`, one `.gz` per file beside its input. ArcForge offers the
+formats it writes and verifies, one output per file, through the
+single-stream path, into a folder the user chooses.
+
+The type of each output is chosen with **Format…**, the first of the
+review's Options… once One ZIP per Input… is on. Its alert, Output Format,
+pages the eight types two at a time with Other Formats…, like the levels,
+so it keeps three buttons besides Cancel; a type with levels then asks for
+the level, the default first. Separate Outputs saves into a folder chosen
+in the platform's folder panel, which has no file type list, unlike the save
+panel that chooses the type of one archive (#502). Adding a type pop-up to
+the folder panel would take three different mechanisms: an accessory view
+in `NSOpenPanel`, a combo box from `IFileDialogCustomize` on a folder-picking
+`IFileOpenDialog`, and the portal's `choices` on Linux, which zenity, the
+fallback, does not have. That is left open; the Options… alert works the
+same on every platform today.
+
+A stream holds one file, so a selected folder cannot be one. Rather than
+refusing the whole batch, the review lists the folder as skipped with its
+reason, and a note says why and that ZIP Archives in Format… includes it.
+The skip is an input problem, so the review offers Use Eligible Items… in
+place of Choose Destination… and nothing is written until the user accepts
+it. The review is titled Review New Compressed Files, the folder panel
+Choose Folder for New Compressed Files, and the result New Compressed Files;
+the status line counts the files. A cancel or failure keeps the outputs
+already saved and names them.
+
+Open gaps: no type list in the folder panel (above). Scene 94 is new and
+needs a CI capture on all three platforms.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.
@@ -1088,7 +1224,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Running / cancelled / failed extraction | Documented operations; shared-core safety contract | Actual byte/entry progress, cancellable worker, preserved partial-output report | ETA, independent queued jobs and longer-job cancellation confirmation |
 | Empty document | Owner's `image(20261128-100624).png`, with the current v6 shell reference | The empty workspace keeps the Files pane, the archive drop target with Open Archive and New Archive, and an Inspector with a short hint. The gallery shows a fresh macOS startup and the empty state after Close on Windows and Linux | The macOS evidence covers both startup actions. Fresh-process startup and picker interactions for the other platforms remain outside these scenes |
 | Loading / filtered / error | Reference evidence per state, OpenZip where unclear | Clear status, stable selection and focus, honest action availability | Expanded visual inventory across all OS families |
-| New 7z Archive | Existing ArcForge New Archive action and ZIP input review | 7z Archive is available before input planning and from the existing compression options. Store and LZMA2 use the same source review and system destination panel. The result opens as a new document after verification. [7z contract](../sevenz.md) | Solid creation, encryption and editing are tracked by [#78](https://github.com/stokaro/arcforge/issues/78) |
+| New 7z Archive | Existing ArcForge New Archive action and ZIP input review | 7z archive is a file type in the New Archive save panel (#502); LZMA2 or Store follows in a native alert, and the 7z review uses the same system destination panel. The result opens as a new document after verification. [7z contract](../sevenz.md) | Solid creation, encryption and editing are tracked by [#78](https://github.com/stokaro/arcforge/issues/78) |
 | Archive comment | [Comments](https://macitbetter.com/library/betterzip/docs/comments/) | With nothing selected, the inspector shows an editable archive comment; a draft offers Cancel and Save, and Save stages the comment for the next archive save, as BetterZip's normal (non-direct) mode does. Written as UTF-8. [Native capture](../../screenshots/zip-archive-comment/README.md) | BetterZip edits the comment in an overlay at the bottom of the preview sidebar; ArcForge uses an inline field in the inspector. Entry comments stay read-only in both |
 | Delete / Undo / Save / Save As | [Delete](https://macitbetter.com/library/betterzip/docs/delete/) and [staged document mode](https://macitbetter.com/library/betterzip/docs/) | Delete updates the classic ZIP workspace and creates an undo step. The toolbar Save button and File > Save (Command-S) replace the opened archive after verification; Save As (Shift-Command-S) uses the system file panel, which confirms an existing name. A source changed by another application is not overwritten; the status bar offers Reopen. macOS uses AppKit menu actions and the window's document-edited indicator. Leaving staged edits asks Save, Don't Save or Cancel in the standard AppKit document alert sheet; File > Revert to Saved reloads after a confirmation. [Native captures](../../screenshots/zip-save-transaction/README.md); [unsaved-changes alert](../../screenshots/zip-document-lifecycle/README.md) | Delete with Filter, save settings and external-editor round trips |
 | Password / encryption | Owner's New password sheet | Encrypted RAR archives ask for a session password in the platform's own prompt (an AppKit sheet with secure fields, a Win32 password dialog, the GTK or KDE helper), and ask again after a wrong one. New Archive's Password… types a new password twice, with Password and Verify fields on macOS as in the reference sheet. ArcForge keeps no password manager and no master password: the password lives only as long as the document | Remembered passwords in the OS credential store, passphrase suggestions and a reveal toggle are planned (#49) |

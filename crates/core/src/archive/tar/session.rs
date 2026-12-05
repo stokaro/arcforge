@@ -81,6 +81,8 @@ pub(super) struct TarSession {
     pub targets: std::collections::HashMap<EntryId, usize>,
     /// Entries with nothing to create, and why.
     pub skips: std::collections::HashMap<EntryId, SkipReason>,
+    /// The AppleDouble members, and what each describes.
+    pub apple_double: std::collections::HashMap<EntryId, super::super::AppleDoubleOf>,
     pub revision: String,
     /// Why a save cannot keep everything the archive holds.
     pub edit_blocker: Option<String>,
@@ -153,7 +155,7 @@ impl TarSession {
 
     fn format_details(&self) -> Vec<FormatDetail> {
         let mut details = Vec::new();
-        let mut push = |label, value: String| details.push(FormatDetail { label, value });
+        let mut push = |label, value: String| details.push(FormatDetail::new(label, value));
         let mut variant = self.variant.name().to_owned();
         if is_v7(&self.listing) {
             variant.push_str(" (V7 headers, before POSIX)");
@@ -329,6 +331,14 @@ impl ArchiveSession for TarSession {
 
     fn extraction_skip(&self, entry: EntryId) -> Option<SkipReason> {
         self.skips.get(&entry).copied()
+    }
+
+    fn apple_double(&self, entry: EntryId) -> Option<super::super::AppleDoubleOf> {
+        self.apple_double.get(&entry).copied()
+    }
+
+    fn has_apple_double(&self) -> bool {
+        !self.apple_double.is_empty()
     }
 
     /// `tar -r` and `tar -u` append members; extracting writes each over

@@ -5,6 +5,8 @@
 
 #[cfg(any(windows, test))]
 mod password_dialog;
+#[cfg(any(windows, test))]
+mod save_name;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod windows;
@@ -178,6 +180,80 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// A Save dialog whose "Save as type" list chooses the file type.
+#[derive(Clone, Copy, Debug)]
+pub struct SaveDialog<'a> {
+    pub title: &'a str,
+    pub directory: Option<&'a std::path::Path>,
+    /// The suggested name, ending in the selected type's suffix.
+    pub name: &'a str,
+    /// Each type's name as the list shows it, with its pattern, such as
+    /// "ZIP archive (*.zip)", and its suffix without the dot, such as `zip`
+    /// or `tar.gz`.
+    pub types: &'a [(&'a str, &'a str)],
+    /// The index in `types` of the type chosen when the dialog opens.
+    pub selected: usize,
+    /// The name of the one file the new file is made of, when it is one,
+    /// which keeps its own suffix before a single-file type's: a gzip file
+    /// of Notes.tar is Notes.tar.gz.
+    pub input: Option<&'a str>,
+}
+
+impl SaveDialog<'_> {
+    /// Refuse what the dialog cannot show as asked: no types, a selection
+    /// outside them, a NUL in any text, or a suffix that is empty, starts
+    /// with a dot or holds a wildcard, list separator or path separator,
+    /// any of which would change the pattern `*.<suffix>`.
+    fn check(&self) -> Result<(), String> {
+        if self.types.is_empty() || self.selected >= self.types.len() {
+            return Err("the Save dialog needs file types and a selected type among them".into());
+        }
+        let nul = |text: &str| text.contains('\0');
+        if nul(self.title)
+            || nul(self.name)
+            || self.input.is_some_and(nul)
+            || self
+                .directory
+                .is_some_and(|directory| nul(&directory.to_string_lossy()))
+            || self.types.iter().any(|(name, _)| nul(name))
+        {
+            return Err("the Save dialog text contains a null character".into());
+        }
+        if self.types.iter().any(|(_, extension)| {
+            extension.is_empty()
+                || extension.starts_with('.')
+                || extension
+                    .chars()
+                    .any(|c| matches!(c, '\0' | '*' | '?' | ';' | '/' | '\\'))
+        }) {
+            return Err("a Save dialog file type has an invalid suffix".into());
+        }
+        Ok(())
+    }
+}
+
+/// Show the common item Save dialog modal to `owner` and wait for the
+/// answer. The "Save as type" list offers `dialog.types`; when the user
+/// picks another type, the name's suffix follows it, as in Windows' own
+/// applications. Blocks the calling thread in the dialog's modal loop, so
+/// run it off the event loop, as [`show_alert`]. Returns the chosen path
+/// and the index of the chosen type, or `None` when the user canceled.
+pub fn save_file(
+    owner: Option<OwnerWindow>,
+    dialog: &SaveDialog<'_>,
+) -> Result<Option<(std::path::PathBuf, usize)>, String> {
+    dialog.check()?;
+    #[cfg(windows)]
+    {
+        windows::save_file(owner, dialog)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = owner;
+        Err("the Windows save dialog is unavailable".into())
+    }
+}
+
 /// Show Windows' "How do you want to open this file?" chooser for `file`,
 /// as Explorer's Choose another app does, and open the file with the
 /// application picked there. False means the user canceled. Blocks until
@@ -277,11 +353,30 @@ pub fn positions(items: &[MenuItem], first: usize) -> Vec<usize> {
 
 /// The menu text for each item of one menu level, with an `&` before its
 /// access key, as Windows menus give every item one. Standard keys are
-/// placed first; any other item gets the first letter of its title that no
-/// item at its level uses. A literal `&` is doubled.
+/// placed first; any other item gets a letter of its title that no item at
+/// its level uses. The first letter of a word is preferred, so that a title
+/// in sentence case, such as "Search archive", marks the start of a word.
+/// A literal `&` is doubled.
 pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
     fn fold(letter: char) -> char {
         letter.to_lowercase().next().unwrap_or(letter)
+    }
+    /// The first letter `wanted` accepts, at the start of a word if one is.
+    fn find(title: &str, wanted: impl Fn(char) -> bool) -> Option<(usize, char)> {
+        let mut previous = None;
+        let letters: Vec<_> = title
+            .char_indices()
+            .map(|(at, letter)| {
+                let initial = previous.is_none_or(char::is_whitespace);
+                previous = Some(letter);
+                (at, letter, initial)
+            })
+            .collect();
+        letters
+            .iter()
+            .find(|(_, letter, initial)| *initial && wanted(*letter))
+            .or_else(|| letters.iter().find(|(_, letter, _)| wanted(*letter)))
+            .map(|(at, letter, _)| (*at, *letter))
     }
     let mut keys: Vec<Option<usize>> = vec![None; items.len()];
     let mut used: Vec<char> = Vec::new();
@@ -289,9 +384,7 @@ pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
         if let (Some(title), Some(key)) = (item.title(), item.access_key()) {
             let key = fold(key);
             if !used.contains(&key)
-                && let Some((at, _)) = title
-                    .char_indices()
-                    .find(|(_, letter)| fold(*letter) == key)
+                && let Some((at, _)) = find(title, |letter| fold(letter) == key)
             {
                 *slot = Some(at);
                 used.push(key);
@@ -305,10 +398,9 @@ pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
         if slot.is_some() {
             continue;
         }
-        if let Some((at, letter)) = title
-            .char_indices()
-            .find(|(_, letter)| letter.is_alphanumeric() && !used.contains(&fold(*letter)))
-        {
+        if let Some((at, letter)) = find(title, |letter| {
+            letter.is_alphanumeric() && !used.contains(&fold(letter))
+        }) {
             *slot = Some(at);
             used.push(fold(letter));
         }
@@ -833,6 +925,36 @@ mod tests {
     }
 
     #[test]
+    fn access_keys_in_sentence_case_prefer_the_start_of_a_word() {
+        // Windows writes menus in sentence case (#502): a free letter that
+        // starts a word comes before one inside a word.
+        let texts = menu_texts(&[
+            keyed("Select all", Some('a')),
+            item("Search archive"),
+            item("Open folder"),
+            item("Open preview window"),
+            keyed("Copy path", Some('p')),
+        ]);
+        let texts: Vec<_> = texts.into_iter().flatten().collect();
+        assert_eq!(
+            texts,
+            [
+                "Select &all",
+                "&Search archive",
+                "&Open folder",
+                // P is Copy path's; W starts a word.
+                "Open preview &window",
+                "Copy &path",
+            ]
+        );
+        let texts = menu_texts(&[item("Select all"), item("Search archive")]);
+        assert_eq!(
+            texts,
+            [Some("&Select all".into()), Some("Search &archive".into())]
+        );
+    }
+
+    #[test]
     fn an_alert_without_a_valid_default_button_is_refused_before_win32() {
         let mut alert = Alert {
             caption: "report.zip - ArcForge".into(),
@@ -861,5 +983,55 @@ mod tests {
             show_alert(&alert, None, None),
             Answer::Unavailable(_)
         ));
+    }
+
+    #[test]
+    fn a_save_dialog_without_valid_types_is_refused_before_win32() {
+        let types = [
+            ("ZIP archive (*.zip)", "zip"),
+            ("TAR archive (*.tar.gz)", "tar.gz"),
+        ];
+        let dialog = SaveDialog {
+            title: "Create Archive",
+            directory: None,
+            name: "Untitled.zip",
+            types: &types,
+            selected: 0,
+            input: None,
+        };
+        assert_eq!(dialog.check(), Ok(()));
+        assert!(
+            SaveDialog {
+                selected: 2,
+                ..dialog
+            }
+            .check()
+            .is_err()
+        );
+        assert!(
+            SaveDialog {
+                types: &[],
+                ..dialog
+            }
+            .check()
+            .is_err()
+        );
+        assert!(
+            SaveDialog {
+                name: "a\0.zip",
+                ..dialog
+            }
+            .check()
+            .is_err()
+        );
+        for suffix in ["", ".zip", "zip;*.exe", "*", "a/b", "a\\b", "z?p", "z\0"] {
+            let types = [("Archive", suffix)];
+            let dialog = SaveDialog {
+                types: &types,
+                ..dialog
+            };
+            assert!(dialog.check().is_err(), "{suffix:?} was accepted");
+            assert!(save_file(None, &dialog).is_err());
+        }
     }
 }
