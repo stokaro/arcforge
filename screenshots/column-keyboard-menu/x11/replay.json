@@ -35,16 +35,23 @@
   },
   "candidate": [
     {
-      "app_zoom": 2.4,
+      "source": "00cd12cec76b4c6a92cd3b0291028a50765ed47b",
       "appearance": "light",
-      "archive_columns": 8239,
-      "archive_unchanged": true,
+      "expected": "column-menu",
       "client_points": [
         900,
         660
       ],
-      "expected": "column-menu",
+      "app_zoom": 2.4,
+      "passed": true,
       "fixture_sha256": "e2fc7de0e90236e8df0eb6d2570c7205826c775ec815b3fef0695388485a2bbf",
+      "window_geometry": [
+        "X=351",
+        "Y=197",
+        "WIDTH=900",
+        "HEIGHT=660",
+        "SCREEN=0"
+      ],
       "header_before": [
         126,
         270,
@@ -52,35 +59,35 @@
         64
       ],
       "header_role": "column header",
-      "method_enabled": true,
-      "observed": "column-menu",
-      "passed": true,
       "row_click": [
         246,
         369
       ],
-      "selection_retained": true,
-      "source": "312ab331191bcf4e6b8969b355ffc8fa5046854a",
       "tabs_to_header": 26,
-      "window_geometry": [
-        "X=351",
-        "Y=197",
-        "WIDTH=900",
-        "HEIGHT=660",
-        "SCREEN=0"
-      ]
+      "observed": "column-menu",
+      "archive_columns": 8239,
+      "method_enabled": true,
+      "selection_retained": true,
+      "archive_unchanged": true
     },
     {
-      "app_zoom": 2.4,
+      "source": "00cd12cec76b4c6a92cd3b0291028a50765ed47b",
       "appearance": "dark",
-      "archive_columns": 8239,
-      "archive_unchanged": true,
+      "expected": "column-menu",
       "client_points": [
         900,
         660
       ],
-      "expected": "column-menu",
+      "app_zoom": 2.4,
+      "passed": true,
       "fixture_sha256": "e2fc7de0e90236e8df0eb6d2570c7205826c775ec815b3fef0695388485a2bbf",
+      "window_geometry": [
+        "X=351",
+        "Y=197",
+        "WIDTH=900",
+        "HEIGHT=660",
+        "SCREEN=0"
+      ],
       "header_before": [
         126,
         270,
@@ -88,23 +95,16 @@
         64
       ],
       "header_role": "column header",
-      "method_enabled": true,
-      "observed": "column-menu",
-      "passed": true,
       "row_click": [
         246,
         369
       ],
-      "selection_retained": true,
-      "source": "312ab331191bcf4e6b8969b355ffc8fa5046854a",
       "tabs_to_header": 26,
-      "window_geometry": [
-        "X=351",
-        "Y=197",
-        "WIDTH=900",
-        "HEIGHT=660",
-        "SCREEN=0"
-      ]
+      "observed": "column-menu",
+      "archive_columns": 8239,
+      "method_enabled": true,
+      "selection_retained": true,
+      "archive_unchanged": true
     }
   ]
 }

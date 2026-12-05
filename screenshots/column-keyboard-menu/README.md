@@ -6,29 +6,49 @@ After reopening the menu, **Up** reveals the last item, **Method**. **Enter**
 enables it and returns focus to Name with the file still selected. A pointer
 resting over the popup leaves its keyboard highlight in place.
 
-| Openbox X11 scene | Original frame |
-| --- | --- |
-| Before the change, Shift+F10 on Name opens the file's menu | [Light](x11/light/01-before-row-menu.png) |
-| Keyboard focus on Name with the file still selected | [Light](x11/light/02-focused-heading.png) |
-| Up reveals Method in the compact column menu | [Light](x11/light/03-last-column-option.png) · [Dark](x11/dark/03-last-column-option.png) |
+| Scene | Openbox X11 | GNOME Wayland | Windows 11 |
+| --- | --- | --- | --- |
+| Before the change, Shift+F10 on Name opens the file's menu | [Light](x11/light/01-before-row-menu.png) | | |
+| Keyboard focus on Name with the file still selected | [Light](x11/light/02-focused-heading.png) | [Light](gnome/light/01-focused-header.png) | [Light](windows/light/01-column-heading.png) |
+| Up reveals Method in the compact column menu | [Light](x11/light/03-last-column-option.png) · [Dark](x11/dark/03-last-column-option.png) | [Light](gnome/light/03-last-column-option.png) · [Dark](gnome/dark/03-last-column-option.png) | [Light](windows/light/04-method-highlight.png) · [Dark](windows/dark/04-method-highlight.png) |
 
 ## Source and environment
 
-Debian 12 x64 ran Openbox 3.6.1 and AT-SPI 2.46 inside an isolated Xvfb
-21.1.7 display at 96 DPI. The original 1600 × 1000 PNGs include the Openbox
-window frame and desktop. The 900 × 660 ArcForge client used a fresh profile
-with both panes open and fourteen Ctrl+= inputs to reach 2.4× app zoom.
+Both Linux replays built executable source
+`00cd12cec76b4c6a92cd3b0291028a50765ed47b` with
+`cargo build --locked -p arcforge`. The 900 × 660 ArcForge client used a
+fresh profile with both panes open and fourteen Ctrl+= inputs to reach
+2.4× app zoom. The original 1600 × 1000 PNGs include the window frame and
+desktop. The open menu covers part of the command strip at this zoom.
 
-The baseline was the clean Linux package of `0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4`.
-The candidate was built with `cargo build --locked -p arcforge` from executable
-source `312ab331191bcf4e6b8969b355ffc8fa5046854a`. Its binary SHA-256 was
-`6f14ba875e91ef064d2a9e64685f4a57ebef28fd8a682e1a7b77a0045570cd0f`.
-AT-SPI identified the heading after 26 Tab inputs and the selected file stayed
-selected in all three scenes. Both candidate themes enabled only Method and
-left the ZIP bytes unchanged. The open menu covers part of the command strip
-at this app zoom. The Win32 desktop replay and a Wayland replay are tracked
-separately. This shortcut uses the existing Windows and Linux context-menu keys.
+**Openbox X11.** Debian 12 x64 ran Openbox 3.6.1 and AT-SPI 2.46 inside
+Xvfb 21.1.7 at 96 DPI. AT-SPI identified the heading after 26 Tab inputs
+with Guide.txt selected. Both themes enabled only Method and left the ZIP
+unchanged. The executable SHA-256 was
+`0f9b3e53308429ad05c0c2edb9c41efd84d0fe4449eb052432069ee53c1cadf6`.
+The baseline used the clean Linux package of
+`0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4`.
 [Measured replay](x11/replay.json) · [Baseline build](https://github.com/stokaro/arcforge/actions/runs/47454346159)
+
+**GNOME Wayland.** Ubuntu 24.04.5 ARM64 ran GNOME Shell 46.0 and Mutter
+46.2 in a nested 1440 × 900 Wayland output at 1×. The unedited desktop
+frames include the outer Xvfb border. AT-SPI identified the heading after
+27 Tab inputs. Shift+F10 and Menu opened the expected settings. Escape and
+the column choice both returned focus to Name. Up and Enter enabled only
+Method and kept Guide.txt selected in both themes. The archive was unchanged.
+At 2.4× the Inspector can break the Archive info heading inside the word.
+[Measured replay](gnome/replay.json) · [Native run](https://github.com/stokaro/arcforge/actions/runs/47482029503)
+
+**Windows 11.** ARM64 build 26200 used 125% system scaling (120 DPI) and
+2.4× app zoom on an isolated 1024 × 768 desktop. The 984 × 736 full-window
+PNG includes the integrated title bar and caption buttons. The menu PNGs
+show the owned Win32 popup captured directly from the desktop. UI Automation
+found Name after 27 Tab inputs and confirmed focus return after Escape and
+Enter. Win32 reported Method highlighted after Up, and selecting it changed
+only that column in both themes. The archive remained unchanged and system
+scale returned to 100%. The Inspector can also split the Archive info
+heading at this combination of scales.
+[Measured replay](windows/replay.json) · [Native run](https://github.com/stokaro/arcforge/actions/runs/47482632486)
 
 ## Reproduce
 
