@@ -328,6 +328,25 @@ const COMMENT_EVIDENCE: Evidence = Evidence {
     revision: "2f967244b1e5a93b6338f4ee24fadc59ec48d991",
 };
 
+/// The split ZIP regressions (#491), run on the targets named.
+const SPLIT_ZIP_EVIDENCE: Evidence = Evidence {
+    fixtures: &["tests/fixtures/split-zip-sets.hex"],
+    tests: &[
+        "crates/core/src/archive/provider_tests/split_zip.rs::info_zip_and_zip4j_sets_open_from_any_file_and_list_what_7_zip_lists",
+        "crates/core/src/archive/provider_tests/split_zip.rs::preview_test_and_extract_read_entries_across_the_files_of_a_set",
+        "crates/core/src/archive/provider_tests/split_zip.rs::the_open_charges_every_file_of_the_set_to_its_budget",
+        "crates/core/src/archive/provider_tests/split_zip.rs::a_missing_file_is_named_and_a_chosen_one_takes_its_place",
+        "crates/core/src/archive/provider_tests/split_zip.rs::a_wrong_file_chosen_for_a_part_is_refused_as_the_choice",
+        "crates/core/src/archive/provider_tests/split_zip.rs::swapped_repeated_and_cut_files_are_named",
+        "crates/core/src/archive/provider_tests/split_zip.rs::a_file_replaced_during_the_open_or_a_read_fails_with_source_changed",
+        "crates/core/src/archive/source/split_zip.rs::disks_near_two_to_the_64_bytes_map_or_are_refused",
+        "apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_lists_tests_and_extracts_from_any_of_its_files",
+        "apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_names_a_missing_given_or_swapped_file",
+    ],
+    targets: &["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"],
+    revision: "7f56eccd623e365b6a643543d94ab18f391832df",
+};
+
 /// What the ZIP provider reads of a split ZIP (#491).
 const ZIP_VOLUMES: &str = "A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced during the open or a later read fails as a changed file. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).";
 
@@ -471,7 +490,13 @@ const ZIP_FEATURES: &[FeatureRecord] = &[
         &[],
         "ZIP compresses every entry on its own.",
     ),
-    feature(F::Volumes, S::Partial, &[], ZIP_VOLUMES),
+    FeatureRecord {
+        feature: F::Volumes,
+        status: S::Verified,
+        evidence: Some(&SPLIT_ZIP_EVIDENCE),
+        pending: &[],
+        note: ZIP_VOLUMES,
+    },
     FeatureRecord {
         feature: F::Comments,
         status: S::Verified,
