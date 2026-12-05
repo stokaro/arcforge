@@ -19,7 +19,7 @@ The expected files are documented under [Native GUI capture](../../docs/native-c
 
 The hosted replay ran on macOS 26.7.2 (25G332) with the pinned Rust 1.100.1
 toolchain. The build used clean source
-\`e1cc5096ab4557ae5ce87fa7b75706ad6e6e088d\`, light appearance, 1× app zoom,
+`e1cc5096ab4557ae5ce87fa7b75706ad6e6e088d`, light appearance, 1× app zoom,
 and 1× display scale. The originals match the hashes in the
 [capture manifest](https://github.com/stokaro/arcforge/actions/runs/47556961846/artifacts/15948890211).
 
