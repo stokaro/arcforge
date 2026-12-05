@@ -17,7 +17,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact Inspector property labels](compact-inspector-property-labels/README.md) | Whole-word macOS captions and compact overview checks on Windows, GNOME, and Plasma |
 | [Inspector file checksums](inspector-checksums/README.md) | AppKit and Win32 checksum menus, on-demand SHA-256, and system clipboard readback on macOS, Windows Server, and Openbox X11 |
 | [Files search keyboard focus](files-search/README.md) | Search in Files opens a hidden pane, takes keyboard input, and keeps the archive query |
-| [Keyboard focus between workspace panes](workspace-pane-focus/README.md) | Forward and reverse focus, Files typing, and return to archive navigation on macOS, Windows, and GNOME Wayland |
+| [Keyboard focus between workspace panes](workspace-pane-focus/README.md) | Forward and reverse focus, Files typing, and return to archive navigation on macOS, Windows, GNOME Wayland, and Plasma Wayland |
 | [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Windows and Plasma Wayland |
 | [Archive path bar](archive-path-bar/README.md) | The selected path below the contents and one-click navigation to its ancestors |
 | [Archive open scroll position](archive-open-scroll/README.md) | Escape or Cancel retain scroll on Linux X11, Windows x64, and macOS ARM64. A replacement archive returns to the first row |

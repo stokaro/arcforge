@@ -24,6 +24,7 @@ All frames show light appearance at 100% app zoom and include window controls.
 | macOS 26.7.2 ARM64 (25G332), 900 × 660 px at 1× | [01](macos-26-arm64/01-inspector.png) | [02](macos-26-arm64/02-files.png) | [03](macos-26-arm64/03-archive.png) |
 | Windows Server 2025 x64 (26100), 902 × 601 px at 96 DPI | [01](windows-server-2025-x64/01-inspector.png) | [02](windows-server-2025-x64/02-files.png) | [03](windows-server-2025-x64/03-archive.png) |
 | Ubuntu 24.04.5 ARM64, GNOME Shell 46.0 and Mutter 46.2, 1× | [01](gnome-wayland-arm64/01-inspector.png) | [02](gnome-wayland-arm64/02-files.png) | [03](gnome-wayland-arm64/03-archive.png) |
+| Ubuntu 26.04.1 x64, Plasma and KWin 6.6.7 Wayland, Breeze Light at 1× | [01](plasma-wayland-x64/01-inspector.png) | [02](plasma-wayland-x64/02-files.png) | [03](plasma-wayland-x64/03-archive.png) |
 
 The macOS replay sends Quartz input and verifies the AppKit focused element
 and field value through Accessibility. Opening Inspector, typing in Files,
@@ -41,6 +42,15 @@ verifies accessibility focus in the Wayland client through AT-SPI. The
 composed frames show the 1440 × 900 Wayland desktop inside a 1600 × 1000
 test display. [GNOME result](gnome-wayland-arm64/replay.json)
 
+The Plasma replay uses XTEST keycodes through nested KWin, with the full
+Plasma Shell running. The compositor trace confirms delivery of F6 and
+Shift+F6 to the focused Wayland surface. AT-SPI confirms the focused
+controls, the selected first row, and Files focus after menu activation.
+The source ZIP stayed byte-identical. The 1440 × 900 Wayland desktop is
+visible inside the 1600 × 1000 capture.
+[Plasma result](plasma-wayland-x64/replay.json) ·
+[Plasma native replay](https://github.com/stokaro/arcforge/actions/runs/47546787905)
+
 Opening View exposed both commands and their shortcuts. Activating
 **Focus Previous Pane** from the archive put focus back in Files with the
 same query. The macOS View frame includes the system menu bar and the top
@@ -49,7 +59,8 @@ popup. The Windows replay clicked the item at the screen coordinates
 reported by UI Automation.
 [AppKit menu](macos-26-arm64/04-view-menu.png) ·
 [Windows View menu](windows-server-2025-x64/04-view-menu.png) ·
-[GNOME View menu](gnome-wayland-arm64/04-view-menu.png)
+[GNOME View menu](gnome-wayland-arm64/04-view-menu.png) ·
+[Plasma View menu](plasma-wayland-x64/04-view-menu.png)
 
 [View activation on macOS](https://github.com/stokaro/arcforge/actions/runs/47545176650/job/145752114208) ·
 [View activation on Windows](https://github.com/stokaro/arcforge/actions/runs/47545959894) ·
