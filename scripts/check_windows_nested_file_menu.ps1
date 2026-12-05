@@ -395,12 +395,22 @@ function Wait-Dialog([string]$Title, [string]$Action) {
     }
 }
 
-function Read-Filename([IntPtr]$Dialog) {
-    [ArchiveMenuDesktop]::Key($Dialog, 0x4e, 0x12)
-    [ArchiveMenuDesktop]::Key($Dialog, 0x41, 0x11)
-    Set-Clipboard -Value 'ArcForge synthetic filename control'
-    [ArchiveMenuDesktop]::Key($Dialog, 0x43, 0x11)
-    Get-Clipboard -Raw
+function Read-Filename([IntPtr]$Dialog, [string[]]$Names) {
+    Wait-For 'suggested Save filename in UI Automation' {
+        foreach ($name in $Names) {
+            if (Find-Control $Dialog $name) { return $name }
+        }
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($Dialog)
+        $condition = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::Edit)
+        foreach ($edit in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
+            $pattern = $null
+            if ($edit.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+                if ($pattern.Current.Value -cin $Names) { return $pattern.Current.Value }
+            }
+        }
+    }
 }
 
 function Open-FileMenu {
@@ -451,10 +461,7 @@ function Verify-ListingCase([string]$Scope, [string]$Format, [int]$Records, [str
     [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
     $report.stage = "$Scope $Format native Save"
     $dialog = Wait-Dialog "$scopeLabel ($Format)" 'Save'
-    $suggestion = Read-Filename $dialog
-    if ($suggestion -cnotin @($stem, "$stem.$extension")) {
-        throw "Unexpected filename '$suggestion' for $Scope $Format."
-    }
+    $suggestion = Read-Filename $dialog @($stem, "$stem.$extension")
     if ($Scene) {
         [ArchiveMenuDesktop]::Capture($dialog, (Join-Path $Output "$Scene-picker.png"))
         [ArchiveMenuDesktop]::Key($dialog, 0x1b, 0)
@@ -463,7 +470,7 @@ function Verify-ListingCase([string]$Scope, [string]$Format, [int]$Records, [str
         $null = Find-Format $Scope $Format
         [ArchiveMenuDesktop]::ClickHighlightedPopupItem($workspace, $process.Id, $Format)
         $dialog = Wait-Dialog "$scopeLabel ($Format)" 'Save'
-        if ((Read-Filename $dialog) -cne $suggestion) { throw 'Retry changed the suggested filename.' }
+        $null = Read-Filename $dialog @($suggestion)
     }
     [ArchiveMenuDesktop]::Key($dialog, 0x0d, 0)
     $report.stage = "$Scope $Format completed"
