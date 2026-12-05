@@ -255,10 +255,11 @@ copy before it takes the old name. Keep newer compares modification times and
 skips when the archive time zone is unknown. Failure retains created files and
 reports the incomplete entry. Delete uses exact entry IDs, including for directory records,
 and checks each retained payload before publishing the new archive. delete, rename,
-move and comment also save RAR 1.5 to 5 archives that are not encrypted, locked or
-split into volumes: the whole archive is written again, each retained file packed again
-at its level, and the result is decoded and compared with the source before it is
-published. The other edit commands are for ZIP only.
+move and comment also save RAR 1.5 to 5 archives that are not locked or split into
+volumes: the whole archive is written again, and the result is read back and compared
+with the source before it is published. An encrypted one is saved with the password
+from --ask-password or --password-stdin, which must open every file it keeps, and
+stays encrypted. The other edit commands are for ZIP only.
 Test reads every selected entry to its end and checks its size and CRC32; it goes on
 past damaged entries. hash digests uncompressed file contents, not the ZIP file; use
 sha256sum on the ZIP itself for that. A digest identifies bytes, not who made them.
