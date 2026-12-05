@@ -289,7 +289,9 @@ function Click-Center([IntPtr]$Owner, $Element) {
 }
 
 function Open-UpdateCommand([string]$Label, [string]$Title, [string]$Button, [string]$Name) {
-    Invoke-MenuCommand $workspace $process.Id 0x46 'Update from disk' ''
+    [PreviewDesktop]::Key($workspace, 0x46, 0x12)
+    # The Win32 parent popup uses the underlined U for Update from disk.
+    [PreviewDesktop]::Key($workspace, 0x55, 0)
     $item = Wait-For "the enabled $Label submenu command" { Find-MenuItem $process.Id $Label }
     [PreviewDesktop]::Capture($workspace, (Join-Path $Output "$Name.png"))
     Click-Center $workspace $item
