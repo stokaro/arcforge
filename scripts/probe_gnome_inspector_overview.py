@@ -78,19 +78,33 @@ def snapshot(path):
     shell('import', '-window', 'root', str(path))
 
 
-def reveal_property(root, name, maximum_y):
-    # The 900 × 660 ArcForge client is centered in this 1440 × 900
-    # nested GNOME output. Scroll inside the right pane.
-    xdotool('mousemove', '1080', '620')
-    for _ in range(10):
-        node = find(root, name)
-        if node:
-            bounds = window_rect(node)
-            if 350 <= bounds[1] <= maximum_y:
-                return bounds
-        xdotool('click', '5')
-        time.sleep(0.20)
-    raise AssertionError(f'Could not reveal {name!r} in the Inspector viewport')
+def capture_scrolled_properties(root, output):
+    # The 900 × 660 client is centered in this 1440 × 900 nested
+    # output. Mutter forwards the thumb drag to the Wayland client.
+    xdotool('mousemove', '1166', '504')
+    time.sleep(0.20)
+    xdotool('mousedown', '1')
+    observed = {}
+    y = 504
+    try:
+        for name, file_name in [('Entries', '02-compact-overview.png'),
+                                ('Compressed', '03-compact-compressed.png')]:
+            while y < 686:
+                node = find(root, name)
+                if node:
+                    bounds = window_rect(node)
+                    if 355 <= bounds[1] <= 481:
+                        observed[name] = bounds
+                        snapshot(output / file_name)
+                        break
+                y += 3
+                xdotool('mousemove', '1166', str(y))
+                time.sleep(0.12)
+            else:
+                raise AssertionError(f'Could not drag {name!r} into the Inspector viewport')
+    finally:
+        xdotool('mouseup', '1')
+    return observed
 
 
 def digest(path):
@@ -143,10 +157,7 @@ def main():
             report['table_header'] = window_rect(heading)
             report['compact_overview_bounds'] = window_rect(wait('compact archive overview', overview))
             report['stacked_entries_row'] = wait('Entries above the count', lambda: inspector_row(root, True))
-            report['revealed_entries_label'] = reveal_property(root, 'Entries', 490)
-            snapshot(args.output / '02-compact-overview.png')
-            report['revealed_compressed_label'] = reveal_property(root, 'Compressed', 490)
-            snapshot(args.output / '03-compact-compressed.png')
+            report['revealed_properties'] = capture_scrolled_properties(root, args.output)
             xdotool('mousemove', '1280', '510')
             xdotool('key', '--clearmodifiers', '--repeat', '14', '--delay', '100', 'ctrl+minus')
             wait('normal table heading', lambda: next((node for node in walk(root) if node.name == 'Name' and 0 < window_rect(node)[3] < 32), None))
