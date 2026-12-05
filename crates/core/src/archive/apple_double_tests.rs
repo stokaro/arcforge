@@ -118,6 +118,26 @@ fn malformed_members_say_what_is_wrong() {
     assert!(parse(&invalid).unwrap_err().contains("not UTF-8"));
 }
 
+/// The cases the portable cleanup keeps because they may hold a user's
+/// data are not metadata to extraction either (#494 review): a data fork,
+/// a record of unknown kind, records that overlap, bytes after or between
+/// the records, and bytes in the Finder info record that no attribute
+/// accounts for.
+#[test]
+fn members_that_hold_more_than_metadata_are_refused() {
+    for (data, expected) in more_than_metadata() {
+        let error = parse(&data).expect_err(expected);
+        assert!(error.contains(expected), "{error:?} for {expected:?}");
+    }
+    // The cleanup keeps each of them too, except bytes hidden inside the
+    // Finder info record, whose content it does not read.
+    let kept = more_than_metadata()
+        .into_iter()
+        .filter(|(data, _)| metadata_only_records(data).is_none())
+        .count();
+    assert_eq!(kept, more_than_metadata().len() - 1);
+}
+
 /// A small deterministic generator, so the cases are the same on every run.
 struct Rng(u64);
 
@@ -172,8 +192,15 @@ fn damaged_and_random_members_never_panic() {
         if rng.next().is_multiple_of(4) {
             data.truncate((rng.next() as usize) % (data.len() + 1));
         }
-        let _ = parse(&data);
-        let _ = metadata_only_records(&data);
+        if rng.next().is_multiple_of(4) {
+            let byte = rng.next() as u8;
+            data.extend(std::iter::repeat_n(byte, (rng.next() % 64) as usize));
+        }
+        // What extraction applies, the portable cleanup also counts as
+        // metadata only.
+        if parse(&data).is_ok() {
+            assert!(metadata_only_records(&data).is_some(), "round {round}");
+        }
     }
     // Pure noise behind a valid header, with counts and offsets at their
     // extremes.
