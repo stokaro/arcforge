@@ -1,0 +1,48 @@
+{
+  "status": "passed",
+  "source_commit": "d691e4201b51f6e87e67e63b63bcdb638887fec3",
+  "desktop": "Plasma Wayland",
+  "frames": [
+    "01-pinned.png",
+    "02-reordered.png",
+    "03-after-relaunch.png",
+    "04-unpinned.png"
+  ],
+  "order": [
+    [
+      "Atlas"
+    ],
+    [
+      "Atlas",
+      "Birch"
+    ],
+    [
+      "Atlas",
+      "Birch"
+    ],
+    [
+      "Birch",
+      "Atlas"
+    ],
+    [
+      "Atlas",
+      "Birch"
+    ],
+    [
+      "Birch",
+      "Atlas"
+    ],
+    [
+      "Birch",
+      "Atlas"
+    ],
+    [
+      "Atlas"
+    ],
+    [
+      "Atlas"
+    ]
+  ],
+  "last_stage": "visible Birch",
+  "fixture_preserved": true
+}

@@ -16,6 +16,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact Inspector properties](compact-inspector-properties/README.md) | Stacked property labels at 2.4× app zoom, scroll access, and restoration of the ordinary layout |
 | [Compact Inspector property labels](compact-inspector-property-labels/README.md) | Whole-word macOS captions and compact overview checks on Windows, GNOME, and Plasma |
 | [Inspector file checksums](inspector-checksums/README.md) | AppKit and Win32 checksum menus, on-demand SHA-256, and system clipboard readback on macOS, Windows Server, and Openbox X11 |
+| [Pinned folders in Files](files-pinned-locations/README.md) | Pin, reorder in both directions, unpin, and restore the order after restart on Windows, GNOME Wayland, and Plasma Wayland |
 | [Files search keyboard focus](files-search/README.md) | Search in Files opens a hidden pane, takes keyboard input, and keeps the archive query |
 | [Keyboard focus between workspace panes](workspace-pane-focus/README.md) | Forward and reverse focus, Files typing, and return to archive navigation on macOS, Windows, GNOME Wayland, and Plasma Wayland |
 | [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Windows and Plasma Wayland |

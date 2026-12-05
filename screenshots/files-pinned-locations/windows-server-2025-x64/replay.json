@@ -1,0 +1,50 @@
+{
+  "status": "passed",
+  "source_commit": "d691e4201b51f6e87e67e63b63bcdb638887fec3",
+  "platform": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "order": [
+    [
+      "Atlas"
+    ],
+    [
+      "Atlas",
+      "Birch"
+    ],
+    [
+      "Atlas",
+      "Birch"
+    ],
+    [
+      "Birch",
+      "Atlas"
+    ],
+    [
+      "Atlas",
+      "Birch"
+    ],
+    [
+      "Birch",
+      "Atlas"
+    ],
+    [
+      "Birch",
+      "Atlas"
+    ],
+    [
+      "Atlas"
+    ],
+    [
+      "Atlas"
+    ]
+  ],
+  "frames": [
+    "pin-Atlas.png",
+    "pin-Birch.png",
+    "01-pinned.png",
+    "02-reordered.png",
+    "03-after-relaunch.png",
+    "04-unpinned.png"
+  ],
+  "fixture_preserved": true
+}
