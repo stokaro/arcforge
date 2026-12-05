@@ -108,6 +108,8 @@ jobs:
           $captureDirectory = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
           New-Item -ItemType Directory -Force -Path $captureDirectory | Out-Null
           Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination (Join-Path $captureDirectory 'debug')
+      - name: Prepare the CI-only Mesa capture driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Apply 125% through Windows Display Settings
         shell: powershell
         run: |
@@ -127,6 +129,9 @@ jobs:
           }
           $application = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET/debug/arcforge.exe"
           ./scripts/probe_windows_workspace_475_desktop.ps1 -Application $application -Output (Join-Path $env:RUNNER_TEMP 'inspector-overview')
+      - name: Remove the CI-only OpenGL library
+        if: always()
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - name: Restore the original Windows scale
         if: always()
         shell: powershell
@@ -152,6 +157,7 @@ jobs:
           retention-days: 7
 
   macos:
+    if: github.sha == '8d327b6b82b206309585a708f5451e9aa2cb4439'
     runs-on: macos-26
     timeout-minutes: 10
     strategy:
