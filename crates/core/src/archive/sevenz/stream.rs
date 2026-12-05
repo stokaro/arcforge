@@ -712,7 +712,7 @@ impl EntryStream for Entries<'_> {
 
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
         Ok(DownloadMark::read(
-            &self.input.reader.borrow().file,
+            self.input.reader.borrow().one_file()?,
             &self.session.path,
         )?)
     }

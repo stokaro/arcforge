@@ -222,7 +222,7 @@ fn open_source(
         total,
     ));
     let binding = stage.map_or(Binding::Archive(&path), Binding::Stage);
-    if SourceStamp::read(&reader.file)? != stamp || !binding.matches(&identity) {
+    if SourceStamp::read(reader.one_file()?)? != stamp || !binding.matches(&identity) {
         return Err(ArchiveError::SourceChanged);
     }
     let compressed_size = blocks.iter().map(|block| block.packed_size).sum();
@@ -870,11 +870,11 @@ impl Session {
         let unchanged = |file: &File| -> Result<bool, ArchiveError> {
             Ok(SourceStamp::read(file)? == self.stamp && binding.matches(&self.identity))
         };
-        if !unchanged(&reader.file)? {
+        if !unchanged(reader.one_file()?)? {
             return Err(ArchiveError::SourceChanged);
         }
         match read_header(reader, &self.limits) {
-            Ok((_, header)) if header == self.metadata && unchanged(&reader.file)? => Ok(()),
+            Ok((_, header)) if header == self.metadata && unchanged(reader.one_file()?)? => Ok(()),
             Err(
                 error @ (ArchiveError::Cancelled
                 | ArchiveError::LimitExceeded(_)

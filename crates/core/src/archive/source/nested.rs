@@ -21,7 +21,7 @@ use super::super::registry::{
 };
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, EntryId,
-    EntryKind, FilenamePolicy, OpenProgressSink,
+    EntryKind, FilenamePolicy, OpenProgressSink, UnsupportedLayout,
 };
 use super::detect::{Confidence, Route};
 use super::{
@@ -196,7 +196,8 @@ pub(in crate::archive) fn open_host(
     Ok(snapshot.with_opened_read(read))
 }
 
-/// Open the selected file itself, through detection.
+/// Open the selected file itself, through detection. A file of a split
+/// ZIP opens the set it belongs to (#491).
 fn open_file(
     registry: &ProviderRegistry,
     path: &Path,
@@ -206,7 +207,48 @@ fn open_file(
     let path = host.path().to_owned();
     let name = file_name(&path);
     let source: Arc<dyn ReadSource> = Arc::new(host);
-    open_detected(registry, source, &name, &path, None, request)
+    // A split ZIP's `name.z02` may start with any bytes, even another
+    // format's signature: its name and the set's files beside it say what
+    // it is. A `name.zip` or a `name.z01` shows it in its own bytes.
+    let numbered = request.open_as.is_none()
+        && super::split_zip::SetName::parse(&path).is_some_and(|set| set.numbered())
+        && {
+            let folder = request
+                .sidecars
+                .cloned()
+                .unwrap_or_else(|| SidecarPolicy::siblings_of(&path));
+            super::layout::recognize(&source, &name, Some(&folder), request.budget)?
+                == Some(UnsupportedLayout::SplitZip)
+        };
+    let opened = if numbered {
+        Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip))
+    } else {
+        open_detected(registry, source, &name, &path, None, request)
+    };
+    match opened {
+        Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip)) => {
+            open_split_zip(registry, &path, request)
+        }
+        opened => opened,
+    }
+}
+
+/// Open the split ZIP the selected file belongs to, its files read where
+/// they are. A file that is not named as a split ZIP's file is refused as
+/// a layout ArcForge does not read, since its other files cannot be found.
+fn open_split_zip(
+    registry: &ProviderRegistry,
+    path: &Path,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let Some(set) =
+        super::split_zip::open_set(path, request.sidecars, request.limits, request.budget)?
+    else {
+        return Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip));
+    };
+    let name = set.name().to_owned();
+    let source: Arc<dyn ReadSource> = Arc::new(set);
+    open_detected(registry, source, &name, path, None, request)
 }
 
 /// The Open As choice that reads a split's parts joined (#84). The
@@ -599,6 +641,12 @@ fn open_interpretation(
                     held = host.slot;
                     open_window(provider, host.path, host.file, window, request)?
                 }
+                None if whole
+                    && provider.adapter.reads_sets()
+                    && source.in_place_set().is_some() =>
+                {
+                    open_set(provider, source, request)?
+                }
                 Some(host)
                     if host.window.start() == 0
                         && whole
@@ -701,6 +749,10 @@ fn open_interpretation(
             "This archive is inside “{}”. Saving changes back into the enclosing archive is not available yet.",
             parent_name(parent)
         )),
+        None if source.in_place_set().is_some() => Some(format!(
+            "This {} archive is split into {joined} volumes. ArcForge reads a split archive but does not change it; extract its files to work with them.",
+            chosen.label
+        )),
         None if !saveable => Some(format!(
             "This {} archive is part of a larger file, after {}. ArcForge opens it read-only, since saving it would leave out the rest of the file.",
             chosen.label,
@@ -730,7 +782,7 @@ fn open_interpretation(
         Some(parent) => chain_revision(parent, chosen, &opened.metadata_revision),
         None => opened.metadata_revision.clone(),
     };
-    let checks_origin = origin.is_some() || parent.is_some();
+    let checks_origin = origin.is_some() || parent.is_some() || source.in_place_set().is_some();
     let (path, file) = match &parent {
         Some(parent) => (
             parent.snapshot.path().to_owned(),
@@ -815,6 +867,40 @@ fn open_window(
         budget,
         &granted,
         window.len(),
+        Some(&meter),
+        attempt.as_ref().ok(),
+    )?;
+    attempt
+}
+
+/// Open a set of files read where they are, such as a split ZIP's, with a
+/// provider that reads sets, metering its reads.
+fn open_set(
+    provider: &RegisteredProvider,
+    source: &Arc<dyn ReadSource>,
+    request: &OpenRequest<'_>,
+) -> Result<OpenedArchive, ArchiveError> {
+    let budget = request.budget;
+    let selected = source
+        .in_place_set()
+        .ok_or_else(unrecognized)?
+        .selected_file()?;
+    let granted = budget.provider_limits(request.limits)?;
+    let meter = ReadMeter::default();
+    let attempt = provider.adapter.open_set(
+        ProviderSource::new(selected.path, selected.file),
+        Arc::clone(source),
+        &meter,
+        request.policy,
+        &granted,
+        budget.cancellation(),
+        request.password,
+        &request.progress,
+    );
+    charge_attempt(
+        budget,
+        &granted,
+        source.len(),
         Some(&meter),
         attempt.as_ref().ok(),
     )?;
