@@ -7548,21 +7548,17 @@ fn pane_commands_in_view_follow_pane_availability() {
             .collect()
     }
 
-    let titles = if cfg!(target_os = "windows") {
-        ["Focus previous pane", "Focus next pane"]
-    } else {
-        ["Focus Previous Pane", "Focus Next Pane"]
-    };
+    let titles = ["Focus Previous Pane", "Focus Next Pane"].map(crate::new_archive::platform_case);
     let mut workspace = ArchiveWorkspace::default();
     assert_eq!(
         focus_commands(&workspace),
-        titles.map(|title| (title.to_owned(), true))
+        titles.clone().map(|title| (title, true))
     );
     workspace.show_inspector = false;
     workspace.show_sidebar = false;
     assert_eq!(
         focus_commands(&workspace),
-        titles.map(|title| (title.to_owned(), false))
+        titles.map(|title| (title, false))
     );
 }
 
