@@ -669,7 +669,11 @@ impl ArchiveWorkspace {
     /// whose Save panel was cancelled. Called right after the native picker
     /// is polled, so a later Save from a menu is never taken as this one.
     pub(super) fn settle_transition_save(&mut self) {
+        // A save that asked for the archive's password starts once it has
+        // it.
         if self.saving.is_some()
+            || self.password_pending()
+            || self.resume_after_unlock.is_some()
             || self.native_picker_pending()
             || !self
                 .transition
