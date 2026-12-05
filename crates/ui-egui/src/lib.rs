@@ -7004,7 +7004,7 @@ impl ArchiveWorkspace {
                             ui.painter().rect_stroke(
                                 response.interact_rect,
                                 2.0,
-                                ui.visuals().selection.stroke,
+                                egui::Stroke::new(1.0, appearance::strong_color(ui)),
                                 egui::StrokeKind::Inside,
                             );
                         }
