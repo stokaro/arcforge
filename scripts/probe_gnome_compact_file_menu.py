@@ -14,9 +14,14 @@ from check_wayland_window_captions import capture, key, wait, window_state
 from check_x11_archive_open_scroll import xdotool
 
 
+MENU_SHORTCUTS = {"New archive…": "Ctrl+N", "Settings…": "Ctrl+,", "Undo": "Ctrl+Z"}
+
+
 def visible(root, name):
+    shortcut = MENU_SHORTCUTS.get(name)
+    labels = {name, f"{name} {shortcut}"} if shortcut else {name}
     for node in walk(root):
-        if node.name != name or not node.getState().contains(pyatspi.STATE_SHOWING):
+        if node.name not in labels or not node.getState().contains(pyatspi.STATE_SHOWING):
             continue
         rect = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
         if 0 <= rect.x < rect.x + rect.width <= 900 and 0 <= rect.y < rect.y + rect.height <= 660:
@@ -43,7 +48,7 @@ def replay(app, archive, output, appearance, report):
     environment = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
     environment.pop("DISPLAY")
     trace = output / "wayland-client.log"
-    title = archive.name if archive else "ArcForge"
+    title = f"{archive.name} — ArcForge" if archive else "ArcForge"
     desktop = pyatspi.Registry.getDesktop(0)
     with trace.open("wb") as log:
         program = subprocess.Popen([app, archive] if archive else [app], env=environment,
@@ -51,7 +56,7 @@ def replay(app, archive, output, appearance, report):
         try:
             def window(expected):
                 return next((data for name, data in window_state(trace).items()
-                             if expected in name and data["keyboard_focus"]), None)
+                             if expected == name and data["keyboard_focus"]), None)
 
             wait("focused archive workspace", lambda: window(title))
             if archive:
@@ -92,6 +97,11 @@ def replay(app, archive, output, appearance, report):
             key("Escape")
             report["workspace_after"] = wait("focus restored after Settings", lambda: window(title))
             report["passed"] = True
+        except AssertionError:
+            report["visible_accessibility_names"] = sorted({node.name for node in walk(desktop)
+                if node.name and node.getState().contains(pyatspi.STATE_SHOWING)})
+            capture(output, "00-failure")
+            raise
         finally:
             if program.poll() is None:
                 program.terminate()
