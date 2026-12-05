@@ -109,7 +109,6 @@ function Confirm-Handoff([string]$Scene, [string]$Name, [string]$ExpectedText, [
         $case.copy_path_chars = $copy[0].FullName.Length
         $case.member_bytes_match = (Get-FileHash -LiteralPath $copy[0].FullName).Hash -eq
             [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($ExpectedText)))
-        $case.zone_matches = (Get-Content -LiteralPath $copy[0].FullName -Stream Zone.Identifier -Raw) -ceq $zone
     }
     $handoff = $submenu.notepad_handoff
     if (-not $handoff.pointer_click -or $handoff.process_id -le 0 -or $handoff.process_id -eq $appProcess.Id -or
@@ -121,6 +120,12 @@ function Confirm-Handoff([string]$Scene, [string]$Name, [string]$ExpectedText, [
         throw "The selected Notepad handler did not expose its document. ArcForge status: $errorLabel"
     }
     $case.editor_text_matches = (Normalize-Text $handoff.editor_text) -ceq (Normalize-Text $ExpectedText)
+    if ($copy.Count -eq 1) {
+        # The PowerShell FileSystem stream provider can fail on long paths.
+        # Read the NTFS stream through the filesystem's verbatim path instead.
+        $streamPath = '\\?\' + $copy[0].FullName + ':Zone.Identifier'
+        $case.zone_matches = [IO.File]::ReadAllText($streamPath, [Text.Encoding]::UTF8) -ceq $zone
+    }
     if ($copy.Count -ne 1 -or -not $case.member_bytes_match -or -not $case.zone_matches -or -not $case.editor_text_matches) {
         throw 'The Notepad document, temporary file, and download mark did not match the synthetic ZIP.'
     }
