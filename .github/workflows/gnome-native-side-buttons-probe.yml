@@ -1,4 +1,4 @@
-name: Replay GNOME Wayland history with native side button codes
+name: Replay GNOME Wayland mouse history on a native virtual display
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
             gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
             python3-gi python3-pyatspi at-spi2-core tesseract-ocr tesseract-ocr-eng fonts-cantarell \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev \
-            libegl1-mesa-dev
+            libegl1-mesa-dev pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-tools gstreamer1.0-plugins-good
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: product
@@ -49,6 +49,7 @@ jobs:
       - name: Replay both standard mouse button pairs through Mutter
         env:
           ARCFORGE_TEST_SESSION: nested-gnome-history
+          ARCFORGE_GNOME_NATIVE_DISPLAY: '1'
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -66,7 +67,7 @@ jobs:
             ${{ runner.temp }}/gnome-history/**/history.json
             ${{ runner.temp }}/gnome-history/**/Navigation.zip
             ${{ runner.temp }}/gnome-history/**/wayland-client.log
-            ${{ runner.temp }}/gnome-history/gnome-session.log
+            ${{ runner.temp }}/gnome-history/*.log
             ${{ runner.temp }}/gnome-history/mutter-remote-desktop.txt
             ${{ runner.temp }}/gnome-history/build-info.json
             ${{ runner.temp }}/gnome-history/versions.txt

@@ -22,12 +22,16 @@ parser.add_argument("output", type=Path)
 input_mode = parser.add_mutually_exclusive_group()
 input_mode.add_argument("--keys-only", action="store_true", help="Run the menu and keyboard scenes without X11 side buttons.")
 input_mode.add_argument("--mutter-side-buttons", action="store_true", help="Use Mutter's virtual pointer in the isolated GNOME test session.")
+input_mode.add_argument("--mutter-native-display", action="store_true", help="Use Mutter's virtual monitor and native input backend.")
 parser.add_argument("--appearance", choices=("light", "dark"), default="light")
 args = parser.parse_args()
-if os.environ.get("XDG_SESSION_TYPE") != "wayland" or not all(
-    os.environ.get(variable) for variable in ("DISPLAY", "WAYLAND_DISPLAY")
-):
-    parser.error("Use a disposable Wayland desktop nested in an outer X11 session.")
+uses_mutter = args.mutter_side_buttons or args.mutter_native_display
+if os.environ.get("XDG_SESSION_TYPE") != "wayland" or not os.environ.get("WAYLAND_DISPLAY"):
+    parser.error("Use a disposable Wayland desktop.")
+if not args.mutter_native_display and not os.environ.get("DISPLAY"):
+    parser.error("The nested replay also requires an outer X11 display.")
+if uses_mutter and os.environ.get("ARCFORGE_TEST_SESSION") != "nested-gnome-history":
+    parser.error("The virtual pointer requires the disposable GNOME history test session.")
 
 out = args.output.resolve()
 out.mkdir(parents=True, exist_ok=True)
@@ -42,9 +46,7 @@ settings.mkdir()
 
 fixture = out / "Navigation.zip"
 members = ("RootMarker.txt", "Alpha/AlphaMarker.txt", "Alpha/Beta/BetaMarker.txt")
-if args.mutter_side_buttons:
-    if os.environ.get("ARCFORGE_TEST_SESSION") != "nested-gnome-history":
-        parser.error("The virtual pointer requires the disposable GNOME history test session.")
+if uses_mutter:
     members += ("Alpha/Beta/Gamma/GammaMarker.txt",)
 with zipfile.ZipFile(fixture, "x") as archive:
     for name in members:
@@ -87,15 +89,25 @@ def wait(description, predicate):
 
 def snapshot(name):
     file = out / (name + ".png")
-    subprocess.run(["import", "-window", "root", str(file)], check=True, timeout=8)
+    if args.mutter_native_display:
+        pointer.capture(file)
+    else:
+        subprocess.run(["import", "-window", "root", str(file)], check=True, timeout=8)
     return file
 
 
 def keys(*names):
-    subprocess.run(["xdotool", "key", "--clearmodifiers", *names], check=True)
+    if args.mutter_native_display:
+        for name in names:
+            pointer.key(name)
+    else:
+        subprocess.run(["xdotool", "key", "--clearmodifiers", *names], check=True)
 
 
 def position(word, min_x=220, min_y=105, max_y=800):
+    # The pointer can cover the next folder name after a navigation step.
+    pointer.move((720, 675))
+
     def locate():
         image = snapshot("pointer-target")
         data = subprocess.check_output(
@@ -153,18 +165,84 @@ class Xtest:
 class MutterPointer:
     service = "org.gnome.Mutter.RemoteDesktop"
 
-    def __init__(self):
+    def __init__(self, native_display=False):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.session = self.call("/org/gnome/Mutter/RemoteDesktop", self.service, "CreateSession").unpack()[0]
         self.session_interface = f"{self.service}.Session"
-        self.call(self.session, self.session_interface, "Start")
+        self.pipewire_node = None
+        if native_display:
+            self.xkb = ctypes.CDLL("libxkbcommon.so.0")
+            self.xkb.xkb_keysym_from_name.argtypes = [ctypes.c_char_p, ctypes.c_int]
+            self.xkb.xkb_keysym_from_name.restype = ctypes.c_uint32
+            self.connect_capture()
+        else:
+            self.call(self.session, self.session_interface, "Start")
 
-    def call(self, path, interface, method, parameters=None):
-        return self.bus.call_sync(self.service, path, interface, method, parameters,
+    def call(self, path, interface, method, parameters=None, service=None):
+        return self.bus.call_sync(service or self.service, path, interface, method, parameters,
                                   None, Gio.DBusCallFlags.NONE, 5000)
 
     def button(self, code, pressed):
         self.call(self.session, self.session_interface, "NotifyPointerButton", GLib.Variant("(ib)", (code, pressed)))
+
+    def connect_capture(self):
+        session_id = self.call(self.session, "org.freedesktop.DBus.Properties", "Get",
+                               GLib.Variant("(ss)", (self.session_interface, "SessionId"))).unpack()[0]
+        service = "org.gnome.Mutter.ScreenCast"
+        capture_session = self.call("/org/gnome/Mutter/ScreenCast", service, "CreateSession", GLib.Variant(
+            "(a{sv})", ({"remote-desktop-session-id": GLib.Variant("s", session_id)},)), service).unpack()[0]
+        self.stream = self.call(capture_session, f"{service}.Session", "RecordMonitor", GLib.Variant(
+            "(sa{sv})", ("", {"cursor-mode": GLib.Variant("u", 1)})), service).unpack()[0]
+
+        def stream_ready(_connection, _sender, _path, _interface, _signal, payload):
+            self.pipewire_node = payload.unpack()[0]
+
+        subscription = self.bus.signal_subscribe(service, f"{service}.Stream", "PipeWireStreamAdded",
+                                                 self.stream, None, Gio.DBusSignalFlags.NONE, stream_ready)
+        try:
+            self.call(self.session, self.session_interface, "Start")
+            context = GLib.MainContext.default()
+
+            def observed_node():
+                while context.pending():
+                    context.iteration(False)
+                return self.pipewire_node
+
+            wait("Mutter's PipeWire monitor stream", observed_node)
+        finally:
+            self.bus.signal_unsubscribe(subscription)
+
+    def capture(self, file):
+        subprocess.run([
+            "gst-launch-1.0", "-q", "pipewiresrc", f"path={self.pipewire_node}", "num-buffers=1",
+            "!", "videoconvert", "!", "pngenc", "!", "filesink", f"location={file}",
+        ], check=True, timeout=12)
+
+    def move(self, point):
+        self.call(self.session, self.session_interface, "NotifyPointerMotionAbsolute",
+                  GLib.Variant("(sdd)", (self.stream, float(point[0]), float(point[1]))))
+        time.sleep(0.10)
+
+    def primary(self, pressed):
+        self.button(272, pressed)
+
+    def double_click(self, word):
+        self.move(position(word))
+        for _ in range(2):
+            self.primary(True)
+            time.sleep(0.055)
+            self.primary(False)
+            time.sleep(0.095)
+
+    def key(self, combination):
+        modifiers = {"alt": "Alt_L", "ctrl": "Control_L"}
+        symbols = [self.xkb.xkb_keysym_from_name(modifiers.get(name, name).encode(), 0)
+                   for name in combination.split("+")]
+        assert all(symbols), combination
+        for pressed, ordered in ((True, symbols), (False, reversed(symbols))):
+            for symbol in ordered:
+                self.call(self.session, self.session_interface, "NotifyKeyboardKeysym",
+                          GLib.Variant("(ub)", (symbol, pressed)))
 
     def close(self):
         self.call(self.session, self.session_interface, "Stop")
@@ -262,7 +340,9 @@ for location in ("Desktop", "Documents", "Downloads"):
     (home / location).mkdir(parents=True)
 env = dict(os.environ, HOME=str(home), ARCFORGE_PORTABLE_HOME=str(settings), WAYLAND_DEBUG="client")
 env.pop("DISPLAY", None)
-pointer = Xtest()
+pointer = MutterPointer(native_display=True) if args.mutter_native_display else Xtest()
+if args.mutter_native_display:
+    pointer.key("Escape")
 with protocol.open("w") as log:
     app = subprocess.Popen(
         [str(args.application.resolve()), str(fixture)], env=env, stdout=log, stderr=subprocess.STDOUT,
@@ -273,7 +353,7 @@ with protocol.open("w") as log:
         require_location(root, "Alpha")
         pointer.double_click("Beta")
         require_location(root, "Beta")
-        if args.mutter_side_buttons:
+        if uses_mutter:
             pointer.double_click("Gamma")
             require_location(root, "Gamma")
             keys("alt+Left")
@@ -282,9 +362,10 @@ with protocol.open("w") as log:
         # Leave the pointer in the same archive-table cell in both folders.
         archive_point = position("BetaMarker.txt")
         pointer.move(archive_point)
-        if args.mutter_side_buttons:
+        if uses_mutter:
             results["side_button_source"] = "Mutter virtual pointer over D-Bus"
-            virtual = MutterPointer()
+            results["display_backend"] = "Mutter native virtual monitor" if args.mutter_native_display else "Mutter nested on X11"
+            virtual = pointer if args.mutter_native_display else MutterPointer()
             try:
                 # The history has a neighbor beyond both destinations, so a second
                 # step from either release would show a different marker.
@@ -294,7 +375,8 @@ with protocol.open("w") as log:
                     replay_side_button(root, virtual.button, forward, {276, 277},
                                        "Alpha", "Beta", f"02-mutter-{suffix}-forward")
             finally:
-                virtual.close()
+                if virtual is not pointer:
+                    virtual.close()
         elif not args.keys_only:
             results["side_button_source"] = "XTEST through the nested compositor"
             for number, codes, origin, destination, frame in (
@@ -319,9 +401,10 @@ with protocol.open("w") as log:
         snapshot("03-go-menu")
         results["stages"].append({"capture": "03-go-menu.png", "opened_by": "Alt+G"})
         pointer.move(items["back"])
-        pointer.button(1, True)
+        primary = pointer.primary if args.mutter_native_display else lambda pressed: pointer.button(1, pressed)
+        primary(True)
         time.sleep(0.055)
-        pointer.button(1, False)
+        primary(False)
         require_location(root, "Alpha", "04-go-back")
         keys("alt+Right")
         require_location(root, "Beta")
@@ -331,7 +414,10 @@ with protocol.open("w") as log:
         require_location(root, "Beta", "05-keyboard-forward")
 
         keys("ctrl+f")
-        subprocess.run(["xdotool", "type", "marker"], check=True)
+        if args.mutter_native_display:
+            keys(*"marker")
+        else:
+            subprocess.run(["xdotool", "type", "marker"], check=True)
         wait("focused archive search", lambda: focused_search(root) == "marker")
         keys("alt+Left")
         require_location(root, "Beta")
