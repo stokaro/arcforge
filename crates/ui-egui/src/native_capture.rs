@@ -139,14 +139,17 @@ pub enum Scene {
     AddPickedReview,
     AddStaged,
     NewArchiveReview,
-    NewArchiveCompression,
-    NewArchiveCompatibility,
+    /// The save panel of New Archive with its Format control (#502).
+    NewArchiveFormat,
+    /// Store or Deflate, after Compression Options in the review.
+    NewArchiveMethod,
     NewArchiveDestination,
     NewArchiveError,
     NewArchiveCreated,
-    /// The same one-file plan as a single-file stream: the format, its
-    /// level and the review, then the verified `.xz` with its Info.
-    NewStreamFormat,
+    /// The same one-file plan as a single-file stream: the save panel's XZ
+    /// file type, the level pages that follow it and the review, then the
+    /// verified `.xz` with its Info.
+    NewStreamDefaultLevel,
     NewStreamLevel,
     NewStreamReview,
     NewStreamCreated,
@@ -293,12 +296,12 @@ impl Scene {
         #[cfg(any(windows, target_os = "linux"))]
         Self::AddStaged,
         Self::NewArchiveReview,
-        Self::NewArchiveCompression,
-        Self::NewArchiveCompatibility,
+        Self::NewArchiveFormat,
+        Self::NewArchiveMethod,
         Self::NewArchiveDestination,
         Self::NewArchiveError,
         Self::NewArchiveCreated,
-        Self::NewStreamFormat,
+        Self::NewStreamDefaultLevel,
         Self::NewStreamLevel,
         Self::NewStreamReview,
         Self::NewStreamCreated,
@@ -395,12 +398,12 @@ impl Scene {
             Self::AddPickedReview => "53-add-picked-review",
             Self::AddStaged => "54-add-staged",
             Self::NewArchiveReview => "55-new-archive-review",
-            Self::NewArchiveCompression => "56-new-archive-compression",
-            Self::NewArchiveCompatibility => "57-new-archive-compatibility",
+            Self::NewArchiveFormat => "56-new-archive-format",
+            Self::NewArchiveMethod => "57-new-archive-method",
             Self::NewArchiveDestination => "58-new-archive-destination",
             Self::NewArchiveError => "59-new-archive-error",
             Self::NewArchiveCreated => "60-new-archive-created",
-            Self::NewStreamFormat => "66-new-stream-format",
+            Self::NewStreamDefaultLevel => "66-new-stream-default-level",
             Self::NewStreamLevel => "67-new-stream-level",
             Self::NewStreamReview => "68-new-stream-review",
             Self::NewStreamCreated => "69-new-stream-created",
@@ -468,11 +471,10 @@ impl Scene {
                 | Self::AddPickedReview
                 | Self::SaveReview
                 | Self::NewArchiveReview
-                | Self::NewArchiveCompression
-                | Self::NewArchiveCompatibility
+                | Self::NewArchiveMethod
                 | Self::NewArchiveDestination
                 | Self::NewArchiveError
-                | Self::NewStreamFormat
+                | Self::NewStreamDefaultLevel
                 | Self::NewStreamLevel
                 | Self::NewStreamReview
                 | Self::NewRarSolid
@@ -506,6 +508,8 @@ impl Scene {
     pub fn is_panel(self) -> bool {
         match self {
             Self::ListingSavePanel | Self::FilenameConversionSavePanel => true,
+            // New Archive's save panel with its Format control (#502).
+            Self::NewArchiveFormat => true,
             Self::AddPicker => true,
             #[cfg(target_os = "macos")]
             Self::OpenPanel | Self::SavePanel => true,
@@ -595,6 +599,19 @@ pub struct ReadyNewArchive {
     pub status: String,
     /// The opened single-file stream and the Info tab that shows it.
     pub stream: Option<ReadyStream>,
+    /// The save panel the review's Choose Destination opened (#502).
+    pub panel: Option<ReadyCreationPanel>,
+}
+
+/// The save panel New Archive asked the platform for: its title, the
+/// suggested name and the types its Format control offers, as name and
+/// suffix, with the reviewed one selected.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyCreationPanel {
+    pub title: String,
+    pub name: String,
+    pub formats: Vec<(String, String)>,
+    pub selected: usize,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1687,14 +1704,14 @@ impl ArchiveWorkspace {
                 return self.prepare_add_picker_capture(scene, context, saved_copy);
             }
             Scene::NewArchiveReview
-            | Scene::NewArchiveCompression
-            | Scene::NewArchiveCompatibility
+            | Scene::NewArchiveFormat
+            | Scene::NewArchiveMethod
             | Scene::NewArchiveDestination
             | Scene::NewArchiveError
             | Scene::NewArchiveCreated => {
                 return self.prepare_new_archive_capture(scene, context, saved_copy);
             }
-            Scene::NewStreamFormat
+            Scene::NewStreamDefaultLevel
             | Scene::NewStreamLevel
             | Scene::NewStreamReview
             | Scene::NewStreamCreated => {

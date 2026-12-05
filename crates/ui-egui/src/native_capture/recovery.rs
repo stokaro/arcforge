@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use crate::new_archive::platform_case;
+
 use super::{
     ArchiveWorkspace, NativePickerPurpose, ReadyNewArchive, ReadyScene, Scene, WorkspaceCommand,
     alert_kind,
@@ -101,8 +103,8 @@ impl ArchiveWorkspace {
             return Ok(None);
         };
         let shown = match scene {
-            Scene::NewRarRecoveryRecord => alert.question == "Recovery Record",
-            _ => alert.question == "Recovery Volumes",
+            Scene::NewRarRecoveryRecord => alert.question == platform_case("Recovery Record"),
+            _ => alert.question == platform_case("Recovery Volumes"),
         };
         if !shown {
             return Ok(None);
@@ -116,6 +118,7 @@ impl ArchiveWorkspace {
             error: self.error.clone(),
             status: self.status.clone(),
             stream: None,
+            panel: None,
         })))
     }
 

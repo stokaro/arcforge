@@ -886,14 +886,12 @@ impl Session {
                 }
                 self.alert_answer = match scene {
                     // AppKit inserts Cancel after the first action: index 2
-                    // is the second action (Compression Options…, Store,
-                    // XZ, Solid), index 0 the first (Level 0, Choose
-                    // Destination…).
+                    // is the second action (Store, Other Levels…, Solid),
+                    // index 0 the first (Choose Destination…, Level 0).
+                    Scene::NewArchiveMethod | Scene::NewStreamDefaultLevel | Scene::NewRarSolid => {
+                        AlertAnswer::Button(2)
+                    }
                     Scene::NewArchiveReview
-                    | Scene::NewArchiveCompression
-                    | Scene::NewStreamFormat
-                    | Scene::NewRarSolid => AlertAnswer::Button(2),
-                    Scene::NewArchiveCompatibility
                     | Scene::NewArchiveDestination
                     | Scene::NewArchiveError
                     | Scene::NewStreamLevel
@@ -1003,6 +1001,9 @@ impl Session {
                     "class": if panel.is_open { "NSOpenPanel" } else { "NSSavePanel" },
                     "window_id": panel.window_id,
                     "parent_window_id": panel.parent_window_id,
+                    // New Archive's Format pop-up, read from the sheet.
+                    "formats": panel.formats,
+                    "selected_format": panel.selected_format,
                 });
                 self.panel_window_id = Some(panel.window_id);
             }
@@ -1516,6 +1517,19 @@ fn scene_metadata(
                 value["inspector_tab"] = json!(stream.inspector_tab);
                 value["inspector_visible"] = json!(stream.inspector_visible);
                 value["format_details"] = json!(stream.format_details);
+            }
+            if let Some(panel) = &creation.panel {
+                value["native_picker_pending"] = json!(true);
+                value["native_picker_title"] = json!(panel.title);
+                value["new_archive_panel"] = json!({
+                    "name": panel.name,
+                    "formats": panel
+                        .formats
+                        .iter()
+                        .map(|(name, extension)| json!({"name": name, "extension": extension}))
+                        .collect::<Vec<_>>(),
+                    "selected": panel.selected,
+                });
             }
             if let Some(alert) = &creation.alert {
                 value["new_archive_review"] = json!({

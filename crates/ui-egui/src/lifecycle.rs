@@ -271,6 +271,21 @@ pub fn password_from_callback(
     )
 }
 
+/// Run a blocking file panel on its own thread.
+pub fn picked_on_thread(
+    ask: impl FnOnce() -> Result<Option<super::Picked>, String> + Send + 'static,
+) -> super::FilePickerFuture {
+    answer_on_dialog_thread(ask, Err)
+}
+
+/// Adapt a main-thread file panel's completion callback; a panel that ends
+/// without calling it was canceled.
+pub fn picked_from_callback(
+    show: impl FnOnce(Box<dyn FnOnce(Result<Option<super::Picked>, String>)>) -> Result<(), String>,
+) -> super::FilePickerFuture {
+    from_callback(show, Ok(None), Err)
+}
+
 /// What the user asked to do with the current document.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Transition {

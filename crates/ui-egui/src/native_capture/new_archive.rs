@@ -1,8 +1,11 @@
 use std::path::Path;
 
+use crate::new_archive::{CaptureStep, platform_case};
+
 use super::{
-    ADD_INPUT, ArchiveWorkspace, DEMO_FIXTURE, Decision, NativePickerPurpose, ReadyNewArchive,
-    ReadyScene, ReadyStream, SAVE_REVIEW_RENAMED_ENTRY, Scene, Transition, WorkspaceCommand,
+    ADD_INPUT, ArchiveWorkspace, DEMO_FIXTURE, Decision, NativePickerPurpose, ReadyCreationPanel,
+    ReadyNewArchive, ReadyScene, ReadyStream, SAVE_REVIEW_RENAMED_ENTRY, Scene, Transition,
+    WorkspaceCommand,
 };
 
 const OCCUPIED_DESTINATION: &str = "Occupied.zip";
@@ -17,8 +20,11 @@ pub(super) const RAR_INPUT: &str = "Station Log";
 const RAR_SETTINGS: &str = "RAR 4 · Normal · Solid · RAR archive";
 
 impl ArchiveWorkspace {
-    /// Hold the requested destination until the observer has recorded the
-    /// preceding native review. Both attempts use the ordinary ZIP worker.
+    /// Drive New Archive between the observed scenes through the ordinary
+    /// choice and panel handlers, and hold each alert or panel the next
+    /// scene shows until that scene starts. Returns whether the workspace
+    /// may present its native dialogs this frame. Both write attempts use
+    /// the ordinary ZIP worker.
     pub fn capture_creation_destination(
         &mut self,
         scene: Scene,
@@ -26,15 +32,55 @@ impl ArchiveWorkspace {
         saved_copy: &Path,
         context: &egui::Context,
     ) -> bool {
-        // The stream walkthrough starts at the format step; the review and
-        // the compression step it passes through are scenes 55 and 56.
-        if scene == Scene::NewStreamFormat && preparing && self.capture_open_stream_formats(context)
+        let step = self.capture_creation_step();
+        // Scene 55's Choose Destination opens the real save panel only in
+        // scene 56, which captures it.
+        if scene == Scene::NewArchiveReview
+            && !preparing
+            && self.native_picker_request
+                == Some(NativePickerPurpose::CreateDestination { separate: false })
+        {
+            return false;
+        }
+        // The panel canceled in scene 56 returns to the review; scene 57
+        // opens Compression Options from it before it is presented.
+        if matches!(scene, Scene::NewArchiveFormat | Scene::NewArchiveMethod)
+            && step == Some(CaptureStep::DeflateReview)
+        {
+            if scene == Scene::NewArchiveMethod && preparing {
+                self.capture_walk(&["Compression Options…"], context);
+                return true;
+            }
+            return false;
+        }
+        // Scene 57's Store leads to ZIP Compatibility, which scene 58
+        // answers with Automatic before it is presented.
+        if matches!(
+            scene,
+            Scene::NewArchiveMethod | Scene::NewArchiveDestination
+        ) && step == Some(CaptureStep::Compatibility)
+        {
+            if scene == Scene::NewArchiveDestination && preparing {
+                self.capture_walk(&["Automatic"], context);
+                return true;
+            }
+            return false;
+        }
+        // The stream walkthrough answers the review's save panel with an XZ
+        // file; the level pages that follow are scenes 66 and 67.
+        if scene == Scene::NewStreamDefaultLevel
+            && preparing
+            && self.capture_open_stream_levels(saved_copy.with_file_name(CREATED_STREAM), context)
         {
             return true;
         }
-        // The RAR walkthrough starts at the solid question; the review and
-        // the compression step it passes through look as in scenes 55 and 56.
-        if scene == Scene::NewRarSolid && preparing && self.capture_open_rar_solid(context) {
+        // The RAR walkthrough answers it with a RAR archive, then RAR 4 and
+        // Normal, and starts at the solid question.
+        let rar_destination = saved_copy.with_file_name(format!("{RAR_INPUT}.rar"));
+        if scene == Scene::NewRarSolid
+            && preparing
+            && self.capture_open_rar_solid(rar_destination.clone(), context)
+        {
             return true;
         }
         // The recovery walkthrough passes the same steps to its own.
@@ -42,7 +88,7 @@ impl ArchiveWorkspace {
             scene,
             Scene::NewRarRecoveryRecord | Scene::NewRarRecoveryVolumes | Scene::RebuildVolumesCheck
         ) && preparing
-            && self.capture_open_rar_recovery(context)
+            && self.capture_open_rar_recovery(rar_destination, context)
         {
             return true;
         }
@@ -77,8 +123,10 @@ impl ArchiveWorkspace {
             Scene::NewStreamCreated => CREATED_STREAM,
             _ => return false,
         };
+        // The answer keeps the reviewed type, as Save does in the panel that
+        // opened with it selected.
         self.native_picker_request = None;
-        self.creation_destination_picked(Some(saved_copy.with_file_name(file)), context);
+        self.capture_answer_panel(saved_copy.with_file_name(file), context);
         true
     }
 
@@ -88,13 +136,16 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        if self.current.is_some() || self.native_picker_pending() {
+        // Scene 56 shows the save panel itself.
+        let panel_scene = scene == Scene::NewArchiveFormat;
+        if self.current.is_some() || (!panel_scene && self.native_picker_pending()) {
             return Ok(None);
         }
         let Some(document) = self.document.as_ref() else {
             return Err("New Archive capture lost the prior workspace".into());
         };
         let created = scene == Scene::NewArchiveCreated;
+        let mut panel = None;
         let dirty = self.has_unsaved_changes();
         let (alert, staged_path) = if created {
             if self.new_archive.is_some() {
@@ -158,22 +209,52 @@ impl ArchiveWorkspace {
                 self.capture_plan_creation(saved_copy.with_file_name(ADD_INPUT), context);
                 return Ok(None);
             }
+            if panel_scene {
+                let presented = self.native_picker.as_ref().is_some_and(|pending| {
+                    pending.purpose == NativePickerPurpose::CreateDestination { separate: false }
+                });
+                let Some(creation) = self.new_archive.as_ref().filter(|_| presented) else {
+                    return Ok(None);
+                };
+                let (title, name, _, formats) = creation.destination_request();
+                panel = Some(ReadyCreationPanel {
+                    title,
+                    name,
+                    formats: formats
+                        .formats
+                        .into_iter()
+                        .map(|format| (format.name, format.extension))
+                        .collect(),
+                    selected: formats.selected,
+                });
+                return Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
+                    archive_name: super::super::archive_label(document.snapshot.path()),
+                    snapshot_id: document.snapshot.id.clone(),
+                    document_dirty: dirty,
+                    staged_path: Some(staged_path),
+                    alert: None,
+                    error: self.error.clone(),
+                    status: self.status.clone(),
+                    stream: None,
+                    panel,
+                })));
+            }
             let Some(alert) = self.capture_creation_alert() else {
                 return Ok(None);
             };
+            let review = platform_case("Review New ZIP Archive");
             let expected = match scene {
-                Scene::NewArchiveCompression => alert.question == "Compression Method",
-                Scene::NewArchiveCompatibility => alert.question == "ZIP Compatibility",
+                Scene::NewArchiveMethod => alert.question == platform_case("Compression Method"),
                 Scene::NewArchiveReview => {
-                    alert.question == "Review New ZIP Archive" && alert.detail.contains("Deflate")
+                    alert.question == review && alert.detail.contains("Deflate")
                 }
                 Scene::NewArchiveDestination => {
-                    alert.question == "Review New ZIP Archive"
+                    alert.question == review
                         && alert.detail.contains("Store · ZIP64 when needed")
                         && self.error.is_none()
                 }
                 Scene::NewArchiveError => {
-                    alert.question == "Review New ZIP Archive"
+                    alert.question == review
                         && alert.detail.contains("Store · ZIP64 when needed")
                         && self.error.as_ref().is_some_and(|error| {
                             error.starts_with("destination already exists:")
@@ -197,11 +278,13 @@ impl ArchiveWorkspace {
             error: self.error.clone(),
             status: self.status.clone(),
             stream: None,
+            panel,
         })))
     }
 
     /// From the clean ZIP scene 60 created: plan the same Agenda.txt, choose
-    /// XZ and level 0 in the native dialogs, and open the verified stream.
+    /// an XZ file in the save panel and level 0 in the native dialogs, and
+    /// open the verified stream.
     pub(super) fn prepare_new_stream_capture(
         &mut self,
         scene: Scene,
@@ -275,7 +358,7 @@ impl ArchiveWorkspace {
             });
             None
         } else {
-            if scene == Scene::NewStreamFormat && self.new_archive.is_none() {
+            if scene == Scene::NewStreamDefaultLevel && self.new_archive.is_none() {
                 self.dispatch_command(WorkspaceCommand::NewArchive, context);
                 if self.new_archive.is_none() {
                     return Err("the New Archive command did not start the wizard".into());
@@ -286,11 +369,23 @@ impl ArchiveWorkspace {
             let Some(alert) = self.capture_creation_alert() else {
                 return Ok(None);
             };
+            // Both level pages ask the same question: the first starts at
+            // the default, Level 6, and Other Levels leads to Level 0.
+            let first = |label: &str| {
+                alert
+                    .actions
+                    .first()
+                    .is_some_and(|action| action.label == platform_case(label))
+            };
             let shown = match scene {
-                Scene::NewStreamFormat => alert.question == "Single-File Format",
-                Scene::NewStreamLevel => alert.question == "XZ Level",
+                Scene::NewStreamDefaultLevel => {
+                    alert.question == platform_case("XZ Level") && first("Level 6")
+                }
+                Scene::NewStreamLevel => {
+                    alert.question == platform_case("XZ Level") && first("Level 0")
+                }
                 Scene::NewStreamReview => {
-                    alert.question == "Review New Compressed File"
+                    alert.question == platform_case("Review New Compressed File")
                         && alert.detail.contains(STREAM_SETTINGS)
                 }
                 _ => unreachable!("only stream scenes prepare this capture"),
@@ -309,6 +404,7 @@ impl ArchiveWorkspace {
             error: self.error.clone(),
             status: self.status.clone(),
             stream,
+            panel: None,
         })))
     }
 
@@ -350,9 +446,10 @@ impl ArchiveWorkspace {
             return Ok(None);
         };
         let shown = match scene {
-            Scene::NewRarSolid => alert.question == "Solid Compression",
+            Scene::NewRarSolid => alert.question == platform_case("Solid Compression"),
             Scene::NewRarReview => {
-                alert.question == "Review New RAR Archive" && alert.detail.contains(RAR_SETTINGS)
+                alert.question == platform_case("Review New RAR Archive")
+                    && alert.detail.contains(RAR_SETTINGS)
             }
             _ => unreachable!("only RAR walkthrough scenes prepare this capture"),
         };
@@ -368,6 +465,7 @@ impl ArchiveWorkspace {
             error: self.error.clone(),
             status: self.status.clone(),
             stream: None,
+            panel: None,
         })))
     }
 }

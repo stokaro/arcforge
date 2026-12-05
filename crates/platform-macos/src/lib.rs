@@ -14,6 +14,8 @@ pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
 pub use macos::ask_password;
 #[cfg(target_os = "macos")]
+pub use macos::save_panel;
+#[cfg(target_os = "macos")]
 pub use macos::{
     NativeShell, disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
     generic_file_icon, persistent_scrollbars, reduce_motion, review_inputs, show_alert,
@@ -142,6 +144,57 @@ pub(crate) fn alert_answer(buttons: &[AlertButton], response: isize) -> Option<u
         AlertButton::Action(action) => Some(*action),
         AlertButton::Dismiss => None,
     }
+}
+
+/// A save sheet that chooses the new file's type in a Format pop-up below
+/// the file browser, as Archive Utility's and Preview's do (#502).
+/// [`save_panel`] shows it.
+#[cfg(target_os = "macos")]
+pub struct SavePanel<'a> {
+    /// The panel's window title, which VoiceOver reads; a sheet shows none.
+    pub title: &'a str,
+    /// The folder the panel opens in, or the last one it showed.
+    pub directory: Option<&'a std::path::Path>,
+    /// The suggested name, ending in the selected type's suffix.
+    pub name: &'a str,
+    /// The label before the pop-up: "Format:".
+    pub label: &'a str,
+    pub formats: &'a [SaveType<'a>],
+    /// The type selected when the panel opens.
+    pub selected: usize,
+}
+
+/// One type of a [`SavePanel`]'s Format pop-up.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SaveType<'a> {
+    /// The item's name, such as "ZIP archive". The pop-up adds the suffix.
+    pub name: &'a str,
+    /// The suffix without its dot; a compressed TAR's stays whole: tar.gz.
+    pub extension: &'a str,
+    /// A separator comes before this type, to group it with the next ones.
+    pub separated: bool,
+}
+
+/// `name` with the suffix of `extensions[chosen]`, as the Format pop-up
+/// changes the name field: the longest offered suffix that ends the name
+/// is replaced, compared without case, and a name with none gets the
+/// suffix added.
+pub fn name_for_type(name: &str, extensions: &[&str], chosen: usize) -> String {
+    let Some(extension) = extensions.get(chosen) else {
+        return name.to_owned();
+    };
+    let lower = name.to_lowercase();
+    if lower.ends_with(&format!(".{}", extension.to_lowercase())) {
+        return name.to_owned();
+    }
+    let stem = extensions
+        .iter()
+        .map(|other| format!(".{}", other.to_lowercase()))
+        .filter(|suffix| lower.len() > suffix.len() && lower.ends_with(suffix.as_str()))
+        .max_by_key(String::len)
+        .and_then(|suffix| name.get(..name.len() - suffix.len()))
+        .unwrap_or(name);
+    format!("{stem}.{extension}")
 }
 
 /// A native document sheet for reviewing archive changes.
@@ -749,11 +802,32 @@ pub struct AlertSheetInfo {
 
 /// Identity of a filesystem sheet attached to this shell's exact window.
 #[cfg(feature = "native-capture")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FilePanelInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
     pub is_open: bool,
+    /// The types of a save panel's Format pop-up, without separators,
+    /// and the selected one; empty for a panel without the pop-up.
+    pub formats: Vec<String>,
+    pub selected_format: Option<String>,
+}
+
+#[cfg(test)]
+mod save_panel_tests {
+    use super::name_for_type;
+
+    #[test]
+    fn the_format_pop_up_replaces_the_longest_offered_suffix() {
+        let types = ["zip", "tar", "tar.gz", "gz"];
+        assert_eq!(name_for_type("Notes.zip", &types, 2), "Notes.tar.gz");
+        assert_eq!(name_for_type("Notes.TAR.GZ", &types, 0), "Notes.zip");
+        assert_eq!(name_for_type("Notes.tar.gz", &types, 3), "Notes.tar.gz");
+        assert_eq!(name_for_type("Notes.tar.gz", &types, 1), "Notes.tar");
+        assert_eq!(name_for_type("notes.txt", &types, 3), "notes.txt.gz");
+        assert_eq!(name_for_type("Notes.ZIP", &types, 0), "Notes.ZIP");
+        assert_eq!(name_for_type("Notes", &types, 9), "Notes");
+    }
 }
 
 #[cfg(test)]

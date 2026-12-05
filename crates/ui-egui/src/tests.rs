@@ -1131,7 +1131,9 @@ fn canceling_the_native_save_as_review_keeps_the_file_that_appeared_after_the_ch
     workspace.native_picker = Some(PendingNativePicker {
         generation: workspace.generation,
         purpose,
-        future: Box::pin(std::future::ready(Ok(Some(vec![chosen.clone()])))),
+        future: Box::pin(std::future::ready(Ok(Some(crate::Picked::paths(vec![
+            chosen.clone(),
+        ]))))),
         waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
     });
     fs::write(&chosen, b"another application's file").unwrap();
@@ -3207,7 +3209,7 @@ fn controlled_picker(
 ) {
     let (send, receive) = std::sync::mpsc::sync_channel::<Option<PathBuf>>(1);
     let future = std::future::poll_fn(move |_| match receive.try_recv() {
-        Ok(path) => Poll::Ready(Ok(path.map(|path| vec![path]))),
+        Ok(path) => Poll::Ready(Ok(path.map(|path| crate::Picked::paths(vec![path])))),
         Err(std::sync::mpsc::TryRecvError::Empty) => Poll::Pending,
         Err(std::sync::mpsc::TryRecvError::Disconnected) => Poll::Ready(Ok(None)),
     });
