@@ -320,7 +320,7 @@ impl ArchiveWorkspace {
                         Some(command) => MenuEntry::Item {
                             title: tool.label.into(),
                             enabled: tool.enabled,
-                            checked: tool.selected.unwrap_or(false),
+                            checked: tool.selected,
                             radio: false,
                             shortcut: None,
                             command: MenuCommand::Workspace(command),

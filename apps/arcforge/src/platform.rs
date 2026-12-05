@@ -1241,7 +1241,7 @@ fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_ma
             } => MenuItem::Item {
                 title: title.clone(),
                 enabled: *enabled,
-                checked: *checked,
+                checked: checked.unwrap_or(false),
                 application_icon: match command {
                     MenuCommand::OpenWith { application, .. } => {
                         Some(application.id.clone().into())
@@ -1286,7 +1286,7 @@ fn windows_menu(
                 shortcut: shortcut
                     .and_then(|key| shortcuts.map(|context| context.format_shortcut(&key))),
                 enabled: *enabled,
-                checked: *checked,
+                checked: checked.unwrap_or(false),
                 radio: *radio,
                 icon: match command {
                     MenuCommand::OpenWith { application, .. } => application.windows_icon.clone(),
