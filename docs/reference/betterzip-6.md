@@ -595,7 +595,12 @@ shrink it at every size, and over moving the properties to the Info tab, which
 would split one file's facts across two tabs. The macOS and Linux layouts at
 1280 × 800 do not change, because their preview stays above the floor.
 
-**Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
+**Toolbar settings (#149).** On macOS, the native AppKit palette owns item
+removal, the display mode, and the default set. The
+[original customization and relaunch replay](../../screenshots/toolbar-settings/README.md#macos)
+shows Search removed and Text Only retained, then Search and Icons Only
+restored and retained after a second relaunch. Windows and Linux use a
+Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.
 Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to
 hide it, or restore the default set and automatic label mode. The command list
