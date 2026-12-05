@@ -92,7 +92,7 @@ with (out / "app.log").open("w") as log:
             node.name == "Search Files" and node.getState().contains(pyatspi.STATE_FOCUSED)
             for node in walk(root)))
         (out / "replay.json").write_text(json.dumps({
-            "status": "passed", "product_commit": source, "desktop": "GNOME Wayland",
+            "status": "passed", "product_commit": source, "desktop": os.environ.get("ARCFORGE_PROBE_DESKTOP", "GNOME Wayland"),
             "query": "needle", "view_menu": "previous-pane-focuses-files",
         }, indent=2))
     except BaseException:
