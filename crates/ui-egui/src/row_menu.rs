@@ -157,6 +157,8 @@ pub(super) struct PendingMenu {
     /// The drawn menu's highlighted item, moved by the pointer and the
     /// arrow keys.
     pub focus: Option<usize>,
+    /// The column header that opened this menu from the keyboard.
+    return_focus: Option<egui::Id>,
     /// When (egui input time) the button press that opened the menu
     /// happened, until its release.
     pub press: Option<f64>,
@@ -173,6 +175,14 @@ pub(super) struct PendingMenu {
     /// When the menu was asked for. A native menu waits a moment for an
     /// Open With list that is being looked up.
     pub opened: std::time::Instant,
+}
+
+impl PendingMenu {
+    pub(super) fn restore_keyboard_focus(&self, context: &egui::Context) {
+        if let Some(id) = self.return_focus {
+            context.memory_mut(|memory| memory.request_focus(id));
+        }
+    }
 }
 
 /// macOS and GTK open a context menu on the button press; Windows opens it
@@ -344,6 +354,7 @@ impl ArchiveWorkspace {
         {
             self.run_menu_command(command.clone(), context);
         }
+        pending.restore_keyboard_focus(context);
     }
 
     /// Open `entries` at `anchor`: natively when the shell shows menus,
@@ -371,6 +382,7 @@ impl ArchiveWorkspace {
                 generation: self.generation,
                 shown: false,
                 focus: None,
+                return_focus: None,
                 press: None,
                 target: None,
                 submenu: None,
@@ -385,6 +397,7 @@ impl ArchiveWorkspace {
                 generation: self.generation,
                 shown: false,
                 focus: None,
+                return_focus: None,
                 press: None,
                 target: None,
                 submenu: None,
@@ -801,12 +814,23 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Shift+F10 and the Menu key open the row menu for the selection, at
-    /// the selected row, on Windows and Linux. A drawn menu opened this way
-    /// highlights its first item, so the arrow keys and Return work at once.
-    pub(super) fn keyboard_context_menu(&mut self, context: &egui::Context) {
-        // The row rectangle is the last frame's, and only while the selected
-        // row was drawn; the rows record it again as they are drawn.
+    pub(super) fn archive_column_menu(&self) -> Vec<MenuEntry> {
+        super::columns::menu(
+            self.column_mask,
+            self.auto_size_columns,
+            self.applied_list_order.folders_first,
+            self.can_change_folder_order(),
+        )
+    }
+
+    /// Shift+F10 and the Menu key open the focused column header's menu or
+    /// the menu for the selected row on Windows and Linux.
+    pub(super) fn keyboard_context_menu(
+        &mut self,
+        context: &egui::Context,
+        column_header: Option<(egui::Id, egui::Pos2)>,
+    ) {
+        // Only use a row or header drawn in this layout pass.
         let selected_rect = self.selected_row_rect.take();
         if cfg!(target_os = "macos")
             || context.text_edit_focused()
@@ -819,12 +843,20 @@ impl ArchiveWorkspace {
             input.consume_key(egui::Modifiers::SHIFT, egui::Key::F10)
                 || input.consume_key(egui::Modifiers::NONE, egui::Key::Menu)
         });
-        if !pressed || !self.workspace_idle() || self.drawn_menu_open() {
+        if !pressed
+            || !self.workspace_idle()
+            || self.drawn_menu_open()
+            || self.context_menu.is_some()
+        {
             return;
         }
         let Some(document) = self.document.clone() else {
             return;
         };
+        if let Some((id, anchor)) = column_header {
+            self.open_keyboard_menu(self.archive_column_menu(), anchor, Some(id));
+            return;
+        }
         let list = self.list_rect;
         let list_corner = list.map_or(egui::pos2(24.0, 24.0), |rect| {
             rect.left_top() + egui::vec2(24.0, 8.0)
@@ -847,10 +879,20 @@ impl ArchiveWorkspace {
             }
             None => (self.background_menu(), list_corner),
         };
+        self.open_keyboard_menu(entries, anchor, None);
+    }
+
+    fn open_keyboard_menu(
+        &mut self,
+        entries: Vec<MenuEntry>,
+        anchor: egui::Pos2,
+        return_focus: Option<egui::Id>,
+    ) {
         let first = entries.iter().position(selectable);
         self.open_context_menu(entries, anchor);
-        if let Some(pending) = &mut self.drawn_menu {
+        if let Some(pending) = self.opened_menu() {
             pending.focus = first;
+            pending.return_focus = return_focus;
         }
     }
 
@@ -1264,6 +1306,11 @@ impl ArchiveWorkspace {
             || (!first && opening_release.is_none() && area.response.clicked_elsewhere());
         if chosen.is_some() || dismissed {
             let pending = self.drawn_menu.take();
+            if (chosen.is_some() || escape)
+                && let Some(menu) = &pending
+            {
+                menu.restore_keyboard_focus(context);
+            }
             if let (Some(command), Some(pending)) = (chosen, pending)
                 && pending
                     .target

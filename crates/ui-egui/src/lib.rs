@@ -2568,7 +2568,8 @@ impl ArchiveWorkspace {
                 self.cancel_marquee();
             } else if self.inline_rename.take().is_some() {
                 rename::release_editor_focus(ui.ctx());
-            } else if self.drawn_menu.take().is_some() {
+            } else if let Some(menu) = self.drawn_menu.take() {
+                menu.restore_keyboard_focus(ui.ctx());
             } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
                 desktop_menu::restore_menu_keyboard_focus(ui.ctx());
@@ -6872,7 +6873,7 @@ impl ArchiveWorkspace {
                 });
         }
         self.finish_pending_drop(ui.ctx());
-        self.keyboard_context_menu(ui.ctx());
+        let mut focused_column_header = None;
         #[cfg(all(feature = "native-capture", target_os = "macos"))]
         {
             self.capture_outline_viewport = None;
@@ -6987,6 +6988,7 @@ impl ArchiveWorkspace {
                 ui.painter().rect_filled(header, 0, chrome_color(ui));
                 let mut x = header.left();
                 const RESIZE_HANDLE: f32 = 4.0;
+                let context_menu_active = self.drawn_menu_open() || self.context_menu.is_some();
                 for (index, &(column, cell_width)) in columns.iter().enumerate() {
                     let rect = egui::Rect::from_min_size(egui::pos2(x, header.top()), egui::vec2(cell_width, header.height()));
                     let sort = self.applied_list_order.sort.filter(|sort| sort.column == column);
@@ -6996,7 +6998,18 @@ impl ArchiveWorkspace {
                     let response = ui.interact(sort_rect, ui.scope_id().with(("archive-column", column as u8)), egui::Sense::click());
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColumnHeader, true, column.title()));
                     paint_header_cell(ui, rect, column, sort);
-                    if response.clicked() && !self.blocks_selection && self.workspace_idle() {
+                    if !cfg!(target_os = "macos") && response.has_focus() && response.interact_rect.is_positive() {
+                        focused_column_header = Some((response.id, response.interact_rect.left_bottom()));
+                        if !context_menu_active {
+                            ui.painter().rect_stroke(
+                                response.interact_rect,
+                                2.0,
+                                ui.visuals().selection.stroke,
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                    }
+                    if response.clicked() && !context_menu_active && !self.blocks_selection && self.workspace_idle() {
                         sort_click = Some(column);
                     }
                     if response.secondary_clicked() {
@@ -7356,10 +7369,7 @@ impl ArchiveWorkspace {
             });
             self.finish_marquee_frame(ui, &document);
             if let Some(anchor) = columns_menu {
-                self.open_context_menu(columns::menu(
-                    self.column_mask, self.auto_size_columns, self.applied_list_order.folders_first,
-                    self.can_change_folder_order(),
-                ), anchor);
+                self.open_context_menu(self.archive_column_menu(), anchor);
             }
             if let Some(column) = sort_click {
                 self.sort_archive_rows(column, ui.ctx());
@@ -7388,6 +7398,7 @@ impl ArchiveWorkspace {
                 }
             }
         });
+        self.keyboard_context_menu(ui.ctx(), focused_column_header);
     }
 
     fn uses_inspector_tabs(&self) -> bool {
